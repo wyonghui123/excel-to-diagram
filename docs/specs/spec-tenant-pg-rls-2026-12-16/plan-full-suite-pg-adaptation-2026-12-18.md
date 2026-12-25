@@ -10,7 +10,7 @@
 
 ## 1. 实测基线（2026-12-18 扫描）
 
-扫描范围：`meta/tests/**/test_*.py` 共 **1647** 个文件（2026-12-20 复核）；PG 就绪白名单已扩至 **1623** 个文件（按目录分批追加，见 §11；2026-12-23 批 80 清理 2 条重复登记、批 83 新增 2 个租户守卫文件、批 84 新增 2 个 omni/租户守卫文件、批 85 新增 16 个小文件、批 86 新增 4 个核心/契约文件、批 87 新增 6 个小文件、批 88 新增 2 个 inventory doubles 候选、批 89 新增 13 个 schema 类型修复后候选、批 90 新增 11 个小文件候选、批 91 新增 4 个候选、批 92 新增 2 个候选、批 93 新增 8 个候选、批 94 新增 11 个候选、批 95 新增 11 个候选、批 96 新增 11 个候选、批 97 新增 11 个候选、批 98 新增 12 个候选；初始基线为 5 个文件 247 passed / 1 既有无关失败 / 11 skipped）。
+扫描范围：`meta/tests/**/test_*.py` 共 **1647** 个文件（2026-12-20 复核）；PG 就绪白名单已扩至 **1634** 个文件（按目录分批追加，见 §11；2026-12-23 批 80 清理 2 条重复登记、批 83 新增 2 个租户守卫文件、批 84 新增 2 个 omni/租户守卫文件、批 85 新增 16 个小文件、批 86 新增 4 个核心/契约文件、批 87 新增 6 个小文件、批 88 新增 2 个 inventory doubles 候选、批 89 新增 13 个 schema 类型修复后候选、批 90 新增 11 个小文件候选、批 91 新增 4 个候选、批 92 新增 2 个候选、批 93 新增 8 个候选、批 94 新增 11 个候选、批 95 新增 11 个候选、批 96 新增 11 个候选、批 97 新增 11 个候选、批 98 新增 12 个候选、批 99 新增 11 个候选；初始基线为 5 个文件 247 passed / 1 既有无关失败 / 11 skipped）。
 
 ### 1.1 目录分布（文件数 / 含 SQLite 依赖数）
 
@@ -1380,6 +1380,22 @@
   - SQLite（12 文件合跑）：**261 passed / 1 skipped / 0 failed / 0 error**（317.4s，exit 0，trusted；1 skipped 为存量 skip）。
   - `lint_tests.py --changed`：high=0 / medium=0 通过。
 
+### P2 第九十九批（2026-12-25）：PTOM 新守卫双绿 + 业务服务/API 自包含 SQLite 套件整文件登记（11 文件双后端闭环）
+
+- **环境与性能**：worktree `d:/filework/p2b99-worktree`（分支 `p2b99-main`，基于 main `c13ad0ad`）、`AGENT_SLOT=14`。main 合入 PTOM M2/M3 后种子哈希漂移为 `cb3b678a886f3ddf`，单进程冷建 419s 并回写 SQLite 共享缓存；SQLite 仍按端口复制独立库快照。策略上优先选「模块/函数级自建 sqlite 模板库、不依赖平台 `db` fixture」的中大型业务套件，逐文件独立进程验证（避免合跑累积超墙钟），PG 侧仅 1 个纯架构守卫实际执行、其余 10 文件由 sqlite-only 显式 skip，规避 PG 每用例模板克隆成本。
+- **根因聚类与处置**：
+  1. **PTOM 新增架构守卫（1 文件，零 DB）**：`architecture/test_ptom_object_boundary_guard.py` 直接 PG+SQLite 双绿（PG 11 例全过）。
+  2. **PTOM 新增单元测试硬编码 sqlite 数据源（2 文件）**：`unit/test_task_kind_group_type_check.py`、`unit/test_child_task_lineage.py` 内部以 `get_data_source('sqlite', database=临时文件)` 构造 `SQLiteAdapter`，PG 运行时守卫直接禁止，整文件登记 sqlite-only（SQLite 侧 9 例全绿）。
+  3. **业务服务/API 自包含 SQLite 套件（8 文件整文件登记）**：`service/rebate/test_rebate_settlement_service.py`（`:memory:`+手写 DDL）、`service/org/test_org_service_all.py`、`service/task/test_task_sla_hold_all.py`、`service/routing/test_routing_p4b.py`、`service/doc_flow/test_doc_flow_batch_cancel_all.py`、`service/doc_flow/test_doc_flow_reversal_all.py`（以上 `copy_sqlite_file/template` 模板库 + `get_data_source('sqlite')` 直连）、`service/product/test_product_version_user_role_export_import.py`（`get_test_db_path()` 硬编码快照库）、`api/test_self_service_api.py`（模块模板库 + 每用例 copyfile + `SQLiteAdapter`/PRAGMA）。
+- **纳入（11）**：`meta/tests/architecture/test_ptom_object_boundary_guard.py`、`meta/tests/unit/test_task_kind_group_type_check.py`、`meta/tests/unit/test_child_task_lineage.py`、`meta/tests/service/rebate/test_rebate_settlement_service.py`、`meta/tests/service/org/test_org_service_all.py`、`meta/tests/service/task/test_task_sla_hold_all.py`、`meta/tests/service/routing/test_routing_p4b.py`、`meta/tests/service/doc_flow/test_doc_flow_batch_cancel_all.py`、`meta/tests/service/product/test_product_version_user_role_export_import.py`、`meta/tests/service/doc_flow/test_doc_flow_reversal_all.py`、`meta/tests/api/test_self_service_api.py`；白名单唯一数 1623 → **1634**。
+- **试跑淘汰（主要分类）**：
+  - SQLite 基线红（既有漂移）：`service/g7/test_g7_task_domain_meta_migration.py`（v154 DDL/索引与基线不等价 3 红，PTOM 新提交改变 task 表结构）、`service/customer/test_customer_consignment_rule_center.py`（1 条单据流归集断言红）、`permission/test_permission_services.py`（11 红，空库缺 `permissions` 表的夹具初始化顺序问题，非 PG 适配可解）。
+  - 性能/稳定性：`service/rebate` 与另外 2 个重任务三进程并发时出现 1 次瞬时 `MemoryError`，单进程复跑 31 例全绿——后续重文件一律 ≤2 并发且关键终验不与其它跑批重叠。
+- **验证**：
+  - PG（11 文件合跑，480s 墙钟）：**11 passed / 364 skipped / 0 failed / 0 error**（279.2s，exit 0，trusted；364 skipped = 本批 10 个整文件 sqlite-only 登记用例）。
+  - SQLite（逐文件独立可信 JSON）：11 文件合计 **369 passed / 6 skipped / 0 failed**（PTOM 3 文件 20 例由首批 `sq_a` trusted 运行覆盖；product 31P6S，其余 7 个业务/API 文件 318P 全绿）。
+  - `lint_tests.py --changed`：high=0 / medium=0 通过。
+
 ## 12. 变更记录
 
 | 日期 | 变更 | 说明 |
@@ -1485,3 +1501,4 @@
 | 2026-12-25 | P2 第九十六批 | 根因聚类：`agent_governance_service` 新增 `_scope_json_obj` 归一 PG jsonb 返回值 + 测试 LIKE 改 Python 过滤；`test_masterdata_snapshot_contract` 加 PG `system_scope` autouse 夹具；`SQLITE_ONLY_TESTS` 新增 5 个整文件 + 13 条用例级（遗留迁移/copy_sqlite_file/sqlite3 直连）；11 文件双绿纳入（1589 → 1600），PG 23P89S / SQLite 112P，见 §11 |
 | 2026-12-25 | P2 第九十七批 | 根因聚类：`test_doc_flow_form_services` 加 PG `system_scope` autouse 夹具（临时表 `s7_*` 未分类）；`SQLITE_ONLY_TESTS` 新增 5 个整文件（sqlite3 直连临时库 / 硬编码 sqlite 数据源）+ 4 条用例级（种子快照迁移验证、PRAGMA/datetime 裸 SQL 建用户）；11 文件双绿纳入（1600 → 1611），PG 47P78S / SQLite 125P，见 §11 |
 | 2026-12-25 | P2 第九十八批 | 纯逻辑守卫/字段策略单源 8 文件零 DB 直接双绿（避开 PG `db` 克隆 ~15–40s/例成本）；`SQLITE_ONLY_TESTS` 新增 4 个整文件（迁移漂移快照 + extraction 三文件模板库 sqlite3 直连）；12 文件双绿纳入（1611 → 1623），PG 161P101S / SQLite 261P1S，见 §11 |
+| 2026-12-25 | P2 第九十九批 | PTOM 新架构守卫 1 文件双绿 + 2 个 PTOM 单测硬编码 sqlite 登记；rebate/org/task-sla/routing/doc-flow 两件套/product 导入导出/self-service API 共 8 个自包含 SQLite 套件整文件登记；11 文件纳入（1623 → 1634），PG 11P364S / SQLite 369P6S（逐文件可信），见 §11 |
