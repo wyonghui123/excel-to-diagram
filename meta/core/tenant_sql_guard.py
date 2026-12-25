@@ -305,6 +305,26 @@ def verify_tenant_predicate(sql: str, table: Optional[str] = None) -> bool:
     return False
 
 
+def _insert_statement(sql: str) -> Any:
+    """单条 INSERT 语句返回 AST；非 INSERT 或解析失败返回 None。"""
+    try:
+        statements = [s for s in sqlglot.parse(sql, read='sqlite') if s is not None]
+    except Exception:  # noqa: BLE001 - 解析失败按非 INSERT 处理（后续 verify 兜底）
+        return None
+    if len(statements) != 1 or not isinstance(statements[0], exp.Insert):
+        return None
+    return statements[0]
+
+
+def _insert_has_tenant_column(statement: Any) -> bool:
+    """INSERT 列清单是否显式包含 tenant_id（spec-tenant-defense-hardening §3.4）。"""
+    schema = statement.this
+    if not isinstance(schema, exp.Schema):
+        return False
+    return any((col.name or '').lower() == 'tenant_id'
+               for col in schema.expressions)
+
+
 def apply_tenant_scope(
     sql: str,
     params: Optional[Sequence[Any]] = None,
@@ -340,6 +360,18 @@ def apply_tenant_scope(
             raise TenantScopeMisuseError(
                 'table %r has no tenant_id column; refusing un-scoped SQL' % table
             )
+        return sql, list(params or [])
+    # [J0 2026-12-25] INSERT 没有 WHERE 谓词：租户列由列清单携带（规范 §3.4：
+    # INSERT 检查列清单含 tenant_id）。原实现走到下面会追加 " WHERE tenant_id = ?"，
+    # 生成非法 SQL，导致 process_instances / journeys 等经 _tenant_scoped_execute
+    # 的 INSERT 报 syntax error。
+    insert_stmt = _insert_statement(sql)
+    if insert_stmt is not None:
+        if _insert_has_tenant_column(insert_stmt):
+            return sql, list(params or [])
+        if strict:
+            raise TenantScopeMisuseError(
+                'INSERT 缺少 tenant_id 列，无法追加 WHERE 谓词')
         return sql, list(params or [])
     if verify_tenant_predicate(sql, table):
         return sql, list(params or [])
