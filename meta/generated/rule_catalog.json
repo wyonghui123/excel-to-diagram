@@ -7217,10 +7217,10 @@
         "meta/tests/service/deletion/test_deletion_service.py"
       ],
       "last_change": {
-        "commit": "063d2f29",
-        "date": "2026-12-24",
+        "commit": "4b49f08f",
+        "date": "2026-12-25",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(meta): W6 identity convergence — canonical/alt migration + I3 unique index planner"
+        "subject": "feat(ptom): route task_events writes through single writer and declare derived fields"
       }
     },
     {
@@ -7245,10 +7245,10 @@
         "meta/tests/architecture/test_numbering_declarations.py"
       ],
       "last_change": {
-        "commit": "063d2f29",
-        "date": "2026-12-24",
+        "commit": "4b49f08f",
+        "date": "2026-12-25",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(meta): W6 identity convergence — canonical/alt migration + I3 unique index planner"
+        "subject": "feat(ptom): route task_events writes through single writer and declare derived fields"
       }
     },
     {
@@ -7271,10 +7271,10 @@
         "meta/tests/service/field/test_field_policy.py"
       ],
       "last_change": {
-        "commit": "063d2f29",
-        "date": "2026-12-24",
+        "commit": "4b49f08f",
+        "date": "2026-12-25",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(meta): W6 identity convergence — canonical/alt migration + I3 unique index planner"
+        "subject": "feat(ptom): route task_events writes through single writer and declare derived fields"
       }
     },
     {
@@ -7297,10 +7297,10 @@
         "meta/tests/service/field/test_field_policy.py"
       ],
       "last_change": {
-        "commit": "063d2f29",
-        "date": "2026-12-24",
+        "commit": "4b49f08f",
+        "date": "2026-12-25",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(meta): W6 identity convergence — canonical/alt migration + I3 unique index planner"
+        "subject": "feat(ptom): route task_events writes through single writer and declare derived fields"
       }
     },
     {
@@ -7328,10 +7328,10 @@
         "meta/tests/service/field/test_field_policy.py"
       ],
       "last_change": {
-        "commit": "063d2f29",
-        "date": "2026-12-24",
+        "commit": "4b49f08f",
+        "date": "2026-12-25",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(meta): W6 identity convergence — canonical/alt migration + I3 unique index planner"
+        "subject": "feat(ptom): route task_events writes through single writer and declare derived fields"
       }
     },
     {
@@ -7354,10 +7354,10 @@
         "meta/tests/service/field/test_field_policy.py"
       ],
       "last_change": {
-        "commit": "063d2f29",
-        "date": "2026-12-24",
+        "commit": "4b49f08f",
+        "date": "2026-12-25",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(meta): W6 identity convergence — canonical/alt migration + I3 unique index planner"
+        "subject": "feat(ptom): route task_events writes through single writer and declare derived fields"
       }
     },
     {
@@ -7380,10 +7380,10 @@
         "meta/tests/service/field/test_field_policy.py"
       ],
       "last_change": {
-        "commit": "063d2f29",
-        "date": "2026-12-24",
+        "commit": "4b49f08f",
+        "date": "2026-12-25",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(meta): W6 identity convergence — canonical/alt migration + I3 unique index planner"
+        "subject": "feat(ptom): route task_events writes through single writer and declare derived fields"
       }
     },
     {
@@ -7406,10 +7406,10 @@
         "meta/tests/service/field/test_field_policy.py"
       ],
       "last_change": {
-        "commit": "063d2f29",
-        "date": "2026-12-24",
+        "commit": "4b49f08f",
+        "date": "2026-12-25",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(meta): W6 identity convergence — canonical/alt migration + I3 unique index planner"
+        "subject": "feat(ptom): route task_events writes through single writer and declare derived fields"
       }
     },
     {
@@ -53532,10 +53532,10 @@
         "meta/tests/service/deletion/test_deletion_service.py"
       ],
       "last_change": {
-        "commit": "c3cf7ded",
-        "date": "2026-12-18",
+        "commit": "4b49f08f",
+        "date": "2026-12-25",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(wms): 执行 WM 主数据待办 MD-F1-F9（种子/校验位/编码预览/容器与混组织校验/自动拆包/lint/FK）"
+        "subject": "feat(ptom): route task_events writes through single writer and declare derived fields"
       }
     },
     {
@@ -53564,10 +53564,10 @@
         "meta/tests/service/field/test_field_policy.py"
       ],
       "last_change": {
-        "commit": "c3cf7ded",
-        "date": "2026-12-18",
+        "commit": "4b49f08f",
+        "date": "2026-12-25",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(wms): 执行 WM 主数据待办 MD-F1-F9（种子/校验位/编码预览/容器与混组织校验/自动拆包/lint/FK）"
+        "subject": "feat(ptom): route task_events writes through single writer and declare derived fields"
       }
     },
     {
@@ -53596,10 +53596,10 @@
         "meta/tests/service/field/test_field_policy.py"
       ],
       "last_change": {
-        "commit": "c3cf7ded",
-        "date": "2026-12-18",
+        "commit": "4b49f08f",
+        "date": "2026-12-25",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(wms): 执行 WM 主数据待办 MD-F1-F9（种子/校验位/编码预览/容器与混组织校验/自动拆包/lint/FK）"
+        "subject": "feat(ptom): route task_events writes through single writer and declare derived fields"
       }
     },
     {
@@ -53628,10 +53628,10 @@
         "meta/tests/service/field/test_field_policy.py"
       ],
       "last_change": {
-        "commit": "c3cf7ded",
-        "date": "2026-12-18",
+        "commit": "4b49f08f",
+        "date": "2026-12-25",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(wms): 执行 WM 主数据待办 MD-F1-F9（种子/校验位/编码预览/容器与混组织校验/自动拆包/lint/FK）"
+        "subject": "feat(ptom): route task_events writes through single writer and declare derived fields"
       }
     },
     {
@@ -53660,10 +53660,10 @@
         "meta/tests/service/field/test_field_policy.py"
       ],
       "last_change": {
-        "commit": "c3cf7ded",
-        "date": "2026-12-18",
+        "commit": "4b49f08f",
+        "date": "2026-12-25",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(wms): 执行 WM 主数据待办 MD-F1-F9（种子/校验位/编码预览/容器与混组织校验/自动拆包/lint/FK）"
+        "subject": "feat(ptom): route task_events writes through single writer and declare derived fields"
       }
     },
     {
@@ -53692,10 +53692,10 @@
         "meta/tests/service/field/test_field_policy.py"
       ],
       "last_change": {
-        "commit": "c3cf7ded",
-        "date": "2026-12-18",
+        "commit": "4b49f08f",
+        "date": "2026-12-25",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(wms): 执行 WM 主数据待办 MD-F1-F9（种子/校验位/编码预览/容器与混组织校验/自动拆包/lint/FK）"
+        "subject": "feat(ptom): route task_events writes through single writer and declare derived fields"
       }
     },
     {
@@ -53733,10 +53733,10 @@
         "meta/tests/service/transition/test_transition_all.py"
       ],
       "last_change": {
-        "commit": "c3cf7ded",
-        "date": "2026-12-18",
+        "commit": "4b49f08f",
+        "date": "2026-12-25",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(wms): 执行 WM 主数据待办 MD-F1-F9（种子/校验位/编码预览/容器与混组织校验/自动拆包/lint/FK）"
+        "subject": "feat(ptom): route task_events writes through single writer and declare derived fields"
       }
     },
     {
@@ -53776,10 +53776,10 @@
         "meta/tests/service/transition/test_transition_all.py"
       ],
       "last_change": {
-        "commit": "c3cf7ded",
-        "date": "2026-12-18",
+        "commit": "4b49f08f",
+        "date": "2026-12-25",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(wms): 执行 WM 主数据待办 MD-F1-F9（种子/校验位/编码预览/容器与混组织校验/自动拆包/lint/FK）"
+        "subject": "feat(ptom): route task_events writes through single writer and declare derived fields"
       }
     },
     {
@@ -53818,10 +53818,10 @@
         "meta/tests/service/transition/test_transition_all.py"
       ],
       "last_change": {
-        "commit": "c3cf7ded",
-        "date": "2026-12-18",
+        "commit": "4b49f08f",
+        "date": "2026-12-25",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(wms): 执行 WM 主数据待办 MD-F1-F9（种子/校验位/编码预览/容器与混组织校验/自动拆包/lint/FK）"
+        "subject": "feat(ptom): route task_events writes through single writer and declare derived fields"
       }
     },
     {
@@ -53858,10 +53858,10 @@
         "meta/tests/service/transition/test_transition_all.py"
       ],
       "last_change": {
-        "commit": "c3cf7ded",
-        "date": "2026-12-18",
+        "commit": "4b49f08f",
+        "date": "2026-12-25",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(wms): 执行 WM 主数据待办 MD-F1-F9（种子/校验位/编码预览/容器与混组织校验/自动拆包/lint/FK）"
+        "subject": "feat(ptom): route task_events writes through single writer and declare derived fields"
       }
     },
     {
@@ -53898,10 +53898,10 @@
         "meta/tests/service/transition/test_transition_all.py"
       ],
       "last_change": {
-        "commit": "c3cf7ded",
-        "date": "2026-12-18",
+        "commit": "4b49f08f",
+        "date": "2026-12-25",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(wms): 执行 WM 主数据待办 MD-F1-F9（种子/校验位/编码预览/容器与混组织校验/自动拆包/lint/FK）"
+        "subject": "feat(ptom): route task_events writes through single writer and declare derived fields"
       }
     },
     {
@@ -59077,10 +59077,10 @@
         "meta/tests/service/deletion/test_deletion_service.py"
       ],
       "last_change": {
-        "commit": "fe3efba2",
-        "date": "2026-12-16",
+        "commit": "4b49f08f",
+        "date": "2026-12-25",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(schema): B17 rule id in YAML with snapshot guard and lint gate"
+        "subject": "feat(ptom): route task_events writes through single writer and declare derived fields"
       }
     }
   ]

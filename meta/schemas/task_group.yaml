@@ -126,7 +126,7 @@ fields:
     db_column: group_type
     required: true
     max_length: 30
-    description: 分组类型（P2 新增 service_dispatch）
+    description: 分组类型（7 值受控枚举）
     enum_values:
       - value: warehouse_order
         label: 仓单

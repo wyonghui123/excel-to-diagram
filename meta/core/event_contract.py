@@ -81,6 +81,34 @@ def _is_iso_datetime(value: Any) -> bool:
     return True
 
 
+def attach_envelope(
+    payload: Any,
+    *,
+    event_name: str,
+    occurred_at: str,
+    actor: str = '',
+    subject_type: str = '',
+    subject_id: Any = '',
+    trace_id: str = '',
+    idempotency_key: str = '',
+) -> dict:
+    """把统一信封字段映射进事件 payload 副本（T2-09：不改老表列、不覆盖已有键）。"""
+    out = dict(payload) if isinstance(payload, dict) else {}
+    envelope = {
+        'event_name': event_name,
+        'occurred_at': occurred_at,
+        'actor': actor or '',
+        'subject_type': subject_type or '',
+        'subject_id': '' if subject_id in (None, '') else str(subject_id),
+        'trace_id': trace_id or '',
+        'idempotency_key': idempotency_key or '',
+    }
+    for key, value in envelope.items():
+        if out.get(key) in (None, ''):
+            out[key] = value
+    return out
+
+
 def validate_event_envelope(
     payload: Any,
     event_name: str,

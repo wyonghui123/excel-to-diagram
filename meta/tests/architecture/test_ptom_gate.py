@@ -34,10 +34,16 @@ def test_unknown_check_id_raises():
         ptom_gate.run_gate(_ROOT, checks=['PTOM-99'])
 
 
-def test_deferred_check_not_run_when_explicit():
-    report = ptom_gate.run_gate(_ROOT, checks=['PTOM-04'], strict=True)
-    assert report['checks']['PTOM-04']['status'] == 'not_run'
-    assert not report['ok']
+def test_all_checks_implemented_and_full_strict_passes():
+    assert set(ptom_gate.RULES) == set(ptom_gate.IMPLEMENTED)
+    assert ptom_gate.DEFERRED_BATCH == {}
+    report = ptom_gate.run_gate(_ROOT, strict=True)
+    assert not report.get('skipped_checks')
+    assert report['ok'], [
+        (i.get('rule_id'), i.get('file'), i.get('field'), i.get('message'))
+        for i in report.get('issues') or []
+        if i.get('severity') == 'ERROR' and not i.get('baseline_hit')
+    ]
 
 
 def test_scan_task_derivation_detects_direct_insert(tmp_path):
