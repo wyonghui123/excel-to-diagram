@@ -1040,7 +1040,7 @@ python d:\filework\test.py --file meta/tests/architecture/test_ptom_gate.py,meta
    - `python -m meta.tools.sync_schema --check --against snapshot --tracked-only`、`schema_lint`、`declaration_gate`。
 4. **提交切分**：① schema/config/代码/测试（无数据迁移执行）；② migration 文件 + 迁移测试（审核通过后执行本地库并验证）；两者分开 commit，便于 revert。若生产库需执行，按 `docs/MIGRATION_GUIDE.md` 走备份→执行→verify→灰度观察，未过评审不执行。
 
-**渠道 17 值决策**：本批保持 `channel_alert` 冻结桶（含 2 个 `after_sale_*` 追加值），不做迁出；若后续新建告警/通知模块，另立 `v6xx__channel_alert_task_migration.py`，将其迁出为通知事件并保留任务只读投影，ID/幂等键不变，属独立项目。
+**渠道 17 值决策**：本批保持 `channel_alert` 冻结桶（含 2 个 `after_sale_*` 追加值），不做迁出；若后续新建告警/通知模块，另立 `v6xx__channel_alert_task_migration.py`，将其迁出为通知事件并保留任务只读投影，ID/幂等键不变，属独立项目（实现方案细化见 §14.2 MM-06）。
 
 ### 13.2 MM-02：旁支任务表收敛方案（T3-04；先零 DDL 防护，再单独立项）
 
@@ -1063,7 +1063,7 @@ python d:\filework\test.py --file meta/tests/architecture/test_ptom_gate.py,meta
    - 回归：定位/补充 `meta/tests/service/deletion/*`（或该服务现有测试）用例断言多态子对象删除仍同步生效、无 `no such table` 警告。
 3. **P3 表级收敛（单独立项，需 migration）— 2026-12-25 已执行第一阶（见附录 Q）**
    - `project_tasks`：【复核结论】与 `spec-project-type-object-model-research-2026-10-31.md` Q3 / 本规格 FR-004 / 反模式 #24（计划层只产需求、不生成 `tasks`）一致：`project_tasks` **不与 `tasks` 合并**，被 12+ 表以 `project_task_id INTEGER` 外键引用，id 语义不可替换；故收敛路线改为「归 `plan_node` + 停写隐式建根任务 + 服务层禁直写」，零 DDL、无数据迁移，读方（`purchase_order_guard_service/labor_service/work_order_service/stock_segment_service`）无需改造。原「停写→双写→视图/回填 tasks」方案因与 Q3 冲突作废。
-   - `journey_tasks`：与 HR 入职/离场流程统一时治理；先冻结写路径（`journey_service` 唯一写者），迁移方案待流程模块评审，不在本批。
+   - `journey_tasks`：与 HR 入职/离场流程统一时治理；先冻结写路径（`journey_service` 唯一写者），迁移方案待流程模块评审，不在本批（实现方案细化见 §14.1 MM-05）。
    - `background_tasks`：若 P2 采用 retire 且确认无外部消费（全仓仅 `deletion_service` 1 处），不建表；如发现生产库有历史数据，另立数据清点 migration（只读导出归档后删除），不自动建表。
 4. **验收**：OC-08 strict PASS；无新增写者；`background_tasks` 相关日志无 `no such table`；零 DDL 批次只改配置/代码/测试；P3 均单独立项评审。
 
@@ -1087,6 +1087,146 @@ python d:\filework\test.py --file meta/tests/architecture/test_ptom_gate.py,meta
 
 - 现状：`task_group.group_type` 7 值枚举（`warehouse_order/pick_batch/count_batch/production_dispatch/vas_batch/transport_trip/load_batch`）；`service_dispatch` 仅历史描述漂移（已在附录 O 清理），迁移种子中无该值；`ptom_governance.group_kind_matrix.service_dispatch` 已决策 `{decision: not_added_no_migration, owner: platform-governance}`，PTOM-04 校验闭环。
 - 结论：**不补枚举、不做迁移**；如未来出现真实派工场景，另立 `v6xx__task_group_service_dispatch_enum.py`：`task_group.yaml` 枚举 + `group_kind_matrix.group_types` 同步 + `sync_schema --generate` CHECK 重建 + seed profile `allowed_group_types` 补值 + 迁移测试，按迁移流程执行。
+
+---
+
+## 14. 剩余两项收敛实现方案细化（M3-R 专项，待评审；2026-12-25）
+
+> 范围 = §13.2 P3 剩余专项：① `journey_tasks` 与入离职流程并轨（MM-05）；② 渠道 17+5（含 2 个 `after_sale_*` 共 24 值）迁出告警模块（MM-06）。
+> 原则：零 DDL 优先；每批独立 commit 可 revert；迁移文件不碰历史（v590/v609/v614/v693 只读）；`migration_policy`/`migration_lint` 契约齐全（`migrate_pg`/`requires_tables`/`prerequisites`/`verify`/`rollback`）；测试唯一入口 `python d:\filework\test.py --file ...`；每项须评审通过后才写 migration / 执行数据迁移。
+
+### 14.1 MM-05：`journey_tasks` 与入离职流程并轨
+
+#### 14.1.1 现状证据（实测）
+
+| 维度 | 事实 | 证据 |
+|---|---|---|
+| 父对象 `journey` | 5 态 `draft/in_progress/on_hold/completed/cancelled`；`process_instance_id` 必填（流程状态为唯一真源）；`journey_type ∈ {onboarding, offboarding, transfer, mobility}` | `meta/schemas/journey.yaml`、`journey_service.py` L37-54 |
+| 子表 `journey_task` | int 自增 id、`journey_id` 必填、`task_code`（标准 `account_provision/asset_issue/asset_return/access_revoke/training/knowledge_transfer/settlement/qualification_archive/other`，可码表扩展）、`task_name`、`assignee_role`、`due_date`、6 态 `pending/in_progress/completed/blocked/skipped/cancelled`、`is_blocking`（SS17 离场阻断唯一真源）、`completed_at`、`remark`；`skip_auto_menu: true`（无独立菜单/API） | `meta/schemas/journey_task.yaml` L18-273 |
+| 写路径（唯一） | `meta/services/journey_service.py`：`_insert_task` L104-119、`create_journey` L122-196、`complete_task` L199-232（仅 UPDATE status/completed_at/remark）、`complete_journey` L247-288（仅 UPDATE journeys）；OC-08 `legacy_aux_tasks.journey_task.writers=[meta/services/journey_service.py]`、`legacy_target: readonly_until_migration` | `ptom_governance.yaml` `object_contract.legacy_aux_tasks` |
+| 业务入口 | `employee_lifecycle_service.py` 4 处 `create_journey_best_effort`：hire→`onboarding`（L253）、transfer 两条路径→`transfer`（L358/L479）、terminate→`offboarding`（L660）；`create_journey_best_effort` 尽力而为，失败返回 `None` 不阻断主事务 | `employee_lifecycle_support.py` L225-255、`employee_lifecycle_service.py` |
+| 模板 | `JOURNEY_TEMPLATES` 3 模板 9 项：onboarding 3（`onboarding_document/access_provision/probation_goal`）、transfer 3（`work_handover/access_update/payroll_notice`）、offboarding 3（`asset_return`/`access_revoke` 为 `is_blocking=True`、`final_payroll`）；**缺 `mobility` 模板**（`JOURNEY_TYPES` 有 `mobility`，生成 0 项清单） | `employee_lifecycle_support.py` L40-65 |
+| **缺口：阻断闭环未接线** | `complete_task` / `complete_journey` 在生产代码**无调用方**（全仓仅 `test_journey_service.py` 调用）；`if __name__ == '__main__'` 之外无 API/服务引用 `journey_service`（仅 `employee_lifecycle_support` 导入 `create_journey`）。即：离场阻断 gate 仅在直接调 `complete_journey` 时生效，terminate 流程当前不会触发 | grep `complete_journey(` / `from meta.services.journey_service import`（2026-12-25） |
+| 事件 | outbox：`journey.created` / `journey.task_completed` / `journey.completed`（C8）；`complete_journey(force=True)` 事件 payload 记 `forced` 与 `open_blocking_tasks` | `journey_service.py` L66-81、L179-189、L224-229、L278-286 |
+| 守卫/测试 | `test_journey_service.py` 7 用例；`test_hire_flow.py`、`test_transfer_same_legal.py`、`test_terminate_offboarding.py`；`test_task_derivation_guard.py`（wrapper SQL 参数位盲区）、`test_status_write_boundary.py`（`journey_service.py: 2`）；`journey_task.yaml` 头注释 `blocking_flag` 残留 vs 字段 `is_blocking`（PTOM-07 `step_terms.journey_task_blocking_flag_desc: legacy_comment_baseline`） | 实测 |
+| PTOM 定位 | §11.1「流程子表，非执行实例」；§11.4：「不得将其晋升为第二套执行任务系统；如未来需要执行能力，必须建 `tasks` 行并回指 `journey_task`」 | 本规格 §11 |
+
+#### 14.1.2 并轨决策（评审二选一）
+
+| 选项 | 结论 | 说明 |
+|---|---|---|
+| **D1（推荐）保留为流程清单子表，并轨 `process_instance` 流程域闭环** | 采纳 | `journey_task` = 入转调离清单项（checklist item），语义≠可执行任务：`is_blocking` 离场阻断门、`assignee_role` 角色分派、`task_code` 模板编码；不并入 `tasks`、禁扩 `executor_type/assignee_user_id/task_kind` 等执行内核字段。终态治理：新增 archetype `process_checklist`（`auto_int/state_required/closure`），`objects.journey_task` 由 `legacy_aux_task` 移出；OC-08 保留「仅 `journey_service.py` 可写 `journey_tasks`」白名单并新增「禁增执行内核字段」扫描（照 P3 `project_task`→`plan_node` 的收敛范式，附录 Q）。 |
+| D2（备选）并入 `tasks`：每清单项 1 条 `tasks` 行 + `journey_tasks` 保留为阻断真源 | 仅在评审明确要求「入离职清单进统一任务中心」时启用 | 需新增 `task_kind`（建议 `hr_journey_checklist`，同步 profile/桶/枚举 CHECK）+ 幂等映射 + 状态映射；详见 14.1.4 迁移预案。成本高、双写一致性风险大。 |
+
+#### 14.1.3 D1 实施任务（按批，每批独立 commit）
+
+| 批次 | 任务 | 改动点 | 验收 |
+|---|---|---|---|
+| J1 语义/文档收口（零 DDL） | ① `journey_task.yaml` 头注释/描述 `blocking_flag`→`is_blocking`，描述补「流程清单项（非执行任务），不挂执行器/工序」；② `ptom_governance.step_terms.journey_task_blocking_flag_desc` 基线清空；③ 本规格 §11 对应行补「流程清单项」限定 | `meta/schemas/journey_task.yaml`、`meta/config/ptom_governance.yaml`、本规格 | `ptom_gate --strict` 22/22；PTOM-07 步骤术语测试通过 |
+| J2 写口/读口守卫 | ① OC-08 维持 `journey_task.writers=[meta/services/journey_service.py]`（只减不增）；② `test_task_derivation_guard.py` 任务类表白名单登记 `journey_tasks` 并标注「流程子表，非执行实例」，补 `_tenant_scoped_execute` wrapper SQL 参数位扫描用例（现状盲区见 §11.5） | `meta/tests/architecture/test_task_derivation_guard.py`、`ptom_governance.yaml` | `python d:\filework\test.py --file meta/tests/architecture/test_task_derivation_guard.py` |
+| J3 模板声明化 + 缺型补齐 | ① `JOURNEY_TEMPLATES` 从 Python 常量抽为声明式配置 `meta/config/journey_templates.yaml`（键：journey_type → `[{task_code, task_name, assignee_role, due_days, is_blocking}]`）；② 补 `mobility` 模板（或显式 `mobility: []` + 校验告警），`JOURNEY_TYPES` 与模板键一致性校验；③ `create_journey_best_effort` 改读配置并复用 `create_journey` 必填校验 | `employee_lifecycle_support.py`、新增配置文件、相关测试 | `test_journey_service.py`、`test_hire_flow.py`、`test_transfer_same_legal.py`、`test_terminate_offboarding.py` 全绿 |
+| J4 阻断闭环接线 | ① terminate/offboarding 完成路径调用 `complete_journey`（捕获 `JourneyError('blocking_tasks_open')` 转业务错误码或按评审 decided 策略；`force` 需权限+审计）；② `process_instance` 到达 `completed/rejected/withdrawn` 时同步旅程状态（映射表见下）；③ 新增用例覆盖「未完成阻断任务→离场被拒」「完成后→通过」「force→事件记 `forced`」 | `employee_lifecycle_service.py`、`journey_service.py`（可能 `process_instance_service.py`） | 新增/更新用例：离场拒绝/放行/force 三条路径 |
+| J5 终态归类（评审后） | 若维持 D1：`ptom_governance` 增 `process_checklist` 原型、`objects.journey_task` 移出 `legacy_aux_tasks`、OC-08 新增「禁扩执行字段」扫描、`legacy_aux_tasks` 仅剩 `background_tasks/task_run`；若选 D2：走 14.1.4 迁移 | `ptom_governance.yaml`、`ptom_gate.py`、`test_ptom_object_boundary_guard.py`、本规格附录 | `ptom_gate --strict`；边界守卫测试通过 |
+
+**J4 状态映射（`process_instance` → `journey`）**
+
+| process_instance 状态 | journey 动作 | journey_task 影响 |
+|---|---|---|
+| `draft`/`in_progress`/`pending_approval`/`approved`/`approved_waiting`/`processing`/`failed`/`reactivated` | 旅程保持 `draft`/`in_progress` | 不变 |
+| `completed` | 调 `complete_journey`（存在未完成 `is_blocking=1` 清单项则拒绝，`force=True` 才越权） | 未完成阻断项需先 `complete_task` |
+| `rejected`/`withdrawn`/`cancelled`/`corrected`/`reversed` | 旅程置 `cancelled`（不触发 `journey.completed`） | 未完成项置 `cancelled`（不删行） |
+
+**J4 风险控制**：离场由「不阻断」变为「可能拒绝」属语义变更，建议配置开关（如 `journey_blocking_gate: warn|enforce`，默认 `enforce`，灰度按租户），评审确认后实施；`force=True` 必须写审计（`remark` + outbox `forced=true`）。
+
+#### 14.1.4 D2 迁移预案（仅选 D2 时启用，v694；不选则本节不执行）
+
+1. **枚举与 profile**：`task.yaml` `task_kind` 新增 `hr_journey_checklist`（label「入离职清单项」，同步 `task_kind_profiles` 种子 `category='process'`、`allowed_group_types=[]`、`PTOM-11` 桶新增 `journey` 或归 `shared_service`，评审定）；`generated_schema.sql` CHECK 重放。
+2. **幂等映射**：`tasks.id = uuid5(<固定命名空间>, 'journey_task:%s' % journey_task.id)`（对齐 `notification_task_bridge.inbox_task_id` 做法）；`tasks.origin_key = 'journey_task:<journey_task_id>:<task_code>'`；`tasks.inputs = {journey_task_id, journey_id, task_code, assignee_role, is_blocking, legacy: 'journey_tasks'}`；`tasks.parent_task_id = NULL`；`title = task_name`；`due_at = due_date`；`executor_type='human'`、`task_kind='hr_journey_checklist'`。
+3. **状态映射**：`pending→pending`、`in_progress→in_progress`、`completed→completed`、`blocked→blocked`、`cancelled→cancelled`、`skipped→cancelled`（payload 记 `legacy_status`；按 `task_state_machine` 合法值逐项核对，不合法走 `cancelled`）。
+4. **迁移 `v694__journey_task_checklist.py`**：`MIGRATION_NAME='v694__journey_task_checklist'`；`requires_tables() -> ['journeys','journey_tasks','tasks']`；`prerequisites() -> []`；`migrate(db_path, skip_backup=False)` 单事务、先查后插（幂等 `[SKIP]`）；`migrate_pg(data_source)` 经 `meta.migrations._pg_migration_shim.run_pg_migration_conn`；`verify(db_path)` 断言：① 每个 `journey_tasks` 行恰 1 条 `tasks`（or 行数一致）；② `origin_key` 唯一且含原 `journey_task_id`；③ `is_blocking` 在 `journey_tasks` 未变且 `inputs` 一致；④ 无孤儿 `inputs.journey_task_id`；`rollback(db_path)` = 删除 `origin_key LIKE 'journey_task:%'` 的 tasks（只删本迁移创建且 `origin_key` 匹配行），不删 `journey_tasks` 任何行。
+5. **写路径切换**：`journey_service.create_journey` 插入 journey_task 后同步建 tasks 行（同事务）；`complete_task` 双写 `tasks.status`（或由 tasks 事件回写—评审）；`complete_journey` 仍只认 `journey_tasks.is_blocking` 为唯一 gate。
+6. **读方**：统一待办列表读 `inputs.journey_task_id` 回链；不删 `journey_tasks`；`journey_task` 保留 1 个版本后评审是否退役。
+7. **测试**：新增 `meta/tests/migrations/test_v694_journey_task_checklist.py`（正向+幂等重放+downgrade+verify 失败路径）；`metadata_gate --steps migration_policy,migration_lint` 通过。
+
+#### 14.1.5 验收与回滚（D1）
+
+- 命令：`python d:\filework\test.py --file meta/tests/service/journey/test_journey_service.py`；`python d:\filework\test.py --file meta/tests/service/terminate/test_terminate_offboarding.py`；`python d:\filework\test.py --file meta/tests/architecture/test_task_derivation_guard.py`；`python -m meta.tools.ptom_gate --strict`。
+- 断言：`journey_tasks` 唯一写者仍为 `journey_service.py`；`mobility` 模板可生成清单；terminate 在未完成阻断项时被拒、完成/force 路径符合映射；无新增任务表/执行字段。
+- 回滚：J1/J2/J3/J5 只改配置/文档/测试可单 commit revert；J4 可通过 `journey_blocking_gate=warn` 降级，不丢数据。
+
+### 14.2 MM-06：渠道告警 24 个 `task_kind` 迁出告警模块（`channel_alert` 桶）
+
+#### 14.2.1 现状证据（实测）
+
+| 维度 | 事实 |
+|---|---|
+| 值清单（24） | 17 个 `channel_*`：`channel_off_shelf/channel_map_missing/channel_status_unmapped/channel_address_decrypt_failed/channel_order_exception/channel_stock_sync_failed/channel_waybill_failed/channel_ship_overdue/channel_collection_overdue/channel_false_shipment_risk/channel_invoice_upload/channel_privacy_number_expiry/channel_presale_due/channel_after_sale_deadline/channel_arbitration/channel_settlement_diff/channel_auth_expiry`；5 个渠道/门店异常：`atp_calibrate/offline_conflict/store_short_pick/promise_recalc/pickup_slot_release`；2 个全渠道售后：`after_sale_deadline/after_sale_arbitration` |
+| 定义载体 | `task.yaml` `task_kind.enum_values`（L293-362 区段，labels/colors 齐全）；`generated_schema.sql` `tasks.task_kind CHECK`（53 值）；`ptom_governance.task_kind_policy.buckets.channel_alert`（24 值，`frozen_buckets` 含 `channel_alert`）；迁移谱系 v590（29 kinds + `B2C_PROFILE_META` L66-82）、v609（追加 after_sale 2 并重列 `ALL_TASK_KINDS`）、v614（`TASK_KINDS`）、v693（大写 5 值改名，24 值原样保留） |
+| 写者（12 文件，实测） | `channel_inventory_sync_service.py`→`channel_off_shelf`/`channel_stock_sync_failed`；`channel_invoice_service.py`→`channel_invoice_upload`；`channel_settlement_service.py`→`channel_settlement_diff`；`channel_waybill_service.py`→`channel_waybill_failed`+`channel_order_exception`；`channel_order_change_service.py`→`channel_order_exception`；`channel_after_sale_bridge.py`→`channel_map_missing`+`channel_order_exception`；`channel_after_sale_sync.py`→`channel_map_missing/channel_order_exception/channel_status_unmapped/channel_arbitration/channel_after_sale_deadline`；`omni_order_flow_service.py`/`omni_order_change_service.py`→`channel_order_exception`；`omni_after_sale_service.py`→`channel_order_exception/after_sale_deadline/after_sale_arbitration`；`omni_order_rule_service.py`→`channel_order_exception`（默认 L747）；`omni_promise_service.py`→`store_short_pick/promise_recalc`；`retail_transaction_service.py`→`offline_conflict`；`omni_pickup_service.py`→`pickup_slot_release` |
+| 预留无写者（8） | `atp_calibrate`、`channel_address_decrypt_failed`、`channel_ship_overdue`、`channel_collection_overdue`、`channel_false_shipment_risk`、`channel_privacy_number_expiry`、`channel_presale_due`、`channel_auth_expiry`（meta/services 无创建点，仅 schema/迁移/配置与 `omni_store_fulfillment_service.STORE_TASK_KINDS` L11-16、`omni_kpi_service.kind_list` L196 引用） |
+| 读方 | `omni_read_model_service.py` L333-365（`type='exception' OR task_kind LIKE 'channel%'`，读 `inputs.biz_type/biz_id`）；`omni_kpi_service.py` L196/L269-276（kind_list / `offline_conflict`）；`omni_store_fulfillment_service.py` L11-16 `STORE_TASK_KINDS`；通用任务中心/任务 API；17 个测试文件 |
+| 目标载体现状 | `spec-notification-task-alert.md` §5.1/§6.1 已决策「alert 不建独立运行时表 = `change_event` 加 `severity` + `acknowledged_by`；alert_rule = 配置」；但 `change_event.yaml`/`change_events`（`generated_schema.sql` L2076-2096）**当前无 `severity`/`acknowledged_by`/`acknowledged_at` 列**；消息中心已有 `notification_inbox` + `notification_task_bridge`（inbox→task 确定性 uuid5，任务唯一真源 `tasks`） |
+| 读方陷阱 | `after_sale_*` 不带 `channel_` 前缀，`LIKE 'channel%'` 覆盖不到，现靠 `type='exception'` 兜住；迁移必须按 24 值精确清单，不能按前缀 |
+
+#### 14.2.2 目标模型决策（评审二选一）
+
+| 选项 | 结论 | 说明 |
+|---|---|---|
+| **A1（推荐）`change_events` 扩为业务告警事件账 + 通知中心 + 按需派生 tasks 投影** | 采纳 | 对齐 `spec-notification-task-alert.md` §6.1 与 `notification_task_bridge` 既有模式：① 事件账 `change_events`（`object_type='alert'`，`event_type=<alert_type>`）新增列 `severity`（`critical/major/minor/info`）、`acknowledged_by`、`acknowledged_at`、`dedupe_key`（原 `tasks.code`，租户内唯一）；② 24 值迁入配置 `meta/config/alert_types.yaml`（`alert_type → {label, color, severity, action_required, assignee_role, legacy_task_kind}`），不再占 `task_kind` 枚举；③ 需要人工动作的告警（原 `exception`/`process` 类）经通知桥派生 1 条 `tasks` 行，统一 `task_kind='alert_followup'`（新增 1 值替代 24 值），`tasks.id = uuid5(固定命名空间, 'alert:' + dedupe_key)`、`code`/幂等键与存量保持一致；④ 存量 `tasks` 行保留 1 个版本作为只读投影（`inputs.alert_event_id` 回指）。 |
+| A2（备选）新建独立 `alert_events` 表/BO | 仅评审认为 `change_events`（对象变更通知语义）不适合承载告警时启用 | 需新 schema/DDL/API/权限/索引 + 迁移；与既有设计文档 §6.1「不建独立表」相悖，成本更高。 |
+
+**告警类型与旧 task_kind 映射（`alert_types.yaml` 骨架，评审确认 severity/角色）**
+
+| alert_type（=旧 task_kind） | severity 建议 | action_required | 备注 |
+|---|---|---|---|
+| `channel_order_exception`/`channel_waybill_failed`/`channel_stock_sync_failed`/`channel_invoice_upload`/`channel_settlement_diff`/`channel_map_missing`/`channel_status_unmapped`/`channel_arbitration`/`after_sale_arbitration` | major | true | 原 `exception` 类，需人工处理 |
+| `channel_off_shelf`/`channel_after_sale_deadline`/`after_sale_deadline`/`store_short_pick`/`offline_conflict`/`atp_calibrate` | minor~major | true（按门店/渠道域） | 门店工作台待办（`STORE_TASK_KINDS` 读方） |
+| `pickup_slot_release`/`promise_recalc`/`channel_presale_due`/`channel_privacy_number_expiry`/`channel_auth_expiry`/`channel_ship_overdue`/`channel_collection_overdue`/`channel_false_shipment_risk`/`channel_address_decrypt_failed` | info~major | 视规则；无写者 8 值中 6 个可标 false | 预留值对照评审定 |
+
+> 注：上表 severity/action_required 为建议初值，评审按现有任务 `inputs` 与前端展示确认后固化到 `alert_types.yaml`。
+
+#### 14.2.3 实施批次（S1–S5，每批独立 commit）
+
+| 批次 | 内容 | 改动点 | 验收 |
+|---|---|---|---|
+| S1 告警事件模型（DDL：v694 加列，不删值） | ① `change_event.yaml` 增 `severity/acknowledged_by/acknowledged_at/dedupe_key` 字段 + `generated_schema.sql` 重放；② `v694__change_event_alert_fields.py`（`ALTER TABLE ADD COLUMN` ×3 + `dedupe_key` + 租户唯一索引；`migrate_pg`；幂等；`verify` 列/索引存在）；③ `meta/config/alert_types.yaml`（24 值）；④ `AlertEventService.report(alert_type, biz_type, biz_id, dedupe_key, severity, payload, action_required)`：写 `change_events(object_type='alert')`，按 `dedupe_key` 幂等 upsert/聚合；`action_required=True` 时经 `notification_task_bridge` 派生 tasks（`task_kind='alert_followup'`） | `change_event.yaml`、`generated_schema.sql`、`meta/migrations/v694__change_event_alert_fields.py`、`meta/config/alert_types.yaml`、新 `meta/services/alert_event_service.py`、`task.yaml`（+`alert_followup` 枚举/profile/桶） | `ptom_gate --strict`；`metadata_gate --steps migration_policy,migration_lint`；`test_alert_event_service.py` 新用例；`sync_schema --check`、`schema_lint` |
+| S2 存量迁移（评审通过后才执行） | `v694/v695__channel_alert_task_migration.py`（编号按 S1 占位顺延）：① 备份 + sha256；② 校验 24 值 tasks 计数与 `code` 非空；③ 逐行写入 `change_events`（`object_type='alert'`、`event_type=task_kind`、`payload={legacy_code, legacy_task_kind, biz_type, biz_id, inputs, status_legacy, source:'v69x'}`、`dedupe_key=code`）；④ `tasks.inputs` 增 `alert_event_id`（不覆盖已有键，原地合并）；⑤ `task_kind_profiles` 24 行置 `is_enabled=0`（先停用不删） | 迁移文件 + 迁移测试 `test_v69x_channel_alert_task_migration.py` | 迁移测试：正向/幂等重放/`verify`/rollback |
+| S3 写者切换（12 文件 → `AlertEventService`） | 上述 12 个写点改为 `AlertEventService.report(alert_type=原 task_kind, dedupe_key=原 code, ...)`；行为保持：`action_required=true` 时派生 tasks（`alert_followup`）并回填 `inputs.alert_event_id`；无需任务的动作仅进事件账+通知/收件箱；同 `ds` 事务内完成；outbox/通知仍走 `change_notification_service` | 12 个服务文件 | 17 个相关测试文件全绿（见 14.2.5） |
+| S4 读方改造 | ① `omni_read_model_service` 改读 `change_events(object_type='alert')` + 回退兼容 `tasks.inputs.alert_event_id`；② `omni_kpi_service` 指标按 `event_type`（保留 `offline_conflict` 口径映射）；③ `omni_store_fulfillment_service.STORE_TASK_KINDS` 移除 6 个 channel/atp 值（按告警投影读）；④ 前端如硬编码旧枚举标签，改读 `alert_types.yaml` 生成物（待核对 `src/`） | 读方服务 + 前端（如有） | 读模型/视图/KPI/门店工作台测试通过 |
+| S5 枚举/桶收口（v695，评审后） | ① `task.yaml` 删 24 值（保留 `alert_followup` 后 task_kind 净变化 −23）；`generated_schema.sql` CHECK 重建；② `ptom_governance.task_kind_policy`：`channel_alert` 清空/移除、`frozen_buckets` 调整（PTOM-11 规则同步修订，避免「buckets 必须覆盖 schema 枚举」冲突）；③ `task_kind_profiles` 24 行在下个版本删除（单独 migration 或合入）；④ 新增门禁：扫描 `meta/services/**/*.py` 禁止再以 24 值写 `tasks.task_kind`（照 OC-08 写法） | `task.yaml`、`generated_schema.sql`、`ptom_governance.yaml`、`ptom_gate.py`、`meta/migrations/v695__task_kind_channel_alert_retire.py` | `ptom_gate --strict`；`metadata_gate`；迁移测试 |
+
+**迁移 `v69x__channel_alert_task_migration.py` 设计要点**
+
+- 契约：`MIGRATION_NAME`、`requires_tables() -> ['tasks','change_events','task_kind_profiles','enum_values']`、`prerequisites() -> []`、`migrate(db_path, skip_backup=False)`、`migrate_pg(data_source)`、`verify(db_path)`、`rollback(db_path)`（别名 `downgrade`）；`migrate_pg` 走 `meta.migrations._pg_migration_shim.run_pg_migration_conn`。
+- 幂等：SQLite 用 `BEGIN IMMEDIATE`；`change_events` 以 `(tenant_id, dedupe_key)` 判重后插入；`tasks.inputs` 用 JSON merge（已有 `alert_event_id` 则 `[SKIP]`）；重复执行应 0 行变化。
+- `verify`：① `tasks` 中 24 值行数 = `change_events(object_type='alert', payload.source='v69x')` 去重 `dedupe_key` 行数（按 code 一对一）；② `tasks.inputs` 含 `alert_event_id` 且指向存在行；③ `task_kind_profiles` 24 行 `is_enabled=0`；④ 其它 29 种 task_kind 行数不变；⑤ S5 后额外断言 `tasks.task_kind` 不含 24 值、DDL CHECK 不含 24 值。
+- `rollback`：删除本次 `source='v69x'` 告警事件、恢复 24 行 profile `is_enabled=1`、删除 `tasks.inputs` 中 `alert_event_id` 键（保留原键）；`tasks` 原行未删故完整回滚；S5 回滚重建 CHECK/枚举/profile。
+- 禁止：不改历史迁移（v590/v609/v614/v693 文本）；不改 tasks.status/title/created_at；不删存量 tasks 行（只读投影保留 1 个版本，下版本评审是否物理清理）。
+
+#### 14.2.4 读方/写者核对清单（切换前必须逐项打勾）
+
+- [ ] 全仓 grep 24 个字面量，确认写点/读点/测试点无遗漏（当前写点 12 文件、读点 3 服务、测试 17 文件）。
+- [ ] `omni_read_model_service` 的 `LIKE 'channel%'` 改为精确 `event_type IN (...)` 或 `object_type='alert'`，并覆盖 `after_sale_*`、`atp_calibrate`、`store_short_pick` 等 5 非 `channel_` 值。
+- [ ] `omni_kpi_service` 指标口径与 `offline_conflict` 计数映射到新 `event_type`。
+- [ ] `omni_store_fulfillment_service.STORE_TASK_KINDS` 与门店工作台待办来源切换。
+- [ ] 8 个预留无写者值：S1 直接入 `alert_types.yaml`（可标 `action_required=false`），S5 从 task_kind 枚举删除；无数据风险。
+- [ ] `after_sale_*` 2 值（`omni_after_sale_service` 写）与 `channel_after_sale_deadline/channel_arbitration`（`channel_after_sale_sync` 写）按 24 值清单一起迁，不留 `channel_alert` 桶残余。
+
+#### 14.2.5 验收命令与回滚
+
+- 迁移测试：`python d:\filework\test.py --file meta/tests/migrations/test_v69x_channel_alert_task_migration.py`（正向/幂等/verify/rollback）。
+- 服务回归（代表集，切换后全跑）：`meta/tests/ecommerce/test_channel_inventory_sync.py`、`test_channel_waybill_service.py`、`test_channel_order_change_service.py`、`test_ecommerce_settlement_service.py`、`test_channel_rule_service.py`；`meta/tests/omni/test_omni_promise_service.py`、`test_omni_after_sale_service.py`、`test_omni_after_sale_p0.py`、`test_omni_order_flow_service.py`、`test_omni_pickup_service.py`、`test_omni_read_model_service.py`、`test_omni_read_model_views.py`、`test_omni_task_kind_extension.py`、`test_omni_rule_engine.py`、`test_omni_ssot_guard.py`、`test_omni_e2e_regression.py`；`meta/tests/service/retail/test_retail_offline_transaction.py`。
+- 门禁：`python -m meta.tools.ptom_gate --strict`；`python -m meta.tools.metadata_gate --steps migration_policy,migration_lint`；`python -m meta.tools.schema_lint`；`python -m meta.tools.sync_schema --check --against snapshot --tracked-only`。
+- 回滚：每批独立 commit；S2/S5 rollback 见上；S3 可先以配置开关 `alert_events_new_write: off` 回退旧直写路径（双轨期保留旧写者 1 个版本）。
+
+#### 14.2.6 未决问题（评审输入）
+
+1. 告警事件账载体：A1 扩展 `change_events`（推荐） vs A2 新表 `alert_events`。
+2. 统一待办 `task_kind` 命名：`alert_followup`（推荐） vs 其他；是否需要 `alert_task` 中英标签与颜色。
+3. 迁出范围：24 值一次迁（推荐，含 2 个 `after_sale_*` 与 8 个预留无写者值） vs 先 17+5 两批。
+4. severity / action_required / assignee_role 的逐值映射与通知订阅规则归属（`alert_types.yaml` vs notification rules）。
+5. PTOM-11 `frozen_buckets/channel_alert` 解除冻结与 `alert_types.yaml` 新清单校验规则（需同步改 `ptom_gate._check_ptom11` 映射）。
+6. 存量 `tasks` 只读投影保留期限（1 个版本后是否物理清理、是否保留审计快照）。
 
 ---
 
@@ -1386,7 +1526,7 @@ python d:\filework\test.py --file meta/tests/architecture/test_ptom_gate.py,meta
 | P5 | MM-03/MM-04 | 维持 `asset_tasks` 永久 `pk_exception` + reason（附录 O）；`service_dispatch` 维持 `not_added_no_migration`（无 DDL）；本批不改 | PTOM-04/OC-02 PASS |
 | P6 | 生成物/测试 | 重放 `generated_schema.sql`、`rule_catalog.json`、`bo_capability_matrix.yaml`；`gen_state_field_matrix`/`sync_state_catalog` 一致 | `test_ptom_object_boundary_guard.py` 13 passed；`test_v693_task_kind_cleanup.py` 3 passed；`test_performance_flow.py` 6 passed |
 
-**未闭环（P3 其余项）**：`project_tasks` 收敛已于 2026-12-25 按附录 Q 执行（归 `plan_node` + 停写隐式建根任务，零 DDL，读方无需改造）；`journey_tasks` 与入离职流程并轨、渠道 17+5 值迁出告警模块另立项。历史数据库执行 v693 需先备份并跑 `verify()`（本地测试库已由迁移测试覆盖，未对开发库直接执行）。
+**未闭环（P3 其余项）**：`project_tasks` 收敛已于 2026-12-25 按附录 Q 执行（归 `plan_node` + 停写隐式建根任务，零 DDL，读方无需改造）；`journey_tasks` 与入离职流程并轨、渠道 17+5 值迁出告警模块的实现方案已细化至 §14（MM-05/MM-06），待评审后实施。历史数据库执行 v693 需先备份并跑 `verify()`（本地测试库已由迁移测试覆盖，未对开发库直接执行）。
 
 ## 附录 Q：P3 `project_tasks` 收敛执行记录（2026-12-25）
 

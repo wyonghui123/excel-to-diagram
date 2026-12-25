@@ -6,7 +6,7 @@
 
 ## （根目录） (514)
 
-- [平台流程/任务/案例/事件对象模型单一事实规格（PTOM，v1，2026-12-24）](spec-platform-task-case-workflow-model-2026-12-24.md) · 1410 行 · 2026-12-25
+- [平台流程/任务/案例/事件对象模型单一事实规格（PTOM，v1，2026-12-24）](spec-platform-task-case-workflow-model-2026-12-24.md) · 1550 行 · 2026-12-25
 - [领域事务/业务流程级 BO 层单一事实收口规格（DTBO，v1，2026-12-24）](spec-domain-transaction-bo-ssot-2026-12-24.md) · 723 行 · 2026-12-25
 - [Spec：租户防线通用化到全部 BO 类型 + 身份声明单一事实审视](spec-tenant-bo-generalization-2026-12-24.md) · 774 行 · 2026-12-24
 - [Spec：租户旧防线失效收口（应用层隔离强硬化）](spec-tenant-defense-hardening-2026-12-23.md) · 223 行 · 2026-12-23
@@ -544,8 +544,8 @@
 
 ## inv2-reservation-atp (2)
 
-- [INV-2 实现规格：库存段、预留与 ATP](inv2-reservation-atp/spec.md) — 已实施 · 593 行 · 2026-11-05
-- [INV-2 任务分解：库存段、预留与 ATP](inv2-reservation-atp/tasks.md) — 已实施（2026-11- · 280 行 · 2026-11-04
+- [INV-2 任务分解：库存段、预留与 ATP](inv2-reservation-atp/tasks.md) — 已实施（2026-11- · 280 行 · 2026-12-25
+- [INV-2 实现规格：库存段、预留与 ATP](inv2-reservation-atp/spec.md) — 已实施 · 593 行 · 2026-12-25
 
 ## key-template-user-editable (1)
 
