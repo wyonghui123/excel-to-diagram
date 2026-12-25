@@ -70,7 +70,7 @@
      维护的只读缓存（写/读白名单由 PT-09 全量扫描生成基线 + 人工审核；业务前置/展示可读，
      禁止替代审批判定或权限判断，禁止业务服务新增直写）。
    - 治理控制面审批（governance_approval_requests/decisions）独立命名，禁止业务域复用。
-   - custom_domain_approval 登记（17 项）必须逐项给出豁免理由 + 统一审计/事件 + 只读投影；
+   - custom_domain_approval 登记（18 项）必须逐项给出豁免理由 + 统一审计/事件 + 只读投影；
      新增审批候选必须接通用引擎或登记，否则门禁失败。
 
 8. 事件（PTOM-10）：五分账唯一职责表（audit_logs 通用审计流水[字段级+操作/审批/Agent] /
@@ -90,7 +90,7 @@
     状态枚举一致性、case 过账/汇总来源、task_kind 词表 lint；全部 "基线只减不增 + 豁免带
     owner/reason/expires_on/approved_by"；不得洗绿；接入 metadata_gate GateStep 与 pre-commit。
 
-11. 批次：M0 文档+守卫（零 DDL）→ M1 审批收口（PF-02 + 17 项分类）→ M2 流程/事件/案例 →
+11. 批次：M0 文档+守卫（零 DDL）→ M1 审批收口（PF-02 + 18 项分类）→ M2 流程/事件/案例 →
     M3 task_kind/step/task_group 收敛。每批独立 commit，可 revert；DDL 零 diff；
     任务级 WBS（T0-xx..T3-xx）见 §12，实现顺序/依赖/验收以 §12 为准。
 
@@ -110,7 +110,7 @@
 
 1. **任务类对象命名过载**：`tasks / task_templates / task_groups / task_exceptions / task_dependencies / task_runs / project_tasks / journey_tasks / warehouse_tasks / production_tasks / asset_tasks`，中文都叫"任务"。
 2. **流程实例双轨**：`workflow_run`（技术编排、无状态派生）vs `process_instance`（业务可见、13 态、自带审批），命名与适用边界缺统一口径。
-3. **审批多套并存**：通用任务审批引擎（31 个 BO YAML `approval:` + `approval_policies` + `tasks(type='approval')`）、治理控制面审批（`governance_approval_*`）、17 项自审登记（`APPROVAL_DECISION_REGISTRY`）、HCM 假勤与 `process_instance` 自审。
+3. **审批多套并存**：通用任务审批引擎（31 个 BO YAML `approval:` + `approval_policies` + `tasks(type='approval')`）、治理控制面审批（`governance_approval_*`）、18 项自审登记（`APPROVAL_DECISION_REGISTRY`）、HCM 假勤与 `process_instance` 自审。
 4. **事件账本分散**：`task_events / task_worklogs / change_events / audit_logs / event_outbox / service_events` 各自信封、幂等键、弱引用类型（int vs string vs typed pair）、保留期；缺总决策矩阵。
 5. **`step` 五义**：工作流节点、审批步骤、工单工序、案例阶段、计算步骤，均称为 step，易被误当通用对象。
 
@@ -127,7 +127,7 @@
 - 不重写任务执行内核、不合并 `tasks` 与 `warehouse_tasks/production_tasks/asset_tasks`。
 - 不改库存/财务过账链路，不改审批的策略求值、四眼、幂等、"先生效后归位"契约。
 - 不把 `process_instance` 改成 `workflow_run`，也不强行把业务单据迁入编排引擎。
-- 不把 17 项自审在 M1 一次性全部接通用引擎；M1 只做分类、留痕与守卫，可接引擎的才接。
+- 不把 18 项自审在 M1 一次性全部接通用引擎；M1 只做分类、留痕与守卫，可接引擎的才接。
 - 不新增通用 `step` 表、不新增任务类表、不新增平行审批引擎。
 
 ### 1.4 成功判据
@@ -135,7 +135,7 @@
 1. 任一"任务/流程/审批/事件"新增需求，工程师能在本规格的判别树中 1 分钟内找到落点，且不需要新表。
 2. 守卫测试可拦截：白名单外任务类表写入、非注册入口直插事件表、未登记审批候选、task_kind 漂移、case 过账绕过 `case_action`。
 3. `case_type.workflow_key`、`journey_tasks`、`task_kind` 描述计数、`task_events` 直插四处已知漂移全部闭环（实施或显式 deprecated）。
-4. 审批：17 项自审登记有明确分类结论 + 统一审计/事件覆盖；治理审批与业务审批命名/权限边界写死。
+4. 审批：18 项自审登记有明确分类结论 + 统一审计/事件覆盖；治理审批与业务审批命名/权限边界写死。
 
 ---
 
@@ -175,7 +175,7 @@
 | 1 | 任务类表白名单 8 张（`tasks` / `task_groups` / `warehouse_tasks` / `production_tasks` / `asset_tasks` / `task_exceptions` / `project_tasks` / `background_tasks`） | `meta/tests/architecture/test_task_derivation_guard.py` `_TASK_TABLE_WHITELIST` | 白名单机制存在；`journey_tasks` 不在其中却由 `meta/services/journey_service.py` 以 `INSERT INTO journey_tasks` 写入 |
 | 2 | 任务类表 AST 守卫只检查调用首参字面量 SQL | 同上 `_scan` / `_literal_sql`；`journey_service.py` 通过 `_tenant_scoped_execute(ds, '<SQL>', ..., TASK_TABLE)` 写 `journey_tasks`（SQL 在第二参） | **守卫存在检测盲区**：wrapper 函数/常量表名可绕过 |
 | 3 | 31 个 BO YAML 声明顶层 `approval:` | `meta/schemas/*.yaml` grep `^approval:` | 通用审批接入面已很广（含 case_action / absence_request / expense_* 等） |
-| 4 | `APPROVAL_DECISION_REGISTRY` 17 项 | `meta/core/approval_meta_loader.py` | `custom_domain_approval` 10 项、`action_name_only` 4 项、`child_of_approval_header` 1 项、`external_sync_exempt` 1 项、`task` 1 项 |
+| 4 | `APPROVAL_DECISION_REGISTRY` 18 项 | `meta/core/approval_meta_loader.py` | `custom_domain_approval` 10 项、`action_name_only` 4 项、`child_of_approval_header` 1 项、`external_sync_exempt` 1 项、`task` 1 项 |
 | 5 | `approval_handlers.py` 提交 8 个 / 撤回 6 个静态单据映射 | `meta/services/approval_handlers.py` | 与 DTBO-07「handler 按 YAML 派生」方向存在待收敛项 |
 | 6 | `task_events` 事件类型常量 6 值（created/status_changed/hold/release/legacy_execution/measurement_reversed） | `meta/core/task_event_schema.py::EVENT_TYPES` | 服务侧实际使用 `confirm` / `production_report` / `exception_report` / `asset_confirm` 等（`work_execution_service.py` L2576/L3045、`production_reporting_service.py` L1371、`asset_task_service.py` L194；`task_event.yaml` 局部唯一索引含 confirm/production_report）→ **词表漂移** |
 | 7 | `task_events` 直插共 3 个服务 4 处：`work_execution_service` L2576(`confirm`)/L3089(`_append_event`→`exception_report`)、`production_reporting_service` L1371(`EVENT_TABLE` 常量→`production_report`)、`asset_task_service` L194(raw SQL `% EVENT_TABLE`→`asset_confirm`) | `meta/services/work_execution_service.py`、`production_reporting_service.py` L80/L1371、`asset_task_service.py` L32/L194 | 绕过 `record_task_event` 统一入口（与 PTOM-10 冲突，需迁）；后两处用模块常量/格式化表名，属现有 AST 守卫盲区 |
@@ -188,7 +188,7 @@
 | 14 | `case_type.config` 承接服务台动作白名单；`allowed_action_codes` 仅 case_action 执行器码（服务台恒空） | `meta/services/helpdesk.py` 头部注释；`case_type.yaml` | 两套 action 语义需在文档/校验中防混用 |
 | 15 | `cases` 统一承载质量/交付/服务/审计/合规/维保/HR/电商/全渠道；`case_messages` 名称为「工单消息」 | `case.yaml`、`case_type.yaml`、`helpdesk.py` | 案例域已跨 10+ 业务域，闭环边界必须以平台统一口径表述 |
 | 16 | 任务派生守卫三规则实际只扫 `attr in ('execute','query')` 首参字面量 SQL（`_kinds`），表名守卫扫 `insert` 常量 + `execute/executemany` 首参（`_task_table_writes`）；不含 wrapper helper、模块常量表名、`query` 之外的封装 | `test_task_derivation_guard.py` L59-98、L158-190 | 缺口确认：`journey_service.py` 经 `_tenant_scoped_execute(ds, '<INSERT INTO journey_tasks ...>', params, TASK_TABLE)`（SQL 在第 2 参）双重绕过；`_LEGACY_TASK_DERIVATION` 6 文件豁免（approval_task_service 等） |
-| 17 | 审批候选守卫真实位置 = `test_domain_rule_config_guards.py::test_approval_decision_registry_covers_all_candidates`：断言 `len(REGISTRY)==17` + 扫描有 approve/reject 动作或 `approval_status/approval_instance_id` 字段且无 `approval:` 段的对象须登记（跳过 `NON_APPROVAL_DOMAIN_ACTIONS` 白名单） | `meta/tests/architecture/test_domain_rule_config_guards.py` L281-323 | 守卫已存在且有效；`NON_APPROVAL_DOMAIN_ACTIONS` 是放行面（须只减不增）；**不存在** `meta/tests/test_approval_status_projection.py` 源码（仅残留旧 pycache） |
+| 17 | 审批候选守卫真实位置 = `test_domain_rule_config_guards.py::test_approval_decision_registry_covers_all_candidates`：断言 `len(REGISTRY)==18` + 扫描有 approve/reject 动作或 `approval_status/approval_instance_id` 字段且无 `approval:` 段的对象须登记（跳过 `NON_APPROVAL_DOMAIN_ACTIONS` 白名单） | `meta/tests/architecture/test_domain_rule_config_guards.py` L281-323 | 守卫已存在且有效；`NON_APPROVAL_DOMAIN_ACTIONS` 是放行面（须只减不增）；**不存在** `meta/tests/test_approval_status_projection.py` 源码（仅残留旧 pycache） |
 | 18 | `approval_status` 是 BO 表存储列（只读缓存：`sales_order/transfer_order/purchase_order/sales_quotation/sales_contract/...`）；**写面多写手**（`meta/services` 30 文件命中）：通用审批投影（`generic_action` target / `approval_flow` 回退 / `document_approval_gate`）+ 领域投影点（`transfer_order_service`、`rebate_settlement_service`、`expense_projection_service`、`sales_quotation_actions`/`sales_quotation_guard_interceptor`、`supplier_award_service` 等）；读面同样 30 文件命中，含业务前置（`sales_quotation` R-SQ-8、`domain_rules.py` approval 条件）、guard/interceptor/投影/审批服务；`task_withdraw.py` 注释明确「不读单据 approval_status」 | `meta/core/generic_action.py` L99-197、`domain_rules.py` L72-82、`task_withdraw.py` 头部；`meta/services/` 30 文件命中；`meta/schemas/sales_quotation.yaml` R-SQ-8 | 原「禁止读 approval_status 作分支」过绝对；且「唯一写面=generic_action/approval_flow」也不准确：应区分「审批判定/权限」（禁）与「业务前置/规则/展示」（可读，需登记），写/读白名单必须由 PT-09 全量扫描生成基线 + 人工逐条审核，无独立守卫 → M0/M1 补 |
 | 19 | `case_action` 执行来源实际分化：`inventory_case_executor.py` L137 固定 `source_doc_type='case_action'` + `source_doc_id=action.id`；`case_executors/case_service_grc.py` L149-155 补发 `deliveries` 用 `source='case', source_doc_type='case', source_doc_id=case.id`；`delivery_discrepancy.py` 派生交付用原交付 `SOURCE_DELIVERY` | `meta/services/inventory_case_executor.py`、`case_executors/case_service_grc.py`、`case_executors/delivery_discrepancy.py`；测试 `test_task_exception_case.py` EX-22 | 不能一刀切要求所有派生单据 `source_doc_type='case_action'`：库存/账务过账必须；派生单据按领域来源，但须保证 `case_action` 幂等与可追溯 |
 | 20 | `cases.total_qty/total_amount` 由 `CaseService._recompute_totals` 汇总 `case_lines.qty_affected/amount` 物化写入；`case_lines.qty_dispositioned` 由 `case_actions`（`action_group=disposition AND status='executed'`）汇总物化写入 | `meta/services/case_service.py` L479-501 | 原矩阵把 totals 归因给 `case_actions` 不准确：totals 源 = `case_lines`；dispositioned 源 = executed case_actions；库存过账另有 inventory_case_executor |
@@ -208,7 +208,7 @@
 | 任务类型治理 | `meta/tests/architecture/test_task_kind_governance.py`、`meta/core/task_kind_profile.py` | `assert_doc_ref_allowed`、profile 取值域 |
 | 工作流引擎/定义 | `meta/tests/unit/test_workflow_engine.py`、`meta/tests/service/workflow/test_workflow_definition_all.py` | 定义校验、Run 克隆、deps 求值、补偿/跳过 |
 | 异常→案接缝 | `meta/tests/service/test_task_exception_case.py` | 升级/复用/单次过账/来源校验（EX-22 断言 `source_doc_type='case_action'`） |
-| 审批候选登记守卫 | `meta/tests/architecture/test_domain_rule_config_guards.py::test_approval_decision_registry_covers_all_candidates` | 断言 REGISTRY=17 + 候选全覆盖；`NON_APPROVAL_DOMAIN_ACTIONS` 白名单只减不增 |
+| 审批候选登记守卫 | `meta/tests/architecture/test_domain_rule_config_guards.py::test_approval_decision_registry_covers_all_candidates` | 断言 REGISTRY=18 + 候选全覆盖；`NON_APPROVAL_DOMAIN_ACTIONS` 白名单只减不增 |
 | 审批投影纪律 | 注释级：`meta/core/task_withdraw.py`（不读单据 approval_status）；**缺口**：无独立投影读写守卫（`meta/tests/test_approval_status_projection.py` 源码不存在，仅残留 pycache） | `approval_status` 写者白名单 + 读面区分「业务前置可读（R-SQ-8）/审批判定禁读」待补（M0） |
 | OMS 投影单写者守卫（范式可复用） | `meta/tests/architecture/test_projection_write_owners.py` | 表/列 → 允许写入服务白名单；动态表名/函数返回表名为 AST 盲区（文档已登记） |
 | 分层守卫 | `meta/tests/test_layering_contract.py` | 任务轴服务归属 L1（task_group/task_dependency/task_participation/task_stage）与 L3（work_execution） |
@@ -410,7 +410,7 @@
      - 每个 `custom_domain_approval` 必须补充「审批事件写入 `audit_logs` 或领域事件」与「任务中心只读投影/明确不可见」两列说明；
      - `process_instance`、`inventory_count`、`rate_table` 等强耦合对象可保留域内状态机，但不得静默绕过统一审计。
   10. **豁免分类处置（M1 输出）**：见附录 B，逐项给出 接通用引擎 / 保留自审+留痕 / 非审批动作 / 子表继承 / 外部同步豁免 五类结论。
-- **现状证据**：31 个 YAML `approval:`；REGISTRY 17 项；审批候选守卫 `test_domain_rule_config_guards.py::test_approval_decision_registry_covers_all_candidates`（断言 REGISTRY=17 + 候选全覆盖，放行面 `NON_APPROVAL_DOMAIN_ACTIONS`）；`approval_handlers.py` 提交 8 / 撤回 6；`approval_policies` 迁移谱系 v178 建表 → v278 扩 `task_type/stage_no/action_type/routing_json` + 唯一键 `(policy_id, stage_no, step_no)` → v585 租户 → v608 条件模式 → v634；`approval_status` 写面 `generic_action.py`、读面 `domain_rules.py` / R-SQ-8；M5 通用任务引擎已验收；PF-02 已列费控收敛项。
+- **现状证据**：31 个 YAML `approval:`；REGISTRY 18 项；审批候选守卫 `test_domain_rule_config_guards.py::test_approval_decision_registry_covers_all_candidates`（断言 REGISTRY=18 + 候选全覆盖，放行面 `NON_APPROVAL_DOMAIN_ACTIONS`）；`approval_handlers.py` 提交 8 / 撤回 6；`approval_policies` 迁移谱系 v178 建表 → v278 扩 `task_type/stage_no/action_type/routing_json` + 唯一键 `(policy_id, stage_no, step_no)` → v585 租户 → v608 条件模式 → v634；`approval_status` 写面 `generic_action.py`、读面 `domain_rules.py` / R-SQ-8；M5 通用任务引擎已验收；PF-02 已列费控收敛项。
 - **要求**：M1 完成附录 B 分类与费控提交入口收敛（`expense_service`/`expense_advance_service` 删除自写 `_create_approval_task`）；扩展既有 G3 守卫（候选覆盖 + 投影读写）；`approval_handlers` 派生化路径登记；REGISTRY 计数断言随 M1 分类结论同步更新（不洗绿）。
 - **验收**：AC-12、AC-13。
 
@@ -548,7 +548,7 @@
 
 | 项 | 文件 | 动作 |
 |---|---|---|
-| 附录 B 分类落地 | 本规格附录 B + `APPROVAL_DECISION_REGISTRY` 注释/字段 | 17 项逐项结论（接引擎/保留自审+留痕/非审批/子表/外部豁免） |
+| 附录 B 分类落地 | 本规格附录 B + `APPROVAL_DECISION_REGISTRY` 注释/字段 | 18 项逐项结论（接引擎/保留自审+留痕/非审批/子表/外部豁免） |
 | 费控提交收敛（PF-02） | `meta/services/expense_service.py`、`expense_advance_service.py` | 删除自写 `_create_approval_task`/经理查询，改走 `DocumentApprovalResolver` + `ApprovalTaskService` |
 | 自审留痕契约 | 相关自审领域服务（benefit_enrollment / inventory_count / process_definition 等） | 审批动作统一写 `audit_logs`/领域事件；任务中心只读投影或声明不可见 |
 | handler 派生化登记 | `meta/services/approval_handlers.py` | 新增单据不新增静态映射；登记 DTBO-07 迁移清单 |
@@ -599,13 +599,13 @@
 | AC-10 | 库存/账务过账事务 `source_doc_type='case_action'` + `source_doc_id=action.id` 断言通过（EX-22）；重复 execute 幂等（仍 1 笔）；`cases` 头零直接过账，`total_*`/`qty_dispositioned` 仅服务重算；非库存派生单据（grc→case、delivery→原交付）来源合法且可关联 action 幂等。 |
 | AC-11 | `case_type.workflow_key` 已接线（开案→Run→任务→进度）或已移除/deprecated，无悬空声明。 |
 | AC-12 | 新增 `approval.table` 对象未登记 REGISTRY 且未走通用引擎被 G3 拦截；`approval_status` 写者白名单与读面登记守卫 G9 通过（审批判定/权限禁读；业务前置/展示白名单可读）。 |
-| AC-13 | 17 项 REGISTRY 均有分类结论与留痕/投影说明；费控不再自写 `_create_approval_task`；治理审批无业务域调用。 |
+| AC-13 | 18 项 REGISTRY 均有分类结论与留痕/投影说明；费控不再自写 `_create_approval_task`；治理审批无业务域调用。 |
 | AC-14 | 事件五分账表写入本规格与相关文档；附录 D 给出 6 张表/流的信封差距映射；新增事件表/写入必须带统一信封字段（校验函数测试覆盖）；`audit_logs` 不套业务信封、`change_events.status` 仅 dispatcher 写。 |
 | AC-15 | 服务层直插事件表仅剩基线登记的存量，且基线只减不增；`service_events` writer 名单登记；`event_names` 未登记事件名发布被拒。 |
 | AC-16 | `task_kind` 描述计数与实际枚举一致；5 个大写值有迁移/弃用结论；新增值缺 profile 即红。 |
 | AC-17 | 前端无 kind 白名单常量（MOBILE_TASK_KINDS 清除）；后端确认路由只读 profile。 |
 | AC-18 | 本规格每条守卫有正向与失败路径测试，且 mutant 自测（删规则/改期望必须 FAIL）。 |
-| AC-19 | 附录 B 分类后 REGISTRY（17）与 `NON_APPROVAL_DOMAIN_ACTIONS` 白名单联动更新且只减不增；`case_kernel/config.py` 对 `workflow_key` 的解析-only 状态在 Q3 决策后同步（接线消费或移除字段声明）。 |
+| AC-19 | 附录 B 分类后 REGISTRY（18）与 `NON_APPROVAL_DOMAIN_ACTIONS` 白名单联动更新且只减不增；`case_kernel/config.py` 对 `workflow_key` 的解析-only 状态在 Q3 决策后同步（接线消费或移除字段声明）。 |
 | AC-20 | PTOM 规则由 `meta/tools/ptom_gate.py` 执行，规则/白名单/注册表全部来自 `meta/config/ptom_governance.yaml` + `ptom_baselines.yaml`（不散落手写常量）；`python -m meta.tools.metadata_gate --steps ptom_gate --strict` 可独立通过/失败，CLI 参数与 `domain_tx_bo_gate` 对齐。 |
 | AC-21 | `ptom_baselines.yaml` 经 `BaselineSpec` 校验（owner/reason/expires_on/approved_by/decision_ref），过期、增长、陈旧基线均报错；豁免无审批字段不被接受。 |
 | AC-22 | `schema_lint.build_enum_truth` 对多迁移 ENUM 扩展改为累积合并（保留显式删除语义），新增回归测试；`task_kind` 与 `task_event` 词表真源一致（schema enum_values / 配置词表 / 迁移种子），描述计数漂移由 PT-11 拦截。 |
@@ -663,7 +663,7 @@
 | 枚举（UD）模型 | schema `enum_values` + `value_help.source.enum_type_id`；`meta/tools/schema_lint.py::build_enum_truth` + `_lint_enum_consistency`(LINT-11)；`enum_types/enum_values` | 真源来自迁移 `ENUM_TYPES`/core 枚举模块（AST）；字段 enum_values 须与 UD 一致；**缺陷**：`build_enum_truth` 对同 type 多迁移是 last-wins 覆盖（`types[type_id] = codes`），而 `task_kind` 由 v367(13)→v371/v425/…→v615(+2) 分段扩展；`task_event.event_type` 未绑 enum_type（无 `task_event_type`） | M0 修 `build_enum_truth` 为累积合并（保留显式删除语义）+ 回归测试；`task_event` 词表先落 `ptom_governance.event_vocab` 配置由 PT-03 校验 schema 描述/常量/词表一致，M2 再评估 data-only enum seed 绑定 `value_help` |
 | 作业类型配置 | `meta/schemas/task_kind_profile.yaml`（`category/transaction_profile/result_profile/allowed_doc_ref_types/allowed_group_types/mobile_*`）；`meta/core/task_kind_profile.py` | `allowed_group_types` 已声明但 `meta/services` **0 消费**（仅 seeds/fixtures/tests 出现）；seed 值 `location` 不在 `task_group_type` 枚举内；`task_group.group_type` 描述提 `service_dispatch` 但枚举实为 7 值（warehouse_order/pick_batch/count_batch/production_dispatch/vas_batch/transport_trip/load_batch） | M0 用 PT-04 校验 profile 覆盖/值域一致性并登记漂移基线；M3 接线 `task_group_service`/`child_task.ensure_task` hard check；值域归一化需 data migration 单独立项 |
 | 投影/冗余字段元数据 | `semantics.redundancy`（`type: stored / virtual / resolution`、`maintained_by`、`consistency`、`aggregate{func,table,group_key,value,where,tolerance}`）；`meta/core/redundancy_registry.py`；`meta/core/consistency_guard.py`（对 stored + aggregate 做一致性审计，**只审计不写入**） | 现有大面积使用（virtual/stored）；聚合型用于行汇总快照（如 PO gross_amount）；写入仍由服务层 | 作为 `cases.total_qty/total_amount`、`case_lines.qty_dispositioned`、`approval_status`、`sales_order_schedules.accepted_*` 的投影身份声明（M2 起补，不改写入路径）；配套 `projection_fields` 元数据供 PT-09/10 校验写者/读面 |
-| 审批声明 | BO YAML 顶层 `approval:`（KNOWN_KEYS 白名单：table/amount_fields/title_field/decision_actions/…）；`approval_meta_loader`；`approval_policies`（v178/v278/v585/v608/v634） | 31 个对象已声明；自审豁免在 Python `APPROVAL_DECISION_REGISTRY`(17) + `NON_APPROVAL_DOMAIN_ACTIONS`；候选覆盖测试断言 `len(REGISTRY)==17` | M0 在 `ptom_governance.approval_waivers` 建元数据镜像（分类/owner/reason/expires），PT-09 校验 `YAML candidates ↔ REGISTRY ↔ waivers` 双向一致；运行期仍读 REGISTRY（避免热路径解析 YAML），M1 收敛后同步更新断言 |
+| 审批声明 | BO YAML 顶层 `approval:`（KNOWN_KEYS 白名单：table/amount_fields/title_field/decision_actions/…）；`approval_meta_loader`；`approval_policies`（v178/v278/v585/v608/v634） | 31 个对象已声明；自审豁免在 Python `APPROVAL_DECISION_REGISTRY`(17) + `NON_APPROVAL_DOMAIN_ACTIONS`；候选覆盖测试断言 `len(REGISTRY)==18` | M0 在 `ptom_governance.approval_waivers` 建元数据镜像（分类/owner/reason/expires），PT-09 校验 `YAML candidates ↔ REGISTRY ↔ waivers` 双向一致；运行期仍读 REGISTRY（避免热路径解析 YAML），M1 收敛后同步更新断言 |
 | 状态机 / 流程校验 | `task.yaml states:/rules:` + `task_state_machine` + `state_machine_contract`；`workflow_definition.assert_definition` + `workflow_trigger.assert_trigger` + `workflow_store.publish_workflow` 动作注册校验 | 已是元数据驱动且校验完整；`workflow_runs` 无 status 列 | PTOM-05/06 只加 gate/测试断言（publish 三闸门被调用、`workflow_runs` 无 status 字段、两流程表互不 import），不重构既有校验 |
 | 门禁框架 | `meta/governance/{runtime,baseline,schema_index,rules}.py`；范本 `meta/tools/domain_tx_bo_gate.py`（`SPEC_REF/CONFIG_REL/BASELINE_REL`、`RULES/IMPLEMENTED/DEFERRED_BATCH`、`BaselineSpec(owner, require_approval)`、`--check/--strict/--json/--emit-baseline`、`baseline_growth/stale`）；`metadata_gate.GateStep`；`.pre-commit-config.yaml`；`ssot_lint --fast`；`artifact_registry.yaml` | DTBO 已按此模式接入（`metadata_gate.GATE_STEPS` L82-85：`domain_tx_bo_gate --strict --check DTBO-…`）；`ssot_lint` 为元数据审计单一出口，生成物受 artifact_registry 约束 | **PTOM 直接复制该范本**：新增 `meta/tools/ptom_gate.py` + `meta/config/ptom_governance.yaml` + `meta/config/ptom_baselines.yaml`；`metadata_gate.GATE_STEPS` 增 `GateStep('ptom_gate', …)`；`.pre-commit-config.yaml` 增 `ptom-gate` hook；不新增生成物 |
 
@@ -679,7 +679,7 @@
 | PTOM-06 | `objects`（两对象角色）；`process_instance.approval_mode: self_review_logged / outsourced` | PT-06：`process_instance_service` 与 `workflow_engine/workflow_store` 双向不 import；`self_review_logged` 须在 `approval_waivers` 有留痕/投影声明 | M2 决策落地（外包或留痕+投影） | M0 gate / M2 |
 | PTOM-07 | `step_terms`（术语 → 允许归属对象/字段名：workflow_node/approval_step/operation/case_stage） | PT-07：`step_no/step_number` 字段必须落在允许归属对象；相关 YAML `description` 术语一致；`journey_task` 头注释 `blocking_flag`→`is_blocking` 校验 | M3 描述批量修正 | M0 gate / M3 desc |
 | PTOM-08 | `case_posting_sources`（executor → source 口径/幂等）；`case_workflow_binding`（case_type_code → status: wired / planned / deprecated）；`semantics.redundancy`（cases totals / qty_dispositioned） | PT-08：库存过账 `source_doc_type='case_action'`（EX-22）；派生单据来源在 registry 登记且可追溯；`workflow_key` 非 deprecated 必须有启动 `workflow_run` 的消费符号；totals 声明与 `_recompute_totals` 汇总源一致 | M2 接线 `workflow_key` 或标 deprecated | M0 gate / M2 |
-| PTOM-09 | BO `approval:`（已有）；`approval_waivers`（17 项分类 + owner/reason/expires）；`projection_fields`（object/field=approval_status/owner_service/allowed_writers[]/allowed_readers[]） | PT-09：YAML 候选（`approval:` / approve / reject 动作 / `approval_status` 字段）↔ REGISTRY ↔ waivers 双向一致；`approval_status` 写者 ∈ allowed_writers、读面在登记外（尤其审批判定）即红（AST + 运行时用例）；写/读白名单初始基线由 `--emit-baseline` 全量扫描生成后人工逐条审核（现状 30 个 services 文件命中，涵盖通用审批投影与领域投影写点） | M1 自审留痕、费控收敛；投影白名单接线 | M1 |
+| PTOM-09 | BO `approval:`（已有）；`approval_waivers`（18 项分类 + owner/reason/expires）；`projection_fields`（object/field=approval_status/owner_service/allowed_writers[]/allowed_readers[]） | PT-09：YAML 候选（`approval:` / approve / reject 动作 / `approval_status` 字段）↔ REGISTRY ↔ waivers 双向一致；`approval_status` 写者 ∈ allowed_writers、读面在登记外（尤其审批判定）即红（AST + 运行时用例）；写/读白名单初始基线由 `--emit-baseline` 全量扫描生成后人工逐条审核（现状 30 个 services 文件命中，涵盖通用审批投影与领域投影写点） | M1 自审留痕、费控收敛；投影白名单接线 | M1 |
 | PTOM-10 | `event_ledgers`（表名、schema、kind、writers[]、append_only、retention、write_entry、envelope_mapping）；`event_envelope`（必需字段清单） | PT-10：非登记 writer 直插 6 张事件表即红（基线只减不增）；新事件表缺信封映射/字段即红；`change_events.status` 仅 dispatcher 可写（状态枚举 pending/processing/delivered/failed，无 status_reason 列）；`service_events` writer 名单与 `accepted_*` 投影断言 | M2 迁移 `task_events` 4 处直插/3 服务（work_execution_service 2 + production_reporting_service + asset_task_service）；新增 `meta/core/event_contract.py` 校验函数 | M0 gate / M2 |
 | PTOM-11 | `task_kind_policy`（naming regex、禁止描述手写计数、buckets、profile_required_buckets、channel 冻结集合）；`task.yaml` enum_values + `task_kind_profile` | PT-11：enum_values 与 UD（修正后）累积集合一致；description 不得含错误计数（或校验计数==len）；5 个大写值须在 rename/deprecated 清单；新值必须命名合规 + 有分桶归属 + 作业桶有 profile | M0 修描述/计数；M3 分桶/大写/channel（data migration 另立） | M0 gate / M3 |
 | PTOM-12 | 上述 config + `ptom_baselines.yaml`；`ptom_gate.py` 自身 | PT-12：门禁注册与运行（`metadata_gate --steps ptom_gate`、pre-commit hook、mutant 自测）；`ptom_baselines.yaml` 符合 `BaselineSpec`（owner/reason/expires_on/approved_by/decision_ref），增长/过期/陈旧即红 | 接入 `metadata_gate.GateStep` + `.pre-commit-config.yaml` | M0 |
@@ -696,7 +696,7 @@
 | MD-2 | `task_event` 词表无元数据绑定 | `task_event.yaml` `event_type` 仅 description；`task_event_schema.EVENT_TYPES` 6 值 vs 实际 9+ | M0 先用 `ptom_governance.event_vocab` 配置 + PT-03 三处一致；M2 评估 data-only enum seed（`task_event_type`）并绑定 `value_help`（无表结构 DDL） | M0/M2 |
 | MD-3 | `allowed_group_types` 声明无人读且值域漂移 | `meta/services` 0 命中；seeds=`location`/`count_batch`；`task_group_type` 7 值无 `location`；描述提 `service_dispatch` 未入枚举 | M0 PT-04 校验并登记基线；M3 归一化 seed/枚举（data migration）+ 服务接线 | M0/M3 |
 | MD-4 | 投影字段缺元数据身份 | `cases.total_*`、`qty_dispositioned`、`approval_status`、`accepted_*` 仅服务代码/注释 | M2 补 `semantics.redundancy`（totals 用 `aggregate{func:sum, table, value, group_key}`；approval_status/accepted_* 用 `stored` + `maintained_by`/`consistency`）+ `projection_fields`（供 PT-09/10）；不改写入路径 | M2 |
-| MD-5 | 审批豁免/放行面是代码常量 | REGISTRY 17 + `NON_APPROVAL_DOMAIN_ACTIONS` + 测试 `len(REGISTRY)==17` | 镜像到 `ptom_governance.approval_waivers`（分类/owner/reason/expires）；PT-09 双向校验；运行期仍用 REGISTRY（M1 收敛同步更新断言） | M1 |
+| MD-5 | 审批豁免/放行面是代码常量 | REGISTRY 17 + `NON_APPROVAL_DOMAIN_ACTIONS` + 测试 `len(REGISTRY)==18` | 镜像到 `ptom_governance.approval_waivers`（分类/owner/reason/expires）；PT-09 双向校验；运行期仍用 REGISTRY（M1 收敛同步更新断言） | M1 |
 | MD-6 | 任务类表白名单/直插基线散落 | `_TASK_TABLE_WHITELIST` 8、`_LEGACY_TASK_DERIVATION` 6、3 服务 4 处 direct insert（work_execution_service 2 / production_reporting_service 1 / asset_task_service 1） | 统一进 `ptom_baselines.yaml`（BaselineSpec），测试只调用 `ptom_gate`；基线只减不增且带审批字段 | M0 |
 | MD-7 | 对象分层/归属仅文档表 | §3 / 附录 A | `ptom_governance.objects` 机器可读；PT-01 强制新对象登记 | M0 |
 | MD-8 | step 术语仅文档 | §2.1 / PTOM-07 | `ptom_governance.step_terms`；PT-07 lint 字段/描述 | M0/M3 |
@@ -750,7 +750,7 @@ python scripts/gen_specs_index.py --check
 | 文件 | 动作 |
 |---|---|
 | `meta/schemas/case_action.yaml` | §11 OC-04：补 `states`（8 态含初始/终态分类，仅用既有 KNOWN_KEY，不改字段/枚举值/DDL；改后跑 `sync_schema --check`）；登记 `approval_task_id` 为标准反查字段（PTOM-09） |
-| `meta/config/ptom_governance.yaml` | `approval_waivers` 按附录 B 填 17 项分类（`class`、`disposition`、留痕/投影说明、owner/expires）；`projection_fields` 加 `approval_status`（`allowed_writers`/`allowed_readers` 初始基线由 PT-09 `--emit-baseline` 全量扫描生成后人工逐条审核：现状 30 个 services 文件命中，写点含 generic_action/approval_flow/document_approval_gate 及 transfer_order_service、rebate_settlement_service、expense_projection_service、sales_quotation_actions/interceptor、supplier_award_service 等，**不得**只登记 generic_action/approval_flow 或 R-SQ-8 占位） |
+| `meta/config/ptom_governance.yaml` | `approval_waivers` 按附录 B 填 18 项分类（`class`、`disposition`、留痕/投影说明、owner/expires）；`projection_fields` 加 `approval_status`（`allowed_writers`/`allowed_readers` 初始基线由 PT-09 `--emit-baseline` 全量扫描生成后人工逐条审核：现状 30 个 services 文件命中，写点含 generic_action/approval_flow/document_approval_gate 及 transfer_order_service、rebate_settlement_service、expense_projection_service、sales_quotation_actions/interceptor、supplier_award_service 等，**不得**只登记 generic_action/approval_flow 或 R-SQ-8 占位） |
 | `meta/tools/ptom_gate.py` | 启用 PTOM-09（YAML candidates ↔ REGISTRY ↔ waivers 双向；`approval_status` 写/读 AST 检查；`NON_APPROVAL_DOMAIN_ACTIONS` 只从配置读，禁止新增） |
 | `meta/tests/architecture/test_domain_rule_config_guards.py` | 候选覆盖断言改为从 `approval_waivers` 读 REGISTRY/放行集合，校验与运行期 REGISTRY 双向一致（不硬编码新数；分类变更须同批改 config） |
 | `meta/tests/architecture/test_approval_projection_guard.py` | 新增（G9）：写者白名单/读面登记正反例 |
@@ -843,7 +843,7 @@ M2 验证：`ptom_gate --strict --check PTOM-04,PTOM-08,PTOM-10,PTOM-12`；`test
 | `case` / `case_line` / `case_action` / `service_request` / `work_order` | int auto；`case_action` 8 态枚举缺 `states`；来源/关联引用 5+ 命名；`approval_status` 缓存；`case_action.approval_task_id` 唯一直连 | OC-04 M1 补 `case_action.states`；OC-03 逐项登记 alias；PTOM-08/09 边界不变（业务外壳不并入 tasks） | M0 基线；M1/M2 |
 | `project_task` / `journey_task` / `background_tasks` / `task_run` | `project_task/journey_task` 无 `task_id` 锚点；`background_tasks` 无 schema YAML；`task_run` 是作业执行记录 | OC-08 登记 `legacy_aux_task` 与 `legacy_target`；`task_run` 固定 no_fsm；禁止新增旁支任务表 | M0 registry；M3 迁移决策 |
 | 事件 6 账（`task_events`/`task_worklogs`/`change_events`/`service_events`/`audit_logs`/`event_outbox`） | ID/状态/幂等/信封不同；`task_events` 3 服务 4 处直插；`change_events` 4 态无 `status_reason`；`service_events` 5 writer | `event_ledgers` 增 `id_strategy/envelope_mapping`；OC-10 沿用 PTOM-10；不新增账本，不合并审计与业务事件 | M0 登记；M2 迁移/收口 |
-| 审批对象（31 YAML `approval:` / 17 schema `approval_status`） | 写/读 30 services 文件命中；仅 `case_action` 有 `approval_task_id`；自审 REGISTRY 17 项与治理审批并存 | OC-09 沿用 PTOM-09：写/读基线全量扫描；`approval_task_id` 可选标准反查；waivers 元数据化；治理审批独立命名 | M1 |
+| 审批对象（31 YAML `approval:` / 17 schema `approval_status`） | 写/读 30 services 文件命中；仅 `case_action` 有 `approval_task_id`；自审 REGISTRY 18 项与治理审批并存 | OC-09 沿用 PTOM-09：写/读基线全量扫描；`approval_task_id` 可选标准反查；waivers 元数据化；治理审批独立命名 | M1 |
 
 ### 11.4 元数据载体与门禁（全部落已有配置/工具，不新增 schema 键）
 
@@ -905,7 +905,7 @@ M2 验证：`ptom_gate --strict --check PTOM-04,PTOM-08,PTOM-10,PTOM-12`；`test
 
 | 任务 ID | 内容（文件 / 符号级） | 依赖 | 验收证据 / 命令 |
 |---|---|---|---|
-| T0-01 | 新增 `meta/config/ptom_governance.yaml`：`schema_version/spec_ref/rules(PTOM-01..12 + OC-01..10)/layers/objects`（含 §11 的 `archetype/id_strategy/no_fsm/extension_profile/lineage/legacy_target`）、`task_table_whitelist`（含 `journey_tasks` 存量标注）、`event_vocab`、`event_ledgers`、`event_envelope`、`projection_fields`（初始占位）、`approval_waivers`（REGISTRY 17 项镜像）、`case_posting_sources`、`case_workflow_binding`、`process_instance.approval_mode`、`task_kind_policy`、`step_terms`、`group_kind_matrix`、`object_contract.{archetypes,common_fields,state_contract,reference_contract,extension_profiles,lineage_contract,legacy_aux_tasks}`；每个键必须有消费方（PT-12 自检） | — | YAML 可解析；`rules` 覆盖 PTOM/OC；`objects` 覆盖核心 schema；无无人读键 |
+| T0-01 | 新增 `meta/config/ptom_governance.yaml`：`schema_version/spec_ref/rules(PTOM-01..12 + OC-01..10)/layers/objects`（含 §11 的 `archetype/id_strategy/no_fsm/extension_profile/lineage/legacy_target`）、`task_table_whitelist`（含 `journey_tasks` 存量标注）、`event_vocab`、`event_ledgers`、`event_envelope`、`projection_fields`（初始占位）、`approval_waivers`（REGISTRY 18 项镜像）、`case_posting_sources`、`case_workflow_binding`、`process_instance.approval_mode`、`task_kind_policy`、`step_terms`、`group_kind_matrix`、`object_contract.{archetypes,common_fields,state_contract,reference_contract,extension_profiles,lineage_contract,legacy_aux_tasks}`；每个键必须有消费方（PT-12 自检） | — | YAML 可解析；`rules` 覆盖 PTOM/OC；`objects` 覆盖核心 schema；无无人读键 |
 | T0-02 | 新增 `meta/config/ptom_baselines.yaml`：`BaselineSpec(path, segments=PTOM-01..12/OC-01..OC-10, owner='platform-governance', spec_ref=本规格, require_approval=True)`；初始条目：8 表任务白名单/`journey_tasks` 注释、`_LEGACY_TASK_DERIVATION` 6 文件、`task_events` 3 服务 4 处直插、`allowed_group_types` 漂移、`group_type` 描述漂移、`journey_task` 注释、OC 结构例外（公共列缺失/多态引用 alias/`no_fsm`/`asset_task` id 例外/`legacy_aux_tasks`）；每条含 `subject/owner/reason/expires_on/approved_by/decision_ref` | T0-01 | 手写审阅记录；`--emit-baseline` 只作初建辅助且幂等；`BaselineSpec` 校验通过 |
 | T0-03 | 新增 `meta/tools/ptom_gate.py`（仿 `meta/tools/domain_tx_bo_gate.py`）：`SPEC_REF/CONFIG_REL/BASELINE_REL/RULES/IMPLEMENTED/DEFERRED_BATCH`、`run_gate(root, changed_only, base, checks, strict)`、CLI `--root/--changed-only/--base/--check/--strict/--json/--emit-baseline`；M0 实现检查：PTOM-01/02/03/05/06/07/10(基线)/11/12 + **OC-01/03/04/06**（OC-02/05/07/08 先 report-only 基线）；检查项返回 `{rule_id, subject, message, baseline_key}`；未知 check 报错；不联网/不写库 | T0-01/T0-02 | `ptom_gate --strict --check PTOM-01,...,OC-04,OC-06` 可运行；未知 check 退出非 0；无网络/写库副作用 |
 | T0-04 | 修改 `meta/tools/schema_lint.py::build_enum_truth`：同 enum_type 多迁移由 last-wins 改累积合并（保留显式删除语义/`ENUM_REMOVALS` 如需）；新增 `meta/tests/architecture/test_schema_lint_enum_truth.py`（v367→v615 `task_kind` 累积回归） | T0-03 | `python -m meta.tools.schema_lint`；新测试全绿 |
@@ -935,11 +935,11 @@ python d:\filework\test.py --file meta/tests/architecture/test_ptom_gate.py,meta
 
 | 任务 ID | 内容（文件 / 符号级） | 依赖 | 验收证据 / 命令 |
 |---|---|---|---|
-| T1-01 | `meta/config/ptom_governance.yaml`：`approval_waivers` 按附录 B 落 17 项分类（`class/disposition/owner/reason/expires`）；`projection_fields` 加 `approval_status`（写/读白名单由 PT-09 全量扫描生成基线后人工逐条审核；现状 30 个 services 文件命中，含 generic_action/approval_flow/document_approval_gate + transfer_order/rebate_settlement/expense_projection/sales_quotation_actions+interceptor/supplier_award 等） | T0-01/T0-02 | PT-09 双向校验（YAML 候选↔REGISTRY↔waivers）；基线有审批字段 |
+| T1-01 | `meta/config/ptom_governance.yaml`：`approval_waivers` 按附录 B 落 18 项分类（`class/disposition/owner/reason/expires`）；`projection_fields` 加 `approval_status`（写/读白名单由 PT-09 全量扫描生成基线后人工逐条审核；现状 30 个 services 文件命中，含 generic_action/approval_flow/document_approval_gate + transfer_order/rebate_settlement/expense_projection/sales_quotation_actions+interceptor/supplier_award 等） | T0-01/T0-02 | PT-09 双向校验（YAML 候选↔REGISTRY↔waivers）；基线有审批字段 |
 | T1-02 | `meta/schemas/case_action.yaml`：补 `states`（8 态 + initial/terminal 分类，仅既有 KNOWN_KEY，不改字段/枚举/DDL）；`approval_task_id` 登记为可选标准反查字段；同步 `state_contract`/`sync_schema --check` | T0-03/T0-04 | `ptom_gate --check OC-04`；`schema_lint`；`sync_schema --check` |
 | T1-03 | `process_instance` 状态映射与审批：`ptom_governance.object_contract.state_contract.field_overrides` 声明 `process_instance.state/state_changed_at`；按 `process_instance.approval_mode` 二选一落地（`outsourced` → `ApprovalTaskService` 建 `tasks(type='approval')`；`self_review_logged` → 审计/事件留痕 + 任务中心只读投影），补 `process_instance_service.py` 导入/行为测试 | T1-01 | PT-06 互不 import 测试；process_instance 用例；`ptom_gate --check PTOM-06,OC-04` |
 | T1-04 | PF-02 费控收敛：`meta/services/expense_service.py`、`expense_advance_service.py` 删除自写 `_create_approval_task`/经理查询，改走 `DocumentApprovalResolver` + `ApprovalTaskService`；保留 `policy_snapshot`/`origin_key` 幂等；补费控提交测试 | T1-01 | 费控提交/多级审批回归；`test_domain_rule_config_guards.py`；grep 无 `_create_approval_task` |
-| T1-05 | 自审 17 项逐项补「统一审计/领域事件 + 任务中心只读投影/明确不可见」说明与测试/注释（按附录 B：benefit_enrollment/inventory_count/process_instance/rate_table/rebate_contract/engineering_change/inspection_plan/supplier_form_response/change_request/contract_revision 等 10 项 custom + 4 action_only + 1 child + 1 task + 1 external）；不改变领域状态机 | T1-01/T1-04 | 每项有落点断言或注释；附录 B 表与代码一致 |
+| T1-05 | 自审 18 项逐项补「统一审计/领域事件 + 任务中心只读投影/明确不可见」说明与测试/注释（按附录 B：benefit_enrollment/inventory_count/process_instance/rate_table/rebate_contract/engineering_change/inspection_plan/supplier_form_response/change_request/contract_revision 等 10 项 custom + 4 action_only + 1 child + 1 task + 1 external）；不改变领域状态机 | T1-01/T1-04 | 每项有落点断言或注释；附录 B 表与代码一致 |
 | T1-06 | 守卫改造：`meta/tests/architecture/test_domain_rule_config_guards.py::test_approval_decision_registry_covers_all_candidates` 改为从 `approval_waivers` 读取分类/放行集合，校验与运行期 REGISTRY 双向一致（不硬编码新数，分类变更同批改配置）；新增 `meta/tests/architecture/test_approval_projection_guard.py`（G9 写/读白名单正反例） | T1-01/T1-05 | 新/改测试全绿；`--check PTOM-09` 通过 |
 | T1-07 | `meta/services/approval_handlers.py` 静态映射（提交 8/撤回 6）停止新增；按 YAML `approval:` 派生路径补测试/登记（新增对象不新增静态映射）；更新迁移清单 | T1-01 | 静态映射数量不增长断言；新增对象走派生用例 |
 | T1-08 | `ptom_gate` 启用 PTOM-09 全量（含写/读基线）；`metadata_gate`/pre-commit `--check` 增补 `PTOM-09`；回归 M0 全套 + 审批相关测试 | T1-01..T1-07 | `python -m meta.tools.ptom_gate --strict --check PTOM-09,PTOM-12,OC-04`；审批测试集全绿 |
@@ -1002,10 +1002,10 @@ python d:\filework\test.py --file meta/tests/architecture/test_ptom_gate.py,meta
 | 审批接入 YAML 与派生 | `meta/core/approval_meta_loader.py`、`meta/schemas/*.yaml`（`approval:`） |
 | 审批任务 / 策略解析 / 决策协议 | `meta/services/approval_task_service.py`、`document_approval_service.py`、`document_approval_gate.py`、`meta/core/decision_effect.py`、`meta/api/task_decision_api.py` |
 | 审批 handler 静态映射 | `meta/services/approval_handlers.py`（提交 8 / 撤回 6） |
-| 审批候选守卫 / 投影纪律 | `meta/tests/architecture/test_domain_rule_config_guards.py`（候选覆盖 + REGISTRY=17）、`meta/core/task_withdraw.py`、`meta/core/generic_action.py`、`meta/core/domain_rules.py`、`meta/schemas/sales_quotation.yaml` R-SQ-8 |
+| 审批候选守卫 / 投影纪律 | `meta/tests/architecture/test_domain_rule_config_guards.py`（候选覆盖 + REGISTRY=18）、`meta/core/task_withdraw.py`、`meta/core/generic_action.py`、`meta/core/domain_rules.py`、`meta/schemas/sales_quotation.yaml` R-SQ-8 |
 | 审批策略表迁移谱系 | `meta/migrations/v178__approval_rule_model.py`、`v278__task_engine_generic.py`、`v585__tenant_approval_policy_tables.py`、`v608__approval_condition_mode.py`、`v634` 测试 |
 | 治理审批 | `meta/services/approval_service.py`、`meta/schemas/governance_approval_requests.yaml`、`governance_approval_decisions.yaml`、`meta/core/approval_policy_contract.py` |
-| 自审登记表 | `meta/core/approval_meta_loader.py::APPROVAL_DECISION_REGISTRY`（17 项） |
+| 自审登记表 | `meta/core/approval_meta_loader.py::APPROVAL_DECISION_REGISTRY`（18 项） |
 | 案例过账与汇总源 | `meta/services/inventory_case_executor.py`（L17/L137）、`case_executors/case_service_grc.py`（L149-155）、`case_executors/delivery_discrepancy.py`、`meta/services/case_service.py`（L479-501 `_recompute_totals`/`_recompute_line_dispositioned`） |
 | 事件：任务生命周期 / 通知 / 审计 / 跨应用 / SLA | `meta/schemas/task_event.yaml`、`task_worklog.yaml`、`change_event.yaml`、`audit_log.yaml`、`service_event.yaml`、`meta/core/event_outbox.py`（DDL L58-101）、`meta/core/event_names.py`、`meta/services/change_notification_service.py`（L552）、`meta/services/change_event_dispatcher.py`（L88/L1536）、`meta/services/notification_reconcile.py`（L144-150）、`meta/services/service_acceptance_service.py`、`meta/services/notification_task_bridge.py` |
 | 投影单写者守卫范式 | `meta/tests/architecture/test_projection_write_owners.py`（表/列→服务白名单；AST 盲区已文档化） |
@@ -1022,7 +1022,7 @@ python d:\filework\test.py --file meta/tests/architecture/test_ptom_gate.py,meta
 
 ## 附录 B：自审登记逐项分类（M1 输出基线）
 
-> 现状来自 `meta/core/approval_meta_loader.py::APPROVAL_DECISION_REGISTRY`（17 项）。M1 需把「M1 处置」列落成注释/测试断言。
+> 现状来自 `meta/core/approval_meta_loader.py::APPROVAL_DECISION_REGISTRY`（18 项）。M1 需把「M1 处置」列落成注释/测试断言。
 
 | 对象 | 现判定 | M1 处置 | 备注 |
 |---|---|---|---|
@@ -1106,7 +1106,7 @@ python d:\filework\test.py --file meta/tests/architecture/test_ptom_gate.py,meta
 | PTOM-06 | 成立 | 两表无互引/互写；`process_instance` 13 态与 REGISTRY 登记一致；`journey_task.yaml` 注释 `blocking_flag` 与实际字段/service `is_blocking` 不一致（文档漂移，M3） |
 | PTOM-07 | 成立 | step 五处落点复核无新增；无通用 step 表 |
 | PTOM-08 | **修正** | ① `case_action` 来源分化：库存过账 `inventory_case_executor.py` L137 固定 `source_doc_type='case_action'`（EX-22 已断言），但 grc 补发 delivery 用 `source='case'/source_doc_type='case'/source_doc_id=case.id`（L149-155）、delivery_discrepancy 用原交付 `SOURCE_DELIVERY`；② `cases.total_qty/total_amount` 汇总源是 `case_lines.qty_affected/amount`，`case_lines.qty_dispositioned` 才是 executed disposition `case_actions`（`case_service.py` L479-501）；③ `workflow_key` 仅在 `case_kernel/config.py` L188/L268 解析，无运行消费 |
-| PTOM-09 | **修正** | ① `approval_status` 是 BO 存储列只读缓存；写面多写手（`meta/services` 30 文件命中）：通用审批投影（`generic_action` target / `approval_flow` 回退 / `document_approval_gate`）+ 领域投影点（`transfer_order_service`、`rebate_settlement_service`、`expense_projection_service`、`sales_quotation_actions`/interceptor、`supplier_award_service` 等）；读面 30 文件命中，业务前置（`sales_quotation` R-SQ-8）、`domain_rules.py` 合法；禁作审批判定/权限替代（`task_withdraw.py` 不读）；写/读白名单须全量扫描基线并人工审核；② 真实候选守卫 = `test_domain_rule_config_guards.py::test_approval_decision_registry_covers_all_candidates`（REGISTRY=17 + 候选覆盖 + `NON_APPROVAL_DOMAIN_ACTIONS`），原 `test_approval_status_projection.py` 无源码；③ 策略表迁移谱系 v178+v278+v585+v608+v634 |
+| PTOM-09 | **修正** | ① `approval_status` 是 BO 存储列只读缓存；写面多写手（`meta/services` 30 文件命中）：通用审批投影（`generic_action` target / `approval_flow` 回退 / `document_approval_gate`）+ 领域投影点（`transfer_order_service`、`rebate_settlement_service`、`expense_projection_service`、`sales_quotation_actions`/interceptor、`supplier_award_service` 等）；读面 30 文件命中，业务前置（`sales_quotation` R-SQ-8）、`domain_rules.py` 合法；禁作审批判定/权限替代（`task_withdraw.py` 不读）；写/读白名单须全量扫描基线并人工审核；② 真实候选守卫 = `test_domain_rule_config_guards.py::test_approval_decision_registry_covers_all_candidates`（REGISTRY=18 + 候选覆盖 + `NON_APPROVAL_DOMAIN_ACTIONS`），原 `test_approval_status_projection.py` 无源码；③ 策略表迁移谱系 v178+v278+v585+v608+v634 |
 | PTOM-10 | **修正+补充** | ① `audit_logs` 是通用审计流水（field old/new + action/status + agent_* + trace/transaction/change_set），非仅字段级；② `change_events.status` 是投递聚合物化投影（`aggregate_event_status` → `update_event_status`，`notification_reconcile` 校验 `event_status_mismatch`），枚举 `pending/processing/delivered/failed`，字段为 `status/status_entered_at/retry_count/delivered_at`，**无 `status_reason` 列**（聚合返回 `(status, reason)`，reason 不落库）；③ `event_outbox` 实测 DDL 缺 actor/occurred_at/trace_id/subject(str)，`entity_id` int，已有 `dedupe_key` 部分唯一；④ `service_events` 5 个领域 writer，`sales_order_schedules.accepted_qty/accepted_at/accepted_by/acceptance_evidence_ref` 是 ServiceAcceptanceService 物化只读投影（`sales_order_guard_service` 以 `_SERVICE_ACCEPT_FIELDS` 守护只读）；⑤ `task_events` 直插共 3 服务 4 处：`work_execution_service` L2576/L3089、`production_reporting_service` L1371（`EVENT_TABLE` 常量）、`asset_task_service` L194（raw SQL `% EVENT_TABLE`） |
 | PTOM-11 | 成立 | 51 值 vs 描述 43、5 大写、17 个 `channel_*` 复核一致（仅描述漂移需修） |
 | PTOM-12 | **修正+补充** | G3 改为扩展既有守卫；G7 对齐库存/派生单据分化与 `cases.total_*` 直写；新增 G9 审批投影读写守卫；G2 增补 `service_events` writer 名单与 `accepted_*` 投影断言；G1 补 wrapper/常量/executemany 与 `_LEGACY_TASK_DERIVATION` 基线 |
@@ -1141,7 +1141,7 @@ python d:\filework\test.py --file meta/tests/architecture/test_ptom_gate.py,meta
 |---|---|---|
 | G1 AST 漏 wrapper/常量表名/`executemany`；`journey_tasks` 双绕过；6 文件旧豁免 | 守卫缺口 | M0 |
 | `approval_status` 投影无独立守卫（旧 test 源码缺失，仅 pycache） | 守卫缺口 | M0（G9） |
-| `NON_APPROVAL_DOMAIN_ACTIONS` 无只减不增约束；REGISTRY=17 断言与 M1 分类联动 | 治理缺口 | M1 |
+| `NON_APPROVAL_DOMAIN_ACTIONS` 无只减不增约束；REGISTRY=18 断言与 M1 分类联动 | 治理缺口 | M1 |
 | `service_events` writer 无登记；`accepted_*` 投影无守卫 | 守卫缺口 | M2 |
 | `change_events`/`event_outbox` 信封字段缺失清单未固化；弱引用 int 存量未建基线 | 契约缺口 | M2 |
 | `case_type.workflow_key` 仅配置层解析，无运行消费 | 功能缺口（Q3 决策） | M2 |
@@ -1171,7 +1171,7 @@ python d:\filework\test.py --file meta/tests/architecture/test_ptom_gate.py,meta
 | H4 | `task_kind` 渠道值 | 精确 17 个 `channel_*`（非 18+） | PTOM-11 现状证据、附录 E/G.1 修正为 17 |
 | H5 | `service_events` writer 区分 | 直写服务 5 文件：`work_order_service`、`shared_service_sla_service`、`service_acceptance_service`、`service_acceptance_facts`、`shared_service_common`；`sales_order_guard_service` 只读；`shared_service_task_service` 的 `open/accept/start/release/escalate/resolve/close` 走 `sla.write_event` 写 `service_events`，其 `task_events` 走 `record_task_event`（默认 `status_changed`） | 明确 task/service 两账 event_type 不可混用 |
 | H6 | `accepted_*` 精确列 | `_SERVICE_ACCEPT_FIELDS = (accepted_qty, accepted_at, accepted_by, acceptance_evidence_ref)`；`service_acceptance_service` 按事件汇总重算（禁止 `+=`）；`sales_order_guard_service` 只读守护 | 附录 B/D、§5 #20、PTOM-10 规则 7 补全列名与重算口径 |
-| H7 | 状态枚举复核 | task 11（含 skipped/dead）、task_group 6、task_exception 4、service_request 7、project_task 5、task_run 9、process_instance 13、journey_task 6、case 6、case_action 8 均与 §2.1 一致；31 个 `approval:` 对象、REGISTRY 17 项分类（custom 10/action_only 4/child 1/task 1/external 1）、v178/v278/v585/v608/v634 存在性复核通过 | 无改动（正向确认） |
+| H7 | 状态枚举复核 | task 11（含 skipped/dead）、task_group 6、task_exception 4、service_request 7、project_task 5、task_run 9、process_instance 13、journey_task 6、case 6、case_action 8 均与 §2.1 一致；31 个 `approval:` 对象、REGISTRY 18 项分类（custom 10/action_only 4/child 1/task 1/external 1）、v178/v278/v585/v608/v634 存在性复核通过 | 无改动（正向确认） |
 
 **验证**：`python scripts/gen_specs_index.py --check` 通过；`git status --short` 仅本 spec 未跟踪文件（未改代码/schema/DB）。
 
@@ -1189,3 +1189,19 @@ python d:\filework\test.py --file meta/tests/architecture/test_ptom_gate.py,meta
 | I6 | T0-09 | 新增 `test_ptom_gate.py`（7 用例）、`test_object_contract_guard.py`（6 用例）、`test_schema_lint_enum_truth.py`（2 用例） | 分两次验证：① 其余 4 文件（含守卫改造/契约/枚举真源/既有治理）16 passed；② `test_ptom_gate.py` 加 `ALLOW_RAW_SQL` 头后 7 passed；合计 23 用例通过（S=0, F=0, E=0），未 commit |
 
 **未闭环（进入下一批）**：T0-10 的用户侧复核/commit（本轮未提交）；`ssot_lint --fast` 现存无关失败（`org_relation_parity` 值 20 > 阈值 0，属其他域在途状态）；`gen_specs_index.py --check` 现存无关失败（DTBO spec 与 INDEX 第 9 行不一致，本 spec 未跟踪不参与索引）。
+
+## 附录 J：M1 执行记录与偏差修正（2026-12-25）
+
+> 执行 §12.2（T1-01..T1-08）后回填；M0 已提交 `521d099e`（含 rule_catalog/INDEX 同步与开发库 `position_hierarchy_edges` 回填 20 条以通过既有 ssot-lint hook）。
+
+| # | 任务 | 落地结果 | 实测偏差/修正 |
+|---|---|---|---|
+| J1 | T1-01 | `ptom_governance.approval_waivers` 改为**单源引用** `domain_tx_bo_governance.yaml#approval.decision_exemptions`（只声明 valid_decisions/dispositions/hygiene_fields/non_approval_domain_actions），不复制 object 清单；`projection_fields.approval_status` 落读写基线 | 实测豁免清单已由并行 DTBO-07 迁移为 **18 项**（新增 `org_adjustment`→custom_domain_approval；原 `task` 也在 custom 类），旧 17 项镜像会漂移；现以 domain 配置为唯一事实，PTOM-09 校验来源/分类/卫生字段/过期/悬空 schema，避免 17/18 双份维护 |
+| J2 | T1-01 | `approval_status` 全量扫描：26 个 services 引用（读面基线），18 个命中写模式（写面基线），落 `allowed_readers/allowed_writers` | PTOM-09 扫描 `meta/services`：未登记引用→`unregistered-reader`，写模式不在 allowed_writers→`unregistered-writer`（新增文件即红；基线只减不增）；治理审批 `approval_service` 也在基线中（独立控制面，不混业务审批语义） |
+| J3 | T1-02 | `meta/schemas/case_action.yaml` 补 `states`（proposed/approval_pending/approved/rejected/executing/executed/failed/cancelled，initial/normal/terminal 分类）；移除 OC-04 `case_action missing-states` 基线 | `schema_lint` / `declaration_gate` / `sync_schema --check` 通过；`case_action.approval_task_id` 作为可选标准反查字段保留 |
+| J4 | T1-03 | `process_instance.approval_mode: self_review_logged` + `approval_disposition` 声明（对应 decision_exemptions `custom_domain_approval`）；`state_contract.field_overrides` 已声明 `state/state_changed_at` | PTOM-09 校验 mode 合法性及 self_review_logged ↔ decision_exemptions 联动；PTOM-06 互不 import 守卫保持 |
+| J5 | T1-04/T1-05/T1-07 | 核实 PF-02 现状：`approval_workflow_service` 已为薄适配器（内部委托 `DocumentApprovalResolver` + `ApprovalTaskService`），费控 `_create_approval_task/_close_approval_tasks` 仅领域适配包装、无经理直查/旧引擎判定；17+1 项分类已由 domain_tx_bo 配置逐项带 reason；审批 handler 已由 `approval_handlers_factory` 派生 | PTOM-09 增回归守卫：费控服务不得回退到 `ApprovalTaskService.create_task` 直调或旧自建路径；`approval_handlers` 静态映射不再增长（沿用既有 factory 测试） |
+| J6 | T1-06/T1-08 | 新增 `meta/tests/architecture/test_approval_projection_guard.py`（6 用例：repo 通过/扫描器读写分类/未登记读/未登记写/非法 mode/单源防复制）；`ptom_gate` 实现 PTOM-09（IMPLEMENTED，移出 DEFERRED）；`metadata_gate`/pre-commit 检查集增补 `PTOM-09` | 验证：PTOM M0+09 全检查 PASS（WARN 仍为 truth gap 35 + 4 派生字段待 M2）；`test_ptom_gate.py + test_approval_projection_guard.py` 13 passed（F=0/E=0/S=0）。附带实测：`test_domain_rule_config_guards.py` 仍有 3 个**与本批无关**的既有失败（numbering 2 对象、taxonomy 2 行对象、field_policies 6 项，均属 expense/customer_credit/equipment_bom 等并行在途 schema）；未改这些文件 |
+| J7 | 生成物同步 | `case_action.states` 触发 `meta/generated/rule_catalog.json` 与 state codes 生成物漂移，已按 hooks 指令用 `rule_catalog --write` / `sync_state_catalog --write-codes` 重放；`state_field_matrix` 检查一致 | 生成物改动非手工修改；无 DDL/新表/新 schema 键 |
+
+**未闭环（进入 M2/M3）**：M1 的 PF-02 更彻底移除费控 wrapper 可随 M2 事件/血缘一起做；`PTOM-04/08/09` 中仅 09 已实现，04/08 留 M2；OC-09/OC-10 不单建检查（OC-09 由 PTOM-09 承接）；M2 仍需补 `semantics.redundancy`（4 个 WARN）、事件直插 4 处迁移、`case_type.workflow_key` 决策、任务血缘固定键。

@@ -39,8 +39,7 @@ PTOM-12: []
 OC-01: []
 OC-02: []
 OC-03: []
-OC-04:
-  - {key: "OC-04|meta/schemas/case_action.yaml|case_action|missing-states", owner: platform-governance, reason: "case_action 8 态枚举暂未声明 states，M1 T1-02 补齐（只减不增）", expires_on: "2027-06-30", approved_by: platform-governance, decision_ref: PTDM0-2026-12-25}
+OC-04: []
 OC-05: []
 OC-06: []
 OC-07: []

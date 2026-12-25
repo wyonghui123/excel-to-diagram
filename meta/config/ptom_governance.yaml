@@ -171,20 +171,29 @@ event_envelope:
 
 # 审批/投影/案例/流程/task_kind/step 的 PTOM 规则配置（M1/M2/M3 消费，M0 仅登记）
 approval_waivers:
-  version: 1
+  # 单一事实：豁免清单存于 domain_tx_bo_governance.approval.decision_exemptions（DTBO-07）
+  # 本配置不复制 object 列表，只声明消费/校验口径（避免 17/18 双份漂移）。
+  source_file: meta/config/domain_tx_bo_governance.yaml
+  source_key: approval.decision_exemptions
+  valid_decisions: [custom_domain_approval, action_name_only, child_of_approval_header, external_sync_exempt]
+  hygiene_fields: [reason, owner, expires_on, approved_by, decision_ref]
   dispositions:
-    custom_domain_approval: [benefit_enrollment, change_request, contract_revision, engineering_change, inspection_plan, inventory_count, process_instance, rate_table, rebate_contract, supplier_form_response]
-    action_name_only: [contract_version, customer_invoice, supplier_response, vendor_invoice]
-    child_of_approval_header: [offer_revisions]
-    task: [task]
-    external_sync_exempt: [time_entry]
+    custom_domain_approval: 保留域内状态机自审；统一写审计/领域事件；任务中心只读投影或明确不可见，不新建审批任务
+    action_name_only: 仅动作名语义（提交/发布），不纳入审批流，不建审批任务
+    child_of_approval_header: 子表继承抬头审批结果，不单独建审批任务
+    external_sync_exempt: 外部系统同步维护，平台不写审批任务
+  non_approval_domain_actions:
+    inspection: 巡检/盘点类动作名为业务动作，不纳入审批候选
 
 projection_fields:
   approval_status:
     owner_service: approval-projection
-    allowed_writers: []     # M1 PT-09 全量扫描生成基线后人工审核
-    allowed_readers: []     # M1 PT-09 全量扫描生成基线后人工审核
-    source: M1-emit-baseline-required
+    allowed_writers:
+      [meta/services/approval_service.py, meta/services/document_approval_gate.py, meta/services/expense_projection_service.py, meta/services/labor_service.py, meta/services/purchase_contract_guard_interceptor.py, meta/services/purchase_contract_guard_service.py, meta/services/purchase_order_guard_interceptor.py, meta/services/rebate_settlement_service.py, meta/services/sales_contract_guard_interceptor.py, meta/services/sales_order_guard_interceptor.py, meta/services/sales_quotation_actions.py, meta/services/sales_quotation_conversion_service.py, meta/services/sales_quotation_guard_interceptor.py, meta/services/sales_quotation_guard_service.py, meta/services/strategic_contract_publish.py, meta/services/supplier_award_service.py, meta/services/transfer_order_actions.py, meta/services/transfer_order_service.py]
+    allowed_readers:
+      [meta/services/approval_service.py, meta/services/document_approval_gate.py, meta/services/document_approval_service.py, meta/services/expense_projection_service.py, meta/services/labor_service.py, meta/services/purchase_contract_guard_interceptor.py, meta/services/purchase_contract_guard_service.py, meta/services/purchase_order_guard_interceptor.py, meta/services/purchase_order_guard_service.py, meta/services/rebate_settlement_service.py, meta/services/sales_contract_guard_interceptor.py, meta/services/sales_contract_guard_service.py, meta/services/sales_order_guard_interceptor.py, meta/services/sales_order_guard_service.py, meta/services/sales_quotation_actions.py, meta/services/sales_quotation_conversion_service.py, meta/services/sales_quotation_guard_interceptor.py, meta/services/sales_quotation_guard_service.py, meta/services/strategic_contract_publish.py, meta/services/supplier_award_service.py, meta/services/supplier_negotiation_guard_interceptor.py, meta/services/supplier_negotiation_service.py, meta/services/supplier_sourcing_import_service.py, meta/services/transfer_order_actions.py, meta/services/transfer_order_guard_service.py, meta/services/transfer_order_service.py]
+    source: M1-T1-01-scan-baseline-2026-12-25
+    read_discipline: 业务前置/展示只读；禁止替代审批判定或权限判断；新增读/写文件必须登记（只减不增）
 
 case_posting_sources:
   inventory: case_action
@@ -193,7 +202,9 @@ case_posting_sources:
 case_workflow_binding:
   case_type.workflow_key: declared_deprecated_pending_m2
 process_instance:
-  approval_mode: self_review_logged_pending_m1
+  approval_mode: self_review_logged
+  approval_disposition: decision_exemptions.custom_domain_approval（13 态状态机自带 submit/approve/reject；统一审计/事件留痕，不建 tasks(type=approval)）
+  owner: platform-governance
 task_kind_policy:
   uppercase_legacy: [SELF_EVAL, MANAGER_EVAL, PARTICIPANT_FEEDBACK, EMPLOYEE_ACK, APPROVAL]
   channel_prefix: channel_

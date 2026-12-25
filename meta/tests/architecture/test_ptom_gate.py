@@ -35,8 +35,8 @@ def test_unknown_check_id_raises():
 
 
 def test_deferred_check_not_run_when_explicit():
-    report = ptom_gate.run_gate(_ROOT, checks=['PTOM-09'], strict=True)
-    assert report['checks']['PTOM-09']['status'] == 'not_run'
+    report = ptom_gate.run_gate(_ROOT, checks=['PTOM-04'], strict=True)
+    assert report['checks']['PTOM-04']['status'] == 'not_run'
     assert not report['ok']
 
 

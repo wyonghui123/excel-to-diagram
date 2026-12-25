@@ -39,11 +39,11 @@ RULES: Tuple[str, ...] = (
 )
 IMPLEMENTED = frozenset({
     'PTOM-01', 'PTOM-02', 'PTOM-03', 'PTOM-05', 'PTOM-06', 'PTOM-07',
-    'PTOM-10', 'PTOM-11', 'PTOM-12',
+    'PTOM-09', 'PTOM-10', 'PTOM-11', 'PTOM-12',
     'OC-01', 'OC-02', 'OC-03', 'OC-04', 'OC-05', 'OC-06', 'OC-07', 'OC-08',
 })
 DEFERRED_BATCH = {
-    'PTOM-04': 'M2', 'PTOM-08': 'M2', 'PTOM-09': 'M1',
+    'PTOM-04': 'M2', 'PTOM-08': 'M2',
     'OC-09': 'M1（随 PTOM-09）', 'OC-10': 'M2（随 PTOM-10）',
 }
 
@@ -845,10 +845,207 @@ def _check_oc08(root: Path, index: SchemaIndex, cfg: Dict[str, Any],
     return issues
 
 
+_APPROVAL_WRITE_PATTERNS = (
+    re.compile(r'(?is)\bUPDATE\s+[^;]{0,1200}?\bapproval_status\s*='),
+    re.compile(r"\[\s*['\"]approval_status['\"]\s*\]\s*="),
+    re.compile(r'\.approval_status\s*='),
+    re.compile(r"['\"]approval_status['\"]\s*:"),
+)
+
+
+def _resolve_dotted(data: Any, dotted: str) -> Any:
+    cur = data
+    for part in dotted.split('.'):
+        if not isinstance(cur, dict) or part not in cur:
+            return None
+        cur = cur[part]
+    return cur
+
+
+def _scan_approval_status_files(root: Path) -> Dict[str, bool]:
+    """扫描 meta/services 中对 approval_status 的引用：{相对路径: 是否命中写模式}。"""
+    services = root / 'meta' / 'services'
+    result: Dict[str, bool] = {}
+    if not services.is_dir():
+        return result
+    for path in sorted(services.glob('*.py')):
+        text = path.read_text(encoding='utf-8', errors='replace')
+        if 'approval_status' not in text:
+            continue
+        writes = any(rx.search(text) for rx in _APPROVAL_WRITE_PATTERNS)
+        result[path.relative_to(root).as_posix()] = writes
+    return result
+
+
+def _approval_candidates(index: SchemaIndex, cfg: Dict[str, Any]) -> set:
+    non_approval = set(str(k) for k in (
+        (cfg.get('approval_waivers') or {}).get('non_approval_domain_actions') or {}))
+    candidates: set = set()
+    for rec in index.all():
+        raw = rec.get('raw') or {}
+        if raw.get('approval'):
+            continue
+        oid = str(rec.get('id') or raw.get('id') or '')
+        if oid in non_approval:
+            continue
+        actions: set = set()
+        for transition in raw.get('transitions') or []:
+            if isinstance(transition, dict) and transition.get('action'):
+                actions.add(str(transition['action']).strip().lower())
+        for state in raw.get('states') or []:
+            if not isinstance(state, dict):
+                continue
+            for action in state.get('actions') or []:
+                if isinstance(action, dict) and action.get('id'):
+                    actions.add(str(action['id']).strip().lower())
+                elif isinstance(action, str):
+                    actions.add(action.strip().lower())
+        fields = set(str(x) for x in (rec.get('fields') or set()))
+        if actions & {'approve', 'reject'} \
+                or fields & {'approval_status', 'approval_instance_id'}:
+            candidates.add(oid)
+    return candidates
+
+
+def _check_ptom09(root: Path, index: SchemaIndex, cfg: Dict[str, Any],
+                  today: _dt.date, strict: bool) -> List[Dict[str, Any]]:
+    del strict
+    ck = 'PTOM-09'
+    issues: List[Dict[str, Any]] = []
+    waiver_cfg = cfg.get('approval_waivers') or {}
+    source_file = str(waiver_cfg.get('source_file') or '')
+    source_key = str(waiver_cfg.get('source_key') or '')
+    valid_decisions = set(str(x) for x in (waiver_cfg.get('valid_decisions') or []))
+    hygiene = [str(x) for x in (waiver_cfg.get('hygiene_fields') or [])]
+    registry: Dict[str, Dict[str, Any]] = {}
+    if not source_file or not source_key:
+        issues.append(_issue(
+            ck, 'approval_waivers 缺少 source_file/source_key（不得复制第二份豁免清单）',
+            file=CONFIG_REL, object='approval_waivers', field='source_file'))
+    else:
+        path = root / source_file
+        if not path.exists():
+            issues.append(_issue(
+                ck, 'approval_waivers.source_file 不存在：%s' % source_file,
+                file=CONFIG_REL, object='approval_waivers', field='source_file'))
+        else:
+            doc = runtime.load_yaml_file(path)
+            entries = _resolve_dotted(doc, source_key)
+            if not isinstance(entries, list) or not entries:
+                issues.append(_issue(
+                    ck, '%s#%s 缺失或为空' % (source_file, source_key),
+                    file=source_file, object='approval_waivers', field=source_key))
+                entries = []
+            if not valid_decisions:
+                issues.append(_issue(
+                    ck, 'approval_waivers.valid_decisions 未声明', file=CONFIG_REL,
+                    object='approval_waivers', field='valid_decisions'))
+            if not hygiene:
+                issues.append(_issue(
+                    ck, 'approval_waivers.hygiene_fields 未声明', file=CONFIG_REL,
+                    object='approval_waivers', field='hygiene_fields'))
+            for entry in entries:
+                if not isinstance(entry, dict):
+                    issues.append(_issue(
+                        ck, 'decision_exemptions 条目必须是 mapping',
+                        file=source_file, object='decision_exemptions',
+                        field='entries'))
+                    continue
+                oid = str(entry.get('object') or '')
+                if not oid:
+                    issues.append(_issue(
+                        ck, 'decision_exemptions 条目缺少 object',
+                        file=source_file, object='decision_exemptions', field='object'))
+                    continue
+                decision = entry.get('decision')
+                if valid_decisions and decision not in valid_decisions:
+                    issues.append(_issue(
+                        ck, '豁免对象 %s decision 非法：%r' % (oid, decision),
+                        file=source_file, object=oid, field='decision',
+                        fix_hint='decision 必须是 %s 之一' % sorted(valid_decisions)))
+                for key in hygiene:
+                    if not str(entry.get(key) or '').strip():
+                        issues.append(_issue(
+                            ck, '豁免对象 %s 缺少卫生字段 %s' % (oid, key),
+                            file=source_file, object=oid, field=key))
+                expires = str(entry.get('expires_on') or '')
+                if expires:
+                    try:
+                        expires_date = _dt.date.fromisoformat(expires[:10])
+                    except ValueError:
+                        issues.append(_issue(
+                            ck, '豁免对象 %s expires_on 非法：%r' % (oid, expires),
+                            file=source_file, object=oid, field='expires_on'))
+                    else:
+                        if expires_date < today:
+                            issues.append(_issue(
+                                ck, '豁免对象 %s 已于 %s 过期' % (oid, expires),
+                                file=source_file, object=oid, field='expires_on',
+                                fix_hint='重新评审并更新豁免，或使其接入统一审批'))
+                if not (root / 'meta' / 'schemas' / ('%s.yaml' % oid)).exists():
+                    issues.append(_issue(
+                        ck, '豁免对象 %s 无对应 schema（悬空豁免）' % oid,
+                        file=source_file, object=oid, field='object'))
+                registry[oid] = entry
+            for oid in sorted(_approval_candidates(index, cfg) - set(registry)):
+                issues.append(_issue(
+                    ck, '审批候选对象 %s 未纳入顶层 approval 声明或 decision_exemptions' % oid,
+                    file='meta/schemas/%s.yaml' % oid, object=oid,
+                    field='approval-exemption',
+                    fix_hint='加 approval 声明，或在 domain_tx_bo_governance.approval.decision_exemptions 登记分类/理由'))
+
+    # 报销 PF-02：已统一走 approval_workflow_service 适配器（内部委托 DocumentApprovalResolver + ApprovalTaskService）；
+    # 本门禁禁止回退到经理直查/自建审批任务路径。
+    for rel in ('meta/services/expense_service.py', 'meta/services/expense_advance_service.py'):
+        path = root / rel
+        if path.exists():
+            text = path.read_text(encoding='utf-8', errors='replace')
+            if 'approval_flow._create_approval_task' in text or 'ApprovalTaskService.create_task' in text:
+                issues.append(_issue(
+                    ck, '%s 回退了自建审批任务路径（应走 approval_workflow_service 适配器）' % rel,
+                    file=rel, object=rel.rsplit('/', 1)[-1], field='approval-task'))
+
+    # 流程实例审批模式：self_review_logged 必须对应 custom_domain_approval 豁免
+    mode = str((cfg.get('process_instance') or {}).get('approval_mode') or '')
+    if mode not in ('outsourced', 'self_review_logged'):
+        issues.append(_issue(
+            ck, 'process_instance.approval_mode 非法：%r' % mode, file=CONFIG_REL,
+            object='process_instance', field='approval_mode',
+            fix_hint='显式声明 outsourced 或 self_review_logged'))
+    elif mode == 'self_review_logged':
+        entry = registry.get('process_instance')
+        if not entry or entry.get('decision') != 'custom_domain_approval':
+            issues.append(_issue(
+                ck, 'process_instance 声明 self_review_logged，但 decision_exemptions 未登记 custom_domain_approval',
+                file=source_file, object='process_instance', field='approval_mode'))
+
+    # approval_status 投影读写纪律（PT-09/G9）
+    proj = (cfg.get('projection_fields') or {}).get('approval_status') or {}
+    allowed_writers = set(str(x) for x in (proj.get('allowed_writers') or []))
+    allowed_readers = set(str(x) for x in (proj.get('allowed_readers') or []))
+    if not allowed_writers or not allowed_readers:
+        issues.append(_issue(
+            ck, 'projection_fields.approval_status 读写基线未声明（allowed_writers/allowed_readers）',
+            file=CONFIG_REL, object='approval_status', field='projection_fields'))
+    scanned = _scan_approval_status_files(root)
+    for rel, is_writer in sorted(scanned.items()):
+        if rel not in allowed_readers and rel not in allowed_writers:
+            issues.append(_issue(
+                ck, '%s 引用了 approval_status 但未登记读面基线' % rel,
+                file=rel, object='approval_status', field='unregistered-reader',
+                fix_hint='业务前置/展示只读需登记 allowed_readers（只减不增）；审批判定禁止读 approval_status'))
+        if is_writer and rel not in allowed_writers:
+            issues.append(_issue(
+                ck, '%s 写入 approval_status 但不在 allowed_writers' % rel,
+                file=rel, object='approval_status', field='unregistered-writer',
+                fix_hint='改为审批/投影写面维护；新增写文件须登记并经 PTOM-09 审核'))
+    return issues
+
+
 _CHECKERS = {
     'PTOM-01': _check_ptom01, 'PTOM-02': _check_ptom02, 'PTOM-03': _check_ptom03,
     'PTOM-05': _check_ptom05, 'PTOM-06': _check_ptom06, 'PTOM-07': _check_ptom07,
-    'PTOM-10': _check_ptom10, 'PTOM-11': _check_ptom11, 'PTOM-12': _check_ptom12,
+    'PTOM-09': _check_ptom09, 'PTOM-10': _check_ptom10, 'PTOM-11': _check_ptom11, 'PTOM-12': _check_ptom12,
     'OC-01': _check_oc01, 'OC-02': _check_oc02, 'OC-03': _check_oc03,
     'OC-04': _check_oc04, 'OC-05': _check_oc05, 'OC-06': _check_oc06,
     'OC-07': _check_oc07, 'OC-08': _check_oc08,

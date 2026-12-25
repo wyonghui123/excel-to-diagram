@@ -1,8 +1,8 @@
 # 由 meta/tools/gen_capability_matrix.py 生成，请勿手工编辑（Spec §12.4 R27）。
 # 只读生成物，不是运行期判定源；重新生成请执行 --check 之外的默认模式。
 # 能力基线：meta/config/bo_capability_baseline.yaml；gaps 仅列 required/expected 未豁免缺口。
-version: 5f8b7d9e54f1
-generated_at: '2026-12-23T14:55:29Z'
+version: 3a6f3aa5eda1
+generated_at: '2026-12-25T01:09:16Z'
 scan:
   schemas_dir: meta/schemas
   yaml_scanned: 625
@@ -848,10 +848,10 @@ archetypes:
         total: 73
         coverage: 1/73
       state_machine:
-        enabled: 3
-        declared: 3
+        enabled: 4
+        declared: 4
         total: 73
-        coverage: 3/73
+        coverage: 4/73
       posting:
         enabled: 1
         declared: 1

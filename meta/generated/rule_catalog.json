@@ -52143,10 +52143,10 @@
         "meta/tests/service/transition/test_transition_all.py"
       ],
       "last_change": {
-        "commit": "119ae26a",
-        "date": "2026-12-24",
+        "commit": "521d099e",
+        "date": "2026-12-25",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(meta): 领域事务 BO 状态机单一事实收口 M0（DTBO-01/02/12）"
+        "subject": "feat(ptom): add M0 object-layer governance gate"
       },
       "bypass": [
         "status_update@meta/services/customer_credit/release_service.py:376",
@@ -52190,10 +52190,10 @@
         "meta/tests/service/transition/test_transition_all.py"
       ],
       "last_change": {
-        "commit": "119ae26a",
-        "date": "2026-12-24",
+        "commit": "521d099e",
+        "date": "2026-12-25",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(meta): 领域事务 BO 状态机单一事实收口 M0（DTBO-01/02/12）"
+        "subject": "feat(ptom): add M0 object-layer governance gate"
       },
       "bypass": [
         "status_update@meta/services/customer_credit/release_service.py:376",
@@ -52236,10 +52236,10 @@
         "meta/tests/service/transition/test_transition_all.py"
       ],
       "last_change": {
-        "commit": "119ae26a",
-        "date": "2026-12-24",
+        "commit": "521d099e",
+        "date": "2026-12-25",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(meta): 领域事务 BO 状态机单一事实收口 M0（DTBO-01/02/12）"
+        "subject": "feat(ptom): add M0 object-layer governance gate"
       },
       "bypass": [
         "status_update@meta/services/customer_credit/release_service.py:376",
@@ -52283,10 +52283,10 @@
         "meta/tests/service/transition/test_transition_all.py"
       ],
       "last_change": {
-        "commit": "119ae26a",
-        "date": "2026-12-24",
+        "commit": "521d099e",
+        "date": "2026-12-25",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(meta): 领域事务 BO 状态机单一事实收口 M0（DTBO-01/02/12）"
+        "subject": "feat(ptom): add M0 object-layer governance gate"
       },
       "bypass": [
         "status_update@meta/services/customer_credit/release_service.py:376",
@@ -52333,10 +52333,10 @@
         "meta/tests/service/transition/test_transition_all.py"
       ],
       "last_change": {
-        "commit": "119ae26a",
-        "date": "2026-12-24",
+        "commit": "521d099e",
+        "date": "2026-12-25",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(meta): 领域事务 BO 状态机单一事实收口 M0（DTBO-01/02/12）"
+        "subject": "feat(ptom): add M0 object-layer governance gate"
       },
       "bypass": [
         "status_update@meta/services/customer_credit/release_service.py:376",
@@ -52380,10 +52380,10 @@
         "meta/tests/service/transition/test_transition_all.py"
       ],
       "last_change": {
-        "commit": "119ae26a",
-        "date": "2026-12-24",
+        "commit": "521d099e",
+        "date": "2026-12-25",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(meta): 领域事务 BO 状态机单一事实收口 M0（DTBO-01/02/12）"
+        "subject": "feat(ptom): add M0 object-layer governance gate"
       },
       "bypass": [
         "status_update@meta/services/customer_credit/release_service.py:376",
@@ -52427,10 +52427,10 @@
         "meta/tests/service/transition/test_transition_all.py"
       ],
       "last_change": {
-        "commit": "119ae26a",
-        "date": "2026-12-24",
+        "commit": "521d099e",
+        "date": "2026-12-25",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(meta): 领域事务 BO 状态机单一事实收口 M0（DTBO-01/02/12）"
+        "subject": "feat(ptom): add M0 object-layer governance gate"
       },
       "bypass": [
         "status_update@meta/services/customer_credit/release_service.py:376",
@@ -52477,10 +52477,10 @@
         "meta/tests/service/transition/test_transition_all.py"
       ],
       "last_change": {
-        "commit": "119ae26a",
-        "date": "2026-12-24",
+        "commit": "521d099e",
+        "date": "2026-12-25",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(meta): 领域事务 BO 状态机单一事实收口 M0（DTBO-01/02/12）"
+        "subject": "feat(ptom): add M0 object-layer governance gate"
       },
       "bypass": [
         "status_update@meta/services/customer_credit/release_service.py:376",
@@ -52527,10 +52527,10 @@
         "meta/tests/service/transition/test_transition_all.py"
       ],
       "last_change": {
-        "commit": "119ae26a",
-        "date": "2026-12-24",
+        "commit": "521d099e",
+        "date": "2026-12-25",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(meta): 领域事务 BO 状态机单一事实收口 M0（DTBO-01/02/12）"
+        "subject": "feat(ptom): add M0 object-layer governance gate"
       },
       "bypass": [
         "status_update@meta/services/customer_credit/release_service.py:376",
@@ -52574,10 +52574,10 @@
         "meta/tests/service/transition/test_transition_all.py"
       ],
       "last_change": {
-        "commit": "119ae26a",
-        "date": "2026-12-24",
+        "commit": "521d099e",
+        "date": "2026-12-25",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(meta): 领域事务 BO 状态机单一事实收口 M0（DTBO-01/02/12）"
+        "subject": "feat(ptom): add M0 object-layer governance gate"
       },
       "bypass": [
         "status_update@meta/services/customer_credit/release_service.py:376",
@@ -52621,10 +52621,10 @@
         "meta/tests/service/transition/test_transition_all.py"
       ],
       "last_change": {
-        "commit": "119ae26a",
-        "date": "2026-12-24",
+        "commit": "521d099e",
+        "date": "2026-12-25",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(meta): 领域事务 BO 状态机单一事实收口 M0（DTBO-01/02/12）"
+        "subject": "feat(ptom): add M0 object-layer governance gate"
       },
       "bypass": [
         "status_update@meta/services/customer_credit/release_service.py:376",
@@ -52671,10 +52671,10 @@
         "meta/tests/service/transition/test_transition_all.py"
       ],
       "last_change": {
-        "commit": "119ae26a",
-        "date": "2026-12-24",
+        "commit": "521d099e",
+        "date": "2026-12-25",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(meta): 领域事务 BO 状态机单一事实收口 M0（DTBO-01/02/12）"
+        "subject": "feat(ptom): add M0 object-layer governance gate"
       },
       "bypass": [
         "status_update@meta/services/customer_credit/release_service.py:376",
@@ -52718,10 +52718,10 @@
         "meta/tests/service/transition/test_transition_all.py"
       ],
       "last_change": {
-        "commit": "119ae26a",
-        "date": "2026-12-24",
+        "commit": "521d099e",
+        "date": "2026-12-25",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(meta): 领域事务 BO 状态机单一事实收口 M0（DTBO-01/02/12）"
+        "subject": "feat(ptom): add M0 object-layer governance gate"
       },
       "bypass": [
         "status_update@meta/services/customer_credit/release_service.py:376",
@@ -52768,10 +52768,10 @@
         "meta/tests/service/transition/test_transition_all.py"
       ],
       "last_change": {
-        "commit": "119ae26a",
-        "date": "2026-12-24",
+        "commit": "521d099e",
+        "date": "2026-12-25",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(meta): 领域事务 BO 状态机单一事实收口 M0（DTBO-01/02/12）"
+        "subject": "feat(ptom): add M0 object-layer governance gate"
       },
       "bypass": [
         "status_update@meta/services/customer_credit/release_service.py:376",
@@ -52815,10 +52815,10 @@
         "meta/tests/service/transition/test_transition_all.py"
       ],
       "last_change": {
-        "commit": "119ae26a",
-        "date": "2026-12-24",
+        "commit": "521d099e",
+        "date": "2026-12-25",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(meta): 领域事务 BO 状态机单一事实收口 M0（DTBO-01/02/12）"
+        "subject": "feat(ptom): add M0 object-layer governance gate"
       },
       "bypass": [
         "status_update@meta/services/customer_credit/release_service.py:376",
@@ -52865,10 +52865,10 @@
         "meta/tests/service/transition/test_transition_all.py"
       ],
       "last_change": {
-        "commit": "119ae26a",
-        "date": "2026-12-24",
+        "commit": "521d099e",
+        "date": "2026-12-25",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(meta): 领域事务 BO 状态机单一事实收口 M0（DTBO-01/02/12）"
+        "subject": "feat(ptom): add M0 object-layer governance gate"
       },
       "bypass": [
         "status_update@meta/services/customer_credit/release_service.py:376",
@@ -52912,10 +52912,10 @@
         "meta/tests/service/transition/test_transition_all.py"
       ],
       "last_change": {
-        "commit": "119ae26a",
-        "date": "2026-12-24",
+        "commit": "521d099e",
+        "date": "2026-12-25",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(meta): 领域事务 BO 状态机单一事实收口 M0（DTBO-01/02/12）"
+        "subject": "feat(ptom): add M0 object-layer governance gate"
       },
       "bypass": [
         "status_update@meta/services/customer_credit/release_service.py:376",
@@ -52962,10 +52962,10 @@
         "meta/tests/service/transition/test_transition_all.py"
       ],
       "last_change": {
-        "commit": "119ae26a",
-        "date": "2026-12-24",
+        "commit": "521d099e",
+        "date": "2026-12-25",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(meta): 领域事务 BO 状态机单一事实收口 M0（DTBO-01/02/12）"
+        "subject": "feat(ptom): add M0 object-layer governance gate"
       },
       "bypass": [
         "status_update@meta/services/customer_credit/release_service.py:376",
@@ -53008,10 +53008,10 @@
         "meta/tests/service/transition/test_transition_all.py"
       ],
       "last_change": {
-        "commit": "119ae26a",
-        "date": "2026-12-24",
+        "commit": "521d099e",
+        "date": "2026-12-25",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(meta): 领域事务 BO 状态机单一事实收口 M0（DTBO-01/02/12）"
+        "subject": "feat(ptom): add M0 object-layer governance gate"
       },
       "bypass": [
         "status_update@meta/services/customer_credit/release_service.py:376",
@@ -53058,10 +53058,10 @@
         "meta/tests/service/transition/test_transition_all.py"
       ],
       "last_change": {
-        "commit": "119ae26a",
-        "date": "2026-12-24",
+        "commit": "521d099e",
+        "date": "2026-12-25",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(meta): 领域事务 BO 状态机单一事实收口 M0（DTBO-01/02/12）"
+        "subject": "feat(ptom): add M0 object-layer governance gate"
       },
       "bypass": [
         "status_update@meta/services/customer_credit/release_service.py:376",
@@ -53105,10 +53105,10 @@
         "meta/tests/service/transition/test_transition_all.py"
       ],
       "last_change": {
-        "commit": "119ae26a",
-        "date": "2026-12-24",
+        "commit": "521d099e",
+        "date": "2026-12-25",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(meta): 领域事务 BO 状态机单一事实收口 M0（DTBO-01/02/12）"
+        "subject": "feat(ptom): add M0 object-layer governance gate"
       },
       "bypass": [
         "status_update@meta/services/customer_credit/release_service.py:376",
@@ -53155,10 +53155,10 @@
         "meta/tests/service/transition/test_transition_all.py"
       ],
       "last_change": {
-        "commit": "119ae26a",
-        "date": "2026-12-24",
+        "commit": "521d099e",
+        "date": "2026-12-25",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(meta): 领域事务 BO 状态机单一事实收口 M0（DTBO-01/02/12）"
+        "subject": "feat(ptom): add M0 object-layer governance gate"
       },
       "bypass": [
         "status_update@meta/services/customer_credit/release_service.py:376",
@@ -53205,10 +53205,10 @@
         "meta/tests/service/transition/test_transition_all.py"
       ],
       "last_change": {
-        "commit": "119ae26a",
-        "date": "2026-12-24",
+        "commit": "521d099e",
+        "date": "2026-12-25",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(meta): 领域事务 BO 状态机单一事实收口 M0（DTBO-01/02/12）"
+        "subject": "feat(ptom): add M0 object-layer governance gate"
       },
       "bypass": [
         "status_update@meta/services/customer_credit/release_service.py:376",
@@ -53255,10 +53255,10 @@
         "meta/tests/service/transition/test_transition_all.py"
       ],
       "last_change": {
-        "commit": "119ae26a",
-        "date": "2026-12-24",
+        "commit": "521d099e",
+        "date": "2026-12-25",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(meta): 领域事务 BO 状态机单一事实收口 M0（DTBO-01/02/12）"
+        "subject": "feat(ptom): add M0 object-layer governance gate"
       },
       "bypass": [
         "status_update@meta/services/customer_credit/release_service.py:376",
