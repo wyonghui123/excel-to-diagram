@@ -269,8 +269,44 @@ def test_override_config_requires_approval_fields():
         _write_fixture(root, schema=schema, config_extra=broken)
         report = _report(root)
         assert report['ok'] is False
-        assert any(item.get('rule_id') == 'DTBO-CONFIG'
-                   for item in report['issues'])
+        issues = [item for item in report['issues']
+                  if item.get('rule_id') == 'DTBO-CONFIG']
+        assert issues and issues[0].get('config_fatal') is True
+
+
+def test_cli_exit_2_for_config_errors(capsys):
+    """[DTBO §12.2 补遗] 未知顶层键 / 缺审批字段属于配置错误 → CLI exit 2。"""
+    schema = _demo_schema()
+    with tempfile_dir() as root:
+        _write_fixture(root, schema=schema,
+                       config_extra='bogus_section: {}\n')
+        assert gate.main(['--root', str(root), '--check', 'DTBO-10']) == 2
+        capsys.readouterr()
+    with tempfile_dir() as root:
+        broken = (
+            'field_policies:\n'
+            '  overrides:\n'
+            '    - {object: "demo_field_policy_object", field: "*", '
+            'state: [submitted], allow: [field_freezes], reason: "test", '
+            'owner: platform-governance, expires_on: "2099-12-31", '
+            'approved_by: pending-human-review, decision_ref: TEST-REF}\n')
+        _write_fixture(root, schema=schema, config_extra=broken)
+        assert gate.main(['--root', str(root), '--check', 'DTBO-10']) == 2
+        capsys.readouterr()
+
+
+def test_state_field_matrix_validates_field_freezes_declaration():
+    """[DTBO-10 补遗] 列表形态校验覆盖 field_freezes（非法 effect 进 errors）。"""
+    from meta.tools import gen_state_field_matrix as matrix_tool
+
+    errors = []
+    matrix_tool._state_policies_from_model(
+        {'id': 'demo', 'fields': [{'id': 'code'}],
+         'field_freezes': [{'id': 'bad_freeze', 'fields': ['code'],
+                            'when': {'state': ['posted']},
+                            'effect': 'no_such_effect'}]},
+        'demo', 'demo.yaml', errors)
+    assert errors and 'effect' in errors[0]['error']
 
 
 class tempfile_dir:

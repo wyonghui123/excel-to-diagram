@@ -117,6 +117,18 @@ def get_profile(document_type: str, schema_dir: Any = None) -> Optional[Dict[str
     return {**profile, 'edges': tuple(dict(edge) for edge in profile.get('edges') or ())}
 
 
+def requires_reason(document_type: str, schema_dir: Any = None) -> bool:
+    """冲销是否必填原因（未声明档位按 False）。"""
+    profile = get_profile(document_type, schema_dir)
+    return bool(profile.get('reason_required')) if profile else False
+
+
+def close_guard_enabled(document_type: str, schema_dir: Any = None) -> bool:
+    """关单守卫是否启用（未声明档位按 False）。"""
+    profile = get_profile(document_type, schema_dir)
+    return bool(profile.get('close_guard')) if profile else False
+
+
 def reversal_declaration(schema: Any) -> Dict[str, Any]:
     """从 schema（对象或 dict）取 ``doc_effect.reversal`` 声明（execute 唯一读取入口）。"""
     doc_effect = schema.get('doc_effect') if isinstance(schema, Mapping) else getattr(

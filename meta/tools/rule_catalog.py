@@ -41,7 +41,7 @@ LAYER_PLATFORM = "L1_platform_schema"
 ENV_EXEMPT = "RULE_CHANGE_IMPACT_EXEMPT"
 
 _LIST_PATH_RE = re.compile(
-    r"^(rules|actions|validations|validation_guards)\[(\d+)\]$")
+    r"^(rules|actions|validations|validation_guards|field_policies|field_freezes)\[(\d+)\]$")
 _SFP_PATH_RE = re.compile(r"^state_field_policies\[(.+)\]$")
 _SKIP_SUMMARY_KEYS = frozenset({"id", "previous_ids", "ui_hints"})
 

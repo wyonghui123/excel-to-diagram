@@ -66,6 +66,13 @@ DELEGATING_FILES: Tuple[str, ...] = (
 )
 APPROVAL_FIELDS = ('owner', 'reason', 'expires_on', 'approved_by', 'decision_ref')
 PLACEHOLDERS = ('', 'tbd', 'todo', 'pending', 'pending-human-review', '待定', '待确认')
+_ALLOWED_CONFIG_KEYS = frozenset({
+    'version', 'spec', 'state_machine', 'reversal', 'doc_flow', 'approval',
+    'pipeline', 'guards', 'field_policies', 'confirmation',
+})
+_CONFIG_FATAL_RULE_IDS = frozenset({
+    'DTBO-CONFIG', 'BASELINE-MISSING', 'BASELINE-INVALID', 'BASELINE-META',
+})
 
 _BASELINE_SPEC = BaselineSpec(
     path=BASELINE_REL, segments=RULES, owner='platform-governance',
@@ -95,6 +102,10 @@ def _load_config(root: Path, today: _dt.date) -> Tuple[Dict[str, Any], List[Dict
     data = runtime.load_yaml_file(path)
     if not isinstance(data, dict):
         raise ValueError('%s 根节点必须是 mapping' % CONFIG_REL)
+    unknown_keys = sorted(str(key) for key in data
+                          if str(key) not in _ALLOWED_CONFIG_KEYS)
+    if unknown_keys:
+        raise ValueError('%s 含未知顶层键: %s' % (CONFIG_REL, ','.join(unknown_keys)))
     if int(data.get('version') or 0) != 1:
         raise ValueError('%s version 必须为 1' % CONFIG_REL)
     state_machine = data.get('state_machine')
@@ -119,7 +130,8 @@ def _load_config(root: Path, today: _dt.date) -> Tuple[Dict[str, Any], List[Dict
                 issues.append(runtime.make_issue(
                     'DTBO-CONFIG', '%s 条目必须是映射' % paths, file=CONFIG_REL,
                     field=paths, fix_hint='改为含 %s 的映射' % '/'.join(APPROVAL_FIELDS),
-                    owner='platform-governance', spec_ref=SPEC_REF))
+                    owner='platform-governance', spec_ref=SPEC_REF,
+                    config_fatal=True))
                 continue
             problems = []
             for key in APPROVAL_FIELDS:
@@ -138,11 +150,13 @@ def _load_config(root: Path, today: _dt.date) -> Tuple[Dict[str, Any], List[Dict
                     and list_key != 'code_const_allowlist'):
                 problems.append('已过期（expires_on=%s）' % expires.isoformat())
             if problems:
+                fatal = any(not item.startswith('已过期（') for item in problems)
                 issues.append(runtime.make_issue(
                     'DTBO-CONFIG', '%s 声明非法：%s' % (paths, '；'.join(problems)),
                     file=CONFIG_REL, field=paths, object=str(object_id or ''),
                     fix_hint='补齐 owner/reason/expires_on/approved_by/decision_ref 或移除过期声明',
-                    owner='platform-governance', spec_ref=SPEC_REF))
+                    owner='platform-governance', spec_ref=SPEC_REF,
+                    config_fatal=fatal))
     for section, list_key in (
             ('reversal', 'orchestrator_only'),
             ('doc_flow', 'literal_rule_id_exemptions'),
@@ -169,7 +183,8 @@ def _load_config(root: Path, today: _dt.date) -> Tuple[Dict[str, Any], List[Dict
                 issues.append(runtime.make_issue(
                     'DTBO-CONFIG', '%s 条目必须是映射' % paths, file=CONFIG_REL,
                     field=paths, fix_hint='改为含 %s 的映射' % '/'.join(APPROVAL_FIELDS),
-                    owner='platform-governance', spec_ref=SPEC_REF))
+                    owner='platform-governance', spec_ref=SPEC_REF,
+                    config_fatal=True))
                 continue
             problems = []
             for key in APPROVAL_FIELDS:
@@ -197,11 +212,13 @@ def _load_config(root: Path, today: _dt.date) -> Tuple[Dict[str, Any], List[Dict
                     and section not in ('pipeline', 'confirmation')):
                 problems.append('已过期（expires_on=%s）' % expires.isoformat())
             if problems:
+                fatal = any(not item.startswith('已过期（') for item in problems)
                 issues.append(runtime.make_issue(
                     'DTBO-CONFIG', '%s 声明非法：%s' % (paths, '；'.join(problems)),
                     file=CONFIG_REL, field=paths, object=str(object_id or ''),
                     fix_hint='补齐 owner/reason/expires_on/approved_by/decision_ref 或移除过期声明',
-                    owner='platform-governance', spec_ref=SPEC_REF))
+                    owner='platform-governance', spec_ref=SPEC_REF,
+                    config_fatal=fatal))
     return data, issues
 
 
@@ -2568,6 +2585,13 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
         runtime.emit_report(report, args.json)
     else:
         _print_report(report)
+    config_fatal = any(
+        issue.get('config_fatal')
+        or issue.get('rule_id') in _CONFIG_FATAL_RULE_IDS
+        for issue in report.get('issues', []))
+    if config_fatal:
+        # §12.2：未知顶层键 / 豁免与基线缺审批字段属于配置错误 → exit 2
+        return 2
     return runtime.report_exit_code(report)
 
 

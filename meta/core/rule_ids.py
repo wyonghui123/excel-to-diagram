@@ -213,6 +213,24 @@ def collect_rule_entries(docs: Optional[Iterable] = None) -> List[RuleIdEntry]:
                     previous_ids=policy.get("previous_ids", []),
                 ))
 
+        # [DTBO-10 补遗 2026-12-25] 新列表形态（field_policies / field_freezes）
+        # 与旧 state_field_policies 同属状态×字段策略，纳入同一受控 kind 校验。
+        for section in ("field_policies", "field_freezes"):
+            items = raw.get(section)
+            if not isinstance(items, list):
+                continue
+            for index, item in enumerate(items):
+                if not isinstance(item, dict):
+                    continue
+                entries.append(RuleIdEntry(
+                    label=label,
+                    path="%s[%d]" % (section, index),
+                    object_id=object_id,
+                    kind="state_field_policy",
+                    slug=str(item.get("id") or "").strip(),
+                    previous_ids=item.get("previous_ids", []),
+                ))
+
         doc_effect = raw.get("doc_effect")
         if isinstance(doc_effect, dict):
             entries.append(RuleIdEntry(

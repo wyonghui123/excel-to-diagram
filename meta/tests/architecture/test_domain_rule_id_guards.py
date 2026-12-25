@@ -209,6 +209,35 @@ def test_guard_kind_collects_validation_guards():
     violations, _ = lint_rule_ids(bad, check_snapshot=False)
     assert any('slug 非法' in v[2] for v in violations), violations
 
+
+def test_list_form_field_policy_ids_collected():
+    """[DTBO-10 补遗] field_policies/field_freezes 列表形态纳入 state_field_policy kind 校验。"""
+    docs = [
+        _doc('synthetic_fp',
+             field_policies=[{'id': 'code_readonly', 'fields': ['code'],
+                              'when': {'state': ['submitted']},
+                              'effect': 'readonly'}],
+             field_freezes=[{'id': 'code_frozen', 'fields': ['code'],
+                             'when': {'state': ['submitted']},
+                             'effect': 'readonly'}]),
+    ]
+    entries = collect_rule_entries(docs)
+    assert [(e.kind, e.full_id, e.path) for e in entries] == [
+        ('state_field_policy', 'synthetic_fp:state_field_policy:code_readonly',
+         'field_policies[0]'),
+        ('state_field_policy', 'synthetic_fp:state_field_policy:code_frozen',
+         'field_freezes[0]'),
+    ]
+    bad = [
+        _doc('synthetic_fp_bad',
+             field_policies=[{'fields': ['code'], 'when': {'state': ['draft']},
+                              'effect': 'readonly'}]),
+    ]
+    violations, _ = lint_rule_ids(bad, check_snapshot=False)
+    assert any(v[1] == 'field_policies[0]' and v[2] == '缺少规则 id'
+               for v in violations), violations
+
+
 # --- P2 PG 兼容（批 55 lite）: 仅默认租户上下文（无平台种子克隆）---
 import pytest as _p2_pytest
 

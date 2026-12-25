@@ -128,6 +128,13 @@ def test_sync_check_zero_diff_on_repository():
     assert result['ok'], result['entries']
 
 
+def test_sync_tracked_only_flag_on_repository():
+    """[DTBO-01 补遗] sync_transition_rules 支持 --tracked-only（git 索引内 schema）。"""
+    assert sync_tool.main(['--root', str(ROOT), '--check', '--tracked-only']) == 0
+    result = sync_tool.sync(ROOT, write=False, tracked_only=True)
+    assert result['ok'], result['entries']
+
+
 def test_sync_write_generates_missing_rule(tmp_path):
     _config_dir(tmp_path)
     schema_dir = tmp_path / 'meta' / 'schemas'

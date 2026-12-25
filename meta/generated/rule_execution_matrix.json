@@ -10,9 +10,9 @@
     ]
   },
   "summary": {
-    "total": 1754,
+    "total": 1912,
     "status": {
-      "enforced": 1644,
+      "enforced": 1802,
       "declared_only": 7,
       "untested": 0,
       "bypassable": 103
@@ -303,9 +303,9 @@
       }
     },
     "state_field_policy": {
-      "total": 291,
+      "total": 449,
       "status": {
-        "enforced": 261,
+        "enforced": 419,
         "declared_only": 0,
         "untested": 0,
         "bypassable": 30
@@ -4444,6 +4444,69 @@
       "status": "enforced"
     },
     {
+      "id": "change_request:state_field_policy:change_request_submitted_readonly",
+      "object_id": "change_request",
+      "kind": "state_field_policy",
+      "schema": "change_request.yaml",
+      "path": "field_policies[0]",
+      "enabled": true,
+      "status": "enforced"
+    },
+    {
+      "id": "change_request:state_field_policy:change_request_approved_readonly",
+      "object_id": "change_request",
+      "kind": "state_field_policy",
+      "schema": "change_request.yaml",
+      "path": "field_policies[1]",
+      "enabled": true,
+      "status": "enforced"
+    },
+    {
+      "id": "change_request:state_field_policy:change_request_rejected_readonly",
+      "object_id": "change_request",
+      "kind": "state_field_policy",
+      "schema": "change_request.yaml",
+      "path": "field_policies[2]",
+      "enabled": true,
+      "status": "enforced"
+    },
+    {
+      "id": "change_request:state_field_policy:change_request_applied_readonly",
+      "object_id": "change_request",
+      "kind": "state_field_policy",
+      "schema": "change_request.yaml",
+      "path": "field_policies[3]",
+      "enabled": true,
+      "status": "enforced"
+    },
+    {
+      "id": "change_request:state_field_policy:change_request_failed_readonly",
+      "object_id": "change_request",
+      "kind": "state_field_policy",
+      "schema": "change_request.yaml",
+      "path": "field_policies[4]",
+      "enabled": true,
+      "status": "enforced"
+    },
+    {
+      "id": "change_request:state_field_policy:change_request_closed_readonly",
+      "object_id": "change_request",
+      "kind": "state_field_policy",
+      "schema": "change_request.yaml",
+      "path": "field_policies[5]",
+      "enabled": true,
+      "status": "enforced"
+    },
+    {
+      "id": "change_request:state_field_policy:change_request_cancelled_readonly",
+      "object_id": "change_request",
+      "kind": "state_field_policy",
+      "schema": "change_request.yaml",
+      "path": "field_policies[6]",
+      "enabled": true,
+      "status": "enforced"
+    },
+    {
       "id": "change_request:state_transition:submit_change_request",
       "object_id": "change_request",
       "kind": "state_transition",
@@ -4615,11 +4678,29 @@
       "status": "enforced"
     },
     {
+      "id": "channel_after_sale:state_field_policy:channel_after_sale_mirror_snapshot",
+      "object_id": "channel_after_sale",
+      "kind": "state_field_policy",
+      "schema": "channel_after_sale.yaml",
+      "path": "field_policies[0]",
+      "enabled": true,
+      "status": "enforced"
+    },
+    {
       "id": "channel_inbound_event:deletion:restrict",
       "object_id": "channel_inbound_event",
       "kind": "deletion",
       "schema": "channel_inbound_event.yaml",
       "path": "deletion_policy",
+      "enabled": true,
+      "status": "enforced"
+    },
+    {
+      "id": "channel_inbound_event:state_field_policy:cie_payload_readonly",
+      "object_id": "channel_inbound_event",
+      "kind": "state_field_policy",
+      "schema": "channel_inbound_event.yaml",
+      "path": "field_policies[0]",
       "enabled": true,
       "status": "enforced"
     },
@@ -4642,6 +4723,15 @@
       "status": "enforced"
     },
     {
+      "id": "channel_order_ext:state_field_policy:coe_mirror_readonly",
+      "object_id": "channel_order_ext",
+      "kind": "state_field_policy",
+      "schema": "channel_order_ext.yaml",
+      "path": "field_policies[0]",
+      "enabled": true,
+      "status": "enforced"
+    },
+    {
       "id": "channel_order_raw:deletion:restrict",
       "object_id": "channel_order_raw",
       "kind": "deletion",
@@ -4651,11 +4741,38 @@
       "status": "enforced"
     },
     {
+      "id": "channel_order_raw:state_field_policy:cor_payload_readonly",
+      "object_id": "channel_order_raw",
+      "kind": "state_field_policy",
+      "schema": "channel_order_raw.yaml",
+      "path": "field_policies[0]",
+      "enabled": true,
+      "status": "enforced"
+    },
+    {
+      "id": "channel_order_raw:state_field_policy:cor_superseded_readonly",
+      "object_id": "channel_order_raw",
+      "kind": "state_field_policy",
+      "schema": "channel_order_raw.yaml",
+      "path": "field_policies[1]",
+      "enabled": true,
+      "status": "enforced"
+    },
+    {
       "id": "channel_settlement_bill:deletion:restrict",
       "object_id": "channel_settlement_bill",
       "kind": "deletion",
       "schema": "channel_settlement_bill.yaml",
       "path": "deletion_policy",
+      "enabled": true,
+      "status": "enforced"
+    },
+    {
+      "id": "channel_settlement_bill:state_field_policy:csb_confirmed_readonly",
+      "object_id": "channel_settlement_bill",
+      "kind": "state_field_policy",
+      "schema": "channel_settlement_bill.yaml",
+      "path": "field_policies[0]",
       "enabled": true,
       "status": "enforced"
     },
@@ -4683,6 +4800,15 @@
       "kind": "deletion",
       "schema": "channel_shop.yaml",
       "path": "deletion_policy",
+      "enabled": true,
+      "status": "enforced"
+    },
+    {
+      "id": "channel_shop:state_field_policy:cs_disabled_readonly",
+      "object_id": "channel_shop",
+      "kind": "state_field_policy",
+      "schema": "channel_shop.yaml",
+      "path": "field_policies[0]",
       "enabled": true,
       "status": "enforced"
     },
@@ -4912,6 +5038,33 @@
       "status": "enforced"
     },
     {
+      "id": "consignment_consumption:state_field_policy:consignment_consumption_draft_readonly",
+      "object_id": "consignment_consumption",
+      "kind": "state_field_policy",
+      "schema": "consignment_consumption.yaml",
+      "path": "field_policies[0]",
+      "enabled": true,
+      "status": "enforced"
+    },
+    {
+      "id": "consignment_consumption:state_field_policy:consignment_consumption_confirmed_readonly",
+      "object_id": "consignment_consumption",
+      "kind": "state_field_policy",
+      "schema": "consignment_consumption.yaml",
+      "path": "field_policies[1]",
+      "enabled": true,
+      "status": "enforced"
+    },
+    {
+      "id": "consignment_consumption:state_field_policy:consignment_consumption_reversed_readonly",
+      "object_id": "consignment_consumption",
+      "kind": "state_field_policy",
+      "schema": "consignment_consumption.yaml",
+      "path": "field_policies[2]",
+      "enabled": true,
+      "status": "enforced"
+    },
+    {
       "id": "consignment_consumption:state_transition:confirm_consignment_consumption",
       "object_id": "consignment_consumption",
       "kind": "state_transition",
@@ -4953,6 +5106,42 @@
       "kind": "numbering",
       "schema": "consignment_settlement.yaml",
       "path": "document.numbering",
+      "enabled": true,
+      "status": "enforced"
+    },
+    {
+      "id": "consignment_settlement:state_field_policy:consignment_settlement_draft_readonly",
+      "object_id": "consignment_settlement",
+      "kind": "state_field_policy",
+      "schema": "consignment_settlement.yaml",
+      "path": "field_policies[0]",
+      "enabled": true,
+      "status": "enforced"
+    },
+    {
+      "id": "consignment_settlement:state_field_policy:consignment_settlement_issued_readonly",
+      "object_id": "consignment_settlement",
+      "kind": "state_field_policy",
+      "schema": "consignment_settlement.yaml",
+      "path": "field_policies[1]",
+      "enabled": true,
+      "status": "enforced"
+    },
+    {
+      "id": "consignment_settlement:state_field_policy:consignment_settlement_closed_readonly",
+      "object_id": "consignment_settlement",
+      "kind": "state_field_policy",
+      "schema": "consignment_settlement.yaml",
+      "path": "field_policies[2]",
+      "enabled": true,
+      "status": "enforced"
+    },
+    {
+      "id": "consignment_settlement:state_field_policy:consignment_settlement_reversed_readonly",
+      "object_id": "consignment_settlement",
+      "kind": "state_field_policy",
+      "schema": "consignment_settlement.yaml",
+      "path": "field_policies[3]",
       "enabled": true,
       "status": "enforced"
     },
@@ -5046,6 +5235,96 @@
       "kind": "numbering",
       "schema": "contract.yaml",
       "path": "document.numbering",
+      "enabled": true,
+      "status": "enforced"
+    },
+    {
+      "id": "contract:state_field_policy:contract_draft_readonly",
+      "object_id": "contract",
+      "kind": "state_field_policy",
+      "schema": "contract.yaml",
+      "path": "field_policies[0]",
+      "enabled": true,
+      "status": "enforced"
+    },
+    {
+      "id": "contract:state_field_policy:contract_pending_readonly",
+      "object_id": "contract",
+      "kind": "state_field_policy",
+      "schema": "contract.yaml",
+      "path": "field_policies[1]",
+      "enabled": true,
+      "status": "enforced"
+    },
+    {
+      "id": "contract:state_field_policy:contract_published_readonly",
+      "object_id": "contract",
+      "kind": "state_field_policy",
+      "schema": "contract.yaml",
+      "path": "field_policies[2]",
+      "enabled": true,
+      "status": "enforced"
+    },
+    {
+      "id": "contract:state_field_policy:contract_on_hold_readonly",
+      "object_id": "contract",
+      "kind": "state_field_policy",
+      "schema": "contract.yaml",
+      "path": "field_policies[3]",
+      "enabled": true,
+      "status": "enforced"
+    },
+    {
+      "id": "contract:state_field_policy:contract_draft_amendment_readonly",
+      "object_id": "contract",
+      "kind": "state_field_policy",
+      "schema": "contract.yaml",
+      "path": "field_policies[4]",
+      "enabled": true,
+      "status": "enforced"
+    },
+    {
+      "id": "contract:state_field_policy:contract_expired_readonly",
+      "object_id": "contract",
+      "kind": "state_field_policy",
+      "schema": "contract.yaml",
+      "path": "field_policies[5]",
+      "enabled": true,
+      "status": "enforced"
+    },
+    {
+      "id": "contract:state_field_policy:contract_terminated_readonly",
+      "object_id": "contract",
+      "kind": "state_field_policy",
+      "schema": "contract.yaml",
+      "path": "field_policies[6]",
+      "enabled": true,
+      "status": "enforced"
+    },
+    {
+      "id": "contract:state_field_policy:contract_closed_readonly",
+      "object_id": "contract",
+      "kind": "state_field_policy",
+      "schema": "contract.yaml",
+      "path": "field_policies[7]",
+      "enabled": true,
+      "status": "enforced"
+    },
+    {
+      "id": "contract:state_field_policy:contract_renewed_readonly",
+      "object_id": "contract",
+      "kind": "state_field_policy",
+      "schema": "contract.yaml",
+      "path": "field_policies[8]",
+      "enabled": true,
+      "status": "enforced"
+    },
+    {
+      "id": "contract:state_field_policy:contract_cancelled_readonly",
+      "object_id": "contract",
+      "kind": "state_field_policy",
+      "schema": "contract.yaml",
+      "path": "field_policies[9]",
       "enabled": true,
       "status": "enforced"
     },
@@ -5845,6 +6124,33 @@
       "status": "enforced"
     },
     {
+      "id": "customer_consignment_consumption:state_field_policy:customer_consignment_consumption_draft_readonly",
+      "object_id": "customer_consignment_consumption",
+      "kind": "state_field_policy",
+      "schema": "customer_consignment_consumption.yaml",
+      "path": "field_policies[0]",
+      "enabled": true,
+      "status": "enforced"
+    },
+    {
+      "id": "customer_consignment_consumption:state_field_policy:customer_consignment_consumption_confirmed_readonly",
+      "object_id": "customer_consignment_consumption",
+      "kind": "state_field_policy",
+      "schema": "customer_consignment_consumption.yaml",
+      "path": "field_policies[1]",
+      "enabled": true,
+      "status": "enforced"
+    },
+    {
+      "id": "customer_consignment_consumption:state_field_policy:customer_consignment_consumption_reversed_readonly",
+      "object_id": "customer_consignment_consumption",
+      "kind": "state_field_policy",
+      "schema": "customer_consignment_consumption.yaml",
+      "path": "field_policies[2]",
+      "enabled": true,
+      "status": "enforced"
+    },
+    {
       "id": "customer_consignment_consumption:state_transition:confirm_customer_consignment_consumption",
       "object_id": "customer_consignment_consumption",
       "kind": "state_transition",
@@ -5944,6 +6250,69 @@
       "status": "enforced"
     },
     {
+      "id": "customer_invoice:state_field_policy:customer_invoice_draft_readonly",
+      "object_id": "customer_invoice",
+      "kind": "state_field_policy",
+      "schema": "customer_invoice.yaml",
+      "path": "field_policies[0]",
+      "enabled": true,
+      "status": "enforced"
+    },
+    {
+      "id": "customer_invoice:state_field_policy:customer_invoice_submitted_readonly",
+      "object_id": "customer_invoice",
+      "kind": "state_field_policy",
+      "schema": "customer_invoice.yaml",
+      "path": "field_policies[1]",
+      "enabled": true,
+      "status": "enforced"
+    },
+    {
+      "id": "customer_invoice:state_field_policy:customer_invoice_posted_readonly",
+      "object_id": "customer_invoice",
+      "kind": "state_field_policy",
+      "schema": "customer_invoice.yaml",
+      "path": "field_policies[2]",
+      "enabled": true,
+      "status": "enforced"
+    },
+    {
+      "id": "customer_invoice:state_field_policy:customer_invoice_reversed_readonly",
+      "object_id": "customer_invoice",
+      "kind": "state_field_policy",
+      "schema": "customer_invoice.yaml",
+      "path": "field_policies[3]",
+      "enabled": true,
+      "status": "enforced"
+    },
+    {
+      "id": "customer_invoice:state_field_policy:customer_invoice_cancelled_readonly",
+      "object_id": "customer_invoice",
+      "kind": "state_field_policy",
+      "schema": "customer_invoice.yaml",
+      "path": "field_policies[4]",
+      "enabled": true,
+      "status": "enforced"
+    },
+    {
+      "id": "customer_invoice:state_field_policy:customer_invoice_exchange_rate_viewer_readonly",
+      "object_id": "customer_invoice",
+      "kind": "state_field_policy",
+      "schema": "customer_invoice.yaml",
+      "path": "field_policies[5]",
+      "enabled": true,
+      "status": "enforced"
+    },
+    {
+      "id": "customer_invoice:state_field_policy:customer_invoice_gross_amount_viewer_hidden",
+      "object_id": "customer_invoice",
+      "kind": "state_field_policy",
+      "schema": "customer_invoice.yaml",
+      "path": "field_policies[6]",
+      "enabled": true,
+      "status": "enforced"
+    },
+    {
       "id": "customer_invoice:state_transition:submit_customer_invoice",
       "object_id": "customer_invoice",
       "kind": "state_transition",
@@ -5985,6 +6354,24 @@
       "kind": "deletion",
       "schema": "customer_invoice_line.yaml",
       "path": "deletion_policy",
+      "enabled": true,
+      "status": "enforced"
+    },
+    {
+      "id": "customer_invoice_line:state_field_policy:customer_invoice_line_credit_locked",
+      "object_id": "customer_invoice_line",
+      "kind": "state_field_policy",
+      "schema": "customer_invoice_line.yaml",
+      "path": "field_freezes[0]",
+      "enabled": true,
+      "status": "enforced"
+    },
+    {
+      "id": "customer_invoice_line:state_field_policy:customer_invoice_line_plan_identity_locked",
+      "object_id": "customer_invoice_line",
+      "kind": "state_field_policy",
+      "schema": "customer_invoice_line.yaml",
+      "path": "field_freezes[1]",
       "enabled": true,
       "status": "enforced"
     },
@@ -6246,6 +6633,15 @@
       "kind": "deletion",
       "schema": "delivery_restriction.yaml",
       "path": "deletion_policy",
+      "enabled": true,
+      "status": "enforced"
+    },
+    {
+      "id": "delivery_restriction:state_field_policy:dr_cancelled_readonly",
+      "object_id": "delivery_restriction",
+      "kind": "state_field_policy",
+      "schema": "delivery_restriction.yaml",
+      "path": "field_policies[0]",
       "enabled": true,
       "status": "enforced"
     },
@@ -6640,6 +7036,60 @@
       "status": "enforced"
     },
     {
+      "id": "engineering_change:state_field_policy:engineering_change_draft_readonly",
+      "object_id": "engineering_change",
+      "kind": "state_field_policy",
+      "schema": "engineering_change.yaml",
+      "path": "field_policies[0]",
+      "enabled": true,
+      "status": "enforced"
+    },
+    {
+      "id": "engineering_change:state_field_policy:engineering_change_in_review_readonly",
+      "object_id": "engineering_change",
+      "kind": "state_field_policy",
+      "schema": "engineering_change.yaml",
+      "path": "field_policies[1]",
+      "enabled": true,
+      "status": "enforced"
+    },
+    {
+      "id": "engineering_change:state_field_policy:engineering_change_approved_readonly",
+      "object_id": "engineering_change",
+      "kind": "state_field_policy",
+      "schema": "engineering_change.yaml",
+      "path": "field_policies[2]",
+      "enabled": true,
+      "status": "enforced"
+    },
+    {
+      "id": "engineering_change:state_field_policy:engineering_change_applied_readonly",
+      "object_id": "engineering_change",
+      "kind": "state_field_policy",
+      "schema": "engineering_change.yaml",
+      "path": "field_policies[3]",
+      "enabled": true,
+      "status": "enforced"
+    },
+    {
+      "id": "engineering_change:state_field_policy:engineering_change_rejected_readonly",
+      "object_id": "engineering_change",
+      "kind": "state_field_policy",
+      "schema": "engineering_change.yaml",
+      "path": "field_policies[4]",
+      "enabled": true,
+      "status": "enforced"
+    },
+    {
+      "id": "engineering_change:state_field_policy:engineering_change_cancelled_readonly",
+      "object_id": "engineering_change",
+      "kind": "state_field_policy",
+      "schema": "engineering_change.yaml",
+      "path": "field_policies[5]",
+      "enabled": true,
+      "status": "enforced"
+    },
+    {
       "id": "engineering_change:state_transition:submit_engineering_change",
       "object_id": "engineering_change",
       "kind": "state_transition",
@@ -6775,6 +7225,15 @@
       "status": "enforced"
     },
     {
+      "id": "equipment_calibration:state_field_policy:equipment_calibration_void_readonly",
+      "object_id": "equipment_calibration",
+      "kind": "state_field_policy",
+      "schema": "equipment_calibration.yaml",
+      "path": "field_policies[0]",
+      "enabled": true,
+      "status": "enforced"
+    },
+    {
       "id": "equipment_calibration_spec:deletion:restrict",
       "object_id": "equipment_calibration_spec",
       "kind": "deletion",
@@ -6847,6 +7306,24 @@
       "status": "enforced"
     },
     {
+      "id": "expense_advance:state_field_policy:expense_advance_after_submit_readonly",
+      "object_id": "expense_advance",
+      "kind": "state_field_policy",
+      "schema": "expense_advance.yaml",
+      "path": "field_policies[0]",
+      "enabled": true,
+      "status": "enforced"
+    },
+    {
+      "id": "expense_advance:state_field_policy:expense_advance_derived_readonly",
+      "object_id": "expense_advance",
+      "kind": "state_field_policy",
+      "schema": "expense_advance.yaml",
+      "path": "field_policies[1]",
+      "enabled": true,
+      "status": "enforced"
+    },
+    {
       "id": "expense_advance_application:deletion:restrict",
       "object_id": "expense_advance_application",
       "kind": "deletion",
@@ -6861,6 +7338,15 @@
       "kind": "deletion",
       "schema": "expense_budget.yaml",
       "path": "deletion_policy",
+      "enabled": true,
+      "status": "enforced"
+    },
+    {
+      "id": "expense_budget:state_field_policy:expense_budget_status_readonly",
+      "object_id": "expense_budget",
+      "kind": "state_field_policy",
+      "schema": "expense_budget.yaml",
+      "path": "field_policies[0]",
       "enabled": true,
       "status": "enforced"
     },
@@ -6906,6 +7392,24 @@
       "kind": "numbering",
       "schema": "expense_claim.yaml",
       "path": "document.numbering",
+      "enabled": true,
+      "status": "enforced"
+    },
+    {
+      "id": "expense_claim:state_field_policy:expense_claim_after_submit_readonly",
+      "object_id": "expense_claim",
+      "kind": "state_field_policy",
+      "schema": "expense_claim.yaml",
+      "path": "field_policies[0]",
+      "enabled": true,
+      "status": "enforced"
+    },
+    {
+      "id": "expense_claim:state_field_policy:expense_claim_derived_readonly",
+      "object_id": "expense_claim",
+      "kind": "state_field_policy",
+      "schema": "expense_claim.yaml",
+      "path": "field_policies[1]",
       "enabled": true,
       "status": "enforced"
     },
@@ -6978,11 +7482,38 @@
       "status": "enforced"
     },
     {
+      "id": "expense_payment:state_field_policy:expense_payment_exported_readonly",
+      "object_id": "expense_payment",
+      "kind": "state_field_policy",
+      "schema": "expense_payment.yaml",
+      "path": "field_policies[0]",
+      "enabled": true,
+      "status": "enforced"
+    },
+    {
       "id": "expense_policy:deletion:restrict",
       "object_id": "expense_policy",
       "kind": "deletion",
       "schema": "expense_policy.yaml",
       "path": "deletion_policy",
+      "enabled": true,
+      "status": "enforced"
+    },
+    {
+      "id": "expense_policy:state_field_policy:expense_policy_active_readonly",
+      "object_id": "expense_policy",
+      "kind": "state_field_policy",
+      "schema": "expense_policy.yaml",
+      "path": "field_policies[0]",
+      "enabled": true,
+      "status": "enforced"
+    },
+    {
+      "id": "expense_policy:state_field_policy:expense_policy_retired_readonly",
+      "object_id": "expense_policy",
+      "kind": "state_field_policy",
+      "schema": "expense_policy.yaml",
+      "path": "field_policies[1]",
       "enabled": true,
       "status": "enforced"
     },
@@ -7019,6 +7550,24 @@
       "kind": "numbering",
       "schema": "expense_request.yaml",
       "path": "document.numbering",
+      "enabled": true,
+      "status": "enforced"
+    },
+    {
+      "id": "expense_request:state_field_policy:expense_request_after_submit_readonly",
+      "object_id": "expense_request",
+      "kind": "state_field_policy",
+      "schema": "expense_request.yaml",
+      "path": "field_policies[0]",
+      "enabled": true,
+      "status": "enforced"
+    },
+    {
+      "id": "expense_request:state_field_policy:expense_request_derived_readonly",
+      "object_id": "expense_request",
+      "kind": "state_field_policy",
+      "schema": "expense_request.yaml",
+      "path": "field_policies[1]",
       "enabled": true,
       "status": "enforced"
     },
@@ -7239,11 +7788,92 @@
       "status": "enforced"
     },
     {
+      "id": "fulfillment_order:state_field_policy:fulfillment_order_draft_readonly",
+      "object_id": "fulfillment_order",
+      "kind": "state_field_policy",
+      "schema": "fulfillment_order.yaml",
+      "path": "field_policies[0]",
+      "enabled": true,
+      "status": "enforced"
+    },
+    {
+      "id": "fulfillment_order:state_field_policy:fulfillment_order_planned_readonly",
+      "object_id": "fulfillment_order",
+      "kind": "state_field_policy",
+      "schema": "fulfillment_order.yaml",
+      "path": "field_policies[1]",
+      "enabled": true,
+      "status": "enforced"
+    },
+    {
+      "id": "fulfillment_order:state_field_policy:fulfillment_order_in_progress_readonly",
+      "object_id": "fulfillment_order",
+      "kind": "state_field_policy",
+      "schema": "fulfillment_order.yaml",
+      "path": "field_policies[2]",
+      "enabled": true,
+      "status": "enforced"
+    },
+    {
+      "id": "fulfillment_order:state_field_policy:fulfillment_order_completed_readonly",
+      "object_id": "fulfillment_order",
+      "kind": "state_field_policy",
+      "schema": "fulfillment_order.yaml",
+      "path": "field_policies[3]",
+      "enabled": true,
+      "status": "enforced"
+    },
+    {
+      "id": "fulfillment_order:state_field_policy:fulfillment_order_cancelled_readonly",
+      "object_id": "fulfillment_order",
+      "kind": "state_field_policy",
+      "schema": "fulfillment_order.yaml",
+      "path": "field_policies[4]",
+      "enabled": true,
+      "status": "enforced"
+    },
+    {
       "id": "fulfillment_order_line:deletion:restrict",
       "object_id": "fulfillment_order_line",
       "kind": "deletion",
       "schema": "fulfillment_order_line.yaml",
       "path": "deletion_policy",
+      "enabled": true,
+      "status": "enforced"
+    },
+    {
+      "id": "fulfillment_order_line:state_field_policy:fulfillment_order_line_pending_readonly",
+      "object_id": "fulfillment_order_line",
+      "kind": "state_field_policy",
+      "schema": "fulfillment_order_line.yaml",
+      "path": "field_policies[0]",
+      "enabled": true,
+      "status": "enforced"
+    },
+    {
+      "id": "fulfillment_order_line:state_field_policy:fulfillment_order_line_allocated_readonly",
+      "object_id": "fulfillment_order_line",
+      "kind": "state_field_policy",
+      "schema": "fulfillment_order_line.yaml",
+      "path": "field_policies[1]",
+      "enabled": true,
+      "status": "enforced"
+    },
+    {
+      "id": "fulfillment_order_line:state_field_policy:fulfillment_order_line_shipped_readonly",
+      "object_id": "fulfillment_order_line",
+      "kind": "state_field_policy",
+      "schema": "fulfillment_order_line.yaml",
+      "path": "field_policies[2]",
+      "enabled": true,
+      "status": "enforced"
+    },
+    {
+      "id": "fulfillment_order_line:state_field_policy:fulfillment_order_line_fulfilled_readonly",
+      "object_id": "fulfillment_order_line",
+      "kind": "state_field_policy",
+      "schema": "fulfillment_order_line.yaml",
+      "path": "field_policies[3]",
       "enabled": true,
       "status": "enforced"
     },
@@ -7873,6 +8503,51 @@
       "status": "enforced"
     },
     {
+      "id": "inspection:state_field_policy:inspection_pending_readonly",
+      "object_id": "inspection",
+      "kind": "state_field_policy",
+      "schema": "inspection.yaml",
+      "path": "field_policies[0]",
+      "enabled": true,
+      "status": "enforced"
+    },
+    {
+      "id": "inspection:state_field_policy:inspection_in_progress_readonly",
+      "object_id": "inspection",
+      "kind": "state_field_policy",
+      "schema": "inspection.yaml",
+      "path": "field_policies[1]",
+      "enabled": true,
+      "status": "enforced"
+    },
+    {
+      "id": "inspection:state_field_policy:inspection_accepted_readonly",
+      "object_id": "inspection",
+      "kind": "state_field_policy",
+      "schema": "inspection.yaml",
+      "path": "field_policies[2]",
+      "enabled": true,
+      "status": "enforced"
+    },
+    {
+      "id": "inspection:state_field_policy:inspection_rejected_readonly",
+      "object_id": "inspection",
+      "kind": "state_field_policy",
+      "schema": "inspection.yaml",
+      "path": "field_policies[3]",
+      "enabled": true,
+      "status": "enforced"
+    },
+    {
+      "id": "inspection:state_field_policy:inspection_cancelled_readonly",
+      "object_id": "inspection",
+      "kind": "state_field_policy",
+      "schema": "inspection.yaml",
+      "path": "field_policies[4]",
+      "enabled": true,
+      "status": "enforced"
+    },
+    {
       "id": "inspection:state_transition:start_inspection",
       "object_id": "inspection",
       "kind": "state_transition",
@@ -7959,6 +8634,42 @@
       "kind": "numbering",
       "schema": "inspection_plan.yaml",
       "path": "document.numbering",
+      "enabled": true,
+      "status": "enforced"
+    },
+    {
+      "id": "inspection_plan:state_field_policy:inspection_plan_draft_readonly",
+      "object_id": "inspection_plan",
+      "kind": "state_field_policy",
+      "schema": "inspection_plan.yaml",
+      "path": "field_policies[0]",
+      "enabled": true,
+      "status": "enforced"
+    },
+    {
+      "id": "inspection_plan:state_field_policy:inspection_plan_approved_readonly",
+      "object_id": "inspection_plan",
+      "kind": "state_field_policy",
+      "schema": "inspection_plan.yaml",
+      "path": "field_policies[1]",
+      "enabled": true,
+      "status": "enforced"
+    },
+    {
+      "id": "inspection_plan:state_field_policy:inspection_plan_on_hold_readonly",
+      "object_id": "inspection_plan",
+      "kind": "state_field_policy",
+      "schema": "inspection_plan.yaml",
+      "path": "field_policies[2]",
+      "enabled": true,
+      "status": "enforced"
+    },
+    {
+      "id": "inspection_plan:state_field_policy:inspection_plan_obsolete_readonly",
+      "object_id": "inspection_plan",
+      "kind": "state_field_policy",
+      "schema": "inspection_plan.yaml",
+      "path": "field_policies[3]",
       "enabled": true,
       "status": "enforced"
     },
@@ -8188,6 +8899,51 @@
       "status": "enforced"
     },
     {
+      "id": "inventory_adjustment:state_field_policy:inventory_adjustment_draft_readonly",
+      "object_id": "inventory_adjustment",
+      "kind": "state_field_policy",
+      "schema": "inventory_adjustment.yaml",
+      "path": "field_policies[0]",
+      "enabled": true,
+      "status": "enforced"
+    },
+    {
+      "id": "inventory_adjustment:state_field_policy:inventory_adjustment_released_readonly",
+      "object_id": "inventory_adjustment",
+      "kind": "state_field_policy",
+      "schema": "inventory_adjustment.yaml",
+      "path": "field_policies[1]",
+      "enabled": true,
+      "status": "enforced"
+    },
+    {
+      "id": "inventory_adjustment:state_field_policy:inventory_adjustment_posted_readonly",
+      "object_id": "inventory_adjustment",
+      "kind": "state_field_policy",
+      "schema": "inventory_adjustment.yaml",
+      "path": "field_policies[2]",
+      "enabled": true,
+      "status": "enforced"
+    },
+    {
+      "id": "inventory_adjustment:state_field_policy:inventory_adjustment_reversed_readonly",
+      "object_id": "inventory_adjustment",
+      "kind": "state_field_policy",
+      "schema": "inventory_adjustment.yaml",
+      "path": "field_policies[3]",
+      "enabled": true,
+      "status": "enforced"
+    },
+    {
+      "id": "inventory_adjustment:state_field_policy:inventory_adjustment_cancelled_readonly",
+      "object_id": "inventory_adjustment",
+      "kind": "state_field_policy",
+      "schema": "inventory_adjustment.yaml",
+      "path": "field_policies[4]",
+      "enabled": true,
+      "status": "enforced"
+    },
+    {
       "id": "inventory_adjustment:state_transition:release_inventory_adjustment",
       "object_id": "inventory_adjustment",
       "kind": "state_transition",
@@ -8355,6 +9111,60 @@
       "kind": "numbering",
       "schema": "inventory_count.yaml",
       "path": "document.numbering",
+      "enabled": true,
+      "status": "enforced"
+    },
+    {
+      "id": "inventory_count:state_field_policy:inventory_count_draft_readonly",
+      "object_id": "inventory_count",
+      "kind": "state_field_policy",
+      "schema": "inventory_count.yaml",
+      "path": "field_policies[0]",
+      "enabled": true,
+      "status": "enforced"
+    },
+    {
+      "id": "inventory_count:state_field_policy:inventory_count_counting_readonly",
+      "object_id": "inventory_count",
+      "kind": "state_field_policy",
+      "schema": "inventory_count.yaml",
+      "path": "field_policies[1]",
+      "enabled": true,
+      "status": "enforced"
+    },
+    {
+      "id": "inventory_count:state_field_policy:inventory_count_submitted_readonly",
+      "object_id": "inventory_count",
+      "kind": "state_field_policy",
+      "schema": "inventory_count.yaml",
+      "path": "field_policies[2]",
+      "enabled": true,
+      "status": "enforced"
+    },
+    {
+      "id": "inventory_count:state_field_policy:inventory_count_approved_readonly",
+      "object_id": "inventory_count",
+      "kind": "state_field_policy",
+      "schema": "inventory_count.yaml",
+      "path": "field_policies[3]",
+      "enabled": true,
+      "status": "enforced"
+    },
+    {
+      "id": "inventory_count:state_field_policy:inventory_count_posted_readonly",
+      "object_id": "inventory_count",
+      "kind": "state_field_policy",
+      "schema": "inventory_count.yaml",
+      "path": "field_policies[4]",
+      "enabled": true,
+      "status": "enforced"
+    },
+    {
+      "id": "inventory_count:state_field_policy:inventory_count_cancelled_readonly",
+      "object_id": "inventory_count",
+      "kind": "state_field_policy",
+      "schema": "inventory_count.yaml",
+      "path": "field_policies[5]",
       "enabled": true,
       "status": "enforced"
     },
@@ -8575,6 +9385,69 @@
       "status": "enforced"
     },
     {
+      "id": "inventory_issue:state_field_policy:inventory_issue_draft_readonly",
+      "object_id": "inventory_issue",
+      "kind": "state_field_policy",
+      "schema": "inventory_issue.yaml",
+      "path": "field_policies[0]",
+      "enabled": true,
+      "status": "enforced"
+    },
+    {
+      "id": "inventory_issue:state_field_policy:inventory_issue_submitted_readonly",
+      "object_id": "inventory_issue",
+      "kind": "state_field_policy",
+      "schema": "inventory_issue.yaml",
+      "path": "field_policies[1]",
+      "enabled": true,
+      "status": "enforced"
+    },
+    {
+      "id": "inventory_issue:state_field_policy:inventory_issue_approved_readonly",
+      "object_id": "inventory_issue",
+      "kind": "state_field_policy",
+      "schema": "inventory_issue.yaml",
+      "path": "field_policies[2]",
+      "enabled": true,
+      "status": "enforced"
+    },
+    {
+      "id": "inventory_issue:state_field_policy:inventory_issue_issued_readonly",
+      "object_id": "inventory_issue",
+      "kind": "state_field_policy",
+      "schema": "inventory_issue.yaml",
+      "path": "field_policies[3]",
+      "enabled": true,
+      "status": "enforced"
+    },
+    {
+      "id": "inventory_issue:state_field_policy:inventory_issue_closed_readonly",
+      "object_id": "inventory_issue",
+      "kind": "state_field_policy",
+      "schema": "inventory_issue.yaml",
+      "path": "field_policies[4]",
+      "enabled": true,
+      "status": "enforced"
+    },
+    {
+      "id": "inventory_issue:state_field_policy:inventory_issue_reversed_readonly",
+      "object_id": "inventory_issue",
+      "kind": "state_field_policy",
+      "schema": "inventory_issue.yaml",
+      "path": "field_policies[5]",
+      "enabled": true,
+      "status": "enforced"
+    },
+    {
+      "id": "inventory_issue:state_field_policy:inventory_issue_cancelled_readonly",
+      "object_id": "inventory_issue",
+      "kind": "state_field_policy",
+      "schema": "inventory_issue.yaml",
+      "path": "field_policies[6]",
+      "enabled": true,
+      "status": "enforced"
+    },
+    {
       "id": "inventory_issue:state_transition:submit_inventory_issue",
       "object_id": "inventory_issue",
       "kind": "state_transition",
@@ -8643,6 +9516,33 @@
       "kind": "deletion",
       "schema": "inventory_lock.yaml",
       "path": "deletion_policy",
+      "enabled": true,
+      "status": "enforced"
+    },
+    {
+      "id": "inventory_lock:state_field_policy:inventory_lock_active_readonly",
+      "object_id": "inventory_lock",
+      "kind": "state_field_policy",
+      "schema": "inventory_lock.yaml",
+      "path": "field_policies[0]",
+      "enabled": true,
+      "status": "enforced"
+    },
+    {
+      "id": "inventory_lock:state_field_policy:inventory_lock_released_readonly",
+      "object_id": "inventory_lock",
+      "kind": "state_field_policy",
+      "schema": "inventory_lock.yaml",
+      "path": "field_policies[1]",
+      "enabled": true,
+      "status": "enforced"
+    },
+    {
+      "id": "inventory_lock:state_field_policy:inventory_lock_expired_readonly",
+      "object_id": "inventory_lock",
+      "kind": "state_field_policy",
+      "schema": "inventory_lock.yaml",
+      "path": "field_policies[2]",
       "enabled": true,
       "status": "enforced"
     },
@@ -9259,6 +10159,24 @@
       "status": "enforced"
     },
     {
+      "id": "location_fulfillment_profile:state_field_policy:lfp_paused_readonly",
+      "object_id": "location_fulfillment_profile",
+      "kind": "state_field_policy",
+      "schema": "location_fulfillment_profile.yaml",
+      "path": "field_policies[0]",
+      "enabled": true,
+      "status": "enforced"
+    },
+    {
+      "id": "location_fulfillment_profile:state_field_policy:lfp_disabled_readonly",
+      "object_id": "location_fulfillment_profile",
+      "kind": "state_field_policy",
+      "schema": "location_fulfillment_profile.yaml",
+      "path": "field_policies[1]",
+      "enabled": true,
+      "status": "enforced"
+    },
+    {
       "id": "location_fulfillment_profile:state_transition:lfp_pause_transition",
       "object_id": "location_fulfillment_profile",
       "kind": "state_transition",
@@ -9358,6 +10276,24 @@
       "status": "enforced"
     },
     {
+      "id": "member_account:state_field_policy:ma_merged_readonly",
+      "object_id": "member_account",
+      "kind": "state_field_policy",
+      "schema": "member_account.yaml",
+      "path": "field_policies[0]",
+      "enabled": true,
+      "status": "enforced"
+    },
+    {
+      "id": "member_account:state_field_policy:ma_closed_readonly",
+      "object_id": "member_account",
+      "kind": "state_field_policy",
+      "schema": "member_account.yaml",
+      "path": "field_policies[1]",
+      "enabled": true,
+      "status": "enforced"
+    },
+    {
       "id": "member_account:state_transition:ma_merge_into_transition",
       "object_id": "member_account",
       "kind": "state_transition",
@@ -9430,6 +10366,15 @@
       "status": "enforced"
     },
     {
+      "id": "member_consent:state_field_policy:mc_revoked_readonly",
+      "object_id": "member_consent",
+      "kind": "state_field_policy",
+      "schema": "member_consent.yaml",
+      "path": "field_policies[0]",
+      "enabled": true,
+      "status": "enforced"
+    },
+    {
       "id": "member_consent:state_transition:mc_revoke_transition",
       "object_id": "member_consent",
       "kind": "state_transition",
@@ -9462,6 +10407,15 @@
       "kind": "deletion",
       "schema": "member_identity.yaml",
       "path": "deletion_policy",
+      "enabled": true,
+      "status": "enforced"
+    },
+    {
+      "id": "member_identity:state_field_policy:mi_inactive_readonly",
+      "object_id": "member_identity",
+      "kind": "state_field_policy",
+      "schema": "member_identity.yaml",
+      "path": "field_policies[0]",
       "enabled": true,
       "status": "enforced"
     },
@@ -9933,6 +10887,51 @@
       "kind": "numbering",
       "schema": "org_adjustment.yaml",
       "path": "document.numbering",
+      "enabled": true,
+      "status": "enforced"
+    },
+    {
+      "id": "org_adjustment:state_field_policy:org_adjustment_draft_readonly",
+      "object_id": "org_adjustment",
+      "kind": "state_field_policy",
+      "schema": "org_adjustment.yaml",
+      "path": "field_policies[0]",
+      "enabled": true,
+      "status": "enforced"
+    },
+    {
+      "id": "org_adjustment:state_field_policy:org_adjustment_locked_readonly",
+      "object_id": "org_adjustment",
+      "kind": "state_field_policy",
+      "schema": "org_adjustment.yaml",
+      "path": "field_policies[1]",
+      "enabled": true,
+      "status": "enforced"
+    },
+    {
+      "id": "org_adjustment:state_field_policy:org_adjustment_approved_readonly",
+      "object_id": "org_adjustment",
+      "kind": "state_field_policy",
+      "schema": "org_adjustment.yaml",
+      "path": "field_policies[2]",
+      "enabled": true,
+      "status": "enforced"
+    },
+    {
+      "id": "org_adjustment:state_field_policy:org_adjustment_published_readonly",
+      "object_id": "org_adjustment",
+      "kind": "state_field_policy",
+      "schema": "org_adjustment.yaml",
+      "path": "field_policies[3]",
+      "enabled": true,
+      "status": "enforced"
+    },
+    {
+      "id": "org_adjustment:state_field_policy:org_adjustment_cancelled_readonly",
+      "object_id": "org_adjustment",
+      "kind": "state_field_policy",
+      "schema": "org_adjustment.yaml",
+      "path": "field_policies[4]",
       "enabled": true,
       "status": "enforced"
     },
@@ -12386,6 +13385,51 @@
       "status": "enforced"
     },
     {
+      "id": "purchase_order:state_field_policy:purchase_order_confirmed_readonly",
+      "object_id": "purchase_order",
+      "kind": "state_field_policy",
+      "schema": "purchase_order.yaml",
+      "path": "field_policies[0]",
+      "enabled": true,
+      "status": "enforced"
+    },
+    {
+      "id": "purchase_order:state_field_policy:purchase_order_closed_readonly",
+      "object_id": "purchase_order",
+      "kind": "state_field_policy",
+      "schema": "purchase_order.yaml",
+      "path": "field_policies[1]",
+      "enabled": true,
+      "status": "enforced"
+    },
+    {
+      "id": "purchase_order:state_field_policy:purchase_order_cancelled_readonly",
+      "object_id": "purchase_order",
+      "kind": "state_field_policy",
+      "schema": "purchase_order.yaml",
+      "path": "field_policies[2]",
+      "enabled": true,
+      "status": "enforced"
+    },
+    {
+      "id": "purchase_order:state_field_policy:purchase_order_exchange_rate_viewer_readonly",
+      "object_id": "purchase_order",
+      "kind": "state_field_policy",
+      "schema": "purchase_order.yaml",
+      "path": "field_policies[3]",
+      "enabled": true,
+      "status": "enforced"
+    },
+    {
+      "id": "purchase_order:state_field_policy:purchase_order_gross_amount_viewer_hidden",
+      "object_id": "purchase_order",
+      "kind": "state_field_policy",
+      "schema": "purchase_order.yaml",
+      "path": "field_policies[4]",
+      "enabled": true,
+      "status": "enforced"
+    },
+    {
       "id": "purchase_order:state_transition:submit_purchase_order",
       "object_id": "purchase_order",
       "kind": "state_transition",
@@ -12436,6 +13480,15 @@
       "kind": "deletion",
       "schema": "purchase_order_line.yaml",
       "path": "deletion_policy",
+      "enabled": true,
+      "status": "enforced"
+    },
+    {
+      "id": "purchase_order_line:state_field_policy:purchase_order_line_priced_locked",
+      "object_id": "purchase_order_line",
+      "kind": "state_field_policy",
+      "schema": "purchase_order_line.yaml",
+      "path": "field_freezes[0]",
       "enabled": true,
       "status": "enforced"
     },
@@ -12655,6 +13708,15 @@
       "status": "enforced"
     },
     {
+      "id": "rebate_accrual:state_field_policy:rebate_accrual_amount_viewer_readonly",
+      "object_id": "rebate_accrual",
+      "kind": "state_field_policy",
+      "schema": "rebate_accrual.yaml",
+      "path": "field_policies[0]",
+      "enabled": true,
+      "status": "enforced"
+    },
+    {
       "id": "rebate_accrual:state_transition:post_rebate_accrual",
       "object_id": "rebate_accrual",
       "kind": "state_transition",
@@ -12750,6 +13812,24 @@
       "kind": "numbering",
       "schema": "rebate_contract.yaml",
       "path": "numbering",
+      "enabled": true,
+      "status": "enforced"
+    },
+    {
+      "id": "rebate_contract:state_field_policy:rebate_contract_released_readonly",
+      "object_id": "rebate_contract",
+      "kind": "state_field_policy",
+      "schema": "rebate_contract.yaml",
+      "path": "field_policies[0]",
+      "enabled": true,
+      "status": "enforced"
+    },
+    {
+      "id": "rebate_contract:state_field_policy:rebate_contract_approved_approval_readonly",
+      "object_id": "rebate_contract",
+      "kind": "state_field_policy",
+      "schema": "rebate_contract.yaml",
+      "path": "field_policies[1]",
       "enabled": true,
       "status": "enforced"
     },
@@ -12903,6 +13983,33 @@
       "kind": "numbering",
       "schema": "rebate_settlement.yaml",
       "path": "numbering",
+      "enabled": true,
+      "status": "enforced"
+    },
+    {
+      "id": "rebate_settlement:state_field_policy:rebate_settlement_calculated_readonly",
+      "object_id": "rebate_settlement",
+      "kind": "state_field_policy",
+      "schema": "rebate_settlement.yaml",
+      "path": "field_policies[0]",
+      "enabled": true,
+      "status": "enforced"
+    },
+    {
+      "id": "rebate_settlement:state_field_policy:rebate_settlement_posted_readonly",
+      "object_id": "rebate_settlement",
+      "kind": "state_field_policy",
+      "schema": "rebate_settlement.yaml",
+      "path": "field_policies[1]",
+      "enabled": true,
+      "status": "enforced"
+    },
+    {
+      "id": "rebate_settlement:state_field_policy:rebate_settlement_amount_viewer_readonly",
+      "object_id": "rebate_settlement",
+      "kind": "state_field_policy",
+      "schema": "rebate_settlement.yaml",
+      "path": "field_policies[2]",
       "enabled": true,
       "status": "enforced"
     },
@@ -13110,6 +14217,51 @@
       "kind": "numbering",
       "schema": "receipt.yaml",
       "path": "document.numbering",
+      "enabled": true,
+      "status": "enforced"
+    },
+    {
+      "id": "receipt:state_field_policy:receipt_posted_immutable",
+      "object_id": "receipt",
+      "kind": "state_field_policy",
+      "schema": "receipt.yaml",
+      "path": "field_freezes[0]",
+      "enabled": true,
+      "status": "enforced"
+    },
+    {
+      "id": "receipt:state_field_policy:receipt_draft_readonly",
+      "object_id": "receipt",
+      "kind": "state_field_policy",
+      "schema": "receipt.yaml",
+      "path": "field_policies[0]",
+      "enabled": true,
+      "status": "enforced"
+    },
+    {
+      "id": "receipt:state_field_policy:receipt_posted_readonly",
+      "object_id": "receipt",
+      "kind": "state_field_policy",
+      "schema": "receipt.yaml",
+      "path": "field_policies[1]",
+      "enabled": true,
+      "status": "enforced"
+    },
+    {
+      "id": "receipt:state_field_policy:receipt_reversed_readonly",
+      "object_id": "receipt",
+      "kind": "state_field_policy",
+      "schema": "receipt.yaml",
+      "path": "field_policies[2]",
+      "enabled": true,
+      "status": "enforced"
+    },
+    {
+      "id": "receipt:state_field_policy:receipt_cancelled_readonly",
+      "object_id": "receipt",
+      "kind": "state_field_policy",
+      "schema": "receipt.yaml",
+      "path": "field_policies[3]",
       "enabled": true,
       "status": "enforced"
     },
@@ -13915,6 +15067,15 @@
       "status": "enforced"
     },
     {
+      "id": "sales_contract:state_field_policy:sales_contract_left_draft_locked",
+      "object_id": "sales_contract",
+      "kind": "state_field_policy",
+      "schema": "sales_contract.yaml",
+      "path": "field_freezes[0]",
+      "enabled": true,
+      "status": "enforced"
+    },
+    {
       "id": "sales_contract:state_field_policy:active",
       "object_id": "sales_contract",
       "kind": "state_field_policy",
@@ -14140,6 +15301,15 @@
       "status": "enforced"
     },
     {
+      "id": "sales_order:state_field_policy:sales_order_header_immutable_after_draft",
+      "object_id": "sales_order",
+      "kind": "state_field_policy",
+      "schema": "sales_order.yaml",
+      "path": "field_freezes[0]",
+      "enabled": true,
+      "status": "enforced"
+    },
+    {
       "id": "sales_order:state_field_policy:cancelled",
       "object_id": "sales_order",
       "kind": "state_field_policy",
@@ -14266,6 +15436,24 @@
       "status": "enforced"
     },
     {
+      "id": "sales_order_schedule:state_field_policy:sales_order_schedule_locked_after_draft",
+      "object_id": "sales_order_schedule",
+      "kind": "state_field_policy",
+      "schema": "sales_order_schedule.yaml",
+      "path": "field_freezes[0]",
+      "enabled": true,
+      "status": "enforced"
+    },
+    {
+      "id": "sales_order_schedule:state_field_policy:sales_order_schedule_billing_locked_after_draft",
+      "object_id": "sales_order_schedule",
+      "kind": "state_field_policy",
+      "schema": "sales_order_schedule.yaml",
+      "path": "field_freezes[1]",
+      "enabled": true,
+      "status": "enforced"
+    },
+    {
       "id": "sales_quotation:approval:approve",
       "object_id": "sales_quotation",
       "kind": "approval",
@@ -14289,6 +15477,87 @@
       "kind": "numbering",
       "schema": "sales_quotation.yaml",
       "path": "document.numbering",
+      "enabled": true,
+      "status": "enforced"
+    },
+    {
+      "id": "sales_quotation:state_field_policy:sales_quotation_left_draft_locked",
+      "object_id": "sales_quotation",
+      "kind": "state_field_policy",
+      "schema": "sales_quotation.yaml",
+      "path": "field_freezes[0]",
+      "enabled": true,
+      "status": "enforced"
+    },
+    {
+      "id": "sales_quotation:state_field_policy:sales_quotation_submitted_readonly",
+      "object_id": "sales_quotation",
+      "kind": "state_field_policy",
+      "schema": "sales_quotation.yaml",
+      "path": "field_policies[0]",
+      "enabled": true,
+      "status": "enforced"
+    },
+    {
+      "id": "sales_quotation:state_field_policy:sales_quotation_accepted_readonly",
+      "object_id": "sales_quotation",
+      "kind": "state_field_policy",
+      "schema": "sales_quotation.yaml",
+      "path": "field_policies[1]",
+      "enabled": true,
+      "status": "enforced"
+    },
+    {
+      "id": "sales_quotation:state_field_policy:sales_quotation_rejected_readonly",
+      "object_id": "sales_quotation",
+      "kind": "state_field_policy",
+      "schema": "sales_quotation.yaml",
+      "path": "field_policies[2]",
+      "enabled": true,
+      "status": "enforced"
+    },
+    {
+      "id": "sales_quotation:state_field_policy:sales_quotation_expired_readonly",
+      "object_id": "sales_quotation",
+      "kind": "state_field_policy",
+      "schema": "sales_quotation.yaml",
+      "path": "field_policies[3]",
+      "enabled": true,
+      "status": "enforced"
+    },
+    {
+      "id": "sales_quotation:state_field_policy:sales_quotation_revised_readonly",
+      "object_id": "sales_quotation",
+      "kind": "state_field_policy",
+      "schema": "sales_quotation.yaml",
+      "path": "field_policies[4]",
+      "enabled": true,
+      "status": "enforced"
+    },
+    {
+      "id": "sales_quotation:state_field_policy:sales_quotation_cancelled_readonly",
+      "object_id": "sales_quotation",
+      "kind": "state_field_policy",
+      "schema": "sales_quotation.yaml",
+      "path": "field_policies[5]",
+      "enabled": true,
+      "status": "enforced"
+    },
+    {
+      "id": "sales_quotation:state_field_policy:sales_quotation_exchange_rate_viewer_readonly",
+      "object_id": "sales_quotation",
+      "kind": "state_field_policy",
+      "schema": "sales_quotation.yaml",
+      "path": "field_policies[6]",
+      "enabled": true,
+      "status": "enforced"
+    },
+    {
+      "id": "sales_quotation:state_field_policy:sales_quotation_gross_amount_viewer_hidden",
+      "object_id": "sales_quotation",
+      "kind": "state_field_policy",
+      "schema": "sales_quotation.yaml",
+      "path": "field_policies[7]",
       "enabled": true,
       "status": "enforced"
     },
@@ -14936,6 +16205,78 @@
       "kind": "numbering",
       "schema": "shipment.yaml",
       "path": "document.numbering",
+      "enabled": true,
+      "status": "enforced"
+    },
+    {
+      "id": "shipment:state_field_policy:shipment_draft_readonly",
+      "object_id": "shipment",
+      "kind": "state_field_policy",
+      "schema": "shipment.yaml",
+      "path": "field_policies[0]",
+      "enabled": true,
+      "status": "enforced"
+    },
+    {
+      "id": "shipment:state_field_policy:shipment_released_readonly",
+      "object_id": "shipment",
+      "kind": "state_field_policy",
+      "schema": "shipment.yaml",
+      "path": "field_policies[1]",
+      "enabled": true,
+      "status": "enforced"
+    },
+    {
+      "id": "shipment:state_field_policy:shipment_staged_readonly",
+      "object_id": "shipment",
+      "kind": "state_field_policy",
+      "schema": "shipment.yaml",
+      "path": "field_policies[2]",
+      "enabled": true,
+      "status": "enforced"
+    },
+    {
+      "id": "shipment:state_field_policy:shipment_shipped_readonly",
+      "object_id": "shipment",
+      "kind": "state_field_policy",
+      "schema": "shipment.yaml",
+      "path": "field_policies[3]",
+      "enabled": true,
+      "status": "enforced"
+    },
+    {
+      "id": "shipment:state_field_policy:shipment_delivered_readonly",
+      "object_id": "shipment",
+      "kind": "state_field_policy",
+      "schema": "shipment.yaml",
+      "path": "field_policies[4]",
+      "enabled": true,
+      "status": "enforced"
+    },
+    {
+      "id": "shipment:state_field_policy:shipment_reversed_readonly",
+      "object_id": "shipment",
+      "kind": "state_field_policy",
+      "schema": "shipment.yaml",
+      "path": "field_policies[5]",
+      "enabled": true,
+      "status": "enforced"
+    },
+    {
+      "id": "shipment:state_field_policy:shipment_closed_readonly",
+      "object_id": "shipment",
+      "kind": "state_field_policy",
+      "schema": "shipment.yaml",
+      "path": "field_policies[6]",
+      "enabled": true,
+      "status": "enforced"
+    },
+    {
+      "id": "shipment:state_field_policy:shipment_cancelled_readonly",
+      "object_id": "shipment",
+      "kind": "state_field_policy",
+      "schema": "shipment.yaml",
+      "path": "field_policies[7]",
       "enabled": true,
       "status": "enforced"
     },
@@ -17176,6 +18517,60 @@
       "status": "enforced"
     },
     {
+      "id": "transfer_order:state_field_policy:transfer_order_header_locked_after_release",
+      "object_id": "transfer_order",
+      "kind": "state_field_policy",
+      "schema": "transfer_order.yaml",
+      "path": "field_freezes[0]",
+      "enabled": true,
+      "status": "enforced"
+    },
+    {
+      "id": "transfer_order:state_field_policy:transfer_order_draft_readonly",
+      "object_id": "transfer_order",
+      "kind": "state_field_policy",
+      "schema": "transfer_order.yaml",
+      "path": "field_policies[0]",
+      "enabled": true,
+      "status": "enforced"
+    },
+    {
+      "id": "transfer_order:state_field_policy:transfer_order_released_readonly",
+      "object_id": "transfer_order",
+      "kind": "state_field_policy",
+      "schema": "transfer_order.yaml",
+      "path": "field_policies[1]",
+      "enabled": true,
+      "status": "enforced"
+    },
+    {
+      "id": "transfer_order:state_field_policy:transfer_order_closed_readonly",
+      "object_id": "transfer_order",
+      "kind": "state_field_policy",
+      "schema": "transfer_order.yaml",
+      "path": "field_policies[2]",
+      "enabled": true,
+      "status": "enforced"
+    },
+    {
+      "id": "transfer_order:state_field_policy:transfer_order_reversed_readonly",
+      "object_id": "transfer_order",
+      "kind": "state_field_policy",
+      "schema": "transfer_order.yaml",
+      "path": "field_policies[3]",
+      "enabled": true,
+      "status": "enforced"
+    },
+    {
+      "id": "transfer_order:state_field_policy:transfer_order_cancelled_readonly",
+      "object_id": "transfer_order",
+      "kind": "state_field_policy",
+      "schema": "transfer_order.yaml",
+      "path": "field_policies[4]",
+      "enabled": true,
+      "status": "enforced"
+    },
+    {
       "id": "transfer_order:state_transition:release_transfer_order",
       "object_id": "transfer_order",
       "kind": "state_transition",
@@ -17244,6 +18639,33 @@
       "kind": "numbering",
       "schema": "transfer_shipment.yaml",
       "path": "document.numbering",
+      "enabled": true,
+      "status": "enforced"
+    },
+    {
+      "id": "transfer_shipment:state_field_policy:transfer_shipment_draft_readonly",
+      "object_id": "transfer_shipment",
+      "kind": "state_field_policy",
+      "schema": "transfer_shipment.yaml",
+      "path": "field_policies[0]",
+      "enabled": true,
+      "status": "enforced"
+    },
+    {
+      "id": "transfer_shipment:state_field_policy:transfer_shipment_posted_readonly",
+      "object_id": "transfer_shipment",
+      "kind": "state_field_policy",
+      "schema": "transfer_shipment.yaml",
+      "path": "field_policies[1]",
+      "enabled": true,
+      "status": "enforced"
+    },
+    {
+      "id": "transfer_shipment:state_field_policy:transfer_shipment_cancelled_readonly",
+      "object_id": "transfer_shipment",
+      "kind": "state_field_policy",
+      "schema": "transfer_shipment.yaml",
+      "path": "field_policies[2]",
       "enabled": true,
       "status": "enforced"
     },

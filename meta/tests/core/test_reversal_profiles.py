@@ -121,6 +121,16 @@ class TestProfileTable:
     def test_validate_profiles_clean(self):
         assert validate_profiles() == []
 
+    def test_flag_helpers_match_profiles(self):
+        """[DTBO-05 补遗] reversal_contract 暴露 requires_reason / close_guard_enabled。"""
+        for name, profile in REVERSAL_PROFILES.items():
+            assert reversal_contract.requires_reason(name) is bool(
+                profile['reason_required']), name
+            assert reversal_contract.close_guard_enabled(name) is bool(
+                profile['close_guard']), name
+        assert reversal_contract.requires_reason('no_such_object') is False
+        assert reversal_contract.close_guard_enabled('no_such_object') is False
+
     def test_every_profile_mode_and_commitment_valid(self):
         for name, profile in REVERSAL_PROFILES.items():
             assert profile['mode'] in VALID_MODES, name

@@ -92,15 +92,22 @@ def _policy_entry(state, policy, fields, categories) -> dict:
 
 def _state_policies_from_model(raw, object_id, filename, errors) -> dict:
     """[DTBO-10] 归一模型 → {state: {effect: [fields]}} 投影（不复制校验/合并逻辑）。"""
-    from meta.core.field_policy_model import normalize_field_policies
+    from meta.core.field_policy_model import (
+        SOURCE_FIELD_FREEZES,
+        normalize_field_policies,
+    )
 
     try:
-        policy_set = normalize_field_policies(raw)
+        # 列表形态校验覆盖 field_policies + field_freezes；投影只取矩阵两形态，
+        # 冻结语义（field_freezes）由 field_write_guard / DTBO-10 一致性负责。
+        policy_set = normalize_field_policies(raw, include_field_freezes=True)
     except ValueError as exc:
         errors.append({"file": filename, "error": str(exc)})
         return {}
     states = {}
     for entry in policy_set.entries:
+        if entry.source_mechanism == SOURCE_FIELD_FREEZES:
+            continue
         if not entry.tighten or not entry.when_states:
             continue
         for state in entry.when_states:

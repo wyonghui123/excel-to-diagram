@@ -6,8 +6,8 @@
 action_ref）。本工具只增补缺失边（--write），不触碰其它声明与注释。
 
 用法：
-  python -m meta.tools.sync_transition_rules --check [--object <id>] [--json]
-  python -m meta.tools.sync_transition_rules --write [--object <id>] [--json]
+  python -m meta.tools.sync_transition_rules --check [--object <id>] [--tracked-only] [--json]
+  python -m meta.tools.sync_transition_rules --write [--object <id>] [--tracked-only] [--json]
 退出码：0 零差异/写入成功；1 存在差异或需人工处理；2 运行异常。
 """
 from __future__ import annotations
@@ -23,11 +23,36 @@ from meta.core import state_machine_contract as contract
 from meta.core.transition_engine import SCHEMA_DIR
 
 
-def _load_docs(root: Optional[Path] = None) -> List[Dict[str, Any]]:
+def _tracked_schema_names(root: Optional[Path]) -> Optional[set]:
+    """返回 git 索引中的 meta/schemas 文件名集合；非 git/异常返回 None（不过滤）。"""
+    base = Path(root) if root else SCHEMA_DIR.parents[1]
+    if not base.is_dir():
+        return None
+    import subprocess
+
+    try:
+        proc = subprocess.run(
+            ['git', '-C', str(base), 'ls-files', 'meta/schemas'],
+            capture_output=True, text=True, timeout=30)
+    except Exception:  # noqa: BLE001 - 非 git 环境降级为不过滤
+        return None
+    if proc.returncode != 0:
+        return None
+    return {
+        Path(line.strip()).name for line in proc.stdout.splitlines()
+        if line.strip().endswith(('.yaml', '.yml'))
+    }
+
+
+def _load_docs(root: Optional[Path] = None, *,
+               tracked_only: bool = False) -> List[Dict[str, Any]]:
     schema_dir = (Path(root) / 'meta' / 'schemas') if root else SCHEMA_DIR
+    tracked = _tracked_schema_names(root) if tracked_only else None
     documents: List[Dict[str, Any]] = []
     for path in sorted(schema_dir.glob('*.yaml'), key=lambda p: p.name):
         if path.name.startswith('_'):
+            continue
+        if tracked is not None and path.name not in tracked:
             continue
         try:
             data = yaml.safe_load(path.read_text(encoding='utf-8')) or {}
@@ -100,9 +125,10 @@ def _insert_rules_into_text(text: str, rules: Sequence[Dict[str, Any]],
 
 
 def sync(root: Optional[Path] = None, *, write: bool = False,
-         objects: Optional[Sequence[str]] = None) -> Dict[str, Any]:
+         objects: Optional[Sequence[str]] = None,
+         tracked_only: bool = False) -> Dict[str, Any]:
     wanted = {str(item) for item in (objects or []) if str(item)}
-    docs = _load_docs(root)
+    docs = _load_docs(root, tracked_only=tracked_only)
     entries: List[Dict[str, Any]] = []
     errors: List[str] = []
     written: List[str] = []
@@ -166,6 +192,8 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     parser.add_argument('--check', action='store_true', help='只检查差异（默认）')
     parser.add_argument('--write', action='store_true', help='补齐缺失派生规则')
     parser.add_argument('--object', action='append', default=[], help='限定对象 id（可重复）')
+    parser.add_argument('--tracked-only', action='store_true',
+                        help='只扫描 git 索引内的 schema 文件（忽略未跟踪文件）')
     parser.add_argument('--json', nargs='?', const='-', default='', help='JSON 输出到文件或 stdout')
     args = parser.parse_args(argv)
     if args.check and args.write:
@@ -173,7 +201,8 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
         return 2
     root = Path(args.root).resolve() if args.root else None
     try:
-        result = sync(root, write=args.write, objects=args.object)
+        result = sync(root, write=args.write, objects=args.object,
+                      tracked_only=args.tracked_only)
     except Exception as exc:  # noqa: BLE001
         print('sync_transition_rules 运行异常: %s' % exc, file=sys.stderr)
         return 2

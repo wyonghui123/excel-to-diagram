@@ -8,8 +8,8 @@
     "snapshot": "meta/schemas/.rule_ids_snapshot.json"
   },
   "summary": {
-    "total": 1754,
-    "catalog_digest": "f8a2d9624394dad31162c603906c44f18961d00f837487e5efccee6cf8dab773",
+    "total": 1912,
+    "catalog_digest": "929b9da55d81dbea595b95081e3a7185c84f218815544f27b683a7dd1287e4c8",
     "by_kind": {
       "action": 280,
       "approval": 31,
@@ -19,29 +19,29 @@
       "doc_effect": 17,
       "guard": 45,
       "numbering": 56,
-      "state_field_policy": 291,
+      "state_field_policy": 449,
       "state_transition": 492,
       "validation": 10,
       "validations": 15
     },
     "by_domain": {
-      "finance": 80,
-      "hcm": 249,
-      "inventory": 211,
-      "manufacturing": 60,
-      "other": 770,
+      "finance": 92,
+      "hcm": 250,
+      "inventory": 266,
+      "manufacturing": 75,
+      "other": 814,
       "platform": 63,
-      "procurement": 152,
+      "procurement": 158,
       "retail": 57,
-      "sales": 112
+      "sales": 137
     },
     "by_status": {
       "bypassable": 103,
       "declared_only": 7,
-      "enforced": 1644
+      "enforced": 1802
     },
     "by_layer": {
-      "L1_platform_schema": 1754
+      "L1_platform_schema": 1912
     }
   },
   "rules": [
@@ -7217,10 +7217,10 @@
         "meta/tests/service/deletion/test_deletion_service.py"
       ],
       "last_change": {
-        "commit": "063d2f29",
-        "date": "2026-12-24",
+        "commit": "4b49f08f",
+        "date": "2026-12-25",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(meta): W6 identity convergence — canonical/alt migration + I3 unique index planner"
+        "subject": "feat(ptom): route task_events writes through single writer and declare derived fields"
       }
     },
     {
@@ -7245,10 +7245,10 @@
         "meta/tests/architecture/test_numbering_declarations.py"
       ],
       "last_change": {
-        "commit": "063d2f29",
-        "date": "2026-12-24",
+        "commit": "4b49f08f",
+        "date": "2026-12-25",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(meta): W6 identity convergence — canonical/alt migration + I3 unique index planner"
+        "subject": "feat(ptom): route task_events writes through single writer and declare derived fields"
       }
     },
     {
@@ -7271,10 +7271,10 @@
         "meta/tests/service/field/test_field_policy.py"
       ],
       "last_change": {
-        "commit": "063d2f29",
-        "date": "2026-12-24",
+        "commit": "4b49f08f",
+        "date": "2026-12-25",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(meta): W6 identity convergence — canonical/alt migration + I3 unique index planner"
+        "subject": "feat(ptom): route task_events writes through single writer and declare derived fields"
       }
     },
     {
@@ -7297,10 +7297,10 @@
         "meta/tests/service/field/test_field_policy.py"
       ],
       "last_change": {
-        "commit": "063d2f29",
-        "date": "2026-12-24",
+        "commit": "4b49f08f",
+        "date": "2026-12-25",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(meta): W6 identity convergence — canonical/alt migration + I3 unique index planner"
+        "subject": "feat(ptom): route task_events writes through single writer and declare derived fields"
       }
     },
     {
@@ -7328,10 +7328,10 @@
         "meta/tests/service/field/test_field_policy.py"
       ],
       "last_change": {
-        "commit": "063d2f29",
-        "date": "2026-12-24",
+        "commit": "4b49f08f",
+        "date": "2026-12-25",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(meta): W6 identity convergence — canonical/alt migration + I3 unique index planner"
+        "subject": "feat(ptom): route task_events writes through single writer and declare derived fields"
       }
     },
     {
@@ -7354,10 +7354,10 @@
         "meta/tests/service/field/test_field_policy.py"
       ],
       "last_change": {
-        "commit": "063d2f29",
-        "date": "2026-12-24",
+        "commit": "4b49f08f",
+        "date": "2026-12-25",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(meta): W6 identity convergence — canonical/alt migration + I3 unique index planner"
+        "subject": "feat(ptom): route task_events writes through single writer and declare derived fields"
       }
     },
     {
@@ -7380,10 +7380,10 @@
         "meta/tests/service/field/test_field_policy.py"
       ],
       "last_change": {
-        "commit": "063d2f29",
-        "date": "2026-12-24",
+        "commit": "4b49f08f",
+        "date": "2026-12-25",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(meta): W6 identity convergence — canonical/alt migration + I3 unique index planner"
+        "subject": "feat(ptom): route task_events writes through single writer and declare derived fields"
       }
     },
     {
@@ -7406,10 +7406,10 @@
         "meta/tests/service/field/test_field_policy.py"
       ],
       "last_change": {
-        "commit": "063d2f29",
-        "date": "2026-12-24",
+        "commit": "4b49f08f",
+        "date": "2026-12-25",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(meta): W6 identity convergence — canonical/alt migration + I3 unique index planner"
+        "subject": "feat(ptom): route task_events writes through single writer and declare derived fields"
       }
     },
     {
@@ -8040,6 +8040,226 @@
       ],
       "tests": [
         "meta/tests/service/deletion/test_deletion_service.py"
+      ],
+      "last_change": {
+        "commit": "fe3efba2",
+        "date": "2026-12-16",
+        "author": "Dev Agent (V061 staging)",
+        "subject": "feat(schema): B17 rule id in YAML with snapshot guard and lint gate"
+      }
+    },
+    {
+      "id": "change_request:state_field_policy:change_request_applied_readonly",
+      "object_id": "change_request",
+      "kind": "state_field_policy",
+      "schema": "change_request.yaml",
+      "path": "field_policies[3]",
+      "enabled": true,
+      "status": "enforced",
+      "domain": "other",
+      "layer": "L1_platform_schema",
+      "fingerprint": "447f8b2160f7b417fa52b15a4c8fdd0df4440d686843eb851b05176c22b6522a",
+      "summary": {
+        "effect": "readonly"
+      },
+      "consumers": [
+        "meta/services/field_policy_engine.py:FieldPolicyEngine"
+      ],
+      "tests": [
+        "meta/tests/service/state/test_state_field_policy_all.py",
+        "meta/tests/service/field/test_field_policy.py"
+      ],
+      "last_change": {
+        "commit": "fe3efba2",
+        "date": "2026-12-16",
+        "author": "Dev Agent (V061 staging)",
+        "subject": "feat(schema): B17 rule id in YAML with snapshot guard and lint gate"
+      }
+    },
+    {
+      "id": "change_request:state_field_policy:change_request_approved_readonly",
+      "object_id": "change_request",
+      "kind": "state_field_policy",
+      "schema": "change_request.yaml",
+      "path": "field_policies[1]",
+      "enabled": true,
+      "status": "enforced",
+      "domain": "other",
+      "layer": "L1_platform_schema",
+      "fingerprint": "d9a3b0d4d7f1faa1d6c671c0594bbf5706598fd46fc0fc0d56b32d0520b2285b",
+      "summary": {
+        "effect": "readonly"
+      },
+      "consumers": [
+        "meta/services/field_policy_engine.py:FieldPolicyEngine"
+      ],
+      "tests": [
+        "meta/tests/service/state/test_state_field_policy_all.py",
+        "meta/tests/service/field/test_field_policy.py"
+      ],
+      "last_change": {
+        "commit": "fe3efba2",
+        "date": "2026-12-16",
+        "author": "Dev Agent (V061 staging)",
+        "subject": "feat(schema): B17 rule id in YAML with snapshot guard and lint gate"
+      }
+    },
+    {
+      "id": "change_request:state_field_policy:change_request_cancelled_readonly",
+      "object_id": "change_request",
+      "kind": "state_field_policy",
+      "schema": "change_request.yaml",
+      "path": "field_policies[6]",
+      "enabled": true,
+      "status": "enforced",
+      "domain": "other",
+      "layer": "L1_platform_schema",
+      "fingerprint": "5548b3684433df51d2325545034892b51787ee3b871366c5606453850176a77f",
+      "summary": {
+        "fields": [
+          "target_object_type",
+          "target_object_id",
+          "target_revision_no",
+          "reason_code",
+          "summary",
+          "change_set_id"
+        ],
+        "effect": "readonly"
+      },
+      "consumers": [
+        "meta/services/field_policy_engine.py:FieldPolicyEngine"
+      ],
+      "tests": [
+        "meta/tests/service/state/test_state_field_policy_all.py",
+        "meta/tests/service/field/test_field_policy.py"
+      ],
+      "last_change": {
+        "commit": "fe3efba2",
+        "date": "2026-12-16",
+        "author": "Dev Agent (V061 staging)",
+        "subject": "feat(schema): B17 rule id in YAML with snapshot guard and lint gate"
+      }
+    },
+    {
+      "id": "change_request:state_field_policy:change_request_closed_readonly",
+      "object_id": "change_request",
+      "kind": "state_field_policy",
+      "schema": "change_request.yaml",
+      "path": "field_policies[5]",
+      "enabled": true,
+      "status": "enforced",
+      "domain": "other",
+      "layer": "L1_platform_schema",
+      "fingerprint": "b5fef0e0e7118c470ba2d706a0d55a7b5aadab3d2ca717a7d0159ad14ad0a62f",
+      "summary": {
+        "effect": "readonly"
+      },
+      "consumers": [
+        "meta/services/field_policy_engine.py:FieldPolicyEngine"
+      ],
+      "tests": [
+        "meta/tests/service/state/test_state_field_policy_all.py",
+        "meta/tests/service/field/test_field_policy.py"
+      ],
+      "last_change": {
+        "commit": "fe3efba2",
+        "date": "2026-12-16",
+        "author": "Dev Agent (V061 staging)",
+        "subject": "feat(schema): B17 rule id in YAML with snapshot guard and lint gate"
+      }
+    },
+    {
+      "id": "change_request:state_field_policy:change_request_failed_readonly",
+      "object_id": "change_request",
+      "kind": "state_field_policy",
+      "schema": "change_request.yaml",
+      "path": "field_policies[4]",
+      "enabled": true,
+      "status": "enforced",
+      "domain": "other",
+      "layer": "L1_platform_schema",
+      "fingerprint": "92d5d1c5e10d52383c61e79f93ea88cfe1e1cd95da700d208727a02051f4c3fc",
+      "summary": {
+        "effect": "readonly"
+      },
+      "consumers": [
+        "meta/services/field_policy_engine.py:FieldPolicyEngine"
+      ],
+      "tests": [
+        "meta/tests/service/state/test_state_field_policy_all.py",
+        "meta/tests/service/field/test_field_policy.py"
+      ],
+      "last_change": {
+        "commit": "fe3efba2",
+        "date": "2026-12-16",
+        "author": "Dev Agent (V061 staging)",
+        "subject": "feat(schema): B17 rule id in YAML with snapshot guard and lint gate"
+      }
+    },
+    {
+      "id": "change_request:state_field_policy:change_request_rejected_readonly",
+      "object_id": "change_request",
+      "kind": "state_field_policy",
+      "schema": "change_request.yaml",
+      "path": "field_policies[2]",
+      "enabled": true,
+      "status": "enforced",
+      "domain": "other",
+      "layer": "L1_platform_schema",
+      "fingerprint": "b6190ac30468f086ee6d39a809cca1f2e9f40c8bb94ff6698eb055eff79d9477",
+      "summary": {
+        "fields": [
+          "target_object_type",
+          "target_object_id",
+          "target_revision_no",
+          "submitted_by",
+          "submitted_at",
+          "change_set_id"
+        ],
+        "effect": "readonly"
+      },
+      "consumers": [
+        "meta/services/field_policy_engine.py:FieldPolicyEngine"
+      ],
+      "tests": [
+        "meta/tests/service/state/test_state_field_policy_all.py",
+        "meta/tests/service/field/test_field_policy.py"
+      ],
+      "last_change": {
+        "commit": "fe3efba2",
+        "date": "2026-12-16",
+        "author": "Dev Agent (V061 staging)",
+        "subject": "feat(schema): B17 rule id in YAML with snapshot guard and lint gate"
+      }
+    },
+    {
+      "id": "change_request:state_field_policy:change_request_submitted_readonly",
+      "object_id": "change_request",
+      "kind": "state_field_policy",
+      "schema": "change_request.yaml",
+      "path": "field_policies[0]",
+      "enabled": true,
+      "status": "enforced",
+      "domain": "other",
+      "layer": "L1_platform_schema",
+      "fingerprint": "697358ae50b9fb031f42127441cc9345f64664eaa2168b24fe3adae3f54e90f6",
+      "summary": {
+        "fields": [
+          "target_object_type",
+          "target_object_id",
+          "target_revision_no",
+          "submitted_by",
+          "submitted_at",
+          "change_set_id"
+        ],
+        "effect": "readonly"
+      },
+      "consumers": [
+        "meta/services/field_policy_engine.py:FieldPolicyEngine"
+      ],
+      "tests": [
+        "meta/tests/service/state/test_state_field_policy_all.py",
+        "meta/tests/service/field/test_field_policy.py"
       ],
       "last_change": {
         "commit": "fe3efba2",
@@ -8751,6 +8971,41 @@
       }
     },
     {
+      "id": "channel_after_sale:state_field_policy:channel_after_sale_mirror_snapshot",
+      "object_id": "channel_after_sale",
+      "kind": "state_field_policy",
+      "schema": "channel_after_sale.yaml",
+      "path": "field_policies[0]",
+      "enabled": true,
+      "status": "enforced",
+      "domain": "other",
+      "layer": "L1_platform_schema",
+      "fingerprint": "573a5d17a73fcd584abee63b49f9d9b0ae4eb3b9533b4eb0017cc4efa1c1bed7",
+      "summary": {
+        "fields": [
+          "external_status",
+          "applied_amount",
+          "actual_refund_amount",
+          "items_mapping",
+          "return_tracking_no"
+        ],
+        "effect": "readonly"
+      },
+      "consumers": [
+        "meta/services/field_policy_engine.py:FieldPolicyEngine"
+      ],
+      "tests": [
+        "meta/tests/service/state/test_state_field_policy_all.py",
+        "meta/tests/service/field/test_field_policy.py"
+      ],
+      "last_change": {
+        "commit": "8ec39b6b",
+        "date": "2026-12-18",
+        "author": "Dev Agent (V061 staging)",
+        "subject": "fix(meta): 修复存量 schema 声明门禁与布尔字段命名违规"
+      }
+    },
+    {
       "id": "channel_inbound_event:deletion:restrict",
       "object_id": "channel_inbound_event",
       "kind": "deletion",
@@ -8770,6 +9025,42 @@
       ],
       "tests": [
         "meta/tests/service/deletion/test_deletion_service.py"
+      ],
+      "last_change": {
+        "commit": "8ec39b6b",
+        "date": "2026-12-18",
+        "author": "Dev Agent (V061 staging)",
+        "subject": "fix(meta): 修复存量 schema 声明门禁与布尔字段命名违规"
+      }
+    },
+    {
+      "id": "channel_inbound_event:state_field_policy:cie_payload_readonly",
+      "object_id": "channel_inbound_event",
+      "kind": "state_field_policy",
+      "schema": "channel_inbound_event.yaml",
+      "path": "field_policies[0]",
+      "enabled": true,
+      "status": "enforced",
+      "domain": "other",
+      "layer": "L1_platform_schema",
+      "fingerprint": "7706102825ecd9a3be530b3ca570b3d2fb69cdad154d2e973937ff8ff4b3e0a8",
+      "summary": {
+        "fields": [
+          "shop_id",
+          "event_type",
+          "external_event_id",
+          "payload_hash",
+          "payload",
+          "occurred_at"
+        ],
+        "effect": "readonly"
+      },
+      "consumers": [
+        "meta/services/field_policy_engine.py:FieldPolicyEngine"
+      ],
+      "tests": [
+        "meta/tests/service/state/test_state_field_policy_all.py",
+        "meta/tests/service/field/test_field_policy.py"
       ],
       "last_change": {
         "commit": "8ec39b6b",
@@ -8835,6 +9126,34 @@
       }
     },
     {
+      "id": "channel_order_ext:state_field_policy:coe_mirror_readonly",
+      "object_id": "channel_order_ext",
+      "kind": "state_field_policy",
+      "schema": "channel_order_ext.yaml",
+      "path": "field_policies[0]",
+      "enabled": true,
+      "status": "enforced",
+      "domain": "other",
+      "layer": "L1_platform_schema",
+      "fingerprint": "d3fa8f93f996700468d02fee4b530f12cf7533fa81008bb457f649ad7150a917",
+      "summary": {
+        "effect": "readonly"
+      },
+      "consumers": [
+        "meta/services/field_policy_engine.py:FieldPolicyEngine"
+      ],
+      "tests": [
+        "meta/tests/service/state/test_state_field_policy_all.py",
+        "meta/tests/service/field/test_field_policy.py"
+      ],
+      "last_change": {
+        "commit": "8ec39b6b",
+        "date": "2026-12-18",
+        "author": "Dev Agent (V061 staging)",
+        "subject": "fix(meta): 修复存量 schema 声明门禁与布尔字段命名违规"
+      }
+    },
+    {
       "id": "channel_order_raw:deletion:restrict",
       "object_id": "channel_order_raw",
       "kind": "deletion",
@@ -8863,6 +9182,77 @@
       }
     },
     {
+      "id": "channel_order_raw:state_field_policy:cor_payload_readonly",
+      "object_id": "channel_order_raw",
+      "kind": "state_field_policy",
+      "schema": "channel_order_raw.yaml",
+      "path": "field_policies[0]",
+      "enabled": true,
+      "status": "enforced",
+      "domain": "other",
+      "layer": "L1_platform_schema",
+      "fingerprint": "74dd1ffd5124b8e330c95243cf17942681e647e39e1dac7066925def9fda78ac",
+      "summary": {
+        "fields": [
+          "shop_id",
+          "raw_type",
+          "external_order_no",
+          "raw_payload",
+          "raw_payload_hash",
+          "raw_payload_version"
+        ],
+        "effect": "readonly"
+      },
+      "consumers": [
+        "meta/services/field_policy_engine.py:FieldPolicyEngine"
+      ],
+      "tests": [
+        "meta/tests/service/state/test_state_field_policy_all.py",
+        "meta/tests/service/field/test_field_policy.py"
+      ],
+      "last_change": {
+        "commit": "8ec39b6b",
+        "date": "2026-12-18",
+        "author": "Dev Agent (V061 staging)",
+        "subject": "fix(meta): 修复存量 schema 声明门禁与布尔字段命名违规"
+      }
+    },
+    {
+      "id": "channel_order_raw:state_field_policy:cor_superseded_readonly",
+      "object_id": "channel_order_raw",
+      "kind": "state_field_policy",
+      "schema": "channel_order_raw.yaml",
+      "path": "field_policies[1]",
+      "enabled": true,
+      "status": "enforced",
+      "domain": "other",
+      "layer": "L1_platform_schema",
+      "fingerprint": "6b38a24ec9e214b75e9381a501b0f6385094f00d6cf3bc8d89e149347e77936d",
+      "summary": {
+        "fields": [
+          "external_status",
+          "parse_status",
+          "sales_order_id",
+          "error_code",
+          "error_message"
+        ],
+        "effect": "readonly"
+      },
+      "consumers": [
+        "meta/services/field_policy_engine.py:FieldPolicyEngine"
+      ],
+      "tests": [
+        "meta/tests/service/state/test_state_field_policy_all.py",
+        "meta/tests/service/field/test_field_policy.py"
+      ],
+      "last_change": {
+        "commit": "8ec39b6b",
+        "date": "2026-12-18",
+        "author": "Dev Agent (V061 staging)",
+        "subject": "fix(meta): 修复存量 schema 声明门禁与布尔字段命名违规"
+      }
+    },
+    {
       "id": "channel_settlement_bill:deletion:restrict",
       "object_id": "channel_settlement_bill",
       "kind": "deletion",
@@ -8882,6 +9272,34 @@
       ],
       "tests": [
         "meta/tests/service/deletion/test_deletion_service.py"
+      ],
+      "last_change": {
+        "commit": "47ec9e74",
+        "date": "2026-12-24",
+        "author": "Dev Agent (V061 staging)",
+        "subject": "feat(meta): 领域事务 BO 状态目录与状态常量单源 M1（DTBO-03/04）"
+      }
+    },
+    {
+      "id": "channel_settlement_bill:state_field_policy:csb_confirmed_readonly",
+      "object_id": "channel_settlement_bill",
+      "kind": "state_field_policy",
+      "schema": "channel_settlement_bill.yaml",
+      "path": "field_policies[0]",
+      "enabled": true,
+      "status": "enforced",
+      "domain": "finance",
+      "layer": "L1_platform_schema",
+      "fingerprint": "01b93cf1f13115131b4b9d8cadd773d6e6ae519cbba9704278de5ac807751fd4",
+      "summary": {
+        "effect": "readonly"
+      },
+      "consumers": [
+        "meta/services/field_policy_engine.py:FieldPolicyEngine"
+      ],
+      "tests": [
+        "meta/tests/service/state/test_state_field_policy_all.py",
+        "meta/tests/service/field/test_field_policy.py"
       ],
       "last_change": {
         "commit": "47ec9e74",
@@ -8979,6 +9397,34 @@
       ],
       "tests": [
         "meta/tests/service/deletion/test_deletion_service.py"
+      ],
+      "last_change": {
+        "commit": "47ec9e74",
+        "date": "2026-12-24",
+        "author": "Dev Agent (V061 staging)",
+        "subject": "feat(meta): 领域事务 BO 状态目录与状态常量单源 M1（DTBO-03/04）"
+      }
+    },
+    {
+      "id": "channel_shop:state_field_policy:cs_disabled_readonly",
+      "object_id": "channel_shop",
+      "kind": "state_field_policy",
+      "schema": "channel_shop.yaml",
+      "path": "field_policies[0]",
+      "enabled": true,
+      "status": "enforced",
+      "domain": "other",
+      "layer": "L1_platform_schema",
+      "fingerprint": "bcde4baae1d5579fe462e5614c8f44e2fc1a526f1ca450acfda48cb766dc795f",
+      "summary": {
+        "effect": "readonly"
+      },
+      "consumers": [
+        "meta/services/field_policy_engine.py:FieldPolicyEngine"
+      ],
+      "tests": [
+        "meta/tests/service/state/test_state_field_policy_all.py",
+        "meta/tests/service/field/test_field_policy.py"
       ],
       "last_change": {
         "commit": "47ec9e74",
@@ -9823,6 +10269,101 @@
       }
     },
     {
+      "id": "consignment_consumption:state_field_policy:consignment_consumption_confirmed_readonly",
+      "object_id": "consignment_consumption",
+      "kind": "state_field_policy",
+      "schema": "consignment_consumption.yaml",
+      "path": "field_policies[1]",
+      "enabled": true,
+      "status": "enforced",
+      "domain": "other",
+      "layer": "L1_platform_schema",
+      "fingerprint": "3ac80a81cc2e30f71e29c8cc46b5428db1f4d95fabc1371f72cb3057e44f28c7",
+      "summary": {
+        "fields": [
+          "consumption_no",
+          "org_id",
+          "supplier_party_id",
+          "consumption_date",
+          "source_doc_type",
+          "source_doc_id"
+        ],
+        "effect": "readonly"
+      },
+      "consumers": [
+        "meta/services/field_policy_engine.py:FieldPolicyEngine"
+      ],
+      "tests": [
+        "meta/tests/service/state/test_state_field_policy_all.py",
+        "meta/tests/service/field/test_field_policy.py"
+      ],
+      "last_change": {
+        "commit": "b053d7ec",
+        "date": "2026-12-22",
+        "author": "Dev Agent (V061 staging)",
+        "subject": "feat(masterdata): generate party merge registry and cover role references"
+      }
+    },
+    {
+      "id": "consignment_consumption:state_field_policy:consignment_consumption_draft_readonly",
+      "object_id": "consignment_consumption",
+      "kind": "state_field_policy",
+      "schema": "consignment_consumption.yaml",
+      "path": "field_policies[0]",
+      "enabled": true,
+      "status": "enforced",
+      "domain": "other",
+      "layer": "L1_platform_schema",
+      "fingerprint": "eb97555db7ae2573367598f2e9dc1b70359db2434971b1210deee71ab39d65ac",
+      "summary": {
+        "fields": [
+          "consumption_no"
+        ],
+        "effect": "readonly"
+      },
+      "consumers": [
+        "meta/services/field_policy_engine.py:FieldPolicyEngine"
+      ],
+      "tests": [
+        "meta/tests/service/state/test_state_field_policy_all.py",
+        "meta/tests/service/field/test_field_policy.py"
+      ],
+      "last_change": {
+        "commit": "b053d7ec",
+        "date": "2026-12-22",
+        "author": "Dev Agent (V061 staging)",
+        "subject": "feat(masterdata): generate party merge registry and cover role references"
+      }
+    },
+    {
+      "id": "consignment_consumption:state_field_policy:consignment_consumption_reversed_readonly",
+      "object_id": "consignment_consumption",
+      "kind": "state_field_policy",
+      "schema": "consignment_consumption.yaml",
+      "path": "field_policies[2]",
+      "enabled": true,
+      "status": "enforced",
+      "domain": "other",
+      "layer": "L1_platform_schema",
+      "fingerprint": "5615d7d3c8e7473c9ae260fa9bca082ec4b0fe7966caa464d708b16a0dfb34a3",
+      "summary": {
+        "effect": "readonly"
+      },
+      "consumers": [
+        "meta/services/field_policy_engine.py:FieldPolicyEngine"
+      ],
+      "tests": [
+        "meta/tests/service/state/test_state_field_policy_all.py",
+        "meta/tests/service/field/test_field_policy.py"
+      ],
+      "last_change": {
+        "commit": "b053d7ec",
+        "date": "2026-12-22",
+        "author": "Dev Agent (V061 staging)",
+        "subject": "feat(masterdata): generate party merge registry and cover role references"
+      }
+    },
+    {
       "id": "consignment_consumption:state_transition:confirm_consignment_consumption",
       "object_id": "consignment_consumption",
       "kind": "state_transition",
@@ -9979,6 +10520,121 @@
       "tests": [
         "meta/tests/architecture/test_numbering_boundary.py",
         "meta/tests/architecture/test_numbering_declarations.py"
+      ],
+      "last_change": {
+        "commit": "b053d7ec",
+        "date": "2026-12-22",
+        "author": "Dev Agent (V061 staging)",
+        "subject": "feat(masterdata): generate party merge registry and cover role references"
+      }
+    },
+    {
+      "id": "consignment_settlement:state_field_policy:consignment_settlement_closed_readonly",
+      "object_id": "consignment_settlement",
+      "kind": "state_field_policy",
+      "schema": "consignment_settlement.yaml",
+      "path": "field_policies[2]",
+      "enabled": true,
+      "status": "enforced",
+      "domain": "finance",
+      "layer": "L1_platform_schema",
+      "fingerprint": "537d40ddd18692ab3fd29b42bb53bab734a6d71addf85d16c38322b21e081942",
+      "summary": {
+        "effect": "readonly"
+      },
+      "consumers": [
+        "meta/services/field_policy_engine.py:FieldPolicyEngine"
+      ],
+      "tests": [
+        "meta/tests/service/state/test_state_field_policy_all.py",
+        "meta/tests/service/field/test_field_policy.py"
+      ],
+      "last_change": {
+        "commit": "b053d7ec",
+        "date": "2026-12-22",
+        "author": "Dev Agent (V061 staging)",
+        "subject": "feat(masterdata): generate party merge registry and cover role references"
+      }
+    },
+    {
+      "id": "consignment_settlement:state_field_policy:consignment_settlement_draft_readonly",
+      "object_id": "consignment_settlement",
+      "kind": "state_field_policy",
+      "schema": "consignment_settlement.yaml",
+      "path": "field_policies[0]",
+      "enabled": true,
+      "status": "enforced",
+      "domain": "finance",
+      "layer": "L1_platform_schema",
+      "fingerprint": "2342ccea664f113dbbfe91263d9745fbafc9f4759efc001245d02bee9040cb33",
+      "summary": {
+        "fields": [
+          "settlement_no"
+        ],
+        "effect": "readonly"
+      },
+      "consumers": [
+        "meta/services/field_policy_engine.py:FieldPolicyEngine"
+      ],
+      "tests": [
+        "meta/tests/service/state/test_state_field_policy_all.py",
+        "meta/tests/service/field/test_field_policy.py"
+      ],
+      "last_change": {
+        "commit": "b053d7ec",
+        "date": "2026-12-22",
+        "author": "Dev Agent (V061 staging)",
+        "subject": "feat(masterdata): generate party merge registry and cover role references"
+      }
+    },
+    {
+      "id": "consignment_settlement:state_field_policy:consignment_settlement_issued_readonly",
+      "object_id": "consignment_settlement",
+      "kind": "state_field_policy",
+      "schema": "consignment_settlement.yaml",
+      "path": "field_policies[1]",
+      "enabled": true,
+      "status": "enforced",
+      "domain": "finance",
+      "layer": "L1_platform_schema",
+      "fingerprint": "c3f0e31febf0c7abbf4b2665e383ea29c79569cf5428a4ed41328c3dffb72394",
+      "summary": {
+        "effect": "readonly"
+      },
+      "consumers": [
+        "meta/services/field_policy_engine.py:FieldPolicyEngine"
+      ],
+      "tests": [
+        "meta/tests/service/state/test_state_field_policy_all.py",
+        "meta/tests/service/field/test_field_policy.py"
+      ],
+      "last_change": {
+        "commit": "b053d7ec",
+        "date": "2026-12-22",
+        "author": "Dev Agent (V061 staging)",
+        "subject": "feat(masterdata): generate party merge registry and cover role references"
+      }
+    },
+    {
+      "id": "consignment_settlement:state_field_policy:consignment_settlement_reversed_readonly",
+      "object_id": "consignment_settlement",
+      "kind": "state_field_policy",
+      "schema": "consignment_settlement.yaml",
+      "path": "field_policies[3]",
+      "enabled": true,
+      "status": "enforced",
+      "domain": "finance",
+      "layer": "L1_platform_schema",
+      "fingerprint": "fad3c8ec99acaa05f590e3bfd04b04f25364b417170336ea413ed9b83fdf3792",
+      "summary": {
+        "effect": "readonly"
+      },
+      "consumers": [
+        "meta/services/field_policy_engine.py:FieldPolicyEngine"
+      ],
+      "tests": [
+        "meta/tests/service/state/test_state_field_policy_all.py",
+        "meta/tests/service/field/test_field_policy.py"
       ],
       "last_change": {
         "commit": "b053d7ec",
@@ -10326,6 +10982,295 @@
       "tests": [
         "meta/tests/architecture/test_numbering_boundary.py",
         "meta/tests/architecture/test_numbering_declarations.py"
+      ],
+      "last_change": {
+        "commit": "063d2f29",
+        "date": "2026-12-24",
+        "author": "Dev Agent (V061 staging)",
+        "subject": "feat(meta): W6 identity convergence — canonical/alt migration + I3 unique index planner"
+      }
+    },
+    {
+      "id": "contract:state_field_policy:contract_cancelled_readonly",
+      "object_id": "contract",
+      "kind": "state_field_policy",
+      "schema": "contract.yaml",
+      "path": "field_policies[9]",
+      "enabled": true,
+      "status": "enforced",
+      "domain": "other",
+      "layer": "L1_platform_schema",
+      "fingerprint": "b4d2992819191180ee723e59bae0186ba1dbc99ced47d733f039bc003231031f",
+      "summary": {
+        "effect": "readonly"
+      },
+      "consumers": [
+        "meta/services/field_policy_engine.py:FieldPolicyEngine"
+      ],
+      "tests": [
+        "meta/tests/service/state/test_state_field_policy_all.py",
+        "meta/tests/service/field/test_field_policy.py"
+      ],
+      "last_change": {
+        "commit": "063d2f29",
+        "date": "2026-12-24",
+        "author": "Dev Agent (V061 staging)",
+        "subject": "feat(meta): W6 identity convergence — canonical/alt migration + I3 unique index planner"
+      }
+    },
+    {
+      "id": "contract:state_field_policy:contract_closed_readonly",
+      "object_id": "contract",
+      "kind": "state_field_policy",
+      "schema": "contract.yaml",
+      "path": "field_policies[7]",
+      "enabled": true,
+      "status": "enforced",
+      "domain": "other",
+      "layer": "L1_platform_schema",
+      "fingerprint": "0daaaf180b4a3e3658c064ab63dd9e8c88b5c394c24e42d66e8b61d2eb4bf9f2",
+      "summary": {
+        "effect": "readonly"
+      },
+      "consumers": [
+        "meta/services/field_policy_engine.py:FieldPolicyEngine"
+      ],
+      "tests": [
+        "meta/tests/service/state/test_state_field_policy_all.py",
+        "meta/tests/service/field/test_field_policy.py"
+      ],
+      "last_change": {
+        "commit": "063d2f29",
+        "date": "2026-12-24",
+        "author": "Dev Agent (V061 staging)",
+        "subject": "feat(meta): W6 identity convergence — canonical/alt migration + I3 unique index planner"
+      }
+    },
+    {
+      "id": "contract:state_field_policy:contract_draft_amendment_readonly",
+      "object_id": "contract",
+      "kind": "state_field_policy",
+      "schema": "contract.yaml",
+      "path": "field_policies[4]",
+      "enabled": true,
+      "status": "enforced",
+      "domain": "other",
+      "layer": "L1_platform_schema",
+      "fingerprint": "fc078d7f3e8f0abd025de2e1c4cf0b20cde2963ff19f003717536c6fe2083735",
+      "summary": {
+        "fields": [
+          "contract_no",
+          "org_id",
+          "source_template_version_id",
+          "previous_contract_id"
+        ],
+        "effect": "readonly"
+      },
+      "consumers": [
+        "meta/services/field_policy_engine.py:FieldPolicyEngine"
+      ],
+      "tests": [
+        "meta/tests/service/state/test_state_field_policy_all.py",
+        "meta/tests/service/field/test_field_policy.py"
+      ],
+      "last_change": {
+        "commit": "063d2f29",
+        "date": "2026-12-24",
+        "author": "Dev Agent (V061 staging)",
+        "subject": "feat(meta): W6 identity convergence — canonical/alt migration + I3 unique index planner"
+      }
+    },
+    {
+      "id": "contract:state_field_policy:contract_draft_readonly",
+      "object_id": "contract",
+      "kind": "state_field_policy",
+      "schema": "contract.yaml",
+      "path": "field_policies[0]",
+      "enabled": true,
+      "status": "enforced",
+      "domain": "other",
+      "layer": "L1_platform_schema",
+      "fingerprint": "245e9faeb262c9b0a3185a86f63f16d7ea92ba63b7eb0bcc6f2c711442c9fd97",
+      "summary": {
+        "fields": [
+          "contract_no"
+        ],
+        "effect": "readonly"
+      },
+      "consumers": [
+        "meta/services/field_policy_engine.py:FieldPolicyEngine"
+      ],
+      "tests": [
+        "meta/tests/service/state/test_state_field_policy_all.py",
+        "meta/tests/service/field/test_field_policy.py"
+      ],
+      "last_change": {
+        "commit": "063d2f29",
+        "date": "2026-12-24",
+        "author": "Dev Agent (V061 staging)",
+        "subject": "feat(meta): W6 identity convergence — canonical/alt migration + I3 unique index planner"
+      }
+    },
+    {
+      "id": "contract:state_field_policy:contract_expired_readonly",
+      "object_id": "contract",
+      "kind": "state_field_policy",
+      "schema": "contract.yaml",
+      "path": "field_policies[5]",
+      "enabled": true,
+      "status": "enforced",
+      "domain": "other",
+      "layer": "L1_platform_schema",
+      "fingerprint": "6ed8ea572acc03f21401609647cc215ef0d97fa6cad76d89d30cd729e22c302f",
+      "summary": {
+        "effect": "readonly"
+      },
+      "consumers": [
+        "meta/services/field_policy_engine.py:FieldPolicyEngine"
+      ],
+      "tests": [
+        "meta/tests/service/state/test_state_field_policy_all.py",
+        "meta/tests/service/field/test_field_policy.py"
+      ],
+      "last_change": {
+        "commit": "063d2f29",
+        "date": "2026-12-24",
+        "author": "Dev Agent (V061 staging)",
+        "subject": "feat(meta): W6 identity convergence — canonical/alt migration + I3 unique index planner"
+      }
+    },
+    {
+      "id": "contract:state_field_policy:contract_on_hold_readonly",
+      "object_id": "contract",
+      "kind": "state_field_policy",
+      "schema": "contract.yaml",
+      "path": "field_policies[3]",
+      "enabled": true,
+      "status": "enforced",
+      "domain": "other",
+      "layer": "L1_platform_schema",
+      "fingerprint": "a912a4f9f90a073d0c4e61c90aa7114b75c6cfc11b974ea1e507e1621aabf914",
+      "summary": {
+        "effect": "readonly"
+      },
+      "consumers": [
+        "meta/services/field_policy_engine.py:FieldPolicyEngine"
+      ],
+      "tests": [
+        "meta/tests/service/state/test_state_field_policy_all.py",
+        "meta/tests/service/field/test_field_policy.py"
+      ],
+      "last_change": {
+        "commit": "063d2f29",
+        "date": "2026-12-24",
+        "author": "Dev Agent (V061 staging)",
+        "subject": "feat(meta): W6 identity convergence — canonical/alt migration + I3 unique index planner"
+      }
+    },
+    {
+      "id": "contract:state_field_policy:contract_pending_readonly",
+      "object_id": "contract",
+      "kind": "state_field_policy",
+      "schema": "contract.yaml",
+      "path": "field_policies[1]",
+      "enabled": true,
+      "status": "enforced",
+      "domain": "other",
+      "layer": "L1_platform_schema",
+      "fingerprint": "02a47a57072412d19177a6572772739f09c4f8bf6abb39519b110e765804c59e",
+      "summary": {
+        "effect": "readonly"
+      },
+      "consumers": [
+        "meta/services/field_policy_engine.py:FieldPolicyEngine"
+      ],
+      "tests": [
+        "meta/tests/service/state/test_state_field_policy_all.py",
+        "meta/tests/service/field/test_field_policy.py"
+      ],
+      "last_change": {
+        "commit": "063d2f29",
+        "date": "2026-12-24",
+        "author": "Dev Agent (V061 staging)",
+        "subject": "feat(meta): W6 identity convergence — canonical/alt migration + I3 unique index planner"
+      }
+    },
+    {
+      "id": "contract:state_field_policy:contract_published_readonly",
+      "object_id": "contract",
+      "kind": "state_field_policy",
+      "schema": "contract.yaml",
+      "path": "field_policies[2]",
+      "enabled": true,
+      "status": "enforced",
+      "domain": "other",
+      "layer": "L1_platform_schema",
+      "fingerprint": "88d02906f2f812a478814481b49df4e7c66cbdc3ad28bed28ef41e894fc3323a",
+      "summary": {
+        "effect": "readonly"
+      },
+      "consumers": [
+        "meta/services/field_policy_engine.py:FieldPolicyEngine"
+      ],
+      "tests": [
+        "meta/tests/service/state/test_state_field_policy_all.py",
+        "meta/tests/service/field/test_field_policy.py"
+      ],
+      "last_change": {
+        "commit": "063d2f29",
+        "date": "2026-12-24",
+        "author": "Dev Agent (V061 staging)",
+        "subject": "feat(meta): W6 identity convergence — canonical/alt migration + I3 unique index planner"
+      }
+    },
+    {
+      "id": "contract:state_field_policy:contract_renewed_readonly",
+      "object_id": "contract",
+      "kind": "state_field_policy",
+      "schema": "contract.yaml",
+      "path": "field_policies[8]",
+      "enabled": true,
+      "status": "enforced",
+      "domain": "other",
+      "layer": "L1_platform_schema",
+      "fingerprint": "33dc8d1e936f188bf2ed1f96ce74f20b65f65dc2ec79cba3162a8db727e321f0",
+      "summary": {
+        "effect": "readonly"
+      },
+      "consumers": [
+        "meta/services/field_policy_engine.py:FieldPolicyEngine"
+      ],
+      "tests": [
+        "meta/tests/service/state/test_state_field_policy_all.py",
+        "meta/tests/service/field/test_field_policy.py"
+      ],
+      "last_change": {
+        "commit": "063d2f29",
+        "date": "2026-12-24",
+        "author": "Dev Agent (V061 staging)",
+        "subject": "feat(meta): W6 identity convergence — canonical/alt migration + I3 unique index planner"
+      }
+    },
+    {
+      "id": "contract:state_field_policy:contract_terminated_readonly",
+      "object_id": "contract",
+      "kind": "state_field_policy",
+      "schema": "contract.yaml",
+      "path": "field_policies[6]",
+      "enabled": true,
+      "status": "enforced",
+      "domain": "other",
+      "layer": "L1_platform_schema",
+      "fingerprint": "8e3bfa1243670756bcea736efc3eb5963b4aef20c231d4dc301cc42e4ea765a7",
+      "summary": {
+        "effect": "readonly"
+      },
+      "consumers": [
+        "meta/services/field_policy_engine.py:FieldPolicyEngine"
+      ],
+      "tests": [
+        "meta/tests/service/state/test_state_field_policy_all.py",
+        "meta/tests/service/field/test_field_policy.py"
       ],
       "last_change": {
         "commit": "063d2f29",
@@ -13367,6 +14312,93 @@
       }
     },
     {
+      "id": "customer_consignment_consumption:state_field_policy:customer_consignment_consumption_confirmed_readonly",
+      "object_id": "customer_consignment_consumption",
+      "kind": "state_field_policy",
+      "schema": "customer_consignment_consumption.yaml",
+      "path": "field_policies[1]",
+      "enabled": true,
+      "status": "enforced",
+      "domain": "sales",
+      "layer": "L1_platform_schema",
+      "fingerprint": "830a7e27c5508404da25dac17f77b12d8b14d98e962deefa4adaa5bc157b811a",
+      "summary": {
+        "effect": "readonly"
+      },
+      "consumers": [
+        "meta/services/field_policy_engine.py:FieldPolicyEngine"
+      ],
+      "tests": [
+        "meta/tests/service/state/test_state_field_policy_all.py",
+        "meta/tests/service/field/test_field_policy.py"
+      ],
+      "last_change": {
+        "commit": "fe3efba2",
+        "date": "2026-12-16",
+        "author": "Dev Agent (V061 staging)",
+        "subject": "feat(schema): B17 rule id in YAML with snapshot guard and lint gate"
+      }
+    },
+    {
+      "id": "customer_consignment_consumption:state_field_policy:customer_consignment_consumption_draft_readonly",
+      "object_id": "customer_consignment_consumption",
+      "kind": "state_field_policy",
+      "schema": "customer_consignment_consumption.yaml",
+      "path": "field_policies[0]",
+      "enabled": true,
+      "status": "enforced",
+      "domain": "sales",
+      "layer": "L1_platform_schema",
+      "fingerprint": "fe67f7f05030f4317a1fbdeea1e32a64271d791b8d64921b129dc1b1fe4fc907",
+      "summary": {
+        "fields": [
+          "consumption_no"
+        ],
+        "effect": "readonly"
+      },
+      "consumers": [
+        "meta/services/field_policy_engine.py:FieldPolicyEngine"
+      ],
+      "tests": [
+        "meta/tests/service/state/test_state_field_policy_all.py",
+        "meta/tests/service/field/test_field_policy.py"
+      ],
+      "last_change": {
+        "commit": "fe3efba2",
+        "date": "2026-12-16",
+        "author": "Dev Agent (V061 staging)",
+        "subject": "feat(schema): B17 rule id in YAML with snapshot guard and lint gate"
+      }
+    },
+    {
+      "id": "customer_consignment_consumption:state_field_policy:customer_consignment_consumption_reversed_readonly",
+      "object_id": "customer_consignment_consumption",
+      "kind": "state_field_policy",
+      "schema": "customer_consignment_consumption.yaml",
+      "path": "field_policies[2]",
+      "enabled": true,
+      "status": "enforced",
+      "domain": "sales",
+      "layer": "L1_platform_schema",
+      "fingerprint": "cc515868c5463d14cb79f357b55d991dffe37ee19ebc2e85acb50f625796bd9c",
+      "summary": {
+        "effect": "readonly"
+      },
+      "consumers": [
+        "meta/services/field_policy_engine.py:FieldPolicyEngine"
+      ],
+      "tests": [
+        "meta/tests/service/state/test_state_field_policy_all.py",
+        "meta/tests/service/field/test_field_policy.py"
+      ],
+      "last_change": {
+        "commit": "fe3efba2",
+        "date": "2026-12-16",
+        "author": "Dev Agent (V061 staging)",
+        "subject": "feat(schema): B17 rule id in YAML with snapshot guard and lint gate"
+      }
+    },
+    {
       "id": "customer_consignment_consumption:state_transition:confirm_customer_consignment_consumption",
       "object_id": "customer_consignment_consumption",
       "kind": "state_transition",
@@ -13711,6 +14743,211 @@
       }
     },
     {
+      "id": "customer_invoice:state_field_policy:customer_invoice_cancelled_readonly",
+      "object_id": "customer_invoice",
+      "kind": "state_field_policy",
+      "schema": "customer_invoice.yaml",
+      "path": "field_policies[4]",
+      "enabled": true,
+      "status": "enforced",
+      "domain": "sales",
+      "layer": "L1_platform_schema",
+      "fingerprint": "75c95120a682e7deb04460758f427041c988ee89cd3ae8b4055d4d304f8992dd",
+      "summary": {
+        "effect": "readonly"
+      },
+      "consumers": [
+        "meta/services/field_policy_engine.py:FieldPolicyEngine"
+      ],
+      "tests": [
+        "meta/tests/service/state/test_state_field_policy_all.py",
+        "meta/tests/service/field/test_field_policy.py"
+      ],
+      "last_change": {
+        "commit": "635be669",
+        "date": "2026-12-24",
+        "author": "Dev Agent (V061 staging)",
+        "subject": "feat(meta): 冲销档位与转单规则单源 M2（DTBO-05/06）"
+      }
+    },
+    {
+      "id": "customer_invoice:state_field_policy:customer_invoice_draft_readonly",
+      "object_id": "customer_invoice",
+      "kind": "state_field_policy",
+      "schema": "customer_invoice.yaml",
+      "path": "field_policies[0]",
+      "enabled": true,
+      "status": "enforced",
+      "domain": "sales",
+      "layer": "L1_platform_schema",
+      "fingerprint": "9fa27503033358404e32009915d031f83ceca73e65f41865de8fbf643edc4871",
+      "summary": {
+        "fields": [
+          "direction"
+        ],
+        "effect": "readonly"
+      },
+      "consumers": [
+        "meta/services/field_policy_engine.py:FieldPolicyEngine"
+      ],
+      "tests": [
+        "meta/tests/service/state/test_state_field_policy_all.py",
+        "meta/tests/service/field/test_field_policy.py"
+      ],
+      "last_change": {
+        "commit": "635be669",
+        "date": "2026-12-24",
+        "author": "Dev Agent (V061 staging)",
+        "subject": "feat(meta): 冲销档位与转单规则单源 M2（DTBO-05/06）"
+      }
+    },
+    {
+      "id": "customer_invoice:state_field_policy:customer_invoice_exchange_rate_viewer_readonly",
+      "object_id": "customer_invoice",
+      "kind": "state_field_policy",
+      "schema": "customer_invoice.yaml",
+      "path": "field_policies[5]",
+      "enabled": true,
+      "status": "enforced",
+      "domain": "sales",
+      "layer": "L1_platform_schema",
+      "fingerprint": "6083be8400cf60a3327d2980ef61e7364fae8c6084f5db5c3834e9b14b9e5127",
+      "summary": {
+        "fields": [
+          "exchange_rate"
+        ],
+        "effect": "readonly"
+      },
+      "consumers": [
+        "meta/services/field_policy_engine.py:FieldPolicyEngine"
+      ],
+      "tests": [
+        "meta/tests/service/state/test_state_field_policy_all.py",
+        "meta/tests/service/field/test_field_policy.py"
+      ],
+      "last_change": {
+        "commit": "635be669",
+        "date": "2026-12-24",
+        "author": "Dev Agent (V061 staging)",
+        "subject": "feat(meta): 冲销档位与转单规则单源 M2（DTBO-05/06）"
+      }
+    },
+    {
+      "id": "customer_invoice:state_field_policy:customer_invoice_gross_amount_viewer_hidden",
+      "object_id": "customer_invoice",
+      "kind": "state_field_policy",
+      "schema": "customer_invoice.yaml",
+      "path": "field_policies[6]",
+      "enabled": true,
+      "status": "enforced",
+      "domain": "sales",
+      "layer": "L1_platform_schema",
+      "fingerprint": "3c58b60e1301be241d5afbac2846f373dafc66480bcc00027352c50e2d34092a",
+      "summary": {
+        "fields": [
+          "gross_amount"
+        ],
+        "effect": "hidden"
+      },
+      "consumers": [
+        "meta/services/field_policy_engine.py:FieldPolicyEngine"
+      ],
+      "tests": [
+        "meta/tests/service/state/test_state_field_policy_all.py",
+        "meta/tests/service/field/test_field_policy.py"
+      ],
+      "last_change": {
+        "commit": "635be669",
+        "date": "2026-12-24",
+        "author": "Dev Agent (V061 staging)",
+        "subject": "feat(meta): 冲销档位与转单规则单源 M2（DTBO-05/06）"
+      }
+    },
+    {
+      "id": "customer_invoice:state_field_policy:customer_invoice_posted_readonly",
+      "object_id": "customer_invoice",
+      "kind": "state_field_policy",
+      "schema": "customer_invoice.yaml",
+      "path": "field_policies[2]",
+      "enabled": true,
+      "status": "enforced",
+      "domain": "sales",
+      "layer": "L1_platform_schema",
+      "fingerprint": "7ca03aa24ec39ce5c34899327b06bdc266372cef41a5cbca347fde275477812c",
+      "summary": {
+        "effect": "readonly"
+      },
+      "consumers": [
+        "meta/services/field_policy_engine.py:FieldPolicyEngine"
+      ],
+      "tests": [
+        "meta/tests/service/state/test_state_field_policy_all.py",
+        "meta/tests/service/field/test_field_policy.py"
+      ],
+      "last_change": {
+        "commit": "635be669",
+        "date": "2026-12-24",
+        "author": "Dev Agent (V061 staging)",
+        "subject": "feat(meta): 冲销档位与转单规则单源 M2（DTBO-05/06）"
+      }
+    },
+    {
+      "id": "customer_invoice:state_field_policy:customer_invoice_reversed_readonly",
+      "object_id": "customer_invoice",
+      "kind": "state_field_policy",
+      "schema": "customer_invoice.yaml",
+      "path": "field_policies[3]",
+      "enabled": true,
+      "status": "enforced",
+      "domain": "sales",
+      "layer": "L1_platform_schema",
+      "fingerprint": "9139f6dc64955d5f353cf7400b5ae6b99a27a18316f0e5ba918a0e56a5eb74a8",
+      "summary": {
+        "effect": "readonly"
+      },
+      "consumers": [
+        "meta/services/field_policy_engine.py:FieldPolicyEngine"
+      ],
+      "tests": [
+        "meta/tests/service/state/test_state_field_policy_all.py",
+        "meta/tests/service/field/test_field_policy.py"
+      ],
+      "last_change": {
+        "commit": "635be669",
+        "date": "2026-12-24",
+        "author": "Dev Agent (V061 staging)",
+        "subject": "feat(meta): 冲销档位与转单规则单源 M2（DTBO-05/06）"
+      }
+    },
+    {
+      "id": "customer_invoice:state_field_policy:customer_invoice_submitted_readonly",
+      "object_id": "customer_invoice",
+      "kind": "state_field_policy",
+      "schema": "customer_invoice.yaml",
+      "path": "field_policies[1]",
+      "enabled": true,
+      "status": "enforced",
+      "domain": "sales",
+      "layer": "L1_platform_schema",
+      "fingerprint": "1cf63326fab1f85eda2ff41dc5275b6fcf6ee4d55f09131bab4d65b0f5bd4ccd",
+      "summary": {
+        "effect": "readonly"
+      },
+      "consumers": [
+        "meta/services/field_policy_engine.py:FieldPolicyEngine"
+      ],
+      "tests": [
+        "meta/tests/service/state/test_state_field_policy_all.py",
+        "meta/tests/service/field/test_field_policy.py"
+      ],
+      "last_change": {
+        "commit": "635be669",
+        "date": "2026-12-24",
+        "author": "Dev Agent (V061 staging)",
+        "subject": "feat(meta): 冲销档位与转单规则单源 M2（DTBO-05/06）"
+      }
+    },
+    {
       "id": "customer_invoice:state_transition:cancel_customer_invoice",
       "object_id": "customer_invoice",
       "kind": "state_transition",
@@ -13891,6 +15128,79 @@
       ],
       "tests": [
         "meta/tests/service/deletion/test_deletion_service.py"
+      ],
+      "last_change": {
+        "commit": "c8f1861a",
+        "date": "2026-12-23",
+        "author": "Dev Agent (V061 staging)",
+        "subject": "feat(relation): complete REL-C P1/P2 contract enforcement"
+      }
+    },
+    {
+      "id": "customer_invoice_line:state_field_policy:customer_invoice_line_credit_locked",
+      "object_id": "customer_invoice_line",
+      "kind": "state_field_policy",
+      "schema": "customer_invoice_line.yaml",
+      "path": "field_freezes[0]",
+      "enabled": true,
+      "status": "enforced",
+      "domain": "sales",
+      "layer": "L1_platform_schema",
+      "fingerprint": "e74acfb27fc09c639c42d9fc31d46d500f6ebe7102fadd569ef520c12a3afb7c",
+      "summary": {
+        "fields": [
+          "original_invoice_line_id",
+          "source_doc_type",
+          "source_line_id",
+          "shipment_line_id",
+          "schedule_id",
+          "order_line_id"
+        ],
+        "effect": "readonly",
+        "rule": "INVOICE_CREDIT_LINE_LOCKED"
+      },
+      "consumers": [
+        "meta/services/field_policy_engine.py:FieldPolicyEngine"
+      ],
+      "tests": [
+        "meta/tests/service/state/test_state_field_policy_all.py",
+        "meta/tests/service/field/test_field_policy.py"
+      ],
+      "last_change": {
+        "commit": "c8f1861a",
+        "date": "2026-12-23",
+        "author": "Dev Agent (V061 staging)",
+        "subject": "feat(relation): complete REL-C P1/P2 contract enforcement"
+      }
+    },
+    {
+      "id": "customer_invoice_line:state_field_policy:customer_invoice_line_plan_identity_locked",
+      "object_id": "customer_invoice_line",
+      "kind": "state_field_policy",
+      "schema": "customer_invoice_line.yaml",
+      "path": "field_freezes[1]",
+      "enabled": true,
+      "status": "enforced",
+      "domain": "sales",
+      "layer": "L1_platform_schema",
+      "fingerprint": "d96d9d09177ed8f2030ee7cf1876865741d2965d10003365b4fbfed6c98d42e7",
+      "summary": {
+        "fields": [
+          "schedule_id",
+          "billing_basis",
+          "billing_base_amount",
+          "source_doc_type",
+          "source_line_id"
+        ],
+        "effect": "readonly",
+        "rule": "INVOICE_LINE_SOURCE_LOCKED"
+      },
+      "consumers": [
+        "meta/services/field_policy_engine.py:FieldPolicyEngine"
+      ],
+      "tests": [
+        "meta/tests/service/state/test_state_field_policy_all.py",
+        "meta/tests/service/field/test_field_policy.py"
       ],
       "last_change": {
         "commit": "c8f1861a",
@@ -14793,6 +16103,34 @@
       ],
       "tests": [
         "meta/tests/service/deletion/test_deletion_service.py"
+      ],
+      "last_change": {
+        "commit": "47ec9e74",
+        "date": "2026-12-24",
+        "author": "Dev Agent (V061 staging)",
+        "subject": "feat(meta): 领域事务 BO 状态目录与状态常量单源 M1（DTBO-03/04）"
+      }
+    },
+    {
+      "id": "delivery_restriction:state_field_policy:dr_cancelled_readonly",
+      "object_id": "delivery_restriction",
+      "kind": "state_field_policy",
+      "schema": "delivery_restriction.yaml",
+      "path": "field_policies[0]",
+      "enabled": true,
+      "status": "enforced",
+      "domain": "inventory",
+      "layer": "L1_platform_schema",
+      "fingerprint": "25e51ddf01663ed2666d7f30fa6a53f39dcff541a222a4f2436d6399e735b83d",
+      "summary": {
+        "effect": "readonly"
+      },
+      "consumers": [
+        "meta/services/field_policy_engine.py:FieldPolicyEngine"
+      ],
+      "tests": [
+        "meta/tests/service/state/test_state_field_policy_all.py",
+        "meta/tests/service/field/test_field_policy.py"
       ],
       "last_change": {
         "commit": "47ec9e74",
@@ -16138,6 +17476,199 @@
       }
     },
     {
+      "id": "engineering_change:state_field_policy:engineering_change_applied_readonly",
+      "object_id": "engineering_change",
+      "kind": "state_field_policy",
+      "schema": "engineering_change.yaml",
+      "path": "field_policies[3]",
+      "enabled": true,
+      "status": "enforced",
+      "domain": "manufacturing",
+      "layer": "L1_platform_schema",
+      "fingerprint": "cb99581ddce6cdcf69649f02ad8b0d01717b7ba21c3725692038ac80fdba4bb8",
+      "summary": {
+        "effect": "readonly"
+      },
+      "consumers": [
+        "meta/services/field_policy_engine.py:FieldPolicyEngine"
+      ],
+      "tests": [
+        "meta/tests/service/state/test_state_field_policy_all.py",
+        "meta/tests/service/field/test_field_policy.py"
+      ],
+      "last_change": {
+        "commit": "47ec9e74",
+        "date": "2026-12-24",
+        "author": "Dev Agent (V061 staging)",
+        "subject": "feat(meta): 领域事务 BO 状态目录与状态常量单源 M1（DTBO-03/04）"
+      }
+    },
+    {
+      "id": "engineering_change:state_field_policy:engineering_change_approved_readonly",
+      "object_id": "engineering_change",
+      "kind": "state_field_policy",
+      "schema": "engineering_change.yaml",
+      "path": "field_policies[2]",
+      "enabled": true,
+      "status": "enforced",
+      "domain": "manufacturing",
+      "layer": "L1_platform_schema",
+      "fingerprint": "05699e0f10a30063cfd92c51747437a20bf46f9d11a6dc1212108b930b1ceb1e",
+      "summary": {
+        "fields": [
+          "change_no",
+          "change_type",
+          "effective_date"
+        ],
+        "effect": "readonly"
+      },
+      "consumers": [
+        "meta/services/field_policy_engine.py:FieldPolicyEngine"
+      ],
+      "tests": [
+        "meta/tests/service/state/test_state_field_policy_all.py",
+        "meta/tests/service/field/test_field_policy.py"
+      ],
+      "last_change": {
+        "commit": "47ec9e74",
+        "date": "2026-12-24",
+        "author": "Dev Agent (V061 staging)",
+        "subject": "feat(meta): 领域事务 BO 状态目录与状态常量单源 M1（DTBO-03/04）"
+      }
+    },
+    {
+      "id": "engineering_change:state_field_policy:engineering_change_cancelled_readonly",
+      "object_id": "engineering_change",
+      "kind": "state_field_policy",
+      "schema": "engineering_change.yaml",
+      "path": "field_policies[5]",
+      "enabled": true,
+      "status": "enforced",
+      "domain": "manufacturing",
+      "layer": "L1_platform_schema",
+      "fingerprint": "927d06fce1296b105bace5ced32a9fc2a46884ceb60c8f7b396e8eebecdf781a",
+      "summary": {
+        "fields": [
+          "change_no",
+          "change_type",
+          "effective_date",
+          "is_auto_apply"
+        ],
+        "effect": "readonly"
+      },
+      "consumers": [
+        "meta/services/field_policy_engine.py:FieldPolicyEngine"
+      ],
+      "tests": [
+        "meta/tests/service/state/test_state_field_policy_all.py",
+        "meta/tests/service/field/test_field_policy.py"
+      ],
+      "last_change": {
+        "commit": "47ec9e74",
+        "date": "2026-12-24",
+        "author": "Dev Agent (V061 staging)",
+        "subject": "feat(meta): 领域事务 BO 状态目录与状态常量单源 M1（DTBO-03/04）"
+      }
+    },
+    {
+      "id": "engineering_change:state_field_policy:engineering_change_draft_readonly",
+      "object_id": "engineering_change",
+      "kind": "state_field_policy",
+      "schema": "engineering_change.yaml",
+      "path": "field_policies[0]",
+      "enabled": true,
+      "status": "enforced",
+      "domain": "manufacturing",
+      "layer": "L1_platform_schema",
+      "fingerprint": "81cb4554ce700787330f26ba93e8091f5892950a45244bcb88a355cec18e7e40",
+      "summary": {
+        "fields": [
+          "change_no"
+        ],
+        "effect": "readonly"
+      },
+      "consumers": [
+        "meta/services/field_policy_engine.py:FieldPolicyEngine"
+      ],
+      "tests": [
+        "meta/tests/service/state/test_state_field_policy_all.py",
+        "meta/tests/service/field/test_field_policy.py"
+      ],
+      "last_change": {
+        "commit": "47ec9e74",
+        "date": "2026-12-24",
+        "author": "Dev Agent (V061 staging)",
+        "subject": "feat(meta): 领域事务 BO 状态目录与状态常量单源 M1（DTBO-03/04）"
+      }
+    },
+    {
+      "id": "engineering_change:state_field_policy:engineering_change_in_review_readonly",
+      "object_id": "engineering_change",
+      "kind": "state_field_policy",
+      "schema": "engineering_change.yaml",
+      "path": "field_policies[1]",
+      "enabled": true,
+      "status": "enforced",
+      "domain": "manufacturing",
+      "layer": "L1_platform_schema",
+      "fingerprint": "b34f7ead61e9830c5214f857b93bcaf0a009d55fcbdc136d71d731595fa7d2fd",
+      "summary": {
+        "fields": [
+          "change_no",
+          "change_type",
+          "effective_date"
+        ],
+        "effect": "readonly"
+      },
+      "consumers": [
+        "meta/services/field_policy_engine.py:FieldPolicyEngine"
+      ],
+      "tests": [
+        "meta/tests/service/state/test_state_field_policy_all.py",
+        "meta/tests/service/field/test_field_policy.py"
+      ],
+      "last_change": {
+        "commit": "47ec9e74",
+        "date": "2026-12-24",
+        "author": "Dev Agent (V061 staging)",
+        "subject": "feat(meta): 领域事务 BO 状态目录与状态常量单源 M1（DTBO-03/04）"
+      }
+    },
+    {
+      "id": "engineering_change:state_field_policy:engineering_change_rejected_readonly",
+      "object_id": "engineering_change",
+      "kind": "state_field_policy",
+      "schema": "engineering_change.yaml",
+      "path": "field_policies[4]",
+      "enabled": true,
+      "status": "enforced",
+      "domain": "manufacturing",
+      "layer": "L1_platform_schema",
+      "fingerprint": "41c376f007655120442c3bb1750294e58d5c4401146b43e392585d9b350f22d7",
+      "summary": {
+        "fields": [
+          "change_no",
+          "change_type",
+          "effective_date",
+          "is_auto_apply"
+        ],
+        "effect": "readonly"
+      },
+      "consumers": [
+        "meta/services/field_policy_engine.py:FieldPolicyEngine"
+      ],
+      "tests": [
+        "meta/tests/service/state/test_state_field_policy_all.py",
+        "meta/tests/service/field/test_field_policy.py"
+      ],
+      "last_change": {
+        "commit": "47ec9e74",
+        "date": "2026-12-24",
+        "author": "Dev Agent (V061 staging)",
+        "subject": "feat(meta): 领域事务 BO 状态目录与状态常量单源 M1（DTBO-03/04）"
+      }
+    },
+    {
       "id": "engineering_change:state_transition:apply_engineering_change",
       "object_id": "engineering_change",
       "kind": "state_transition",
@@ -16650,6 +18181,34 @@
       }
     },
     {
+      "id": "equipment_calibration:state_field_policy:equipment_calibration_void_readonly",
+      "object_id": "equipment_calibration",
+      "kind": "state_field_policy",
+      "schema": "equipment_calibration.yaml",
+      "path": "field_policies[0]",
+      "enabled": true,
+      "status": "enforced",
+      "domain": "hcm",
+      "layer": "L1_platform_schema",
+      "fingerprint": "e64c7cdf21ba9170efdf2ba8948799935c0182f3f1a22f223109dcbb8ccfacc4",
+      "summary": {
+        "effect": "readonly"
+      },
+      "consumers": [
+        "meta/services/field_policy_engine.py:FieldPolicyEngine"
+      ],
+      "tests": [
+        "meta/tests/service/state/test_state_field_policy_all.py",
+        "meta/tests/service/field/test_field_policy.py"
+      ],
+      "last_change": {
+        "commit": "063d2f29",
+        "date": "2026-12-24",
+        "author": "Dev Agent (V061 staging)",
+        "subject": "feat(meta): W6 identity convergence — canonical/alt migration + I3 unique index planner"
+      }
+    },
+    {
       "id": "equipment_calibration_spec:deletion:restrict",
       "object_id": "equipment_calibration_spec",
       "kind": "deletion",
@@ -16880,6 +18439,70 @@
       }
     },
     {
+      "id": "expense_advance:state_field_policy:expense_advance_after_submit_readonly",
+      "object_id": "expense_advance",
+      "kind": "state_field_policy",
+      "schema": "expense_advance.yaml",
+      "path": "field_policies[0]",
+      "enabled": true,
+      "status": "enforced",
+      "domain": "other",
+      "layer": "L1_platform_schema",
+      "fingerprint": "8151072a78a8cee0cb57bebe8f37eff00db004ac7937f2189d77ed55dee181b4",
+      "summary": {
+        "effect": "readonly"
+      },
+      "consumers": [
+        "meta/services/field_policy_engine.py:FieldPolicyEngine"
+      ],
+      "tests": [
+        "meta/tests/service/state/test_state_field_policy_all.py",
+        "meta/tests/service/field/test_field_policy.py"
+      ],
+      "last_change": {
+        "commit": "063d2f29",
+        "date": "2026-12-24",
+        "author": "Dev Agent (V061 staging)",
+        "subject": "feat(meta): W6 identity convergence — canonical/alt migration + I3 unique index planner"
+      }
+    },
+    {
+      "id": "expense_advance:state_field_policy:expense_advance_derived_readonly",
+      "object_id": "expense_advance",
+      "kind": "state_field_policy",
+      "schema": "expense_advance.yaml",
+      "path": "field_policies[1]",
+      "enabled": true,
+      "status": "enforced",
+      "domain": "other",
+      "layer": "L1_platform_schema",
+      "fingerprint": "a419dfd57e08b196ad740a85b76906358ab5f122ff3fe667e73ac909c3d25860",
+      "summary": {
+        "fields": [
+          "status",
+          "settled_amount",
+          "outstanding_amount",
+          "paid_at",
+          "approval_task_id",
+          "version"
+        ],
+        "effect": "readonly"
+      },
+      "consumers": [
+        "meta/services/field_policy_engine.py:FieldPolicyEngine"
+      ],
+      "tests": [
+        "meta/tests/service/state/test_state_field_policy_all.py",
+        "meta/tests/service/field/test_field_policy.py"
+      ],
+      "last_change": {
+        "commit": "063d2f29",
+        "date": "2026-12-24",
+        "author": "Dev Agent (V061 staging)",
+        "subject": "feat(meta): W6 identity convergence — canonical/alt migration + I3 unique index planner"
+      }
+    },
+    {
       "id": "expense_advance_application:deletion:restrict",
       "object_id": "expense_advance_application",
       "kind": "deletion",
@@ -16927,6 +18550,37 @@
       ],
       "tests": [
         "meta/tests/service/deletion/test_deletion_service.py"
+      ],
+      "last_change": {
+        "commit": "063d2f29",
+        "date": "2026-12-24",
+        "author": "Dev Agent (V061 staging)",
+        "subject": "feat(meta): W6 identity convergence — canonical/alt migration + I3 unique index planner"
+      }
+    },
+    {
+      "id": "expense_budget:state_field_policy:expense_budget_status_readonly",
+      "object_id": "expense_budget",
+      "kind": "state_field_policy",
+      "schema": "expense_budget.yaml",
+      "path": "field_policies[0]",
+      "enabled": true,
+      "status": "enforced",
+      "domain": "other",
+      "layer": "L1_platform_schema",
+      "fingerprint": "a3c85cc763d18a354d53d86d3a12a34258cb8cfbc4ba235170d0322f83680e2e",
+      "summary": {
+        "fields": [
+          "status"
+        ],
+        "effect": "readonly"
+      },
+      "consumers": [
+        "meta/services/field_policy_engine.py:FieldPolicyEngine"
+      ],
+      "tests": [
+        "meta/tests/service/state/test_state_field_policy_all.py",
+        "meta/tests/service/field/test_field_policy.py"
       ],
       "last_change": {
         "commit": "063d2f29",
@@ -17079,6 +18733,62 @@
       "tests": [
         "meta/tests/architecture/test_numbering_boundary.py",
         "meta/tests/architecture/test_numbering_declarations.py"
+      ],
+      "last_change": {
+        "commit": "063d2f29",
+        "date": "2026-12-24",
+        "author": "Dev Agent (V061 staging)",
+        "subject": "feat(meta): W6 identity convergence — canonical/alt migration + I3 unique index planner"
+      }
+    },
+    {
+      "id": "expense_claim:state_field_policy:expense_claim_after_submit_readonly",
+      "object_id": "expense_claim",
+      "kind": "state_field_policy",
+      "schema": "expense_claim.yaml",
+      "path": "field_policies[0]",
+      "enabled": true,
+      "status": "enforced",
+      "domain": "other",
+      "layer": "L1_platform_schema",
+      "fingerprint": "72bf75717a488a1b630824349119d63e6571d837118531d0b0efb6e9ecc55417",
+      "summary": {
+        "effect": "readonly"
+      },
+      "consumers": [
+        "meta/services/field_policy_engine.py:FieldPolicyEngine"
+      ],
+      "tests": [
+        "meta/tests/service/state/test_state_field_policy_all.py",
+        "meta/tests/service/field/test_field_policy.py"
+      ],
+      "last_change": {
+        "commit": "063d2f29",
+        "date": "2026-12-24",
+        "author": "Dev Agent (V061 staging)",
+        "subject": "feat(meta): W6 identity convergence — canonical/alt migration + I3 unique index planner"
+      }
+    },
+    {
+      "id": "expense_claim:state_field_policy:expense_claim_derived_readonly",
+      "object_id": "expense_claim",
+      "kind": "state_field_policy",
+      "schema": "expense_claim.yaml",
+      "path": "field_policies[1]",
+      "enabled": true,
+      "status": "enforced",
+      "domain": "other",
+      "layer": "L1_platform_schema",
+      "fingerprint": "492071fa43e7723a209826104068fa1fa3429023750c8bf523bd043a6b8409a5",
+      "summary": {
+        "effect": "readonly"
+      },
+      "consumers": [
+        "meta/services/field_policy_engine.py:FieldPolicyEngine"
+      ],
+      "tests": [
+        "meta/tests/service/state/test_state_field_policy_all.py",
+        "meta/tests/service/field/test_field_policy.py"
       ],
       "last_change": {
         "commit": "063d2f29",
@@ -17289,6 +18999,34 @@
       }
     },
     {
+      "id": "expense_payment:state_field_policy:expense_payment_exported_readonly",
+      "object_id": "expense_payment",
+      "kind": "state_field_policy",
+      "schema": "expense_payment.yaml",
+      "path": "field_policies[0]",
+      "enabled": true,
+      "status": "enforced",
+      "domain": "finance",
+      "layer": "L1_platform_schema",
+      "fingerprint": "7c06102bbd874a5f2f0f48d60c94990cb28002a781d205b8a61cf6fd1e90f043",
+      "summary": {
+        "effect": "readonly"
+      },
+      "consumers": [
+        "meta/services/field_policy_engine.py:FieldPolicyEngine"
+      ],
+      "tests": [
+        "meta/tests/service/state/test_state_field_policy_all.py",
+        "meta/tests/service/field/test_field_policy.py"
+      ],
+      "last_change": {
+        "commit": "063d2f29",
+        "date": "2026-12-24",
+        "author": "Dev Agent (V061 staging)",
+        "subject": "feat(meta): W6 identity convergence — canonical/alt migration + I3 unique index planner"
+      }
+    },
+    {
       "id": "expense_policy:deletion:restrict",
       "object_id": "expense_policy",
       "kind": "deletion",
@@ -17308,6 +19046,68 @@
       ],
       "tests": [
         "meta/tests/service/deletion/test_deletion_service.py"
+      ],
+      "last_change": {
+        "commit": "063d2f29",
+        "date": "2026-12-24",
+        "author": "Dev Agent (V061 staging)",
+        "subject": "feat(meta): W6 identity convergence — canonical/alt migration + I3 unique index planner"
+      }
+    },
+    {
+      "id": "expense_policy:state_field_policy:expense_policy_active_readonly",
+      "object_id": "expense_policy",
+      "kind": "state_field_policy",
+      "schema": "expense_policy.yaml",
+      "path": "field_policies[0]",
+      "enabled": true,
+      "status": "enforced",
+      "domain": "other",
+      "layer": "L1_platform_schema",
+      "fingerprint": "a195c8d00719cc8725ab69d8fd84fe94cb7e8c7a7046640bd5bb842b8eaeee18",
+      "summary": {
+        "fields": [
+          "code",
+          "scope_type",
+          "scope_id",
+          "effective_from"
+        ],
+        "effect": "readonly"
+      },
+      "consumers": [
+        "meta/services/field_policy_engine.py:FieldPolicyEngine"
+      ],
+      "tests": [
+        "meta/tests/service/state/test_state_field_policy_all.py",
+        "meta/tests/service/field/test_field_policy.py"
+      ],
+      "last_change": {
+        "commit": "063d2f29",
+        "date": "2026-12-24",
+        "author": "Dev Agent (V061 staging)",
+        "subject": "feat(meta): W6 identity convergence — canonical/alt migration + I3 unique index planner"
+      }
+    },
+    {
+      "id": "expense_policy:state_field_policy:expense_policy_retired_readonly",
+      "object_id": "expense_policy",
+      "kind": "state_field_policy",
+      "schema": "expense_policy.yaml",
+      "path": "field_policies[1]",
+      "enabled": true,
+      "status": "enforced",
+      "domain": "other",
+      "layer": "L1_platform_schema",
+      "fingerprint": "cde44c478c2a0a1c39334c325ed027582ac8bca049aa78657b713157501439b4",
+      "summary": {
+        "effect": "readonly"
+      },
+      "consumers": [
+        "meta/services/field_policy_engine.py:FieldPolicyEngine"
+      ],
+      "tests": [
+        "meta/tests/service/state/test_state_field_policy_all.py",
+        "meta/tests/service/field/test_field_policy.py"
       ],
       "last_change": {
         "commit": "063d2f29",
@@ -17426,6 +19226,69 @@
       "tests": [
         "meta/tests/architecture/test_numbering_boundary.py",
         "meta/tests/architecture/test_numbering_declarations.py"
+      ],
+      "last_change": {
+        "commit": "063d2f29",
+        "date": "2026-12-24",
+        "author": "Dev Agent (V061 staging)",
+        "subject": "feat(meta): W6 identity convergence — canonical/alt migration + I3 unique index planner"
+      }
+    },
+    {
+      "id": "expense_request:state_field_policy:expense_request_after_submit_readonly",
+      "object_id": "expense_request",
+      "kind": "state_field_policy",
+      "schema": "expense_request.yaml",
+      "path": "field_policies[0]",
+      "enabled": true,
+      "status": "enforced",
+      "domain": "other",
+      "layer": "L1_platform_schema",
+      "fingerprint": "92e7b72616710e99de4a25b35af4309ec986176d55194051e9dd01c0319f1def",
+      "summary": {
+        "effect": "readonly"
+      },
+      "consumers": [
+        "meta/services/field_policy_engine.py:FieldPolicyEngine"
+      ],
+      "tests": [
+        "meta/tests/service/state/test_state_field_policy_all.py",
+        "meta/tests/service/field/test_field_policy.py"
+      ],
+      "last_change": {
+        "commit": "063d2f29",
+        "date": "2026-12-24",
+        "author": "Dev Agent (V061 staging)",
+        "subject": "feat(meta): W6 identity convergence — canonical/alt migration + I3 unique index planner"
+      }
+    },
+    {
+      "id": "expense_request:state_field_policy:expense_request_derived_readonly",
+      "object_id": "expense_request",
+      "kind": "state_field_policy",
+      "schema": "expense_request.yaml",
+      "path": "field_policies[1]",
+      "enabled": true,
+      "status": "enforced",
+      "domain": "other",
+      "layer": "L1_platform_schema",
+      "fingerprint": "4021a914b3edffd8c36683416c09d1e74d6290d79c17d432b734597765c3d4df",
+      "summary": {
+        "fields": [
+          "status",
+          "submitted_at",
+          "approved_at",
+          "approval_task_id",
+          "version"
+        ],
+        "effect": "readonly"
+      },
+      "consumers": [
+        "meta/services/field_policy_engine.py:FieldPolicyEngine"
+      ],
+      "tests": [
+        "meta/tests/service/state/test_state_field_policy_all.py",
+        "meta/tests/service/field/test_field_policy.py"
       ],
       "last_change": {
         "commit": "063d2f29",
@@ -18161,6 +20024,164 @@
       }
     },
     {
+      "id": "fulfillment_order:state_field_policy:fulfillment_order_cancelled_readonly",
+      "object_id": "fulfillment_order",
+      "kind": "state_field_policy",
+      "schema": "fulfillment_order.yaml",
+      "path": "field_policies[4]",
+      "enabled": true,
+      "status": "enforced",
+      "domain": "inventory",
+      "layer": "L1_platform_schema",
+      "fingerprint": "d959eb1b3f302082e9bfc4929c4d8691336fe578176e7789c2d87599e46dd453",
+      "summary": {
+        "fields": [
+          "fulfillment_no",
+          "order_id",
+          "fulfillment_type"
+        ],
+        "effect": "readonly"
+      },
+      "consumers": [
+        "meta/services/field_policy_engine.py:FieldPolicyEngine"
+      ],
+      "tests": [
+        "meta/tests/service/state/test_state_field_policy_all.py",
+        "meta/tests/service/field/test_field_policy.py"
+      ],
+      "last_change": {
+        "commit": "063d2f29",
+        "date": "2026-12-24",
+        "author": "Dev Agent (V061 staging)",
+        "subject": "feat(meta): W6 identity convergence — canonical/alt migration + I3 unique index planner"
+      }
+    },
+    {
+      "id": "fulfillment_order:state_field_policy:fulfillment_order_completed_readonly",
+      "object_id": "fulfillment_order",
+      "kind": "state_field_policy",
+      "schema": "fulfillment_order.yaml",
+      "path": "field_policies[3]",
+      "enabled": true,
+      "status": "enforced",
+      "domain": "inventory",
+      "layer": "L1_platform_schema",
+      "fingerprint": "85a807b803ac486105eb8da1ba3d121ea02cae9ba94d105aee0c8c58a868c611",
+      "summary": {
+        "effect": "readonly"
+      },
+      "consumers": [
+        "meta/services/field_policy_engine.py:FieldPolicyEngine"
+      ],
+      "tests": [
+        "meta/tests/service/state/test_state_field_policy_all.py",
+        "meta/tests/service/field/test_field_policy.py"
+      ],
+      "last_change": {
+        "commit": "063d2f29",
+        "date": "2026-12-24",
+        "author": "Dev Agent (V061 staging)",
+        "subject": "feat(meta): W6 identity convergence — canonical/alt migration + I3 unique index planner"
+      }
+    },
+    {
+      "id": "fulfillment_order:state_field_policy:fulfillment_order_draft_readonly",
+      "object_id": "fulfillment_order",
+      "kind": "state_field_policy",
+      "schema": "fulfillment_order.yaml",
+      "path": "field_policies[0]",
+      "enabled": true,
+      "status": "enforced",
+      "domain": "inventory",
+      "layer": "L1_platform_schema",
+      "fingerprint": "a975a9a672dcf26970416769a9dee4742848a6565e3358a4fb8f668a3616aa28",
+      "summary": {
+        "fields": [
+          "fulfillment_no"
+        ],
+        "effect": "readonly"
+      },
+      "consumers": [
+        "meta/services/field_policy_engine.py:FieldPolicyEngine"
+      ],
+      "tests": [
+        "meta/tests/service/state/test_state_field_policy_all.py",
+        "meta/tests/service/field/test_field_policy.py"
+      ],
+      "last_change": {
+        "commit": "063d2f29",
+        "date": "2026-12-24",
+        "author": "Dev Agent (V061 staging)",
+        "subject": "feat(meta): W6 identity convergence — canonical/alt migration + I3 unique index planner"
+      }
+    },
+    {
+      "id": "fulfillment_order:state_field_policy:fulfillment_order_in_progress_readonly",
+      "object_id": "fulfillment_order",
+      "kind": "state_field_policy",
+      "schema": "fulfillment_order.yaml",
+      "path": "field_policies[2]",
+      "enabled": true,
+      "status": "enforced",
+      "domain": "inventory",
+      "layer": "L1_platform_schema",
+      "fingerprint": "af4ba69eac9f540a16d4387842105108402ab4200185b18421adf8e6cd5c20a6",
+      "summary": {
+        "fields": [
+          "fulfillment_no",
+          "order_id",
+          "fulfillment_type"
+        ],
+        "effect": "readonly"
+      },
+      "consumers": [
+        "meta/services/field_policy_engine.py:FieldPolicyEngine"
+      ],
+      "tests": [
+        "meta/tests/service/state/test_state_field_policy_all.py",
+        "meta/tests/service/field/test_field_policy.py"
+      ],
+      "last_change": {
+        "commit": "063d2f29",
+        "date": "2026-12-24",
+        "author": "Dev Agent (V061 staging)",
+        "subject": "feat(meta): W6 identity convergence — canonical/alt migration + I3 unique index planner"
+      }
+    },
+    {
+      "id": "fulfillment_order:state_field_policy:fulfillment_order_planned_readonly",
+      "object_id": "fulfillment_order",
+      "kind": "state_field_policy",
+      "schema": "fulfillment_order.yaml",
+      "path": "field_policies[1]",
+      "enabled": true,
+      "status": "enforced",
+      "domain": "inventory",
+      "layer": "L1_platform_schema",
+      "fingerprint": "3e24bec3a048ead8917a695a1280140d22387c608111399f564aa1539fa390ca",
+      "summary": {
+        "fields": [
+          "fulfillment_no",
+          "order_id",
+          "fulfillment_type"
+        ],
+        "effect": "readonly"
+      },
+      "consumers": [
+        "meta/services/field_policy_engine.py:FieldPolicyEngine"
+      ],
+      "tests": [
+        "meta/tests/service/state/test_state_field_policy_all.py",
+        "meta/tests/service/field/test_field_policy.py"
+      ],
+      "last_change": {
+        "commit": "063d2f29",
+        "date": "2026-12-24",
+        "author": "Dev Agent (V061 staging)",
+        "subject": "feat(meta): W6 identity convergence — canonical/alt migration + I3 unique index planner"
+      }
+    },
+    {
       "id": "fulfillment_order_line:deletion:restrict",
       "object_id": "fulfillment_order_line",
       "kind": "deletion",
@@ -18180,6 +20201,125 @@
       ],
       "tests": [
         "meta/tests/service/deletion/test_deletion_service.py"
+      ],
+      "last_change": {
+        "commit": "063d2f29",
+        "date": "2026-12-24",
+        "author": "Dev Agent (V061 staging)",
+        "subject": "feat(meta): W6 identity convergence — canonical/alt migration + I3 unique index planner"
+      }
+    },
+    {
+      "id": "fulfillment_order_line:state_field_policy:fulfillment_order_line_allocated_readonly",
+      "object_id": "fulfillment_order_line",
+      "kind": "state_field_policy",
+      "schema": "fulfillment_order_line.yaml",
+      "path": "field_policies[1]",
+      "enabled": true,
+      "status": "enforced",
+      "domain": "inventory",
+      "layer": "L1_platform_schema",
+      "fingerprint": "c8837164c67164497c358840c82d3443e1c4c22b16ecfb37cdad2f7e0f135ee3",
+      "summary": {
+        "effect": "readonly"
+      },
+      "consumers": [
+        "meta/services/field_policy_engine.py:FieldPolicyEngine"
+      ],
+      "tests": [
+        "meta/tests/service/state/test_state_field_policy_all.py",
+        "meta/tests/service/field/test_field_policy.py"
+      ],
+      "last_change": {
+        "commit": "063d2f29",
+        "date": "2026-12-24",
+        "author": "Dev Agent (V061 staging)",
+        "subject": "feat(meta): W6 identity convergence — canonical/alt migration + I3 unique index planner"
+      }
+    },
+    {
+      "id": "fulfillment_order_line:state_field_policy:fulfillment_order_line_fulfilled_readonly",
+      "object_id": "fulfillment_order_line",
+      "kind": "state_field_policy",
+      "schema": "fulfillment_order_line.yaml",
+      "path": "field_policies[3]",
+      "enabled": true,
+      "status": "enforced",
+      "domain": "inventory",
+      "layer": "L1_platform_schema",
+      "fingerprint": "87d9c46250f134a74ab8a07deac5845d4b6ee965c811bdd690c2c9abae70afbd",
+      "summary": {
+        "effect": "readonly"
+      },
+      "consumers": [
+        "meta/services/field_policy_engine.py:FieldPolicyEngine"
+      ],
+      "tests": [
+        "meta/tests/service/state/test_state_field_policy_all.py",
+        "meta/tests/service/field/test_field_policy.py"
+      ],
+      "last_change": {
+        "commit": "063d2f29",
+        "date": "2026-12-24",
+        "author": "Dev Agent (V061 staging)",
+        "subject": "feat(meta): W6 identity convergence — canonical/alt migration + I3 unique index planner"
+      }
+    },
+    {
+      "id": "fulfillment_order_line:state_field_policy:fulfillment_order_line_pending_readonly",
+      "object_id": "fulfillment_order_line",
+      "kind": "state_field_policy",
+      "schema": "fulfillment_order_line.yaml",
+      "path": "field_policies[0]",
+      "enabled": true,
+      "status": "enforced",
+      "domain": "inventory",
+      "layer": "L1_platform_schema",
+      "fingerprint": "94cc99ea39cf3aa67228e6b3b3e54c2334b4fe14f74e9e48885833be8375188f",
+      "summary": {
+        "fields": [
+          "fulfillment_line_no",
+          "fulfillment_order_id",
+          "order_line_id",
+          "item_id",
+          "uom_id"
+        ],
+        "effect": "readonly"
+      },
+      "consumers": [
+        "meta/services/field_policy_engine.py:FieldPolicyEngine"
+      ],
+      "tests": [
+        "meta/tests/service/state/test_state_field_policy_all.py",
+        "meta/tests/service/field/test_field_policy.py"
+      ],
+      "last_change": {
+        "commit": "063d2f29",
+        "date": "2026-12-24",
+        "author": "Dev Agent (V061 staging)",
+        "subject": "feat(meta): W6 identity convergence — canonical/alt migration + I3 unique index planner"
+      }
+    },
+    {
+      "id": "fulfillment_order_line:state_field_policy:fulfillment_order_line_shipped_readonly",
+      "object_id": "fulfillment_order_line",
+      "kind": "state_field_policy",
+      "schema": "fulfillment_order_line.yaml",
+      "path": "field_policies[2]",
+      "enabled": true,
+      "status": "enforced",
+      "domain": "inventory",
+      "layer": "L1_platform_schema",
+      "fingerprint": "fbec1bb7fe54d24a5e9078bb0652c9eaa3566a58a53fda58877877b2ca8058e8",
+      "summary": {
+        "effect": "readonly"
+      },
+      "consumers": [
+        "meta/services/field_policy_engine.py:FieldPolicyEngine"
+      ],
+      "tests": [
+        "meta/tests/service/state/test_state_field_policy_all.py",
+        "meta/tests/service/field/test_field_policy.py"
       ],
       "last_change": {
         "commit": "063d2f29",
@@ -20401,6 +22541,146 @@
       }
     },
     {
+      "id": "inspection:state_field_policy:inspection_accepted_readonly",
+      "object_id": "inspection",
+      "kind": "state_field_policy",
+      "schema": "inspection.yaml",
+      "path": "field_policies[2]",
+      "enabled": true,
+      "status": "enforced",
+      "domain": "manufacturing",
+      "layer": "L1_platform_schema",
+      "fingerprint": "358b7d6fac6f8a274bc9d3e43d00e829f15db0faae86907b54976ca64f2c3ba2",
+      "summary": {
+        "effect": "readonly"
+      },
+      "consumers": [
+        "meta/services/field_policy_engine.py:FieldPolicyEngine"
+      ],
+      "tests": [
+        "meta/tests/service/state/test_state_field_policy_all.py",
+        "meta/tests/service/field/test_field_policy.py"
+      ],
+      "last_change": {
+        "commit": "063d2f29",
+        "date": "2026-12-24",
+        "author": "Dev Agent (V061 staging)",
+        "subject": "feat(meta): W6 identity convergence — canonical/alt migration + I3 unique index planner"
+      }
+    },
+    {
+      "id": "inspection:state_field_policy:inspection_cancelled_readonly",
+      "object_id": "inspection",
+      "kind": "state_field_policy",
+      "schema": "inspection.yaml",
+      "path": "field_policies[4]",
+      "enabled": true,
+      "status": "enforced",
+      "domain": "manufacturing",
+      "layer": "L1_platform_schema",
+      "fingerprint": "d3a536a44b43c7d05b10fb8fa45d1ed2b59d85d367e0e620aecca949a56aa823",
+      "summary": {
+        "effect": "readonly"
+      },
+      "consumers": [
+        "meta/services/field_policy_engine.py:FieldPolicyEngine"
+      ],
+      "tests": [
+        "meta/tests/service/state/test_state_field_policy_all.py",
+        "meta/tests/service/field/test_field_policy.py"
+      ],
+      "last_change": {
+        "commit": "063d2f29",
+        "date": "2026-12-24",
+        "author": "Dev Agent (V061 staging)",
+        "subject": "feat(meta): W6 identity convergence — canonical/alt migration + I3 unique index planner"
+      }
+    },
+    {
+      "id": "inspection:state_field_policy:inspection_in_progress_readonly",
+      "object_id": "inspection",
+      "kind": "state_field_policy",
+      "schema": "inspection.yaml",
+      "path": "field_policies[1]",
+      "enabled": true,
+      "status": "enforced",
+      "domain": "manufacturing",
+      "layer": "L1_platform_schema",
+      "fingerprint": "ca1c4385ae6cd7891d44bec014e91106016733e923601b492baae87d390f90d6",
+      "summary": {
+        "effect": "readonly"
+      },
+      "consumers": [
+        "meta/services/field_policy_engine.py:FieldPolicyEngine"
+      ],
+      "tests": [
+        "meta/tests/service/state/test_state_field_policy_all.py",
+        "meta/tests/service/field/test_field_policy.py"
+      ],
+      "last_change": {
+        "commit": "063d2f29",
+        "date": "2026-12-24",
+        "author": "Dev Agent (V061 staging)",
+        "subject": "feat(meta): W6 identity convergence — canonical/alt migration + I3 unique index planner"
+      }
+    },
+    {
+      "id": "inspection:state_field_policy:inspection_pending_readonly",
+      "object_id": "inspection",
+      "kind": "state_field_policy",
+      "schema": "inspection.yaml",
+      "path": "field_policies[0]",
+      "enabled": true,
+      "status": "enforced",
+      "domain": "manufacturing",
+      "layer": "L1_platform_schema",
+      "fingerprint": "f667edb3c1999530675d43079478b4f5bffb7929db2eb127efa5163eb98ecb52",
+      "summary": {
+        "effect": "readonly"
+      },
+      "consumers": [
+        "meta/services/field_policy_engine.py:FieldPolicyEngine"
+      ],
+      "tests": [
+        "meta/tests/service/state/test_state_field_policy_all.py",
+        "meta/tests/service/field/test_field_policy.py"
+      ],
+      "last_change": {
+        "commit": "063d2f29",
+        "date": "2026-12-24",
+        "author": "Dev Agent (V061 staging)",
+        "subject": "feat(meta): W6 identity convergence — canonical/alt migration + I3 unique index planner"
+      }
+    },
+    {
+      "id": "inspection:state_field_policy:inspection_rejected_readonly",
+      "object_id": "inspection",
+      "kind": "state_field_policy",
+      "schema": "inspection.yaml",
+      "path": "field_policies[3]",
+      "enabled": true,
+      "status": "enforced",
+      "domain": "manufacturing",
+      "layer": "L1_platform_schema",
+      "fingerprint": "def4f6ef112d7d1c7ccfb60196fa4e77f11bd10482b8e060197a190370a80a4a",
+      "summary": {
+        "effect": "readonly"
+      },
+      "consumers": [
+        "meta/services/field_policy_engine.py:FieldPolicyEngine"
+      ],
+      "tests": [
+        "meta/tests/service/state/test_state_field_policy_all.py",
+        "meta/tests/service/field/test_field_policy.py"
+      ],
+      "last_change": {
+        "commit": "063d2f29",
+        "date": "2026-12-24",
+        "author": "Dev Agent (V061 staging)",
+        "subject": "feat(meta): W6 identity convergence — canonical/alt migration + I3 unique index planner"
+      }
+    },
+    {
       "id": "inspection:state_transition:accept_inspection",
       "object_id": "inspection",
       "kind": "state_transition",
@@ -20748,6 +23028,121 @@
       "tests": [
         "meta/tests/architecture/test_numbering_boundary.py",
         "meta/tests/architecture/test_numbering_declarations.py"
+      ],
+      "last_change": {
+        "commit": "063d2f29",
+        "date": "2026-12-24",
+        "author": "Dev Agent (V061 staging)",
+        "subject": "feat(meta): W6 identity convergence — canonical/alt migration + I3 unique index planner"
+      }
+    },
+    {
+      "id": "inspection_plan:state_field_policy:inspection_plan_approved_readonly",
+      "object_id": "inspection_plan",
+      "kind": "state_field_policy",
+      "schema": "inspection_plan.yaml",
+      "path": "field_policies[1]",
+      "enabled": true,
+      "status": "enforced",
+      "domain": "manufacturing",
+      "layer": "L1_platform_schema",
+      "fingerprint": "b847162a15027eeceb00057cb6c54c8c7be956dc78dbbff534725098c7cc79b2",
+      "summary": {
+        "effect": "readonly"
+      },
+      "consumers": [
+        "meta/services/field_policy_engine.py:FieldPolicyEngine"
+      ],
+      "tests": [
+        "meta/tests/service/state/test_state_field_policy_all.py",
+        "meta/tests/service/field/test_field_policy.py"
+      ],
+      "last_change": {
+        "commit": "063d2f29",
+        "date": "2026-12-24",
+        "author": "Dev Agent (V061 staging)",
+        "subject": "feat(meta): W6 identity convergence — canonical/alt migration + I3 unique index planner"
+      }
+    },
+    {
+      "id": "inspection_plan:state_field_policy:inspection_plan_draft_readonly",
+      "object_id": "inspection_plan",
+      "kind": "state_field_policy",
+      "schema": "inspection_plan.yaml",
+      "path": "field_policies[0]",
+      "enabled": true,
+      "status": "enforced",
+      "domain": "manufacturing",
+      "layer": "L1_platform_schema",
+      "fingerprint": "fba3cc7b773e3ec6896242a3fe940cab814c47f3ea851cc04d37f4eef64249f5",
+      "summary": {
+        "fields": [
+          "plan_no"
+        ],
+        "effect": "readonly"
+      },
+      "consumers": [
+        "meta/services/field_policy_engine.py:FieldPolicyEngine"
+      ],
+      "tests": [
+        "meta/tests/service/state/test_state_field_policy_all.py",
+        "meta/tests/service/field/test_field_policy.py"
+      ],
+      "last_change": {
+        "commit": "063d2f29",
+        "date": "2026-12-24",
+        "author": "Dev Agent (V061 staging)",
+        "subject": "feat(meta): W6 identity convergence — canonical/alt migration + I3 unique index planner"
+      }
+    },
+    {
+      "id": "inspection_plan:state_field_policy:inspection_plan_obsolete_readonly",
+      "object_id": "inspection_plan",
+      "kind": "state_field_policy",
+      "schema": "inspection_plan.yaml",
+      "path": "field_policies[3]",
+      "enabled": true,
+      "status": "enforced",
+      "domain": "manufacturing",
+      "layer": "L1_platform_schema",
+      "fingerprint": "c822ade49a52ca9b5d4ddd86eac8cf843faa19731ec8847b051b7b8fc35dfd57",
+      "summary": {
+        "effect": "readonly"
+      },
+      "consumers": [
+        "meta/services/field_policy_engine.py:FieldPolicyEngine"
+      ],
+      "tests": [
+        "meta/tests/service/state/test_state_field_policy_all.py",
+        "meta/tests/service/field/test_field_policy.py"
+      ],
+      "last_change": {
+        "commit": "063d2f29",
+        "date": "2026-12-24",
+        "author": "Dev Agent (V061 staging)",
+        "subject": "feat(meta): W6 identity convergence — canonical/alt migration + I3 unique index planner"
+      }
+    },
+    {
+      "id": "inspection_plan:state_field_policy:inspection_plan_on_hold_readonly",
+      "object_id": "inspection_plan",
+      "kind": "state_field_policy",
+      "schema": "inspection_plan.yaml",
+      "path": "field_policies[2]",
+      "enabled": true,
+      "status": "enforced",
+      "domain": "manufacturing",
+      "layer": "L1_platform_schema",
+      "fingerprint": "703ac341ace4ea63d9c1e4bf1d820c7d1a2d75a233e088539dc6bda211515832",
+      "summary": {
+        "effect": "readonly"
+      },
+      "consumers": [
+        "meta/services/field_policy_engine.py:FieldPolicyEngine"
+      ],
+      "tests": [
+        "meta/tests/service/state/test_state_field_policy_all.py",
+        "meta/tests/service/field/test_field_policy.py"
       ],
       "last_change": {
         "commit": "063d2f29",
@@ -21621,6 +24016,149 @@
       }
     },
     {
+      "id": "inventory_adjustment:state_field_policy:inventory_adjustment_cancelled_readonly",
+      "object_id": "inventory_adjustment",
+      "kind": "state_field_policy",
+      "schema": "inventory_adjustment.yaml",
+      "path": "field_policies[4]",
+      "enabled": true,
+      "status": "enforced",
+      "domain": "inventory",
+      "layer": "L1_platform_schema",
+      "fingerprint": "cb4a3556b4d087b34b1c4e4d24517149e16cd077add444a36b16fc2dec587c32",
+      "summary": {
+        "effect": "readonly"
+      },
+      "consumers": [
+        "meta/services/field_policy_engine.py:FieldPolicyEngine"
+      ],
+      "tests": [
+        "meta/tests/service/state/test_state_field_policy_all.py",
+        "meta/tests/service/field/test_field_policy.py"
+      ],
+      "last_change": {
+        "commit": "34f29b65",
+        "date": "2026-12-25",
+        "author": "Dev Agent (V061 staging)",
+        "subject": "feat(dtbo): M5 validation_guards 登记、编目与 DTBO-09 门禁"
+      }
+    },
+    {
+      "id": "inventory_adjustment:state_field_policy:inventory_adjustment_draft_readonly",
+      "object_id": "inventory_adjustment",
+      "kind": "state_field_policy",
+      "schema": "inventory_adjustment.yaml",
+      "path": "field_policies[0]",
+      "enabled": true,
+      "status": "enforced",
+      "domain": "inventory",
+      "layer": "L1_platform_schema",
+      "fingerprint": "75234b24e9fce6b5aa308523c9a32dce41d1683e2773ba3f1295b9ba670a41d2",
+      "summary": {
+        "fields": [
+          "adjustment_no"
+        ],
+        "effect": "readonly"
+      },
+      "consumers": [
+        "meta/services/field_policy_engine.py:FieldPolicyEngine"
+      ],
+      "tests": [
+        "meta/tests/service/state/test_state_field_policy_all.py",
+        "meta/tests/service/field/test_field_policy.py"
+      ],
+      "last_change": {
+        "commit": "34f29b65",
+        "date": "2026-12-25",
+        "author": "Dev Agent (V061 staging)",
+        "subject": "feat(dtbo): M5 validation_guards 登记、编目与 DTBO-09 门禁"
+      }
+    },
+    {
+      "id": "inventory_adjustment:state_field_policy:inventory_adjustment_posted_readonly",
+      "object_id": "inventory_adjustment",
+      "kind": "state_field_policy",
+      "schema": "inventory_adjustment.yaml",
+      "path": "field_policies[2]",
+      "enabled": true,
+      "status": "enforced",
+      "domain": "inventory",
+      "layer": "L1_platform_schema",
+      "fingerprint": "fe26ee448b89324a142e91d228e79ce9dbeec4c4c98684b842deef239dd89ef6",
+      "summary": {
+        "effect": "readonly"
+      },
+      "consumers": [
+        "meta/services/field_policy_engine.py:FieldPolicyEngine"
+      ],
+      "tests": [
+        "meta/tests/service/state/test_state_field_policy_all.py",
+        "meta/tests/service/field/test_field_policy.py"
+      ],
+      "last_change": {
+        "commit": "34f29b65",
+        "date": "2026-12-25",
+        "author": "Dev Agent (V061 staging)",
+        "subject": "feat(dtbo): M5 validation_guards 登记、编目与 DTBO-09 门禁"
+      }
+    },
+    {
+      "id": "inventory_adjustment:state_field_policy:inventory_adjustment_released_readonly",
+      "object_id": "inventory_adjustment",
+      "kind": "state_field_policy",
+      "schema": "inventory_adjustment.yaml",
+      "path": "field_policies[1]",
+      "enabled": true,
+      "status": "enforced",
+      "domain": "inventory",
+      "layer": "L1_platform_schema",
+      "fingerprint": "65f3f5af152246e57b206b66c662dc5b675acece8cd6ecc9004819d2440f5bc9",
+      "summary": {
+        "effect": "readonly"
+      },
+      "consumers": [
+        "meta/services/field_policy_engine.py:FieldPolicyEngine"
+      ],
+      "tests": [
+        "meta/tests/service/state/test_state_field_policy_all.py",
+        "meta/tests/service/field/test_field_policy.py"
+      ],
+      "last_change": {
+        "commit": "34f29b65",
+        "date": "2026-12-25",
+        "author": "Dev Agent (V061 staging)",
+        "subject": "feat(dtbo): M5 validation_guards 登记、编目与 DTBO-09 门禁"
+      }
+    },
+    {
+      "id": "inventory_adjustment:state_field_policy:inventory_adjustment_reversed_readonly",
+      "object_id": "inventory_adjustment",
+      "kind": "state_field_policy",
+      "schema": "inventory_adjustment.yaml",
+      "path": "field_policies[3]",
+      "enabled": true,
+      "status": "enforced",
+      "domain": "inventory",
+      "layer": "L1_platform_schema",
+      "fingerprint": "449e3411668ba5718049b919d1750b25bec6790ef1974eeab95ab0705ed3c6b1",
+      "summary": {
+        "effect": "readonly"
+      },
+      "consumers": [
+        "meta/services/field_policy_engine.py:FieldPolicyEngine"
+      ],
+      "tests": [
+        "meta/tests/service/state/test_state_field_policy_all.py",
+        "meta/tests/service/field/test_field_policy.py"
+      ],
+      "last_change": {
+        "commit": "34f29b65",
+        "date": "2026-12-25",
+        "author": "Dev Agent (V061 staging)",
+        "subject": "feat(dtbo): M5 validation_guards 登记、编目与 DTBO-09 门禁"
+      }
+    },
+    {
       "id": "inventory_adjustment:state_transition:cancel_inventory_adjustment",
       "object_id": "inventory_adjustment",
       "kind": "state_transition",
@@ -22280,6 +24818,185 @@
       "tests": [
         "meta/tests/architecture/test_numbering_boundary.py",
         "meta/tests/architecture/test_numbering_declarations.py"
+      ],
+      "last_change": {
+        "commit": "34f29b65",
+        "date": "2026-12-25",
+        "author": "Dev Agent (V061 staging)",
+        "subject": "feat(dtbo): M5 validation_guards 登记、编目与 DTBO-09 门禁"
+      }
+    },
+    {
+      "id": "inventory_count:state_field_policy:inventory_count_approved_readonly",
+      "object_id": "inventory_count",
+      "kind": "state_field_policy",
+      "schema": "inventory_count.yaml",
+      "path": "field_policies[3]",
+      "enabled": true,
+      "status": "enforced",
+      "domain": "inventory",
+      "layer": "L1_platform_schema",
+      "fingerprint": "3d529a2a255a4aa22ce7065effacda9570d3550aa4f29c17e0d4d18620586aac",
+      "summary": {
+        "effect": "readonly"
+      },
+      "consumers": [
+        "meta/services/field_policy_engine.py:FieldPolicyEngine"
+      ],
+      "tests": [
+        "meta/tests/service/state/test_state_field_policy_all.py",
+        "meta/tests/service/field/test_field_policy.py"
+      ],
+      "last_change": {
+        "commit": "34f29b65",
+        "date": "2026-12-25",
+        "author": "Dev Agent (V061 staging)",
+        "subject": "feat(dtbo): M5 validation_guards 登记、编目与 DTBO-09 门禁"
+      }
+    },
+    {
+      "id": "inventory_count:state_field_policy:inventory_count_cancelled_readonly",
+      "object_id": "inventory_count",
+      "kind": "state_field_policy",
+      "schema": "inventory_count.yaml",
+      "path": "field_policies[5]",
+      "enabled": true,
+      "status": "enforced",
+      "domain": "inventory",
+      "layer": "L1_platform_schema",
+      "fingerprint": "53aa52f5e45e180a4b70db94d485dc65d27495fa4ce33d277054c40344f7113c",
+      "summary": {
+        "fields": [
+          "count_no",
+          "count_type",
+          "org_id",
+          "location_id",
+          "snapshot_at",
+          "created_by"
+        ],
+        "effect": "readonly"
+      },
+      "consumers": [
+        "meta/services/field_policy_engine.py:FieldPolicyEngine"
+      ],
+      "tests": [
+        "meta/tests/service/state/test_state_field_policy_all.py",
+        "meta/tests/service/field/test_field_policy.py"
+      ],
+      "last_change": {
+        "commit": "34f29b65",
+        "date": "2026-12-25",
+        "author": "Dev Agent (V061 staging)",
+        "subject": "feat(dtbo): M5 validation_guards 登记、编目与 DTBO-09 门禁"
+      }
+    },
+    {
+      "id": "inventory_count:state_field_policy:inventory_count_counting_readonly",
+      "object_id": "inventory_count",
+      "kind": "state_field_policy",
+      "schema": "inventory_count.yaml",
+      "path": "field_policies[1]",
+      "enabled": true,
+      "status": "enforced",
+      "domain": "inventory",
+      "layer": "L1_platform_schema",
+      "fingerprint": "fbad5b0ee05d1e5ccf8a84721936fedfcc4ab9845330dbd08676f1debce8b040",
+      "summary": {
+        "effect": "readonly"
+      },
+      "consumers": [
+        "meta/services/field_policy_engine.py:FieldPolicyEngine"
+      ],
+      "tests": [
+        "meta/tests/service/state/test_state_field_policy_all.py",
+        "meta/tests/service/field/test_field_policy.py"
+      ],
+      "last_change": {
+        "commit": "34f29b65",
+        "date": "2026-12-25",
+        "author": "Dev Agent (V061 staging)",
+        "subject": "feat(dtbo): M5 validation_guards 登记、编目与 DTBO-09 门禁"
+      }
+    },
+    {
+      "id": "inventory_count:state_field_policy:inventory_count_draft_readonly",
+      "object_id": "inventory_count",
+      "kind": "state_field_policy",
+      "schema": "inventory_count.yaml",
+      "path": "field_policies[0]",
+      "enabled": true,
+      "status": "enforced",
+      "domain": "inventory",
+      "layer": "L1_platform_schema",
+      "fingerprint": "b69dbc5982a2cc029c733a7babe6cae4adfc7f90902486dd382fa6d8c2f098fb",
+      "summary": {
+        "fields": [
+          "count_no"
+        ],
+        "effect": "readonly"
+      },
+      "consumers": [
+        "meta/services/field_policy_engine.py:FieldPolicyEngine"
+      ],
+      "tests": [
+        "meta/tests/service/state/test_state_field_policy_all.py",
+        "meta/tests/service/field/test_field_policy.py"
+      ],
+      "last_change": {
+        "commit": "34f29b65",
+        "date": "2026-12-25",
+        "author": "Dev Agent (V061 staging)",
+        "subject": "feat(dtbo): M5 validation_guards 登记、编目与 DTBO-09 门禁"
+      }
+    },
+    {
+      "id": "inventory_count:state_field_policy:inventory_count_posted_readonly",
+      "object_id": "inventory_count",
+      "kind": "state_field_policy",
+      "schema": "inventory_count.yaml",
+      "path": "field_policies[4]",
+      "enabled": true,
+      "status": "enforced",
+      "domain": "inventory",
+      "layer": "L1_platform_schema",
+      "fingerprint": "9c6e2b84b9dcd4f008078868bd7a8d7844d16f470a478ae76d6c969423c1ef71",
+      "summary": {
+        "effect": "readonly"
+      },
+      "consumers": [
+        "meta/services/field_policy_engine.py:FieldPolicyEngine"
+      ],
+      "tests": [
+        "meta/tests/service/state/test_state_field_policy_all.py",
+        "meta/tests/service/field/test_field_policy.py"
+      ],
+      "last_change": {
+        "commit": "34f29b65",
+        "date": "2026-12-25",
+        "author": "Dev Agent (V061 staging)",
+        "subject": "feat(dtbo): M5 validation_guards 登记、编目与 DTBO-09 门禁"
+      }
+    },
+    {
+      "id": "inventory_count:state_field_policy:inventory_count_submitted_readonly",
+      "object_id": "inventory_count",
+      "kind": "state_field_policy",
+      "schema": "inventory_count.yaml",
+      "path": "field_policies[2]",
+      "enabled": true,
+      "status": "enforced",
+      "domain": "inventory",
+      "layer": "L1_platform_schema",
+      "fingerprint": "36acb04079506afbf0ffba7543f0168325242d6205cd0b74d26c4d83f77e8cc8",
+      "summary": {
+        "effect": "readonly"
+      },
+      "consumers": [
+        "meta/services/field_policy_engine.py:FieldPolicyEngine"
+      ],
+      "tests": [
+        "meta/tests/service/state/test_state_field_policy_all.py",
+        "meta/tests/service/field/test_field_policy.py"
       ],
       "last_change": {
         "commit": "34f29b65",
@@ -23159,6 +25876,205 @@
       }
     },
     {
+      "id": "inventory_issue:state_field_policy:inventory_issue_approved_readonly",
+      "object_id": "inventory_issue",
+      "kind": "state_field_policy",
+      "schema": "inventory_issue.yaml",
+      "path": "field_policies[2]",
+      "enabled": true,
+      "status": "enforced",
+      "domain": "inventory",
+      "layer": "L1_platform_schema",
+      "fingerprint": "3d5937dc6d23de70a16e2cbe594a73820c406a2f51c89e0da1427029c4523276",
+      "summary": {
+        "effect": "readonly"
+      },
+      "consumers": [
+        "meta/services/field_policy_engine.py:FieldPolicyEngine"
+      ],
+      "tests": [
+        "meta/tests/service/state/test_state_field_policy_all.py",
+        "meta/tests/service/field/test_field_policy.py"
+      ],
+      "last_change": {
+        "commit": "34f29b65",
+        "date": "2026-12-25",
+        "author": "Dev Agent (V061 staging)",
+        "subject": "feat(dtbo): M5 validation_guards 登记、编目与 DTBO-09 门禁"
+      }
+    },
+    {
+      "id": "inventory_issue:state_field_policy:inventory_issue_cancelled_readonly",
+      "object_id": "inventory_issue",
+      "kind": "state_field_policy",
+      "schema": "inventory_issue.yaml",
+      "path": "field_policies[6]",
+      "enabled": true,
+      "status": "enforced",
+      "domain": "inventory",
+      "layer": "L1_platform_schema",
+      "fingerprint": "f8c21f12a3b40cd970aec5e14a77b72df5c6bfbc3ede25c6a8c2da71cb9bc1df",
+      "summary": {
+        "effect": "readonly"
+      },
+      "consumers": [
+        "meta/services/field_policy_engine.py:FieldPolicyEngine"
+      ],
+      "tests": [
+        "meta/tests/service/state/test_state_field_policy_all.py",
+        "meta/tests/service/field/test_field_policy.py"
+      ],
+      "last_change": {
+        "commit": "34f29b65",
+        "date": "2026-12-25",
+        "author": "Dev Agent (V061 staging)",
+        "subject": "feat(dtbo): M5 validation_guards 登记、编目与 DTBO-09 门禁"
+      }
+    },
+    {
+      "id": "inventory_issue:state_field_policy:inventory_issue_closed_readonly",
+      "object_id": "inventory_issue",
+      "kind": "state_field_policy",
+      "schema": "inventory_issue.yaml",
+      "path": "field_policies[4]",
+      "enabled": true,
+      "status": "enforced",
+      "domain": "inventory",
+      "layer": "L1_platform_schema",
+      "fingerprint": "3c29d9e9cf718e7e12156cecb22d973d8482be8d75ec8e7ef25775bbfc786f31",
+      "summary": {
+        "effect": "readonly"
+      },
+      "consumers": [
+        "meta/services/field_policy_engine.py:FieldPolicyEngine"
+      ],
+      "tests": [
+        "meta/tests/service/state/test_state_field_policy_all.py",
+        "meta/tests/service/field/test_field_policy.py"
+      ],
+      "last_change": {
+        "commit": "34f29b65",
+        "date": "2026-12-25",
+        "author": "Dev Agent (V061 staging)",
+        "subject": "feat(dtbo): M5 validation_guards 登记、编目与 DTBO-09 门禁"
+      }
+    },
+    {
+      "id": "inventory_issue:state_field_policy:inventory_issue_draft_readonly",
+      "object_id": "inventory_issue",
+      "kind": "state_field_policy",
+      "schema": "inventory_issue.yaml",
+      "path": "field_policies[0]",
+      "enabled": true,
+      "status": "enforced",
+      "domain": "inventory",
+      "layer": "L1_platform_schema",
+      "fingerprint": "4dafc9861d0e6fd8f67e490094eab9316d8b4cb35a7c9950a3f80f3c6e9f0c05",
+      "summary": {
+        "fields": [
+          "issue_no"
+        ],
+        "effect": "readonly"
+      },
+      "consumers": [
+        "meta/services/field_policy_engine.py:FieldPolicyEngine"
+      ],
+      "tests": [
+        "meta/tests/service/state/test_state_field_policy_all.py",
+        "meta/tests/service/field/test_field_policy.py"
+      ],
+      "last_change": {
+        "commit": "34f29b65",
+        "date": "2026-12-25",
+        "author": "Dev Agent (V061 staging)",
+        "subject": "feat(dtbo): M5 validation_guards 登记、编目与 DTBO-09 门禁"
+      }
+    },
+    {
+      "id": "inventory_issue:state_field_policy:inventory_issue_issued_readonly",
+      "object_id": "inventory_issue",
+      "kind": "state_field_policy",
+      "schema": "inventory_issue.yaml",
+      "path": "field_policies[3]",
+      "enabled": true,
+      "status": "enforced",
+      "domain": "inventory",
+      "layer": "L1_platform_schema",
+      "fingerprint": "11e44ba30b5e5c30d7bf5982626e5f48f2f97203948df16bc5634e70cbcc87f8",
+      "summary": {
+        "effect": "readonly"
+      },
+      "consumers": [
+        "meta/services/field_policy_engine.py:FieldPolicyEngine"
+      ],
+      "tests": [
+        "meta/tests/service/state/test_state_field_policy_all.py",
+        "meta/tests/service/field/test_field_policy.py"
+      ],
+      "last_change": {
+        "commit": "34f29b65",
+        "date": "2026-12-25",
+        "author": "Dev Agent (V061 staging)",
+        "subject": "feat(dtbo): M5 validation_guards 登记、编目与 DTBO-09 门禁"
+      }
+    },
+    {
+      "id": "inventory_issue:state_field_policy:inventory_issue_reversed_readonly",
+      "object_id": "inventory_issue",
+      "kind": "state_field_policy",
+      "schema": "inventory_issue.yaml",
+      "path": "field_policies[5]",
+      "enabled": true,
+      "status": "enforced",
+      "domain": "inventory",
+      "layer": "L1_platform_schema",
+      "fingerprint": "08c91b6c92e015657c1d9e1a8838910669d4a46b3245f20a23374aec5fc5b3f9",
+      "summary": {
+        "effect": "readonly"
+      },
+      "consumers": [
+        "meta/services/field_policy_engine.py:FieldPolicyEngine"
+      ],
+      "tests": [
+        "meta/tests/service/state/test_state_field_policy_all.py",
+        "meta/tests/service/field/test_field_policy.py"
+      ],
+      "last_change": {
+        "commit": "34f29b65",
+        "date": "2026-12-25",
+        "author": "Dev Agent (V061 staging)",
+        "subject": "feat(dtbo): M5 validation_guards 登记、编目与 DTBO-09 门禁"
+      }
+    },
+    {
+      "id": "inventory_issue:state_field_policy:inventory_issue_submitted_readonly",
+      "object_id": "inventory_issue",
+      "kind": "state_field_policy",
+      "schema": "inventory_issue.yaml",
+      "path": "field_policies[1]",
+      "enabled": true,
+      "status": "enforced",
+      "domain": "inventory",
+      "layer": "L1_platform_schema",
+      "fingerprint": "4104656bd4fb8a706273c9ae78a8ca221b2825e2f281133233c4baee9175eb84",
+      "summary": {
+        "effect": "readonly"
+      },
+      "consumers": [
+        "meta/services/field_policy_engine.py:FieldPolicyEngine"
+      ],
+      "tests": [
+        "meta/tests/service/state/test_state_field_policy_all.py",
+        "meta/tests/service/field/test_field_policy.py"
+      ],
+      "last_change": {
+        "commit": "34f29b65",
+        "date": "2026-12-25",
+        "author": "Dev Agent (V061 staging)",
+        "subject": "feat(dtbo): M5 validation_guards 登记、编目与 DTBO-09 门禁"
+      }
+    },
+    {
       "id": "inventory_issue:state_transition:approve_inventory_issue",
       "object_id": "inventory_issue",
       "kind": "state_transition",
@@ -23448,6 +26364,93 @@
       ],
       "tests": [
         "meta/tests/service/deletion/test_deletion_service.py"
+      ],
+      "last_change": {
+        "commit": "47ec9e74",
+        "date": "2026-12-24",
+        "author": "Dev Agent (V061 staging)",
+        "subject": "feat(meta): 领域事务 BO 状态目录与状态常量单源 M1（DTBO-03/04）"
+      }
+    },
+    {
+      "id": "inventory_lock:state_field_policy:inventory_lock_active_readonly",
+      "object_id": "inventory_lock",
+      "kind": "state_field_policy",
+      "schema": "inventory_lock.yaml",
+      "path": "field_policies[0]",
+      "enabled": true,
+      "status": "enforced",
+      "domain": "inventory",
+      "layer": "L1_platform_schema",
+      "fingerprint": "5ac49dca12befbb4f06f74abb4d7f94f773a5cca096830687a296adc628e06ab",
+      "summary": {
+        "fields": [
+          "locked_at"
+        ],
+        "effect": "readonly"
+      },
+      "consumers": [
+        "meta/services/field_policy_engine.py:FieldPolicyEngine"
+      ],
+      "tests": [
+        "meta/tests/service/state/test_state_field_policy_all.py",
+        "meta/tests/service/field/test_field_policy.py"
+      ],
+      "last_change": {
+        "commit": "47ec9e74",
+        "date": "2026-12-24",
+        "author": "Dev Agent (V061 staging)",
+        "subject": "feat(meta): 领域事务 BO 状态目录与状态常量单源 M1（DTBO-03/04）"
+      }
+    },
+    {
+      "id": "inventory_lock:state_field_policy:inventory_lock_expired_readonly",
+      "object_id": "inventory_lock",
+      "kind": "state_field_policy",
+      "schema": "inventory_lock.yaml",
+      "path": "field_policies[2]",
+      "enabled": true,
+      "status": "enforced",
+      "domain": "inventory",
+      "layer": "L1_platform_schema",
+      "fingerprint": "471224c25f1be2b588817c8f60a50058915ccf78f422f3a0b57404e243dbca1d",
+      "summary": {
+        "effect": "readonly"
+      },
+      "consumers": [
+        "meta/services/field_policy_engine.py:FieldPolicyEngine"
+      ],
+      "tests": [
+        "meta/tests/service/state/test_state_field_policy_all.py",
+        "meta/tests/service/field/test_field_policy.py"
+      ],
+      "last_change": {
+        "commit": "47ec9e74",
+        "date": "2026-12-24",
+        "author": "Dev Agent (V061 staging)",
+        "subject": "feat(meta): 领域事务 BO 状态目录与状态常量单源 M1（DTBO-03/04）"
+      }
+    },
+    {
+      "id": "inventory_lock:state_field_policy:inventory_lock_released_readonly",
+      "object_id": "inventory_lock",
+      "kind": "state_field_policy",
+      "schema": "inventory_lock.yaml",
+      "path": "field_policies[1]",
+      "enabled": true,
+      "status": "enforced",
+      "domain": "inventory",
+      "layer": "L1_platform_schema",
+      "fingerprint": "eb2fb5b7bc63d0cf9d154f8f72b417b9438a4471a6f09e61ba0757118f8d4632",
+      "summary": {
+        "effect": "readonly"
+      },
+      "consumers": [
+        "meta/services/field_policy_engine.py:FieldPolicyEngine"
+      ],
+      "tests": [
+        "meta/tests/service/state/test_state_field_policy_all.py",
+        "meta/tests/service/field/test_field_policy.py"
       ],
       "last_change": {
         "commit": "47ec9e74",
@@ -25718,6 +28721,62 @@
       }
     },
     {
+      "id": "location_fulfillment_profile:state_field_policy:lfp_disabled_readonly",
+      "object_id": "location_fulfillment_profile",
+      "kind": "state_field_policy",
+      "schema": "location_fulfillment_profile.yaml",
+      "path": "field_policies[1]",
+      "enabled": true,
+      "status": "enforced",
+      "domain": "inventory",
+      "layer": "L1_platform_schema",
+      "fingerprint": "6a8b0253015080385e59158aeb433a45ba44676f0ae4a793c3eba4341310fafb",
+      "summary": {
+        "effect": "readonly"
+      },
+      "consumers": [
+        "meta/services/field_policy_engine.py:FieldPolicyEngine"
+      ],
+      "tests": [
+        "meta/tests/service/state/test_state_field_policy_all.py",
+        "meta/tests/service/field/test_field_policy.py"
+      ],
+      "last_change": {
+        "commit": "47ec9e74",
+        "date": "2026-12-24",
+        "author": "Dev Agent (V061 staging)",
+        "subject": "feat(meta): 领域事务 BO 状态目录与状态常量单源 M1（DTBO-03/04）"
+      }
+    },
+    {
+      "id": "location_fulfillment_profile:state_field_policy:lfp_paused_readonly",
+      "object_id": "location_fulfillment_profile",
+      "kind": "state_field_policy",
+      "schema": "location_fulfillment_profile.yaml",
+      "path": "field_policies[0]",
+      "enabled": true,
+      "status": "enforced",
+      "domain": "inventory",
+      "layer": "L1_platform_schema",
+      "fingerprint": "910e1acfe201521f521df6e958dac80fbf54b915d828058fcf4a4a6aee72e22d",
+      "summary": {
+        "effect": "readonly"
+      },
+      "consumers": [
+        "meta/services/field_policy_engine.py:FieldPolicyEngine"
+      ],
+      "tests": [
+        "meta/tests/service/state/test_state_field_policy_all.py",
+        "meta/tests/service/field/test_field_policy.py"
+      ],
+      "last_change": {
+        "commit": "47ec9e74",
+        "date": "2026-12-24",
+        "author": "Dev Agent (V061 staging)",
+        "subject": "feat(meta): 领域事务 BO 状态目录与状态常量单源 M1（DTBO-03/04）"
+      }
+    },
+    {
       "id": "location_fulfillment_profile:state_transition:lfp_disable_transition",
       "object_id": "location_fulfillment_profile",
       "kind": "state_transition",
@@ -26102,6 +29161,62 @@
       }
     },
     {
+      "id": "member_account:state_field_policy:ma_closed_readonly",
+      "object_id": "member_account",
+      "kind": "state_field_policy",
+      "schema": "member_account.yaml",
+      "path": "field_policies[1]",
+      "enabled": true,
+      "status": "enforced",
+      "domain": "other",
+      "layer": "L1_platform_schema",
+      "fingerprint": "9df3ad4ad9c4949326b4dc41d463c308cddcd632320d2f74ccd8a1b453fc0262",
+      "summary": {
+        "effect": "readonly"
+      },
+      "consumers": [
+        "meta/services/field_policy_engine.py:FieldPolicyEngine"
+      ],
+      "tests": [
+        "meta/tests/service/state/test_state_field_policy_all.py",
+        "meta/tests/service/field/test_field_policy.py"
+      ],
+      "last_change": {
+        "commit": "47ec9e74",
+        "date": "2026-12-24",
+        "author": "Dev Agent (V061 staging)",
+        "subject": "feat(meta): 领域事务 BO 状态目录与状态常量单源 M1（DTBO-03/04）"
+      }
+    },
+    {
+      "id": "member_account:state_field_policy:ma_merged_readonly",
+      "object_id": "member_account",
+      "kind": "state_field_policy",
+      "schema": "member_account.yaml",
+      "path": "field_policies[0]",
+      "enabled": true,
+      "status": "enforced",
+      "domain": "other",
+      "layer": "L1_platform_schema",
+      "fingerprint": "9646f871669cc8df692560c1a887be8b8051fea91ce4e0b51f80daf3d1a1e43e",
+      "summary": {
+        "effect": "readonly"
+      },
+      "consumers": [
+        "meta/services/field_policy_engine.py:FieldPolicyEngine"
+      ],
+      "tests": [
+        "meta/tests/service/state/test_state_field_policy_all.py",
+        "meta/tests/service/field/test_field_policy.py"
+      ],
+      "last_change": {
+        "commit": "47ec9e74",
+        "date": "2026-12-24",
+        "author": "Dev Agent (V061 staging)",
+        "subject": "feat(meta): 领域事务 BO 状态目录与状态常量单源 M1（DTBO-03/04）"
+      }
+    },
+    {
       "id": "member_account:state_transition:ma_close_transition",
       "object_id": "member_account",
       "kind": "state_transition",
@@ -26386,6 +29501,42 @@
       }
     },
     {
+      "id": "member_consent:state_field_policy:mc_revoked_readonly",
+      "object_id": "member_consent",
+      "kind": "state_field_policy",
+      "schema": "member_consent.yaml",
+      "path": "field_policies[0]",
+      "enabled": true,
+      "status": "enforced",
+      "domain": "other",
+      "layer": "L1_platform_schema",
+      "fingerprint": "717de7d9b7b115e8d427e63a265f7e07856ce84e69d615c86a47eee4c06adef9",
+      "summary": {
+        "fields": [
+          "member_id",
+          "consent_type",
+          "channel",
+          "policy_version",
+          "evidence_ref",
+          "granted_at"
+        ],
+        "effect": "readonly"
+      },
+      "consumers": [
+        "meta/services/field_policy_engine.py:FieldPolicyEngine"
+      ],
+      "tests": [
+        "meta/tests/service/state/test_state_field_policy_all.py",
+        "meta/tests/service/field/test_field_policy.py"
+      ],
+      "last_change": {
+        "commit": "47ec9e74",
+        "date": "2026-12-24",
+        "author": "Dev Agent (V061 staging)",
+        "subject": "feat(meta): 领域事务 BO 状态目录与状态常量单源 M1（DTBO-03/04）"
+      }
+    },
+    {
       "id": "member_consent:state_transition:mc_grant_transition",
       "object_id": "member_consent",
       "kind": "state_transition",
@@ -26513,6 +29664,42 @@
       ],
       "tests": [
         "meta/tests/service/deletion/test_deletion_service.py"
+      ],
+      "last_change": {
+        "commit": "47ec9e74",
+        "date": "2026-12-24",
+        "author": "Dev Agent (V061 staging)",
+        "subject": "feat(meta): 领域事务 BO 状态目录与状态常量单源 M1（DTBO-03/04）"
+      }
+    },
+    {
+      "id": "member_identity:state_field_policy:mi_inactive_readonly",
+      "object_id": "member_identity",
+      "kind": "state_field_policy",
+      "schema": "member_identity.yaml",
+      "path": "field_policies[0]",
+      "enabled": true,
+      "status": "enforced",
+      "domain": "other",
+      "layer": "L1_platform_schema",
+      "fingerprint": "6e62f393e5fccaddc4325e28c7ceee574e4726316298a03dd159cb84d78afe96",
+      "summary": {
+        "fields": [
+          "member_id",
+          "identity_type",
+          "identity_value_hash",
+          "identity_value_mask",
+          "channel",
+          "shop_id"
+        ],
+        "effect": "readonly"
+      },
+      "consumers": [
+        "meta/services/field_policy_engine.py:FieldPolicyEngine"
+      ],
+      "tests": [
+        "meta/tests/service/state/test_state_field_policy_all.py",
+        "meta/tests/service/field/test_field_policy.py"
       ],
       "last_change": {
         "commit": "47ec9e74",
@@ -28293,6 +31480,181 @@
       "tests": [
         "meta/tests/architecture/test_numbering_boundary.py",
         "meta/tests/architecture/test_numbering_declarations.py"
+      ],
+      "last_change": {
+        "commit": "063d2f29",
+        "date": "2026-12-24",
+        "author": "Dev Agent (V061 staging)",
+        "subject": "feat(meta): W6 identity convergence — canonical/alt migration + I3 unique index planner"
+      }
+    },
+    {
+      "id": "org_adjustment:state_field_policy:org_adjustment_approved_readonly",
+      "object_id": "org_adjustment",
+      "kind": "state_field_policy",
+      "schema": "org_adjustment.yaml",
+      "path": "field_policies[2]",
+      "enabled": true,
+      "status": "enforced",
+      "domain": "other",
+      "layer": "L1_platform_schema",
+      "fingerprint": "dd980df80c6ba6acb2b061999ccf9bb6f25c7a45012e8361c1f12aa299879832",
+      "summary": {
+        "fields": [
+          "adjustment_no",
+          "title",
+          "effective_date",
+          "scope_entities",
+          "reason",
+          "compensates_adjustment_id"
+        ],
+        "effect": "readonly"
+      },
+      "consumers": [
+        "meta/services/field_policy_engine.py:FieldPolicyEngine"
+      ],
+      "tests": [
+        "meta/tests/service/state/test_state_field_policy_all.py",
+        "meta/tests/service/field/test_field_policy.py"
+      ],
+      "last_change": {
+        "commit": "063d2f29",
+        "date": "2026-12-24",
+        "author": "Dev Agent (V061 staging)",
+        "subject": "feat(meta): W6 identity convergence — canonical/alt migration + I3 unique index planner"
+      }
+    },
+    {
+      "id": "org_adjustment:state_field_policy:org_adjustment_cancelled_readonly",
+      "object_id": "org_adjustment",
+      "kind": "state_field_policy",
+      "schema": "org_adjustment.yaml",
+      "path": "field_policies[4]",
+      "enabled": true,
+      "status": "enforced",
+      "domain": "other",
+      "layer": "L1_platform_schema",
+      "fingerprint": "a060636bae384cc4cc767aeeb5b0b6b2049dcbde06109422403d91277342aa8f",
+      "summary": {
+        "fields": [
+          "adjustment_no",
+          "title",
+          "effective_date",
+          "scope_entities",
+          "reason",
+          "compensates_adjustment_id"
+        ],
+        "effect": "readonly"
+      },
+      "consumers": [
+        "meta/services/field_policy_engine.py:FieldPolicyEngine"
+      ],
+      "tests": [
+        "meta/tests/service/state/test_state_field_policy_all.py",
+        "meta/tests/service/field/test_field_policy.py"
+      ],
+      "last_change": {
+        "commit": "063d2f29",
+        "date": "2026-12-24",
+        "author": "Dev Agent (V061 staging)",
+        "subject": "feat(meta): W6 identity convergence — canonical/alt migration + I3 unique index planner"
+      }
+    },
+    {
+      "id": "org_adjustment:state_field_policy:org_adjustment_draft_readonly",
+      "object_id": "org_adjustment",
+      "kind": "state_field_policy",
+      "schema": "org_adjustment.yaml",
+      "path": "field_policies[0]",
+      "enabled": true,
+      "status": "enforced",
+      "domain": "other",
+      "layer": "L1_platform_schema",
+      "fingerprint": "1baa3ab1679666eb8c0fbfbe6726e5f30499e6c17b84f95c5f707b6911378e7d",
+      "summary": {
+        "fields": [
+          "adjustment_no"
+        ],
+        "effect": "readonly"
+      },
+      "consumers": [
+        "meta/services/field_policy_engine.py:FieldPolicyEngine"
+      ],
+      "tests": [
+        "meta/tests/service/state/test_state_field_policy_all.py",
+        "meta/tests/service/field/test_field_policy.py"
+      ],
+      "last_change": {
+        "commit": "063d2f29",
+        "date": "2026-12-24",
+        "author": "Dev Agent (V061 staging)",
+        "subject": "feat(meta): W6 identity convergence — canonical/alt migration + I3 unique index planner"
+      }
+    },
+    {
+      "id": "org_adjustment:state_field_policy:org_adjustment_locked_readonly",
+      "object_id": "org_adjustment",
+      "kind": "state_field_policy",
+      "schema": "org_adjustment.yaml",
+      "path": "field_policies[1]",
+      "enabled": true,
+      "status": "enforced",
+      "domain": "other",
+      "layer": "L1_platform_schema",
+      "fingerprint": "a8af56a66a35ef42d40c1dee3e0f0573d032c8c1a1b493caead2a4a8d8f65eae",
+      "summary": {
+        "fields": [
+          "adjustment_no",
+          "title",
+          "effective_date",
+          "scope_entities",
+          "reason",
+          "compensates_adjustment_id"
+        ],
+        "effect": "readonly"
+      },
+      "consumers": [
+        "meta/services/field_policy_engine.py:FieldPolicyEngine"
+      ],
+      "tests": [
+        "meta/tests/service/state/test_state_field_policy_all.py",
+        "meta/tests/service/field/test_field_policy.py"
+      ],
+      "last_change": {
+        "commit": "063d2f29",
+        "date": "2026-12-24",
+        "author": "Dev Agent (V061 staging)",
+        "subject": "feat(meta): W6 identity convergence — canonical/alt migration + I3 unique index planner"
+      }
+    },
+    {
+      "id": "org_adjustment:state_field_policy:org_adjustment_published_readonly",
+      "object_id": "org_adjustment",
+      "kind": "state_field_policy",
+      "schema": "org_adjustment.yaml",
+      "path": "field_policies[3]",
+      "enabled": true,
+      "status": "enforced",
+      "domain": "other",
+      "layer": "L1_platform_schema",
+      "fingerprint": "c9280ab7496e04287172017e184a56dee55ca2878f16fadb08d44e8c749afeaf",
+      "summary": {
+        "fields": [
+          "adjustment_no",
+          "title",
+          "effective_date",
+          "scope_entities",
+          "reason",
+          "compensates_adjustment_id"
+        ],
+        "effect": "readonly"
+      },
+      "consumers": [
+        "meta/services/field_policy_engine.py:FieldPolicyEngine"
+      ],
+      "tests": [
+        "meta/tests/service/state/test_state_field_policy_all.py",
+        "meta/tests/service/field/test_field_policy.py"
       ],
       "last_change": {
         "commit": "063d2f29",
@@ -37278,6 +40640,158 @@
       }
     },
     {
+      "id": "purchase_order:state_field_policy:purchase_order_cancelled_readonly",
+      "object_id": "purchase_order",
+      "kind": "state_field_policy",
+      "schema": "purchase_order.yaml",
+      "path": "field_policies[2]",
+      "enabled": true,
+      "status": "enforced",
+      "domain": "procurement",
+      "layer": "L1_platform_schema",
+      "fingerprint": "58126be08a4bd0d7d7d92c2b7093c5116d3a790bb9a1fd34e67e36b2cc32fadb",
+      "summary": {
+        "fields": [
+          "supplier_party_id",
+          "purchase_org_id",
+          "purchase_legal_entity_id",
+          "order_date"
+        ],
+        "effect": "readonly"
+      },
+      "consumers": [
+        "meta/services/field_policy_engine.py:FieldPolicyEngine"
+      ],
+      "tests": [
+        "meta/tests/service/state/test_state_field_policy_all.py",
+        "meta/tests/service/field/test_field_policy.py"
+      ],
+      "last_change": {
+        "commit": "34f29b65",
+        "date": "2026-12-25",
+        "author": "Dev Agent (V061 staging)",
+        "subject": "feat(dtbo): M5 validation_guards 登记、编目与 DTBO-09 门禁"
+      }
+    },
+    {
+      "id": "purchase_order:state_field_policy:purchase_order_closed_readonly",
+      "object_id": "purchase_order",
+      "kind": "state_field_policy",
+      "schema": "purchase_order.yaml",
+      "path": "field_policies[1]",
+      "enabled": true,
+      "status": "enforced",
+      "domain": "procurement",
+      "layer": "L1_platform_schema",
+      "fingerprint": "a258d68cba6aae7baa828b2ba8d17ea47a201fe3ca36953576f6c6ee606bdcce",
+      "summary": {
+        "effect": "readonly"
+      },
+      "consumers": [
+        "meta/services/field_policy_engine.py:FieldPolicyEngine"
+      ],
+      "tests": [
+        "meta/tests/service/state/test_state_field_policy_all.py",
+        "meta/tests/service/field/test_field_policy.py"
+      ],
+      "last_change": {
+        "commit": "34f29b65",
+        "date": "2026-12-25",
+        "author": "Dev Agent (V061 staging)",
+        "subject": "feat(dtbo): M5 validation_guards 登记、编目与 DTBO-09 门禁"
+      }
+    },
+    {
+      "id": "purchase_order:state_field_policy:purchase_order_confirmed_readonly",
+      "object_id": "purchase_order",
+      "kind": "state_field_policy",
+      "schema": "purchase_order.yaml",
+      "path": "field_policies[0]",
+      "enabled": true,
+      "status": "enforced",
+      "domain": "procurement",
+      "layer": "L1_platform_schema",
+      "fingerprint": "9227f2125056d6d6d80156eb157503b7423beb72278436f089192b4225598e48",
+      "summary": {
+        "effect": "readonly"
+      },
+      "consumers": [
+        "meta/services/field_policy_engine.py:FieldPolicyEngine"
+      ],
+      "tests": [
+        "meta/tests/service/state/test_state_field_policy_all.py",
+        "meta/tests/service/field/test_field_policy.py"
+      ],
+      "last_change": {
+        "commit": "34f29b65",
+        "date": "2026-12-25",
+        "author": "Dev Agent (V061 staging)",
+        "subject": "feat(dtbo): M5 validation_guards 登记、编目与 DTBO-09 门禁"
+      }
+    },
+    {
+      "id": "purchase_order:state_field_policy:purchase_order_exchange_rate_viewer_readonly",
+      "object_id": "purchase_order",
+      "kind": "state_field_policy",
+      "schema": "purchase_order.yaml",
+      "path": "field_policies[3]",
+      "enabled": true,
+      "status": "enforced",
+      "domain": "procurement",
+      "layer": "L1_platform_schema",
+      "fingerprint": "0b6b42284dc409c2bf4e8fa64346e97a7d4baf9a5382782a054a1c99c134232e",
+      "summary": {
+        "fields": [
+          "exchange_rate"
+        ],
+        "effect": "readonly"
+      },
+      "consumers": [
+        "meta/services/field_policy_engine.py:FieldPolicyEngine"
+      ],
+      "tests": [
+        "meta/tests/service/state/test_state_field_policy_all.py",
+        "meta/tests/service/field/test_field_policy.py"
+      ],
+      "last_change": {
+        "commit": "34f29b65",
+        "date": "2026-12-25",
+        "author": "Dev Agent (V061 staging)",
+        "subject": "feat(dtbo): M5 validation_guards 登记、编目与 DTBO-09 门禁"
+      }
+    },
+    {
+      "id": "purchase_order:state_field_policy:purchase_order_gross_amount_viewer_hidden",
+      "object_id": "purchase_order",
+      "kind": "state_field_policy",
+      "schema": "purchase_order.yaml",
+      "path": "field_policies[4]",
+      "enabled": true,
+      "status": "enforced",
+      "domain": "procurement",
+      "layer": "L1_platform_schema",
+      "fingerprint": "12f6546cf866ff368bbc4cedc606432d337011454d7e0a3e25d27f83fd2adc4a",
+      "summary": {
+        "fields": [
+          "gross_amount"
+        ],
+        "effect": "hidden"
+      },
+      "consumers": [
+        "meta/services/field_policy_engine.py:FieldPolicyEngine"
+      ],
+      "tests": [
+        "meta/tests/service/state/test_state_field_policy_all.py",
+        "meta/tests/service/field/test_field_policy.py"
+      ],
+      "last_change": {
+        "commit": "34f29b65",
+        "date": "2026-12-25",
+        "author": "Dev Agent (V061 staging)",
+        "subject": "feat(dtbo): M5 validation_guards 登记、编目与 DTBO-09 门禁"
+      }
+    },
+    {
       "id": "purchase_order:state_transition:cancel_purchase_order",
       "object_id": "purchase_order",
       "kind": "state_transition",
@@ -37498,6 +41012,40 @@
       ],
       "tests": [
         "meta/tests/service/deletion/test_deletion_service.py"
+      ],
+      "last_change": {
+        "commit": "c552fee0",
+        "date": "2026-12-23",
+        "author": "Dev Agent (V061 staging)",
+        "subject": "feat(meta): enforce item/product boundary and location domain profiles"
+      }
+    },
+    {
+      "id": "purchase_order_line:state_field_policy:purchase_order_line_priced_locked",
+      "object_id": "purchase_order_line",
+      "kind": "state_field_policy",
+      "schema": "purchase_order_line.yaml",
+      "path": "field_freezes[0]",
+      "enabled": true,
+      "status": "enforced",
+      "domain": "procurement",
+      "layer": "L1_platform_schema",
+      "fingerprint": "f7f7c017bfade5c21bf23346eb9b7bd450e9ec1640dd20f2992237d84e247851",
+      "summary": {
+        "fields": [
+          "unit_price",
+          "tax_rate_percent",
+          "tax_code_id"
+        ],
+        "effect": "readonly",
+        "rule": "R-PO-7"
+      },
+      "consumers": [
+        "meta/services/field_policy_engine.py:FieldPolicyEngine"
+      ],
+      "tests": [
+        "meta/tests/service/state/test_state_field_policy_all.py",
+        "meta/tests/service/field/test_field_policy.py"
       ],
       "last_change": {
         "commit": "c552fee0",
@@ -38190,6 +41738,37 @@
       }
     },
     {
+      "id": "rebate_accrual:state_field_policy:rebate_accrual_amount_viewer_readonly",
+      "object_id": "rebate_accrual",
+      "kind": "state_field_policy",
+      "schema": "rebate_accrual.yaml",
+      "path": "field_policies[0]",
+      "enabled": true,
+      "status": "enforced",
+      "domain": "finance",
+      "layer": "L1_platform_schema",
+      "fingerprint": "cd22c6f4e62497b6cdf50303b89c6da8250bf570cde4c4d37ee0cf9d8d8b364d",
+      "summary": {
+        "fields": [
+          "amount"
+        ],
+        "effect": "readonly"
+      },
+      "consumers": [
+        "meta/services/field_policy_engine.py:FieldPolicyEngine"
+      ],
+      "tests": [
+        "meta/tests/service/state/test_state_field_policy_all.py",
+        "meta/tests/service/field/test_field_policy.py"
+      ],
+      "last_change": {
+        "commit": "c937964e",
+        "date": "2026-12-23",
+        "author": "Dev Agent (V061 staging)",
+        "subject": "feat(masterdata): P1 反转主数据到交易反向依赖并收口返利日历引用"
+      }
+    },
+    {
       "id": "rebate_accrual:state_transition:cancel_rebate_accrual",
       "object_id": "rebate_accrual",
       "kind": "state_transition",
@@ -38577,6 +42156,65 @@
       "tests": [
         "meta/tests/architecture/test_numbering_boundary.py",
         "meta/tests/architecture/test_numbering_declarations.py"
+      ],
+      "last_change": {
+        "commit": "3007a800",
+        "date": "2026-12-23",
+        "author": "Dev Agent (V061 staging)",
+        "subject": "feat(metadata): 完成 MD-META P1/P2 元数据 SSOT 治理闭环"
+      }
+    },
+    {
+      "id": "rebate_contract:state_field_policy:rebate_contract_approved_approval_readonly",
+      "object_id": "rebate_contract",
+      "kind": "state_field_policy",
+      "schema": "rebate_contract.yaml",
+      "path": "field_policies[1]",
+      "enabled": true,
+      "status": "enforced",
+      "domain": "finance",
+      "layer": "L1_platform_schema",
+      "fingerprint": "056a114accad9afd5eb34483707d98661307fafde7dea5456a2254c1f1f9b0f1",
+      "summary": {
+        "fields": [
+          "is_approval_required"
+        ],
+        "effect": "readonly"
+      },
+      "consumers": [
+        "meta/services/field_policy_engine.py:FieldPolicyEngine"
+      ],
+      "tests": [
+        "meta/tests/service/state/test_state_field_policy_all.py",
+        "meta/tests/service/field/test_field_policy.py"
+      ],
+      "last_change": {
+        "commit": "3007a800",
+        "date": "2026-12-23",
+        "author": "Dev Agent (V061 staging)",
+        "subject": "feat(metadata): 完成 MD-META P1/P2 元数据 SSOT 治理闭环"
+      }
+    },
+    {
+      "id": "rebate_contract:state_field_policy:rebate_contract_released_readonly",
+      "object_id": "rebate_contract",
+      "kind": "state_field_policy",
+      "schema": "rebate_contract.yaml",
+      "path": "field_policies[0]",
+      "enabled": true,
+      "status": "enforced",
+      "domain": "finance",
+      "layer": "L1_platform_schema",
+      "fingerprint": "551820cdb82e379873a839e34dfc42282fc40449f29b02a277d5bb3c4ba62e21",
+      "summary": {
+        "effect": "readonly"
+      },
+      "consumers": [
+        "meta/services/field_policy_engine.py:FieldPolicyEngine"
+      ],
+      "tests": [
+        "meta/tests/service/state/test_state_field_policy_all.py",
+        "meta/tests/service/field/test_field_policy.py"
       ],
       "last_change": {
         "commit": "3007a800",
@@ -39177,6 +42815,102 @@
       "tests": [
         "meta/tests/architecture/test_numbering_boundary.py",
         "meta/tests/architecture/test_numbering_declarations.py"
+      ],
+      "last_change": {
+        "commit": "c8f1861a",
+        "date": "2026-12-23",
+        "author": "Dev Agent (V061 staging)",
+        "subject": "feat(relation): complete REL-C P1/P2 contract enforcement"
+      }
+    },
+    {
+      "id": "rebate_settlement:state_field_policy:rebate_settlement_amount_viewer_readonly",
+      "object_id": "rebate_settlement",
+      "kind": "state_field_policy",
+      "schema": "rebate_settlement.yaml",
+      "path": "field_policies[2]",
+      "enabled": true,
+      "status": "enforced",
+      "domain": "finance",
+      "layer": "L1_platform_schema",
+      "fingerprint": "ce008daa3b67d97b02e981ccbc4601667329bc01500ff09530c0ee57a5193fa7",
+      "summary": {
+        "fields": [
+          "settlement_rate",
+          "gross_amount",
+          "previously_settled",
+          "accrual_reversed",
+          "net_amount"
+        ],
+        "effect": "readonly"
+      },
+      "consumers": [
+        "meta/services/field_policy_engine.py:FieldPolicyEngine"
+      ],
+      "tests": [
+        "meta/tests/service/state/test_state_field_policy_all.py",
+        "meta/tests/service/field/test_field_policy.py"
+      ],
+      "last_change": {
+        "commit": "c8f1861a",
+        "date": "2026-12-23",
+        "author": "Dev Agent (V061 staging)",
+        "subject": "feat(relation): complete REL-C P1/P2 contract enforcement"
+      }
+    },
+    {
+      "id": "rebate_settlement:state_field_policy:rebate_settlement_calculated_readonly",
+      "object_id": "rebate_settlement",
+      "kind": "state_field_policy",
+      "schema": "rebate_settlement.yaml",
+      "path": "field_policies[0]",
+      "enabled": true,
+      "status": "enforced",
+      "domain": "finance",
+      "layer": "L1_platform_schema",
+      "fingerprint": "dbebd75662ece120b5ca33abae8dc2795e45587c6501f11237c12475fdca75a6",
+      "summary": {
+        "effect": "readonly"
+      },
+      "consumers": [
+        "meta/services/field_policy_engine.py:FieldPolicyEngine"
+      ],
+      "tests": [
+        "meta/tests/service/state/test_state_field_policy_all.py",
+        "meta/tests/service/field/test_field_policy.py"
+      ],
+      "last_change": {
+        "commit": "c8f1861a",
+        "date": "2026-12-23",
+        "author": "Dev Agent (V061 staging)",
+        "subject": "feat(relation): complete REL-C P1/P2 contract enforcement"
+      }
+    },
+    {
+      "id": "rebate_settlement:state_field_policy:rebate_settlement_posted_readonly",
+      "object_id": "rebate_settlement",
+      "kind": "state_field_policy",
+      "schema": "rebate_settlement.yaml",
+      "path": "field_policies[1]",
+      "enabled": true,
+      "status": "enforced",
+      "domain": "finance",
+      "layer": "L1_platform_schema",
+      "fingerprint": "b145e50a8b14cf4e7863d6402f9049fecbf93f51d8b6e2e1da047bc07015e027",
+      "summary": {
+        "fields": [
+          "is_approval_required",
+          "settlement_rate",
+          "rate_date"
+        ],
+        "effect": "readonly"
+      },
+      "consumers": [
+        "meta/services/field_policy_engine.py:FieldPolicyEngine"
+      ],
+      "tests": [
+        "meta/tests/service/state/test_state_field_policy_all.py",
+        "meta/tests/service/field/test_field_policy.py"
       ],
       "last_change": {
         "commit": "c8f1861a",
@@ -40001,6 +43735,164 @@
       "tests": [
         "meta/tests/architecture/test_numbering_boundary.py",
         "meta/tests/architecture/test_numbering_declarations.py"
+      ],
+      "last_change": {
+        "commit": "c38df3a2",
+        "date": "2026-12-25",
+        "author": "Dev Agent (V061 staging)",
+        "subject": "feat(dtbo): M6 状态×字段策略归一一致与 DTBO-10 门禁"
+      }
+    },
+    {
+      "id": "receipt:state_field_policy:receipt_cancelled_readonly",
+      "object_id": "receipt",
+      "kind": "state_field_policy",
+      "schema": "receipt.yaml",
+      "path": "field_policies[3]",
+      "enabled": true,
+      "status": "enforced",
+      "domain": "inventory",
+      "layer": "L1_platform_schema",
+      "fingerprint": "ac59fe54138a9a49a1be4264dc8f52d2d6a22bf265c5591c4cd9c14f8e47b6bd",
+      "summary": {
+        "fields": [
+          "receipt_no",
+          "receipt_date",
+          "source_doc_type",
+          "source_doc_id",
+          "org_id"
+        ],
+        "effect": "readonly"
+      },
+      "consumers": [
+        "meta/services/field_policy_engine.py:FieldPolicyEngine"
+      ],
+      "tests": [
+        "meta/tests/service/state/test_state_field_policy_all.py",
+        "meta/tests/service/field/test_field_policy.py"
+      ],
+      "last_change": {
+        "commit": "c38df3a2",
+        "date": "2026-12-25",
+        "author": "Dev Agent (V061 staging)",
+        "subject": "feat(dtbo): M6 状态×字段策略归一一致与 DTBO-10 门禁"
+      }
+    },
+    {
+      "id": "receipt:state_field_policy:receipt_draft_readonly",
+      "object_id": "receipt",
+      "kind": "state_field_policy",
+      "schema": "receipt.yaml",
+      "path": "field_policies[0]",
+      "enabled": true,
+      "status": "enforced",
+      "domain": "inventory",
+      "layer": "L1_platform_schema",
+      "fingerprint": "d116cbaae210365a6b69fd2c848e1c268106ff4048c04b2a5e80906f19b2fab3",
+      "summary": {
+        "fields": [
+          "receipt_no"
+        ],
+        "effect": "readonly"
+      },
+      "consumers": [
+        "meta/services/field_policy_engine.py:FieldPolicyEngine"
+      ],
+      "tests": [
+        "meta/tests/service/state/test_state_field_policy_all.py",
+        "meta/tests/service/field/test_field_policy.py"
+      ],
+      "last_change": {
+        "commit": "c38df3a2",
+        "date": "2026-12-25",
+        "author": "Dev Agent (V061 staging)",
+        "subject": "feat(dtbo): M6 状态×字段策略归一一致与 DTBO-10 门禁"
+      }
+    },
+    {
+      "id": "receipt:state_field_policy:receipt_posted_immutable",
+      "object_id": "receipt",
+      "kind": "state_field_policy",
+      "schema": "receipt.yaml",
+      "path": "field_freezes[0]",
+      "enabled": true,
+      "status": "enforced",
+      "domain": "inventory",
+      "layer": "L1_platform_schema",
+      "fingerprint": "29462484951ff260ff21317e9cb2070e932908bcba5ba0d03bea38a33910e837",
+      "summary": {
+        "freeze_all_except": true,
+        "except": [
+          "status",
+          "actual_arrival_date",
+          "remark",
+          "updated_at"
+        ],
+        "effect": "readonly",
+        "rule": "RC_POSTED_IMMUTABLE"
+      },
+      "consumers": [
+        "meta/services/field_policy_engine.py:FieldPolicyEngine"
+      ],
+      "tests": [
+        "meta/tests/service/state/test_state_field_policy_all.py",
+        "meta/tests/service/field/test_field_policy.py"
+      ],
+      "last_change": {
+        "commit": "c38df3a2",
+        "date": "2026-12-25",
+        "author": "Dev Agent (V061 staging)",
+        "subject": "feat(dtbo): M6 状态×字段策略归一一致与 DTBO-10 门禁"
+      }
+    },
+    {
+      "id": "receipt:state_field_policy:receipt_posted_readonly",
+      "object_id": "receipt",
+      "kind": "state_field_policy",
+      "schema": "receipt.yaml",
+      "path": "field_policies[1]",
+      "enabled": true,
+      "status": "enforced",
+      "domain": "inventory",
+      "layer": "L1_platform_schema",
+      "fingerprint": "c421094a62d38969cb34b219c6e07495de8fe88bfa00ab6a40ff35783e5cdfd1",
+      "summary": {
+        "effect": "readonly"
+      },
+      "consumers": [
+        "meta/services/field_policy_engine.py:FieldPolicyEngine"
+      ],
+      "tests": [
+        "meta/tests/service/state/test_state_field_policy_all.py",
+        "meta/tests/service/field/test_field_policy.py"
+      ],
+      "last_change": {
+        "commit": "c38df3a2",
+        "date": "2026-12-25",
+        "author": "Dev Agent (V061 staging)",
+        "subject": "feat(dtbo): M6 状态×字段策略归一一致与 DTBO-10 门禁"
+      }
+    },
+    {
+      "id": "receipt:state_field_policy:receipt_reversed_readonly",
+      "object_id": "receipt",
+      "kind": "state_field_policy",
+      "schema": "receipt.yaml",
+      "path": "field_policies[2]",
+      "enabled": true,
+      "status": "enforced",
+      "domain": "inventory",
+      "layer": "L1_platform_schema",
+      "fingerprint": "88a0b758cbea2d832f7e5e10ac87eed11bb663e0f4b66c377b406af508fda0e7",
+      "summary": {
+        "effect": "readonly"
+      },
+      "consumers": [
+        "meta/services/field_policy_engine.py:FieldPolicyEngine"
+      ],
+      "tests": [
+        "meta/tests/service/state/test_state_field_policy_all.py",
+        "meta/tests/service/field/test_field_policy.py"
       ],
       "last_change": {
         "commit": "c38df3a2",
@@ -42971,6 +46863,40 @@
       }
     },
     {
+      "id": "sales_contract:state_field_policy:sales_contract_left_draft_locked",
+      "object_id": "sales_contract",
+      "kind": "state_field_policy",
+      "schema": "sales_contract.yaml",
+      "path": "field_freezes[0]",
+      "enabled": true,
+      "status": "enforced",
+      "domain": "sales",
+      "layer": "L1_platform_schema",
+      "fingerprint": "ca6561a74530bb07777d9912ef0635f9416f4392679a7982d28b9e82dc103c32",
+      "summary": {
+        "fields": [
+          "contract_no",
+          "customer_account_id",
+          "currency_id"
+        ],
+        "effect": "readonly",
+        "rule": "C-R3"
+      },
+      "consumers": [
+        "meta/services/field_policy_engine.py:FieldPolicyEngine"
+      ],
+      "tests": [
+        "meta/tests/service/state/test_state_field_policy_all.py",
+        "meta/tests/service/field/test_field_policy.py"
+      ],
+      "last_change": {
+        "commit": "063d2f29",
+        "date": "2026-12-24",
+        "author": "Dev Agent (V061 staging)",
+        "subject": "feat(meta): W6 identity convergence — canonical/alt migration + I3 unique index planner"
+      }
+    },
+    {
       "id": "sales_contract:state_field_policy:terminated",
       "object_id": "sales_contract",
       "kind": "state_field_policy",
@@ -43857,6 +47783,40 @@
       }
     },
     {
+      "id": "sales_order:state_field_policy:sales_order_header_immutable_after_draft",
+      "object_id": "sales_order",
+      "kind": "state_field_policy",
+      "schema": "sales_order.yaml",
+      "path": "field_freezes[0]",
+      "enabled": true,
+      "status": "enforced",
+      "domain": "sales",
+      "layer": "L1_platform_schema",
+      "fingerprint": "4b632616f4de50bba7415104f944988e95c64f51958420e5b9bd2f415912f17b",
+      "summary": {
+        "fields": [
+          "order_no",
+          "document_type_id",
+          "currency_id"
+        ],
+        "effect": "readonly",
+        "rule": "field_frozen_after_draft"
+      },
+      "consumers": [
+        "meta/services/field_policy_engine.py:FieldPolicyEngine"
+      ],
+      "tests": [
+        "meta/tests/service/state/test_state_field_policy_all.py",
+        "meta/tests/service/field/test_field_policy.py"
+      ],
+      "last_change": {
+        "commit": "34f29b65",
+        "date": "2026-12-25",
+        "author": "Dev Agent (V061 staging)",
+        "subject": "feat(dtbo): M5 validation_guards 登记、编目与 DTBO-09 门禁"
+      }
+    },
+    {
       "id": "sales_order:state_field_policy:submitted",
       "object_id": "sales_order",
       "kind": "state_field_policy",
@@ -44189,6 +48149,64 @@
       }
     },
     {
+      "id": "sales_order_schedule:state_field_policy:sales_order_schedule_billing_locked_after_draft",
+      "object_id": "sales_order_schedule",
+      "kind": "state_field_policy",
+      "schema": "sales_order_schedule.yaml",
+      "path": "field_freezes[1]",
+      "enabled": true,
+      "status": "enforced",
+      "domain": "sales",
+      "layer": "L1_platform_schema",
+      "fingerprint": "a85a9db1cbb59f0d26fd133eababd13c9128c179d224d488dd6a9faeacb1de2e",
+      "summary": {
+        "effect": "readonly",
+        "rule": "SCHEDULE_LOCKED"
+      },
+      "consumers": [
+        "meta/services/field_policy_engine.py:FieldPolicyEngine"
+      ],
+      "tests": [
+        "meta/tests/service/state/test_state_field_policy_all.py",
+        "meta/tests/service/field/test_field_policy.py"
+      ],
+      "last_change": {
+        "commit": "c552fee0",
+        "date": "2026-12-23",
+        "author": "Dev Agent (V061 staging)",
+        "subject": "feat(meta): enforce item/product boundary and location domain profiles"
+      }
+    },
+    {
+      "id": "sales_order_schedule:state_field_policy:sales_order_schedule_locked_after_draft",
+      "object_id": "sales_order_schedule",
+      "kind": "state_field_policy",
+      "schema": "sales_order_schedule.yaml",
+      "path": "field_freezes[0]",
+      "enabled": true,
+      "status": "enforced",
+      "domain": "sales",
+      "layer": "L1_platform_schema",
+      "fingerprint": "efce6c1fd218cf9c60f22c5fb8eb4d2287d922187fb1381c42f43761e565464d",
+      "summary": {
+        "effect": "readonly",
+        "rule": "SCHEDULE_LOCKED"
+      },
+      "consumers": [
+        "meta/services/field_policy_engine.py:FieldPolicyEngine"
+      ],
+      "tests": [
+        "meta/tests/service/state/test_state_field_policy_all.py",
+        "meta/tests/service/field/test_field_policy.py"
+      ],
+      "last_change": {
+        "commit": "c552fee0",
+        "date": "2026-12-23",
+        "author": "Dev Agent (V061 staging)",
+        "subject": "feat(meta): enforce item/product boundary and location domain profiles"
+      }
+    },
+    {
       "id": "sales_quotation:approval:approve",
       "object_id": "sales_quotation",
       "kind": "approval",
@@ -44276,6 +48294,273 @@
       "tests": [
         "meta/tests/architecture/test_numbering_boundary.py",
         "meta/tests/architecture/test_numbering_declarations.py"
+      ],
+      "last_change": {
+        "commit": "063d2f29",
+        "date": "2026-12-24",
+        "author": "Dev Agent (V061 staging)",
+        "subject": "feat(meta): W6 identity convergence — canonical/alt migration + I3 unique index planner"
+      }
+    },
+    {
+      "id": "sales_quotation:state_field_policy:sales_quotation_accepted_readonly",
+      "object_id": "sales_quotation",
+      "kind": "state_field_policy",
+      "schema": "sales_quotation.yaml",
+      "path": "field_policies[1]",
+      "enabled": true,
+      "status": "enforced",
+      "domain": "sales",
+      "layer": "L1_platform_schema",
+      "fingerprint": "92e411af1d19e9a30a7878b58e7554ede2f930763e4d17a1a26184e503bcceb6",
+      "summary": {
+        "effect": "readonly"
+      },
+      "consumers": [
+        "meta/services/field_policy_engine.py:FieldPolicyEngine"
+      ],
+      "tests": [
+        "meta/tests/service/state/test_state_field_policy_all.py",
+        "meta/tests/service/field/test_field_policy.py"
+      ],
+      "last_change": {
+        "commit": "063d2f29",
+        "date": "2026-12-24",
+        "author": "Dev Agent (V061 staging)",
+        "subject": "feat(meta): W6 identity convergence — canonical/alt migration + I3 unique index planner"
+      }
+    },
+    {
+      "id": "sales_quotation:state_field_policy:sales_quotation_cancelled_readonly",
+      "object_id": "sales_quotation",
+      "kind": "state_field_policy",
+      "schema": "sales_quotation.yaml",
+      "path": "field_policies[5]",
+      "enabled": true,
+      "status": "enforced",
+      "domain": "sales",
+      "layer": "L1_platform_schema",
+      "fingerprint": "5498c78bcf2d7afc7975730534cc09cd9f92e2717d306b53a3a0fc029cb4f057",
+      "summary": {
+        "effect": "readonly"
+      },
+      "consumers": [
+        "meta/services/field_policy_engine.py:FieldPolicyEngine"
+      ],
+      "tests": [
+        "meta/tests/service/state/test_state_field_policy_all.py",
+        "meta/tests/service/field/test_field_policy.py"
+      ],
+      "last_change": {
+        "commit": "063d2f29",
+        "date": "2026-12-24",
+        "author": "Dev Agent (V061 staging)",
+        "subject": "feat(meta): W6 identity convergence — canonical/alt migration + I3 unique index planner"
+      }
+    },
+    {
+      "id": "sales_quotation:state_field_policy:sales_quotation_exchange_rate_viewer_readonly",
+      "object_id": "sales_quotation",
+      "kind": "state_field_policy",
+      "schema": "sales_quotation.yaml",
+      "path": "field_policies[6]",
+      "enabled": true,
+      "status": "enforced",
+      "domain": "sales",
+      "layer": "L1_platform_schema",
+      "fingerprint": "8323ce0fdb918894c7ded06c1102c27b56c233e7e769354adf1cae8bc0b54eee",
+      "summary": {
+        "fields": [
+          "exchange_rate"
+        ],
+        "effect": "readonly"
+      },
+      "consumers": [
+        "meta/services/field_policy_engine.py:FieldPolicyEngine"
+      ],
+      "tests": [
+        "meta/tests/service/state/test_state_field_policy_all.py",
+        "meta/tests/service/field/test_field_policy.py"
+      ],
+      "last_change": {
+        "commit": "063d2f29",
+        "date": "2026-12-24",
+        "author": "Dev Agent (V061 staging)",
+        "subject": "feat(meta): W6 identity convergence — canonical/alt migration + I3 unique index planner"
+      }
+    },
+    {
+      "id": "sales_quotation:state_field_policy:sales_quotation_expired_readonly",
+      "object_id": "sales_quotation",
+      "kind": "state_field_policy",
+      "schema": "sales_quotation.yaml",
+      "path": "field_policies[3]",
+      "enabled": true,
+      "status": "enforced",
+      "domain": "sales",
+      "layer": "L1_platform_schema",
+      "fingerprint": "c18c427cf2de07e189691ae5294e0638b43651ee014c6de50f64045cf8969acf",
+      "summary": {
+        "effect": "readonly"
+      },
+      "consumers": [
+        "meta/services/field_policy_engine.py:FieldPolicyEngine"
+      ],
+      "tests": [
+        "meta/tests/service/state/test_state_field_policy_all.py",
+        "meta/tests/service/field/test_field_policy.py"
+      ],
+      "last_change": {
+        "commit": "063d2f29",
+        "date": "2026-12-24",
+        "author": "Dev Agent (V061 staging)",
+        "subject": "feat(meta): W6 identity convergence — canonical/alt migration + I3 unique index planner"
+      }
+    },
+    {
+      "id": "sales_quotation:state_field_policy:sales_quotation_gross_amount_viewer_hidden",
+      "object_id": "sales_quotation",
+      "kind": "state_field_policy",
+      "schema": "sales_quotation.yaml",
+      "path": "field_policies[7]",
+      "enabled": true,
+      "status": "enforced",
+      "domain": "sales",
+      "layer": "L1_platform_schema",
+      "fingerprint": "fc56c62941858bcd751df84fc8ae1c32acbf8c512e8710d92a5a7c46529c3fdd",
+      "summary": {
+        "fields": [
+          "gross_amount"
+        ],
+        "effect": "hidden"
+      },
+      "consumers": [
+        "meta/services/field_policy_engine.py:FieldPolicyEngine"
+      ],
+      "tests": [
+        "meta/tests/service/state/test_state_field_policy_all.py",
+        "meta/tests/service/field/test_field_policy.py"
+      ],
+      "last_change": {
+        "commit": "063d2f29",
+        "date": "2026-12-24",
+        "author": "Dev Agent (V061 staging)",
+        "subject": "feat(meta): W6 identity convergence — canonical/alt migration + I3 unique index planner"
+      }
+    },
+    {
+      "id": "sales_quotation:state_field_policy:sales_quotation_left_draft_locked",
+      "object_id": "sales_quotation",
+      "kind": "state_field_policy",
+      "schema": "sales_quotation.yaml",
+      "path": "field_freezes[0]",
+      "enabled": true,
+      "status": "enforced",
+      "domain": "sales",
+      "layer": "L1_platform_schema",
+      "fingerprint": "cd67575eaab62811fcff4ef12a5af72cefcdebda6972e068edbb14e4f229e371",
+      "summary": {
+        "fields": [
+          "customer_account_id",
+          "currency_id",
+          "exchange_rate",
+          "document_type_id",
+          "quote_date",
+          "valid_from"
+        ],
+        "effect": "readonly",
+        "rule": "SQ_ERR_FIELD_LOCKED"
+      },
+      "consumers": [
+        "meta/services/field_policy_engine.py:FieldPolicyEngine"
+      ],
+      "tests": [
+        "meta/tests/service/state/test_state_field_policy_all.py",
+        "meta/tests/service/field/test_field_policy.py"
+      ],
+      "last_change": {
+        "commit": "063d2f29",
+        "date": "2026-12-24",
+        "author": "Dev Agent (V061 staging)",
+        "subject": "feat(meta): W6 identity convergence — canonical/alt migration + I3 unique index planner"
+      }
+    },
+    {
+      "id": "sales_quotation:state_field_policy:sales_quotation_rejected_readonly",
+      "object_id": "sales_quotation",
+      "kind": "state_field_policy",
+      "schema": "sales_quotation.yaml",
+      "path": "field_policies[2]",
+      "enabled": true,
+      "status": "enforced",
+      "domain": "sales",
+      "layer": "L1_platform_schema",
+      "fingerprint": "240781d0b86d3f2473b41b85a44d8135b5da982f87b87ffb442577326b9f4547",
+      "summary": {
+        "effect": "readonly"
+      },
+      "consumers": [
+        "meta/services/field_policy_engine.py:FieldPolicyEngine"
+      ],
+      "tests": [
+        "meta/tests/service/state/test_state_field_policy_all.py",
+        "meta/tests/service/field/test_field_policy.py"
+      ],
+      "last_change": {
+        "commit": "063d2f29",
+        "date": "2026-12-24",
+        "author": "Dev Agent (V061 staging)",
+        "subject": "feat(meta): W6 identity convergence — canonical/alt migration + I3 unique index planner"
+      }
+    },
+    {
+      "id": "sales_quotation:state_field_policy:sales_quotation_revised_readonly",
+      "object_id": "sales_quotation",
+      "kind": "state_field_policy",
+      "schema": "sales_quotation.yaml",
+      "path": "field_policies[4]",
+      "enabled": true,
+      "status": "enforced",
+      "domain": "sales",
+      "layer": "L1_platform_schema",
+      "fingerprint": "07a7e31ffed485b5ef58371e9ac1d4ac0d9338c88fdd92bc6e43db5a621e9bee",
+      "summary": {
+        "effect": "readonly"
+      },
+      "consumers": [
+        "meta/services/field_policy_engine.py:FieldPolicyEngine"
+      ],
+      "tests": [
+        "meta/tests/service/state/test_state_field_policy_all.py",
+        "meta/tests/service/field/test_field_policy.py"
+      ],
+      "last_change": {
+        "commit": "063d2f29",
+        "date": "2026-12-24",
+        "author": "Dev Agent (V061 staging)",
+        "subject": "feat(meta): W6 identity convergence — canonical/alt migration + I3 unique index planner"
+      }
+    },
+    {
+      "id": "sales_quotation:state_field_policy:sales_quotation_submitted_readonly",
+      "object_id": "sales_quotation",
+      "kind": "state_field_policy",
+      "schema": "sales_quotation.yaml",
+      "path": "field_policies[0]",
+      "enabled": true,
+      "status": "enforced",
+      "domain": "sales",
+      "layer": "L1_platform_schema",
+      "fingerprint": "b9fafa9a2ad489d0dd8025bef6fcadd56a009ea44d191ee5d5ab95102b3c5e51",
+      "summary": {
+        "effect": "readonly"
+      },
+      "consumers": [
+        "meta/services/field_policy_engine.py:FieldPolicyEngine"
+      ],
+      "tests": [
+        "meta/tests/service/state/test_state_field_policy_all.py",
+        "meta/tests/service/field/test_field_policy.py"
       ],
       "last_change": {
         "commit": "063d2f29",
@@ -46602,6 +50887,233 @@
       "tests": [
         "meta/tests/architecture/test_numbering_boundary.py",
         "meta/tests/architecture/test_numbering_declarations.py"
+      ],
+      "last_change": {
+        "commit": "635be669",
+        "date": "2026-12-24",
+        "author": "Dev Agent (V061 staging)",
+        "subject": "feat(meta): 冲销档位与转单规则单源 M2（DTBO-05/06）"
+      }
+    },
+    {
+      "id": "shipment:state_field_policy:shipment_cancelled_readonly",
+      "object_id": "shipment",
+      "kind": "state_field_policy",
+      "schema": "shipment.yaml",
+      "path": "field_policies[7]",
+      "enabled": true,
+      "status": "enforced",
+      "domain": "inventory",
+      "layer": "L1_platform_schema",
+      "fingerprint": "ce73c672e1e48bba86f8535e397cad3a599528ce2fabe03d77d2641b1166f32b",
+      "summary": {
+        "effect": "readonly"
+      },
+      "consumers": [
+        "meta/services/field_policy_engine.py:FieldPolicyEngine"
+      ],
+      "tests": [
+        "meta/tests/service/state/test_state_field_policy_all.py",
+        "meta/tests/service/field/test_field_policy.py"
+      ],
+      "last_change": {
+        "commit": "635be669",
+        "date": "2026-12-24",
+        "author": "Dev Agent (V061 staging)",
+        "subject": "feat(meta): 冲销档位与转单规则单源 M2（DTBO-05/06）"
+      }
+    },
+    {
+      "id": "shipment:state_field_policy:shipment_closed_readonly",
+      "object_id": "shipment",
+      "kind": "state_field_policy",
+      "schema": "shipment.yaml",
+      "path": "field_policies[6]",
+      "enabled": true,
+      "status": "enforced",
+      "domain": "inventory",
+      "layer": "L1_platform_schema",
+      "fingerprint": "4101bf06dcb975b3af58469ada8ff477e21a74c516ec695468a6299a787dc5e2",
+      "summary": {
+        "effect": "readonly"
+      },
+      "consumers": [
+        "meta/services/field_policy_engine.py:FieldPolicyEngine"
+      ],
+      "tests": [
+        "meta/tests/service/state/test_state_field_policy_all.py",
+        "meta/tests/service/field/test_field_policy.py"
+      ],
+      "last_change": {
+        "commit": "635be669",
+        "date": "2026-12-24",
+        "author": "Dev Agent (V061 staging)",
+        "subject": "feat(meta): 冲销档位与转单规则单源 M2（DTBO-05/06）"
+      }
+    },
+    {
+      "id": "shipment:state_field_policy:shipment_delivered_readonly",
+      "object_id": "shipment",
+      "kind": "state_field_policy",
+      "schema": "shipment.yaml",
+      "path": "field_policies[4]",
+      "enabled": true,
+      "status": "enforced",
+      "domain": "inventory",
+      "layer": "L1_platform_schema",
+      "fingerprint": "c70da2c8d776e27761b1c99046504e571eb2a845b5db3cd9a722226618f0878d",
+      "summary": {
+        "effect": "readonly"
+      },
+      "consumers": [
+        "meta/services/field_policy_engine.py:FieldPolicyEngine"
+      ],
+      "tests": [
+        "meta/tests/service/state/test_state_field_policy_all.py",
+        "meta/tests/service/field/test_field_policy.py"
+      ],
+      "last_change": {
+        "commit": "635be669",
+        "date": "2026-12-24",
+        "author": "Dev Agent (V061 staging)",
+        "subject": "feat(meta): 冲销档位与转单规则单源 M2（DTBO-05/06）"
+      }
+    },
+    {
+      "id": "shipment:state_field_policy:shipment_draft_readonly",
+      "object_id": "shipment",
+      "kind": "state_field_policy",
+      "schema": "shipment.yaml",
+      "path": "field_policies[0]",
+      "enabled": true,
+      "status": "enforced",
+      "domain": "inventory",
+      "layer": "L1_platform_schema",
+      "fingerprint": "8cf055509470486de4fa8887e7d615ed0b6aa522831f0471fe5b30ec078d1cc0",
+      "summary": {
+        "fields": [
+          "delivery_no"
+        ],
+        "effect": "readonly"
+      },
+      "consumers": [
+        "meta/services/field_policy_engine.py:FieldPolicyEngine"
+      ],
+      "tests": [
+        "meta/tests/service/state/test_state_field_policy_all.py",
+        "meta/tests/service/field/test_field_policy.py"
+      ],
+      "last_change": {
+        "commit": "635be669",
+        "date": "2026-12-24",
+        "author": "Dev Agent (V061 staging)",
+        "subject": "feat(meta): 冲销档位与转单规则单源 M2（DTBO-05/06）"
+      }
+    },
+    {
+      "id": "shipment:state_field_policy:shipment_released_readonly",
+      "object_id": "shipment",
+      "kind": "state_field_policy",
+      "schema": "shipment.yaml",
+      "path": "field_policies[1]",
+      "enabled": true,
+      "status": "enforced",
+      "domain": "inventory",
+      "layer": "L1_platform_schema",
+      "fingerprint": "949417ad88e869ab302c7f7770db55419a8a93ebc945cb6f4f8c9cafc50641b8",
+      "summary": {
+        "effect": "readonly"
+      },
+      "consumers": [
+        "meta/services/field_policy_engine.py:FieldPolicyEngine"
+      ],
+      "tests": [
+        "meta/tests/service/state/test_state_field_policy_all.py",
+        "meta/tests/service/field/test_field_policy.py"
+      ],
+      "last_change": {
+        "commit": "635be669",
+        "date": "2026-12-24",
+        "author": "Dev Agent (V061 staging)",
+        "subject": "feat(meta): 冲销档位与转单规则单源 M2（DTBO-05/06）"
+      }
+    },
+    {
+      "id": "shipment:state_field_policy:shipment_reversed_readonly",
+      "object_id": "shipment",
+      "kind": "state_field_policy",
+      "schema": "shipment.yaml",
+      "path": "field_policies[5]",
+      "enabled": true,
+      "status": "enforced",
+      "domain": "inventory",
+      "layer": "L1_platform_schema",
+      "fingerprint": "57c8229c15b0d2865900a31e257bd2e5c23c4fd79b2c15b8ddafb780f449cf95",
+      "summary": {
+        "effect": "readonly"
+      },
+      "consumers": [
+        "meta/services/field_policy_engine.py:FieldPolicyEngine"
+      ],
+      "tests": [
+        "meta/tests/service/state/test_state_field_policy_all.py",
+        "meta/tests/service/field/test_field_policy.py"
+      ],
+      "last_change": {
+        "commit": "635be669",
+        "date": "2026-12-24",
+        "author": "Dev Agent (V061 staging)",
+        "subject": "feat(meta): 冲销档位与转单规则单源 M2（DTBO-05/06）"
+      }
+    },
+    {
+      "id": "shipment:state_field_policy:shipment_shipped_readonly",
+      "object_id": "shipment",
+      "kind": "state_field_policy",
+      "schema": "shipment.yaml",
+      "path": "field_policies[3]",
+      "enabled": true,
+      "status": "enforced",
+      "domain": "inventory",
+      "layer": "L1_platform_schema",
+      "fingerprint": "8f9d7f796aa13a04616ffbebd36b01b916a6bd0b74b4205855e2c05e687d877c",
+      "summary": {
+        "effect": "readonly"
+      },
+      "consumers": [
+        "meta/services/field_policy_engine.py:FieldPolicyEngine"
+      ],
+      "tests": [
+        "meta/tests/service/state/test_state_field_policy_all.py",
+        "meta/tests/service/field/test_field_policy.py"
+      ],
+      "last_change": {
+        "commit": "635be669",
+        "date": "2026-12-24",
+        "author": "Dev Agent (V061 staging)",
+        "subject": "feat(meta): 冲销档位与转单规则单源 M2（DTBO-05/06）"
+      }
+    },
+    {
+      "id": "shipment:state_field_policy:shipment_staged_readonly",
+      "object_id": "shipment",
+      "kind": "state_field_policy",
+      "schema": "shipment.yaml",
+      "path": "field_policies[2]",
+      "enabled": true,
+      "status": "enforced",
+      "domain": "inventory",
+      "layer": "L1_platform_schema",
+      "fingerprint": "4b0ac66dd76e965e097f1597e422e94527ea94b1628d4a010bada52ddb82570b",
+      "summary": {
+        "effect": "readonly"
+      },
+      "consumers": [
+        "meta/services/field_policy_engine.py:FieldPolicyEngine"
+      ],
+      "tests": [
+        "meta/tests/service/state/test_state_field_policy_all.py",
+        "meta/tests/service/field/test_field_policy.py"
       ],
       "last_change": {
         "commit": "635be669",
@@ -53532,10 +58044,10 @@
         "meta/tests/service/deletion/test_deletion_service.py"
       ],
       "last_change": {
-        "commit": "c3cf7ded",
-        "date": "2026-12-18",
+        "commit": "4b49f08f",
+        "date": "2026-12-25",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(wms): 执行 WM 主数据待办 MD-F1-F9（种子/校验位/编码预览/容器与混组织校验/自动拆包/lint/FK）"
+        "subject": "feat(ptom): route task_events writes through single writer and declare derived fields"
       }
     },
     {
@@ -53564,10 +58076,10 @@
         "meta/tests/service/field/test_field_policy.py"
       ],
       "last_change": {
-        "commit": "c3cf7ded",
-        "date": "2026-12-18",
+        "commit": "4b49f08f",
+        "date": "2026-12-25",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(wms): 执行 WM 主数据待办 MD-F1-F9（种子/校验位/编码预览/容器与混组织校验/自动拆包/lint/FK）"
+        "subject": "feat(ptom): route task_events writes through single writer and declare derived fields"
       }
     },
     {
@@ -53596,10 +58108,10 @@
         "meta/tests/service/field/test_field_policy.py"
       ],
       "last_change": {
-        "commit": "c3cf7ded",
-        "date": "2026-12-18",
+        "commit": "4b49f08f",
+        "date": "2026-12-25",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(wms): 执行 WM 主数据待办 MD-F1-F9（种子/校验位/编码预览/容器与混组织校验/自动拆包/lint/FK）"
+        "subject": "feat(ptom): route task_events writes through single writer and declare derived fields"
       }
     },
     {
@@ -53628,10 +58140,10 @@
         "meta/tests/service/field/test_field_policy.py"
       ],
       "last_change": {
-        "commit": "c3cf7ded",
-        "date": "2026-12-18",
+        "commit": "4b49f08f",
+        "date": "2026-12-25",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(wms): 执行 WM 主数据待办 MD-F1-F9（种子/校验位/编码预览/容器与混组织校验/自动拆包/lint/FK）"
+        "subject": "feat(ptom): route task_events writes through single writer and declare derived fields"
       }
     },
     {
@@ -53660,10 +58172,10 @@
         "meta/tests/service/field/test_field_policy.py"
       ],
       "last_change": {
-        "commit": "c3cf7ded",
-        "date": "2026-12-18",
+        "commit": "4b49f08f",
+        "date": "2026-12-25",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(wms): 执行 WM 主数据待办 MD-F1-F9（种子/校验位/编码预览/容器与混组织校验/自动拆包/lint/FK）"
+        "subject": "feat(ptom): route task_events writes through single writer and declare derived fields"
       }
     },
     {
@@ -53692,10 +58204,10 @@
         "meta/tests/service/field/test_field_policy.py"
       ],
       "last_change": {
-        "commit": "c3cf7ded",
-        "date": "2026-12-18",
+        "commit": "4b49f08f",
+        "date": "2026-12-25",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(wms): 执行 WM 主数据待办 MD-F1-F9（种子/校验位/编码预览/容器与混组织校验/自动拆包/lint/FK）"
+        "subject": "feat(ptom): route task_events writes through single writer and declare derived fields"
       }
     },
     {
@@ -53733,10 +58245,10 @@
         "meta/tests/service/transition/test_transition_all.py"
       ],
       "last_change": {
-        "commit": "c3cf7ded",
-        "date": "2026-12-18",
+        "commit": "4b49f08f",
+        "date": "2026-12-25",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(wms): 执行 WM 主数据待办 MD-F1-F9（种子/校验位/编码预览/容器与混组织校验/自动拆包/lint/FK）"
+        "subject": "feat(ptom): route task_events writes through single writer and declare derived fields"
       }
     },
     {
@@ -53776,10 +58288,10 @@
         "meta/tests/service/transition/test_transition_all.py"
       ],
       "last_change": {
-        "commit": "c3cf7ded",
-        "date": "2026-12-18",
+        "commit": "4b49f08f",
+        "date": "2026-12-25",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(wms): 执行 WM 主数据待办 MD-F1-F9（种子/校验位/编码预览/容器与混组织校验/自动拆包/lint/FK）"
+        "subject": "feat(ptom): route task_events writes through single writer and declare derived fields"
       }
     },
     {
@@ -53818,10 +58330,10 @@
         "meta/tests/service/transition/test_transition_all.py"
       ],
       "last_change": {
-        "commit": "c3cf7ded",
-        "date": "2026-12-18",
+        "commit": "4b49f08f",
+        "date": "2026-12-25",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(wms): 执行 WM 主数据待办 MD-F1-F9（种子/校验位/编码预览/容器与混组织校验/自动拆包/lint/FK）"
+        "subject": "feat(ptom): route task_events writes through single writer and declare derived fields"
       }
     },
     {
@@ -53858,10 +58370,10 @@
         "meta/tests/service/transition/test_transition_all.py"
       ],
       "last_change": {
-        "commit": "c3cf7ded",
-        "date": "2026-12-18",
+        "commit": "4b49f08f",
+        "date": "2026-12-25",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(wms): 执行 WM 主数据待办 MD-F1-F9（种子/校验位/编码预览/容器与混组织校验/自动拆包/lint/FK）"
+        "subject": "feat(ptom): route task_events writes through single writer and declare derived fields"
       }
     },
     {
@@ -53898,10 +58410,10 @@
         "meta/tests/service/transition/test_transition_all.py"
       ],
       "last_change": {
-        "commit": "c3cf7ded",
-        "date": "2026-12-18",
+        "commit": "4b49f08f",
+        "date": "2026-12-25",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(wms): 执行 WM 主数据待办 MD-F1-F9（种子/校验位/编码预览/容器与混组织校验/自动拆包/lint/FK）"
+        "subject": "feat(ptom): route task_events writes through single writer and declare derived fields"
       }
     },
     {
@@ -54601,6 +59113,185 @@
       }
     },
     {
+      "id": "transfer_order:state_field_policy:transfer_order_cancelled_readonly",
+      "object_id": "transfer_order",
+      "kind": "state_field_policy",
+      "schema": "transfer_order.yaml",
+      "path": "field_policies[4]",
+      "enabled": true,
+      "status": "enforced",
+      "domain": "inventory",
+      "layer": "L1_platform_schema",
+      "fingerprint": "9a74b4a5e3aa53a99e57385784fb63141f5cc9164893276be45eae90cca86b0a",
+      "summary": {
+        "effect": "readonly"
+      },
+      "consumers": [
+        "meta/services/field_policy_engine.py:FieldPolicyEngine"
+      ],
+      "tests": [
+        "meta/tests/service/state/test_state_field_policy_all.py",
+        "meta/tests/service/field/test_field_policy.py"
+      ],
+      "last_change": {
+        "commit": "fa0352cd",
+        "date": "2026-12-25",
+        "author": "Dev Agent (V061 staging)",
+        "subject": "feat(meta): 审批处理器元数据派生与决策豁免收敛 M3（DTBO-07）"
+      }
+    },
+    {
+      "id": "transfer_order:state_field_policy:transfer_order_closed_readonly",
+      "object_id": "transfer_order",
+      "kind": "state_field_policy",
+      "schema": "transfer_order.yaml",
+      "path": "field_policies[2]",
+      "enabled": true,
+      "status": "enforced",
+      "domain": "inventory",
+      "layer": "L1_platform_schema",
+      "fingerprint": "0ff7903915aed866c5e1226d430bccd5557ae83d0115b6e12e07542f6b24bd34",
+      "summary": {
+        "effect": "readonly"
+      },
+      "consumers": [
+        "meta/services/field_policy_engine.py:FieldPolicyEngine"
+      ],
+      "tests": [
+        "meta/tests/service/state/test_state_field_policy_all.py",
+        "meta/tests/service/field/test_field_policy.py"
+      ],
+      "last_change": {
+        "commit": "fa0352cd",
+        "date": "2026-12-25",
+        "author": "Dev Agent (V061 staging)",
+        "subject": "feat(meta): 审批处理器元数据派生与决策豁免收敛 M3（DTBO-07）"
+      }
+    },
+    {
+      "id": "transfer_order:state_field_policy:transfer_order_draft_readonly",
+      "object_id": "transfer_order",
+      "kind": "state_field_policy",
+      "schema": "transfer_order.yaml",
+      "path": "field_policies[0]",
+      "enabled": true,
+      "status": "enforced",
+      "domain": "inventory",
+      "layer": "L1_platform_schema",
+      "fingerprint": "1ee8b861a5b9f04200a4ed9c781a08c0d905bee2772baa8b6494c0437cdd8615",
+      "summary": {
+        "fields": [
+          "transfer_order_no"
+        ],
+        "effect": "readonly"
+      },
+      "consumers": [
+        "meta/services/field_policy_engine.py:FieldPolicyEngine"
+      ],
+      "tests": [
+        "meta/tests/service/state/test_state_field_policy_all.py",
+        "meta/tests/service/field/test_field_policy.py"
+      ],
+      "last_change": {
+        "commit": "fa0352cd",
+        "date": "2026-12-25",
+        "author": "Dev Agent (V061 staging)",
+        "subject": "feat(meta): 审批处理器元数据派生与决策豁免收敛 M3（DTBO-07）"
+      }
+    },
+    {
+      "id": "transfer_order:state_field_policy:transfer_order_header_locked_after_release",
+      "object_id": "transfer_order",
+      "kind": "state_field_policy",
+      "schema": "transfer_order.yaml",
+      "path": "field_freezes[0]",
+      "enabled": true,
+      "status": "enforced",
+      "domain": "inventory",
+      "layer": "L1_platform_schema",
+      "fingerprint": "f4fd1c20eaff276c7fa6d140e00aff7ec2be52282a0b43ea15ee03d6c17dea05",
+      "summary": {
+        "fields": [
+          "document_type_id",
+          "transfer_date",
+          "from_org_id",
+          "to_org_id",
+          "legal_entity_id"
+        ],
+        "effect": "readonly",
+        "rule": "TO_FIELD_IMMUTABLE"
+      },
+      "consumers": [
+        "meta/services/field_policy_engine.py:FieldPolicyEngine"
+      ],
+      "tests": [
+        "meta/tests/service/state/test_state_field_policy_all.py",
+        "meta/tests/service/field/test_field_policy.py"
+      ],
+      "last_change": {
+        "commit": "fa0352cd",
+        "date": "2026-12-25",
+        "author": "Dev Agent (V061 staging)",
+        "subject": "feat(meta): 审批处理器元数据派生与决策豁免收敛 M3（DTBO-07）"
+      }
+    },
+    {
+      "id": "transfer_order:state_field_policy:transfer_order_released_readonly",
+      "object_id": "transfer_order",
+      "kind": "state_field_policy",
+      "schema": "transfer_order.yaml",
+      "path": "field_policies[1]",
+      "enabled": true,
+      "status": "enforced",
+      "domain": "inventory",
+      "layer": "L1_platform_schema",
+      "fingerprint": "80ffc1a1c60522673641da0fa885dec47ee017fc6828b78c2ec6a4fec27ba0ea",
+      "summary": {
+        "effect": "readonly"
+      },
+      "consumers": [
+        "meta/services/field_policy_engine.py:FieldPolicyEngine"
+      ],
+      "tests": [
+        "meta/tests/service/state/test_state_field_policy_all.py",
+        "meta/tests/service/field/test_field_policy.py"
+      ],
+      "last_change": {
+        "commit": "fa0352cd",
+        "date": "2026-12-25",
+        "author": "Dev Agent (V061 staging)",
+        "subject": "feat(meta): 审批处理器元数据派生与决策豁免收敛 M3（DTBO-07）"
+      }
+    },
+    {
+      "id": "transfer_order:state_field_policy:transfer_order_reversed_readonly",
+      "object_id": "transfer_order",
+      "kind": "state_field_policy",
+      "schema": "transfer_order.yaml",
+      "path": "field_policies[3]",
+      "enabled": true,
+      "status": "enforced",
+      "domain": "inventory",
+      "layer": "L1_platform_schema",
+      "fingerprint": "000f5c7b3b805e47020fd7a0caf2257e6d009b8865ceb7b8be61983f4458132b",
+      "summary": {
+        "effect": "readonly"
+      },
+      "consumers": [
+        "meta/services/field_policy_engine.py:FieldPolicyEngine"
+      ],
+      "tests": [
+        "meta/tests/service/state/test_state_field_policy_all.py",
+        "meta/tests/service/field/test_field_policy.py"
+      ],
+      "last_change": {
+        "commit": "fa0352cd",
+        "date": "2026-12-25",
+        "author": "Dev Agent (V061 staging)",
+        "subject": "feat(meta): 审批处理器元数据派生与决策豁免收敛 M3（DTBO-07）"
+      }
+    },
+    {
       "id": "transfer_order:state_transition:cancel_transfer_order",
       "object_id": "transfer_order",
       "kind": "state_transition",
@@ -54868,6 +59559,98 @@
       "tests": [
         "meta/tests/architecture/test_numbering_boundary.py",
         "meta/tests/architecture/test_numbering_declarations.py"
+      ],
+      "last_change": {
+        "commit": "635be669",
+        "date": "2026-12-24",
+        "author": "Dev Agent (V061 staging)",
+        "subject": "feat(meta): 冲销档位与转单规则单源 M2（DTBO-05/06）"
+      }
+    },
+    {
+      "id": "transfer_shipment:state_field_policy:transfer_shipment_cancelled_readonly",
+      "object_id": "transfer_shipment",
+      "kind": "state_field_policy",
+      "schema": "transfer_shipment.yaml",
+      "path": "field_policies[2]",
+      "enabled": true,
+      "status": "enforced",
+      "domain": "inventory",
+      "layer": "L1_platform_schema",
+      "fingerprint": "c9e99084854099a5079bc1a3c97c8c813e70948dd09a06d99995c650ff1ee3d5",
+      "summary": {
+        "fields": [
+          "shipment_no",
+          "transfer_order_id",
+          "ship_date"
+        ],
+        "effect": "readonly"
+      },
+      "consumers": [
+        "meta/services/field_policy_engine.py:FieldPolicyEngine"
+      ],
+      "tests": [
+        "meta/tests/service/state/test_state_field_policy_all.py",
+        "meta/tests/service/field/test_field_policy.py"
+      ],
+      "last_change": {
+        "commit": "635be669",
+        "date": "2026-12-24",
+        "author": "Dev Agent (V061 staging)",
+        "subject": "feat(meta): 冲销档位与转单规则单源 M2（DTBO-05/06）"
+      }
+    },
+    {
+      "id": "transfer_shipment:state_field_policy:transfer_shipment_draft_readonly",
+      "object_id": "transfer_shipment",
+      "kind": "state_field_policy",
+      "schema": "transfer_shipment.yaml",
+      "path": "field_policies[0]",
+      "enabled": true,
+      "status": "enforced",
+      "domain": "inventory",
+      "layer": "L1_platform_schema",
+      "fingerprint": "1393b57f94008bfb00122eb3306963b5cc1b5d2650e2dee7dad5ab7f15821aeb",
+      "summary": {
+        "fields": [
+          "shipment_no"
+        ],
+        "effect": "readonly"
+      },
+      "consumers": [
+        "meta/services/field_policy_engine.py:FieldPolicyEngine"
+      ],
+      "tests": [
+        "meta/tests/service/state/test_state_field_policy_all.py",
+        "meta/tests/service/field/test_field_policy.py"
+      ],
+      "last_change": {
+        "commit": "635be669",
+        "date": "2026-12-24",
+        "author": "Dev Agent (V061 staging)",
+        "subject": "feat(meta): 冲销档位与转单规则单源 M2（DTBO-05/06）"
+      }
+    },
+    {
+      "id": "transfer_shipment:state_field_policy:transfer_shipment_posted_readonly",
+      "object_id": "transfer_shipment",
+      "kind": "state_field_policy",
+      "schema": "transfer_shipment.yaml",
+      "path": "field_policies[1]",
+      "enabled": true,
+      "status": "enforced",
+      "domain": "inventory",
+      "layer": "L1_platform_schema",
+      "fingerprint": "377ec0c846ae87a04793185a0a9d5a4a0596ad27ab37457326ca64d34bc94023",
+      "summary": {
+        "effect": "readonly"
+      },
+      "consumers": [
+        "meta/services/field_policy_engine.py:FieldPolicyEngine"
+      ],
+      "tests": [
+        "meta/tests/service/state/test_state_field_policy_all.py",
+        "meta/tests/service/field/test_field_policy.py"
       ],
       "last_change": {
         "commit": "635be669",
@@ -59077,10 +63860,10 @@
         "meta/tests/service/deletion/test_deletion_service.py"
       ],
       "last_change": {
-        "commit": "fe3efba2",
-        "date": "2026-12-16",
+        "commit": "4b49f08f",
+        "date": "2026-12-25",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(schema): B17 rule id in YAML with snapshot guard and lint gate"
+        "subject": "feat(ptom): route task_events writes through single writer and declare derived fields"
       }
     }
   ]
