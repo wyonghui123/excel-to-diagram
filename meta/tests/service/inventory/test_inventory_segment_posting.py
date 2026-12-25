@@ -80,7 +80,7 @@ def _post(conn, qty, direction='in', segment=None, line_id=1,
         'source_line_id': line_id,
     }
     entry.update(segment or DEFAULT_SEGMENT)
-    return service.post([entry], {
+    return service.post_entries([entry], {
         'source_doc_type': 'test',
         'source_doc_id': 1,
         'source_event_key': event,

@@ -2491,7 +2491,7 @@ class OmniAfterSaleService:
                 'transaction_date': moment,
                 'remark': remark,
             }
-            result = posting.post([entry], source,
+            result = posting.post_entries([entry], source,
                                   allow_non_unrestricted=True,
                                   ignore_switch=False)
             created = result.get('transactions') or []

@@ -449,7 +449,7 @@ class ConsignmentConsumptionService:
             'source_line_id': _to_int(line.get('line_no')),
             'remark': '寄售直接消耗(%s)' % price.get('price_source'),
         }
-        result = self._posting_service().post([entry], {
+        result = self._posting_service().post_entries([entry], {
             'source_doc_type': 'consignment_consumption',
             'source_doc_id': _to_int(header.get('id')),
             'source_event_key': event_key,

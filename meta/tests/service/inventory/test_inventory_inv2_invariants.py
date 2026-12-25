@@ -33,7 +33,7 @@ def _conn(with_balance=10):
     # 归一为 0，与预留侧 batch_id 不一致导致 I9 投影匹配不到余额行。
     mark_batch_tracked(conn, ITEM_ID)
     if with_balance:
-        InventoryPostingService(MemDS(conn)).post([{
+        InventoryPostingService(MemDS(conn)).post_entries([{
             'transaction_type': 'RCV_PO',
             'transaction_date': '2026-11-04',
             'org_id': ORG_ID,

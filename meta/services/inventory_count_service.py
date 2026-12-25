@@ -584,7 +584,7 @@ class InventoryCountService:
                         'created_by': user_name,
                     })
 
-                result = self.posting.post(
+                result = self.posting.post_entries(
                     entries,
                     {
                         'source_doc_type': 'inventory_count',

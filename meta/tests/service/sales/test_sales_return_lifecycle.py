@@ -348,7 +348,7 @@ def test_post_is_idempotent_per_event_key(conn):
 def test_post_return_to_customer_is_net_zero_and_counted(conn):
     # 出库腿要求货物已在库，先预置 2（与 repair 用例同口径）
     svc = inv.posting_service(conn)
-    svc.post([{'transaction_type': 'RCV_PO',
+    svc.post_entries([{'transaction_type': 'RCV_PO',
                'transaction_date': '2026-12-01',
                'org_id': inv.ORG_ID,
                'location_id': inv.LOCATION_ID,
@@ -380,7 +380,7 @@ def test_post_return_to_customer_is_net_zero_and_counted(conn):
 
 def test_post_repair_moves_to_blocked(conn):
     svc = inv.posting_service(conn)
-    svc.post([{'transaction_type': 'RCV_PO',
+    svc.post_entries([{'transaction_type': 'RCV_PO',
                'transaction_date': '2026-12-01',
                'org_id': inv.ORG_ID,
                'location_id': inv.LOCATION_ID,

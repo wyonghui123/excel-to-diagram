@@ -44,7 +44,7 @@ def _seeded(status='released', enable=True):
 
 def _seed_stock(conn, qty=100.0):
     """期初库存：org2 / location9 / item900。"""
-    inv.posting_service(conn).post([{
+    inv.posting_service(conn).post_entries([{
         'transaction_type': 'OPENING',
         'transaction_date': '2026-11-01',
         'org_id': 2,

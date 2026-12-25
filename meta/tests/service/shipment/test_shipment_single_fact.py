@@ -276,7 +276,7 @@ def test_ship_confirm_rejects_when_posting_skipped(monkeypatch):
     svc, created = _staged_shipment(conn, qty=10)
 
     monkeypatch.setattr(
-        InventoryPostingService, 'post',
+        InventoryPostingService, 'post_entries',
         lambda self, entries, source: {'skipped': True})
     with pytest.raises(ShipmentError) as exc:
         svc.ship_confirm(created['id'])

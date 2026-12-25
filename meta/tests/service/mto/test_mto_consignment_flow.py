@@ -83,7 +83,7 @@ def _post(conn, qty, segment, direction='in', event='evt', line_id=1):
         'source_line_id': line_id,
     }
     entry.update(segment)
-    return InventoryPostingService(MemDS(conn)).post([entry], {
+    return InventoryPostingService(MemDS(conn)).post_entries([entry], {
         'source_doc_type': 'test',
         'source_doc_id': 1,
         'source_event_key': event,

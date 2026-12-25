@@ -1990,7 +1990,7 @@ class SubcontractService:
             if _blank(entry.get('uom_id')) and not _blank(entry.get('item_id')):
                 entry['uom_id'] = self._item_uom(entry['item_id'])
         try:
-            return self.posting.post(entries, source)
+            return self.posting.post_entries(entries, source)
         except InventoryError as error:
             if error.code == INV_NEGATIVE_STOCK:
                 raise SubcontractError(

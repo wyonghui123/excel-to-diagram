@@ -132,7 +132,7 @@ class _AdjustQtyExecutor:
             'source_line_id': 1,
             'remark': 'task_exception {0} {1}'.format(exception.get('id'), code),
         }
-        result = InventoryPostingService(ctx.data_source).post(
+        result = InventoryPostingService(ctx.data_source).post_entries(
             [entry],
             {'source_doc_type': 'case_action',
              'source_doc_id': action_id,

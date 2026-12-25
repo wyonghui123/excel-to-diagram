@@ -147,9 +147,9 @@ class RebateSettlementRunService:
         return {'estimated_gross': str(earned), 'estimated_net': str(earned)}
 
     # ------------------------------------------------------------ 正式运行
-    def post(self, execution_date: Any, contract_id: Any = None,
-             settlement_type: Optional[str] = None,
-             actor: Optional[str] = None) -> Dict[str, Any]:
+    def run_batch(self, execution_date: Any, contract_id: Any = None,
+                  settlement_type: Optional[str] = None,
+                  actor: Optional[str] = None) -> Dict[str, Any]:
         run = self._create_run(execution_date, contract_id, settlement_type,
                                actor)
         return self._execute(run, actor)
@@ -311,7 +311,7 @@ def post_handler(params: Dict[str, Any], context: Dict[str, Any]) -> Dict[str, A
     """挑单、加锁、生成结算单（created → posted）。"""
     inject_user_context()
     try:
-        result = RebateSettlementRunService().post(
+        result = RebateSettlementRunService().run_batch(
             _execution_date(params),
             params.get('contract_id'),
             params.get('settlement_type'),

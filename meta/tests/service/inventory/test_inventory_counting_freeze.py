@@ -60,7 +60,7 @@ def _daily(conn, direction='in', qty=5,
         'stock_status': 'unrestricted',
         'source_line_id': '1',
     }
-    return service.post([entry], {
+    return service.post_entries([entry], {
         'source_doc_type': 'receipt',
         'source_doc_id': 1,
         'source_event_key': 'daily:%d' % next(_seq),

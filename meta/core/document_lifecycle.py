@@ -446,7 +446,7 @@ class DocumentLifecycleService:
             'source_event_key': self._event_key(posting_decl, header, obj.id),
         }
         try:
-            result.posting = service.post(entries, source) or {}
+            result.posting = service.post_entries(entries, source) or {}
         except Exception as exc:  # noqa: BLE001 - 过账失败（库存/批次/开关）
             raise _StepFailure(STEP_POST, _domain_code(exc, 'POSTING_FAILED'),
                                _message_of(exc)) from exc

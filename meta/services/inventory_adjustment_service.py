@@ -253,7 +253,7 @@ class InventoryAdjustmentService:
             }
 
         def work(row: Dict[str, Any], context: Dict[str, Any]):
-            return self.posting.post(
+            return self.posting.post_entries(
                 context['entries'], context['source'],
                 allow_non_unrestricted=True,
                 allow_blocked_batch=True,

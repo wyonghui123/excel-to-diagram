@@ -103,7 +103,7 @@ class RebateSettlementHandler(TaskHandler):
         execution_date = params.get('as_of') or date.today().isoformat()
         actor = params.get('actor') or 'system'
         try:
-            result = service.post(execution_date, actor=actor)
+            result = service.run_batch(execution_date, actor=actor)
         except Exception as exc:  # noqa: BLE001 - 作业边界：整批失败返回错误信封
             logger.error('rebate_settlement handler failed: %s', exc)
             return TaskResult(success=False, error=str(exc))

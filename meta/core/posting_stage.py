@@ -148,7 +148,7 @@ def post_stage(ds, *, doc_type: str, doc_id: Any, stage: str, entries,
 
     from meta.core.hook_registry import get_hook
 
-    posted = get_hook('posting.ledger')(ds).post(entries, payload)
+    posted = get_hook('posting.ledger')(ds).post_entries(entries, payload)
     txns = _txn_map(ds, event_key, line_key)
     if edge_rule:
         _attach_edges(ds, platform_ds, edge_rule, entries, txns, line_key,

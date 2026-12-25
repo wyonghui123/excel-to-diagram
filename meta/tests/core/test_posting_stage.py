@@ -55,7 +55,7 @@ def posted(monkeypatch):
         self.ds.events[key] = list(calls[key])
         return {'skipped': False, 'reason': None}
 
-    monkeypatch.setattr(InventoryPostingService, 'post', fake_post)
+    monkeypatch.setattr(InventoryPostingService, 'post_entries', fake_post)
     return calls
 
 

@@ -584,7 +584,7 @@ class ProductionReportingService:
             'direction': 'in',
             'source_line_id': output_line_id,
         }
-        result = self.posting.post(
+        result = self.posting.post_entries(
             [entry],
             {'source_doc_type': RCV_DOC_TYPE,
              'source_doc_id': output_row_id,
@@ -625,7 +625,7 @@ class ProductionReportingService:
             'direction': 'in',
             'source_line_id': output_line_id,
         }
-        result = self.posting.post(
+        result = self.posting.post_entries(
             [entry],
             {'source_doc_type': RCV_DOC_TYPE,
              'source_doc_id': output_row_id,
@@ -693,7 +693,7 @@ class ProductionReportingService:
             return []
         # P1-4：倒冲过账前校验累计消耗 vs 组件需求量
         self._assert_consumption_tolerance(header, operation, entries, trace_id)
-        result = self.posting.post(
+        result = self.posting.post_entries(
             entries,
             {'source_doc_type': ISSUE_DOC_TYPE,
              'source_doc_id': header.get('task_id'),

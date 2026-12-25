@@ -854,7 +854,7 @@ def test_run_service_check_and_post(ds):
     assert checked['rows'][0]['action'] == 'would_settle'
     assert _d(checked['rows'][0]['estimated_gross']) == Decimal('10')
 
-    result = run_service.post('2026-01-31', actor='tester')
+    result = run_service.run_batch('2026-01-31', actor='tester')
     run = result['run']
     assert run['status'] == 'posted'
     assert run['total_count'] == 1

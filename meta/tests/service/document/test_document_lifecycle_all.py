@@ -74,7 +74,7 @@ class _FakePosting:
     def __init__(self):
         self.calls = []
 
-    def post(self, entries, source, **kwargs):
+    def post_entries(self, entries, source, **kwargs):
         self.calls.append((entries, source))
         return {'created': len(entries)}
 

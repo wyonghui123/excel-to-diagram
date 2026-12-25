@@ -738,7 +738,7 @@ class ShipmentService:
                 header.get('delivery_no') or '', txn_label),
         }
         try:
-            result = InventoryPostingService(self.ds).post(entries, source)
+            result = InventoryPostingService(self.ds).post_entries(entries, source)
         except InventoryError as exc:
             raise ShipmentError(exc.message, field_name='inventory',
                                 rule=exc.code) from exc

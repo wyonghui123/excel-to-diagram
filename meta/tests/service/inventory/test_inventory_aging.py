@@ -122,7 +122,7 @@ def test_t2_receipt_sets_first_received_date():
     conn = inv.seed()
     svc = inv.posting_service(conn)
 
-    svc.post([_entry()], _source())
+    svc.post_entries([_entry()], _source())
 
     balance = _balance(conn)
     assert balance['qty_on_hand'] == 10.0
@@ -132,8 +132,8 @@ def test_t2_receipt_sets_first_received_date():
 def test_t3_later_receipt_does_not_move_date_forward():
     conn = inv.seed()
     svc = inv.posting_service(conn)
-    svc.post([_entry()], _source())
-    svc.post([_entry(transaction_date='2026-11-05', qty=5.0,
+    svc.post_entries([_entry()], _source())
+    svc.post_entries([_entry(transaction_date='2026-11-05', qty=5.0,
                      source_line_id=2)],
              _source(source_event_key='receipt:1:post:2',
                      transaction_date='2026-11-05'))
@@ -146,8 +146,8 @@ def test_t3_later_receipt_does_not_move_date_forward():
 def test_t4_backdated_receipt_moves_date_earlier():
     conn = inv.seed()
     svc = inv.posting_service(conn)
-    svc.post([_entry()], _source())
-    svc.post([_entry(transaction_date='2026-10-20', qty=2.0,
+    svc.post_entries([_entry()], _source())
+    svc.post_entries([_entry(transaction_date='2026-10-20', qty=2.0,
                      source_line_id=2)],
              _source(source_event_key='receipt:1:post:2',
                      transaction_date='2026-10-20'))
@@ -160,8 +160,8 @@ def test_t4_backdated_receipt_moves_date_earlier():
 def test_t5_outbound_does_not_change_date():
     conn = inv.seed()
     svc = inv.posting_service(conn)
-    svc.post([_entry()], _source())
-    svc.post([_entry(transaction_type='ISSUE_TO_SHIP', direction='out',
+    svc.post_entries([_entry()], _source())
+    svc.post_entries([_entry(transaction_type='ISSUE_TO_SHIP', direction='out',
                      transaction_date='2026-11-03', qty=3.0,
                      source_line_id=2)],
              _source(source_event_key='issue:1:post',
@@ -175,8 +175,8 @@ def test_t5_outbound_does_not_change_date():
 def test_t6_zeroed_balance_clears_date():
     conn = inv.seed()
     svc = inv.posting_service(conn)
-    svc.post([_entry(qty=4.0)], _source())
-    svc.post([_entry(transaction_type='ISSUE_TO_SHIP', direction='out',
+    svc.post_entries([_entry(qty=4.0)], _source())
+    svc.post_entries([_entry(transaction_type='ISSUE_TO_SHIP', direction='out',
                      qty=4.0, source_line_id=2)],
              _source(source_event_key='issue:1:post'))
 
@@ -188,11 +188,11 @@ def test_t6_zeroed_balance_clears_date():
 def test_t7_receipt_after_zero_restarts_date():
     conn = inv.seed()
     svc = inv.posting_service(conn)
-    svc.post([_entry(qty=4.0)], _source())
-    svc.post([_entry(transaction_type='ISSUE_TO_SHIP', direction='out',
+    svc.post_entries([_entry(qty=4.0)], _source())
+    svc.post_entries([_entry(transaction_type='ISSUE_TO_SHIP', direction='out',
                      qty=4.0, source_line_id=2)],
              _source(source_event_key='issue:1:post'))
-    svc.post([_entry(transaction_date='2026-11-09', qty=4.0,
+    svc.post_entries([_entry(transaction_date='2026-11-09', qty=4.0,
                      source_line_id=3)],
              _source(source_event_key='receipt:1:post:3',
                      transaction_date='2026-11-09'))
@@ -205,7 +205,7 @@ def test_t7_receipt_after_zero_restarts_date():
 def test_t8_full_reversal_clears_date():
     conn = inv.seed()
     svc = inv.posting_service(conn)
-    svc.post([_entry()], _source())
+    svc.post_entries([_entry()], _source())
     original = _rows(conn, 'SELECT * FROM inventory_transactions')[0]
 
     svc.reverse([original['id']], _source(
@@ -219,8 +219,8 @@ def test_t8_full_reversal_clears_date():
 def test_t9_reversal_of_outbound_does_not_form_new_layer():
     conn = inv.seed()
     svc = inv.posting_service(conn)
-    svc.post([_entry()], _source())
-    svc.post([_entry(transaction_type='ISSUE_TO_SHIP', direction='out',
+    svc.post_entries([_entry()], _source())
+    svc.post_entries([_entry(transaction_type='ISSUE_TO_SHIP', direction='out',
                      transaction_date='2026-11-03', qty=5.0,
                      source_line_id=2)],
              _source(source_event_key='issue:1:post',
@@ -241,12 +241,12 @@ def test_t9_reversal_of_outbound_does_not_form_new_layer():
 def test_t10_rebuild_keeps_same_date():
     conn = inv.seed()
     svc = inv.posting_service(conn)
-    svc.post([_entry()], _source())
-    svc.post([_entry(transaction_date='2026-11-05', qty=5.0,
+    svc.post_entries([_entry()], _source())
+    svc.post_entries([_entry(transaction_date='2026-11-05', qty=5.0,
                      source_line_id=2)],
              _source(source_event_key='receipt:1:post:2',
                      transaction_date='2026-11-05'))
-    svc.post([_entry(transaction_type='ISSUE_TO_SHIP', direction='out',
+    svc.post_entries([_entry(transaction_type='ISSUE_TO_SHIP', direction='out',
                      transaction_date='2026-11-06', qty=3.0,
                      source_line_id=3)],
              _source(source_event_key='issue:1:post',
@@ -320,13 +320,13 @@ def test_t12_negative_qty_goes_unassigned_and_sums_stay_equal():
 def test_t13_detail_replays_layers_and_reconciles():
     conn = inv.seed()
     svc = inv.posting_service(conn)
-    svc.post([_entry(qty=10.0)], _source())
-    svc.post([_entry(transaction_type='ISSUE_TO_SHIP', direction='out',
+    svc.post_entries([_entry(qty=10.0)], _source())
+    svc.post_entries([_entry(transaction_type='ISSUE_TO_SHIP', direction='out',
                      transaction_date='2026-11-03', qty=4.0,
                      source_line_id=2)],
              _source(source_event_key='issue:1:post',
                      transaction_date='2026-11-03'))
-    svc.post([_entry(transaction_date='2026-11-05', qty=6.0,
+    svc.post_entries([_entry(transaction_date='2026-11-05', qty=6.0,
                      source_line_id=3)],
              _source(source_event_key='receipt:1:post:3',
                      transaction_date='2026-11-05'))
@@ -347,7 +347,7 @@ def test_t14_transaction_date_is_truncated_to_day():
     conn = inv.seed()
     svc = inv.posting_service(conn)
 
-    svc.post([_entry(transaction_date='2026-11-01 14:30:00')],
+    svc.post_entries([_entry(transaction_date='2026-11-01 14:30:00')],
              _source(transaction_date='2026-11-01 14:30:00'))
 
     balance = _balance(conn)
@@ -492,8 +492,8 @@ def _api_client(monkeypatch, conn):
 def _api_conn():
     conn = inv.seed()
     svc = inv.posting_service(conn)
-    svc.post([_entry(qty=10.0)], _source())
-    svc.post([_entry(transaction_type='ISSUE_TO_SHIP', direction='out',
+    svc.post_entries([_entry(qty=10.0)], _source())
+    svc.post_entries([_entry(transaction_type='ISSUE_TO_SHIP', direction='out',
                      transaction_date='2026-11-03', qty=4.0,
                      source_line_id=2)],
              _source(source_event_key='issue:1:post',

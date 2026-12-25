@@ -488,7 +488,7 @@ def _post(conn, segment):
         'stock_status': 'unrestricted', 'source_line_id': 1,
     }
     entry.update(segment)
-    InventoryPostingService(MemDS(conn)).post([entry], {
+    InventoryPostingService(MemDS(conn)).post_entries([entry], {
         'source_doc_type': 'test', 'source_doc_id': 1,
         'source_event_key': 'evt-g8', 'transaction_date': '2026-11-04',
     })
