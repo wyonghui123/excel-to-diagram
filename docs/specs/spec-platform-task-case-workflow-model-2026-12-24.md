@@ -1093,6 +1093,7 @@ python d:\filework\test.py --file meta/tests/architecture/test_ptom_gate.py,meta
 ## 14. 剩余两项收敛实现方案细化（M3-R 专项，待评审；2026-12-25）
 
 > 范围 = §13.2 P3 剩余专项：① `journey_tasks` 与入离职流程并轨（MM-05）；② 渠道 17+5（含 2 个 `after_sale_*` 共 24 值）迁出告警模块（MM-06）。
+> **2026-12-25 复审修订**：§14.3 按「单一事实 + 元数据模型驱动」对目标模型、配置真源、tasks 映射、迁移编号与门禁作了修订；§14.1/§14.2 与 §14.3 冲突处，**以 §14.3 为准**（§14.1.1/§14.2.1 现状证据仍有效）。
 > 原则：零 DDL 优先；每批独立 commit 可 revert；迁移文件不碰历史（v590/v609/v614/v693 只读）；`migration_policy`/`migration_lint` 契约齐全（`migrate_pg`/`requires_tables`/`prerequisites`/`verify`/`rollback`）；测试唯一入口 `python d:\filework\test.py --file ...`；每项须评审通过后才写 migration / 执行数据迁移。
 
 ### 14.1 MM-05：`journey_tasks` 与入离职流程并轨
@@ -1227,6 +1228,96 @@ python d:\filework\test.py --file meta/tests/architecture/test_ptom_gate.py,meta
 4. severity / action_required / assignee_role 的逐值映射与通知订阅规则归属（`alert_types.yaml` vs notification rules）。
 5. PTOM-11 `frozen_buckets/channel_alert` 解除冻结与 `alert_types.yaml` 新清单校验规则（需同步改 `ptom_gate._check_ptom11` 映射）。
 6. 存量 `tasks` 只读投影保留期限（1 个版本后是否物理清理、是否保留审计快照）。
+
+### 14.3 单一事实 + 元数据模型驱动复审修订（2026-12-25；冲突处以本节为准）
+
+**复审基线**：`meta/schemas/*.yaml` 是对象/字段/取值/状态声明真源；`enum_types/enum_values`、`task_kind_profiles` 等经迁移播种的元数据表是运行期配置真源；`schema_lint.build_enum_truth`、`sync_schema`、`declaration_gate`、`state_field_matrix`/`state_codes`、`ptom_gate` 为门禁/生成链。**同一事实只允许一处声明，其余读取/派生/生成获得**；禁止用 `meta/config/*.yaml` 或 Python 常量再抄一份受管元数据。
+
+#### 14.3.1 复审结论矩阵（R1–R12）
+
+| # | 原方案（§14.1/14.2） | 复审问题（SSOT / 元数据驱动） | 修订（以此为准） |
+|---|---|---|---|
+| R1 | 渠道：新增 `meta/config/alert_types.yaml` 手写 24 行（label/color/severity/action_required/assignee_role/legacy_task_kind） | 与 `task.yaml` `task_kind.enum_values`（24 值 label/color）、`task_kind_profiles`（label/category/result_profile/is_enabled）重复声明同一事实；YAML 无租户/启停/审计，运行时三源必然漂移；`legacy_task_kind` 恒等映射属冗余列 | **撤销 YAML 方案**。告警类型 = 元数据对象：`alert_type` 枚举码**沿用原 task_kind 24 值（1:1 恒等，不设映射列）**，枚举真值声明在新 schema `meta/schemas/alert_event.yaml` 的 `alert_type` 字段 `enum_values`（label/color 从旧枚举迁移复制，旧值同步删除）；行为属性落配置元数据对象 `alert_type_profiles`（与 `task_kind_profiles` 同构，见 14.3.2）；运行时只读配置表（`is_enabled` 校验），不读 YAML/Python 常量；新增门禁：`alert_type_profiles.alert_type` ↔ `alert_type` 枚举 **1:1 全覆盖**（无孤儿/缺失） |
+| R2 | 渠道：告警事件落 `change_events`，给该表加 `severity/acknowledged_by/acknowledged_at/dedupe_key` 列 | ① `change_events.status` 是投递状态（`pending/processing/delivered/failed`）且带 `retry_count/retention_until/channels/archive`，本质是 **outbox 投递账**；② 业务字段塞 `payload` = 无 schema 的字段堆砌，无状态机/无权限/无门禁校验；③ `spec-notification-task-alert.md` §6.1「alert=change_event+severity+ack」写于 `change_events` 演进为投递 outbox 之前，与现状冲突 | **不改 `change_events` 表结构、不在其上承载告警业务状态**（它只做通知投递账）。新增一等元数据对象 `alert_event`（表 `alert_events`，schema YAML 声明字段/`states`/`transitions`/索引/审计/租户），作为告警唯一事实与处理状态真源（字段见 14.3.2）；告警创建后发既有通知管道（写 `change_events` 仅投递，不改其语义） |
+| R3 | 渠道：统一 `task_kind='alert_followup'` 派生任务（`uuid5('alert:'+dedupe_key)`），旧 tasks 保留只读投影 | ① 现网渠道写者约定 `tasks.id = tasks.code = 业务幂等键`（如 `channel_inventory_sync_service._task`：`'id': code, 'code': code`），`origin_key` 才是 schema 声明的幂等键（`task.yaml` L426-432）；改为 uuid5 直接违背「ID/幂等键不变」；② 新告警再写 tasks → `alert_event` 与 `tasks` 两套状态机/双写一致性；③ 未定「处理状态谁是唯一真源」 | **不新增 `alert_followup` task_kind，不为新告警派生 tasks**。`alert_event.status`（状态机）是告警处理的**唯一状态真源**；工作台/读方统一读 `alert_event`（或只读视图）。存量 24 类 `tasks` 仅作**只读投影保留 1 个版本**：迁移以 `tasks.id`（= `code` = 幂等键）原样回链 `alert_event.alert_key`，**不改存量 tasks 的 id/code/status**；旧 `task_kind_profiles` 24 行先 `is_enabled=0`，下个版本删除 |
+| R4 | 渠道与 §14.1：迁移编号冲突（`v694` 同时用于 change_event 加列与 D2 journey；`v695` 同时用于 S5 与 journey） | 迁移序号/契约无单一分配表 | 统一分配（唯一）：`v694` = MM-05 D2 journey checklist（**仅评审选 D2 时启用**）；`v695` = MM-06 S1 `alert_event` + `alert_type_profiles` 建表/种子；`v696` = MM-06 S2 存量迁移 + 旧投影标记；`v697` = MM-06 S5 枚举/桶收口；每个迁移必须具备 `MIGRATION_NAME/requires_tables/prerequisites/migrate/migrate_pg/verify/rollback` |
+| R5 | 渠道：`task_kind_policy.buckets.channel_alert` 清空/移除 | 桶清单与枚举清单双向覆盖靠 gate 比对；引入 `alert_type` 后需声明其枚举真值来源，否则出现第四份手写列表 | PTOM-11 修订：`task.yaml` 删除 24 值、`task_kind_policy.frozen_buckets/buckets` 移除 `channel_alert`（禁止留空壳/白名单回填）；`alert_type` 枚举真值纳入 `schema_lint.build_enum_truth` 校验链（枚举值 ↔ `alert_type_profiles` 1:1 ↔ 迁移种子一致）；不再手写 `alert_types.yaml` |
+| R6 | 渠道：读方 `omni_read_model_service`/`omni_kpi_service`/`omni_store_fulfillment_service`/前端各自改 | 读方各自拼装/`task_kind LIKE 'channel%'` 前缀假设 → 口径二源、漏 `after_sale_*` 等非 `channel_` 值 | 读方统一经唯一查询入口 `AlertEventReadModel`（按 `alert_type/severity/status/biz_type/biz_id` 维度，`alert_types` 标签/颜色由元数据值帮助驱动，不硬编码）；KPI 按 `alert_type_profiles` 的 `severity`/分类派生；禁新增 `task_kind LIKE 'channel%'` 类前缀查询（门禁） |
+| R7 | journey：新增 `meta/config/journey_templates.yaml` 承载模板（J3） | 模板是业务配置（租户可调/启停/审计），YAML 无租户/版本/审计；`JOURNEY_TEMPLATES` Python 常量与 `JOURNEY_TYPES`、`journey.yaml` 枚举多处重复；`journey_task.task_code` **无受控枚举真源**（仅 description 提标准码）；`mobility` 缺模板正是无覆盖门禁的后果 | **撤销 YAML 方案**。① `journey_template_item` 配置元数据对象（configuration，字段：`journey_type`、`task_code`、`assignee_role`、`due_days`、`is_blocking`、`sort_order`、`is_enabled`、`tenant_id`、`created_at`；唯一键 `(tenant_id, journey_type, task_code)`；`task_name` 默认取 `task_code` 码表 label，不重复存）；② `journey_task.task_code` 建受控枚举（`journey_task.yaml` inline `enum_values` 9 值，或 `enum_type_id: journey_task_code` 单一真源）；③ `journey_type` 唯一真源 = `journey.yaml` 枚举，**删除 Python `JOURNEY_TYPES` 常量**（改读元数据）；④ 新门禁（配置↔枚举覆盖，与 R1 同型）：`journey_type` 枚举值必须被模板集合覆盖或显式声明空模板；模板 `task_code` ⊆ `journey_task_code` 枚举 |
+| R8 | journey：`journey_service` 手写状态判断与直接 `UPDATE status`（无 `transitions` 声明） | `journey.yaml`/`journey_task.yaml` 只有 `states:` 目录、**无 `transitions:`**；而 `state_machine_loader` 唯一真源是顶层 `transitions`（legacy `rules[state_transition]` 兜底）；手写 if + UPDATE 使状态机不可见、无法被 `declaration_gate`/`state_field_matrix` 约束 | 为 `journey`/`journey_task` 补 `transitions:`（沿用 `task.yaml` 既有格式/键，不新增 schema 键）：journey（`submit/put_on_hold/resume/complete/force_complete/cancel`）；journey_task（`start/complete/skip/block/unblock/cancel`）；`journey_service` 改为经 `transition_engine.build_state_graph`/`state_machine_loader.get_state_machine` 校验后写 status；重放 `state_codes`/`state_field_matrix` 生成物；`test_status_write_boundary.py` 的 `journey_service.py: 2` 目标降到 0（白名单只减不增） |
+| R9 | journey：J4 流程→旅程状态同步写在 lifecycle service 的 if-else | `process_instance` 状态与 `journey` 状态两套真源，映射规则未声明化，散落各调用点 | 保留 `process_instance.status` 为流程唯一真源、`journey.status` 为旅程域状态；14.1.3 J4 映射表落为**声明式映射配置**（由流程事件监听器按映射调用 `journey_service` 状态机动作），lifecycle service 不硬编码映射；`force` 越权需权限+审计事件 |
+| R10 | journey D2：`tasks.id = uuid5(NS,'journey_task:%s')` + `origin_key='journey_task:<id>:<code>'`，`code` 未定义 | `origin_key` 语义是「来源单据+行+事件」唯一键；`tasks.code` 有 `^T-[0-9]+$` 人读编号规则（§7.3），不能混用业务幂等键；`tasks.id` 现网非告警惯例为 uuid4 | D2 映射修订：`tasks.id = uuid5(NS, 'journey_task:%d' % id)`；`origin_key = 'journey_task:%d' % id`（唯一，一行一 task）；`code` 按 schema 规则生成 `T-` 前缀人读编号（不填业务编码）；`title=task_name`、`due_at=due_date`、`task_kind='hr_journey_checklist'`（新增 1 值需同步 enum/profile/桶）、`inputs={journey_task_id, journey_id, task_code, assignee_role, is_blocking, legacy_status}` |
+| R11 | 共同：迁移期回指键写入 `tasks.inputs`/`payload` 并作为查询键 | `inputs`/`payload` 是无 schema 扩展篮，长期当外键/查询键等于 JSON 当关系库；数据关系不可被元数据/外键/索引约束 | 回指键只作 **1 个版本的兼容投影**（`tasks.inputs.alert_event_id` / `alert_event.legacy_task_id`），正式关系由元数据声明的关联字段承载（`alert_event.alert_key` ↔ `tasks.id` 恒等回链；D2 用 `tasks.origin_key` 反查）；新增读写测试断言不新增 `inputs` 未声明查询维度；下个版本清理临时键 |
+| R12 | 共同：验收只列测试与 ptom_gate | 缺元数据生成物/声明门禁验证，配置↔枚举漂移无兜底 | 验收统一追加：`schema_lint`、`sync_schema --check --against snapshot --tracked-only`、`declaration_gate`、`state_field_matrix`、`state_codes`、`ptom_gate --strict`、`metadata_gate --steps migration_policy,migration_lint`，以及新增的门禁单测（配置↔枚举 1:1、模板覆盖、跳过前缀查询扫描） |
+
+#### 14.3.2 修订后的告警对象模型（渠道，路线 X 推荐；撤销 §14.2.2 的 change_events 加列与 14.2.3 S1 加列 DDL）
+
+**路线 X（推荐）**：新增两个元数据对象；**路线 Y（备选，零新表）**：仅当评审拒绝新对象时启用——沿用 `change_events`（不改表，payload 规范字段）+ `meta/config/alert_types.yaml`（配一致性门禁 + 消费注册），承认 payload 非结构化、无状态机的代价。以下字段/状态表适用于路线 X：
+
+| 对象 | 字段（要点） | 状态机 / 索引 / 约束 |
+|---|---|---|
+| `alert_event`（表 `alert_events`，archetype 建议 `event_ledger` 或业务事件账；schema `meta/schemas/alert_event.yaml`） | `id`(auto_int PK)、`alert_key`(VARCHAR 200 NOT NULL，租户内唯一；= 旧 `tasks.id`/`code` 幂等键)、`alert_type`(受控枚举 24 值，沿用旧 task_kind 码)、`severity`(`critical/major/minor/info`)、`status`、`biz_type`(VARCHAR 60)、`biz_id`(VARCHAR 64)、`source`(VARCHAR 40)、`title`(VARCHAR 200)、`summary`(TEXT)、`payload`(TEXT JSON 上下文快照：旧 inputs/biz 维度，只读快照不作为查询维度)、`occurrences`(INTEGER default 1)、`first_seen_at`/`last_seen_at`、`acknowledged_by`/`acknowledged_at`、`resolved_by`/`resolved_at`、`legacy_task_id`(VARCHAR 200 可空，迁移回链)、`created_by`/`created_at`/`updated_by`/`updated_at`、`tenant_id` | `states`：`open`(initial) → `acknowledged` → `resolved`；`open/acknowledged` → `ignored`（终态）；`open/acknowledged` → `expired`（终态，超时回收）；`resolved` → `open`（重开，见 `transitions:` 声明）；唯一索引 `(tenant_id, alert_key)`；普通索引 `(tenant_id, alert_type, status)`、`(tenant_id, biz_type, biz_id)`、`(tenant_id, severity, status)`；`created_at`/`updated_at` |
+| `alert_type_profile`（表 `alert_type_profiles`，configuration 对象；schema `meta/schemas/alert_type_profile.yaml`） | `id`(auto_int)、`alert_type`(唯一，`value_help.enum_type_id: alert_type`，strict)、`severity`(枚举，默认值)、`action_required`(boolean)、`assignee_role`(VARCHAR 40)、`task_priority`(P0–P3，若业务保留外部订阅用)、`is_enabled`(boolean default true)、`created_at`、`tenant_id`；**不设 `legacy_task_kind`**（码恒等） | 唯一索引 `(tenant_id, alert_type)`；种子由 `v695` 从旧 `task.yaml` 24 值 + `task_kind_profiles`（label/category/result_profile/is_enabled）复制，severity/action_required 取 §14.2.2 建议初值经评审固化；`is_enabled=0` 表示停止接收该告警 |
+
+**单一真源/调用链（路线 X）**
+
+```
+业务服务（原 12 写者） → AlertEventService.report(alert_type, alert_key, biz_type, biz_id, payload, severity?)
+    ├─ 读 alert_type_profiles（is_enabled/severity/action_required/assignee_role）← 唯一配置真源
+    ├─ upsert alert_events by (tenant_id, alert_key)：存在→occurrences+1、last_seen_at、按规则重开；新建→status=open
+    ├─ 发通知/事件：写 change_events（仅投递账）+ notification 规则/收件箱（沿用消息中心；action_required 只影响通知策略，不派生 tasks）
+    └─ 状态流转：AlertEventService.transition(id, action, actor) → 读 alert_event.yaml transitions 校验 → 更新 status/ack/resolved 字段（唯一状态真源）
+读方：AlertEventReadModel（列表/详情/KPI/门店工作台）→ 读 alert_events + alert_type_profiles；旧 tasks 告警行经只读视图兼容 1 个版本
+```
+
+**迁移编号与批次修订（取代 §14.2.3 的 S1–S5 编号/加列内容）**
+
+| 批次/编号 | 内容 | 验收 |
+|---|---|---|
+| S1 / `v695__alert_event_objects.py` | 建表 `alert_events` + `alert_type_profiles`（DDL 与 schema 生成一致）、索引、种子（24 alert_type profile）；`alert_event.yaml`/`alert_type_profile.yaml` 新 schema 对象并登记 PTOM/BO 能力/租户表清单等生成物；`AlertEventService` + `AlertEventReadModel` | `schema_lint`、`sync_schema --check`、`declaration_gate`、`state_field_matrix`、`state_codes`、`ptom_gate --strict`、`metadata_gate --steps migration_policy,migration_lint`、迁移/S1 测试 |
+| S2 / `v696__channel_alert_event_backfill.py` | 存量 24 类 `tasks` → `alert_events` 回填（`alert_key=tasks.id`、`alert_type=old task_kind`、`legacy_task_id=tasks.id`、`payload` 保留旧 `inputs`/status 快照、`first_seen_at=created_at`）；`task_kind_profiles` 24 行 `is_enabled=0`；**不改存量 tasks 行**；`verify` 计数一对一/幂等键唯一/无孤儿；`rollback` 仅删 `source='v696'` 回填行并恢复 profile 启用 | 迁移测试（正向/幂等/verify/rollback）+ 只读投影兼容测试 |
+| S3 写者切换 | 12 个写者（清单见 §14.2.1）改 `AlertEventService.report(alert_type=原 task_kind, alert_key=原 code, ...)`；同 `ds` 事务；不再写 `tasks`；`change_events` 仍由通知管道投递 | §14.2.5 服务回归集全绿 |
+| S4 读方切换 | `omni_read_model_service`/`omni_kpi_service`/`omni_store_fulfillment_service`/前端（如有）改读 `AlertEventReadModel`；旧 tasks 只读投影兼容 1 版本；移除 `LIKE 'channel%'` 与硬编码标签/颜色 | 读模型/KPI/工作台测试；禁前缀查询门禁单测 |
+| S5 / `v697__task_kind_channel_alert_retire.py` | `task.yaml` 删 24 值 + `generated_schema.sql` CHECK 重建（53→29 值）；`ptom_governance` 移出 `channel_alert` 桶；删除 `task_kind_profiles` 24 行；PTOM-11 纳入 `alert_type` 枚举真值校验；禁写门禁（24 值不得再入 `tasks.task_kind`） | `ptom_gate --strict`、迁移测试、枚举真值测试 |
+
+> 注：§14.2.2 的 24 值 severity/action_required 建议表保留为 `alert_type_profiles` 种子初值输入（评审固化）；§14.2.3 的 S1「change_events 加列」与 S2「tasks.inputs.alert_event_id 回指」按 R2/R3/R11 撤销（改由 `alert_event.legacy_task_id` 单向回链）。
+
+#### 14.3.3 修订后的旅程对象模型（MM-05，以 R7–R10 为准）
+
+| 真源 | 声明位置 | 派生/消费 |
+|---|---|---|
+| 旅程/清单状态机（含合法转换动作） | `journey.yaml` `states:`+新增 `transitions:`；`journey_task.yaml` `states:`+新增 `transitions:`（task.yaml 既有键） | `state_machine_loader`/`transition_engine` 校验；`state_codes`/`state_field_matrix` 生成物；`journey_service` 写 status 前校验（不手写 if） |
+| `journey_type` 枚举（4 值含 mobility） | `journey.yaml` 字段 `journey_type.enum_values`（唯一） | 删除 Python `JOURNEY_TYPES`；模板覆盖校验读该枚举；`journey_template_item.journey_type` 用 enum 值帮助 |
+| `journey_task.task_code` 码表（9 值） | `journey_task.yaml` `task_code` inline `enum_values` 或 `enum_type_id: journey_task_code`（唯一） | 模板项只存 `task_code`（label 取码表）；`create_journey` 校验；模板覆盖门禁 |
+| 旅程模板项（journey_type × task_code × assignee_role × due_days × is_blocking） | 配置元数据对象 `journey_template_item`（schema `meta/schemas/journey_template_item.yaml`，configuration + tenant sharing；唯一 `(tenant_id, journey_type, task_code)`） | `create_journey` 读配置生成清单（同 `task_kind_profile` 读取模式）；`is_blocking` 仍为离场阻断唯一字段；`mobility` 模板补齐或显式空 ⊂ 门禁覆盖 |
+| 流程实例状态 | `process_instance.status`（既有状态机，唯一） | 流程事件监听器按声明映射（§14.1.3 J4 表）调用 journey 状态机动作；lifecycle service 不手写映射 |
+
+**J 批次修订（叠在 §14.1.3 上）**
+
+- J0（新增，前置）：补 `journey.yaml`/`journey_task.yaml` `transitions:` → 改 `journey_service` 走统一状态机 → 重放 `state_codes`/`state_field_matrix` → `test_status_write_boundary.py` journey 直写计数降 0（零 DDL、不新增 schema 键）。
+- J1：保留（文档/语义收口 + `blocking_flag` 基线清空）。
+- J2：保留 + 新增「`journey_tasks` 仅 `journey_service.py` 可写、禁扩执行内核字段」。
+- J3：按 R7 改为「`journey_template_item` 配置对象 + `task_code` 枚举真源 + 删 `JOURNEY_TEMPLATES`/`JOURNEY_TYPES` 常量 + 覆盖门禁」（取代 YAML 方案）。
+- J4：按 R9 改为「流程事件监听器 + 声明映射」接入状态机，含 `journey_blocking_gate=warn|enforce` 开关与审计。
+- J5：D1 终态（`process_checklist` 原型归类）/D2 探针（`v694` 迁移按 R10 修订）二选一；D2 迁移与 MM-06 `v695`–`v697` 编号不冲突。
+
+#### 14.3.4 新增门禁与验收（R12）
+
+| 门禁/测试 | 校验内容 |
+|---|---|
+| `test_alert_metadata_guard.py`（新） | `alert_type` 枚举 ↔ `alert_type_profiles` 1:1 全覆盖；`is_enabled` 默认值；无孤儿 profile；`alert_events.alert_key` 租户唯一索引存在 |
+| `test_journey_metadata_guard.py`（新） | `journey_type` 枚举 ⊆ 模板覆盖集合（允许显式空）；模板 `task_code` ⊆ `journey_task_code` 枚举；`journey_service` 不再直接 `UPDATE ... SET status`（走状态机） |
+| 查询扫描门禁（并入既有 architecture 守卫） | 禁止 `task_kind LIKE 'channel%'` 前缀查询；禁止 24 值再写 `tasks.task_kind` |
+| 生成物链 | `sync_schema --generate`（`generated_schema.sql` / `_pg.sql`）、`state_codes`、`state_field_matrix`、`declaration_gate`、`rule_catalog`、`rule_execution_matrix`、`bo_capability_matrix`、`gen_specs_index.py` 全部重放一致 |
+| 迁移契约 | `metadata_gate --steps migration_policy,migration_lint`：`v694`–`v697` 契约齐全、无 `sqlite_master` 字面量、`migrate_pg` 走 pg shim、单事务、幂等重放 no-op、`verify`/`rollback` 测试覆盖 |
+
+#### 14.3.5 待评审决策（更新 §14.1.2 / §14.2.6）
+
+1. 渠道载体：**路线 X（推荐，新增 `alert_event` + `alert_type_profiles` 两元数据对象，change_events 不改）** vs 路线 Y（零新表，`change_events` payload + `alert_types.yaml` + 一致性门禁）。
+2. 渠道旧数据：存量 24 类 tasks 只读投影保留 1 个版本后是否物理清理（倾向保留审计快照，不物理删）。
+3. journey：D1（推荐，流程清单子表 + `process_checklist` 归类）vs D2（并入 tasks，按 R10 映射 + `v694`）。
+4. 新增配置对象命名/归属：`alert_type_profile` / `journey_template_item` 的 `master_data_profile.domain`、菜单/权限是否开放（configuration 对象是否 `skip_auto_menu` 由评审定）。
+5. `journey_blocking_gate` 默认值（`warn` 灰度 → `enforce`）与 `force` 权限授予对象。
 
 ---
 
