@@ -65,9 +65,11 @@ def test_start_run_scope_deny_and_policy_decision(db):
     except AgentGovernanceError as exc:
         denied = exc
     assert denied is not None and denied.code == ac.AGENT_SCOPE_DENIED
-    decisions = db.ds.query(
-        'SELECT * FROM governance_policy_decisions WHERE subject_type = ? '
-        'AND reason_codes_json LIKE ?', ('agent', '%AGENT_SCOPE_DENIED%'))
+    rows = db.ds.query(
+        'SELECT * FROM governance_policy_decisions WHERE subject_type = ?',
+        ('agent',))
+    decisions = [r for r in (dict(x) for x in rows)
+                 if 'AGENT_SCOPE_DENIED' in str(r.get('reason_codes_json') or '')]
     assert len(decisions) >= 1
 
     run = svc.start_run(

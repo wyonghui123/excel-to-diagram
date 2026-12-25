@@ -35,6 +35,18 @@ def _conn():
         _tds.make_ds(Path(tempfile.mkdtemp(prefix='mtd_snap_')), 'mem.db'))
 
 
+@pytest.fixture(autouse=True)
+def _fixture_tables_system_scope():
+    """夹具临时表 snap_demo/parties/carriers 不在租户分类表内，PG 严格守卫下走系统作用域。"""
+    from meta.core import db_backends as _db
+    if _tds.current_backend() == _db.BACKEND_SQLITE:
+        yield
+        return
+    from meta.core.tenant_context import system_scope
+    with system_scope('test-masterdata-snapshot-fixture'):
+        yield
+
+
 @pytest.fixture
 def ds():
     conn = _conn()
