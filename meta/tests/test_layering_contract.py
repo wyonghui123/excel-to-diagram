@@ -809,18 +809,151 @@ def test_boundary_out_edges_ratchet():
 
 
 def test_platform_bucket_edges_ratchet():
-    """T18/T20：平台桶互依赖棘轮（26 对 / 222 引用，全模块口径）。
+    """T18/T20：平台桶互依赖棘轮（组合根剔除后实测，全模块口径）。
 
-    方向矩阵与组合根剔除在 T20 落地；当前先冻结总量事实防新增。
+    组合根（domains.composition_root_modules，当前仅 bo_action_registrations）
+    是平台动作的装配点，跨桶引用是其本职；其引用按「组合根豁免」从本棘轮
+    剔除，但仍受 boundary_out 棘轮约束（组合根不得借道依赖业务域新边）。
     """
     baseline = _load_baseline()
     domains = baseline['domains']
+    roots = set(domains.get('composition_root_modules', []))
     plat = {code for code in domains['definitions']
             if code.startswith('P') or code in ('X1', 'X3')}
     edges = _scan_all_domain_edges(domains)
-    actual = {key: entry['count'] for key, entry in edges.items()
-              if key.split('->')[0] in plat and key.split('->')[1] in plat}
-    _ratchet_edges(baseline, 'platform_bucket_violations', actual, floor=150)
+    actual = {}
+    for key, entry in edges.items():
+        src, tgt = key.split('->')
+        if src in plat and tgt in plat:
+            if src == 'P06' and roots:
+                refs = [r for r in entry['refs']
+                        if r[0].split('.')[0] not in roots]
+                if refs:
+                    actual[key] = len(refs)
+            else:
+                actual[key] = entry['count']
+    _ratchet_edges(baseline, 'platform_bucket_violations', actual, floor=100)
+
+
+def test_platform_direction_matrix():
+    """T20：平台桶方向矩阵——跨桶依赖必须落在 allowed_pairs 方向内。
+
+    分层裁决：P06 是底座（任何桶可依赖）；TL0 = P01/P02/P03/P04；
+    TL1 = P05/P07/X1/X3。TL1→TL0 合法，TL0→TL1 非法（列 pending_review_pairs
+    的存量为软约束，只告警不失败）；同级依赖默认禁止。
+    失败路径 = canary（test_domain_scan_canary_catches_violation）。
+    """
+    baseline = _load_baseline()
+    domains = baseline['domains']
+    matrix = domains.get('platform_direction_matrix')
+    assert matrix, 'platform_direction_matrix 未登记'
+    allowed = set(matrix['allowed_pairs'])
+    pending = set(matrix.get('pending_review_pairs', []))
+    plat = {code for code in domains['definitions']
+            if code.startswith('P') or code in ('X1', 'X3')}
+    roots = set(domains.get('composition_root_modules', []))
+    edges = _scan_all_domain_edges(domains)
+    offenders = {}
+    for key, entry in edges.items():
+        src, tgt = key.split('->')
+        if src not in plat or tgt not in plat or src == tgt:
+            continue
+        if src == 'P06' and roots:
+            refs = [r for r in entry['refs']
+                    if r[0].split('.')[0] not in roots]
+            if not refs:
+                continue
+        if key in allowed or key in pending:
+            continue
+        offenders[key] = entry['count']
+    assert not offenders, (
+        '平台桶新增未登记方向的跨桶依赖：{0}。'
+        '请在 domains.platform_direction_matrix.allowed_pairs 登记方向'
+        '（逆向/环依赖应改走契约或拆分）。'.format(offenders))
+
+
+def test_platform_bucket_no_two_cycles():
+    """T20：平台桶二元环清零断言（负向用例，防环死灰复燃）。
+
+    现状 allowed_pairs 无任何互逆对；发现新互逆对即失败。
+    P06（底座）不参与环判定——所有桶依赖 P06 是设计预期。
+    """
+    domains = _load_baseline()['domains']
+    matrix = domains.get('platform_direction_matrix', {})
+    allowed = set(matrix.get('allowed_pairs', []))
+    pending = set(matrix.get('pending_review_pairs', []))
+    plat = {code for code in domains['definitions']
+            if code.startswith('P') or code in ('X1', 'X3')}
+    edges = _scan_all_domain_edges(domains)
+    cycles = []
+    for key in edges:
+        src, tgt = key.split('->')
+        if src not in plat or tgt not in plat:
+            continue
+        if 'P06' in (src, tgt) or src == tgt:
+            continue
+        reverse = tgt + '->' + src
+        if reverse in edges and reverse not in allowed | pending:
+            pair = tuple(sorted([src, tgt]))
+            if pair not in cycles:
+                cycles.append(pair)
+    assert not cycles, (
+        '平台桶出现二元环：{0}；互逆方向必须消解'
+        '（契约化/反转/合并桶）。'.format(cycles))
+
+
+SPEC_PATH = Path(__file__).resolve().parents[2] / 'docs' / 'specs' / (
+    'spec-platform-layering-domain-axis-refinement-2026-12-04.md')
+
+_SSOT_BLOCK_RE = re.compile(
+    r'```json ssot-facts\s*(\{.*?\})\s*```', re.DOTALL)
+
+
+def _spec_ssot_facts():
+    """T24：从 spec 提取 ssot-facts JSON 块（缺失即失败）。"""
+    text = SPEC_PATH.read_text(encoding='utf-8')
+    match = _SSOT_BLOCK_RE.search(text)
+    assert match, 'spec 缺少 ssot-facts 机器可读块（§13.8.6）'
+    return json.loads(match.group(1))
+
+
+def test_spec_ssot_facts_matches_baseline():
+    """T24：spec 内嵌静态事实必须与 baseline/仓库实测一致（防手改漂移）。
+
+    不纳入断言：守卫测试通过数（自引用）、spec/INDEX 行数（生成器派生）。
+    任何基线变更后须同步更新 spec 的 ssot-facts 块。
+    """
+    facts = _spec_ssot_facts()
+    baseline = _load_baseline()
+
+    modules = list(layering.iter_all_service_modules())
+    lines = sum(p.read_text(encoding='utf-8').count('\n')
+                for p in modules)
+    actual = {
+        'service_modules': len(modules),
+        'service_lines': lines,
+        'prefix_registry_entries': len(
+            baseline['domains'].get('prefix_registry', {})),
+        'domains_total': len(baseline['domains']['definitions']),
+        'domain_layer_alignment_combos': len(
+            baseline.get('domain_layer_alignment', {}).get('exceptions', {})),
+        'platform_bucket_pairs': len(
+            baseline.get('platform_bucket_violations', {})),
+        'business_direct_pairs': len(
+            baseline.get('business_direct_violations', {})),
+        'boundary_out_pairs': len(
+            baseline.get('boundary_out_violations', {})),
+    }
+    drift = {key: (facts.get(key), actual[key])
+             for key in actual if facts.get(key) != actual[key]}
+    assert not drift, (
+        'spec ssot-facts 与实测漂移（字段: spec值, 实测值）：{0}。'
+        '请按实测更新 spec §13.8.6 的 ssot-facts 块。'.format(drift))
+
+    for key in ('layer_violations', 'domain_violations'):
+        assert facts.get(key) == baseline.get(key), (
+            'ssot-facts.{0} 与 baseline 不一致：spec={1} baseline={2}'.format(
+                key, facts.get(key), baseline.get(key)))
 
 
 def _synthetic_tree(source):

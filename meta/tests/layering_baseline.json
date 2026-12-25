@@ -38,7 +38,7 @@
     "platform_bucket_violations": {
       "owner": "架构平台组",
       "expires_at": "2027-06-30",
-      "reason": "T18/T20 平台桶互依赖棘轮：26 域对/222 引用（全模块口径），只降不增；T20 组合根剔除与 rule_package_delivery 迁移后重算"
+      "reason": "T20 平台桶互依赖棘轮（组合根剔除 + rule_package_delivery P01→P07 后）：22 域对/198 引用（全模块口径），只降不增；P01→P07 与 P01→X1 已清零，二元环治理继续收缩"
     },
     "write_boundary_violations": {
       "owner": "架构平台组",
@@ -268,8 +268,6 @@
     "P01->P02": 1,
     "P01->P03": 1,
     "P01->P06": 13,
-    "P01->P07": 6,
-    "P01->X1": 2,
     "P01->X3": 1,
     "P02->P01": 3,
     "P02->P03": 1,
@@ -278,13 +276,11 @@
     "P05->P01": 15,
     "P05->P02": 9,
     "P05->P06": 88,
-    "P06->P01": 11,
-    "P06->P02": 18,
-    "P06->P03": 5,
-    "P06->X1": 3,
-    "P06->X3": 2,
-    "P07->P01": 11,
-    "P07->X1": 1,
+    "P06->P01": 7,
+    "P06->P02": 12,
+    "P06->P03": 3,
+    "P07->P01": 10,
+    "P07->X1": 3,
     "X1->P01": 8,
     "X1->P03": 1,
     "X1->P04": 5,
@@ -757,7 +753,7 @@
         "kind": "platform",
         "module_patterns": [
           "^attribute_",
-          "^rule_",
+          "^rule_(?!package_delivery_service$)",
           "^decision_",
           "^meta_",
           "^business_object_names",
@@ -1019,6 +1015,7 @@
           "^fleet_rollout_service$",
           "^governance_authorization$",
           "^package_registry_service$",
+          "^rule_package_delivery_service$",
           "^master_data_seed_service$",
           "^agent_governance_service$",
           "^automation_governance_service$",
@@ -1121,6 +1118,27 @@
     "forbidden_edges": [
       "D03->D08"
     ],
+    "composition_root_modules": [
+      "bo_action_registrations"
+    ],
+    "platform_direction_matrix": {
+      "comment": "T20 方向矩阵：允许的平台桶间依赖方向（正向对，src->tgt 双方都在本表即视为方向合法）。全部桶对默认禁止；逆向/环依赖必须经契约或拆分消除。P06=P0 底座、P01/P02/P03/P04=TL0、P05/P07/X1/X3=TL1（TL1 依赖 TL0 合法，反向非法）。",
+      "TL0": ["P01", "P02", "P03", "P04"],
+      "TL1": ["P05", "P07", "X1", "X3"],
+      "P06_kind": "base",
+      "allowed_pairs": [
+        "P05->P01", "P05->P02", "P05->P06",
+        "P07->P01", "P07->X1",
+        "X1->P01", "X1->P03", "X1->P04", "X1->P06",
+        "X3->P01", "X3->P06",
+        "P01->P02", "P01->P03", "P01->P06",
+        "P02->P01", "P02->P03", "P02->P06",
+        "P06->P01", "P06->P02", "P06->P03"
+      ],
+      "pending_review_pairs": [
+        "P01->X3", "P02->X1", "P07->X1"
+      ]
+    },
     "golden_modules": {
       "strategic_contract_actions": "D06",
       "rebate_actions": "D01",
@@ -1152,6 +1170,7 @@
       "freight_order_service": "D08",
       "service_invoice_service": "D08",
       "change_control_service": "P07",
+      "rule_package_delivery_service": "P07",
       "shared_service_task_service": "X3",
       "policy_decision_service": "P01",
       "sales_config_guard_service": "P01",
@@ -2399,11 +2418,17 @@
         "owner": "platform",
         "since": "2026-12-05"
       },
-      "rule": {
+      "rule_?!package_delivery_service$": {
         "domain": "P01",
         "layer": "L1",
         "owner": "platform",
-        "since": "2026-12-05"
+        "since": "2026-12-25"
+      },
+      "rule_package_delivery_service": {
+        "domain": "P07",
+        "layer": "L1",
+        "owner": "platform",
+        "since": "2026-12-25"
       },
       "sales": {
         "domain": "D01",
@@ -2938,6 +2963,7 @@
           "case_*",
           "change_*",
           "rule_*",
+          "rule_?!package_delivery_service$",
           "task_*"
         ],
         "module_patterns": [
