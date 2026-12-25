@@ -14591,6 +14591,15 @@
       "write_owner": ""
     },
     {
+      "category": "configuration",
+      "classification": "master_data",
+      "object": "journey_template_item",
+      "owner": "masterdata.platform",
+      "readonly": false,
+      "role": "",
+      "write_owner": ""
+    },
+    {
       "category": "business_document",
       "classification": "unclassified",
       "object": "kb_article",

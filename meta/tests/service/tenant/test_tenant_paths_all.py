@@ -116,10 +116,11 @@ _COLLECT_MEMO = {}
 # 履约只读巡检（fulfillment_reconcile）/ HCM 考勤批量 INSERT / 守卫 by-id 读表豁免，
 # 并让 json_contract 动态表名查询走 apply_tenant_scope，按当前口径重算。
 BASELINES = {
-    "business": {"literal": 1292, "dynamic": 432, "write": 185},
-    "meta_other": {"literal": 304, "dynamic": 315, "write": 56},
+    "business": {"literal": 1287, "dynamic": 432, "write": 184},
+    "meta_other": {"literal": 284, "dynamic": 313, "write": 56},
     "scripts": {"literal": 0, "dynamic": 0, "write": 0},
 }
+
 
 
 # ---- 豁免注册表（WP6）：ALLOWLIST / WRITE_ALLOWLIST 迁入版本化 JSON ----

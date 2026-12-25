@@ -38,6 +38,7 @@ objects:
   # definition
   workflow: {layer: definition, archetype: definition, id_strategy: string_uuid, extension_profile: definition}
   task_template: {layer: definition, archetype: definition, id_strategy: string_uuid, extension_profile: definition}
+  journey_template_item: {layer: definition, archetype: definition, id_strategy: auto_int, extension_profile: definition}
   task_kind_profile: {layer: definition, archetype: definition, id_strategy: string_uuid, extension_profile: definition}
   work_definition: {layer: definition, archetype: definition, id_strategy: string_uuid, extension_profile: definition}
   work_definition_item_requirement: {layer: definition, archetype: definition, id_strategy: string_uuid, extension_profile: definition}

@@ -36,33 +36,8 @@ USER_TABLE = 'users'
 EVENT_APP_ID = 'platform'
 ACTIVE_ASSIGNMENT_STATUSES = ('active', 'planned')
 
-#: 旅程模板（due_days 相对旅程基准日）
-JOURNEY_TEMPLATES: Dict[str, List[Dict[str, Any]]] = {
-    'onboarding': [
-        {'task_code': 'onboarding_document', 'task_name': '入职材料收集',
-         'assignee_role': 'hr', 'due_days': 0},
-        {'task_code': 'access_provision', 'task_name': '账号与权限开通',
-         'assignee_role': 'it', 'due_days': 1},
-        {'task_code': 'probation_goal', 'task_name': '试用期目标设定',
-         'assignee_role': 'manager', 'due_days': 7},
-    ],
-    'transfer': [
-        {'task_code': 'work_handover', 'task_name': '工作交接',
-         'assignee_role': 'manager', 'due_days': 0},
-        {'task_code': 'access_update', 'task_name': '权限调整',
-         'assignee_role': 'it', 'due_days': 0},
-        {'task_code': 'payroll_notice', 'task_name': '薪酬社保变更',
-         'assignee_role': 'hr', 'due_days': 0},
-    ],
-    'offboarding': [
-        {'task_code': 'asset_return', 'task_name': '资产归还',
-         'assignee_role': 'it', 'due_days': 0, 'is_blocking': True},
-        {'task_code': 'access_revoke', 'task_name': '权限回收',
-         'assignee_role': 'it', 'due_days': 0, 'is_blocking': True},
-        {'task_code': 'final_payroll', 'task_name': '末次薪酬结算',
-         'assignee_role': 'hr', 'due_days': 0},
-    ],
-}
+# [PTOM J3] 旅程模板常量已删除：清单由 meta.core.journey_template.load_template
+# （journey_template_items / 冻结种子）驱动，task_name 取 journey_task_code 码表 label。
 
 
 class LifecycleError(ValueError):
@@ -234,22 +209,12 @@ def create_journey_best_effort(ds, journey_type: str, person_id: int, *,
             subject_party_id=person_id, state='draft',
             effective_date=effective_date or base_date.isoformat(),
             tenant_id=tenant, created_by=actor)
-        tasks = []
-        for template in JOURNEY_TEMPLATES.get(journey_type, []):
-            tasks.append({
-                'task_code': template['task_code'],
-                'task_name': template['task_name'],
-                'assignee_role': template['assignee_role'],
-                'due_date': (base_date + timedelta(
-                    days=template.get('due_days') or 0)).isoformat(),
-                'is_blocking': bool(template.get('is_blocking')),
-            })
         journey = create_journey(
             ds, process_instance_id=process['id'],
             journey_type=journey_type, subject_party_id=person_id,
             owner_party_id=person_id,
             due_date=(base_date + timedelta(days=30)).isoformat(),
-            tasks=tasks, tenant_id=tenant, created_by=actor)
+            tenant_id=tenant, created_by=actor)
         return journey['journey_id']
     except Exception:  # noqa: BLE001 - 旅程失败不阻断主数据事务
         return None

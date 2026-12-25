@@ -1,7 +1,7 @@
 {
   "_note": "raw SQL 租户护栏基线账本（append-only）。每次调低基线追加一条；任何字段只允许持平或下降，test_baseline_ledger_never_increases 会拒绝抬高。唯一例外：带 rebaseline=true 的条目表示统计口径变更后的一次性重算（必须写 reason），此后仍只降不升。",
   "_fingerprint_note": "tenant_scope_fingerprint = sha256(TENANT_SCOPED_TABLES 排序后按换行拼接)。该值只允许随 rebaseline 条目一起更新，用于拦截 schema/tenancy 变更导致的口径静默漂移。",
-  "tenant_scope_fingerprint": "08ce7e587c5a238abd60067eacc658e71255122e101cb507578b3f56df13ee8c",
+  "tenant_scope_fingerprint": "6b35d8bde1187e8784ce71b36d0a1272fdbe2695ceacf83f23f0c31d3d42d023",
   "series": {
     "business": [
       {
@@ -143,6 +143,13 @@
         "approval": "PM 授权：合并 main 到 agent/mgi-impl（2026-12-23 会话继续执行指令）",
         "owner": "masterdata 集成会话",
         "expires_at": "2027-06-30"
+      },
+      {
+        "date": "2026-12-25",
+        "literal": 1287,
+        "dynamic": 432,
+        "write": 184,
+        "reason": "PTOM J3 新增 journey_template_item 配置对象（journey_template_items，tenancy=tenant），仅 meta/core/journey_template.py 经 apply_tenant_scope 读取"
       }
     ],
     "meta_other": [
@@ -285,6 +292,13 @@
         "approval": "PM 授权：合并 main 到 agent/mgi-impl（2026-12-23 会话继续执行指令）",
         "owner": "masterdata 集成会话",
         "expires_at": "2027-06-30"
+      },
+      {
+        "date": "2026-12-25",
+        "literal": 284,
+        "dynamic": 313,
+        "write": 56,
+        "reason": "PTOM J3 新增 journey_template_item 配置对象（journey_template_items，tenancy=tenant），仅 meta/core/journey_template.py 经 apply_tenant_scope 读取"
       }
     ],
     "scripts": [
@@ -313,5 +327,5 @@
     ]
   },
   "governance_version": 2,
-  "governance_from": "2026-12-23"
+  "governance_from": "2026-12-25"
 }

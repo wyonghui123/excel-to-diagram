@@ -24,7 +24,7 @@
   "exemptions": [],
   "expiring": [],
   "generated_by": "meta/core/masterdata_target_contract.py",
-  "generated_on": "2026-12-23",
+  "generated_on": "2026-12-25",
   "open_windows": [],
   "schema_version": 1,
   "spec": "docs/specs/spec-masterdata-target-dependency-2026-12-23.md §4.5",

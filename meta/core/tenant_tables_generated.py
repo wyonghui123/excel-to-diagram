@@ -260,6 +260,7 @@ SCHEMA_TENANT_TABLES = frozenset({  # tenancy: tenant
     'job_family',
     'job_grade',
     'journey_tasks',
+    'journey_template_items',
     'journeys',
     'kb_article_feedback',
     'kb_articles',

@@ -1,5 +1,5 @@
 -- 自动生成的 Schema
--- 生成时间: 2026-12-25 17:11:08.170607
+-- 生成时间: 2026-12-25 20:54:11.404273
 
 -- 应计规则: 假期应计规则（频率、授予量、基数、工龄分档、折算、年度上限）
 CREATE TABLE IF NOT EXISTS absence_accrual_rules (
@@ -6894,7 +6894,7 @@ CREATE TABLE IF NOT EXISTS journeys (
     UNIQUE (tenant_id, journey_no)
 )
 
--- 旅程任务: 旅程下的任务明细（任务编码、责任角色、截止日、状态与阻断标记）
+-- 旅程任务: 旅程下的流程清单项（非执行任务，不挂执行器/工序；任务编码、责任角色、截止日、状态与阻断标记）
 CREATE TABLE IF NOT EXISTS journey_tasks (
     created_by VARCHAR(200),
     updated_by VARCHAR(200),
@@ -6912,6 +6912,20 @@ CREATE TABLE IF NOT EXISTS journey_tasks (
     updated_at DATETIME,
     tenant_id INTEGER NOT NULL DEFAULT 1,
     uid TEXT(40)
+)
+
+-- 旅程模板项: 旅程清单生成模板项（旅程类型 + 任务编码 + 责任角色 + 到期天数 + 阻断标记）
+CREATE TABLE IF NOT EXISTS journey_template_items (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    journey_type VARCHAR(20) NOT NULL CHECK (journey_type IN ('onboarding', 'offboarding', 'transfer', 'mobility')),
+    task_code VARCHAR(64) NOT NULL CHECK (task_code IN ('account_provision', 'asset_issue', 'asset_return', 'access_revoke', 'training', 'knowledge_transfer', 'settlement', 'qualification_archive', 'other')),
+    assignee_role VARCHAR(40),
+    due_days INTEGER,
+    is_blocking INTEGER NOT NULL DEFAULT 0,
+    sort_order INTEGER NOT NULL DEFAULT 10,
+    is_enabled INTEGER NOT NULL DEFAULT 1,
+    created_at DATETIME NOT NULL,
+    tenant_id INTEGER NOT NULL DEFAULT 1
 )
 
 -- 知识文章: 知识文章（政策/操作知识，含敏感级/版本/复核/过期与反馈事件）
@@ -16971,6 +16985,11 @@ CREATE INDEX IF NOT EXISTS idx_journey_task_journey_code ON journey_tasks(journe
 CREATE INDEX IF NOT EXISTS idx_journey_task_due_date ON journey_tasks(due_date)
 CREATE INDEX IF NOT EXISTS idx_journey_tasks_tenant ON journey_tasks(tenant_id)
 CREATE UNIQUE INDEX IF NOT EXISTS ux_journey_tasks_uid ON journey_tasks(uid)
+
+-- Indexes for 旅程模板项
+CREATE UNIQUE INDEX IF NOT EXISTS uq_journey_template_item ON journey_template_items(tenant_id, journey_type, task_code)
+CREATE INDEX IF NOT EXISTS idx_journey_template_type ON journey_template_items(journey_type, is_enabled, sort_order)
+CREATE INDEX IF NOT EXISTS idx_journey_template_items_tenant ON journey_template_items(tenant_id)
 
 -- Indexes for 知识文章
 CREATE UNIQUE INDEX IF NOT EXISTS uq_kb_articles_no ON kb_articles(tenant_id, article_no)

@@ -1508,7 +1508,7 @@
         "state_field_policy"
       ],
       "file": "meta/services/employee_lifecycle_support.py",
-      "line": 374,
+      "line": 339,
       "snippet": "UPDATE assignment SET status = 'ended', effective_end_date = ? WHERE id = ?"
     },
     {
@@ -1522,7 +1522,7 @@
         "state_field_policy"
       ],
       "file": "meta/services/employee_lifecycle_support.py",
-      "line": 389,
+      "line": 354,
       "snippet": "UPDATE employment SET status = 'ended', service_end_date = ? WHERE id = ?"
     },
     {

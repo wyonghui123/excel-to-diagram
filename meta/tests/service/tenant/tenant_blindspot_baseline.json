@@ -41,10 +41,6 @@
    "pct_dynamic": 8,
    "join_tenant": 0
   },
-  "meta/core/master_data_merge.py": {
-   "pct_dynamic": 0,
-   "join_tenant": 1
-  },
   "meta/core/migration/data_adapter.py": {
    "pct_dynamic": 4,
    "join_tenant": 0
@@ -63,7 +59,7 @@
   },
   "meta/core/retail_guards.py": {
    "pct_dynamic": 0,
-   "join_tenant": 6
+   "join_tenant": 5
   },
   "meta/core/rule_model_bundle.py": {
    "pct_dynamic": 2,
@@ -375,7 +371,7 @@
   },
   "meta/services/promotion_service.py": {
    "pct_dynamic": 0,
-   "join_tenant": 2
+   "join_tenant": 1
   },
   "meta/services/purchase_contract_guard_service.py": {
    "pct_dynamic": 11,
@@ -494,9 +490,9 @@
   "meta/services/permission_cache.py"
  ],
  "rebaseline": {
-  "date": "2026-12-23",
-  "reason": "WP2 静态护栏加固：去词法/函数级豁免 + scripts 零基线；对账 2026-12-19 后合入模块的存量漂移（main 起始基线已陈旧）",
-  "approval": "spec-tenant-defense-hardening-2026-12-23 WP2/WP6",
+  "date": "2026-12-25",
+  "reason": "PTOM J3 新增 journey_template_item 配置对象（journey_template_items，tenancy=tenant），仅 meta/core/journey_template.py 经 apply_tenant_scope 读取",
+  "approval": "docs/specs/spec-platform-task-case-workflow-model-2026-12-24.md §15.2.3",
   "owner": "tenant-guard-governance",
   "expires_at": "2027-06-30"
  }

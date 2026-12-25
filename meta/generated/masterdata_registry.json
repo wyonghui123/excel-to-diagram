@@ -1,7 +1,7 @@
 {
   "version": 1,
   "scope_version": 1,
-  "object_count": 120,
+  "object_count": 121,
   "objects": [
     {
       "id": "address",
@@ -982,6 +982,24 @@
       "kind": "core",
       "domain": "organization",
       "owner": "masterdata.organization",
+      "sharing": "tenant",
+      "temporal_semantics": "",
+      "tenancy": "tenant",
+      "ui_view_config": true,
+      "cde_fields": [],
+      "change_fields": [],
+      "mastered_by": [],
+      "dq_rules": []
+    },
+    {
+      "id": "journey_template_item",
+      "file_name": "journey_template_item.yaml",
+      "table_name": "journey_template_items",
+      "bo_category": "configuration",
+      "bo_type": "config",
+      "kind": "configuration",
+      "domain": "platform_reference",
+      "owner": "masterdata.platform",
       "sharing": "tenant",
       "temporal_semantics": "",
       "tenancy": "tenant",

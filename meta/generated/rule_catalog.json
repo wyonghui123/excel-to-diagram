@@ -28945,10 +28945,10 @@
         "meta/tests/service/deletion/test_deletion_service.py"
       ],
       "last_change": {
-        "commit": "c7bb88e5",
+        "commit": "266a9200",
         "date": "2026-12-25",
         "author": "Dev Agent (V061 staging)",
-        "subject": "[pm-authorized] feat(ptom): J0 journey/journey_task 状态机元数据与守卫收口"
+        "subject": "[pm-authorized] feat(ptom): J1/J2 journey_task 语义收口与写口守卫补强"
       }
     },
     {
@@ -28986,10 +28986,10 @@
         "meta/tests/service/transition/test_transition_all.py"
       ],
       "last_change": {
-        "commit": "c7bb88e5",
+        "commit": "266a9200",
         "date": "2026-12-25",
         "author": "Dev Agent (V061 staging)",
-        "subject": "[pm-authorized] feat(ptom): J0 journey/journey_task 状态机元数据与守卫收口"
+        "subject": "[pm-authorized] feat(ptom): J1/J2 journey_task 语义收口与写口守卫补强"
       }
     },
     {
@@ -29028,10 +29028,10 @@
         "meta/tests/service/transition/test_transition_all.py"
       ],
       "last_change": {
-        "commit": "c7bb88e5",
+        "commit": "266a9200",
         "date": "2026-12-25",
         "author": "Dev Agent (V061 staging)",
-        "subject": "[pm-authorized] feat(ptom): J0 journey/journey_task 状态机元数据与守卫收口"
+        "subject": "[pm-authorized] feat(ptom): J1/J2 journey_task 语义收口与写口守卫补强"
       }
     },
     {
@@ -29073,10 +29073,10 @@
         "meta/tests/service/transition/test_transition_all.py"
       ],
       "last_change": {
-        "commit": "c7bb88e5",
+        "commit": "266a9200",
         "date": "2026-12-25",
         "author": "Dev Agent (V061 staging)",
-        "subject": "[pm-authorized] feat(ptom): J0 journey/journey_task 状态机元数据与守卫收口"
+        "subject": "[pm-authorized] feat(ptom): J1/J2 journey_task 语义收口与写口守卫补强"
       }
     },
     {
@@ -29115,10 +29115,10 @@
         "meta/tests/service/transition/test_transition_all.py"
       ],
       "last_change": {
-        "commit": "c7bb88e5",
+        "commit": "266a9200",
         "date": "2026-12-25",
         "author": "Dev Agent (V061 staging)",
-        "subject": "[pm-authorized] feat(ptom): J0 journey/journey_task 状态机元数据与守卫收口"
+        "subject": "[pm-authorized] feat(ptom): J1/J2 journey_task 语义收口与写口守卫补强"
       }
     },
     {
@@ -29155,10 +29155,10 @@
         "meta/tests/service/transition/test_transition_all.py"
       ],
       "last_change": {
-        "commit": "c7bb88e5",
+        "commit": "266a9200",
         "date": "2026-12-25",
         "author": "Dev Agent (V061 staging)",
-        "subject": "[pm-authorized] feat(ptom): J0 journey/journey_task 状态机元数据与守卫收口"
+        "subject": "[pm-authorized] feat(ptom): J1/J2 journey_task 语义收口与写口守卫补强"
       }
     },
     {
@@ -29195,10 +29195,10 @@
         "meta/tests/service/transition/test_transition_all.py"
       ],
       "last_change": {
-        "commit": "c7bb88e5",
+        "commit": "266a9200",
         "date": "2026-12-25",
         "author": "Dev Agent (V061 staging)",
-        "subject": "[pm-authorized] feat(ptom): J0 journey/journey_task 状态机元数据与守卫收口"
+        "subject": "[pm-authorized] feat(ptom): J1/J2 journey_task 语义收口与写口守卫补强"
       }
     },
     {

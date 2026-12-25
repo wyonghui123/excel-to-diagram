@@ -91,8 +91,29 @@ CREATE TABLE IF NOT EXISTS global_assignments (
 """
 
 
+#: 旅程模板配置表（仅模板读取用例按需创建；默认不建表 → load_template 走冻结种子）
+JOURNEY_TEMPLATE_DDL = """
+CREATE TABLE IF NOT EXISTS journey_template_items (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    tenant_id INTEGER NOT NULL DEFAULT 1,
+    journey_type VARCHAR(20) NOT NULL,
+    task_code VARCHAR(64) NOT NULL,
+    assignee_role VARCHAR(40),
+    due_days INTEGER,
+    is_blocking INTEGER NOT NULL DEFAULT 0,
+    sort_order INTEGER NOT NULL DEFAULT 10,
+    is_enabled INTEGER NOT NULL DEFAULT 1,
+    created_at DATETIME NOT NULL
+);
+"""
+
+
 def create_flow_schema(conn) -> None:
     conn.executescript(FLOW_DDL)
+
+
+def create_journey_template_schema(conn) -> None:
+    conn.executescript(JOURNEY_TEMPLATE_DDL)
 
 
 def _insert(conn, table: str, data: Dict[str, Any]) -> int:
@@ -133,6 +154,22 @@ def seed_employee(conn, **overrides: Any) -> int:
     }
     data.update(overrides)
     return _insert(conn, 'employees', data)
+
+
+def seed_journey_template_item(conn, **overrides: Any) -> int:
+    data = {
+        'tenant_id': 1,
+        'journey_type': 'onboarding',
+        'task_code': 'training',
+        'assignee_role': 'hr',
+        'due_days': 0,
+        'is_blocking': 0,
+        'sort_order': 10,
+        'is_enabled': 1,
+        'created_at': '2026-12-25T09:00:00',
+    }
+    data.update(overrides)
+    return _insert(conn, 'journey_template_items', data)
 
 
 def seed_assignment(conn, **overrides: Any) -> int:

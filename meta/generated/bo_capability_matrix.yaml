@@ -1,12 +1,12 @@
 # 由 meta/tools/gen_capability_matrix.py 生成，请勿手工编辑（Spec §12.4 R27）。
 # 只读生成物，不是运行期判定源；重新生成请执行 --check 之外的默认模式。
 # 能力基线：meta/config/bo_capability_baseline.yaml；gaps 仅列 required/expected 未豁免缺口。
-version: 3a6f3aa5eda1
-generated_at: '2026-12-25T05:05:12Z'
+version: 85582ef7a31e
+generated_at: '2026-12-25T12:56:40Z'
 scan:
   schemas_dir: meta/schemas
-  yaml_scanned: 625
-  classified: 625
+  yaml_scanned: 626
+  classified: 626
   unclassified: 0
   errors: 0
   basis: 装载后对象属性 + 原始声明位置；不读 category_config 模板（避免隐式能力扩散）
@@ -24,12 +24,12 @@ capability_rules:
 baseline_config: meta/config/bo_capability_baseline.yaml
 baseline_summary:
   required:
-    total: 554
-    met: 554
+    total: 555
+    met: 555
     service_managed: 0
     waived: 0
     missing: 0
-    coverage: 554/554
+    coverage: 555/555
   expected:
     total: 221
     met: 197
@@ -230,7 +230,7 @@ archetypes:
   business_config:
     bo_category: configuration
     bo_category_breakdown:
-      configuration: 55
+      configuration: 56
     objects:
     - agent_principals
     - agent_runs
@@ -267,6 +267,7 @@ archetypes:
     - governance_execution_refs
     - governance_policy_decisions
     - inventory_allocation_rule
+    - journey_template_item
     - org_hierarchy_version
     - pack_spec
     - package_deployments
@@ -289,40 +290,40 @@ archetypes:
     - workflow
     capabilities:
       audit:
-        enabled: 55
+        enabled: 56
         declared: 29
-        total: 55
-        coverage: 55/55
+        total: 56
+        coverage: 56/56
       numbering:
         enabled: 0
         declared: 0
-        total: 55
-        coverage: 0/55
+        total: 56
+        coverage: 0/56
       state_machine:
         enabled: 3
         declared: 3
-        total: 55
-        coverage: 3/55
+        total: 56
+        coverage: 3/56
       posting:
         enabled: 0
         declared: 0
-        total: 55
-        coverage: 0/55
+        total: 56
+        coverage: 0/56
       reversible:
         enabled: 0
         declared: 0
-        total: 55
-        coverage: 0/55
+        total: 56
+        coverage: 0/56
       soft_delete:
         enabled: 0
         declared: 0
-        total: 55
-        coverage: 0/55
+        total: 56
+        coverage: 0/56
       revision:
         enabled: 0
         declared: 0
-        total: 55
-        coverage: 0/55
+        total: 56
+        coverage: 0/56
     baseline:
       audit: required
       numbering: optional
@@ -346,18 +347,18 @@ archetypes:
         revision: optional
       required:
         audit:
-          total: 55
-          met: 55
+          total: 56
+          met: 56
           service_managed: 0
           waived: 0
-          coverage: 55/55
+          coverage: 56/56
       required_summary:
-        total: 55
-        met: 55
+        total: 56
+        met: 56
         service_managed: 0
         waived: 0
         missing: 0
-        coverage: 55/55
+        coverage: 56/56
       expected: {}
       expected_summary:
         total: 0

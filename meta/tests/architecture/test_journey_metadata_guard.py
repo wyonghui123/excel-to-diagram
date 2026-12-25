@@ -117,3 +117,75 @@ def test_journey_task_standard_task_code_dictionary():
         'training', 'knowledge_transfer', 'settlement',
         'qualification_archive', 'other',
     ]
+
+
+# ── PTOM J3：旅程模板覆盖与码表一致 ───────────────────────────────────────
+
+def _enum_codes(object_id, field_id):
+    data = _load(object_id)
+    field = next(item for item in data.get('fields') or []
+                 if item.get('id') == field_id)
+    return [str(item['value']) for item in field.get('enum_values') or []]
+
+
+def test_journey_type_coverage_by_template_or_declared_empty():
+    """journey.yaml 的 journey_type 枚举 ⊆ 模板覆盖集合（locked_empty 显式登记）。"""
+    from meta.core import journey_template
+
+    journey_types = set(_enum_codes('journey', 'journey_type'))
+    covered = set(journey_template.TEMPLATE_SEEDS) | set(
+        journey_template.JOURNEY_EMPTY_TYPES)
+    assert journey_types <= covered, (
+        'journey_type 未覆盖: %s' % sorted(journey_types - covered))
+    assert not (set(journey_template.TEMPLATE_SEEDS)
+                & set(journey_template.JOURNEY_EMPTY_TYPES))
+
+
+def test_journey_template_task_code_subset_of_enum():
+    """模板 task_code ⊆ journey_task_code 枚举；同类型内 task_code 唯一。"""
+    from meta.core import journey_template
+
+    codes = set(_enum_codes('journey_task', 'task_code'))
+    for journey_type, items in journey_template.TEMPLATE_SEEDS.items():
+        seen = []
+        for item in items:
+            code = str(item['task_code'])
+            assert code in codes, (
+                '模板 %s 的 task_code=%s 不在 journey_task_code 枚举'
+                % (journey_type, code))
+            seen.append(code)
+        assert len(seen) == len(set(seen)), (
+            '模板 %s 存在重复 task_code' % journey_type)
+    offboarding = {str(item['task_code']): bool(item.get('is_blocking'))
+                   for item in journey_template.TEMPLATE_SEEDS['offboarding']}
+    assert offboarding.get('asset_return') is True
+    assert offboarding.get('access_revoke') is True
+
+
+def test_journey_template_item_schema_enum_consistency():
+    """journey_template_item.yaml 枚举与 journey / journey_task 唯一真源一致。"""
+    assert _enum_codes('journey_template_item', 'journey_type') == _enum_codes(
+        'journey', 'journey_type')
+    assert _enum_codes('journey_template_item', 'task_code') == _enum_codes(
+        'journey_task', 'task_code')
+    from meta.core import journey_enums
+
+    enums = {item[0]: list(item[2]) for item in journey_enums.ENUMS}
+    assert enums['journey_journey_type'] == _enum_codes('journey', 'journey_type')
+    assert enums['journey_task_code'] == _enum_codes('journey_task', 'task_code')
+
+
+def test_journey_service_no_handwritten_status_update_or_template_constants():
+    """J3：journey_service 不直写 UPDATE ... SET status；模板/类型常量已删除。"""
+    import re
+
+    root = Path(__file__).resolve().parents[2]
+    service_src = (root / 'services' / 'journey_service.py').read_text(
+        encoding='utf-8')
+    assert not re.search(r'UPDATE\s+journey(?:_tasks)?\s+SET[^;]*\bstatus\s*=',
+                         service_src, re.IGNORECASE), (
+        'journey_service 不得手写 UPDATE ... SET status（走 apply_state）')
+    support_src = (root / 'services' / 'employee_lifecycle_support.py').read_text(
+        encoding='utf-8')
+    assert 'JOURNEY_TEMPLATES' not in support_src
+    assert 'JOURNEY_TYPES' not in service_src

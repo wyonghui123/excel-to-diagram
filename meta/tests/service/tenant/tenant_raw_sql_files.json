@@ -1,9 +1,9 @@
 {
  "_note": "按文件 raw SQL 绕过快照（棘轮：任何文件只能下降，新文件必须为 0）。刷新只能调低：设置 TENANT_RAW_SQL_SNAPSHOT_UPDATE=1 后跑本文件的测试；口径/存量对账必须由 meta.tools.tenant_guard_rebaseline 带审批重算。",
  "rebaseline": {
-  "date": "2026-12-23",
-  "reason": "WP2 静态护栏加固：去词法/函数级豁免 + scripts 零基线；对账 2026-12-19 后合入模块的存量漂移（main 起始基线已陈旧）",
-  "approval": "spec-tenant-defense-hardening-2026-12-23 WP2/WP6",
+  "date": "2026-12-25",
+  "reason": "PTOM J3 新增 journey_template_item 配置对象（journey_template_items，tenancy=tenant），仅 meta/core/journey_template.py 经 apply_tenant_scope 读取",
+  "approval": "docs/specs/spec-platform-task-case-workflow-model-2026-12-24.md §15.2.3",
   "owner": "tenant-guard-governance",
   "expires_at": "2027-06-30"
  },
@@ -469,7 +469,7 @@
    "write": 0
   },
   "meta/core/guard_registry.py": {
-   "literal": 44,
+   "literal": 43,
    "dynamic": 8,
    "write": 0
   },
@@ -554,8 +554,8 @@
    "write": 0
   },
   "meta/core/master_data_merge.py": {
-   "literal": 10,
-   "dynamic": 11,
+   "literal": 7,
+   "dynamic": 9,
    "write": 2
   },
   "meta/core/materialization_registry.py": {
@@ -659,7 +659,7 @@
    "write": 0
   },
   "meta/core/retail_guards.py": {
-   "literal": 32,
+   "literal": 31,
    "dynamic": 0,
    "write": 0
   },
@@ -1266,7 +1266,7 @@
   "meta/services/deletion_service.py": {
    "literal": 0,
    "dynamic": 5,
-   "write": 1
+   "write": 0
   },
   "meta/services/delivery_action_service.py": {
    "literal": 1,
@@ -1934,7 +1934,7 @@
    "write": 0
   },
   "meta/services/promotion_service.py": {
-   "literal": 6,
+   "literal": 4,
    "dynamic": 0,
    "write": 0
   },
@@ -2239,7 +2239,7 @@
    "write": 0
   },
   "meta/services/stock_segment_service.py": {
-   "literal": 8,
+   "literal": 5,
    "dynamic": 0,
    "write": 0
   },
@@ -2470,11 +2470,6 @@
   },
   "meta/tools/gate_readiness.py": {
    "literal": 7,
-   "dynamic": 0,
-   "write": 0
-  },
-  "meta/tools/masterdata_health.py": {
-   "literal": 15,
    "dynamic": 0,
    "write": 0
   },

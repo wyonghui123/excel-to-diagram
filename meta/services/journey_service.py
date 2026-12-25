@@ -14,13 +14,20 @@
   · 幂等：任务/旅程重复完成直接返回 ``changed=False``，不重复发事件。
 """
 import uuid
-from datetime import datetime
+from datetime import date, datetime, timedelta
 from typing import Any, Dict, Iterable, List, Optional
 
 from meta.core.event_names import (
     JOURNEY_COMPLETED,
     JOURNEY_CREATED,
     JOURNEY_TASK_COMPLETED,
+)
+from meta.core.journey_template import (
+    JOURNEY_EMPTY_TYPES,
+    journey_types,
+    load_template,
+    task_code_label,
+    task_code_labels,
 )
 from meta.core.event_outbox import (
     PublisherContract,
@@ -44,8 +51,8 @@ PROCESS_TABLE = 'process_instances'
 EVENT_APP_ID = 'platform'
 EVENT_ENTITY = 'journey'
 
-#: §3.5 旅程类型
-JOURNEY_TYPES = frozenset({'onboarding', 'offboarding', 'transfer', 'mobility'})
+#: 旅程类型/清单项码表唯一真源 = meta/schemas/journey.yaml / journey_task.yaml
+#: （经 meta.core.journey_template 读取；不再在服务层维护常量）
 
 
 #: 未完成任务状态：命中即视为「任务尚未闭环」
@@ -164,14 +171,16 @@ def create_journey(
     """创建人员旅程（可同时生成旅程任务）。
 
     Args:
-        tasks: 每个元素需含 ``task_code / task_name / assignee_role / due_date``，
-            可选 ``is_blocking``（SS17 离场阻断唯一真源）。
+        tasks: 显式任务列表（每项需含 ``task_code / assignee_role / due_date``，
+            ``task_name`` 缺省取 journey_task_code 码表 label，可选 ``is_blocking``）；
+            ``None`` 时按 ``journey_type`` 经 ``load_template`` 生成清单
+            （无模板且不在 ``JOURNEY_EMPTY_TYPES`` 抛 ``template_missing``）。
         status: ``draft``（默认）或 ``in_progress``。
 
     Returns:
         ``{'journey_id', 'journey_no', 'status', 'task_ids'}``。
     """
-    if journey_type not in JOURNEY_TYPES:
+    if journey_type not in journey_types():
         raise JourneyError('invalid_journey_type', '未知的旅程类型: %s' % journey_type)
     if status not in ('draft', 'in_progress'):
         raise JourneyError('invalid_journey_status', '旅程初始状态非法: %s' % status)
@@ -190,6 +199,38 @@ def create_journey(
     no = journey_no or 'JNY-%s-%s' % (journey_type, uuid.uuid4().hex[:10])
     now = now_iso()
 
+    task_specs: List[Dict[str, Any]] = []
+    if tasks is None:
+        templates = load_template(data_source, journey_type)
+        if not templates and journey_type not in JOURNEY_EMPTY_TYPES:
+            raise JourneyError('template_missing',
+                               '旅程类型缺少清单模板: %s' % journey_type)
+        base_day = date.fromisoformat(now[:10])
+        for item in templates:
+            task_specs.append({
+                'task_code': item['task_code'],
+                'task_name': item.get('task_name') or task_code_label(
+                    item['task_code']),
+                'assignee_role': item.get('assignee_role') or '',
+                'due_date': (base_day + timedelta(
+                    days=int(item.get('due_days') or 0))).isoformat(),
+                'is_blocking': bool(item.get('is_blocking')),
+            })
+    else:
+        task_specs = [dict(task) for task in tasks]
+
+    allowed_codes = task_code_labels()
+    for task in task_specs:
+        code = task.get('task_code')
+        if not code or str(code) not in allowed_codes:
+            raise JourneyError(
+                'invalid_task_code', '旅程任务编码不在 journey_task_code 码表: %s' % code)
+        if not task.get('task_name'):
+            task['task_name'] = task_code_label(code)
+        for required in ('task_code', 'task_name', 'assignee_role', 'due_date'):
+            if not task.get(required):
+                raise JourneyError('invalid_task', '旅程任务缺少字段: %s' % required)
+
     # INSERT 列已显式含 tenant_id：不再经 apply_tenant_scope（该工具只追加 WHERE 谓词）
     cursor = data_source.execute(
         'INSERT INTO journeys (tenant_id, journey_no, process_instance_id, '
@@ -201,10 +242,7 @@ def create_journey(
     journey_id = cursor.lastrowid
 
     task_ids: List[int] = []
-    for task in tasks or []:
-        for required in ('task_code', 'task_name', 'assignee_role', 'due_date'):
-            if not task.get(required):
-                raise JourneyError('invalid_task', '旅程任务缺少字段: %s' % required)
+    for task in task_specs:
         task_ids.append(_insert_task(
             data_source, tenant, journey_id, task, created_by))
 
