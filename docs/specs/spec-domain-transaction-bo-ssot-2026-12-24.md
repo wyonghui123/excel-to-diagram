@@ -532,6 +532,8 @@ python d:\filework\test.py --file meta/tests/declaration/test_state_machine_sing
 
 > **M4 收尾后审视补遗（2026-12-25）**：① 全仓复查改名调用点：`InventoryPostingService` 仅 `meta/core/document_lifecycle._post`、`posting_stage`、各域服务与测试 fake 调用 `post_entries`；`RebateSettlementRunService` 仅 `meta/handlers/rebate_handlers.py` 与 `post_handler` 调用 `run_batch`，全仓无残留 `.post(` 调用（历史设计文档示例不改）。② §11 矩阵 DT-MD-03/04/05/09 行口径与 M7 清零后的实际状态对齐（27 白名单/映射形态 3 对象/overrides 5 条/18 条决策豁免均已清零）。③ 复现确认以下为 main 既存、非本批引入：`test_status_write_boundary` 2 项（其 `_LEGACY_WRITES` 计数增长来源提交 `987387a4f`/`d5e390a27` 早于 DTBO，16 个未登记文件亦非本批改动）、`test_inventory_count_service::test_post_generates_count_difference_adjustment_and_balances`（基线 worktree 同失败）、`schema_lint` 3 处 LINT-8 baseline 死豁免告警（exit 0，baseline 由 quality/MGI 提交维护）。
 
+> **M0–M6 复审补遗（2026-12-25，`92387a4d`）**：逐条复核 M0–M6 代码/测试/派生工具与 §7.1/§12 契约——① 旧实现清理确认：`LEGACY_TRANSITION_EDGE_WHITELIST`、`REVERSAL_PROFILES` 字面量、`_DEFAULT_POOLS_BY_SOURCE_BO`、`_state_matches`、`approval_handlers.py` 静态字典均已移除或仅剩惰性/只读兼容视图；`doc_flow_rule_catalog`/`sync_state_catalog`/`sync_transition_rules` 一致性检查零差异；M0–M6 必需测试文件齐全。② 发现并修复 M7 合并 3 个列表形态对象后的遗留消费者：`meta_impact_service._state_refs` 原仅遍历 `state_field_policies` 映射，现追加归一模型（`field_policies`/`field_freezes` 来源同口径）影响面引用，新增用例 `test_list_form_field_policies_are_referenced`（`test_meta_impact_service.py` 9/9 PASS）。③ 阶段声明层回归：`test_state_machine_single_source` 12/12 PASS；`test_state_catalog_and_codes` 在 main 工作树因其上未提交的 `journey*.yaml` WIP 使 `enum_only_exemptions` 中 `journey/journey_task` 暂时 stale（非提交态问题），其余 7/8 PASS。④ 复核结论：M0–M6 功能项无缺口，M6 归一模型唯一解析口径已覆盖 API 投影（`meta_v2.py`）与影响面（本次补齐）。
+
 ---
 
 ## 11. 单一事实×元数据模型驱动审视矩阵（v2）
