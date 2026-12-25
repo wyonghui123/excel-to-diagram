@@ -6,7 +6,7 @@
 
 ## （根目录） (514)
 
-- [平台流程/任务/案例/事件对象模型单一事实规格（PTOM，v1，2026-12-24）](spec-platform-task-case-workflow-model-2026-12-24.md) · 1388 行 · 2026-12-25
+- [平台流程/任务/案例/事件对象模型单一事实规格（PTOM，v1，2026-12-24）](spec-platform-task-case-workflow-model-2026-12-24.md) · 1410 行 · 2026-12-25
 - [领域事务/业务流程级 BO 层单一事实收口规格（DTBO，v1，2026-12-24）](spec-domain-transaction-bo-ssot-2026-12-24.md) · 723 行 · 2026-12-25
 - [Spec：租户防线通用化到全部 BO 类型 + 身份声明单一事实审视](spec-tenant-bo-generalization-2026-12-24.md) · 774 行 · 2026-12-24
 - [Spec：租户旧防线失效收口（应用层隔离强硬化）](spec-tenant-defense-hardening-2026-12-23.md) · 223 行 · 2026-12-23
@@ -756,7 +756,7 @@
 
 ## spec-tenant-pg-rls-2026-12-16 (6)
 
-- [全量测试套件 PG 适配改造清单（基础设施 → 写法 → 套件）](spec-tenant-pg-rls-2026-12-16/plan-full-suite-pg-adaptation-2026-12-18.md) — 草案（调研完成 · 1487 行 · 2026-12-25
+- [全量测试套件 PG 适配改造清单（基础设施 → 写法 → 套件）](spec-tenant-pg-rls-2026-12-16/plan-full-suite-pg-adaptation-2026-12-18.md) — 草案（调研完成 · 1504 行 · 2026-12-25
 - [Spec：PostgreSQL + RLS FORCE 迁移与租户护栏收敛（路线 B）](spec-tenant-pg-rls-2026-12-16/spec.md) · 636 行 · 2026-12-17
 - [多 DB 兼容方案研究（SQLite + PostgreSQL 双后端过渡期）（2026-12-16）](spec-tenant-pg-rls-2026-12-16/research-multi-db-compat-2026-12-16.md) · 94 行 · 2026-12-17
 - [头部产品「拓扑 → 部署架构 → 持续运营」基础设施研究（2026-12-17）](spec-tenant-pg-rls-2026-12-16/research-head-products-dev-ops-infra-2026-12-17.md) · 357 行 · 2026-12-17

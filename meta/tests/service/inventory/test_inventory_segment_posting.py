@@ -16,6 +16,7 @@ from meta.services.inventory_reservation_service import (
 from meta.services.stock_segment_service import (
     DEFAULT_SEGMENT,
     INV_CONSIGNMENT_OWNER_REQUIRED,
+    INV_SEGMENT_PARTNER_MISMATCH,
     SEGMENT_CUSTOMER_OWNED,
     SEGMENT_PROJECT_TASK,
     SEGMENT_SALES_ORDER_LINE,
@@ -202,18 +203,29 @@ def test_transfer_negative_stock_is_per_segment():
     assert exc.value.code == 'INV_NEGATIVE_STOCK'
 
 
-def test_ensure_root_task_reuses_and_creates():
+def test_project_segment_never_implicitly_writes_project_tasks():
+    """P3 停写：项目段不再自动建根任务；缺任务直接拒绝且不写 project_tasks。"""
     conn = _env()
     service = StockSegmentService(MemDS(conn))
-    assert service.ensure_root_task(PROJECT_ID) == TASK_ID
+    assert not hasattr(service, 'ensure_root_task')
+    with pytest.raises(InventoryError) as exc:
+        service.resolve_segment({
+            'project_id': PROJECT_ID + 1,
+            'ensure_root_task': True,
+        })
+    assert exc.value.code == INV_SEGMENT_PARTNER_MISMATCH
+    count = conn.execute(
+        'SELECT COUNT(*) FROM project_tasks WHERE project_id = ?',
+        [PROJECT_ID + 1]).fetchone()[0]
+    assert count == 0
 
-    first = service.ensure_root_task(PROJECT_ID + 1)
-    second = service.ensure_root_task(PROJECT_ID + 1)
-    assert first > 0
-    assert second == first
-    row = conn.execute(
-        "SELECT task_no FROM project_tasks WHERE id = ?", [first]).fetchone()
-    assert row[0] == 'ROOT'
+    # 显式引用已有任务时正常解析为项目任务段
+    segment = service.resolve_segment({
+        'project_id': PROJECT_ID,
+        'project_task_id': TASK_ID,
+    })
+    assert segment['stock_segment_type'] == SEGMENT_PROJECT_TASK
+    assert segment['project_task_id'] == TASK_ID
 
     with pytest.raises(InventoryError) as exc:
         service.validate_segment({

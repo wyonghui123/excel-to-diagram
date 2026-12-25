@@ -115,10 +115,10 @@ def test_oc08_rejects_incomplete_legacy_decision():
 
     cfg = copy.deepcopy(runtime.load_yaml_file(
         _ROOT / 'meta/config/ptom_governance.yaml'))
-    entry = dict(cfg['object_contract']['legacy_aux_tasks']['project_task'])
+    entry = dict(cfg['object_contract']['legacy_aux_tasks']['journey_task'])
     entry.pop('owner', None)
     entry['legacy_target'] = 'unknown_target'
-    cfg['object_contract']['legacy_aux_tasks']['project_task'] = entry
+    cfg['object_contract']['legacy_aux_tasks']['journey_task'] = entry
     import datetime as dt
     issues = ptom_gate._check_oc08(
         _ROOT, SchemaIndex(_ROOT), cfg, dt.date(2026, 12, 25), True)
@@ -140,8 +140,9 @@ def test_redundancy_declared_for_case_line_and_schedule():
 def test_legacy_aux_writer_guard_and_background_tasks_retired():
     cfg = runtime.load_yaml_file(_ROOT / 'meta/config/ptom_governance.yaml')
     legacy = cfg['object_contract']['legacy_aux_tasks']
-    assert legacy['project_task']['writers'] == [
-        'meta/services/stock_segment_service.py']
+    # P3：project_task 已定为计划层对象（plan_node），不再属于旁支任务表
+    assert 'project_task' not in legacy
+    assert cfg['objects']['project_task']['archetype'] == 'plan_node'
     assert legacy['journey_task']['writers'] == [
         'meta/services/journey_service.py']
     assert legacy['background_tasks']['writers'] == []
@@ -149,6 +150,26 @@ def test_legacy_aux_writer_guard_and_background_tasks_retired():
     deletion = (_ROOT / 'meta/services/deletion_service.py').read_text(
         encoding='utf-8')
     assert 'INSERT INTO background_tasks' not in deletion
+    # 停写回归：meta/services 不再直写 project_tasks
+    hits = ptom_gate._scan_legacy_aux_writers(_ROOT, ['project_tasks'])
+    assert hits == {'project_tasks': []}
+
+
+def test_oc08_rejects_service_direct_write_to_plan_project_tasks(tmp_path):
+    import datetime as dt
+    from meta.governance.schema_index import SchemaIndex
+    svc = tmp_path / 'meta' / 'services'
+    svc.mkdir(parents=True)
+    (svc / 'bad.py').write_text(
+        "def f(ds):\n"
+        "    ds.execute('INSERT INTO project_tasks (project_id) VALUES (?)', [1])\n",
+        encoding='utf-8')
+    cfg = runtime.load_yaml_file(_ROOT / 'meta/config/ptom_governance.yaml')
+    issues = ptom_gate._check_oc08(
+        tmp_path, SchemaIndex(tmp_path), cfg, dt.date(2026, 12, 25), True)
+    assert any(
+        i.get('object') == 'project_task' and i.get('file') == 'meta/services/bad.py'
+        for i in issues)
 
 
 def test_legacy_aux_writer_scan_positive_and_negative(tmp_path):

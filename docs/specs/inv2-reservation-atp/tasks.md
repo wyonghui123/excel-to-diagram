@@ -42,7 +42,7 @@
 - [x] C1 新建 `meta/services/stock_segment_service.py`
   - `resolve_segment` / `validate_segment` / `segment_key` / `transfer_segment` / `assert_cross_segment_allowed`
   - 优先级：寄售 > 项目任务 > SO 段 > owned
-  - `ensure_root_task(project_id)`：项目无任务时自动建根任务（D5），有任务则复用
+  - ~~`ensure_root_task(project_id)`~~：P3 停写已移除（项目计划层显式建任务；库存段只引用已有 `project_task_id`）
   - 验收：单测覆盖 5 类段与非法组合；`customer_owned` 一律拒绝
 - [x] C2 扩展 `meta/services/inventory_posting_service.py`
   - `_insert_transaction` / `_apply_balance` 写 5 列
@@ -131,7 +131,7 @@
 - [x] I8 同步 `spec.md` 状态、决策记录与验收结果
 - [x] I9 `qty_reserved` 投影一致性：建/释放/核销预留后 `rebuild_reserved_qty` 结果 = 预留表汇总；余额手动写该列被拒
   - 实现：`InventoryPostingService.rebuild_reserved_qty` 由 `inventory_reservations` 回写；预留服务每次状态变更后触发
-- [x] I10 `ensure_root_task`：无任务项目自动建根任务；有任务复用；跨项目借用被拒
+- [x] I10 项目段缺任务不隐式建任务（P3 停写）：`resolve_segment` 无 `project_task_id` 抛 `INV_SEGMENT_PARTNER_MISMATCH` 且不写 `project_tasks`；跨项目借用被拒
 - [x] I11 `demand_trace` 与 `demand_allocation` 边界：采购行项目任务仍只出现在 `demand_allocation`，trace 表不重复写入
   - 实现：`test_demand_trace_service.py::test_trace_does_not_duplicate_demand_allocation_project_task`
 
