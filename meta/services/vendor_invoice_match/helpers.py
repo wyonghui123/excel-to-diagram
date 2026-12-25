@@ -61,7 +61,6 @@ from meta.core.doc_flow_reversal import red_ink_edge, reverse_edge
 
 from meta.core.doc_flow_schema import POOL_AP_MATCH, POOL_BILLING
 
-from meta.core.document_confirmation import Confirmation
 
 from meta.core.parameter_reader import read_parameter
 
@@ -477,7 +476,6 @@ __all__ = [
     'reverse_edge',
     'POOL_AP_MATCH',
     'POOL_BILLING',
-    'Confirmation',
     'read_parameter',
     'normalize_decimals',
     'round_amount',

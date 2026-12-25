@@ -16,7 +16,11 @@ import logging
 from datetime import datetime
 from typing import Any, Dict, List, Optional
 
-from meta.core.document_confirmation import Confirmation
+from meta.core.document_lifecycle import (
+    ConfirmationOutcome,
+    ConfirmationSpec,
+    DocumentLifecycleService,
+)
 from meta.core.line_reader import load_lines
 from meta.core.meta_repository import MetaRepository
 from meta.core.data_access import scoped_query
@@ -328,10 +332,9 @@ class ConsignmentSettlementService:
 
     def _confirmation(self, settlement_id: Any, settlement_no: Any,
                       to_status: str, *, from_status, action: str,
-                      effect, precheck=None) -> Confirmation:
-        """[P3] 确认家族统一骨架：幂等回放 → 状态闸门 → 预检 → 事务 → 状态写入。"""
-        return Confirmation(
-            ds=self.ds,
+                      effect, precheck=None) -> ConfirmationOutcome:
+        """[DTBO-M7] 直连统一管线（DocumentLifecycleService.run_confirmation）。"""
+        return DocumentLifecycleService(self.ds).run_confirmation(ConfirmationSpec(
             record_id=settlement_id if settlement_id is not None else settlement_no,
             to_status=to_status,
             load=lambda: self._require_header(settlement_id, settlement_no),
@@ -343,7 +346,7 @@ class ConsignmentSettlementService:
             apply_status=effect,
             action=action,
             error=_state_error,
-        )
+        ))
 
     def issue(self, settlement_id: Any = None,
               settlement_no: Any = None) -> Dict[str, Any]:
@@ -363,7 +366,7 @@ class ConsignmentSettlementService:
                 'issue', row,
                 extra_sets={'total_qty': context['totals']['qty'],
                             'total_amount': context['totals']['amount'],
-                            'issued_at': now_str()})).run()
+                            'issued_at': now_str()}))
         if outcome.replayed:
             return outcome.payload
         header = self._load_header(_to_int(outcome.row.get('id')))
@@ -377,7 +380,7 @@ class ConsignmentSettlementService:
         outcome = self._confirmation(
             settlement_id, settlement_no, STATUS_CLOSED,
             from_status=(STATUS_ISSUED,), action='close',
-            effect=lambda row, context: self._apply_transition('close', row)).run()
+            effect=lambda row, context: self._apply_transition('close', row))
         if outcome.replayed:
             return outcome.payload
         header_id = _to_int(outcome.row.get('id'))

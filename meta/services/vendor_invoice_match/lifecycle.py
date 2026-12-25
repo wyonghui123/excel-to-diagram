@@ -2,9 +2,9 @@
 """LifecycleMixin：主流程 match/submit/post/cancel（自 vendor_invoice_match_service 拆分）。"""
 from __future__ import annotations
 
+from meta.core.document_lifecycle import ConfirmationSpec, DocumentLifecycleService
 from meta.services.vendor_invoice_match.helpers import (
     Any,
-    Confirmation,
     Dict,
     MATCH_EXCEPTION,
     MATCH_MATCHED,
@@ -189,25 +189,27 @@ class LifecycleMixin:
                         extra={'match_status': result['match_status'],
                                'document_category': header.get('document_category')})
 
-        outcome = Confirmation(
-            self.ds, invoice_id, STATUS_POSTED,
-            lambda: self._require_header(invoice_id),
-            from_status=(STATUS_SUBMITTED,),
-            replay=lambda header: {
-                'invoice_id': _int(invoice_id), 'status': STATUS_POSTED,
-                'match_status': header.get('match_status'),
-                'already_posted': True},
-            precheck=precheck,
-            work=work,
-            apply_status=apply_status,
-            # AP Payment Plan（R-VI-34~37）：过账即按期次生成；红字/取消单跳过
-            after_write=lambda header, result: self._generate_schedules(
-                header, result.get('lines')),
-            after_commit=after_commit,
-            error=lambda message, current: VendorInvoiceError(
-                '只有已提交的发票可过账，当前: {0}'.format(current),
-                'VI_STATE_INVALID', 'status'),
-        ).run()
+        outcome = DocumentLifecycleService(self.ds).run_confirmation(
+            ConfirmationSpec(
+                record_id=invoice_id,
+                to_status=STATUS_POSTED,
+                load=lambda: self._require_header(invoice_id),
+                from_status=(STATUS_SUBMITTED,),
+                replay=lambda header: {
+                    'invoice_id': _int(invoice_id), 'status': STATUS_POSTED,
+                    'match_status': header.get('match_status'),
+                    'already_posted': True},
+                precheck=precheck,
+                work=work,
+                apply_status=apply_status,
+                # AP Payment Plan（R-VI-34~37）：过账即按期次生成；红字/取消单跳过
+                after_write=lambda header, result: self._generate_schedules(
+                    header, result.get('lines')),
+                after_commit=after_commit,
+                error=lambda message, current: VendorInvoiceError(
+                    '只有已提交的发票可过账，当前: {0}'.format(current),
+                    'VI_STATE_INVALID', 'status'),
+            ))
 
         if outcome.replayed:
             return outcome.payload

@@ -21,7 +21,7 @@ import logging
 from datetime import date
 from typing import Any, Dict, List, Optional
 
-from meta.core.document_confirmation import Confirmation
+from meta.core.document_lifecycle import ConfirmationSpec, DocumentLifecycleService
 from meta.core.interceptors.permission_interceptor import PermissionDenied
 from meta.core.line_items import LineItems
 from meta.core.metadata_resolver import MetadataResolver
@@ -292,21 +292,23 @@ class InventoryAdjustmentService:
                     'existing': len(existing),
                     'transactions': [item['id'] for item in existing]}
 
-        outcome = Confirmation(
-            self.ds, adjustment_id, STATUS_POSTED,
-            lambda: self._load(adjustment_id),
-            replay=replay,
-            precheck=precheck,
-            work=work,
-            apply_status=apply_status,
-            after_write=lambda row, result: (
-                self._register_serials(row['id'])
-                if prepared.get('serial_ready') else None),
-            after_commit=after_commit,
-            error=lambda message, current: InventoryError(
-                INV_ADJ_STATE_INVALID, message,
-                {'adjustment_id': adjustment_id, 'status': current}),
-        ).run()
+        outcome = DocumentLifecycleService(self.ds).run_confirmation(
+            ConfirmationSpec(
+                record_id=adjustment_id,
+                to_status=STATUS_POSTED,
+                load=lambda: self._load(adjustment_id),
+                replay=replay,
+                precheck=precheck,
+                work=work,
+                apply_status=apply_status,
+                after_write=lambda row, result: (
+                    self._register_serials(row['id'])
+                    if prepared.get('serial_ready') else None),
+                after_commit=after_commit,
+                error=lambda message, current: InventoryError(
+                    INV_ADJ_STATE_INVALID, message,
+                    {'adjustment_id': adjustment_id, 'status': current}),
+            ))
 
         if outcome.replayed:
             return outcome.payload
