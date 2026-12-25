@@ -39919,10 +39919,10 @@
         "meta/tests/unit/test_action_executor.py"
       ],
       "last_change": {
-        "commit": "635be669",
-        "date": "2026-12-24",
+        "commit": "c38df3a2",
+        "date": "2026-12-25",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(meta): 冲销档位与转单规则单源 M2（DTBO-05/06）"
+        "subject": "feat(dtbo): M6 状态×字段策略归一一致与 DTBO-10 门禁"
       }
     },
     {
@@ -39947,10 +39947,10 @@
         "meta/tests/service/deletion/test_deletion_service.py"
       ],
       "last_change": {
-        "commit": "635be669",
-        "date": "2026-12-24",
+        "commit": "c38df3a2",
+        "date": "2026-12-25",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(meta): 冲销档位与转单规则单源 M2（DTBO-05/06）"
+        "subject": "feat(dtbo): M6 状态×字段策略归一一致与 DTBO-10 门禁"
       }
     },
     {
@@ -39975,10 +39975,10 @@
         "meta/tests/declaration/test_doc_effect_declarations.py"
       ],
       "last_change": {
-        "commit": "635be669",
-        "date": "2026-12-24",
+        "commit": "c38df3a2",
+        "date": "2026-12-25",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(meta): 冲销档位与转单规则单源 M2（DTBO-05/06）"
+        "subject": "feat(dtbo): M6 状态×字段策略归一一致与 DTBO-10 门禁"
       }
     },
     {
@@ -40003,10 +40003,10 @@
         "meta/tests/architecture/test_numbering_declarations.py"
       ],
       "last_change": {
-        "commit": "635be669",
-        "date": "2026-12-24",
+        "commit": "c38df3a2",
+        "date": "2026-12-25",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(meta): 冲销档位与转单规则单源 M2（DTBO-05/06）"
+        "subject": "feat(dtbo): M6 状态×字段策略归一一致与 DTBO-10 门禁"
       }
     },
     {
@@ -40043,10 +40043,10 @@
         "meta/tests/service/transition/test_transition_all.py"
       ],
       "last_change": {
-        "commit": "635be669",
-        "date": "2026-12-24",
+        "commit": "c38df3a2",
+        "date": "2026-12-25",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(meta): 冲销档位与转单规则单源 M2（DTBO-05/06）"
+        "subject": "feat(dtbo): M6 状态×字段策略归一一致与 DTBO-10 门禁"
       }
     },
     {
@@ -40083,10 +40083,10 @@
         "meta/tests/service/transition/test_transition_all.py"
       ],
       "last_change": {
-        "commit": "635be669",
-        "date": "2026-12-24",
+        "commit": "c38df3a2",
+        "date": "2026-12-25",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(meta): 冲销档位与转单规则单源 M2（DTBO-05/06）"
+        "subject": "feat(dtbo): M6 状态×字段策略归一一致与 DTBO-10 门禁"
       }
     },
     {
@@ -40123,10 +40123,10 @@
         "meta/tests/service/transition/test_transition_all.py"
       ],
       "last_change": {
-        "commit": "635be669",
-        "date": "2026-12-24",
+        "commit": "c38df3a2",
+        "date": "2026-12-25",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(meta): 冲销档位与转单规则单源 M2（DTBO-05/06）"
+        "subject": "feat(dtbo): M6 状态×字段策略归一一致与 DTBO-10 门禁"
       }
     },
     {
