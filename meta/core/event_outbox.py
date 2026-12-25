@@ -459,6 +459,29 @@ def enqueue_event(
             return existing[0]
 
     event_id = f"evt-{uuid.uuid4().hex[:16]}"
+    # T2-09：统一事件信封映射进 payload（不改 event_outbox 老列）
+    from meta.core.event_contract import attach_envelope
+    occurred_at = _now_iso()
+    try:
+        from meta.services.trace_service import get_trace_id
+        trace_id = get_trace_id() or ""
+    except Exception:  # noqa: BLE001 - 无 Flask 上下文时留空
+        trace_id = ""
+    actor = str(
+        (payload or {}).get("actor")
+        or (payload or {}).get("updated_by")
+        or "system")
+    outbox_payload = attach_envelope(
+        payload,
+        event_name=event_name,
+        occurred_at=occurred_at,
+        actor=actor,
+        subject_type=contract.entity,
+        subject_id=entity_id if entity_id is not None else "",
+        trace_id=trace_id,
+        idempotency_key=dedupe_key or (
+            f"{event_name}:{entity_id}:{transaction_id}" if transaction_id else ""),
+    )
     try:
         data_source.execute(
             f"INSERT INTO {OUTBOX_TABLE} (event_id, event_name, source_app, entity, "
@@ -466,8 +489,8 @@ def enqueue_event(
             f"dedupe_key) VALUES (?, ?, ?, ?, ?, ?, ?, 0, ?, ?, ?)",
             (
                 event_id, event_name, contract.app_id, contract.entity, entity_id,
-                json.dumps(payload, ensure_ascii=False, default=str),
-                STATUS_PENDING, transaction_id or "", _now_iso(), dedupe_key,
+                json.dumps(outbox_payload, ensure_ascii=False, default=str),
+                STATUS_PENDING, transaction_id or "", occurred_at, dedupe_key,
             ),
         )
     except Exception as exc:  # noqa: BLE001 - 唯一冲突 = 并发下已入队

@@ -105,12 +105,43 @@ def _find_task(ds, key: Dict[str, Any], *, line_key: Optional[str],
     return None
 
 
+def _merge_task_lineage(row: Dict[str, Any], *, template_id: Any = None,
+                        template_version: Any = None,
+                        workflow_node_id: Any = None) -> None:
+    """OC-07：把定义→实例血缘固定键合并进 `tasks.inputs`（不覆盖已有同名键）。"""
+    lineage = {
+        'template_id': template_id,
+        'template_version': template_version,
+        'workflow_node_id': workflow_node_id,
+    }
+    lineage = {key: value for key, value in lineage.items()
+               if value not in (None, '')}
+    if not lineage:
+        return
+    raw_inputs = row.get('inputs')
+    if isinstance(raw_inputs, str):
+        try:
+            inputs = json.loads(raw_inputs) if raw_inputs.strip() else {}
+        except ValueError:
+            inputs = {}
+    elif isinstance(raw_inputs, dict):
+        inputs = dict(raw_inputs)
+    else:
+        inputs = {}
+    for key, value in lineage.items():
+        inputs.setdefault(key, value)
+    row['inputs'] = json.dumps(inputs, ensure_ascii=False)
+
+
 def ensure_task(ds, *, key: Dict[str, Any],
                 factory: Optional[Callable[[], Dict[str, Any]]] = None,
                 state_filter: Iterable[str] = ('done', 'cancelled'),
                 reuse: str = 'latest',
                 line_key: Optional[str] = None,
-                task_kind: Optional[str] = None) -> Tuple[str, bool]:
+                task_kind: Optional[str] = None,
+                template_id: Any = None,
+                template_version: Any = None,
+                workflow_node_id: Any = None) -> Tuple[str, bool]:
     """按业务键复用或新建一条 `tasks`，返回 `(task_id, created)`。
 
     Args:
@@ -128,6 +159,8 @@ def ensure_task(ds, *, key: Dict[str, Any],
         task_kind: 可选作业类型；传入时在插入前按 ``task_kind_profiles``
             校验待插入行的 ``doc_ref_type``（FR-004）。``None`` = 不校验，
             存量调用行为不变。
+        template_id / template_version / workflow_node_id: OC-07 定义血缘固定键，
+            非空时写入新任务的 ``inputs``（键：template_id/template_version/workflow_node_id）。
 
     Raises:
         ValueError: `reuse` 非法 / `key` 为空 / `line_key` 不在 `key` 中。
@@ -151,6 +184,9 @@ def ensure_task(ds, *, key: Dict[str, Any],
         if column == line_key:
             continue
         row.setdefault(column, value)
+    _merge_task_lineage(row, template_id=template_id,
+                        template_version=template_version,
+                        workflow_node_id=workflow_node_id)
     task_id = str(row.get('id') or '')
     if not task_id:
         task_id = uuid4().hex

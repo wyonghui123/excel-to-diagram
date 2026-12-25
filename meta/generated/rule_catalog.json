@@ -58044,10 +58044,10 @@
         "meta/tests/service/deletion/test_deletion_service.py"
       ],
       "last_change": {
-        "commit": "4b49f08f",
+        "commit": "8c2ae166",
         "date": "2026-12-25",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(ptom): route task_events writes through single writer and declare derived fields"
+        "subject": "feat(ptom): implement PTOM-04/08 and finish M2 lineage, case and envelope wiring"
       }
     },
     {
@@ -58076,10 +58076,10 @@
         "meta/tests/service/field/test_field_policy.py"
       ],
       "last_change": {
-        "commit": "4b49f08f",
+        "commit": "8c2ae166",
         "date": "2026-12-25",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(ptom): route task_events writes through single writer and declare derived fields"
+        "subject": "feat(ptom): implement PTOM-04/08 and finish M2 lineage, case and envelope wiring"
       }
     },
     {
@@ -58108,10 +58108,10 @@
         "meta/tests/service/field/test_field_policy.py"
       ],
       "last_change": {
-        "commit": "4b49f08f",
+        "commit": "8c2ae166",
         "date": "2026-12-25",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(ptom): route task_events writes through single writer and declare derived fields"
+        "subject": "feat(ptom): implement PTOM-04/08 and finish M2 lineage, case and envelope wiring"
       }
     },
     {
@@ -58140,10 +58140,10 @@
         "meta/tests/service/field/test_field_policy.py"
       ],
       "last_change": {
-        "commit": "4b49f08f",
+        "commit": "8c2ae166",
         "date": "2026-12-25",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(ptom): route task_events writes through single writer and declare derived fields"
+        "subject": "feat(ptom): implement PTOM-04/08 and finish M2 lineage, case and envelope wiring"
       }
     },
     {
@@ -58172,10 +58172,10 @@
         "meta/tests/service/field/test_field_policy.py"
       ],
       "last_change": {
-        "commit": "4b49f08f",
+        "commit": "8c2ae166",
         "date": "2026-12-25",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(ptom): route task_events writes through single writer and declare derived fields"
+        "subject": "feat(ptom): implement PTOM-04/08 and finish M2 lineage, case and envelope wiring"
       }
     },
     {
@@ -58204,10 +58204,10 @@
         "meta/tests/service/field/test_field_policy.py"
       ],
       "last_change": {
-        "commit": "4b49f08f",
+        "commit": "8c2ae166",
         "date": "2026-12-25",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(ptom): route task_events writes through single writer and declare derived fields"
+        "subject": "feat(ptom): implement PTOM-04/08 and finish M2 lineage, case and envelope wiring"
       }
     },
     {
@@ -58245,10 +58245,10 @@
         "meta/tests/service/transition/test_transition_all.py"
       ],
       "last_change": {
-        "commit": "4b49f08f",
+        "commit": "8c2ae166",
         "date": "2026-12-25",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(ptom): route task_events writes through single writer and declare derived fields"
+        "subject": "feat(ptom): implement PTOM-04/08 and finish M2 lineage, case and envelope wiring"
       }
     },
     {
@@ -58288,10 +58288,10 @@
         "meta/tests/service/transition/test_transition_all.py"
       ],
       "last_change": {
-        "commit": "4b49f08f",
+        "commit": "8c2ae166",
         "date": "2026-12-25",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(ptom): route task_events writes through single writer and declare derived fields"
+        "subject": "feat(ptom): implement PTOM-04/08 and finish M2 lineage, case and envelope wiring"
       }
     },
     {
@@ -58330,10 +58330,10 @@
         "meta/tests/service/transition/test_transition_all.py"
       ],
       "last_change": {
-        "commit": "4b49f08f",
+        "commit": "8c2ae166",
         "date": "2026-12-25",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(ptom): route task_events writes through single writer and declare derived fields"
+        "subject": "feat(ptom): implement PTOM-04/08 and finish M2 lineage, case and envelope wiring"
       }
     },
     {
@@ -58370,10 +58370,10 @@
         "meta/tests/service/transition/test_transition_all.py"
       ],
       "last_change": {
-        "commit": "4b49f08f",
+        "commit": "8c2ae166",
         "date": "2026-12-25",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(ptom): route task_events writes through single writer and declare derived fields"
+        "subject": "feat(ptom): implement PTOM-04/08 and finish M2 lineage, case and envelope wiring"
       }
     },
     {
@@ -58410,10 +58410,10 @@
         "meta/tests/service/transition/test_transition_all.py"
       ],
       "last_change": {
-        "commit": "4b49f08f",
+        "commit": "8c2ae166",
         "date": "2026-12-25",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(ptom): route task_events writes through single writer and declare derived fields"
+        "subject": "feat(ptom): implement PTOM-04/08 and finish M2 lineage, case and envelope wiring"
       }
     },
     {

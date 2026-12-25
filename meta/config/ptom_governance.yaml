@@ -199,8 +199,12 @@ case_posting_sources:
   inventory: case_action
   grc: case
   delivery: original_delivery
+  totals_writers: [meta/services/case_service.py]
 case_workflow_binding:
-  case_type.workflow_key: declared_deprecated_pending_m2
+  # T2-05 决策：② 标 deprecated（字段保留兼容，零 DDL；接线另立 M3 迁移/设计）
+  case_type.workflow_key: deprecated
+  case_type.workflow_version: deprecated
+  note: case_type.workflow_key 无运行期消费；字段 deprecated:true 保留列兼容，禁止新增消费
 process_instance:
   approval_mode: self_review_logged
   approval_disposition: decision_exemptions.custom_domain_approval（13 态状态机自带 submit/approve/reject；统一审计/事件留痕，不建 tasks(type=approval)）
@@ -274,7 +278,7 @@ object_contract:
   lineage_contract:
     workflow_run: [workflow_id, workflow_version, definition_snapshot]
     task: [inputs.template_id, inputs.template_version, workflow_run_id, workflow_node_id]
-    case_type_workflow: declared_deprecated_pending_m2
+    case_type_workflow: deprecated
   legacy_aux_tasks:
     project_task: {role: legacy_aux_task, legacy_target: readonly_until_migration, owner: platform-governance, expires_on: '2027-06-30'}
     journey_task: {role: legacy_aux_task, legacy_target: readonly_until_migration, owner: platform-governance, expires_on: '2027-06-30'}

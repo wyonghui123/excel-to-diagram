@@ -62,3 +62,25 @@ def test_app_publish_event_registered(tmp_path):
     assert event_contract.validate_event_envelope(
         payload, 'demo.order_approved', root=tmp_path) is payload
     assert 'demo.order_approved' in event_contract.known_event_names(tmp_path)
+
+
+def test_attach_envelope_maps_fields_without_overwriting():
+    payload = {'order_no': 'SO-1', 'actor': 'explicit-user'}
+    mapped = event_contract.attach_envelope(
+        payload,
+        event_name=event_names.CASE_OPENED,
+        occurred_at='2026-12-25T10:00:00+08:00',
+        actor='system',
+        subject_type='case',
+        subject_id=123,
+        trace_id='trace-9',
+        idempotency_key='case:123:opened',
+    )
+    # 不覆盖已有业务键，不改原对象
+    assert mapped['actor'] == 'explicit-user'
+    assert payload == {'order_no': 'SO-1', 'actor': 'explicit-user'}
+    assert mapped['event_name'] == event_names.CASE_OPENED
+    assert mapped['subject_id'] == '123'
+    assert mapped['occurred_at'] == '2026-12-25T10:00:00+08:00'
+    assert mapped['trace_id'] == 'trace-9'
+    assert mapped['idempotency_key'] == 'case:123:opened'

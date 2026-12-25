@@ -368,9 +368,12 @@ fields:
     db_column: workflow_key
     nullable: true
     max_length: 80
-    description: 复用 workflows.workflow_key（8D/CAPA）；空=不自动建任务
+    deprecated: true
+    deprecated_since: '2026-12-25'
+    deprecated_message: 'T2-05 决策 deprecated：无运行期消费；保留列兼容，禁止新增消费（接线另立迁移）'
+    description: '[deprecated] 已决策废弃；无运行期消费，保留列兼容，不自动建任务'
     semantics:
-      meaning: 类型绑定的既有工作流模板
+      meaning: 类型绑定的既有工作流模板（已废弃，仅兼容保留）
     ui:
       widget: input
 
@@ -379,9 +382,12 @@ fields:
     type: integer
     db_column: workflow_version
     nullable: true
-    description: 工作流版本；空=最新版本
+    deprecated: true
+    deprecated_since: '2026-12-25'
+    deprecated_message: 'T2-05 决策 deprecated：随 workflow_key 一并废弃；保留列兼容'
+    description: '[deprecated] 随 workflow_key 一并废弃；保留列兼容'
     semantics:
-      meaning: 工作流模板版本
+      meaning: 工作流模板版本（已废弃，仅兼容保留）
     ui:
       widget: number
 

@@ -203,7 +203,32 @@ class ChangeNotificationService:
                 for f in changed_fields:
                     old_values[f] = request.old_data.get(f)
                     new_values[f] = request.new_data.get(f)
-            
+
+            # T2-09：统一事件信封映射进 payload（不改 change_events 老列）
+            occurred_at = datetime.now().isoformat()
+            source_data = request.new_data or request.old_data or {}
+            actor = str(
+                payload.get('actor')
+                or source_data.get('updated_by')
+                or source_data.get('created_by')
+                or 'system')
+            try:
+                from meta.services.trace_service import get_trace_id
+                trace_id = get_trace_id() or ''
+            except Exception:  # noqa: BLE001 - 无 Flask 上下文时留空
+                trace_id = ''
+            from meta.core.event_contract import attach_envelope
+            payload = attach_envelope(
+                payload,
+                event_name=event_type,
+                occurred_at=occurred_at,
+                actor=actor,
+                subject_type=request.object_type,
+                subject_id=request.object_id,
+                trace_id=trace_id,
+                idempotency_key=request.idempotency_key or '',
+            )
+
             event_data = {
                 'object_type': request.object_type,
                 'object_id': request.object_id,
@@ -215,7 +240,7 @@ class ChangeNotificationService:
                 'channels': channels,
                 'status': 'pending',
                 'retry_count': 0,
-                'created_at': datetime.now().isoformat(),
+                'created_at': occurred_at,
                 'audit_log_id': request.audit_log_id,
                 'idempotency_key': request.idempotency_key,
                 # S5 防回环：只有入站接收端设置了来源才有值

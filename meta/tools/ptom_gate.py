@@ -38,14 +38,12 @@ RULES: Tuple[str, ...] = (
     'OC-09', 'OC-10',
 )
 IMPLEMENTED = frozenset({
-    'PTOM-01', 'PTOM-02', 'PTOM-03', 'PTOM-05', 'PTOM-06', 'PTOM-07',
-    'PTOM-09', 'PTOM-10', 'PTOM-11', 'PTOM-12',
+    'PTOM-01', 'PTOM-02', 'PTOM-03', 'PTOM-04', 'PTOM-05', 'PTOM-06',
+    'PTOM-07', 'PTOM-08', 'PTOM-09', 'PTOM-10', 'PTOM-11', 'PTOM-12',
     'OC-01', 'OC-02', 'OC-03', 'OC-04', 'OC-05', 'OC-06', 'OC-07', 'OC-08',
+    'OC-09', 'OC-10',
 })
-DEFERRED_BATCH = {
-    'PTOM-04': 'M2', 'PTOM-08': 'M2',
-    'OC-09': 'M1（随 PTOM-09）', 'OC-10': 'M2（随 PTOM-10）',
-}
+DEFERRED_BATCH = {}
 
 _BASELINE_SPEC = BaselineSpec(
     path=BASELINE_REL, segments=RULES, owner='platform-governance',
@@ -370,6 +368,87 @@ def _check_ptom03(root: Path, index: SchemaIndex, cfg: Dict[str, Any],
     return issues
 
 
+_TASK_GROUP_EXPECTED_STATES = (
+    'draft', 'released', 'assigned', 'in_progress', 'closed', 'cancelled')
+_TASK_GROUP_BOUNDARY_PATTERNS = (
+    re.compile(r'\b(?:INSERT\s+INTO|UPDATE)\s+tasks\b', re.IGNORECASE),
+    re.compile(r"\.insert\(\s*['\"]tasks['\"]"),
+    re.compile(r'\b(?:INSERT\s+INTO|UPDATE)\s+(?:task_events|task_worklogs)\b',
+               re.IGNORECASE),
+    re.compile(r'\b(?:inventory_posting|InventoryPostingService|'
+               r'stock_ledger|inventory_transactions)\b'),
+)
+_GROUP_TYPE_DESC_TOKEN_RE = re.compile(r'[a-z][a-z0-9_]{3,}')
+
+
+def _check_ptom04(root: Path, index: SchemaIndex, cfg: Dict[str, Any],
+                  today: _dt.date, strict: bool) -> List[Dict[str, Any]]:
+    """PTOM-04：task_group 边界（gate 部分）+ group_type↔task_kind 矩阵一致性。"""
+    del today, strict
+    ck = 'PTOM-04'
+    issues: List[Dict[str, Any]] = []
+    matrix = cfg.get('group_kind_matrix') or {}
+    group_types = [str(x) for x in (matrix.get('group_types') or [])]
+    rec = index.get('task_group')
+    if rec is not None:
+        rel = _schema_rel(rec)
+        fields = rec.get('fields') or set()
+        for banned in ('total_count', 'completed_count', 'task_total',
+                       'task_done', 'progress_pct'):
+            if banned in fields:
+                issues.append(_issue(
+                    ck, 'task_group 不允许存储派生计数 %s（应读时聚合）' % banned,
+                    file=rel, object='task_group', field=banned,
+                    fix_hint='删除派生计数字段，进度经 task_group_service.progress 读时聚合'))
+        states = sorted(
+            str((s or {}).get('code') if isinstance(s, dict) else s)
+            for s in (rec.get('states') or ()))
+        if states != sorted(_TASK_GROUP_EXPECTED_STATES):
+            issues.append(_issue(
+                ck, 'task_group 状态应为 6 态 %s，实际 %s'
+                    % (list(_TASK_GROUP_EXPECTED_STATES), states),
+                file=rel, object='task_group', field='states',
+                fix_hint='与 task_group_service.TRANSITIONS 对齐 6 态'))
+        raw = rec.get('raw') or {}
+        field_map = {str(f.get('id')): f
+                     for f in (raw.get('fields') or []) if isinstance(f, dict)}
+        gt_field = field_map.get('group_type')
+        if gt_field is None:
+            issues.append(_issue(
+                ck, 'task_group 缺少 group_type 字段声明',
+                file=rel, object='task_group', field='group_type'))
+        else:
+            enum_vals = [str(v.get('value') if isinstance(v, dict) else v)
+                         for v in (gt_field.get('enum_values') or [])]
+            if group_types and sorted(enum_vals) != sorted(group_types):
+                issues.append(_issue(
+                    ck, 'task_group.group_type 枚举 %s 与 group_kind_matrix.group_types %s 不一致'
+                        % (enum_vals, group_types),
+                    file=rel, object='task_group', field='group_type',
+                    fix_hint='以 group_kind_matrix.group_types 为兜底基准对齐（归一化走 M3 迁移）'))
+            desc = str(gt_field.get('description') or '')
+            drift = sorted({tok for tok in _GROUP_TYPE_DESC_TOKEN_RE.findall(desc)
+                            if tok not in enum_vals})
+            if drift:
+                issues.append(_issue(
+                    ck, 'task_group.group_type 描述提及未入枚举的值：%s' % drift,
+                    file=rel, object='task_group', field='group_type',
+                    fix_hint='删除未入枚举描述或走 M3 迁移补枚举'))
+    service = root / 'meta' / 'services' / 'task_group_service.py'
+    if service.exists():
+        text = service.read_text(encoding='utf-8', errors='replace')
+        for pattern in _TASK_GROUP_BOUNDARY_PATTERNS:
+            match = pattern.search(text)
+            if match:
+                issues.append(_issue(
+                    ck, 'task_group_service 越界写入/依赖（%s）：派工包只动 task_groups 行'
+                        % match.group(0).strip(),
+                    file='meta/services/task_group_service.py',
+                    object='task_group_service', field='boundary',
+                    fix_hint='派工包不写任务状态、不写事件账本、不产生库存事务'))
+    return issues
+
+
 def _check_ptom05(root: Path, index: SchemaIndex, cfg: Dict[str, Any],
                   today: _dt.date, strict: bool) -> List[Dict[str, Any]]:
     del cfg, today, strict
@@ -455,6 +534,108 @@ def _check_ptom07(root: Path, index: SchemaIndex, cfg: Dict[str, Any],
             file='meta/schemas/journey_task.yaml', object='journey_task',
             field='blocking_flag-desc',
             fix_hint='M3 统一注释/描述为 is_blocking'))
+    return issues
+
+
+_CASE_TOTALS_WRITE_RES = (
+    re.compile(r'(?is)\bUPDATE\s+cases\b[\s\S]{0,300}?\b(?:total_qty|total_amount)\b'),
+    re.compile(r'(?is)\bINSERT\s+INTO\s+cases\b[\s\S]{0,600}?\b(?:total_qty|total_amount)\b'),
+    re.compile(r'(?is)\.insert\(\s*[\'"]cases[\'"][\s\S]{0,600}?\b(?:total_qty|total_amount)\b'),
+)
+
+
+def _scan_case_totals_writers(root: Path) -> List[str]:
+    services = root / 'meta' / 'services'
+    writers: List[str] = []
+    if not services.is_dir():
+        return writers
+    for path in sorted(services.glob('*.py')):
+        text = path.read_text(encoding='utf-8', errors='replace')
+        if any(pattern.search(text) for pattern in _CASE_TOTALS_WRITE_RES):
+            writers.append('meta/services/%s' % path.name)
+    return writers
+
+
+def _check_ptom08(root: Path, index: SchemaIndex, cfg: Dict[str, Any],
+                  today: _dt.date, strict: bool) -> List[Dict[str, Any]]:
+    """PTOM-08：case 闭环边界与来源治理（gate 部分）。"""
+    del today, strict
+    ck = 'PTOM-08'
+    issues: List[Dict[str, Any]] = []
+    posting = cfg.get('case_posting_sources') or {}
+    for key in ('inventory', 'grc', 'delivery', 'totals_writers'):
+        if not posting.get(key):
+            issues.append(_issue(
+                ck, 'case_posting_sources.%s 未声明' % key,
+                file=CONFIG_REL, object='case_posting_sources', field=key))
+    inventory = root / 'meta' / 'services' / 'inventory_case_executor.py'
+    if inventory.exists():
+        text = inventory.read_text(encoding='utf-8', errors='replace')
+        if not re.search(r"['\"]source_doc_type['\"]\s*:\s*['\"]case_action['\"]", text):
+            issues.append(_issue(
+                ck, 'inventory_case_executor 过账来源必须固定 source_doc_type=case_action',
+                file='meta/services/inventory_case_executor.py',
+                object='inventory_case_executor', field='source_doc_type',
+                fix_hint='库存/账务过账一律挂 case_action，幂等键 case_action:<id>'))
+        if not re.search(r"['\"]source_doc_id['\"]\s*:\s*action_id\b", text):
+            issues.append(_issue(
+                ck, 'inventory_case_executor 过账 source_doc_id 必须为 action_id',
+                file='meta/services/inventory_case_executor.py',
+                object='inventory_case_executor', field='source_doc_id'))
+        if 'case_action:' not in text:
+            issues.append(_issue(
+                ck, 'inventory_case_executor 缺少幂等键 case_action:<id>',
+                file='meta/services/inventory_case_executor.py',
+                object='inventory_case_executor', field='source_event_key'))
+    grc = root / 'meta' / 'services' / 'case_executors' / 'case_service_grc.py'
+    if grc.exists():
+        text = grc.read_text(encoding='utf-8', errors='replace')
+        if not re.search(r"['\"]source_doc_type['\"]\s*:\s*['\"]case['\"]", text):
+            issues.append(_issue(
+                ck, 'case_service_grc 派生单据来源应为 domain case（SOT 口径）',
+                file='meta/services/case_executors/case_service_grc.py',
+                object='case_service_grc', field='source_doc_type'))
+    delivery = root / 'meta' / 'services' / 'case_executors' / 'delivery_discrepancy.py'
+    if delivery.exists():
+        text = delivery.read_text(encoding='utf-8', errors='replace')
+        if 'SOURCE_DELIVERY' not in text:
+            issues.append(_issue(
+                ck, 'delivery_discrepancy 派生单据应保留原交付来源（SOURCE_DELIVERY）',
+                file='meta/services/case_executors/delivery_discrepancy.py',
+                object='delivery_discrepancy', field='SOURCE_DELIVERY'))
+    allowed_totals = set(str(x) for x in (posting.get('totals_writers') or []))
+    for rel in _scan_case_totals_writers(root):
+        if rel not in allowed_totals:
+            issues.append(_issue(
+                ck, '%s 直写 cases.total_qty/total_amount（应经 case_service 重算）' % rel,
+                file=rel, object='cases', field='total-writers',
+                fix_hint='totals 只允许 case_service._recompute_totals 汇总重算，不得头表直写'))
+    binding = cfg.get('case_workflow_binding') or {}
+    workflow_state = str(binding.get('case_type.workflow_key') or '')
+    if workflow_state not in ('wired', 'deprecated'):
+        issues.append(_issue(
+            ck, 'case_workflow_binding.case_type.workflow_key 未闭环（当前 %r，仅允许 wired/deprecated）'
+                % workflow_state,
+            file=CONFIG_REL, object='case_type', field='workflow_key',
+            fix_hint='M2 决策：接线启动 workflow_run 或标 deprecated 并去除悬空声明'))
+    ct = index.get('case_type')
+    if ct is not None:
+        raw = ct.get('raw') or {}
+        field_map = {str(f.get('id')): f
+                     for f in (raw.get('fields') or []) if isinstance(f, dict)}
+        wf_field = field_map.get('workflow_key')
+        if workflow_state == 'deprecated' and wf_field is not None \
+                and wf_field.get('deprecated') is not True:
+            issues.append(_issue(
+                ck, 'case_type.workflow_key 已决策 deprecated 但字段未标 deprecated: true',
+                file=_schema_rel(ct), object='case_type', field='workflow_key'))
+        if workflow_state == 'wired':
+            start = root / 'meta' / 'services' / 'case_service.py'
+            text = start.read_text(encoding='utf-8', errors='replace') if start.exists() else ''
+            if 'workflow_key' not in text:
+                issues.append(_issue(
+                    ck, 'case_type.workflow_key 声明已接线但 case_service 无启动 workflow_run 消费',
+                    file='meta/services/case_service.py', object='case', field='workflow_key'))
     return issues
 
 
@@ -803,20 +984,36 @@ def _check_oc06(root: Path, index: SchemaIndex, cfg: Dict[str, Any],
 
 def _check_oc07(root: Path, index: SchemaIndex, cfg: Dict[str, Any],
                 today: _dt.date, strict: bool) -> List[Dict[str, Any]]:
-    del root, today, strict
+    del today, strict
     ck = 'OC-07'
     issues: List[Dict[str, Any]] = []
     contract = (cfg.get('object_contract') or {}).get('lineage_contract') or {}
-    if not contract.get('task'):
+    task_keys = [str(x) for x in (contract.get('task') or [])]
+    for required in ('inputs.template_id', 'inputs.template_version'):
+        if required not in task_keys:
+            issues.append(_issue(
+                ck, 'lineage_contract.task 缺少固定血缘键 %s' % required,
+                file=CONFIG_REL, object='lineage_contract', field='task',
+                fix_hint='按 §11.4 声明 tasks 血缘固定键 inputs.template_id/inputs.template_version'))
+    workflow_state = str(contract.get('case_type_workflow') or '')
+    if workflow_state not in ('wired', 'deprecated'):
         issues.append(_issue(
-            ck, 'lineage_contract.task 未声明定义血缘固定键',
-            file=CONFIG_REL, object='lineage_contract', field='task',
-            severity='WARN', fix_hint='按 §11.4 声明 tasks 血缘固定键'))
+            ck, 'lineage_contract.case_type_workflow 未闭环（当前 %r）' % workflow_state,
+            file=CONFIG_REL, object='lineage_contract', field='case_type_workflow'))
     rec = index.get('task')
     if rec and 'inputs' not in (rec.get('fields') or set()):
         issues.append(_issue(
             ck, 'task schema 缺少 inputs 字段，无法落 template 血缘固定键',
-            file=_schema_rel(rec), object='task', field='inputs', severity='WARN'))
+            file=_schema_rel(rec), object='task', field='inputs',
+            fix_hint='保留 inputs JSON 扩展列承载 template_id/template_version'))
+    child_task = root / 'meta' / 'core' / 'child_task.py'
+    if child_task.exists():
+        text = child_task.read_text(encoding='utf-8', errors='replace')
+        for token in ('template_id', 'template_version', 'workflow_node_id'):
+            if token not in text:
+                issues.append(_issue(
+                    ck, 'child_task 创建路径未写固定血缘键 %s' % token,
+                    file='meta/core/child_task.py', object='child_task', field=token))
     return issues
 
 
@@ -1042,13 +1239,38 @@ def _check_ptom09(root: Path, index: SchemaIndex, cfg: Dict[str, Any],
     return issues
 
 
+def _alias_check(ck: str, source, root: Path, index: SchemaIndex,
+                 cfg: Dict[str, Any], today: _dt.date, strict: bool) -> List[Dict[str, Any]]:
+    """OC-09/OC-10 别名：只引用 PTOM-09/PTOM-10 单一实现，不重复逻辑（MD-17）。"""
+    issues: List[Dict[str, Any]] = []
+    for item in source(root, index, cfg, today, strict):
+        cloned = dict(item)
+        cloned['rule_id'] = ck
+        cloned['check_id'] = ck
+        issues.append(cloned)
+    return issues
+
+
+def _check_oc09(root: Path, index: SchemaIndex, cfg: Dict[str, Any],
+                today: _dt.date, strict: bool) -> List[Dict[str, Any]]:
+    return _alias_check('OC-09', _check_ptom09, root, index, cfg, today, strict)
+
+
+def _check_oc10(root: Path, index: SchemaIndex, cfg: Dict[str, Any],
+                today: _dt.date, strict: bool) -> List[Dict[str, Any]]:
+    return _alias_check('OC-10', _check_ptom10, root, index, cfg, today, strict)
+
+
 _CHECKERS = {
     'PTOM-01': _check_ptom01, 'PTOM-02': _check_ptom02, 'PTOM-03': _check_ptom03,
+    'PTOM-04': _check_ptom04,
     'PTOM-05': _check_ptom05, 'PTOM-06': _check_ptom06, 'PTOM-07': _check_ptom07,
+    'PTOM-08': _check_ptom08,
     'PTOM-09': _check_ptom09, 'PTOM-10': _check_ptom10, 'PTOM-11': _check_ptom11, 'PTOM-12': _check_ptom12,
     'OC-01': _check_oc01, 'OC-02': _check_oc02, 'OC-03': _check_oc03,
     'OC-04': _check_oc04, 'OC-05': _check_oc05, 'OC-06': _check_oc06,
     'OC-07': _check_oc07, 'OC-08': _check_oc08,
+    'OC-09': _check_oc09, 'OC-10': _check_oc10,
 }
 
 
