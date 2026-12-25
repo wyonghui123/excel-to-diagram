@@ -7,7 +7,7 @@
 口径:
   ① 段类型有限枚举 + 强类型伙伴列，0 哨兵；不建通用 EAV 段表。
   ② 解析优先级：供应商寄售 > 项目任务 > 销售订单行 > 自有。
-  ③ 项目段固定任务级；单任务项目由 ensure_root_task 自动建根任务。
+  ③ 项目段固定任务级；任务须由项目计划层显式创建，本服务不隐式写入 project_tasks（P3 停写）。
   ④ 段不可原地修改，变更只能走 transfer_segment（成对出/入）。
   ⑤ customer_owned 本期一律拒绝（枚举保留、默认禁用）。
 """
@@ -190,9 +190,6 @@ class StockSegmentService:
                 'project_id': 0, 'project_task_id': 0,
                 'sales_order_line_id': 0, 'owner_party_id': owner,
             }
-
-        if not task and project and ctx.get('ensure_root_task'):
-            task = self.ensure_root_task(project)
 
         if task:
             if not project:
@@ -402,48 +399,6 @@ class StockSegmentService:
                 INV_SEGMENT_PARTNER_MISMATCH,
                 '销售订单行 %s 物料与 %s 不一致' % (line_id, item_id),
                 {'sales_order_line_id': line_id, 'item_id': item_id})
-
-    def ensure_root_task(self, project_id: int) -> int:
-        """单任务项目无任务时自动建根任务（幂等），返回 project_task_id。"""
-        project_id = _to_int(project_id)
-        if not project_id:
-            raise InventoryError(
-                INV_SEGMENT_PARTNER_MISMATCH, '缺少 project_id')
-        if not self._table_exists('project_tasks'):
-            return 0
-        rows = self._scoped_query(
-            'project_tasks',
-            'SELECT id FROM project_tasks WHERE project_id = ? '
-            'ORDER BY id LIMIT 1', [project_id])
-        if rows:
-            return _to_int(rows[0].get('id'))
-        project = {}
-        if self._table_exists('projects'):
-            found = self._scoped_query(
-                'projects',
-                'SELECT id, org_id, name FROM projects WHERE id = ?',
-                [project_id])
-            project = found[0] if found else {}
-        task_no = 'ROOT'
-        insert_sql = ('INSERT INTO project_tasks '
-                      '(project_id, task_no, name, task_type, status, parent_task_id) '
-                      "VALUES (?, ?, ?, 'activity', 'draft', NULL)")
-        insert_params = [project_id, task_no, '根任务']
-        tenant_sql, tenant_params = tenant_condition('project_tasks', self.ds)
-        if tenant_sql:
-            insert_sql = ('INSERT INTO project_tasks '
-                          '(project_id, task_no, name, task_type, status, '
-                          ' parent_task_id, tenant_id) '
-                          "VALUES (?, ?, ?, 'activity', 'draft', NULL, ?)")
-            insert_params.extend(tenant_params)
-        self.ds.execute(insert_sql, insert_params)
-        rows = self._scoped_query(
-            'project_tasks',
-            'SELECT id FROM project_tasks WHERE project_id = ? AND task_no = ?',
-            [project_id, task_no])
-        task_id = _to_int(rows[0].get('id')) if rows else 0
-        logger.info('[inv2] 项目 %s 自动建根任务 id=%s', project_id, task_id)
-        return task_id
 
     # ------------------------------------------------------------------
     # 跨段校验与段转移

@@ -41,7 +41,7 @@
 | D2 | 段用**有限枚举 + 强类型伙伴列**，不建通用 EAV 段表，不引入 SAP 单一 `special_stock` | 段类型有限；强类型列保留 FK/索引/报表直查 |
 | D3 | 段列同时进事务与余额键；自有段用 0 哨兵，不用 NULL | SQLite 唯一索引对 NULL 不友好；重建可重算 |
 | D4 | **SO 段默认关闭**，按物料 `so_segment_enabled` 开启；仅四类场景开启 | SAP `E` 碎片化；Oracle 以 reservation/pegging 表达 |
-| D5 | **项目段固定任务级**；单任务项目自动建根任务，不引入 project 级段 | SAP `Q` = WBS；Oracle on-hand 含 `PROJECT_ID`+`TASK_ID` |
+| D5 | **项目段固定任务级**；不引入 project 级段；任务由项目计划层显式创建（P3 停写：不再自动建根任务，缺 `project_task_id` 直接拒绝） | SAP `Q` = WBS；Oracle on-hand 含 `PROJECT_ID`+`TASK_ID` |
 | D6 | **第一版纳入供应商寄售**，客供料延后；`owner_party_id` 从 S1 就进键 | Oracle supplier consignment 原生；客户所有权库存无原生模型 |
 | D7 | 预留带需求节点 + 段 + `hard/soft`；MTO 标准默认 soft，ETO/SO 专用默认 hard | Oracle reservation / SAP 个别需求 |
 | D8 | 需求线索用 `demand_trace_links`，支持多对多与部分分配 | `MSC_FULL_PEGGING` 链 + `ALLOCATED_QUANTITY` |
@@ -229,7 +229,7 @@
 | 方法 | 行为 |
 |---|---|
 | `resolve_segment(doc_ctx)` | 按 §3.6 解析段；校验伙伴列 |
-| `ensure_root_task(project_id)` | 项目无任务时自动建根任务（D5），返回 `project_task_id`；已有任务则复用，禁止跨项目借用 |
+| ~~`ensure_root_task(project_id)`~~ | **P3 已移除**（不再自动建根任务）：项目段缺 `project_task_id` 抛 `INV_SEGMENT_PARTNER_MISMATCH`「项目归属必须落到具体任务」 |
 | `validate_segment(segment)` | 枚举、伙伴列、项目/任务/订单一致性 |
 | `segment_key(segment)` | 生成余额键与查询键（0 哨兵） |
 | `transfer_segment(payload)` | 写成对事务（出/入），生成 `transfer_group_id` |

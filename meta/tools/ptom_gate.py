@@ -62,7 +62,7 @@ ID_STRATEGIES = frozenset({'string_uuid', 'auto_int', 'shared_pk_task_id', 'mixe
 ARCHETYPES = (
     'definition', 'orchestration_instance', 'business_process_instance',
     'execution_core', 'execution_extension', 'execution_aux',
-    'closure_document', 'legacy_aux_task', 'event_ledger',
+    'closure_document', 'plan_node', 'legacy_aux_task', 'event_ledger',
 )
 
 # top-level config key -> consumer check/phase（AC-23/PT-12：每个键都必须有消费方）
@@ -1243,6 +1243,14 @@ def _check_oc08(root: Path, index: SchemaIndex, cfg: Dict[str, Any],
                                 % (rel, table),
                             file=rel, object=name, field='writers',
                             fix_hint='改走 child_task.ensure_task/tasks 或申请白名单评审（只减不增）'))
+    # P3：project_task 已移出 legacy_aux_tasks、定为计划层对象（plan_node）；
+    # 服务层不得再隐式直写 project_tasks（只允许 BO 写入入口/显式引用已有任务）。
+    for rel in writers_scan.get('project_tasks', []):
+        issues.append(_issue(
+            ck, '%s 直写计划层表 project_tasks（P3 停写：project_task 已非旁支任务表）'
+                % rel,
+            file=rel, object='project_task', field='writers',
+            fix_hint='删除隐式建任务路径；项目段须显式引用计划层已存在的 project_task_id'))
     return issues
 
 

@@ -233,7 +233,6 @@
     "raw_sql|sales_order_pricing_service|_write_line",
     "raw_sql|sales_order_pricing_service|_write_order",
     "raw_sql|sales_quotation_actions|_close_tasks",
-    "raw_sql|stock_segment_service|ensure_root_task",
     "raw_sql|subflow_template_store|set",
     "raw_sql|supplier_award_service|project_price_facts",
     "raw_sql|supplier_award_service|reopen_award",

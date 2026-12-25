@@ -1186,7 +1186,7 @@
         "deletion"
       ],
       "file": "meta/services/stock_segment_service.py",
-      "line": 601,
+      "line": 556,
       "snippet": "DELETE FROM inventory_balances WHERE id IN (%s)"
     },
     {

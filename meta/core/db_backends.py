@@ -2345,6 +2345,18 @@ TEST_READY_FILES: Mapping[str, Tuple[str, ...]] = MappingProxyType({
         'meta/tests/service/extraction/test_extraction_draft.py',
         'meta/tests/service/extraction/test_extraction_core_all.py',
         'meta/tests/service/extraction/test_extraction_pipeline_all.py',
+        # P2 第九十九批 （11）
+        'meta/tests/architecture/test_ptom_object_boundary_guard.py',
+        'meta/tests/unit/test_task_kind_group_type_check.py',
+        'meta/tests/unit/test_child_task_lineage.py',
+        'meta/tests/service/rebate/test_rebate_settlement_service.py',
+        'meta/tests/service/org/test_org_service_all.py',
+        'meta/tests/service/task/test_task_sla_hold_all.py',
+        'meta/tests/service/routing/test_routing_p4b.py',
+        'meta/tests/service/doc_flow/test_doc_flow_batch_cancel_all.py',
+        'meta/tests/service/product/test_product_version_user_role_export_import.py',
+        'meta/tests/service/doc_flow/test_doc_flow_reversal_all.py',
+        'meta/tests/api/test_self_service_api.py',
     ),
 
     BACKEND_SQLITE: (),
@@ -14936,6 +14948,56 @@ SQLITE_ONLY_TESTS: Tuple[Dict[str, str], ...] = (
     {
         'test': 'meta/tests/service/extraction/test_extraction_pipeline_all.py',
         'reason': "fixture 以 sqlite3 直连建模板库 + copy_sqlite_file 复制，并用 get_data_source('sqlite') 直连数据源",
+        'removal_phase': 'P2/M3：模板改走 make_ds/后端无关 DDL 后移除',
+    },
+    {
+        'test': 'meta/tests/unit/test_task_kind_group_type_check.py',
+        'reason': '测试内硬编码 get_data_source(sqlite, database=临时文件) 构造数据源，PG 运行时守卫禁止 SQLiteAdapter',
+        'removal_phase': 'P2/M3：适配后移除',
+    },
+    {
+        'test': 'meta/tests/unit/test_child_task_lineage.py',
+        'reason': '测试内硬编码 get_data_source(sqlite, database=临时文件) 构造数据源，PG 运行时守卫禁止 SQLiteAdapter',
+        'removal_phase': 'P2/M3：适配后移除',
+    },
+    {
+        'test': 'meta/tests/service/rebate/test_rebate_settlement_service.py',
+        'reason': 'fixture 以 sqlite3.connect(:memory:) + 手写 DDL + MemDataSource 构造内存库',
+        'removal_phase': 'P2/M3：适配后移除',
+    },
+    {
+        'test': 'meta/tests/service/org/test_org_service_all.py',
+        'reason': 'module fixture 以 sqlite3.connect 直连 + copy_sqlite_file 复制 SQLite 模板库',
+        'removal_phase': 'P2/M3：适配后移除',
+    },
+    {
+        'test': 'meta/tests/service/task/test_task_sla_hold_all.py',
+        'reason': 'module fixture 经 copy_sqlite_template 构建 SQLite 模板并多处 get_data_source(sqlite) 直连临时库',
+        'removal_phase': 'P2/M3：适配后移除',
+    },
+    {
+        'test': 'meta/tests/service/routing/test_routing_p4b.py',
+        'reason': '多处 sqlite3.connect(:memory:)/临时迁移文件直连并手写 SQLite 迁移验证',
+        'removal_phase': 'P2/M3：适配后移除',
+    },
+    {
+        'test': "meta/tests/service/doc_flow/test_doc_flow_batch_cancel_all.py",
+        'reason': '双 SQLite 数据源 + copy_sqlite_file 复制业务/平台模板库，get_data_source(sqlite) 直连',
+        'removal_phase': 'P2/M3：适配后移除',
+    },
+    {
+        'test': "meta/tests/service/product/test_product_version_user_role_export_import.py",
+        'reason': '全部用例经 get_data_source(sqlite, database=get_test_db_path()) 硬编码 SQLite 快照库',
+        'removal_phase': 'P2/M3：适配后移除',
+    },
+    {
+        'test': 'meta/tests/service/doc_flow/test_doc_flow_reversal_all.py',
+        'reason': '双 SQLite 数据源 + copy_sqlite_file 复制业务/平台模板库，get_data_source(sqlite) 直连临时库',
+        'removal_phase': 'P2/M3：模板改走 make_ds/后端无关 DDL 后移除',
+    },
+    {
+        'test': 'meta/tests/api/test_self_service_api.py',
+        'reason': 'module 模板库 sqlite3 直连建表种数据 + 每用例 copyfile + SQLiteAdapter/PRAGMA 直连',
         'removal_phase': 'P2/M3：模板改走 make_ds/后端无关 DDL 后移除',
     },
 )

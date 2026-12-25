@@ -7,11 +7,15 @@ import pytest
 
 os.environ.setdefault('ALLOW_RAW_SQL', '1')
 
+from meta.services.inventory_guard_service import InventoryError
 from meta.services.inventory_posting_service import InventoryPostingService
 from meta.services.inventory_reservation_service import (
     InventoryReservationService,
 )
-from meta.services.stock_segment_service import StockSegmentService
+from meta.services.stock_segment_service import (
+    INV_SEGMENT_PARTNER_MISMATCH,
+    StockSegmentService,
+)
 from meta.tests.inventory_test_doubles import (
     BATCH_ID,
     ITEM_ID,
@@ -93,8 +97,8 @@ def test_i9_qty_reserved_is_projection_of_reservations():
     assert _balance_reserved(conn) == pytest.approx(0)
 
 
-def test_i10_ensure_root_task_is_idempotent_and_project_scoped():
-    """I10：无任务项目自动建根任务；重复调用复用；跨项目不复用。"""
+def test_i10_project_segment_never_autocreates_root_task():
+    """I10（P3 停写）：项目段缺任务即拒绝，不隐式写 project_tasks。"""
     conn = build_db()
     conn.execute(
         'CREATE TABLE IF NOT EXISTS project_tasks ('
@@ -103,16 +107,11 @@ def test_i10_ensure_root_task_is_idempotent_and_project_scoped():
         'parent_task_id INTEGER)')
     service = StockSegmentService(MemDS(conn))
 
-    first = service.ensure_root_task(1)
-    second = service.ensure_root_task(1)
-    other = service.ensure_root_task(2)
-
-    assert first > 0
-    assert second == first
-    assert other > 0 and other != first
-    count = conn.execute(
-        'SELECT COUNT(*) FROM project_tasks WHERE project_id = 1').fetchone()[0]
-    assert count == 1
+    with pytest.raises(InventoryError) as exc:
+        service.resolve_segment({'project_id': 1, 'ensure_root_task': True})
+    assert exc.value.code == INV_SEGMENT_PARTNER_MISMATCH
+    count = conn.execute('SELECT COUNT(*) FROM project_tasks').fetchone()[0]
+    assert count == 0
 
 
 @pytest.fixture(autouse=True)

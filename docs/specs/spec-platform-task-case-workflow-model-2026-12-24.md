@@ -814,7 +814,8 @@ M2 验证：`ptom_gate --strict --check PTOM-04,PTOM-08,PTOM-10,PTOM-12`；`test
 | `execution_extension` | `warehouse_task`、`production_task`、`asset_task` | `tasks` 的 1:1 物理事实扩展；不得含 `status/priority/executor_*` | `task_id` 共享主键（`asset_task` 现为 `id + task_id`，列为存量例外） | 无自有状态机；只存领域属性；主键策略 OC-02 校验 |
 | `execution_aux` | `task_group`、`task_dependency`、`task_exception`、`task_run` | 分组/依赖/异常/作业执行记录；`task_group` 6 态；`task_dependency` 无状态机；`task_run` 是后台作业执行记录（非业务任务） | `auto_int`（存量） | `task_group/task_exception` 维持 states+transitions；`task_dependency/task_run` 标 `no_fsm`；`tasks.group_id` 为 int 弱引用须登记 |
 | `closure_document` | `case`、`case_line`、`case_action`、`service_request`、`work_order` | 业务闭环/单据外壳；行对象强父子；`case_action` 8 态、`case` 6 态、`service_request` 7 态、`work_order` 多态 | `auto_int`（存量） | 有生命周期必须有 `states`（`case_action` 当前缺 states，M1 补）；`case` 不写账；`approval_status` 是投影缓存（PTOM-09）；来源引用按 OC-03 映射 |
-| `legacy_aux_task` | `project_task`、`journey_task`、`background_tasks` | 旁支"任务"表；`project_task` 只有 `project_id/parent_task_id`，`journey_task` 只有 `journey_id/task_code`，均无 `task_id` 指向 `tasks`；`background_tasks` 无 YAML schema（仅代码/测试/删除服务） | `auto_int`（存量） | 登记 `legacy_target`（迁移为 tasks 视图 / 通过 subject 引用 tasks / 只读保留 / 删除四选一）；不得新增旁支任务表；M3 迁移单独立项 |
+| `plan_node` | `project_task`（`project_tasks`） | 项目计划层 WBS 节点（draft/planned/in_progress/done/cancelled）；只产需求、不生成 `tasks`、不挂工序；被 12+ 业务表以 `project_task_id INTEGER` 外键引用（Q3/FR-004：不与 `tasks` 合并） | `auto_int`（存量） | 保留为计划层一等对象（P3 复核结论，附录 Q）；服务层禁止隐式直写，只能走 BO 写入入口；5 态由 OC-04 校验 |
+| `legacy_aux_task` | `journey_task`、`background_tasks` | 旁支"任务"表；`journey_task` 只有 `journey_id/task_code`，无 `task_id` 指向 `tasks`；`background_tasks` 无 YAML schema（已 retire，仅处置日志） | `auto_int`（存量） | 登记 `legacy_target`（迁移为 tasks 视图 / 通过 subject 引用 tasks / 只读保留 / 删除四选一）；不得新增旁支任务表；M3 迁移单独立项 |
 | `event_ledger` | `task_events`、`task_worklogs`、`change_events`、`service_events`、`audit_logs`、`event_outbox` | append-only/分账；ID 策略混合（string uuid vs auto_int + event_id）；状态字段各异 | 按表登记（`event_ledgers`） | 统一信封/写入入口/词表由 PTOM-10 + `event_ledgers` 约束（OC-10）；`audit_logs` 不套业务信封 |
 
 ### 11.2 对象结构契约规则（OC-01..OC-10）
@@ -828,7 +829,7 @@ M2 验证：`ptom_gate --strict --check PTOM-04,PTOM-08,PTOM-10,PTOM-12`；`test
 | OC-05 公共字段声明 | 公共字段按 archetype 在 `object_contract.common_fields` 声明最小集合：`id, tenant_id, created_at, created_by, updated_at, updated_by, trace_id`；有生命周期追加 `status, status_entered_at`；可选 `version/deleted_at` 依 `deletion_policy`。schema 显式声明或由生成器统一注入，但门禁须把隐式/缺失列纳入只减不增基线；新对象不得缺公共审计列 | 生成 DDL 普遍含 `created_by/updated_by`，但 YAML 声明不一：`tasks` 有 `created_by/created_at/updated_at` 无 `updated_by`；`task_exception` 无 `updated_at/created_by`；`case` 用 `opened_by/opened_at`；`task_event/task_worklog` 无 `updated_at`；`version` 仅 `service_request`；软删 `deletion_policy` 仅部分对象有 | M0 report + 基线；后续 schema 补声明（不新增键） |
 | OC-06 扩展字段契约 | 统一扩展 JSON 键：`meta`（对象扩展）、`inputs/outputs`（执行契约）、`config/executor_config`（配置类）；`extension_profiles` 按 archetype 定义允许键与禁用同义键（`detail/result/snapshot/extra_data/payload/remark/reason` 不得新增为新列）；能结构化建模的字段不入 JSON；JSON 内约定 `schema_version` 与命名空间 | 现有 JSON 列分散：`meta`（task/workflow/task_template/workflow_run/case_type.config）、`inputs/outputs`、`executor_config`、`payload/detail/result/extra_data/snapshot`；仅任务/模板有 `inputs_schema/outputs_schema` | M0 lint 基线；新增对象强校验；存量不强制迁移 |
 | OC-07 定义→实例血缘 | 定义层到实例/执行必须可追踪：`workflow_run` 保持 `workflow_id + workflow_version + definition_snapshot`；`tasks` 需固定 `definition/template` 引用与版本快照（M2：优先写 `inputs/meta` 固定键 `template_id/template_version/workflow_node_id`，或评审后另立 migration 加列，二选一）；`work_definition`→任务、`case_type.workflow_key` 同样需接线可追溯或标 `deprecated` | `tasks` 仅有 `workflow_run_id/workflow_node_id/origin_key`，**无 `template_id/template_version`**；`work_definition` 与 `tasks` 无直接引用；`case_type.workflow_key` 仅被 `case_kernel/config.py` 解析（L188/L268），无运行消费 | M0 registry；M2 tasks 血缘固定键；M2/M3 `case_type.workflow_key` 闭环 |
-| OC-08 旁支任务收敛 | 不得新增任务表；`project_task/journey_task/background_tasks` 登记 `legacy_aux_task` 并声明 `legacy_target`（四选一：迁移为 `tasks` 业务视图 / 登记 subject 引用 `tasks` / 只读保留 / 删除）；`task_run` 固定为后台作业执行记录（no_fsm，不是业务任务状态源）；新代码禁止新增对其写入 | `project_tasks` 字段无 `task_id`（只有 `project_id/parent_task_id`）；`journey_tasks` 仅 `journey_id/task_code`；`background_tasks` 不在 schema YAML（仅测试/删除服务引用）；`task_run.task_id` 可空弱引用；白名单 8 表含 `project_tasks/background_tasks` | M0 registry + 基线；M3 迁移/收敛方案（data migration 单独立项） |
+| OC-08 旁支任务收敛 | 不得新增任务表；`journey_task/background_tasks` 登记 `legacy_aux_task` 并声明 `legacy_target`（四选一：迁移为 `tasks` 业务视图 / 登记 subject 引用 `tasks` / 只读保留 / 删除）；`project_task` 经 P3 复核定为 `plan_node`（计划层对象，不并入 `tasks`，附录 Q），但仍由 OC-08 拦截服务层直写 `project_tasks`；`task_run` 固定为后台作业执行记录（no_fsm，不是业务任务状态源）；新代码禁止新增对其写入 | `project_tasks` 无 `task_id` 但有 5 态/外键被 12+ 表引用（Q3：独立成表）；`journey_tasks` 仅 `journey_id/task_code`；`background_tasks` 不在 schema YAML（已 retire）；`task_run.task_id` 可空弱引用；白名单 8 表含 `project_tasks/background_tasks` | M0 registry + 基线；M3 P3 已执行（附录 Q：零 DDL 停写 + plan_node 归类） |
 | OC-09 审批投影结构 | 由 PTOM-09 执行，不重复：`approval_status` 属 `semantics.redundancy` stored 投影；写/读白名单由 PT-09 全量扫描生成基线；对象→审批任务标准反查字段为可选 `approval_task_id`（现仅 `case_action` 有，框架/声明式动作维护；禁止各自再造 `approval_instance_id` 第二套口径）；自审豁免入 `approval_waivers` | 17 schema 含 `approval_status/approval_task_id`，仅 `case_action` 有任务反查；`approval_status` 写/读各 30 个 services 文件命中；治理审批独立 | M1（随 PTOM-09） |
 | OC-10 事件账结构 | 由 PTOM-10 执行，不重复：事件五分账结构差异登记 `event_ledgers`（writers/append_only/envelope_mapping/id_strategy）；新事件账必须登记且带统一信封；禁止新无信封事件表；`task_events` 4 处直插清零前入基线 | 5+1 账 ID 策略/状态/幂等各异；`task_events` 3 服务 4 处直插；`change_events` 无 `status_reason`；`service_events` 5 writer | M2（随 PTOM-10） |
 
@@ -841,7 +842,7 @@ M2 验证：`ptom_gate --strict --check PTOM-04,PTOM-08,PTOM-10,PTOM-12`；`test
 | `workflow_run` / `process_instance` | `workflow_run` string uuid、无 status（派生）；`process_instance` auto_int、`state`+`state_changed_at`、13 态自审 | OC-01 归 orchestration/business_process；OC-04 `field_overrides` 映射 `state`，派生进度声明 virtual；PTOM-06 审批决策 | M0 gate；M2 审批收敛 |
 | `workflow` / `task_template` / `work_definition` / `case_type` | 定义层；`work_definition` 有 `status` 但无 states；`case_type.workflow_key` 悬空；`task_template` 无反向 task 引用 | OC-01 definition；OC-04 将 `work_definition.status` 标 `definition_lifecycle`；OC-07 血缘/接线或 deprecated | M0 登记；M2/M3 血缘闭环 |
 | `case` / `case_line` / `case_action` / `service_request` / `work_order` | int auto；`case_action` 8 态枚举缺 `states`；来源/关联引用 5+ 命名；`approval_status` 缓存；`case_action.approval_task_id` 唯一直连 | OC-04 M1 补 `case_action.states`；OC-03 逐项登记 alias；PTOM-08/09 边界不变（业务外壳不并入 tasks） | M0 基线；M1/M2 |
-| `project_task` / `journey_task` / `background_tasks` / `task_run` | `project_task/journey_task` 无 `task_id` 锚点；`background_tasks` 无 schema YAML；`task_run` 是作业执行记录 | OC-08 登记 `legacy_aux_task` 与 `legacy_target`；`task_run` 固定 no_fsm；禁止新增旁支任务表 | M0 registry；M3 迁移决策 |
+| `project_task` / `journey_task` / `background_tasks` / `task_run` | `project_task` 为计划层 WBS（5 态，被 12+ 表 int 外键引用，Q3 独立成表）；`journey_task` 无 `task_id` 锚点；`background_tasks` 无 schema YAML（已 retire）；`task_run` 是作业执行记录 | `project_task` 归 `plan_node` 并停写隐式自动建任务（P3 附录 Q）；OC-08 登记 `journey_task/background_tasks` 的 `legacy_target`；`task_run` 固定 no_fsm；禁止新增旁支任务表 | M0 registry；M3 决策已执行（附录 Q） |
 | 事件 6 账（`task_events`/`task_worklogs`/`change_events`/`service_events`/`audit_logs`/`event_outbox`） | ID/状态/幂等/信封不同；`task_events` 3 服务 4 处直插；`change_events` 4 态无 `status_reason`；`service_events` 5 writer | `event_ledgers` 增 `id_strategy/envelope_mapping`；OC-10 沿用 PTOM-10；不新增账本，不合并审计与业务事件 | M0 登记；M2 迁移/收口 |
 | 审批对象（31 YAML `approval:` / 17 schema `approval_status`） | 写/读 30 services 文件命中；仅 `case_action` 有 `approval_task_id`；自审 REGISTRY 18 项与治理审批并存 | OC-09 沿用 PTOM-09：写/读基线全量扫描；`approval_task_id` 可选标准反查；waivers 元数据化；治理审批独立命名 | M1 |
 
@@ -858,7 +859,7 @@ M2 验证：`ptom_gate --strict --check PTOM-04,PTOM-08,PTOM-10,PTOM-12`；`test
 | `object_contract.reference_contract` | `canonical_pairs`（`subject_type/subject_id(str)`、`doc_ref_type/doc_ref_id`）、`aliases`（存量 8 套多态命名 → canonical 映射）、`allowed_int_legacy`（`change_events.object_id`、`audit_logs.object_id`、`event_outbox.entity_id` 等基线） |
 | `object_contract.extension_profiles` | 每个 archetype 允许的 canonical JSON 键与禁用同义键（禁止新增 `detail/result/snapshot/extra_data` 等列） |
 | `object_contract.lineage_contract` | 定义→实例引用键规范：`workflow_run`（已有）、`tasks`（`template_id/template_version` 固定键或 migration 决策）、`case_type.workflow_key`（wired/deprecated） |
-| `object_contract.legacy_aux_tasks` | `project_task/journey_task/background_tasks/task_run` 的 role/legacy_target/owner/expires（基线字段） |
+| `object_contract.legacy_aux_tasks` | `journey_task/background_tasks/task_run` 的 role/legacy_target/owner/expires/writers（基线字段；`project_task` 已按 P3 移出为 `plan_node`） |
 | `ptom_baselines.yaml`（扩） | 新增 OC 段：对象角色/公共列缺失/多态引用 alias/状态机例外/id_strategy 例外/旁支任务，均带 `owner/reason/expires_on/approved_by/decision_ref`；只减不增 |
 
 门禁规则（`meta/tools/ptom_gate.py` 内实现，OC-01..OC-08 独立 check；OC-09/OC-10 由 PTOM-09/PTOM-10 已有 check 承接，不重复实现）：
@@ -1060,8 +1061,8 @@ python d:\filework\test.py --file meta/tests/architecture/test_ptom_gate.py,meta
 2. **P2 `background_tasks` 退役（零 DDL 代码清理）**
    - `deletion_service.py::_schedule_async_delete` 保留签名，内部移除无表 INSERT，直接调用 `_delete_polymorphic_children_sync(...)`（与现有异常兜底同路径），日志记录 `fallback_sync`；或仅在存在表时异步（用 `SELECT name FROM sqlite_master` 判断），默认同步。
    - 回归：定位/补充 `meta/tests/service/deletion/*`（或该服务现有测试）用例断言多态子对象删除仍同步生效、无 `no such table` 警告。
-3. **P3 表级收敛（单独立项，需 migration）**
-   - `project_tasks`：先停写（`stock_segment_service` 自动建任务改走 `child_task.ensure_task` + 新 `task_kind` 或在项目模块内改为读时投影），双写观察 1 个版本；再 migration `v6xx__project_task_converge.py`：建只读视图或回填 `tasks`（按 `project_id/task_no/name/task_type/status` 映射），保留旧表 1 个版本，下架读方改读视图；`verify` 对比行数/外键，`downgrade` 恢复写路径；读方清单：`purchase_order_guard_service/labor_service/work_order_service/stock_segment_service`。
+3. **P3 表级收敛（单独立项，需 migration）— 2026-12-25 已执行第一阶（见附录 Q）**
+   - `project_tasks`：【复核结论】与 `spec-project-type-object-model-research-2026-10-31.md` Q3 / 本规格 FR-004 / 反模式 #24（计划层只产需求、不生成 `tasks`）一致：`project_tasks` **不与 `tasks` 合并**，被 12+ 表以 `project_task_id INTEGER` 外键引用，id 语义不可替换；故收敛路线改为「归 `plan_node` + 停写隐式建根任务 + 服务层禁直写」，零 DDL、无数据迁移，读方（`purchase_order_guard_service/labor_service/work_order_service/stock_segment_service`）无需改造。原「停写→双写→视图/回填 tasks」方案因与 Q3 冲突作废。
    - `journey_tasks`：与 HR 入职/离场流程统一时治理；先冻结写路径（`journey_service` 唯一写者），迁移方案待流程模块评审，不在本批。
    - `background_tasks`：若 P2 采用 retire 且确认无外部消费（全仓仅 `deletion_service` 1 处），不建表；如发现生产库有历史数据，另立数据清点 migration（只读导出归档后删除），不自动建表。
 4. **验收**：OC-08 strict PASS；无新增写者；`background_tasks` 相关日志无 `no such table`；零 DDL 批次只改配置/代码/测试；P3 均单独立项评审。
@@ -1351,7 +1352,7 @@ python d:\filework\test.py --file meta/tests/architecture/test_ptom_gate.py,meta
 | M5 | T3-07 | `metadata_gate` 与 `.pre-commit-config.yaml` 的 ptom_gate 检查集改为全量 22 条（PTOM-01..12 + OC-01..10，OC-09/OC-10 为别名）；`ptom_gate --strict` 全量通过 | `python -m meta.tools.ptom_gate --strict` OK（22/22 PASS，仅 1 WARN）；`test_ptom_object_boundary_guard.py`（9 用例）+ `test_ptom_gate.py` + `test_child_task_lineage.py` 22 passed；`test_task_kind_group_type_check.py` 5 passed |
 | M6 | 生成物 | `work_order_operation.yaml` 描述变更触发 `rule_catalog.json`/`bo_capability_matrix.yaml` 重放（生成物不手改） | declaration/schema_lint/sync_schema/state_field_matrix/state_codes 均通过 |
 
-**M3 未闭环（需单独立项/迁移窗口）**：task_kind 大写值改名/渠道异常迁出（data migration v61x，owner/评审/回滚）；`task_group_type` 补 `service_dispatch` 枚举与 `task_group_service` 创建路径强制传 `group_type`；T3-04 `project_task/journey_task/background_tasks` 表级收敛（当前保持 `readonly_until_migration` + `legacy_target` 登记）；T3-05 `asset_tasks` 主键对齐若改走 migration 另立项（现为永久 `pk_exception`）。
+**M3 未闭环（需单独立项/迁移窗口）**：task_kind 大写值改名/渠道异常迁出（data migration v61x，owner/评审/回滚）；`task_group_type` 补 `service_dispatch` 枚举与 `task_group_service` 创建路径强制传 `group_type`；T3-04 `journey_task/background_tasks` 表级收敛（`project_task` 已按 P3 归 `plan_node` + 停写，见附录 Q；当前 `journey_task` 保持 `readonly_until_migration`、`background_tasks` 已 retire）；T3-05 `asset_tasks` 主键对齐若改走 migration 另立项（现为永久 `pk_exception`）。
 
 ## 附录 N：PTOM-11 真源收口（schema_lint 扩展 + 枚举对齐，2026-12-25）
 
@@ -1385,4 +1386,25 @@ python d:\filework\test.py --file meta/tests/architecture/test_ptom_gate.py,meta
 | P5 | MM-03/MM-04 | 维持 `asset_tasks` 永久 `pk_exception` + reason（附录 O）；`service_dispatch` 维持 `not_added_no_migration`（无 DDL）；本批不改 | PTOM-04/OC-02 PASS |
 | P6 | 生成物/测试 | 重放 `generated_schema.sql`、`rule_catalog.json`、`bo_capability_matrix.yaml`；`gen_state_field_matrix`/`sync_state_catalog` 一致 | `test_ptom_object_boundary_guard.py` 13 passed；`test_v693_task_kind_cleanup.py` 3 passed；`test_performance_flow.py` 6 passed |
 
-**未闭环（P3 单独立项）**：`project_tasks` 停写/双写/视图迁移与读方改造（`purchase_order_guard_service`/`labor_service`/`work_order_service`/`stock_segment_service`）；`journey_tasks` 与入离职流程并轨；渠道 17+5 值迁出告警模块另立项。历史数据库执行 v693 需先备份并跑 `verify()`（本地测试库已由迁移测试覆盖，未对开发库直接执行）。
+**未闭环（P3 其余项）**：`project_tasks` 收敛已于 2026-12-25 按附录 Q 执行（归 `plan_node` + 停写隐式建根任务，零 DDL，读方无需改造）；`journey_tasks` 与入离职流程并轨、渠道 17+5 值迁出告警模块另立项。历史数据库执行 v693 需先备份并跑 `verify()`（本地测试库已由迁移测试覆盖，未对开发库直接执行）。
+
+## 附录 Q：P3 `project_tasks` 收敛执行记录（2026-12-25）
+
+**复核结论（先于改动）**
+
+| 选项 | 结论 | 依据 |
+|---|---|---|
+| 合并进 `tasks`（uuid）/ 建只读视图回填 | **否决** | `spec-project-type-object-model-research-2026-10-31.md` Q3「`project_task` 独立成表，不与任务域 `tasks` 合并」；本规格 FR-004 与反模式 #24「计划层只产需求，禁止直接生成 `tasks`」；`project_task_id INTEGER` 被 `inventory_*`/`demand_allocation`/`expense_claim_*`/`customer_invoice_line`/`delivery_line` 等 12+ 表外键引用，`tasks.id` 为 uuid string，替换即全链路主键改造。 |
+| 保留为计划层对象 + 停写隐式写入 | **采纳** | `project_tasks` 有合法 schema（5 态）、菜单/BO 入口与稳定 int 引用；唯一旁支问题是 `stock_segment_service.ensure_root_task` 以隐式 raw SQL 自动建 `ROOT` 任务（且 `ensure_root_task` 标志可由调用方 payload 传入）。 |
+
+**落地内容**
+
+| # | 事项 | 落地结果 | 实测验证 |
+|---|---|---|---|
+| Q1 | 停写隐式建根任务 | `stock_segment_service.resolve_segment` 移除 `ctx['ensure_root_task']` 自动建任务分支；删除 `ensure_root_task()`（raw SQL `INSERT INTO project_tasks`）；项目段缺 `project_task_id` 时统一抛 `INV_SEGMENT_PARTNER_MISMATCH`「项目归属必须落到具体任务」；`platform_baseline.json` 移除 `raw_sql\|stock_segment_service\|ensure_root_task`（只减不增） | `test_inventory_segment_posting.py` 8 passed；`test_inventory_inv2_invariants.py` 2 passed |
+| Q2 | 归 `plan_node`、移出旁支任务 | `ptom_governance.archetypes` 新增 `plan_node`（`auto_int/state_required/closure`）；`objects.project_task.archetype: plan_node`（不再 `legacy_aux_task`/`legacy_target`）；`legacy_aux_tasks` 移出 `project_task`（保留 `journey_task/background_tasks/task_run`）；`task_table_legacy` 移除 `project_tasks`；`ptom_gate.ARCHETYPES` 增 `plan_node` | `ptom_gate --strict` 22/22 PASS |
+| Q3 | 停写回归门禁 | OC-08 继续扫描 `meta/services/**/*.py`：出现对 `project_tasks` 的 `INSERT/UPDATE/DELETE`/ORM 写 → ERROR（引导走 BO 写入入口或显式引用已有任务） | 新增 `test_oc08_rejects_service_direct_write_to_plan_project_tasks`；`test_ptom_object_boundary_guard.py` 14 passed |
+| Q4 | 不迁移、不改读方 | 读方（`purchase_order_guard_service`/`labor_service`/`work_order_service`/`stock_segment_service`）继续读 `project_tasks`；`project_task_id` 外键与 id 语义保持不变；零 DDL、无 migration | 上述 4 服务未改动；inv2 D5/I10 文档同步为「不自动建根任务」 |
+| Q5 | 文档同步 | inv2 `spec.md` D5 / §4.1、`tasks.md` C1 / I10 更新为不自动建根任务；本规格 §11.1/11.2/11.3/11.4、§13.2 P3、§12 未闭环、附录 P 同步 | — |
+
+**未闭环/边界**：`project_tasks` 的普通业务写入仍走 BO 通用入口（非本批范围）；若未来要合并 `project_tasks` 与 `tasks`，须先推翻 Q3 并完成 12+ 表 `project_task_id` 主键类型迁移（单独立项）。
