@@ -46,7 +46,8 @@ ITEM_TYPES = (
 )
 TARGET_ENTITIES = ('org', 'org_unit')
 SCOPE_ENTITIES = ('org', 'org_unit', 'mixed')
-ORG_STATUSES = ('active', 'inactive')
+from meta.generated.state_codes import states_of as _states_of
+ORG_STATUSES = _states_of('org')
 MAX_TREE_DEPTH = 10
 
 CREATE_PAYLOAD_KEYS = {

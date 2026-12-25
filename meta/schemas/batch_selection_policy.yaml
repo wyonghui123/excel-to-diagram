@@ -343,3 +343,6 @@ category_config:
   update_permission: batch_selection_policy:update
   delete_permission: batch_selection_policy:delete
   owner_auto_permission: false
+
+validation_guards:
+  - {id: "batch_selection_policy", type: "guard_rule", handler: "meta.services.batch_selection_policy_guard_interceptor:BatchSelectionPolicyGuardInterceptor._guard", trigger: [before_create, before_update], severity: "error", message: "batch_selection_policy 存量守卫不变量（DTBO-M7 元数据登记，执行语义不变）"}

@@ -29,7 +29,8 @@ _HEAD_TABLE = 'configurations'
 _VALUE_TABLE = 'configuration_values'
 _COMPONENT_TABLE = 'configuration_components'
 
-_STATUSES = ('draft', 'solved', 'invalid', 'frozen', 'superseded')
+from meta.generated.state_codes import states_of as _states_of
+_STATUSES = _states_of('configuration')
 _VALUE_SOURCES = ('user', 'default', 'rule', 'derived')
 _COMPONENT_SOURCES = ('auto', 'user', 'rule')
 _VALUE_COLUMNS = ('value_text', 'value_number', 'value_boolean')

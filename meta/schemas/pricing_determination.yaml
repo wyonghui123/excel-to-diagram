@@ -615,3 +615,6 @@ category_config:
   update_permission: pricing_determination:update
   delete_permission: pricing_determination:delete
   owner_auto_permission: false
+
+validation_guards:
+  - {id: "rule_config_semantic", type: "guard_rule", handler: "meta.services.rule_config_semantic_guard:RuleConfigSemanticGuardService.validate_sourcing_rule", trigger: [before_create, before_update], severity: "error", message: "rule_config_semantic 存量守卫不变量（DTBO-M7 元数据登记，执行语义不变）"}

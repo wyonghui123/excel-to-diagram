@@ -38,8 +38,6 @@ TASK_TABLE = MetadataResolver.table_name('automation_task', 'automation_tasks')
 SEQUENCE_CODE = 'AUTOMATION_TASK_NO'
 REASON_SCOPE = 'automation_task'
 
-STATUSES = ('created', 'dispatched', 'accepted', 'in_progress',
-            'completed', 'failed', 'cancelled')
 TERMINAL_STATUSES = ('completed', 'cancelled')
 TASK_TYPES = ('MOVE', 'RETRIEVE', 'STORE', 'SORT', 'CHARGE', 'PROCESS', 'OTHER')
 EXTERNAL_SYSTEMS = ('WCS', 'MES', 'PLC', 'WMS', 'OTHER')

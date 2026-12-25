@@ -992,3 +992,13 @@ master_data_profile:
   domain: quality
   owner: masterdata.quality
   sharing: tenant
+
+# [DTBO-M7 2026-12-25] 审批候选决策豁免迁入对象声明（原 governance approval.decision_exemptions）
+approval:
+  exemption:
+    decision: "custom_domain_approval"
+    reason: "quality_plan（对象 id=inspection_plan）approve/hold/obsolete 由检验方案版本状态机与质量域服务承接"
+    owner: "platform-governance"
+    expires_on: "2027-06-30"
+    approved_by: "platform-governance"
+    decision_ref: "DTBO-M3-2026-12-25"

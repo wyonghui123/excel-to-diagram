@@ -47,7 +47,9 @@ def _approval_schemas():
         if path.name.startswith('_'):
             continue
         raw = yaml.safe_load(path.read_text(encoding='utf-8')) or {}
-        if isinstance(raw, dict) and raw.get('approval'):
+        approval = raw.get('approval') if isinstance(raw, dict) else None
+        # [DTBO-M7] 仅 exemption 的 approval 块不是审批接入声明
+        if isinstance(approval, dict) and approval and set(approval.keys()) - {'exemption'}:
             schemas[str(raw.get('id') or path.stem)] = raw
     return schemas
 
@@ -110,9 +112,32 @@ def test_legacy_six_eight_handlers_equivalent_specs():
     assert pair.withdraw is withdraw_transfer_order
 
 
+def test_exemption_only_approval_blocks_do_not_create_handlers():
+    """[DTBO-M7] 15 个对象豁免迁入 YAML approval.exemption：除 action_name_only 外不派生处理器。"""
+    exemption_only = {}
+    for path in sorted((ROOT / 'meta' / 'schemas').glob('*.yaml')):
+        if path.name.startswith('_'):
+            continue
+        raw = yaml.safe_load(path.read_text(encoding='utf-8')) or {}
+        approval = raw.get('approval') if isinstance(raw, dict) else None
+        if isinstance(approval, dict) and approval and set(approval.keys()) <= {'exemption'}:
+            exemption_only[str(raw.get('id') or path.stem)] = raw
+    assert len(exemption_only) == 15, sorted(exemption_only)
+    assert 'customer_invoice' in exemption_only
+    assert 'vendor_invoice' in exemption_only
+    handler_ids = set(factory.handler_object_ids())
+    for object_id in ('customer_invoice', 'vendor_invoice'):
+        assert object_id in handler_ids
+        assert factory.derive_submit_spec(object_id).mode == 'action'
+    for object_id in sorted(set(exemption_only) - {'customer_invoice', 'vendor_invoice'}):
+        assert object_id not in handler_ids, object_id
+        assert factory.derive_submit_spec(object_id) is None, object_id
+        assert factory.derive_withdraw_spec(object_id) is None, object_id
+
+
 def test_decision_exemptions_metadata_single_source():
     registry = approval_meta_loader.decision_exemptions()
-    assert len(registry) == 18, sorted(registry)
+    assert len(registry) == 15, sorted(registry)
     assert registry['customer_invoice']['decision'] == 'action_name_only'
     for key in ('owner', 'reason', 'expires_on', 'approved_by', 'decision_ref'):
         assert str(registry['customer_invoice'].get(key) or '').strip(), key

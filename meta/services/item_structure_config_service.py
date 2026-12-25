@@ -65,12 +65,17 @@ _CONFIGURATION_TABLE = 'configurations'
 _VALUE_TABLE = 'configuration_values'
 _COMPONENT_TABLE = 'configuration_components'
 
+_CFG_DRAFT = 'draft'
+_CFG_INVALID = 'invalid'
+_CFG_SOLVED = 'solved'
+_CFG_FROZEN = 'frozen'
+_CFG_SUPERSEDED = 'superseded'
 _STATUS_OUT = {
-    'draft': 'invalid',
-    'invalid': 'invalid',
-    'solved': 'solved',
-    'frozen': 'solved',
-    'superseded': 'solved',
+    _CFG_DRAFT: 'invalid',
+    _CFG_INVALID: 'invalid',
+    _CFG_SOLVED: 'solved',
+    _CFG_FROZEN: 'solved',
+    _CFG_SUPERSEDED: 'solved',
 }
 
 # 结构缺陷类错误：六个对外码里没有专门项，归到 CONFIG_CONFLICT（选择集不可解）

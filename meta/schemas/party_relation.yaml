@@ -722,3 +722,7 @@ master_data_profile:
   domain: party
   owner: masterdata.party
   sharing: tenant
+
+validation_guards:
+  - {id: "party_relation", type: "guard_rule", handler: "meta.services.party_relation_guard_interceptor:PartyRelationGuardInterceptor._guard", trigger: [before_create, before_update], severity: "error", message: "party_relation 存量守卫不变量（DTBO-M7 元数据登记，执行语义不变）"}
+  - {id: "party_relation_2", type: "guard_rule", handler: "meta.services.party_relation_guard_service:PartyRelationGuardService.assert_no_mirror", trigger: [before_create, before_update], severity: "error", message: "party_relation 存量守卫不变量（DTBO-M7 元数据登记，执行语义不变）"}

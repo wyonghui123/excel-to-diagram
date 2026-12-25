@@ -994,3 +994,6 @@ rules:
     description: 非寄售模式下禁止锚定寄售结算行；由寄售守卫拦截器在写前调用。
     severity: error
     priority: 101
+
+validation_guards:
+  - {id: "internal_iso", type: "guard_rule", handler: "meta.services.internal_iso_guard_interceptor:InternalIsoGuardInterceptor.before_action", trigger: [before_create, before_update], severity: "error", message: "internal_iso 存量守卫不变量（DTBO-M7 元数据登记，执行语义不变）"}

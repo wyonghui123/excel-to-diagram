@@ -978,10 +978,10 @@ action_runtime:
         message: {type: string}
 
 # [CAP-32] C-R3：离开 draft 后合同号 / 客户 / 币种冻结（变更感知）。
+# [DTBO-M7 2026-12-25] 与 state_field_policies 受限字段对齐（原 C-R3）
 field_freezes:
-  - id: sales_contract_left_draft_locked
-    fields: [contract_no, customer_account_id, currency_id]
-    when:
-      state: [active, closed, terminated]
-    effect: readonly
-    rule: C-R3
+  - {id: sales_contract_left_draft_locked, fields: [contract_no, contract_date, effective_from, effective_to, customer_account_id, sales_org_id, org_id, currency_id, exchange_rate, payment_term_id, net_amount, tax_amount, gross_amount], when: {state: [active, closed, terminated]}, effect: readonly, rule: C-R3}
+
+validation_guards:
+  - {id: "sales_contract", type: "guard_rule", handler: "meta.services.sales_contract_guard_interceptor:SalesContractGuardInterceptor.before_action", trigger: [before_create, before_update], severity: "error", message: "sales_contract 存量守卫不变量（DTBO-M7 元数据登记，执行语义不变）"}
+  - {id: "contract_line_release", type: "guard_rule", handler: "meta.services.sales_contract_guard_service:SalesContractGuardService.validate_contract_write", trigger: [before_create, before_update], severity: "error", message: "销售合同行放行守卫"}

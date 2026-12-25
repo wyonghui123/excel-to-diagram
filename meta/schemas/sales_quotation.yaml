@@ -2251,11 +2251,10 @@ defaults:
 
 # [CAP-32] R-SQ-3：离开 draft 后抬头关键字段冻结（变更感知）。
 # 声明由 field_freeze 消费；与上方 field_policies（可编辑性）语义不同。
+# [DTBO-M7 2026-12-25] 与 field_policies 受限字段对齐（原 R-SQ-3）
 field_freezes:
-  - id: sales_quotation_left_draft_locked
-    fields: [customer_account_id, currency_id, exchange_rate,
-             document_type_id, quote_date, valid_from]
-    when:
-      state: [submitted, accepted, rejected, expired, revised, cancelled]
-    effect: readonly
-    rule: SQ_ERR_FIELD_LOCKED
+  - {id: sales_quotation_left_draft_locked, fields: [quote_no, document_type_id, customer_account_id, currency_id, exchange_rate, quote_date, valid_from, payment_term_id, sales_org_id, net_amount, tax_amount, gross_amount], when: {state: [submitted, accepted, rejected, expired, revised, cancelled]}, effect: readonly, rule: SQ_ERR_FIELD_LOCKED}
+
+validation_guards:
+  - {id: "sales_quotation", type: "guard_rule", handler: "meta.services.sales_quotation_guard_interceptor:SalesQuotationGuardInterceptor._before_quote", trigger: [before_create, before_update], severity: "error", message: "sales_quotation 存量守卫不变量（DTBO-M7 元数据登记，执行语义不变）"}
+  - {id: "sales_quotation_2", type: "guard_rule", handler: "meta.services.sales_quotation_guard_service:SalesQuotationGuardService.validate_header_write", trigger: [before_create, before_update], severity: "error", message: "sales_quotation 存量守卫不变量（DTBO-M7 元数据登记，执行语义不变）"}

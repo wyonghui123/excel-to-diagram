@@ -62,7 +62,9 @@ _IDEM_INDEX = "uq_doc_flow_idem"
 #: 每类 finding 明细最多列出的样本数（超出折叠为总数）
 _MAX_DETAIL = 20
 
-_STATUS_VALID = ("active", "reversed")
+_DF_ACTIVE = "active"
+_DF_REVERSED = "reversed"
+_STATUS_VALID = (_DF_ACTIVE, _DF_REVERSED)
 _SIGN_VALID = ("normal", "red")
 #: 需与边表核对「有事务无边」的过账来源单据类型（发运 / 收货 / 调拨）
 _POSTING_DOC_TYPES = ("shipment", "receipt", "transfer_order")

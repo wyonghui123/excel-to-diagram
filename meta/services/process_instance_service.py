@@ -46,11 +46,8 @@ EVENT_APP_ID = 'platform'
 EVENT_ENTITY = 'process_instance'
 
 #: §5.6 状态全集
-STATES = frozenset({
-    'draft', 'in_progress', 'pending_approval', 'approved',
-    'approved_waiting', 'processing', 'failed', 'completed',
-    'rejected', 'withdrawn', 'reactivated', 'corrected', 'reversed',
-})
+from meta.generated.state_codes import states_of as _states_of
+STATES = frozenset(_states_of('process_instance'))
 
 #: 终态：不再向外流转
 TERMINAL_STATES = frozenset({'completed', 'rejected', 'withdrawn', 'corrected', 'reversed'})

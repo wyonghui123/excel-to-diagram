@@ -672,3 +672,13 @@ master_data_profile:
   domain: finance
   owner: masterdata.finance
   sharing: tenant
+
+# [DTBO-M7 2026-12-25] 审批候选决策豁免迁入对象声明（原 governance approval.decision_exemptions）
+approval:
+  exemption:
+    decision: "custom_domain_approval"
+    reason: "approve 将价目表发布为 approved（仅 approved 参与取价），由定价域状态机承接"
+    owner: "platform-governance"
+    expires_on: "2027-06-30"
+    approved_by: "platform-governance"
+    decision_ref: "DTBO-M3-2026-12-25"

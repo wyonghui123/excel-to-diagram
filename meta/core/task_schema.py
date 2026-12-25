@@ -35,10 +35,8 @@ WORKFLOW_RUN_ID = "workflow_run"
 WORKFLOW_RUN_TABLE = "workflow_runs"
 
 # 11 态（§7.2 状态机）—— 仅作文档/校验口径，本模块不实现迁移守卫（A2）
-TASK_STATUSES = (
-    "pending", "ready", "claimed", "in_progress", "blocked",
-    "waiting_approval", "done", "failed", "cancelled", "skipped", "dead",
-)
+from meta.generated.state_codes import states_of as _states_of
+TASK_STATUSES = _states_of('task')
 # 执行方式维度（§7.5）—— executor 是维度不是类型
 EXECUTOR_TYPES = ("human", "agent", "cron", "system", "webhook")
 # 业务分类（§7.3）—— 与 executor_type 正交

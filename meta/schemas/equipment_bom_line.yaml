@@ -563,3 +563,6 @@ master_data_profile:
   domain: asset
   owner: masterdata.asset
   sharing: tenant
+
+validation_guards:
+  - {id: "equipment_bom", type: "guard_rule", handler: "meta.services.equipment_bom_guard_interceptor:EquipmentBomGuardInterceptor._guard", trigger: [before_create, before_update], severity: "error", message: "equipment_bom 存量守卫不变量（DTBO-M7 元数据登记，执行语义不变）"}

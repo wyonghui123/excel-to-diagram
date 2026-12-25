@@ -46,9 +46,8 @@ RETAIL_RETURN_POST_INVALID = 'RETAIL_RETURN_POST_INVALID'
 RETAIL_RETURN_REVERSE_INVALID = 'RETAIL_RETURN_REVERSE_INVALID'
 
 #: 退货（R5）状态与处置字面量（与 YAML / v575 seed / DDL CHECK 一致）
-RETURN_STATUSES = frozenset({
-    'draft', 'pending_approval', 'approved', 'posted', 'rejected', 'reversed',
-})
+from meta.generated.state_codes import states_of as _states_of
+RETURN_STATUSES = frozenset(_states_of('retail_return'))
 RETURN_APPROVAL_STATUSES = frozenset({'approved', 'posted'})
 RETURN_DISPOSITIONS = frozenset({
     'restock', 'repair', 'scrap', 'return_to_vendor',
@@ -57,9 +56,7 @@ RETURN_DISPOSITIONS = frozenset({
 
 SHIFT_ACTIVE_STATUSES = frozenset({'open', 'suspended'})
 SHIFT_TERMINAL_STATUSES = frozenset({'closed', 'voided'})
-SHIFT_STATUSES = frozenset({
-    'open', 'suspended', 'blind_closed', 'closed', 'voided',
-})
+SHIFT_STATUSES = frozenset(_states_of('store_shift'))
 DECLARATION_TYPES = frozenset({'start_amount', 'tender_declaration'})
 
 STATUS_OPEN = 'open'
@@ -87,7 +84,7 @@ PRICE_CONTROL_STORE_RANGE = 'store_range'
 #: POS 交易（R4）状态字面量：与 YAML enum_values、v568 seed、DDL CHECK 一致
 TXN_STATUS_POSTED = 'posted'
 TXN_STATUS_VOIDED = 'voided'
-TXN_STATUSES = frozenset({'draft', 'suspended', 'posted', 'voided'})
+TXN_STATUSES = frozenset(_states_of('retail_transaction'))
 
 AMOUNT_EPS = 1e-4
 

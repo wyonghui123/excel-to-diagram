@@ -1789,21 +1789,61 @@ def _is_rule_constant(name: str, value: Any) -> bool:
     return 'RULE' in name and isinstance(value, (dict, list, tuple, set))
 
 
+def _resolve_imported_constant(path: Path, imports: Dict[str, Tuple[str, str]],
+                               name: str) -> Any:
+    """解析 `RULE_ID = RULE_ID_XXX`（导入自单一真源模块，如 doc_flow_rules）。"""
+    target = imports.get(name)
+    if not target:
+        return None
+    module_name, symbol = target
+    root = next((parent.parent for parent in path.parents
+                 if parent.name == 'meta'), None)
+    if root is None:
+        return None
+    module_file = _module_file(root, module_name)
+    if module_file is None:
+        return None
+    tree = _parse_python(module_file)
+    if tree is None:
+        return None
+    for node in tree.body:
+        if isinstance(node, ast.Assign):
+            for item in node.targets:
+                if isinstance(item, ast.Name) and item.id == symbol:
+                    return _literal_value(node.value)
+        elif (isinstance(node, ast.AnnAssign) and isinstance(node.target, ast.Name)
+              and node.target.id == symbol and node.value is not None):
+            return _literal_value(node.value)
+    return None
+
+
 def _rule_constants(path: Path) -> List[Tuple[str, Any]]:
-    """收集模块级规则常量 / 规则表（`*_RULE`、`*_RULES`、`*_RULE_ID` 或含 RULE 的表）。"""
+    """收集模块级规则常量 / 规则表（`*_RULE`、`*_RULES`、`*_RULE_ID` 或含 RULE 的表）。
+
+    [DTBO-M7] 支持 `RULE_ID = RULE_ID_XXX` 形式的跨模块导入常量（单一真源生成物）。
+    """
     tree = _parse_python(path)
     if tree is None:
         return []
+    imports: Dict[str, Tuple[str, str]] = {}
+    for node in tree.body:
+        if isinstance(node, ast.ImportFrom) and node.module and node.level == 0:
+            for alias in node.names:
+                imports[alias.asname or alias.name] = (node.module, alias.name)
     result: List[Tuple[str, Any]] = []
     for node in tree.body:
         if isinstance(node, ast.Assign):
             names = [target.id for target in node.targets
                      if isinstance(target, ast.Name)]
             value = _literal_value(node.value)
+            if value is None and isinstance(node.value, ast.Name):
+                value = _resolve_imported_constant(path, imports, node.value.id)
         elif (isinstance(node, ast.AnnAssign)
               and isinstance(node.target, ast.Name) and node.value is not None):
             names = [node.target.id]
             value = _literal_value(node.value)
+            if value is None and isinstance(node.value, ast.Name):
+                value = _resolve_imported_constant(path, imports, node.value.id)
         else:
             continue
         for name in names:

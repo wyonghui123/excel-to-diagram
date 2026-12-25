@@ -413,3 +413,6 @@ mastered_by:
     source: "*"
     compose: [most_recent, tiebreaker_keep_local]
     on_conflict: manual
+
+validation_guards:
+  - {id: "org_masterdata_write", type: "guard_rule", handler: "meta.services.org_masterdata_write_guard_interceptor:OrgMasterDataWriteGuardInterceptor.before_action", trigger: [before_create, before_update], severity: "error", message: "org_masterdata_write 存量守卫不变量（DTBO-M7 元数据登记，执行语义不变）"}

@@ -1574,3 +1574,11 @@ mastered_by:
     source: "*"
     compose: [tiebreaker_keep_local]
     on_conflict: manual
+
+validation_guards:
+  - {id: "master_data_change", type: "guard_rule", handler: "meta.services.master_data_change_interceptor:MasterDataChangeInterceptor.before_action", trigger: [before_create, before_update], severity: "error", message: "master_data_change 存量守卫不变量（DTBO-M7 元数据登记，执行语义不变）"}
+  - {id: "org_admin", type: "guard_rule", handler: "meta.services.org_admin_guard_interceptor:OrgAdminGuardInterceptor.before_action", trigger: [before_create, before_update], severity: "error", message: "org_admin 存量守卫不变量（DTBO-M7 元数据登记，执行语义不变）"}
+  - {id: "org_classification", type: "guard_rule", handler: "meta.services.org_classification_interceptor:OrgClassificationGuardInterceptor.before_action", trigger: [before_create, before_update], severity: "error", message: "org_classification 存量守卫不变量（DTBO-M7 元数据登记，执行语义不变）"}
+  - {id: "org_party_mirror", type: "guard_rule", handler: "meta.services.org_party_mirror_interceptor:OrgPartyMirrorInterceptor.before_action", trigger: [before_create, before_update], severity: "error", message: "org_party_mirror 存量守卫不变量（DTBO-M7 元数据登记，执行语义不变）"}
+  - {id: "org_projection", type: "guard_rule", handler: "meta.services.org_projection_guard_interceptor:OrgProjectionGuardInterceptor.before_action", trigger: [before_create, before_update], severity: "error", message: "org_projection 存量守卫不变量（DTBO-M7 元数据登记，执行语义不变）"}
+  - {id: "org_scope", type: "guard_rule", handler: "meta.services.org_scope_interceptor:OrgScopeInterceptor.before_action", trigger: [before_create, before_update], severity: "error", message: "org_scope 存量守卫不变量（DTBO-M7 元数据登记，执行语义不变）"}

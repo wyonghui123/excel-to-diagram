@@ -223,3 +223,13 @@ ui_view_config:
     layout: fields
     title: Offer 修订详情
     fields: [offer_id, revision_no, change_reason, approval_instance_id, created_at, snapshot_json]
+
+# [DTBO-M7 2026-12-25] 审批候选决策豁免迁入对象声明（原 governance approval.decision_exemptions）
+approval:
+  exemption:
+    decision: "child_of_approval_header"
+    reason: "offer 的修订快照子表（offer.yaml child_tables），审批挂在 offer 抬头通用 approval（offer.submit/approve/reject）"
+    owner: "platform-governance"
+    expires_on: "2027-06-30"
+    approved_by: "platform-governance"
+    decision_ref: "DTBO-M3-2026-12-25"

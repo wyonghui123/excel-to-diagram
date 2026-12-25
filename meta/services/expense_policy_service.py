@@ -41,7 +41,6 @@ VALID_RULE_TYPE = (
 )
 VALID_SEVERITY = ('warn', 'block', 'short_pay', 'audit')
 VALID_LIMIT_UNIT = ('item', 'day', 'trip', 'month', 'total')
-VALID_STATUS = ('draft', 'active', 'retired')
 
 _SCOPE_RANK = {'position': 40, 'org': 30, 'legal_entity': 20, 'global': 10}
 

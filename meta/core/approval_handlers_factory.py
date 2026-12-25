@@ -120,7 +120,13 @@ def _transition_actions(raw: Dict[str, Any]) -> Set[str]:
 
 def _approval_decl(raw: Dict[str, Any]) -> Dict[str, Any]:
     approval = raw.get('approval')
-    return approval if isinstance(approval, dict) else {}
+    if not isinstance(approval, dict):
+        return {}
+    # [DTBO-M7 2026-12-25] 仅声明 evidence/exemption 的 approval 块不是审批接入声明：
+    # 保持「未接入通用审批」语义，不派生 submit/withdraw 处理器。
+    if approval and set(approval.keys()) <= {'exemption'}:
+        return {}
+    return approval
 
 
 def _derive_submit_spec(object_id: str, approval: Dict[str, Any],
@@ -272,7 +278,6 @@ def handler_object_ids() -> Tuple[str, ...]:
         return _ids_cache
     import os
 
-    exemptions = approval_meta_loader.decision_exemptions()
     ids = []
     schema_dir = os.path.dirname(os.path.abspath(
         approval_meta_loader._schema_path('__probe__')))
@@ -292,8 +297,8 @@ def handler_object_ids() -> Tuple[str, ...]:
             if approval:
                 ids.append(object_id)
                 continue
-            entry = exemptions.get(object_id)
-            if (entry and str(entry.get('decision') or '') == 'action_name_only'
+            decision = _decision_for(object_id, raw)
+            if (decision == 'action_name_only'
                     and 'submit' in _action_runtime_actions(raw)):
                 ids.append(object_id)
     _ids_cache = tuple(ids)

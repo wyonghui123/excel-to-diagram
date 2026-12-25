@@ -632,3 +632,13 @@ ui_view_config:
           status: 状态
           components: 涉及组件
           created_at: 创建时间
+
+# [DTBO-M7 2026-12-25] 审批候选决策豁免迁入对象声明（原 governance approval.decision_exemptions）
+approval:
+  exemption:
+    decision: "custom_domain_approval"
+    reason: "in_review/approved/rejected 由工程变更状态机与变更服务承接，YAML 已注明保留 in_review + approve 作为后续接入点"
+    owner: "platform-governance"
+    expires_on: "2027-06-30"
+    approved_by: "platform-governance"
+    decision_ref: "DTBO-M3-2026-12-25"

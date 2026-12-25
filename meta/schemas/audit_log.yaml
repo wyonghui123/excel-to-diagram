@@ -1092,3 +1092,6 @@ nested:
 persistence:
   strategy: audit_log
   survive_reload: True
+
+validation_guards:
+  - {id: "audit", type: "guard_rule", handler: "meta.services.audit_interceptor:AuditInterceptor.log_create", trigger: [before_create, before_update], severity: "error", message: "audit 存量守卫不变量（DTBO-M7 元数据登记，执行语义不变）"}

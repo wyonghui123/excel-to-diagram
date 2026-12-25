@@ -369,3 +369,13 @@ state_field_policies:
   cancelled:
     id: cancelled
     readonly: [contract_id, revision_type, effective_date]
+
+# [DTBO-M7 2026-12-25] 审批候选决策豁免迁入对象声明（原 governance approval.decision_exemptions）
+approval:
+  exemption:
+    decision: "custom_domain_approval"
+    reason: "submit/approve/reject 由合同修订状态机与合同审批服务承接，审批对象挂在合同域"
+    owner: "platform-governance"
+    expires_on: "2027-06-30"
+    approved_by: "platform-governance"
+    decision_ref: "DTBO-M3-2026-12-25"

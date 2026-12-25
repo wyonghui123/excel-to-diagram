@@ -10,16 +10,8 @@
 
 # ---------------------------------------------------------------- 请求与任务
 
-REQUEST_STATUSES = (
-    'draft',        # 草稿
-    'pending',      # 待发送
-    'in_progress',  # 签署中
-    'completed',    # 已完成
-    'declined',     # 已拒绝
-    'expired',      # 已过期
-    'cancelled',    # 已撤回
-    'failed',       # 失败
-)
+from meta.generated.state_codes import states_of as _states_of
+REQUEST_STATUSES = _states_of('signature_request')
 
 #: 终态：一旦进入不再接受任何自动流转（撤回/拒绝/过期/完成/失败）
 REQUEST_TERMINAL = frozenset({'completed', 'declined', 'expired', 'cancelled', 'failed'})

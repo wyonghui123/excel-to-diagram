@@ -31,7 +31,8 @@ BOOL_ALIASES = {
 BOOL_FIELDS = tuple(BOOL_ALIASES.values())
 OWNERSHIP_TYPES = ('direct', 'franchise', 'consignment', 'agency')
 SHARE_POLICIES = ('shared', 'excluded', 'display_only')
-STATUSES = ('active', 'paused', 'disabled')
+from meta.generated.state_codes import states_of as _states_of
+STATUSES = _states_of('location_fulfillment_profile')
 ACTIONS = ('pause', 'resume', 'disable', 'enable')
 
 EDITABLE_FIELDS = (

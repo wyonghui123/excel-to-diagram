@@ -1326,3 +1326,7 @@ action_runtime:
         document_category: {type: string}
         net_amount: {type: number}
         dry_run: {type: boolean}
+
+validation_guards:
+  - {id: "purchase_contract", type: "guard_rule", handler: "meta.services.purchase_contract_guard_interceptor:PurchaseContractGuardInterceptor.before_action", trigger: [before_create, before_update], severity: "error", message: "purchase_contract 存量守卫不变量（DTBO-M7 元数据登记，执行语义不变）"}
+  - {id: "purchase_contract_line_release", type: "guard_rule", handler: "meta.services.purchase_contract_guard_service:PurchaseContractGuardService.validate_contract_write", trigger: [before_create, before_update], severity: "error", message: "采购合同行放行守卫"}

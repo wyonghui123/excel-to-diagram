@@ -573,3 +573,7 @@ state_field_policies:
   superseded:
     id: superseded
     readonly: [model_item_id, structure_id, config_hash]
+
+validation_guards:
+  - {id: "configuration", type: "guard_rule", handler: "meta.services.configuration_guard_interceptor:ConfigurationGuardInterceptor.before_action", trigger: [before_create, before_update], severity: "error", message: "configuration 存量守卫不变量（DTBO-M7 元数据登记，执行语义不变）"}
+  - {id: "configuration_2", type: "guard_rule", handler: "meta.services.configuration_guard_service:ConfigurationGuardService.validate_head_write", trigger: [before_create, before_update], severity: "error", message: "configuration 存量守卫不变量（DTBO-M7 元数据登记，执行语义不变）"}

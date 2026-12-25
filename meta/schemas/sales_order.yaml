@@ -115,25 +115,10 @@ validation_guards:
     trigger: [before_create, before_update]
     severity: error
     message: "汇率折算快照：exchange_rate != 1 时 exchange_rate_date 必填（本币 rate=1 允许留空）"
+  - {id: "customer_credit", type: "guard_rule", handler: "meta.services.customer_credit_guard_interceptor:CustomerCreditOrderGuardInterceptor.before_action", trigger: [before_create, before_update], severity: "error", message: "customer_credit 存量守卫不变量（DTBO-M7 元数据登记，执行语义不变）"}
+  - {id: "revision", type: "guard_rule", handler: "meta.services.revision_guard:RevisionGuard.check", trigger: [before_create, before_update], severity: "error", message: "revision 存量守卫不变量（DTBO-M7 元数据登记，执行语义不变）"}
 
 # 字段状态策略（B4）：草稿后锁定编号，提交/确认/关闭后锁定往来方/币种/金额等关键字段。
-state_field_policies:
-  draft:
-    id: draft
-    readonly: [order_no]
-  submitted:
-    id: submitted
-    readonly: [order_no, order_date, document_type_id, customer_account_id, bill_to_account_id, payer_account_id, ship_to_party_id, currency_id, exchange_rate, payment_term_id, incoterm_code, net_amount, tax_amount, gross_amount]
-  confirmed:
-    id: confirmed
-    readonly: [order_no, order_date, document_type_id, customer_account_id, bill_to_account_id, payer_account_id, ship_to_party_id, currency_id, exchange_rate, payment_term_id, incoterm_code, net_amount, tax_amount, gross_amount]
-  closed:
-    id: closed
-    readonly: [order_no, order_date, document_type_id, customer_account_id, bill_to_account_id, payer_account_id, ship_to_party_id, currency_id, exchange_rate, payment_term_id, incoterm_code, net_amount, tax_amount, gross_amount]
-  cancelled:
-    id: cancelled
-    readonly: [order_no, order_date, document_type_id, customer_account_id, bill_to_account_id, payer_account_id, ship_to_party_id, currency_id, exchange_rate, payment_term_id, incoterm_code, net_amount, tax_amount, gross_amount]
-
 # [S7.1 2026-11-06] 事实单据六件套声明（G13）；posting_state 待状态目录补齐后再填。
 document:
   number_field: order_no
@@ -242,16 +227,15 @@ approval:
     reject: sales_order.approval_reject
 
 # [S7.2 2026-11-12] 角色 × 字段策略：when 中的角色名必须是 permission_sets.code（admin/editor/viewer）
+# [DTBO-M7 2026-12-25] 原 state_field_policies + 映射形态合并为单一列表
 field_policies:
-  exchange_rate:
-    editable:
-      - when: "'viewer' in user.roles"
-        value: false
-  gross_amount:
-    visible:
-      - when: "'viewer' in user.roles"
-        value: false
-
+  - {id: draft, fields: [order_no], when: {state: [draft]}, effect: readonly}
+  - {id: submitted, fields: [order_no, order_date, document_type_id, customer_account_id, bill_to_account_id, payer_account_id, ship_to_party_id, currency_id, exchange_rate, payment_term_id, incoterm_code, net_amount, tax_amount, gross_amount], when: {state: [submitted]}, effect: readonly}
+  - {id: confirmed, fields: [order_no, order_date, document_type_id, customer_account_id, bill_to_account_id, payer_account_id, ship_to_party_id, currency_id, exchange_rate, payment_term_id, incoterm_code, net_amount, tax_amount, gross_amount], when: {state: [confirmed]}, effect: readonly}
+  - {id: closed, fields: [order_no, order_date, document_type_id, customer_account_id, bill_to_account_id, payer_account_id, ship_to_party_id, currency_id, exchange_rate, payment_term_id, incoterm_code, net_amount, tax_amount, gross_amount], when: {state: [closed]}, effect: readonly}
+  - {id: cancelled, fields: [order_no, order_date, document_type_id, customer_account_id, bill_to_account_id, payer_account_id, ship_to_party_id, currency_id, exchange_rate, payment_term_id, incoterm_code, net_amount, tax_amount, gross_amount], when: {state: [cancelled]}, effect: readonly}
+  - {id: sales_order_exchange_rate_viewer_readonly, fields: [exchange_rate], when: {role: [viewer]}, effect: readonly}
+  - {id: sales_order_gross_amount_viewer_hidden, fields: [gross_amount], when: {role: [viewer]}, effect: hidden}
 fields:
   - id: id
     name: ID
@@ -2027,13 +2011,9 @@ transitions:
 
 # [CAP-32] W0-R8：离开草稿后抬头业务键 / 单据类型 / 币种冻结（变更感知）。
 # 状态口径 = 本单 status（守卫以 context.state 传入）。
+# [DTBO-M7 2026-12-25] 与 field_policies 受限字段对齐（原 field_frozen_after_draft）
 field_freezes:
-  - id: sales_order_header_immutable_after_draft
-    fields: [order_no, document_type_id, currency_id]
-    when:
-      state: [submitted, confirmed, closed, cancelled]
-    effect: readonly
-    rule: field_frozen_after_draft
+  - {id: sales_order_header_immutable_after_draft, fields: [order_no, order_date, document_type_id, customer_account_id, bill_to_account_id, payer_account_id, ship_to_party_id, currency_id, exchange_rate, payment_term_id, incoterm_code, net_amount, tax_amount, gross_amount], when: {state: [submitted, confirmed, closed, cancelled]}, effect: readonly, rule: field_frozen_after_draft}
 rules:
   - id: submit_sales_order
     name: 提交

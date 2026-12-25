@@ -1052,3 +1052,6 @@ mastered_by:
     source: "*"
     compose: [tiebreaker_keep_local]
     on_conflict: manual
+
+validation_guards:
+  - {id: "location_check_digit", type: "guard_rule", handler: "meta.services.location_check_digit_interceptor:LocationCheckDigitInterceptor.before_action", trigger: [before_create, before_update], severity: "error", message: "location_check_digit 存量守卫不变量（DTBO-M7 元数据登记，执行语义不变）"}

@@ -1291,3 +1291,6 @@ action_runtime:
     governance: audit
     requires_auth: false
     idempotent: true
+
+validation_guards:
+  - {id: "shipment", type: "guard_rule", handler: "meta.services.shipment_guard_interceptor:ShipmentGuardInterceptor._guard_header", trigger: [before_create, before_update], severity: "error", message: "shipment 存量守卫不变量（DTBO-M7 元数据登记，执行语义不变）"}

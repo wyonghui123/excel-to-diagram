@@ -575,3 +575,13 @@ state_field_policies:
   reversed:
     id: reversed
     readonly: [process_no, process_type, effective_date, subject_party_id]
+
+# [DTBO-M7 2026-12-25] 审批候选决策豁免迁入对象声明（原 governance approval.decision_exemptions）
+approval:
+  exemption:
+    decision: "custom_domain_approval"
+    reason: "流程实例 13 态状态机自带 submit/approve/reject 动作，由流程引擎自身承接"
+    owner: "platform-governance"
+    expires_on: "2027-06-30"
+    approved_by: "platform-governance"
+    decision_ref: "DTBO-M3-2026-12-25"

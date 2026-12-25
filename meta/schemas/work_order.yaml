@@ -39,26 +39,6 @@ id: work_order
 name: 服务工单
 
 # 字段状态策略（B4）：编号始终只读；进入处理中后锁定来源/对象/数量/预算等关键字段。
-state_field_policies:
-  "New":
-    id: new
-    readonly: [work_order_no, opened_at]
-  "In Progress":
-    id: in_progress
-    readonly: [work_order_no, opened_at, order_type, source_demand_type, source_demand_id, order_id, order_line_id, item_id, planned_qty, project_id, project_task_id, customer_account_id, equipment_id, outsourced_party_id, coverage_id, budget_amount, budget_currency]
-  "Waiting":
-    id: waiting
-    readonly: [work_order_no, opened_at, order_type, source_demand_type, source_demand_id, order_id, order_line_id, item_id, planned_qty, project_id, project_task_id, customer_account_id, equipment_id, outsourced_party_id, coverage_id, budget_amount, budget_currency]
-  "Resolved":
-    id: resolved
-    readonly: [work_order_no, opened_at, order_type, source_demand_type, source_demand_id, order_id, order_line_id, item_id, planned_qty, project_id, project_task_id, customer_account_id, equipment_id, outsourced_party_id, coverage_id, budget_amount, budget_currency]
-  "Closed":
-    id: closed
-    readonly: [work_order_no, opened_at, order_type, source_demand_type, source_demand_id, order_id, order_line_id, item_id, planned_qty, project_id, project_task_id, customer_account_id, equipment_id, outsourced_party_id, coverage_id, budget_amount, budget_currency]
-  "Cancelled":
-    id: cancelled
-    readonly: [work_order_no, opened_at, order_type, source_demand_type, source_demand_id, order_id, order_line_id, item_id, planned_qty, project_id, project_task_id, customer_account_id, equipment_id, outsourced_party_id, coverage_id, budget_amount, budget_currency]
-
 # [S7.1 2026-11-06] 事实单据六件套声明（G13）；该对象无行子对象。
 document:
   number_field: work_order_no
@@ -155,15 +135,16 @@ org_scope:
   write_check: true
 
 # [S7.2 2026-11-12] 角色 × 字段策略：when 中的角色名必须是 permission_sets.code（admin/editor/viewer）
+# [DTBO-M7 2026-12-25] 原 state_field_policies + 映射形态合并为单一列表
 field_policies:
-  planned_qty:
-    editable:
-      - when: "'viewer' in user.roles"
-        value: false
-    required:
-      - when: "'editor' in user.roles"
-        value: true
-
+  - {id: new, fields: [work_order_no, opened_at], when: {state: [New]}, effect: readonly}
+  - {id: in_progress, fields: [work_order_no, opened_at, order_type, source_demand_type, source_demand_id, order_id, order_line_id, item_id, planned_qty, project_id, project_task_id, customer_account_id, equipment_id, outsourced_party_id, coverage_id, budget_amount, budget_currency], when: {state: ["In Progress"]}, effect: readonly}
+  - {id: waiting, fields: [work_order_no, opened_at, order_type, source_demand_type, source_demand_id, order_id, order_line_id, item_id, planned_qty, project_id, project_task_id, customer_account_id, equipment_id, outsourced_party_id, coverage_id, budget_amount, budget_currency], when: {state: [Waiting]}, effect: readonly}
+  - {id: resolved, fields: [work_order_no, opened_at, order_type, source_demand_type, source_demand_id, order_id, order_line_id, item_id, planned_qty, project_id, project_task_id, customer_account_id, equipment_id, outsourced_party_id, coverage_id, budget_amount, budget_currency], when: {state: [Resolved]}, effect: readonly}
+  - {id: closed, fields: [work_order_no, opened_at, order_type, source_demand_type, source_demand_id, order_id, order_line_id, item_id, planned_qty, project_id, project_task_id, customer_account_id, equipment_id, outsourced_party_id, coverage_id, budget_amount, budget_currency], when: {state: [Closed]}, effect: readonly}
+  - {id: cancelled, fields: [work_order_no, opened_at, order_type, source_demand_type, source_demand_id, order_id, order_line_id, item_id, planned_qty, project_id, project_task_id, customer_account_id, equipment_id, outsourced_party_id, coverage_id, budget_amount, budget_currency], when: {state: [Cancelled]}, effect: readonly}
+  - {id: work_order_planned_qty_viewer_readonly, fields: [planned_qty], when: {role: [viewer]}, effect: readonly}
+  - {id: work_order_planned_qty_editor_required, fields: [planned_qty], when: {role: [editor]}, effect: required}
 fields:
   - id: id
     name: ID
@@ -1772,3 +1753,6 @@ guards:
       source_type_field: source_demand_type
       source_type_value: project_task
       source_id_field: source_demand_id
+
+validation_guards:
+  - {id: "outsourcing", type: "guard_rule", handler: "meta.services.outsourcing_guard_service:assert_time_entry_allowed", trigger: [before_create, before_update], severity: "error", message: "outsourcing 存量守卫不变量（DTBO-M7 元数据登记，执行语义不变）"}

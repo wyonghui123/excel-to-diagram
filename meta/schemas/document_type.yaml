@@ -473,3 +473,8 @@ master_data_profile:
   owner: masterdata.platform
   # [B3 2026-12-23] 视图底层 type_definitions 已租户化（tenancy: tenant），sharing 与之一致
   sharing: tenant
+
+validation_guards:
+  - {id: "document_type", type: "guard_rule", handler: "meta.services.document_type_guard_service:DocumentTypeGuardService.validate", trigger: [before_create, before_update], severity: "error", message: "document_type 存量守卫不变量（DTBO-M7 元数据登记，执行语义不变）"}
+  - {id: "sales_config", type: "guard_rule", handler: "meta.services.sales_config_guard_interceptor:SalesConfigGuardInterceptor.before_action", trigger: [before_create, before_update], severity: "error", message: "sales_config 存量守卫不变量（DTBO-M7 元数据登记，执行语义不变）"}
+  - {id: "sales_config_2", type: "guard_rule", handler: "meta.services.sales_config_guard_service:SalesConfigGuardService.validate_parameter_def_write", trigger: [before_create, before_update], severity: "error", message: "sales_config 存量守卫不变量（DTBO-M7 元数据登记，执行语义不变）"}

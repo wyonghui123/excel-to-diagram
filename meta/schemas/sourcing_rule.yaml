@@ -408,3 +408,6 @@ seeds:
       data_permission_hint:
         resource_types: [sourcing_rule]
         message: 建议分配供应来源规则数据权限
+
+validation_guards:
+  - {id: "sourcing", type: "guard_rule", handler: "meta.services.sourcing_guard_interceptor:SourcingGuardInterceptor.before_action", trigger: [before_create, before_update], severity: "error", message: "sourcing 存量守卫不变量（DTBO-M7 元数据登记，执行语义不变）"}

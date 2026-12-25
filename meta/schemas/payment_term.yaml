@@ -362,3 +362,6 @@ master_data_profile:
   domain: finance
   owner: masterdata.finance
   sharing: tenant
+
+validation_guards:
+  - {id: "payment_term", type: "guard_rule", handler: "meta.services.payment_term_guard_service:PaymentTermGuardService.validate_line_write", trigger: [before_create, before_update], severity: "error", message: "payment_term 存量守卫不变量（DTBO-M7 元数据登记，执行语义不变）"}

@@ -70,6 +70,19 @@ REFERENCE_PROFILES = {
                   {'rule_id': 'receipt_line_to_vendor_invoice_line',
                    'source_bo': 'vendor_invoice_line'}),
     },
+    # [DTBO-M7] 原 reversal.orchestrator_only 3 个对象档位迁入 schema（无库存边）
+    'grir_accrual_run': {
+        'mode': 'red_reverse', 'commitment': 'no_revert',
+        'close_guard': False, 'reason_required': False, 'edges': (),
+    },
+    'rebate_accrual': {
+        'mode': 'red_reverse', 'commitment': 'no_revert',
+        'close_guard': False, 'reason_required': False, 'edges': (),
+    },
+    'rebate_settlement': {
+        'mode': 'red_reverse', 'commitment': 'no_revert',
+        'close_guard': False, 'reason_required': False, 'edges': (),
+    },
 }
 
 

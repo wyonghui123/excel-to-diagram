@@ -630,3 +630,6 @@ master_data_profile:
   domain: manufacturing
   owner: masterdata.manufacturing
   sharing: tenant
+
+validation_guards:
+  - {id: "process_instruction", type: "guard_rule", handler: "meta.services.process_instruction_guard_interceptor:ProcessInstructionGuardInterceptor._guard", trigger: [before_create, before_update], severity: "error", message: "process_instruction 存量守卫不变量（DTBO-M7 元数据登记，执行语义不变）"}

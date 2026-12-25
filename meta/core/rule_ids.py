@@ -167,7 +167,7 @@ def collect_rule_entries(docs: Optional[Iterable] = None) -> List[RuleIdEntry]:
             ))
 
         approval = raw.get("approval")
-        if isinstance(approval, dict):
+        if isinstance(approval, dict) and approval and set(approval.keys()) - {"exemption"}:
             entries.append(RuleIdEntry(
                 label=label,
                 path="approval",

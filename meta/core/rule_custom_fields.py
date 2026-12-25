@@ -10,7 +10,10 @@ import re
 from dataclasses import dataclass, fields as dataclass_fields
 from typing import Any, Iterable, List, Mapping, Optional, Set, Tuple
 
-CUSTOM_FIELD_STATUSES: Tuple[str, ...] = ('draft', 'active', 'inactive')
+_CF_DRAFT = 'draft'
+_CF_ACTIVE = 'active'
+_CF_INACTIVE = 'inactive'
+CUSTOM_FIELD_STATUSES: Tuple[str, ...] = (_CF_DRAFT, _CF_ACTIVE, _CF_INACTIVE)
 
 #: 错误码常量（owner 唯一定义）
 RULE_CUSTOM_FIELD_ID_INVALID = 'RULE_CUSTOM_FIELD_ID_INVALID'

@@ -34,7 +34,8 @@ LINE_TABLE = 'channel_settlement_lines'
 AFTER_SALE_TABLE = 'channel_after_sales'
 
 BILL_TYPES = ('settlement', 'commission', 'promotion', 'refund', 'other')
-BILL_STATUSES = ('imported', 'matching', 'matched', 'difference', 'confirmed')
+from meta.generated.state_codes import states_of as _states_of
+BILL_STATUSES = _states_of('channel_settlement_bill')
 LINE_TYPES = (
     'order_income', 'commission', 'promotion_fee', 'slot_fee',
     'shipping_insurance', 'influencer_commission', 'subsidy',

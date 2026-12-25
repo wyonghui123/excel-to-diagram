@@ -24,7 +24,9 @@ _ITEM_TABLE = 'items'
 _OBJECT = 'item_barcode'
 
 _BARCODE_TYPES = frozenset({'gtin', 'internal', 'plu', 'supplier'})
-_STATUSES = frozenset({'active', 'inactive'})
+_BARCODE_ACTIVE = 'active'
+_BARCODE_INACTIVE = 'inactive'
+_STATUSES = frozenset({_BARCODE_ACTIVE, _BARCODE_INACTIVE})
 # 允许由调用方写入的列（id/tenant_id/uid/审计列不在内）
 _WRITABLE = frozenset({
     'item_id', 'barcode', 'barcode_type', 'uom_id', 'location_id',

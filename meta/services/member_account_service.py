@@ -25,7 +25,8 @@ from meta.services.omni_common import (
     tenant_id, transaction_scope,
 )
 
-ACCOUNT_STATUSES = ('active', 'merged', 'frozen', 'closed')
+from meta.generated.state_codes import states_of as _states_of
+ACCOUNT_STATUSES = _states_of('member_account')
 MARKETING_CONSENTS = ('marketing_sms', 'marketing_push', 'marketing_email')
 ALLOWED_TRANSITIONS = (
     ('active', 'frozen'),

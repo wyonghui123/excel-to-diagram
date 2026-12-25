@@ -930,3 +930,6 @@ category_config:
   update_permission: serial_number:update
   delete_permission: serial_number:delete
   owner_auto_permission: false
+
+validation_guards:
+  - {id: "serial_number", type: "guard_rule", handler: "meta.services.serial_number_guard_interceptor:SerialNumberGuardInterceptor._guard", trigger: [before_create, before_update], severity: "error", message: "serial_number 存量守卫不变量（DTBO-M7 元数据登记，执行语义不变）"}

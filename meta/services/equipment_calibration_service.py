@@ -29,7 +29,9 @@ from meta.services.quality_decision import QualityError
 logger = logging.getLogger(__name__)
 
 CYCLE_UNITS = ('day', 'week', 'month', 'year')
-SPEC_STATUSES = ('active', 'inactive')
+_SPEC_ACTIVE = 'active'
+_SPEC_INACTIVE = 'inactive'
+SPEC_STATUSES = (_SPEC_ACTIVE, _SPEC_INACTIVE)
 CALIBRATION_RESULTS = ('pass', 'fail', 'limited')
 CALIBRATION_STATUSES = ('active', 'void')
 

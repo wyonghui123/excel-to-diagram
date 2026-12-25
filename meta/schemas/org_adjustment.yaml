@@ -669,3 +669,16 @@ seeds:
     - org_adjustment:approve
     - org_adjustment:publish
     - org_adjustment:cancel
+
+# [DTBO-M7 2026-12-25] 审批候选决策豁免迁入对象声明（原 governance approval.decision_exemptions）
+approval:
+  exemption:
+    decision: "custom_domain_approval"
+    reason: "org_adjustment.submit/approve/publish 由组织调整域状态机与组织调整服务承接（并行变更新增 approve 动作，M3 元数据化补登记，B13 候选闭环）"
+    owner: "platform-governance"
+    expires_on: "2027-06-30"
+    approved_by: "platform-governance"
+    decision_ref: "DTBO-M3-2026-12-25"
+
+validation_guards:
+  - {id: "org_adjustment", type: "guard_rule", handler: "meta.services.org_adjustment_interceptor:OrgAdjustmentWriteGuardInterceptor.before_action", trigger: [before_create, before_update], severity: "error", message: "org_adjustment 存量守卫不变量（DTBO-M7 元数据登记，执行语义不变）"}

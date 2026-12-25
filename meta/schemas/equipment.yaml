@@ -1750,3 +1750,6 @@ relations:
     target_field: id
     cardinality: N:1
     enforcement: application
+
+validation_guards:
+  - {id: "equipment", type: "guard_rule", handler: "meta.services.equipment_guard_interceptor:EquipmentGuardInterceptor._guard", trigger: [before_create, before_update], severity: "error", message: "equipment 存量守卫不变量（DTBO-M7 元数据登记，执行语义不变）"}

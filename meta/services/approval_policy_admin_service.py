@@ -40,7 +40,10 @@ POLICY_TABLE = 'approval_policies'
 CONDITION_TABLE = 'approval_policy_conditions'
 STEP_TABLE = 'approval_policy_steps'
 
-VALID_STATUSES: Tuple[str, ...] = ('active', 'inactive', 'draft')
+_AP_ACTIVE = 'active'
+_AP_INACTIVE = 'inactive'
+_AP_DRAFT = 'draft'
+VALID_STATUSES: Tuple[str, ...] = (_AP_ACTIVE, _AP_INACTIVE, _AP_DRAFT)
 VALID_APPROVE_MODES: Tuple[str, ...] = ('any', 'all', 'serial')
 #: [M5 2026-11-15] 取人器枚举（spec §9.5）；除 user 外均为运行期解析
 VALID_APPROVER_TYPES: Tuple[str, ...] = (

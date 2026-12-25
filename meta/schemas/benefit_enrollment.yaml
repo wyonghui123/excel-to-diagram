@@ -1252,3 +1252,13 @@ state_field_policies:
   WAIVED:
     id: waived
     readonly: [employee_id, coverage_amount, deduction_start_period_id, deduction_end_period_id]
+
+# [DTBO-M7 2026-12-25] 审批候选决策豁免迁入对象声明（原 governance approval.decision_exemptions）
+approval:
+  exemption:
+    decision: "custom_domain_approval"
+    reason: "8 态状态机由 submit/approve/reject 等领域转换承接，资格校验与留痕在 benefit_enrollment 服务，不接通用审批任务引擎"
+    owner: "platform-governance"
+    expires_on: "2027-06-30"
+    approved_by: "platform-governance"
+    decision_ref: "DTBO-M3-2026-12-25"

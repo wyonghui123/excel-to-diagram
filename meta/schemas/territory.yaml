@@ -505,3 +505,7 @@ category_config:
   update_permission: territory:update
   delete_permission: territory:delete
   owner_auto_permission: false
+
+validation_guards:
+  - {id: "territory", type: "guard_rule", handler: "meta.services.territory_guard_interceptor:TerritoryGuardInterceptor.before_action", trigger: [before_create, before_update], severity: "error", message: "territory 存量守卫不变量（DTBO-M7 元数据登记，执行语义不变）"}
+  - {id: "territory_2", type: "guard_rule", handler: "meta.services.territory_guard_service:TerritoryGuardService.validate_territory_write", trigger: [before_create, before_update], severity: "error", message: "territory 存量守卫不变量（DTBO-M7 元数据登记，执行语义不变）"}

@@ -178,10 +178,12 @@ class TestYamlDeclarations:
                 assert_unlocked(
                     {field: 'new'}, old, policies=policies,
                     context={'state': 'submitted'})
-        # 未声明字段不冻结
-        assert_unlocked(
-            {'payment_term_id': 'new'}, {'payment_term_id': 'old'},
-            policies=policies, context={'state': 'submitted'})
+        # [DTBO-M7] 与 field_policies 对齐后 payment_term_id 等金额/条款字段同样冻结
+        for field in ('payment_term_id', 'gross_amount', 'sales_org_id'):
+            with pytest.raises(FieldFrozenError):
+                assert_unlocked(
+                    {field: 'new'}, {field: 'old'},
+                    policies=policies, context={'state': 'submitted'})
 
     def test_sales_contract_blank_old_is_skipped(self):
         policies = policies_for('sales_contract', rule='C-R3')

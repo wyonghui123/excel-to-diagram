@@ -359,3 +359,6 @@ category_config:
   update_permission: payment_term_line:update
   delete_permission: payment_term_line:delete
   owner_auto_permission: false
+
+validation_guards:
+  - {id: "payment_term", type: "guard_rule", handler: "meta.services.payment_term_guard_interceptor:PaymentTermGuardInterceptor._guard", trigger: [before_create, before_update], severity: "error", message: "payment_term 存量守卫不变量（DTBO-M7 元数据登记，执行语义不变）"}

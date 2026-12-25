@@ -78,7 +78,10 @@ ROW_ORDER_SQL = ', '.join(ROW_ORDER)
 ROW_ORDER_PY = tuple(
     (item.split()[0], item.split()[1]) for item in ROW_ORDER)
 
-VALID_TABLE_STATUSES = ('draft', 'active', 'inactive')
+_DT_DRAFT = 'draft'
+_DT_ACTIVE = 'active'
+_DT_INACTIVE = 'inactive'
+VALID_TABLE_STATUSES = (_DT_DRAFT, _DT_ACTIVE, _DT_INACTIVE)
 SLUG_RE = re.compile(r'^[a-z][a-z0-9_]*$')
 VALIDATION_OUTPUT_SEVERITIES: Tuple[str, ...] = DECISION_TABLE_OUTPUT_SEVERITIES
 

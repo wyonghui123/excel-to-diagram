@@ -37,7 +37,6 @@ TABLE_CARD = 'expense_corporate_cards'
 TABLE_TXN = 'expense_card_transactions'
 PROVIDERS = ('amex', 'visa', 'mastercard', 'other')
 CARD_STATUSES = ('active', 'suspended', 'closed')
-TXN_STATUSES = ('imported', 'matched', 'claimed', 'ignored', 'disputed', 'reversed')
 TXN_TRANSITIONS = {
     'match': 'matched',
     'claim': 'claimed',

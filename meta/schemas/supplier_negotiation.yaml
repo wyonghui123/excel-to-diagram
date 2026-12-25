@@ -721,3 +721,6 @@ action_runtime:
         line_ids: {type: array}
         supplier_ids: {type: array}
         status: {type: string}
+
+validation_guards:
+  - {id: "supplier_negotiation", type: "guard_rule", handler: "meta.services.supplier_negotiation_guard_interceptor:SupplierNegotiationGuardInterceptor._guard_header", trigger: [before_create, before_update], severity: "error", message: "supplier_negotiation 存量守卫不变量（DTBO-M7 元数据登记，执行语义不变）"}

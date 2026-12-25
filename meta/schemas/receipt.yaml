@@ -852,24 +852,12 @@ doc_effect:
 # reversed_at 不锁）；reversed/cancelled 终态整体或身份只读。
 # [DTBO-10 2026-12-25] posted 列表移除 actual_arrival_date、reversed 列表移除
 # actual_arrival_date/remark，与 field_freezes.except 业务意图一致（§9#10 裁定）。
+# [DTBO-M7 2026-12-25] 与 field_freezes 受限集合对齐（覆盖系统字段）
 field_policies:
-  - id: receipt_draft_readonly
-    fields: [receipt_no]
-    when: {state: [draft]}
-    effect: readonly
-  - id: receipt_posted_readonly
-    fields: [receipt_no, receipt_date, source_doc_type, source_doc_id, source_doc_no, received_from_party_id, reason_code, supplier_party_id, supplier_delivery_no, org_id, purchase_org_id, inventory_org_id, deliver_to_location_id, project_id, received_by, reversal_of_receipt_id, return_to]
-    when: {state: [posted]}
-    effect: readonly
-  - id: receipt_reversed_readonly
-    fields: [receipt_no, receipt_date, source_doc_type, source_doc_id, source_doc_no, received_from_party_id, reason_code, supplier_party_id, supplier_delivery_no, org_id, purchase_org_id, inventory_org_id, deliver_to_location_id, project_id, received_by, reversal_of_receipt_id, return_to, reversed_at]
-    when: {state: [reversed]}
-    effect: readonly
-  - id: receipt_cancelled_readonly
-    fields: [receipt_no, receipt_date, source_doc_type, source_doc_id, org_id]
-    when: {state: [cancelled]}
-    effect: readonly
-
+  - {id: receipt_draft_readonly, fields: [receipt_no], when: {state: [draft]}, effect: readonly}
+  - {id: receipt_posted_readonly, fields: [receipt_no, receipt_date, source_doc_type, source_doc_id, source_doc_no, received_from_party_id, reason_code, supplier_party_id, supplier_delivery_no, org_id, purchase_org_id, inventory_org_id, deliver_to_location_id, project_id, received_by, reversal_of_receipt_id, return_to, created_at, id, reversed_at], when: {state: [posted]}, effect: readonly}
+  - {id: receipt_reversed_readonly, fields: [receipt_no, receipt_date, source_doc_type, source_doc_id, source_doc_no, received_from_party_id, reason_code, supplier_party_id, supplier_delivery_no, org_id, purchase_org_id, inventory_org_id, deliver_to_location_id, project_id, received_by, reversal_of_receipt_id, return_to, reversed_at, created_at, id], when: {state: [reversed]}, effect: readonly}
+  - {id: receipt_cancelled_readonly, fields: [receipt_no, receipt_date, source_doc_type, source_doc_id, org_id], when: {state: [cancelled]}, effect: readonly}
 # [CAP-32b 2026-12-12] R-RC-6 / R-RC-12：posted / reversed 后「除白名单外全冻结」
 # （白名单 = 状态迁移键 + 到货时间补齐 + 备注；新增字段默认冻结，无需补声明）。
 field_freezes:
@@ -1190,3 +1178,9 @@ action_runtime:
         receipt_id: {type: integer}
         id: {type: integer}
     output_schema_ref: action_schemas/receipt_action_output.json
+
+validation_guards:
+  - {id: "receipt_inventory_guard_mixin", type: "guard_rule", handler: "meta.services.receipt.inventory_guard_mixin:ReceiptInventoryGuardMixin._inventory_guard", trigger: [before_create, before_update], severity: "error", message: "receipt_inventory_guard_mixin 存量守卫不变量（DTBO-M7 元数据登记，执行语义不变）"}
+  - {id: "receipt", type: "guard_rule", handler: "meta.services.receipt_guard_interceptor:ReceiptGuardInterceptor._guard_header", trigger: [before_create, before_update], severity: "error", message: "receipt 存量守卫不变量（DTBO-M7 元数据登记，执行语义不变）"}
+  - {id: "receipt_2", type: "guard_rule", handler: "meta.services.receipt_guard_service:ReceiptGuardService.validate_header_update", trigger: [before_create, before_update], severity: "error", message: "receipt 存量守卫不变量（DTBO-M7 元数据登记，执行语义不变）"}
+  - {id: "serial_tracking", type: "guard_rule", handler: "meta.services.serial_tracking_guard_interceptor:SerialTrackingGuardInterceptor._guard", trigger: [before_create, before_update], severity: "error", message: "serial_tracking 存量守卫不变量（DTBO-M7 元数据登记，执行语义不变）"}

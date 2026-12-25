@@ -1200,11 +1200,30 @@ def _check_ptom09(root: Path, index: SchemaIndex, cfg: Dict[str, Any],
         else:
             doc = runtime.load_yaml_file(path)
             entries = _resolve_dotted(doc, source_key)
-            if not isinstance(entries, list) or not entries:
+            if not isinstance(entries, list):
                 issues.append(_issue(
-                    ck, '%s#%s 缺失或为空' % (source_file, source_key),
+                    ck, '%s#%s 缺失或非列表' % (source_file, source_key),
                     file=source_file, object='approval_waivers', field=source_key))
                 entries = []
+            entries = list(entries)
+            # [DTBO-M7 2026-12-25] 对象 YAML approval.exemption 并入同一校验
+            # （配置 approval.decision_exemptions 可清零，对象声明为单一事实）。
+            schema_dir = root / 'meta' / 'schemas'
+            if schema_dir.is_dir():
+                for schema_path in sorted(schema_dir.glob('*.yaml')):
+                    if schema_path.name.startswith('_'):
+                        continue
+                    raw_doc = runtime.load_yaml_file(schema_path) or {}
+                    if not isinstance(raw_doc, dict):
+                        continue
+                    approval = raw_doc.get('approval')
+                    exemption = approval.get('exemption') \
+                        if isinstance(approval, dict) else None
+                    if not isinstance(exemption, dict) or not exemption.get('decision'):
+                        continue
+                    item = dict(exemption)
+                    item['object'] = str(raw_doc.get('id') or schema_path.stem)
+                    entries.append(item)
             if not valid_decisions:
                 issues.append(_issue(
                     ck, 'approval_waivers.valid_decisions 未声明', file=CONFIG_REL,

@@ -759,3 +759,13 @@ action_runtime:
         reversal_status: {type: string}
         created: {type: integer}
         correction_reason: {type: string}
+
+# [DTBO-M7 2026-12-25] 审批候选决策豁免迁入对象声明（原 governance approval.decision_exemptions）
+approval:
+  exemption:
+    decision: "custom_domain_approval"
+    reason: "submit/approve 由盘点状态机与盘点服务承接，approve 后 post 生成差异调整单，审批与过账强耦合"
+    owner: "platform-governance"
+    expires_on: "2027-06-30"
+    approved_by: "platform-governance"
+    decision_ref: "DTBO-M3-2026-12-25"

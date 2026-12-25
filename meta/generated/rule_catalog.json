@@ -8,8 +8,8 @@
     "snapshot": "meta/schemas/.rule_ids_snapshot.json"
   },
   "summary": {
-    "total": 1912,
-    "catalog_digest": "929b9da55d81dbea595b95081e3a7185c84f218815544f27b683a7dd1287e4c8",
+    "total": 1997,
+    "catalog_digest": "e50fb382904edf601c7ece3d60586eb03238a74b28949f57cb147af5fd8ee26c",
     "by_kind": {
       "action": 280,
       "approval": 31,
@@ -17,31 +17,31 @@
       "default": 2,
       "deletion": 514,
       "doc_effect": 17,
-      "guard": 45,
+      "guard": 123,
       "numbering": 56,
-      "state_field_policy": 449,
+      "state_field_policy": 456,
       "state_transition": 492,
       "validation": 10,
       "validations": 15
     },
     "by_domain": {
-      "finance": 92,
+      "finance": 96,
       "hcm": 250,
-      "inventory": 266,
-      "manufacturing": 75,
-      "other": 814,
-      "platform": 63,
-      "procurement": 158,
+      "inventory": 278,
+      "manufacturing": 79,
+      "other": 853,
+      "platform": 64,
+      "procurement": 170,
       "retail": 57,
-      "sales": 137
+      "sales": 150
     },
     "by_status": {
       "bypassable": 103,
       "declared_only": 7,
-      "enforced": 1802
+      "enforced": 1887
     },
     "by_layer": {
-      "L1_platform_schema": 1912
+      "L1_platform_schema": 1997
     }
   },
   "rules": [
@@ -4031,6 +4031,43 @@
       }
     },
     {
+      "id": "attribute_definition:guard:attribute",
+      "object_id": "attribute_definition",
+      "kind": "guard",
+      "schema": "attribute_definition.yaml",
+      "path": "validation_guards[0]",
+      "enabled": true,
+      "status": "enforced",
+      "domain": "other",
+      "layer": "L1_platform_schema",
+      "fingerprint": "b9bf883d1ef91c05d88752994993833fef43bdf56cc85af7d35a4f63eaa27c07",
+      "summary": {
+        "type": "guard_rule",
+        "handler": "meta.services.attribute_guard_interceptor:AttributeGuardInterceptor.before_action",
+        "trigger": [
+          "before_create",
+          "before_update"
+        ],
+        "severity": "error",
+        "message": "attribute 存量守卫不变量（DTBO-M7 元数据登记，执行语义不变）"
+      },
+      "consumers": [
+        "meta.services.attribute_guard_interceptor:AttributeGuardInterceptor.before_action",
+        "meta/core/yaml_loader.py:parse_validation_guards",
+        "meta/tools/domain_tx_bo_gate.py:_check_dtbo09"
+      ],
+      "tests": [
+        "meta/tests/declaration/test_validation_guards_registry.py",
+        "meta/tests/architecture/test_domain_rule_id_guards.py"
+      ],
+      "last_change": {
+        "commit": "47ec9e74",
+        "date": "2026-12-24",
+        "author": "Dev Agent (V061 staging)",
+        "subject": "feat(meta): 领域事务 BO 状态目录与状态常量单源 M1（DTBO-03/04）"
+      }
+    },
+    {
       "id": "attribute_definition:state_field_policy:active",
       "object_id": "attribute_definition",
       "kind": "state_field_policy",
@@ -4491,6 +4528,43 @@
       "tests": [
         "meta/tests/service/action/test_action_kernel.py",
         "meta/tests/unit/test_action_executor.py"
+      ],
+      "last_change": {
+        "commit": "47ec9e74",
+        "date": "2026-12-24",
+        "author": "Dev Agent (V061 staging)",
+        "subject": "feat(meta): 领域事务 BO 状态目录与状态常量单源 M1（DTBO-03/04）"
+      }
+    },
+    {
+      "id": "audit_log:guard:audit",
+      "object_id": "audit_log",
+      "kind": "guard",
+      "schema": "audit_log.yaml",
+      "path": "validation_guards[0]",
+      "enabled": true,
+      "status": "enforced",
+      "domain": "platform",
+      "layer": "L1_platform_schema",
+      "fingerprint": "6f5b3235b8da5ab754e5d1d017c723c1b8907926f2e0574c6e15415b24e725de",
+      "summary": {
+        "type": "guard_rule",
+        "handler": "meta.services.audit_interceptor:AuditInterceptor.log_create",
+        "trigger": [
+          "before_create",
+          "before_update"
+        ],
+        "severity": "error",
+        "message": "audit 存量守卫不变量（DTBO-M7 元数据登记，执行语义不变）"
+      },
+      "consumers": [
+        "meta.services.audit_interceptor:AuditInterceptor.log_create",
+        "meta/core/yaml_loader.py:parse_validation_guards",
+        "meta/tools/domain_tx_bo_gate.py:_check_dtbo09"
+      ],
+      "tests": [
+        "meta/tests/declaration/test_validation_guards_registry.py",
+        "meta/tests/architecture/test_domain_rule_id_guards.py"
       ],
       "last_change": {
         "commit": "47ec9e74",
@@ -5185,7 +5259,7 @@
         "subject": "feat(schema): B17 rule id in YAML with snapshot guard and lint gate"
       },
       "bypass": [
-        "status_update@meta/services/compliance_record_service.py:496"
+        "status_update@meta/services/compliance_record_service.py:495"
       ]
     },
     {
@@ -5221,7 +5295,7 @@
         "subject": "feat(schema): B17 rule id in YAML with snapshot guard and lint gate"
       },
       "bypass": [
-        "status_update@meta/services/compliance_record_service.py:496"
+        "status_update@meta/services/compliance_record_service.py:495"
       ]
     },
     {
@@ -5257,7 +5331,7 @@
         "subject": "feat(schema): B17 rule id in YAML with snapshot guard and lint gate"
       },
       "bypass": [
-        "status_update@meta/services/compliance_record_service.py:496"
+        "status_update@meta/services/compliance_record_service.py:495"
       ]
     },
     {
@@ -5280,6 +5354,43 @@
       ],
       "tests": [
         "meta/tests/service/deletion/test_deletion_service.py"
+      ],
+      "last_change": {
+        "commit": "063d2f29",
+        "date": "2026-12-24",
+        "author": "Dev Agent (V061 staging)",
+        "subject": "feat(meta): W6 identity convergence — canonical/alt migration + I3 unique index planner"
+      }
+    },
+    {
+      "id": "batch:guard:batch",
+      "object_id": "batch",
+      "kind": "guard",
+      "schema": "batches.yaml",
+      "path": "validation_guards[0]",
+      "enabled": true,
+      "status": "enforced",
+      "domain": "other",
+      "layer": "L1_platform_schema",
+      "fingerprint": "15f29fc1f4b229d5d5e7c2fea2cc67ec2a872ce25b85c42597a0e4f7029ef36d",
+      "summary": {
+        "type": "guard_rule",
+        "handler": "meta.services.batch_guard_interceptor:BatchGuardInterceptor._guard",
+        "trigger": [
+          "before_create",
+          "before_update"
+        ],
+        "severity": "error",
+        "message": "batch 存量守卫不变量（DTBO-M7 元数据登记，执行语义不变）"
+      },
+      "consumers": [
+        "meta.services.batch_guard_interceptor:BatchGuardInterceptor._guard",
+        "meta/core/yaml_loader.py:parse_validation_guards",
+        "meta/tools/domain_tx_bo_gate.py:_check_dtbo09"
+      ],
+      "tests": [
+        "meta/tests/declaration/test_validation_guards_registry.py",
+        "meta/tests/architecture/test_domain_rule_id_guards.py"
       ],
       "last_change": {
         "commit": "063d2f29",
@@ -5336,6 +5447,43 @@
       ],
       "tests": [
         "meta/tests/service/deletion/test_deletion_service.py"
+      ],
+      "last_change": {
+        "commit": "063d2f29",
+        "date": "2026-12-24",
+        "author": "Dev Agent (V061 staging)",
+        "subject": "feat(meta): W6 identity convergence — canonical/alt migration + I3 unique index planner"
+      }
+    },
+    {
+      "id": "batch_selection_policy:guard:batch_selection_policy",
+      "object_id": "batch_selection_policy",
+      "kind": "guard",
+      "schema": "batch_selection_policy.yaml",
+      "path": "validation_guards[0]",
+      "enabled": true,
+      "status": "enforced",
+      "domain": "other",
+      "layer": "L1_platform_schema",
+      "fingerprint": "d4f26243122685633088e7ba32c9bb9afba2366c013a6168d2d2ba6e60a4bb0a",
+      "summary": {
+        "type": "guard_rule",
+        "handler": "meta.services.batch_selection_policy_guard_interceptor:BatchSelectionPolicyGuardInterceptor._guard",
+        "trigger": [
+          "before_create",
+          "before_update"
+        ],
+        "severity": "error",
+        "message": "batch_selection_policy 存量守卫不变量（DTBO-M7 元数据登记，执行语义不变）"
+      },
+      "consumers": [
+        "meta.services.batch_selection_policy_guard_interceptor:BatchSelectionPolicyGuardInterceptor._guard",
+        "meta/core/yaml_loader.py:parse_validation_guards",
+        "meta/tools/domain_tx_bo_gate.py:_check_dtbo09"
+      ],
+      "tests": [
+        "meta/tests/declaration/test_validation_guards_registry.py",
+        "meta/tests/architecture/test_domain_rule_id_guards.py"
       ],
       "last_change": {
         "commit": "063d2f29",
@@ -9767,6 +9915,80 @@
       }
     },
     {
+      "id": "config_rule:guard:config_rule",
+      "object_id": "config_rule",
+      "kind": "guard",
+      "schema": "config_rule.yaml",
+      "path": "validation_guards[0]",
+      "enabled": true,
+      "status": "enforced",
+      "domain": "other",
+      "layer": "L1_platform_schema",
+      "fingerprint": "a24ca00eb9d4e37250ce7adfc25d80734b4d62df3d6bc72b05e08e231efe5fc6",
+      "summary": {
+        "type": "guard_rule",
+        "handler": "meta.services.config_rule_guard_interceptor:ConfigRuleGuardInterceptor._guard",
+        "trigger": [
+          "before_create",
+          "before_update"
+        ],
+        "severity": "error",
+        "message": "config_rule 存量守卫不变量（DTBO-M7 元数据登记，执行语义不变）"
+      },
+      "consumers": [
+        "meta.services.config_rule_guard_interceptor:ConfigRuleGuardInterceptor._guard",
+        "meta/core/yaml_loader.py:parse_validation_guards",
+        "meta/tools/domain_tx_bo_gate.py:_check_dtbo09"
+      ],
+      "tests": [
+        "meta/tests/declaration/test_validation_guards_registry.py",
+        "meta/tests/architecture/test_domain_rule_id_guards.py"
+      ],
+      "last_change": {
+        "commit": "3f553f95",
+        "date": "2026-12-18",
+        "author": "Dev Agent (V061 staging)",
+        "subject": "feat(masterdata): add governance profiles, registry, MDM CDE/DQ and generated artifacts"
+      }
+    },
+    {
+      "id": "config_rule:guard:config_rule_2",
+      "object_id": "config_rule",
+      "kind": "guard",
+      "schema": "config_rule.yaml",
+      "path": "validation_guards[1]",
+      "enabled": true,
+      "status": "enforced",
+      "domain": "other",
+      "layer": "L1_platform_schema",
+      "fingerprint": "7c113e8625afdeae2500380cfb7860ef06a9d0ecb996158b8b531e7dfbb2f3e8",
+      "summary": {
+        "type": "guard_rule",
+        "handler": "meta.services.config_rule_guard_service:ConfigRuleGuardService.validate_rule_write",
+        "trigger": [
+          "before_create",
+          "before_update"
+        ],
+        "severity": "error",
+        "message": "config_rule 存量守卫不变量（DTBO-M7 元数据登记，执行语义不变）"
+      },
+      "consumers": [
+        "meta.services.config_rule_guard_service:ConfigRuleGuardService.validate_rule_write",
+        "meta/core/yaml_loader.py:parse_validation_guards",
+        "meta/tools/domain_tx_bo_gate.py:_check_dtbo09"
+      ],
+      "tests": [
+        "meta/tests/declaration/test_validation_guards_registry.py",
+        "meta/tests/architecture/test_domain_rule_id_guards.py"
+      ],
+      "last_change": {
+        "commit": "3f553f95",
+        "date": "2026-12-18",
+        "author": "Dev Agent (V061 staging)",
+        "subject": "feat(masterdata): add governance profiles, registry, MDM CDE/DQ and generated artifacts"
+      }
+    },
+    {
       "id": "config_rule_term:deletion:cascade",
       "object_id": "config_rule_term",
       "kind": "deletion",
@@ -9849,6 +10071,80 @@
       ],
       "tests": [
         "meta/tests/service/deletion/test_deletion_service.py"
+      ],
+      "last_change": {
+        "commit": "c552fee0",
+        "date": "2026-12-23",
+        "author": "Dev Agent (V061 staging)",
+        "subject": "feat(meta): enforce item/product boundary and location domain profiles"
+      }
+    },
+    {
+      "id": "configuration:guard:configuration",
+      "object_id": "configuration",
+      "kind": "guard",
+      "schema": "configuration.yaml",
+      "path": "validation_guards[0]",
+      "enabled": true,
+      "status": "enforced",
+      "domain": "other",
+      "layer": "L1_platform_schema",
+      "fingerprint": "2e80f4e5a239b48ba62366e401db6b1ea878a6fd73f6991fcfb6bf4a16ab9634",
+      "summary": {
+        "type": "guard_rule",
+        "handler": "meta.services.configuration_guard_interceptor:ConfigurationGuardInterceptor.before_action",
+        "trigger": [
+          "before_create",
+          "before_update"
+        ],
+        "severity": "error",
+        "message": "configuration 存量守卫不变量（DTBO-M7 元数据登记，执行语义不变）"
+      },
+      "consumers": [
+        "meta.services.configuration_guard_interceptor:ConfigurationGuardInterceptor.before_action",
+        "meta/core/yaml_loader.py:parse_validation_guards",
+        "meta/tools/domain_tx_bo_gate.py:_check_dtbo09"
+      ],
+      "tests": [
+        "meta/tests/declaration/test_validation_guards_registry.py",
+        "meta/tests/architecture/test_domain_rule_id_guards.py"
+      ],
+      "last_change": {
+        "commit": "c552fee0",
+        "date": "2026-12-23",
+        "author": "Dev Agent (V061 staging)",
+        "subject": "feat(meta): enforce item/product boundary and location domain profiles"
+      }
+    },
+    {
+      "id": "configuration:guard:configuration_2",
+      "object_id": "configuration",
+      "kind": "guard",
+      "schema": "configuration.yaml",
+      "path": "validation_guards[1]",
+      "enabled": true,
+      "status": "enforced",
+      "domain": "other",
+      "layer": "L1_platform_schema",
+      "fingerprint": "41555cb5dfb37cf010befa65b0f0a35ab43e2e612abb1fc12d7d499825692f99",
+      "summary": {
+        "type": "guard_rule",
+        "handler": "meta.services.configuration_guard_service:ConfigurationGuardService.validate_head_write",
+        "trigger": [
+          "before_create",
+          "before_update"
+        ],
+        "severity": "error",
+        "message": "configuration 存量守卫不变量（DTBO-M7 元数据登记，执行语义不变）"
+      },
+      "consumers": [
+        "meta.services.configuration_guard_service:ConfigurationGuardService.validate_head_write",
+        "meta/core/yaml_loader.py:parse_validation_guards",
+        "meta/tools/domain_tx_bo_gate.py:_check_dtbo09"
+      ],
+      "tests": [
+        "meta/tests/declaration/test_validation_guards_registry.py",
+        "meta/tests/architecture/test_domain_rule_id_guards.py"
       ],
       "last_change": {
         "commit": "c552fee0",
@@ -14054,6 +14350,80 @@
       }
     },
     {
+      "id": "currency_rate:guard:currency_rate",
+      "object_id": "currency_rate",
+      "kind": "guard",
+      "schema": "currency_rate.yaml",
+      "path": "validation_guards[0]",
+      "enabled": true,
+      "status": "enforced",
+      "domain": "other",
+      "layer": "L1_platform_schema",
+      "fingerprint": "15a69420a9a94e89657eecc4ef1459328fcb3eeae6fd85d115f77e583e4f41da",
+      "summary": {
+        "type": "guard_rule",
+        "handler": "meta.services.currency_rate_guard_interceptor:CurrencyRateGuardInterceptor._guard",
+        "trigger": [
+          "before_create",
+          "before_update"
+        ],
+        "severity": "error",
+        "message": "currency_rate 存量守卫不变量（DTBO-M7 元数据登记，执行语义不变）"
+      },
+      "consumers": [
+        "meta.services.currency_rate_guard_interceptor:CurrencyRateGuardInterceptor._guard",
+        "meta/core/yaml_loader.py:parse_validation_guards",
+        "meta/tools/domain_tx_bo_gate.py:_check_dtbo09"
+      ],
+      "tests": [
+        "meta/tests/declaration/test_validation_guards_registry.py",
+        "meta/tests/architecture/test_domain_rule_id_guards.py"
+      ],
+      "last_change": {
+        "commit": "f40ae603",
+        "date": "2026-12-23",
+        "author": "Dev Agent (V061 staging)",
+        "subject": "feat(masterdata): B1-0 元数据声明层（白名单唯一化/merge 声明/temporal_semantics/默认汇率类型）"
+      }
+    },
+    {
+      "id": "currency_rate:guard:currency_rate_2",
+      "object_id": "currency_rate",
+      "kind": "guard",
+      "schema": "currency_rate.yaml",
+      "path": "validation_guards[1]",
+      "enabled": true,
+      "status": "enforced",
+      "domain": "other",
+      "layer": "L1_platform_schema",
+      "fingerprint": "c2a67aa8179896af4a921a93292aac39597ffe6acb6b3a7652d1c1415d89d5ed",
+      "summary": {
+        "type": "guard_rule",
+        "handler": "meta.services.currency_rate_guard_service:CurrencyRateGuardService.validate_rate_write",
+        "trigger": [
+          "before_create",
+          "before_update"
+        ],
+        "severity": "error",
+        "message": "currency_rate 存量守卫不变量（DTBO-M7 元数据登记，执行语义不变）"
+      },
+      "consumers": [
+        "meta.services.currency_rate_guard_service:CurrencyRateGuardService.validate_rate_write",
+        "meta/core/yaml_loader.py:parse_validation_guards",
+        "meta/tools/domain_tx_bo_gate.py:_check_dtbo09"
+      ],
+      "tests": [
+        "meta/tests/declaration/test_validation_guards_registry.py",
+        "meta/tests/architecture/test_domain_rule_id_guards.py"
+      ],
+      "last_change": {
+        "commit": "f40ae603",
+        "date": "2026-12-23",
+        "author": "Dev Agent (V061 staging)",
+        "subject": "feat(masterdata): B1-0 元数据声明层（白名单唯一化/merge 声明/temporal_semantics/默认汇率类型）"
+      }
+    },
+    {
       "id": "customer_account:action:customer_account_create",
       "object_id": "customer_account",
       "kind": "action",
@@ -14243,6 +14613,43 @@
       ],
       "tests": [
         "meta/tests/service/deletion/test_deletion_service.py"
+      ],
+      "last_change": {
+        "commit": "bbd9eb69",
+        "date": "2026-12-23",
+        "author": "Dev Agent (V061 staging)",
+        "subject": "feat(masterdata): P2-1 快照字段补齐 invalidation 标注并新增统一快照刷新/审计服务"
+      }
+    },
+    {
+      "id": "customer_account:guard:party_account",
+      "object_id": "customer_account",
+      "kind": "guard",
+      "schema": "customer_account.yaml",
+      "path": "validation_guards[0]",
+      "enabled": true,
+      "status": "enforced",
+      "domain": "sales",
+      "layer": "L1_platform_schema",
+      "fingerprint": "81c38eb21a8b8f39e5864a32608c22e797934bb45aa7752fad0d88d2a72d8918",
+      "summary": {
+        "type": "guard_rule",
+        "handler": "meta.services.party_account_guard_interceptor:PartyAccountGuardInterceptor._guard",
+        "trigger": [
+          "before_create",
+          "before_update"
+        ],
+        "severity": "error",
+        "message": "party_account 存量守卫不变量（DTBO-M7 元数据登记，执行语义不变）"
+      },
+      "consumers": [
+        "meta.services.party_account_guard_interceptor:PartyAccountGuardInterceptor._guard",
+        "meta/core/yaml_loader.py:parse_validation_guards",
+        "meta/tools/domain_tx_bo_gate.py:_check_dtbo09"
+      ],
+      "tests": [
+        "meta/tests/declaration/test_validation_guards_registry.py",
+        "meta/tests/architecture/test_domain_rule_id_guards.py"
       ],
       "last_change": {
         "commit": "bbd9eb69",
@@ -14704,6 +15111,80 @@
       "tests": [
         "meta/tests/service/posting/test_posting_primitives.py",
         "meta/tests/declaration/test_doc_effect_declarations.py"
+      ],
+      "last_change": {
+        "commit": "635be669",
+        "date": "2026-12-24",
+        "author": "Dev Agent (V061 staging)",
+        "subject": "feat(meta): 冲销档位与转单规则单源 M2（DTBO-05/06）"
+      }
+    },
+    {
+      "id": "customer_invoice:guard:customer_invoice",
+      "object_id": "customer_invoice",
+      "kind": "guard",
+      "schema": "customer_invoice.yaml",
+      "path": "validation_guards[1]",
+      "enabled": true,
+      "status": "enforced",
+      "domain": "sales",
+      "layer": "L1_platform_schema",
+      "fingerprint": "c20dcbab7ca3f8f5995b5cbcb00d3d90f90aac8921538fcaa6a7d48ef1a4872d",
+      "summary": {
+        "type": "guard_rule",
+        "handler": "meta.services.customer_invoice_guard_interceptor:CustomerInvoiceGuardInterceptor._guard_header",
+        "trigger": [
+          "before_create",
+          "before_update"
+        ],
+        "severity": "error",
+        "message": "customer_invoice 存量守卫不变量（DTBO-M7 元数据登记，执行语义不变）"
+      },
+      "consumers": [
+        "meta.services.customer_invoice_guard_interceptor:CustomerInvoiceGuardInterceptor._guard_header",
+        "meta/core/yaml_loader.py:parse_validation_guards",
+        "meta/tools/domain_tx_bo_gate.py:_check_dtbo09"
+      ],
+      "tests": [
+        "meta/tests/declaration/test_validation_guards_registry.py",
+        "meta/tests/architecture/test_domain_rule_id_guards.py"
+      ],
+      "last_change": {
+        "commit": "635be669",
+        "date": "2026-12-24",
+        "author": "Dev Agent (V061 staging)",
+        "subject": "feat(meta): 冲销档位与转单规则单源 M2（DTBO-05/06）"
+      }
+    },
+    {
+      "id": "customer_invoice:guard:customer_invoice_guard_mixin",
+      "object_id": "customer_invoice",
+      "kind": "guard",
+      "schema": "customer_invoice.yaml",
+      "path": "validation_guards[0]",
+      "enabled": true,
+      "status": "enforced",
+      "domain": "sales",
+      "layer": "L1_platform_schema",
+      "fingerprint": "a9b638c6ee12ae28c340af60ab167bd5874b96e306bd9d987df557b095fdce91",
+      "summary": {
+        "type": "guard_rule",
+        "handler": "meta.services.customer_invoice.guard_mixin:InvoiceGuardMixin._assert_header_totals",
+        "trigger": [
+          "before_create",
+          "before_update"
+        ],
+        "severity": "error",
+        "message": "customer_invoice_guard_mixin 存量守卫不变量（DTBO-M7 元数据登记，执行语义不变）"
+      },
+      "consumers": [
+        "meta.services.customer_invoice.guard_mixin:InvoiceGuardMixin._assert_header_totals",
+        "meta/core/yaml_loader.py:parse_validation_guards",
+        "meta/tools/domain_tx_bo_gate.py:_check_dtbo09"
+      ],
+      "tests": [
+        "meta/tests/declaration/test_validation_guards_registry.py",
+        "meta/tests/architecture/test_domain_rule_id_guards.py"
       ],
       "last_change": {
         "commit": "635be669",
@@ -15257,6 +15738,80 @@
       ],
       "tests": [
         "meta/tests/service/deletion/test_deletion_service.py"
+      ],
+      "last_change": {
+        "commit": "fe3efba2",
+        "date": "2026-12-16",
+        "author": "Dev Agent (V061 staging)",
+        "subject": "feat(schema): B17 rule id in YAML with snapshot guard and lint gate"
+      }
+    },
+    {
+      "id": "customer_sales_org:guard:customer_sales_org",
+      "object_id": "customer_sales_org",
+      "kind": "guard",
+      "schema": "customer_sales_org.yaml",
+      "path": "validation_guards[0]",
+      "enabled": true,
+      "status": "enforced",
+      "domain": "sales",
+      "layer": "L1_platform_schema",
+      "fingerprint": "6353eeb582302d5871de41846fb19b2c9746c2afe38e9de1619a6b36ad0e6338",
+      "summary": {
+        "type": "guard_rule",
+        "handler": "meta.services.customer_sales_org_guard_interceptor:CustomerSalesOrgGuardInterceptor._guard",
+        "trigger": [
+          "before_create",
+          "before_update"
+        ],
+        "severity": "error",
+        "message": "customer_sales_org 存量守卫不变量（DTBO-M7 元数据登记，执行语义不变）"
+      },
+      "consumers": [
+        "meta.services.customer_sales_org_guard_interceptor:CustomerSalesOrgGuardInterceptor._guard",
+        "meta/core/yaml_loader.py:parse_validation_guards",
+        "meta/tools/domain_tx_bo_gate.py:_check_dtbo09"
+      ],
+      "tests": [
+        "meta/tests/declaration/test_validation_guards_registry.py",
+        "meta/tests/architecture/test_domain_rule_id_guards.py"
+      ],
+      "last_change": {
+        "commit": "fe3efba2",
+        "date": "2026-12-16",
+        "author": "Dev Agent (V061 staging)",
+        "subject": "feat(schema): B17 rule id in YAML with snapshot guard and lint gate"
+      }
+    },
+    {
+      "id": "customer_sales_org:guard:customer_sales_org_2",
+      "object_id": "customer_sales_org",
+      "kind": "guard",
+      "schema": "customer_sales_org.yaml",
+      "path": "validation_guards[1]",
+      "enabled": true,
+      "status": "enforced",
+      "domain": "sales",
+      "layer": "L1_platform_schema",
+      "fingerprint": "1799fb6c45431012b55ab3aa71efa177c53d21e7e798788d21c1749c4c21892c",
+      "summary": {
+        "type": "guard_rule",
+        "handler": "meta.services.customer_sales_org_guard_service:CustomerSalesOrgGuardService.validate_write",
+        "trigger": [
+          "before_create",
+          "before_update"
+        ],
+        "severity": "error",
+        "message": "customer_sales_org 存量守卫不变量（DTBO-M7 元数据登记，执行语义不变）"
+      },
+      "consumers": [
+        "meta.services.customer_sales_org_guard_service:CustomerSalesOrgGuardService.validate_write",
+        "meta/core/yaml_loader.py:parse_validation_guards",
+        "meta/tools/domain_tx_bo_gate.py:_check_dtbo09"
+      ],
+      "tests": [
+        "meta/tests/declaration/test_validation_guards_registry.py",
+        "meta/tests/architecture/test_domain_rule_id_guards.py"
       ],
       "last_change": {
         "commit": "fe3efba2",
@@ -16267,7 +16822,7 @@
         "subject": "feat(schema): B17 rule id in YAML with snapshot guard and lint gate"
       },
       "bypass": [
-        "status_update@meta/services/purchase_order_guard_service.py:988"
+        "status_update@meta/services/purchase_order_guard_service.py:992"
       ]
     },
     {
@@ -16310,7 +16865,7 @@
         "subject": "feat(schema): B17 rule id in YAML with snapshot guard and lint gate"
       },
       "bypass": [
-        "status_update@meta/services/purchase_order_guard_service.py:988"
+        "status_update@meta/services/purchase_order_guard_service.py:992"
       ]
     },
     {
@@ -17027,6 +17582,117 @@
       "tests": [
         "meta/tests/service/action/test_action_kernel.py",
         "meta/tests/unit/test_action_executor.py"
+      ],
+      "last_change": {
+        "commit": "063d2f29",
+        "date": "2026-12-24",
+        "author": "Dev Agent (V061 staging)",
+        "subject": "feat(meta): W6 identity convergence — canonical/alt migration + I3 unique index planner"
+      }
+    },
+    {
+      "id": "document_type:guard:document_type",
+      "object_id": "document_type",
+      "kind": "guard",
+      "schema": "document_type.yaml",
+      "path": "validation_guards[0]",
+      "enabled": true,
+      "status": "enforced",
+      "domain": "other",
+      "layer": "L1_platform_schema",
+      "fingerprint": "09514b0bda060afd81a6423242fc46610a42891a73d4c3caa8d7cbc65f23328f",
+      "summary": {
+        "type": "guard_rule",
+        "handler": "meta.services.document_type_guard_service:DocumentTypeGuardService.validate",
+        "trigger": [
+          "before_create",
+          "before_update"
+        ],
+        "severity": "error",
+        "message": "document_type 存量守卫不变量（DTBO-M7 元数据登记，执行语义不变）"
+      },
+      "consumers": [
+        "meta.services.document_type_guard_service:DocumentTypeGuardService.validate",
+        "meta/core/yaml_loader.py:parse_validation_guards",
+        "meta/tools/domain_tx_bo_gate.py:_check_dtbo09"
+      ],
+      "tests": [
+        "meta/tests/declaration/test_validation_guards_registry.py",
+        "meta/tests/architecture/test_domain_rule_id_guards.py"
+      ],
+      "last_change": {
+        "commit": "063d2f29",
+        "date": "2026-12-24",
+        "author": "Dev Agent (V061 staging)",
+        "subject": "feat(meta): W6 identity convergence — canonical/alt migration + I3 unique index planner"
+      }
+    },
+    {
+      "id": "document_type:guard:sales_config",
+      "object_id": "document_type",
+      "kind": "guard",
+      "schema": "document_type.yaml",
+      "path": "validation_guards[1]",
+      "enabled": true,
+      "status": "enforced",
+      "domain": "other",
+      "layer": "L1_platform_schema",
+      "fingerprint": "0259d33333c4019d3d114e8e6414fd1cc5f73dba4f54187ad2036734989a5c63",
+      "summary": {
+        "type": "guard_rule",
+        "handler": "meta.services.sales_config_guard_interceptor:SalesConfigGuardInterceptor.before_action",
+        "trigger": [
+          "before_create",
+          "before_update"
+        ],
+        "severity": "error",
+        "message": "sales_config 存量守卫不变量（DTBO-M7 元数据登记，执行语义不变）"
+      },
+      "consumers": [
+        "meta.services.sales_config_guard_interceptor:SalesConfigGuardInterceptor.before_action",
+        "meta/core/yaml_loader.py:parse_validation_guards",
+        "meta/tools/domain_tx_bo_gate.py:_check_dtbo09"
+      ],
+      "tests": [
+        "meta/tests/declaration/test_validation_guards_registry.py",
+        "meta/tests/architecture/test_domain_rule_id_guards.py"
+      ],
+      "last_change": {
+        "commit": "063d2f29",
+        "date": "2026-12-24",
+        "author": "Dev Agent (V061 staging)",
+        "subject": "feat(meta): W6 identity convergence — canonical/alt migration + I3 unique index planner"
+      }
+    },
+    {
+      "id": "document_type:guard:sales_config_2",
+      "object_id": "document_type",
+      "kind": "guard",
+      "schema": "document_type.yaml",
+      "path": "validation_guards[2]",
+      "enabled": true,
+      "status": "enforced",
+      "domain": "other",
+      "layer": "L1_platform_schema",
+      "fingerprint": "412380b18c1ba29496a76c4e3c0d1b1ade0fb7fb306d19491d49c36b1bc94c9f",
+      "summary": {
+        "type": "guard_rule",
+        "handler": "meta.services.sales_config_guard_service:SalesConfigGuardService.validate_parameter_def_write",
+        "trigger": [
+          "before_create",
+          "before_update"
+        ],
+        "severity": "error",
+        "message": "sales_config 存量守卫不变量（DTBO-M7 元数据登记，执行语义不变）"
+      },
+      "consumers": [
+        "meta.services.sales_config_guard_service:SalesConfigGuardService.validate_parameter_def_write",
+        "meta/core/yaml_loader.py:parse_validation_guards",
+        "meta/tools/domain_tx_bo_gate.py:_check_dtbo09"
+      ],
+      "tests": [
+        "meta/tests/declaration/test_validation_guards_registry.py",
+        "meta/tests/architecture/test_domain_rule_id_guards.py"
       ],
       "last_change": {
         "commit": "063d2f29",
@@ -18097,6 +18763,43 @@
       }
     },
     {
+      "id": "equipment:guard:equipment",
+      "object_id": "equipment",
+      "kind": "guard",
+      "schema": "equipment.yaml",
+      "path": "validation_guards[0]",
+      "enabled": true,
+      "status": "enforced",
+      "domain": "other",
+      "layer": "L1_platform_schema",
+      "fingerprint": "384e932734fc3fa352bcf6a7eece065bb1b78aff54e11fcc59a0ec208876f4ca",
+      "summary": {
+        "type": "guard_rule",
+        "handler": "meta.services.equipment_guard_interceptor:EquipmentGuardInterceptor._guard",
+        "trigger": [
+          "before_create",
+          "before_update"
+        ],
+        "severity": "error",
+        "message": "equipment 存量守卫不变量（DTBO-M7 元数据登记，执行语义不变）"
+      },
+      "consumers": [
+        "meta.services.equipment_guard_interceptor:EquipmentGuardInterceptor._guard",
+        "meta/core/yaml_loader.py:parse_validation_guards",
+        "meta/tools/domain_tx_bo_gate.py:_check_dtbo09"
+      ],
+      "tests": [
+        "meta/tests/declaration/test_validation_guards_registry.py",
+        "meta/tests/architecture/test_domain_rule_id_guards.py"
+      ],
+      "last_change": {
+        "commit": "063d2f29",
+        "date": "2026-12-24",
+        "author": "Dev Agent (V061 staging)",
+        "subject": "feat(meta): W6 identity convergence — canonical/alt migration + I3 unique index planner"
+      }
+    },
+    {
       "id": "equipment_bom_line:deletion:restrict",
       "object_id": "equipment_bom_line",
       "kind": "deletion",
@@ -18116,6 +18819,43 @@
       ],
       "tests": [
         "meta/tests/service/deletion/test_deletion_service.py"
+      ],
+      "last_change": {
+        "commit": "3007a800",
+        "date": "2026-12-23",
+        "author": "Dev Agent (V061 staging)",
+        "subject": "feat(metadata): 完成 MD-META P1/P2 元数据 SSOT 治理闭环"
+      }
+    },
+    {
+      "id": "equipment_bom_line:guard:equipment_bom",
+      "object_id": "equipment_bom_line",
+      "kind": "guard",
+      "schema": "equipment_bom_line.yaml",
+      "path": "validation_guards[0]",
+      "enabled": true,
+      "status": "enforced",
+      "domain": "manufacturing",
+      "layer": "L1_platform_schema",
+      "fingerprint": "3471928d278cd2906c039d0f6f1b619edf97a959ce89b77b29808818e4b5d514",
+      "summary": {
+        "type": "guard_rule",
+        "handler": "meta.services.equipment_bom_guard_interceptor:EquipmentBomGuardInterceptor._guard",
+        "trigger": [
+          "before_create",
+          "before_update"
+        ],
+        "severity": "error",
+        "message": "equipment_bom 存量守卫不变量（DTBO-M7 元数据登记，执行语义不变）"
+      },
+      "consumers": [
+        "meta.services.equipment_bom_guard_interceptor:EquipmentBomGuardInterceptor._guard",
+        "meta/core/yaml_loader.py:parse_validation_guards",
+        "meta/tools/domain_tx_bo_gate.py:_check_dtbo09"
+      ],
+      "tests": [
+        "meta/tests/declaration/test_validation_guards_registry.py",
+        "meta/tests/architecture/test_domain_rule_id_guards.py"
       ],
       "last_change": {
         "commit": "3007a800",
@@ -21506,7 +22246,7 @@
       "status": "enforced",
       "domain": "finance",
       "layer": "L1_platform_schema",
-      "fingerprint": "065a7318f3c81e1aeb0766b94f26123d00a81bd517ec88d97e6a474bac216a00",
+      "fingerprint": "f1de16781229b89d7b7b4c3df43a5336e711bf719e6b639a77d714945eb8cea2",
       "summary": {},
       "consumers": [
         "meta/core/posting_primitives.py:build_entries",
@@ -26829,6 +27569,43 @@
       }
     },
     {
+      "id": "inventory_reservation:guard:inventory_reservation",
+      "object_id": "inventory_reservation",
+      "kind": "guard",
+      "schema": "inventory_reservation.yaml",
+      "path": "validation_guards[0]",
+      "enabled": true,
+      "status": "enforced",
+      "domain": "inventory",
+      "layer": "L1_platform_schema",
+      "fingerprint": "634a777b261640f87d6b632882c97ccffea5a362a465d2be03de1bd3344dc67b",
+      "summary": {
+        "type": "guard_rule",
+        "handler": "meta.services.inventory_reservation_guard_interceptor:InventoryReservationGuardInterceptor._guard",
+        "trigger": [
+          "before_create",
+          "before_update"
+        ],
+        "severity": "error",
+        "message": "inventory_reservation 存量守卫不变量（DTBO-M7 元数据登记，执行语义不变）"
+      },
+      "consumers": [
+        "meta.services.inventory_reservation_guard_interceptor:InventoryReservationGuardInterceptor._guard",
+        "meta/core/yaml_loader.py:parse_validation_guards",
+        "meta/tools/domain_tx_bo_gate.py:_check_dtbo09"
+      ],
+      "tests": [
+        "meta/tests/declaration/test_validation_guards_registry.py",
+        "meta/tests/architecture/test_domain_rule_id_guards.py"
+      ],
+      "last_change": {
+        "commit": "063d2f29",
+        "date": "2026-12-24",
+        "author": "Dev Agent (V061 staging)",
+        "subject": "feat(meta): W6 identity convergence — canonical/alt migration + I3 unique index planner"
+      }
+    },
+    {
       "id": "inventory_reservation:numbering:rsv",
       "object_id": "inventory_reservation",
       "kind": "numbering",
@@ -27653,6 +28430,80 @@
       }
     },
     {
+      "id": "item_structure:guard:item_structure",
+      "object_id": "item_structure",
+      "kind": "guard",
+      "schema": "item_structure.yaml",
+      "path": "validation_guards[0]",
+      "enabled": true,
+      "status": "enforced",
+      "domain": "inventory",
+      "layer": "L1_platform_schema",
+      "fingerprint": "809b24e293da7b36541ab530db78a223daa0756ae56645a5071b39baafdb9cad",
+      "summary": {
+        "type": "guard_rule",
+        "handler": "meta.services.item_structure_guard_interceptor:ItemStructureGuardInterceptor.before_action",
+        "trigger": [
+          "before_create",
+          "before_update"
+        ],
+        "severity": "error",
+        "message": "item_structure 存量守卫不变量（DTBO-M7 元数据登记，执行语义不变）"
+      },
+      "consumers": [
+        "meta.services.item_structure_guard_interceptor:ItemStructureGuardInterceptor.before_action",
+        "meta/core/yaml_loader.py:parse_validation_guards",
+        "meta/tools/domain_tx_bo_gate.py:_check_dtbo09"
+      ],
+      "tests": [
+        "meta/tests/declaration/test_validation_guards_registry.py",
+        "meta/tests/architecture/test_domain_rule_id_guards.py"
+      ],
+      "last_change": {
+        "commit": "bedface5",
+        "date": "2026-12-23",
+        "author": "Dev Agent (V061 staging)",
+        "subject": "feat(masterdata): P0 主数据引用目标治理与反向依赖收口"
+      }
+    },
+    {
+      "id": "item_structure:guard:item_structure_2",
+      "object_id": "item_structure",
+      "kind": "guard",
+      "schema": "item_structure.yaml",
+      "path": "validation_guards[1]",
+      "enabled": true,
+      "status": "enforced",
+      "domain": "inventory",
+      "layer": "L1_platform_schema",
+      "fingerprint": "d103b86fc8f95f08339dbf54ae6ad61cd1229b8fcffe24e36441d3f299664fdc",
+      "summary": {
+        "type": "guard_rule",
+        "handler": "meta.services.item_structure_guard_service:ItemStructureGuardService.validate_structure_write",
+        "trigger": [
+          "before_create",
+          "before_update"
+        ],
+        "severity": "error",
+        "message": "item_structure 存量守卫不变量（DTBO-M7 元数据登记，执行语义不变）"
+      },
+      "consumers": [
+        "meta.services.item_structure_guard_service:ItemStructureGuardService.validate_structure_write",
+        "meta/core/yaml_loader.py:parse_validation_guards",
+        "meta/tools/domain_tx_bo_gate.py:_check_dtbo09"
+      ],
+      "tests": [
+        "meta/tests/declaration/test_validation_guards_registry.py",
+        "meta/tests/architecture/test_domain_rule_id_guards.py"
+      ],
+      "last_change": {
+        "commit": "bedface5",
+        "date": "2026-12-23",
+        "author": "Dev Agent (V061 staging)",
+        "subject": "feat(masterdata): P0 主数据引用目标治理与反向依赖收口"
+      }
+    },
+    {
       "id": "item_structure_attribute:deletion:cascade",
       "object_id": "item_structure_attribute",
       "kind": "deletion",
@@ -27845,10 +28696,10 @@
         "meta/tests/service/deletion/test_deletion_service.py"
       ],
       "last_change": {
-        "commit": "9699aeeb",
-        "date": "2026-12-18",
+        "commit": "52bee9d3",
+        "date": "2026-12-25",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(meta): 补齐能力矩阵缺口声明并固化基线审计口径"
+        "subject": "feat(ptom): bucket task_kind, wire group_type check and enable full strict gate"
       }
     },
     {
@@ -28151,6 +29002,43 @@
       ],
       "tests": [
         "meta/tests/service/deletion/test_deletion_service.py"
+      ],
+      "last_change": {
+        "commit": "47ec9e74",
+        "date": "2026-12-24",
+        "author": "Dev Agent (V061 staging)",
+        "subject": "feat(meta): 领域事务 BO 状态目录与状态常量单源 M1（DTBO-03/04）"
+      }
+    },
+    {
+      "id": "location:guard:location_check_digit",
+      "object_id": "location",
+      "kind": "guard",
+      "schema": "location.yaml",
+      "path": "validation_guards[0]",
+      "enabled": true,
+      "status": "enforced",
+      "domain": "other",
+      "layer": "L1_platform_schema",
+      "fingerprint": "5aac35ff3995b635f220a2a2d7e44e4befc91b9801d9293c1c4ff9a7d17c77af",
+      "summary": {
+        "type": "guard_rule",
+        "handler": "meta.services.location_check_digit_interceptor:LocationCheckDigitInterceptor.before_action",
+        "trigger": [
+          "before_create",
+          "before_update"
+        ],
+        "severity": "error",
+        "message": "location_check_digit 存量守卫不变量（DTBO-M7 元数据登记，执行语义不变）"
+      },
+      "consumers": [
+        "meta.services.location_check_digit_interceptor:LocationCheckDigitInterceptor.before_action",
+        "meta/core/yaml_loader.py:parse_validation_guards",
+        "meta/tools/domain_tx_bo_gate.py:_check_dtbo09"
+      ],
+      "tests": [
+        "meta/tests/declaration/test_validation_guards_registry.py",
+        "meta/tests/architecture/test_domain_rule_id_guards.py"
       ],
       "last_change": {
         "commit": "47ec9e74",
@@ -31073,6 +31961,228 @@
       }
     },
     {
+      "id": "org:guard:master_data_change",
+      "object_id": "org",
+      "kind": "guard",
+      "schema": "org.yaml",
+      "path": "validation_guards[0]",
+      "enabled": true,
+      "status": "enforced",
+      "domain": "other",
+      "layer": "L1_platform_schema",
+      "fingerprint": "7a694d64a6682ea3c7fb4bb8876df5a148c55b3d625ad6daaa0a64ea88c0ebe2",
+      "summary": {
+        "type": "guard_rule",
+        "handler": "meta.services.master_data_change_interceptor:MasterDataChangeInterceptor.before_action",
+        "trigger": [
+          "before_create",
+          "before_update"
+        ],
+        "severity": "error",
+        "message": "master_data_change 存量守卫不变量（DTBO-M7 元数据登记，执行语义不变）"
+      },
+      "consumers": [
+        "meta.services.master_data_change_interceptor:MasterDataChangeInterceptor.before_action",
+        "meta/core/yaml_loader.py:parse_validation_guards",
+        "meta/tools/domain_tx_bo_gate.py:_check_dtbo09"
+      ],
+      "tests": [
+        "meta/tests/declaration/test_validation_guards_registry.py",
+        "meta/tests/architecture/test_domain_rule_id_guards.py"
+      ],
+      "last_change": {
+        "commit": "063d2f29",
+        "date": "2026-12-24",
+        "author": "Dev Agent (V061 staging)",
+        "subject": "feat(meta): W6 identity convergence — canonical/alt migration + I3 unique index planner"
+      }
+    },
+    {
+      "id": "org:guard:org_admin",
+      "object_id": "org",
+      "kind": "guard",
+      "schema": "org.yaml",
+      "path": "validation_guards[1]",
+      "enabled": true,
+      "status": "enforced",
+      "domain": "other",
+      "layer": "L1_platform_schema",
+      "fingerprint": "2de8e31f025ecdf804a2619f719d37a4c049525773feb28e9d4bb086a53238a3",
+      "summary": {
+        "type": "guard_rule",
+        "handler": "meta.services.org_admin_guard_interceptor:OrgAdminGuardInterceptor.before_action",
+        "trigger": [
+          "before_create",
+          "before_update"
+        ],
+        "severity": "error",
+        "message": "org_admin 存量守卫不变量（DTBO-M7 元数据登记，执行语义不变）"
+      },
+      "consumers": [
+        "meta.services.org_admin_guard_interceptor:OrgAdminGuardInterceptor.before_action",
+        "meta/core/yaml_loader.py:parse_validation_guards",
+        "meta/tools/domain_tx_bo_gate.py:_check_dtbo09"
+      ],
+      "tests": [
+        "meta/tests/declaration/test_validation_guards_registry.py",
+        "meta/tests/architecture/test_domain_rule_id_guards.py"
+      ],
+      "last_change": {
+        "commit": "063d2f29",
+        "date": "2026-12-24",
+        "author": "Dev Agent (V061 staging)",
+        "subject": "feat(meta): W6 identity convergence — canonical/alt migration + I3 unique index planner"
+      }
+    },
+    {
+      "id": "org:guard:org_classification",
+      "object_id": "org",
+      "kind": "guard",
+      "schema": "org.yaml",
+      "path": "validation_guards[2]",
+      "enabled": true,
+      "status": "enforced",
+      "domain": "other",
+      "layer": "L1_platform_schema",
+      "fingerprint": "204c75e4b54384874734f014fdfddd60f78079362ee10806d418e69e6f3be63f",
+      "summary": {
+        "type": "guard_rule",
+        "handler": "meta.services.org_classification_interceptor:OrgClassificationGuardInterceptor.before_action",
+        "trigger": [
+          "before_create",
+          "before_update"
+        ],
+        "severity": "error",
+        "message": "org_classification 存量守卫不变量（DTBO-M7 元数据登记，执行语义不变）"
+      },
+      "consumers": [
+        "meta.services.org_classification_interceptor:OrgClassificationGuardInterceptor.before_action",
+        "meta/core/yaml_loader.py:parse_validation_guards",
+        "meta/tools/domain_tx_bo_gate.py:_check_dtbo09"
+      ],
+      "tests": [
+        "meta/tests/declaration/test_validation_guards_registry.py",
+        "meta/tests/architecture/test_domain_rule_id_guards.py"
+      ],
+      "last_change": {
+        "commit": "063d2f29",
+        "date": "2026-12-24",
+        "author": "Dev Agent (V061 staging)",
+        "subject": "feat(meta): W6 identity convergence — canonical/alt migration + I3 unique index planner"
+      }
+    },
+    {
+      "id": "org:guard:org_party_mirror",
+      "object_id": "org",
+      "kind": "guard",
+      "schema": "org.yaml",
+      "path": "validation_guards[3]",
+      "enabled": true,
+      "status": "enforced",
+      "domain": "other",
+      "layer": "L1_platform_schema",
+      "fingerprint": "1e2215f39ab10c1e8dc9635b09fc56ed8f28d19207089c04bfb79dae34fc9786",
+      "summary": {
+        "type": "guard_rule",
+        "handler": "meta.services.org_party_mirror_interceptor:OrgPartyMirrorInterceptor.before_action",
+        "trigger": [
+          "before_create",
+          "before_update"
+        ],
+        "severity": "error",
+        "message": "org_party_mirror 存量守卫不变量（DTBO-M7 元数据登记，执行语义不变）"
+      },
+      "consumers": [
+        "meta.services.org_party_mirror_interceptor:OrgPartyMirrorInterceptor.before_action",
+        "meta/core/yaml_loader.py:parse_validation_guards",
+        "meta/tools/domain_tx_bo_gate.py:_check_dtbo09"
+      ],
+      "tests": [
+        "meta/tests/declaration/test_validation_guards_registry.py",
+        "meta/tests/architecture/test_domain_rule_id_guards.py"
+      ],
+      "last_change": {
+        "commit": "063d2f29",
+        "date": "2026-12-24",
+        "author": "Dev Agent (V061 staging)",
+        "subject": "feat(meta): W6 identity convergence — canonical/alt migration + I3 unique index planner"
+      }
+    },
+    {
+      "id": "org:guard:org_projection",
+      "object_id": "org",
+      "kind": "guard",
+      "schema": "org.yaml",
+      "path": "validation_guards[4]",
+      "enabled": true,
+      "status": "enforced",
+      "domain": "other",
+      "layer": "L1_platform_schema",
+      "fingerprint": "5a4f5fc5ce7a517eeb788757724069f0f65887a536a071d6ee8ec50291a43105",
+      "summary": {
+        "type": "guard_rule",
+        "handler": "meta.services.org_projection_guard_interceptor:OrgProjectionGuardInterceptor.before_action",
+        "trigger": [
+          "before_create",
+          "before_update"
+        ],
+        "severity": "error",
+        "message": "org_projection 存量守卫不变量（DTBO-M7 元数据登记，执行语义不变）"
+      },
+      "consumers": [
+        "meta.services.org_projection_guard_interceptor:OrgProjectionGuardInterceptor.before_action",
+        "meta/core/yaml_loader.py:parse_validation_guards",
+        "meta/tools/domain_tx_bo_gate.py:_check_dtbo09"
+      ],
+      "tests": [
+        "meta/tests/declaration/test_validation_guards_registry.py",
+        "meta/tests/architecture/test_domain_rule_id_guards.py"
+      ],
+      "last_change": {
+        "commit": "063d2f29",
+        "date": "2026-12-24",
+        "author": "Dev Agent (V061 staging)",
+        "subject": "feat(meta): W6 identity convergence — canonical/alt migration + I3 unique index planner"
+      }
+    },
+    {
+      "id": "org:guard:org_scope",
+      "object_id": "org",
+      "kind": "guard",
+      "schema": "org.yaml",
+      "path": "validation_guards[5]",
+      "enabled": true,
+      "status": "enforced",
+      "domain": "other",
+      "layer": "L1_platform_schema",
+      "fingerprint": "33ee44222392d039377a698c8ad89c11bfce9d0f90814fce3a977eac811dfa70",
+      "summary": {
+        "type": "guard_rule",
+        "handler": "meta.services.org_scope_interceptor:OrgScopeInterceptor.before_action",
+        "trigger": [
+          "before_create",
+          "before_update"
+        ],
+        "severity": "error",
+        "message": "org_scope 存量守卫不变量（DTBO-M7 元数据登记，执行语义不变）"
+      },
+      "consumers": [
+        "meta.services.org_scope_interceptor:OrgScopeInterceptor.before_action",
+        "meta/core/yaml_loader.py:parse_validation_guards",
+        "meta/tools/domain_tx_bo_gate.py:_check_dtbo09"
+      ],
+      "tests": [
+        "meta/tests/declaration/test_validation_guards_registry.py",
+        "meta/tests/architecture/test_domain_rule_id_guards.py"
+      ],
+      "last_change": {
+        "commit": "063d2f29",
+        "date": "2026-12-24",
+        "author": "Dev Agent (V061 staging)",
+        "subject": "feat(meta): W6 identity convergence — canonical/alt migration + I3 unique index planner"
+      }
+    },
+    {
       "id": "org:state_transition:activate_org",
       "object_id": "org",
       "kind": "state_transition",
@@ -31461,6 +32571,43 @@
       }
     },
     {
+      "id": "org_adjustment:guard:org_adjustment",
+      "object_id": "org_adjustment",
+      "kind": "guard",
+      "schema": "org_adjustment.yaml",
+      "path": "validation_guards[0]",
+      "enabled": true,
+      "status": "enforced",
+      "domain": "other",
+      "layer": "L1_platform_schema",
+      "fingerprint": "2019528de93710d2a0c87a370c377b4d27f06564d40458357d000a9004276c1c",
+      "summary": {
+        "type": "guard_rule",
+        "handler": "meta.services.org_adjustment_interceptor:OrgAdjustmentWriteGuardInterceptor.before_action",
+        "trigger": [
+          "before_create",
+          "before_update"
+        ],
+        "severity": "error",
+        "message": "org_adjustment 存量守卫不变量（DTBO-M7 元数据登记，执行语义不变）"
+      },
+      "consumers": [
+        "meta.services.org_adjustment_interceptor:OrgAdjustmentWriteGuardInterceptor.before_action",
+        "meta/core/yaml_loader.py:parse_validation_guards",
+        "meta/tools/domain_tx_bo_gate.py:_check_dtbo09"
+      ],
+      "tests": [
+        "meta/tests/declaration/test_validation_guards_registry.py",
+        "meta/tests/architecture/test_domain_rule_id_guards.py"
+      ],
+      "last_change": {
+        "commit": "063d2f29",
+        "date": "2026-12-24",
+        "author": "Dev Agent (V061 staging)",
+        "subject": "feat(meta): W6 identity convergence — canonical/alt migration + I3 unique index planner"
+      }
+    },
+    {
       "id": "org_adjustment:numbering:default",
       "object_id": "org_adjustment",
       "kind": "numbering",
@@ -31691,7 +32838,7 @@
         "subject": "feat(meta): org relation alignment contracts, metadata and gates (ORG-ALIGN P0-P2)"
       },
       "bypass": [
-        "delete_from@meta/services/org_adjustment_service.py:376"
+        "delete_from@meta/services/org_adjustment_service.py:377"
       ]
     },
     {
@@ -31980,6 +33127,43 @@
       ],
       "tests": [
         "meta/tests/service/deletion/test_deletion_service.py"
+      ],
+      "last_change": {
+        "commit": "47ec9e74",
+        "date": "2026-12-24",
+        "author": "Dev Agent (V061 staging)",
+        "subject": "feat(meta): 领域事务 BO 状态目录与状态常量单源 M1（DTBO-03/04）"
+      }
+    },
+    {
+      "id": "org_hierarchy_def:guard:org_masterdata_write",
+      "object_id": "org_hierarchy_def",
+      "kind": "guard",
+      "schema": "org_hierarchy_def.yaml",
+      "path": "validation_guards[0]",
+      "enabled": true,
+      "status": "enforced",
+      "domain": "other",
+      "layer": "L1_platform_schema",
+      "fingerprint": "e2185c3c6a94092d7c86ed157426315e141c62cb17a2dfb0078007cb5f9a2cb3",
+      "summary": {
+        "type": "guard_rule",
+        "handler": "meta.services.org_masterdata_write_guard_interceptor:OrgMasterDataWriteGuardInterceptor.before_action",
+        "trigger": [
+          "before_create",
+          "before_update"
+        ],
+        "severity": "error",
+        "message": "org_masterdata_write 存量守卫不变量（DTBO-M7 元数据登记，执行语义不变）"
+      },
+      "consumers": [
+        "meta.services.org_masterdata_write_guard_interceptor:OrgMasterDataWriteGuardInterceptor.before_action",
+        "meta/core/yaml_loader.py:parse_validation_guards",
+        "meta/tools/domain_tx_bo_gate.py:_check_dtbo09"
+      ],
+      "tests": [
+        "meta/tests/declaration/test_validation_guards_registry.py",
+        "meta/tests/architecture/test_domain_rule_id_guards.py"
       ],
       "last_change": {
         "commit": "47ec9e74",
@@ -33736,6 +34920,80 @@
       }
     },
     {
+      "id": "party_relation:guard:party_relation",
+      "object_id": "party_relation",
+      "kind": "guard",
+      "schema": "party_relation.yaml",
+      "path": "validation_guards[0]",
+      "enabled": true,
+      "status": "enforced",
+      "domain": "other",
+      "layer": "L1_platform_schema",
+      "fingerprint": "ace936a48f7fb32f32420f8cf4b3328f18b2b13ce094727b3ebc1060a5e2e236",
+      "summary": {
+        "type": "guard_rule",
+        "handler": "meta.services.party_relation_guard_interceptor:PartyRelationGuardInterceptor._guard",
+        "trigger": [
+          "before_create",
+          "before_update"
+        ],
+        "severity": "error",
+        "message": "party_relation 存量守卫不变量（DTBO-M7 元数据登记，执行语义不变）"
+      },
+      "consumers": [
+        "meta.services.party_relation_guard_interceptor:PartyRelationGuardInterceptor._guard",
+        "meta/core/yaml_loader.py:parse_validation_guards",
+        "meta/tools/domain_tx_bo_gate.py:_check_dtbo09"
+      ],
+      "tests": [
+        "meta/tests/declaration/test_validation_guards_registry.py",
+        "meta/tests/architecture/test_domain_rule_id_guards.py"
+      ],
+      "last_change": {
+        "commit": "47ec9e74",
+        "date": "2026-12-24",
+        "author": "Dev Agent (V061 staging)",
+        "subject": "feat(meta): 领域事务 BO 状态目录与状态常量单源 M1（DTBO-03/04）"
+      }
+    },
+    {
+      "id": "party_relation:guard:party_relation_2",
+      "object_id": "party_relation",
+      "kind": "guard",
+      "schema": "party_relation.yaml",
+      "path": "validation_guards[1]",
+      "enabled": true,
+      "status": "enforced",
+      "domain": "other",
+      "layer": "L1_platform_schema",
+      "fingerprint": "a15ed2906cd97c721522ac5f3db2e2f9946cc1715edbbd50ef809271dc9bba4b",
+      "summary": {
+        "type": "guard_rule",
+        "handler": "meta.services.party_relation_guard_service:PartyRelationGuardService.assert_no_mirror",
+        "trigger": [
+          "before_create",
+          "before_update"
+        ],
+        "severity": "error",
+        "message": "party_relation 存量守卫不变量（DTBO-M7 元数据登记，执行语义不变）"
+      },
+      "consumers": [
+        "meta.services.party_relation_guard_service:PartyRelationGuardService.assert_no_mirror",
+        "meta/core/yaml_loader.py:parse_validation_guards",
+        "meta/tools/domain_tx_bo_gate.py:_check_dtbo09"
+      ],
+      "tests": [
+        "meta/tests/declaration/test_validation_guards_registry.py",
+        "meta/tests/architecture/test_domain_rule_id_guards.py"
+      ],
+      "last_change": {
+        "commit": "47ec9e74",
+        "date": "2026-12-24",
+        "author": "Dev Agent (V061 staging)",
+        "subject": "feat(meta): 领域事务 BO 状态目录与状态常量单源 M1（DTBO-03/04）"
+      }
+    },
+    {
       "id": "party_relation:state_transition:activate_party_relation",
       "object_id": "party_relation",
       "kind": "state_transition",
@@ -33952,6 +35210,43 @@
       }
     },
     {
+      "id": "payment_term:guard:payment_term",
+      "object_id": "payment_term",
+      "kind": "guard",
+      "schema": "payment_term.yaml",
+      "path": "validation_guards[0]",
+      "enabled": true,
+      "status": "enforced",
+      "domain": "finance",
+      "layer": "L1_platform_schema",
+      "fingerprint": "9bc4650902c2f6029bd91d27f61de63e572548d02abdab68cdce897de041ccd1",
+      "summary": {
+        "type": "guard_rule",
+        "handler": "meta.services.payment_term_guard_service:PaymentTermGuardService.validate_line_write",
+        "trigger": [
+          "before_create",
+          "before_update"
+        ],
+        "severity": "error",
+        "message": "payment_term 存量守卫不变量（DTBO-M7 元数据登记，执行语义不变）"
+      },
+      "consumers": [
+        "meta.services.payment_term_guard_service:PaymentTermGuardService.validate_line_write",
+        "meta/core/yaml_loader.py:parse_validation_guards",
+        "meta/tools/domain_tx_bo_gate.py:_check_dtbo09"
+      ],
+      "tests": [
+        "meta/tests/declaration/test_validation_guards_registry.py",
+        "meta/tests/architecture/test_domain_rule_id_guards.py"
+      ],
+      "last_change": {
+        "commit": "47ec9e74",
+        "date": "2026-12-24",
+        "author": "Dev Agent (V061 staging)",
+        "subject": "feat(meta): 领域事务 BO 状态目录与状态常量单源 M1（DTBO-03/04）"
+      }
+    },
+    {
       "id": "payment_term:state_transition:activate_payment_term",
       "object_id": "payment_term",
       "kind": "state_transition",
@@ -34051,6 +35346,43 @@
       ],
       "tests": [
         "meta/tests/service/deletion/test_deletion_service.py"
+      ],
+      "last_change": {
+        "commit": "fe3efba2",
+        "date": "2026-12-16",
+        "author": "Dev Agent (V061 staging)",
+        "subject": "feat(schema): B17 rule id in YAML with snapshot guard and lint gate"
+      }
+    },
+    {
+      "id": "payment_term_line:guard:payment_term",
+      "object_id": "payment_term_line",
+      "kind": "guard",
+      "schema": "payment_term_line.yaml",
+      "path": "validation_guards[0]",
+      "enabled": true,
+      "status": "enforced",
+      "domain": "finance",
+      "layer": "L1_platform_schema",
+      "fingerprint": "b3654593111625867465d373ae39e8471f4fcab8af079dae5f0aa059112ac343",
+      "summary": {
+        "type": "guard_rule",
+        "handler": "meta.services.payment_term_guard_interceptor:PaymentTermGuardInterceptor._guard",
+        "trigger": [
+          "before_create",
+          "before_update"
+        ],
+        "severity": "error",
+        "message": "payment_term 存量守卫不变量（DTBO-M7 元数据登记，执行语义不变）"
+      },
+      "consumers": [
+        "meta.services.payment_term_guard_interceptor:PaymentTermGuardInterceptor._guard",
+        "meta/core/yaml_loader.py:parse_validation_guards",
+        "meta/tools/domain_tx_bo_gate.py:_check_dtbo09"
+      ],
+      "tests": [
+        "meta/tests/declaration/test_validation_guards_registry.py",
+        "meta/tests/architecture/test_domain_rule_id_guards.py"
       ],
       "last_change": {
         "commit": "fe3efba2",
@@ -36542,6 +37874,43 @@
       }
     },
     {
+      "id": "pricing_determination:guard:rule_config_semantic",
+      "object_id": "pricing_determination",
+      "kind": "guard",
+      "schema": "pricing_determination.yaml",
+      "path": "validation_guards[0]",
+      "enabled": true,
+      "status": "enforced",
+      "domain": "other",
+      "layer": "L1_platform_schema",
+      "fingerprint": "9c64534874f423dfb49a6049f0ba82a339c6d84cadebcf2a5b79f90fac31a8ce",
+      "summary": {
+        "type": "guard_rule",
+        "handler": "meta.services.rule_config_semantic_guard:RuleConfigSemanticGuardService.validate_sourcing_rule",
+        "trigger": [
+          "before_create",
+          "before_update"
+        ],
+        "severity": "error",
+        "message": "rule_config_semantic 存量守卫不变量（DTBO-M7 元数据登记，执行语义不变）"
+      },
+      "consumers": [
+        "meta.services.rule_config_semantic_guard:RuleConfigSemanticGuardService.validate_sourcing_rule",
+        "meta/core/yaml_loader.py:parse_validation_guards",
+        "meta/tools/domain_tx_bo_gate.py:_check_dtbo09"
+      ],
+      "tests": [
+        "meta/tests/declaration/test_validation_guards_registry.py",
+        "meta/tests/architecture/test_domain_rule_id_guards.py"
+      ],
+      "last_change": {
+        "commit": "063d2f29",
+        "date": "2026-12-24",
+        "author": "Dev Agent (V061 staging)",
+        "subject": "feat(meta): W6 identity convergence — canonical/alt migration + I3 unique index planner"
+      }
+    },
+    {
       "id": "pricing_period:deletion:restrict",
       "object_id": "pricing_period",
       "kind": "deletion",
@@ -37533,6 +38902,43 @@
       ],
       "tests": [
         "meta/tests/service/deletion/test_deletion_service.py"
+      ],
+      "last_change": {
+        "commit": "3f553f95",
+        "date": "2026-12-18",
+        "author": "Dev Agent (V061 staging)",
+        "subject": "feat(masterdata): add governance profiles, registry, MDM CDE/DQ and generated artifacts"
+      }
+    },
+    {
+      "id": "process_instruction:guard:process_instruction",
+      "object_id": "process_instruction",
+      "kind": "guard",
+      "schema": "process_instruction.yaml",
+      "path": "validation_guards[0]",
+      "enabled": true,
+      "status": "enforced",
+      "domain": "other",
+      "layer": "L1_platform_schema",
+      "fingerprint": "3b649fee368962704a200d265351680550e1cc4344e43cb205863b34c39d9ad3",
+      "summary": {
+        "type": "guard_rule",
+        "handler": "meta.services.process_instruction_guard_interceptor:ProcessInstructionGuardInterceptor._guard",
+        "trigger": [
+          "before_create",
+          "before_update"
+        ],
+        "severity": "error",
+        "message": "process_instruction 存量守卫不变量（DTBO-M7 元数据登记，执行语义不变）"
+      },
+      "consumers": [
+        "meta.services.process_instruction_guard_interceptor:ProcessInstructionGuardInterceptor._guard",
+        "meta/core/yaml_loader.py:parse_validation_guards",
+        "meta/tools/domain_tx_bo_gate.py:_check_dtbo09"
+      ],
+      "tests": [
+        "meta/tests/declaration/test_validation_guards_registry.py",
+        "meta/tests/architecture/test_domain_rule_id_guards.py"
       ],
       "last_change": {
         "commit": "3f553f95",
@@ -38651,6 +40057,80 @@
       }
     },
     {
+      "id": "project_task:guard:project_task",
+      "object_id": "project_task",
+      "kind": "guard",
+      "schema": "project_task.yaml",
+      "path": "validation_guards[0]",
+      "enabled": true,
+      "status": "enforced",
+      "domain": "other",
+      "layer": "L1_platform_schema",
+      "fingerprint": "a936b5089c8742577a573def064f6c5351cf420e54fdfc78bfb4c1132d411d67",
+      "summary": {
+        "type": "guard_rule",
+        "handler": "meta.services.project_task_guard:assert_task_scope",
+        "trigger": [
+          "before_create",
+          "before_update"
+        ],
+        "severity": "error",
+        "message": "project_task 存量守卫不变量（DTBO-M7 元数据登记，执行语义不变）"
+      },
+      "consumers": [
+        "meta.services.project_task_guard:assert_task_scope",
+        "meta/core/yaml_loader.py:parse_validation_guards",
+        "meta/tools/domain_tx_bo_gate.py:_check_dtbo09"
+      ],
+      "tests": [
+        "meta/tests/declaration/test_validation_guards_registry.py",
+        "meta/tests/architecture/test_domain_rule_id_guards.py"
+      ],
+      "last_change": {
+        "commit": "3db1d987",
+        "date": "2026-12-22",
+        "author": "Dev Agent (V061 staging)",
+        "subject": "feat(ps): govern project as business masterdata and align schemas"
+      }
+    },
+    {
+      "id": "project_task:guard:project_task_2",
+      "object_id": "project_task",
+      "kind": "guard",
+      "schema": "project_task.yaml",
+      "path": "validation_guards[1]",
+      "enabled": true,
+      "status": "enforced",
+      "domain": "other",
+      "layer": "L1_platform_schema",
+      "fingerprint": "0cbd94c9caee713c5d13c3a6eef7e42c6ef6cf5a689b001068f0e19e2e3bfdb5",
+      "summary": {
+        "type": "guard_rule",
+        "handler": "meta.services.project_task_guard_interceptor:ProjectTaskGuardInterceptor.before_action",
+        "trigger": [
+          "before_create",
+          "before_update"
+        ],
+        "severity": "error",
+        "message": "project_task 存量守卫不变量（DTBO-M7 元数据登记，执行语义不变）"
+      },
+      "consumers": [
+        "meta.services.project_task_guard_interceptor:ProjectTaskGuardInterceptor.before_action",
+        "meta/core/yaml_loader.py:parse_validation_guards",
+        "meta/tools/domain_tx_bo_gate.py:_check_dtbo09"
+      ],
+      "tests": [
+        "meta/tests/declaration/test_validation_guards_registry.py",
+        "meta/tests/architecture/test_domain_rule_id_guards.py"
+      ],
+      "last_change": {
+        "commit": "3db1d987",
+        "date": "2026-12-22",
+        "author": "Dev Agent (V061 staging)",
+        "subject": "feat(ps): govern project as business masterdata and align schemas"
+      }
+    },
+    {
       "id": "project_task:state_field_policy:cancelled",
       "object_id": "project_task",
       "kind": "state_field_policy",
@@ -39475,6 +40955,80 @@
       }
     },
     {
+      "id": "purchase_contract:guard:purchase_contract",
+      "object_id": "purchase_contract",
+      "kind": "guard",
+      "schema": "purchase_contract.yaml",
+      "path": "validation_guards[0]",
+      "enabled": true,
+      "status": "enforced",
+      "domain": "procurement",
+      "layer": "L1_platform_schema",
+      "fingerprint": "c1eee1bd1e608ca567c7fe054d8f85785c06a229aae7fc7d9d36cb17dcbb1499",
+      "summary": {
+        "type": "guard_rule",
+        "handler": "meta.services.purchase_contract_guard_interceptor:PurchaseContractGuardInterceptor.before_action",
+        "trigger": [
+          "before_create",
+          "before_update"
+        ],
+        "severity": "error",
+        "message": "purchase_contract 存量守卫不变量（DTBO-M7 元数据登记，执行语义不变）"
+      },
+      "consumers": [
+        "meta.services.purchase_contract_guard_interceptor:PurchaseContractGuardInterceptor.before_action",
+        "meta/core/yaml_loader.py:parse_validation_guards",
+        "meta/tools/domain_tx_bo_gate.py:_check_dtbo09"
+      ],
+      "tests": [
+        "meta/tests/declaration/test_validation_guards_registry.py",
+        "meta/tests/architecture/test_domain_rule_id_guards.py"
+      ],
+      "last_change": {
+        "commit": "063d2f29",
+        "date": "2026-12-24",
+        "author": "Dev Agent (V061 staging)",
+        "subject": "feat(meta): W6 identity convergence — canonical/alt migration + I3 unique index planner"
+      }
+    },
+    {
+      "id": "purchase_contract:guard:purchase_contract_line_release",
+      "object_id": "purchase_contract",
+      "kind": "guard",
+      "schema": "purchase_contract.yaml",
+      "path": "validation_guards[1]",
+      "enabled": true,
+      "status": "enforced",
+      "domain": "procurement",
+      "layer": "L1_platform_schema",
+      "fingerprint": "eb1fda0a43fa0f2c91532df08c6eb1c1dcbb2af724b527e241cf5bb421a76ba9",
+      "summary": {
+        "type": "guard_rule",
+        "handler": "meta.services.purchase_contract_guard_service:PurchaseContractGuardService.validate_contract_write",
+        "trigger": [
+          "before_create",
+          "before_update"
+        ],
+        "severity": "error",
+        "message": "采购合同行放行守卫"
+      },
+      "consumers": [
+        "meta.services.purchase_contract_guard_service:PurchaseContractGuardService.validate_contract_write",
+        "meta/core/yaml_loader.py:parse_validation_guards",
+        "meta/tools/domain_tx_bo_gate.py:_check_dtbo09"
+      ],
+      "tests": [
+        "meta/tests/declaration/test_validation_guards_registry.py",
+        "meta/tests/architecture/test_domain_rule_id_guards.py"
+      ],
+      "last_change": {
+        "commit": "063d2f29",
+        "date": "2026-12-24",
+        "author": "Dev Agent (V061 staging)",
+        "subject": "feat(meta): W6 identity convergence — canonical/alt migration + I3 unique index planner"
+      }
+    },
+    {
       "id": "purchase_contract:numbering:default",
       "object_id": "purchase_contract",
       "kind": "numbering",
@@ -39908,6 +41462,80 @@
       ],
       "tests": [
         "meta/tests/service/deletion/test_deletion_service.py"
+      ],
+      "last_change": {
+        "commit": "34f29b65",
+        "date": "2026-12-25",
+        "author": "Dev Agent (V061 staging)",
+        "subject": "feat(dtbo): M5 validation_guards 登记、编目与 DTBO-09 门禁"
+      }
+    },
+    {
+      "id": "purchase_order:guard:consignment_line_anchor",
+      "object_id": "purchase_order",
+      "kind": "guard",
+      "schema": "purchase_order.yaml",
+      "path": "validation_guards[19]",
+      "enabled": true,
+      "status": "enforced",
+      "domain": "procurement",
+      "layer": "L1_platform_schema",
+      "fingerprint": "9c830c2aab32fd7754b0fd8996f832c9e97b8f61a36a0cbf7816eae734212f3f",
+      "summary": {
+        "type": "guard_rule",
+        "handler": "meta.services.consignment_guard_interceptor:ConsignmentGuardInterceptor.before_action",
+        "trigger": [
+          "before_create",
+          "before_update"
+        ],
+        "severity": "error",
+        "message": "寄售行锚点规则（跨对象守卫）"
+      },
+      "consumers": [
+        "meta.services.consignment_guard_interceptor:ConsignmentGuardInterceptor.before_action",
+        "meta/core/yaml_loader.py:parse_validation_guards",
+        "meta/tools/domain_tx_bo_gate.py:_check_dtbo09"
+      ],
+      "tests": [
+        "meta/tests/declaration/test_validation_guards_registry.py",
+        "meta/tests/architecture/test_domain_rule_id_guards.py"
+      ],
+      "last_change": {
+        "commit": "34f29b65",
+        "date": "2026-12-25",
+        "author": "Dev Agent (V061 staging)",
+        "subject": "feat(dtbo): M5 validation_guards 登记、编目与 DTBO-09 门禁"
+      }
+    },
+    {
+      "id": "purchase_order:guard:non_consignment_line_anchor_forbidden",
+      "object_id": "purchase_order",
+      "kind": "guard",
+      "schema": "purchase_order.yaml",
+      "path": "validation_guards[20]",
+      "enabled": true,
+      "status": "enforced",
+      "domain": "procurement",
+      "layer": "L1_platform_schema",
+      "fingerprint": "5a48b81bd7369d223bc994b59be5a99d4e4901da49c6eae25cb32b13f5ce8bde",
+      "summary": {
+        "type": "guard_rule",
+        "handler": "meta.services.consignment_guard_interceptor:ConsignmentGuardInterceptor.before_action",
+        "trigger": [
+          "before_create",
+          "before_update"
+        ],
+        "severity": "error",
+        "message": "非寄售行锚点禁止规则（跨对象守卫）"
+      },
+      "consumers": [
+        "meta.services.consignment_guard_interceptor:ConsignmentGuardInterceptor.before_action",
+        "meta/core/yaml_loader.py:parse_validation_guards",
+        "meta/tools/domain_tx_bo_gate.py:_check_dtbo09"
+      ],
+      "tests": [
+        "meta/tests/declaration/test_validation_guards_registry.py",
+        "meta/tests/architecture/test_domain_rule_id_guards.py"
       ],
       "last_change": {
         "commit": "34f29b65",
@@ -41719,7 +43347,7 @@
       "status": "enforced",
       "domain": "finance",
       "layer": "L1_platform_schema",
-      "fingerprint": "dc418436b905529828a394fd0c61c7fed61b68f29a1ace0fb1f9f737dfbb748a",
+      "fingerprint": "692b92011e5dd79211e998d8357fbab5cd805ff7c70851d099b6a068fb182695",
       "summary": {},
       "consumers": [
         "meta/core/posting_primitives.py:build_entries",
@@ -42775,7 +44403,7 @@
       "status": "enforced",
       "domain": "finance",
       "layer": "L1_platform_schema",
-      "fingerprint": "d1ca36d7790359920ce0f6072643b92af7edb79c9e25f1d2d2c1cce428b061a7",
+      "fingerprint": "78adfa4b61fa9df834964c4ee6206400bdaf05e3e39fa54cebb0b77d9bbe1b45",
       "summary": {},
       "consumers": [
         "meta/core/posting_primitives.py:build_entries",
@@ -43716,6 +45344,154 @@
       }
     },
     {
+      "id": "receipt:guard:receipt",
+      "object_id": "receipt",
+      "kind": "guard",
+      "schema": "receipt.yaml",
+      "path": "validation_guards[1]",
+      "enabled": true,
+      "status": "enforced",
+      "domain": "inventory",
+      "layer": "L1_platform_schema",
+      "fingerprint": "de497bced8bc328ce5471fe519e3eadd1c97545d894c16b5db5c5953d6f1b273",
+      "summary": {
+        "type": "guard_rule",
+        "handler": "meta.services.receipt_guard_interceptor:ReceiptGuardInterceptor._guard_header",
+        "trigger": [
+          "before_create",
+          "before_update"
+        ],
+        "severity": "error",
+        "message": "receipt 存量守卫不变量（DTBO-M7 元数据登记，执行语义不变）"
+      },
+      "consumers": [
+        "meta.services.receipt_guard_interceptor:ReceiptGuardInterceptor._guard_header",
+        "meta/core/yaml_loader.py:parse_validation_guards",
+        "meta/tools/domain_tx_bo_gate.py:_check_dtbo09"
+      ],
+      "tests": [
+        "meta/tests/declaration/test_validation_guards_registry.py",
+        "meta/tests/architecture/test_domain_rule_id_guards.py"
+      ],
+      "last_change": {
+        "commit": "c38df3a2",
+        "date": "2026-12-25",
+        "author": "Dev Agent (V061 staging)",
+        "subject": "feat(dtbo): M6 状态×字段策略归一一致与 DTBO-10 门禁"
+      }
+    },
+    {
+      "id": "receipt:guard:receipt_2",
+      "object_id": "receipt",
+      "kind": "guard",
+      "schema": "receipt.yaml",
+      "path": "validation_guards[2]",
+      "enabled": true,
+      "status": "enforced",
+      "domain": "inventory",
+      "layer": "L1_platform_schema",
+      "fingerprint": "79e403a0cf22e78b4a7a81783815c323955036ce53a8e52e4fc3a20aafe627d3",
+      "summary": {
+        "type": "guard_rule",
+        "handler": "meta.services.receipt_guard_service:ReceiptGuardService.validate_header_update",
+        "trigger": [
+          "before_create",
+          "before_update"
+        ],
+        "severity": "error",
+        "message": "receipt 存量守卫不变量（DTBO-M7 元数据登记，执行语义不变）"
+      },
+      "consumers": [
+        "meta.services.receipt_guard_service:ReceiptGuardService.validate_header_update",
+        "meta/core/yaml_loader.py:parse_validation_guards",
+        "meta/tools/domain_tx_bo_gate.py:_check_dtbo09"
+      ],
+      "tests": [
+        "meta/tests/declaration/test_validation_guards_registry.py",
+        "meta/tests/architecture/test_domain_rule_id_guards.py"
+      ],
+      "last_change": {
+        "commit": "c38df3a2",
+        "date": "2026-12-25",
+        "author": "Dev Agent (V061 staging)",
+        "subject": "feat(dtbo): M6 状态×字段策略归一一致与 DTBO-10 门禁"
+      }
+    },
+    {
+      "id": "receipt:guard:receipt_inventory_guard_mixin",
+      "object_id": "receipt",
+      "kind": "guard",
+      "schema": "receipt.yaml",
+      "path": "validation_guards[0]",
+      "enabled": true,
+      "status": "enforced",
+      "domain": "inventory",
+      "layer": "L1_platform_schema",
+      "fingerprint": "2c0e21b590bc6ab19cb2912ab2874d8593f92411184c11533dd3aff89c9c6b5a",
+      "summary": {
+        "type": "guard_rule",
+        "handler": "meta.services.receipt.inventory_guard_mixin:ReceiptInventoryGuardMixin._inventory_guard",
+        "trigger": [
+          "before_create",
+          "before_update"
+        ],
+        "severity": "error",
+        "message": "receipt_inventory_guard_mixin 存量守卫不变量（DTBO-M7 元数据登记，执行语义不变）"
+      },
+      "consumers": [
+        "meta.services.receipt.inventory_guard_mixin:ReceiptInventoryGuardMixin._inventory_guard",
+        "meta/core/yaml_loader.py:parse_validation_guards",
+        "meta/tools/domain_tx_bo_gate.py:_check_dtbo09"
+      ],
+      "tests": [
+        "meta/tests/declaration/test_validation_guards_registry.py",
+        "meta/tests/architecture/test_domain_rule_id_guards.py"
+      ],
+      "last_change": {
+        "commit": "c38df3a2",
+        "date": "2026-12-25",
+        "author": "Dev Agent (V061 staging)",
+        "subject": "feat(dtbo): M6 状态×字段策略归一一致与 DTBO-10 门禁"
+      }
+    },
+    {
+      "id": "receipt:guard:serial_tracking",
+      "object_id": "receipt",
+      "kind": "guard",
+      "schema": "receipt.yaml",
+      "path": "validation_guards[3]",
+      "enabled": true,
+      "status": "enforced",
+      "domain": "inventory",
+      "layer": "L1_platform_schema",
+      "fingerprint": "c057c2eb3f7698e13013079228b3e4411a9b4edf4942072afa93a4933ac6e4d7",
+      "summary": {
+        "type": "guard_rule",
+        "handler": "meta.services.serial_tracking_guard_interceptor:SerialTrackingGuardInterceptor._guard",
+        "trigger": [
+          "before_create",
+          "before_update"
+        ],
+        "severity": "error",
+        "message": "serial_tracking 存量守卫不变量（DTBO-M7 元数据登记，执行语义不变）"
+      },
+      "consumers": [
+        "meta.services.serial_tracking_guard_interceptor:SerialTrackingGuardInterceptor._guard",
+        "meta/core/yaml_loader.py:parse_validation_guards",
+        "meta/tools/domain_tx_bo_gate.py:_check_dtbo09"
+      ],
+      "tests": [
+        "meta/tests/declaration/test_validation_guards_registry.py",
+        "meta/tests/architecture/test_domain_rule_id_guards.py"
+      ],
+      "last_change": {
+        "commit": "c38df3a2",
+        "date": "2026-12-25",
+        "author": "Dev Agent (V061 staging)",
+        "subject": "feat(dtbo): M6 状态×字段策略归一一致与 DTBO-10 门禁"
+      }
+    },
+    {
       "id": "receipt:numbering:default",
       "object_id": "receipt",
       "kind": "numbering",
@@ -43855,7 +45631,7 @@
       "status": "enforced",
       "domain": "inventory",
       "layer": "L1_platform_schema",
-      "fingerprint": "c421094a62d38969cb34b219c6e07495de8fe88bfa00ab6a40ff35783e5cdfd1",
+      "fingerprint": "7d39cc7e9d22f0fc1237efd631d70b408b3aaef021230baa0d0a76a7e2e6042b",
       "summary": {
         "effect": "readonly"
       },
@@ -43883,7 +45659,7 @@
       "status": "enforced",
       "domain": "inventory",
       "layer": "L1_platform_schema",
-      "fingerprint": "88a0b758cbea2d832f7e5e10ac87eed11bb663e0f4b66c377b406af508fda0e7",
+      "fingerprint": "8df214e26cc35e9795453f7655b589d42d8208f3f952ad46b8684a7ee77e7f15",
       "summary": {
         "effect": "readonly"
       },
@@ -45687,6 +47463,43 @@
       }
     },
     {
+      "id": "resource_capability:guard:resource_capability",
+      "object_id": "resource_capability",
+      "kind": "guard",
+      "schema": "resource_capability.yaml",
+      "path": "validation_guards[0]",
+      "enabled": true,
+      "status": "enforced",
+      "domain": "other",
+      "layer": "L1_platform_schema",
+      "fingerprint": "79892d9373808926dee51426e52305d1409b23b1243c9c8aef530dc7f3c78745",
+      "summary": {
+        "type": "guard_rule",
+        "handler": "meta.services.resource_capability_guard:ResourceCapabilityGuardInterceptor.before_action",
+        "trigger": [
+          "before_create",
+          "before_update"
+        ],
+        "severity": "error",
+        "message": "resource_capability 存量守卫不变量（DTBO-M7 元数据登记，执行语义不变）"
+      },
+      "consumers": [
+        "meta.services.resource_capability_guard:ResourceCapabilityGuardInterceptor.before_action",
+        "meta/core/yaml_loader.py:parse_validation_guards",
+        "meta/tools/domain_tx_bo_gate.py:_check_dtbo09"
+      ],
+      "tests": [
+        "meta/tests/declaration/test_validation_guards_registry.py",
+        "meta/tests/architecture/test_domain_rule_id_guards.py"
+      ],
+      "last_change": {
+        "commit": "d5e390a2",
+        "date": "2026-12-17",
+        "author": "Dev Agent (V061 staging)",
+        "subject": "feat(hcm): 实现技能与能力域（证据核验/差距/治理/资源匹配方案 A）"
+      }
+    },
+    {
       "id": "resource_capacity:deletion:restrict",
       "object_id": "resource_capacity",
       "kind": "deletion",
@@ -46753,6 +48566,80 @@
       }
     },
     {
+      "id": "sales_contract:guard:contract_line_release",
+      "object_id": "sales_contract",
+      "kind": "guard",
+      "schema": "sales_contract.yaml",
+      "path": "validation_guards[1]",
+      "enabled": true,
+      "status": "enforced",
+      "domain": "sales",
+      "layer": "L1_platform_schema",
+      "fingerprint": "0be2d43b4544b89889f98b982da40d0f36148015bee7bca35eb8e66b47a83d8d",
+      "summary": {
+        "type": "guard_rule",
+        "handler": "meta.services.sales_contract_guard_service:SalesContractGuardService.validate_contract_write",
+        "trigger": [
+          "before_create",
+          "before_update"
+        ],
+        "severity": "error",
+        "message": "销售合同行放行守卫"
+      },
+      "consumers": [
+        "meta.services.sales_contract_guard_service:SalesContractGuardService.validate_contract_write",
+        "meta/core/yaml_loader.py:parse_validation_guards",
+        "meta/tools/domain_tx_bo_gate.py:_check_dtbo09"
+      ],
+      "tests": [
+        "meta/tests/declaration/test_validation_guards_registry.py",
+        "meta/tests/architecture/test_domain_rule_id_guards.py"
+      ],
+      "last_change": {
+        "commit": "063d2f29",
+        "date": "2026-12-24",
+        "author": "Dev Agent (V061 staging)",
+        "subject": "feat(meta): W6 identity convergence — canonical/alt migration + I3 unique index planner"
+      }
+    },
+    {
+      "id": "sales_contract:guard:sales_contract",
+      "object_id": "sales_contract",
+      "kind": "guard",
+      "schema": "sales_contract.yaml",
+      "path": "validation_guards[0]",
+      "enabled": true,
+      "status": "enforced",
+      "domain": "sales",
+      "layer": "L1_platform_schema",
+      "fingerprint": "4cb721c7e8435617b793e82e9dc1e01a966bac2acd67344e1aa8373d4f4e6a1b",
+      "summary": {
+        "type": "guard_rule",
+        "handler": "meta.services.sales_contract_guard_interceptor:SalesContractGuardInterceptor.before_action",
+        "trigger": [
+          "before_create",
+          "before_update"
+        ],
+        "severity": "error",
+        "message": "sales_contract 存量守卫不变量（DTBO-M7 元数据登记，执行语义不变）"
+      },
+      "consumers": [
+        "meta.services.sales_contract_guard_interceptor:SalesContractGuardInterceptor.before_action",
+        "meta/core/yaml_loader.py:parse_validation_guards",
+        "meta/tools/domain_tx_bo_gate.py:_check_dtbo09"
+      ],
+      "tests": [
+        "meta/tests/declaration/test_validation_guards_registry.py",
+        "meta/tests/architecture/test_domain_rule_id_guards.py"
+      ],
+      "last_change": {
+        "commit": "063d2f29",
+        "date": "2026-12-24",
+        "author": "Dev Agent (V061 staging)",
+        "subject": "feat(meta): W6 identity convergence — canonical/alt migration + I3 unique index planner"
+      }
+    },
+    {
       "id": "sales_contract:numbering:default",
       "object_id": "sales_contract",
       "kind": "numbering",
@@ -46872,13 +48759,8 @@
       "status": "enforced",
       "domain": "sales",
       "layer": "L1_platform_schema",
-      "fingerprint": "ca6561a74530bb07777d9912ef0635f9416f4392679a7982d28b9e82dc103c32",
+      "fingerprint": "2fac361014b7ee7bf44c8cd1a0ca51e08bfc92af6f4d860564015cf329cc7ad1",
       "summary": {
-        "fields": [
-          "contract_no",
-          "customer_account_id",
-          "currency_id"
-        ],
         "effect": "readonly",
         "rule": "C-R3"
       },
@@ -47158,6 +49040,80 @@
       ],
       "tests": [
         "meta/tests/service/deletion/test_deletion_service.py"
+      ],
+      "last_change": {
+        "commit": "34f29b65",
+        "date": "2026-12-25",
+        "author": "Dev Agent (V061 staging)",
+        "subject": "feat(dtbo): M5 validation_guards 登记、编目与 DTBO-09 门禁"
+      }
+    },
+    {
+      "id": "sales_order:guard:customer_credit",
+      "object_id": "sales_order",
+      "kind": "guard",
+      "schema": "sales_order.yaml",
+      "path": "validation_guards[13]",
+      "enabled": true,
+      "status": "enforced",
+      "domain": "sales",
+      "layer": "L1_platform_schema",
+      "fingerprint": "b33030b444c014ac9b65bc088fb9aa39670112a1cd4adc9bb61974d55e49f689",
+      "summary": {
+        "type": "guard_rule",
+        "handler": "meta.services.customer_credit_guard_interceptor:CustomerCreditOrderGuardInterceptor.before_action",
+        "trigger": [
+          "before_create",
+          "before_update"
+        ],
+        "severity": "error",
+        "message": "customer_credit 存量守卫不变量（DTBO-M7 元数据登记，执行语义不变）"
+      },
+      "consumers": [
+        "meta.services.customer_credit_guard_interceptor:CustomerCreditOrderGuardInterceptor.before_action",
+        "meta/core/yaml_loader.py:parse_validation_guards",
+        "meta/tools/domain_tx_bo_gate.py:_check_dtbo09"
+      ],
+      "tests": [
+        "meta/tests/declaration/test_validation_guards_registry.py",
+        "meta/tests/architecture/test_domain_rule_id_guards.py"
+      ],
+      "last_change": {
+        "commit": "34f29b65",
+        "date": "2026-12-25",
+        "author": "Dev Agent (V061 staging)",
+        "subject": "feat(dtbo): M5 validation_guards 登记、编目与 DTBO-09 门禁"
+      }
+    },
+    {
+      "id": "sales_order:guard:revision",
+      "object_id": "sales_order",
+      "kind": "guard",
+      "schema": "sales_order.yaml",
+      "path": "validation_guards[14]",
+      "enabled": true,
+      "status": "enforced",
+      "domain": "sales",
+      "layer": "L1_platform_schema",
+      "fingerprint": "5916d4f73e1bcf8ff4c9bc9711a032289449cfcd2067dd549002d02664533edf",
+      "summary": {
+        "type": "guard_rule",
+        "handler": "meta.services.revision_guard:RevisionGuard.check",
+        "trigger": [
+          "before_create",
+          "before_update"
+        ],
+        "severity": "error",
+        "message": "revision 存量守卫不变量（DTBO-M7 元数据登记，执行语义不变）"
+      },
+      "consumers": [
+        "meta.services.revision_guard:RevisionGuard.check",
+        "meta/core/yaml_loader.py:parse_validation_guards",
+        "meta/tools/domain_tx_bo_gate.py:_check_dtbo09"
+      ],
+      "tests": [
+        "meta/tests/declaration/test_validation_guards_registry.py",
+        "meta/tests/architecture/test_domain_rule_id_guards.py"
       ],
       "last_change": {
         "commit": "34f29b65",
@@ -47679,13 +49635,15 @@
       "object_id": "sales_order",
       "kind": "state_field_policy",
       "schema": "sales_order.yaml",
-      "path": "state_field_policies[cancelled]",
+      "path": "field_policies[4]",
       "enabled": true,
       "status": "enforced",
       "domain": "sales",
       "layer": "L1_platform_schema",
-      "fingerprint": "bb06bd46924dbf6552408208455e0900563faf2cf90b15ffba4925e709f58e16",
-      "summary": {},
+      "fingerprint": "f419bce47b901807785e1137b7cd546e7b8a97b0467cd0db1ea318ed84d81541",
+      "summary": {
+        "effect": "readonly"
+      },
       "consumers": [
         "meta/services/field_policy_engine.py:FieldPolicyEngine"
       ],
@@ -47705,13 +49663,15 @@
       "object_id": "sales_order",
       "kind": "state_field_policy",
       "schema": "sales_order.yaml",
-      "path": "state_field_policies[closed]",
+      "path": "field_policies[3]",
       "enabled": true,
       "status": "enforced",
       "domain": "sales",
       "layer": "L1_platform_schema",
-      "fingerprint": "722a2b53bdc7c3de0a49313652fa7480983899335547e5ca8318e118476a2a06",
-      "summary": {},
+      "fingerprint": "27f728ac9688760e474d7b756d533d48dee6781723a25359ef4238286040cff3",
+      "summary": {
+        "effect": "readonly"
+      },
       "consumers": [
         "meta/services/field_policy_engine.py:FieldPolicyEngine"
       ],
@@ -47731,13 +49691,15 @@
       "object_id": "sales_order",
       "kind": "state_field_policy",
       "schema": "sales_order.yaml",
-      "path": "state_field_policies[confirmed]",
+      "path": "field_policies[2]",
       "enabled": true,
       "status": "enforced",
       "domain": "sales",
       "layer": "L1_platform_schema",
-      "fingerprint": "f7288251677fffa8453002bcad402f197804ec2ec34ce17b5e25309d61402c2e",
-      "summary": {},
+      "fingerprint": "e512567ce7891b2f39a7ea96726f59fe4d0ac1f56030599a638dbc8ed663de02",
+      "summary": {
+        "effect": "readonly"
+      },
       "consumers": [
         "meta/services/field_policy_engine.py:FieldPolicyEngine"
       ],
@@ -47757,16 +49719,79 @@
       "object_id": "sales_order",
       "kind": "state_field_policy",
       "schema": "sales_order.yaml",
-      "path": "state_field_policies[draft]",
+      "path": "field_policies[0]",
       "enabled": true,
       "status": "enforced",
       "domain": "sales",
       "layer": "L1_platform_schema",
-      "fingerprint": "3bc497873b4efc99b4ec75781da3e06ab7b068ccef777b0b5ba96e428d6baeb3",
+      "fingerprint": "fc02474b6be3d23a5e00a5bc77be28ab7113f5aca88feed159f255540e6f7ca3",
       "summary": {
-        "readonly": [
+        "fields": [
           "order_no"
-        ]
+        ],
+        "effect": "readonly"
+      },
+      "consumers": [
+        "meta/services/field_policy_engine.py:FieldPolicyEngine"
+      ],
+      "tests": [
+        "meta/tests/service/state/test_state_field_policy_all.py",
+        "meta/tests/service/field/test_field_policy.py"
+      ],
+      "last_change": {
+        "commit": "34f29b65",
+        "date": "2026-12-25",
+        "author": "Dev Agent (V061 staging)",
+        "subject": "feat(dtbo): M5 validation_guards 登记、编目与 DTBO-09 门禁"
+      }
+    },
+    {
+      "id": "sales_order:state_field_policy:sales_order_exchange_rate_viewer_readonly",
+      "object_id": "sales_order",
+      "kind": "state_field_policy",
+      "schema": "sales_order.yaml",
+      "path": "field_policies[5]",
+      "enabled": true,
+      "status": "enforced",
+      "domain": "sales",
+      "layer": "L1_platform_schema",
+      "fingerprint": "7719f5f22aca64f482915e4a019be257fc246daf6e34d730795ba39727cc2a0c",
+      "summary": {
+        "fields": [
+          "exchange_rate"
+        ],
+        "effect": "readonly"
+      },
+      "consumers": [
+        "meta/services/field_policy_engine.py:FieldPolicyEngine"
+      ],
+      "tests": [
+        "meta/tests/service/state/test_state_field_policy_all.py",
+        "meta/tests/service/field/test_field_policy.py"
+      ],
+      "last_change": {
+        "commit": "34f29b65",
+        "date": "2026-12-25",
+        "author": "Dev Agent (V061 staging)",
+        "subject": "feat(dtbo): M5 validation_guards 登记、编目与 DTBO-09 门禁"
+      }
+    },
+    {
+      "id": "sales_order:state_field_policy:sales_order_gross_amount_viewer_hidden",
+      "object_id": "sales_order",
+      "kind": "state_field_policy",
+      "schema": "sales_order.yaml",
+      "path": "field_policies[6]",
+      "enabled": true,
+      "status": "enforced",
+      "domain": "sales",
+      "layer": "L1_platform_schema",
+      "fingerprint": "11e567d577f99c7bb92e48a7747106919c35cc2dd1ac652890b3b895a0c8be2b",
+      "summary": {
+        "fields": [
+          "gross_amount"
+        ],
+        "effect": "hidden"
       },
       "consumers": [
         "meta/services/field_policy_engine.py:FieldPolicyEngine"
@@ -47792,13 +49817,8 @@
       "status": "enforced",
       "domain": "sales",
       "layer": "L1_platform_schema",
-      "fingerprint": "4b632616f4de50bba7415104f944988e95c64f51958420e5b9bd2f415912f17b",
+      "fingerprint": "6a7066a070d2225bb6cf384dd853d82d8c58be2ca8a1a51f639b4bf994a8eeb8",
       "summary": {
-        "fields": [
-          "order_no",
-          "document_type_id",
-          "currency_id"
-        ],
         "effect": "readonly",
         "rule": "field_frozen_after_draft"
       },
@@ -47821,13 +49841,15 @@
       "object_id": "sales_order",
       "kind": "state_field_policy",
       "schema": "sales_order.yaml",
-      "path": "state_field_policies[submitted]",
+      "path": "field_policies[1]",
       "enabled": true,
       "status": "enforced",
       "domain": "sales",
       "layer": "L1_platform_schema",
-      "fingerprint": "0138cb22a02d64bc45fb79b1472405bdfc3e4fbac48ebddd6f960e27f2b42043",
-      "summary": {},
+      "fingerprint": "bc791ab4bb4da650badb51f55a78eb7ac6e02a1f1e28c107b5f16bcffdce3b88",
+      "summary": {
+        "effect": "readonly"
+      },
       "consumers": [
         "meta/services/field_policy_engine.py:FieldPolicyEngine"
       ],
@@ -48275,6 +50297,80 @@
       }
     },
     {
+      "id": "sales_quotation:guard:sales_quotation",
+      "object_id": "sales_quotation",
+      "kind": "guard",
+      "schema": "sales_quotation.yaml",
+      "path": "validation_guards[0]",
+      "enabled": true,
+      "status": "enforced",
+      "domain": "sales",
+      "layer": "L1_platform_schema",
+      "fingerprint": "8a09ae3341978934b4aa6980577c2f5fd78cbf44c62f05acc1ed3930877f7deb",
+      "summary": {
+        "type": "guard_rule",
+        "handler": "meta.services.sales_quotation_guard_interceptor:SalesQuotationGuardInterceptor._before_quote",
+        "trigger": [
+          "before_create",
+          "before_update"
+        ],
+        "severity": "error",
+        "message": "sales_quotation 存量守卫不变量（DTBO-M7 元数据登记，执行语义不变）"
+      },
+      "consumers": [
+        "meta.services.sales_quotation_guard_interceptor:SalesQuotationGuardInterceptor._before_quote",
+        "meta/core/yaml_loader.py:parse_validation_guards",
+        "meta/tools/domain_tx_bo_gate.py:_check_dtbo09"
+      ],
+      "tests": [
+        "meta/tests/declaration/test_validation_guards_registry.py",
+        "meta/tests/architecture/test_domain_rule_id_guards.py"
+      ],
+      "last_change": {
+        "commit": "063d2f29",
+        "date": "2026-12-24",
+        "author": "Dev Agent (V061 staging)",
+        "subject": "feat(meta): W6 identity convergence — canonical/alt migration + I3 unique index planner"
+      }
+    },
+    {
+      "id": "sales_quotation:guard:sales_quotation_2",
+      "object_id": "sales_quotation",
+      "kind": "guard",
+      "schema": "sales_quotation.yaml",
+      "path": "validation_guards[1]",
+      "enabled": true,
+      "status": "enforced",
+      "domain": "sales",
+      "layer": "L1_platform_schema",
+      "fingerprint": "096a8fedf0b8a203804fc20f1f691f403a9eb1380d79eb1bdc58d146372b3644",
+      "summary": {
+        "type": "guard_rule",
+        "handler": "meta.services.sales_quotation_guard_service:SalesQuotationGuardService.validate_header_write",
+        "trigger": [
+          "before_create",
+          "before_update"
+        ],
+        "severity": "error",
+        "message": "sales_quotation 存量守卫不变量（DTBO-M7 元数据登记，执行语义不变）"
+      },
+      "consumers": [
+        "meta.services.sales_quotation_guard_service:SalesQuotationGuardService.validate_header_write",
+        "meta/core/yaml_loader.py:parse_validation_guards",
+        "meta/tools/domain_tx_bo_gate.py:_check_dtbo09"
+      ],
+      "tests": [
+        "meta/tests/declaration/test_validation_guards_registry.py",
+        "meta/tests/architecture/test_domain_rule_id_guards.py"
+      ],
+      "last_change": {
+        "commit": "063d2f29",
+        "date": "2026-12-24",
+        "author": "Dev Agent (V061 staging)",
+        "subject": "feat(meta): W6 identity convergence — canonical/alt migration + I3 unique index planner"
+      }
+    },
+    {
       "id": "sales_quotation:numbering:sq",
       "object_id": "sales_quotation",
       "kind": "numbering",
@@ -48458,16 +50554,8 @@
       "status": "enforced",
       "domain": "sales",
       "layer": "L1_platform_schema",
-      "fingerprint": "cd67575eaab62811fcff4ef12a5af72cefcdebda6972e068edbb14e4f229e371",
+      "fingerprint": "be6187850b750e4f727900541477b99e90534ebfb4cb01b36feef1739d1af866",
       "summary": {
-        "fields": [
-          "customer_account_id",
-          "currency_id",
-          "exchange_rate",
-          "document_type_id",
-          "quote_date",
-          "valid_from"
-        ],
         "effect": "readonly",
         "rule": "SQ_ERR_FIELD_LOCKED"
       },
@@ -49276,6 +51364,43 @@
       ],
       "tests": [
         "meta/tests/service/deletion/test_deletion_service.py"
+      ],
+      "last_change": {
+        "commit": "063d2f29",
+        "date": "2026-12-24",
+        "author": "Dev Agent (V061 staging)",
+        "subject": "feat(meta): W6 identity convergence — canonical/alt migration + I3 unique index planner"
+      }
+    },
+    {
+      "id": "serial_number:guard:serial_number",
+      "object_id": "serial_number",
+      "kind": "guard",
+      "schema": "serial_number.yaml",
+      "path": "validation_guards[0]",
+      "enabled": true,
+      "status": "enforced",
+      "domain": "inventory",
+      "layer": "L1_platform_schema",
+      "fingerprint": "ea8516d30ffd8c7575aef1a620ff8000ec36715e9b28b46edae609388a9eb3c4",
+      "summary": {
+        "type": "guard_rule",
+        "handler": "meta.services.serial_number_guard_interceptor:SerialNumberGuardInterceptor._guard",
+        "trigger": [
+          "before_create",
+          "before_update"
+        ],
+        "severity": "error",
+        "message": "serial_number 存量守卫不变量（DTBO-M7 元数据登记，执行语义不变）"
+      },
+      "consumers": [
+        "meta.services.serial_number_guard_interceptor:SerialNumberGuardInterceptor._guard",
+        "meta/core/yaml_loader.py:parse_validation_guards",
+        "meta/tools/domain_tx_bo_gate.py:_check_dtbo09"
+      ],
+      "tests": [
+        "meta/tests/declaration/test_validation_guards_registry.py",
+        "meta/tests/architecture/test_domain_rule_id_guards.py"
       ],
       "last_change": {
         "commit": "063d2f29",
@@ -50212,6 +52337,80 @@
       }
     },
     {
+      "id": "service_request:guard:demand_entry",
+      "object_id": "service_request",
+      "kind": "guard",
+      "schema": "service_request.yaml",
+      "path": "validation_guards[0]",
+      "enabled": true,
+      "status": "enforced",
+      "domain": "other",
+      "layer": "L1_platform_schema",
+      "fingerprint": "04853a57cb21986b854caee3fc0f355401edde4f8a75361d266b3632261359ed",
+      "summary": {
+        "type": "guard_rule",
+        "handler": "meta.services.demand_entry_guard_interceptor:DemandEntryGuardInterceptor.before_action",
+        "trigger": [
+          "before_create",
+          "before_update"
+        ],
+        "severity": "error",
+        "message": "demand_entry 存量守卫不变量（DTBO-M7 元数据登记，执行语义不变）"
+      },
+      "consumers": [
+        "meta.services.demand_entry_guard_interceptor:DemandEntryGuardInterceptor.before_action",
+        "meta/core/yaml_loader.py:parse_validation_guards",
+        "meta/tools/domain_tx_bo_gate.py:_check_dtbo09"
+      ],
+      "tests": [
+        "meta/tests/declaration/test_validation_guards_registry.py",
+        "meta/tests/architecture/test_domain_rule_id_guards.py"
+      ],
+      "last_change": {
+        "commit": "47ec9e74",
+        "date": "2026-12-24",
+        "author": "Dev Agent (V061 staging)",
+        "subject": "feat(meta): 领域事务 BO 状态目录与状态常量单源 M1（DTBO-03/04）"
+      }
+    },
+    {
+      "id": "service_request:guard:self_service_fulfill",
+      "object_id": "service_request",
+      "kind": "guard",
+      "schema": "service_request.yaml",
+      "path": "validation_guards[1]",
+      "enabled": true,
+      "status": "enforced",
+      "domain": "other",
+      "layer": "L1_platform_schema",
+      "fingerprint": "f1182ebe17895fc190314ca757143fe060cb41953a9f57612260f22be2a78407",
+      "summary": {
+        "type": "guard_rule",
+        "handler": "meta.services.self_service_fulfill_interceptor:SelfServiceFulfillInterceptor.before_action",
+        "trigger": [
+          "before_create",
+          "before_update"
+        ],
+        "severity": "error",
+        "message": "self_service_fulfill 存量守卫不变量（DTBO-M7 元数据登记，执行语义不变）"
+      },
+      "consumers": [
+        "meta.services.self_service_fulfill_interceptor:SelfServiceFulfillInterceptor.before_action",
+        "meta/core/yaml_loader.py:parse_validation_guards",
+        "meta/tools/domain_tx_bo_gate.py:_check_dtbo09"
+      ],
+      "tests": [
+        "meta/tests/declaration/test_validation_guards_registry.py",
+        "meta/tests/architecture/test_domain_rule_id_guards.py"
+      ],
+      "last_change": {
+        "commit": "47ec9e74",
+        "date": "2026-12-24",
+        "author": "Dev Agent (V061 staging)",
+        "subject": "feat(meta): 领域事务 BO 状态目录与状态常量单源 M1（DTBO-03/04）"
+      }
+    },
+    {
       "id": "service_request:numbering:service_request_no",
       "object_id": "service_request",
       "kind": "numbering",
@@ -50858,6 +53057,43 @@
       "tests": [
         "meta/tests/service/posting/test_posting_primitives.py",
         "meta/tests/declaration/test_doc_effect_declarations.py"
+      ],
+      "last_change": {
+        "commit": "635be669",
+        "date": "2026-12-24",
+        "author": "Dev Agent (V061 staging)",
+        "subject": "feat(meta): 冲销档位与转单规则单源 M2（DTBO-05/06）"
+      }
+    },
+    {
+      "id": "shipment:guard:shipment",
+      "object_id": "shipment",
+      "kind": "guard",
+      "schema": "shipment.yaml",
+      "path": "validation_guards[0]",
+      "enabled": true,
+      "status": "enforced",
+      "domain": "inventory",
+      "layer": "L1_platform_schema",
+      "fingerprint": "aff538b0c89d70937fd5972ff5f4aa405d56e9ac58a0da7429648d5805689b45",
+      "summary": {
+        "type": "guard_rule",
+        "handler": "meta.services.shipment_guard_interceptor:ShipmentGuardInterceptor._guard_header",
+        "trigger": [
+          "before_create",
+          "before_update"
+        ],
+        "severity": "error",
+        "message": "shipment 存量守卫不变量（DTBO-M7 元数据登记，执行语义不变）"
+      },
+      "consumers": [
+        "meta.services.shipment_guard_interceptor:ShipmentGuardInterceptor._guard_header",
+        "meta/core/yaml_loader.py:parse_validation_guards",
+        "meta/tools/domain_tx_bo_gate.py:_check_dtbo09"
+      ],
+      "tests": [
+        "meta/tests/declaration/test_validation_guards_registry.py",
+        "meta/tests/architecture/test_domain_rule_id_guards.py"
       ],
       "last_change": {
         "commit": "635be669",
@@ -52336,7 +54572,7 @@
       },
       "bypass": [
         "delete_from@meta/services/skill_governance_service.py:449",
-        "delete_from@meta/services/skill_service.py:768"
+        "delete_from@meta/services/skill_service.py:770"
       ]
     },
     {
@@ -52499,6 +54735,43 @@
       ],
       "tests": [
         "meta/tests/service/deletion/test_deletion_service.py"
+      ],
+      "last_change": {
+        "commit": "47ec9e74",
+        "date": "2026-12-24",
+        "author": "Dev Agent (V061 staging)",
+        "subject": "feat(meta): 领域事务 BO 状态目录与状态常量单源 M1（DTBO-03/04）"
+      }
+    },
+    {
+      "id": "sourcing_rule:guard:sourcing",
+      "object_id": "sourcing_rule",
+      "kind": "guard",
+      "schema": "sourcing_rule.yaml",
+      "path": "validation_guards[0]",
+      "enabled": true,
+      "status": "enforced",
+      "domain": "procurement",
+      "layer": "L1_platform_schema",
+      "fingerprint": "3cb3629d621766c010f1b942c7253b00c704b3d573f34bf89c3ef6b5269c16d1",
+      "summary": {
+        "type": "guard_rule",
+        "handler": "meta.services.sourcing_guard_interceptor:SourcingGuardInterceptor.before_action",
+        "trigger": [
+          "before_create",
+          "before_update"
+        ],
+        "severity": "error",
+        "message": "sourcing 存量守卫不变量（DTBO-M7 元数据登记，执行语义不变）"
+      },
+      "consumers": [
+        "meta.services.sourcing_guard_interceptor:SourcingGuardInterceptor.before_action",
+        "meta/core/yaml_loader.py:parse_validation_guards",
+        "meta/tools/domain_tx_bo_gate.py:_check_dtbo09"
+      ],
+      "tests": [
+        "meta/tests/declaration/test_validation_guards_registry.py",
+        "meta/tests/architecture/test_domain_rule_id_guards.py"
       ],
       "last_change": {
         "commit": "47ec9e74",
@@ -54935,6 +57208,80 @@
       }
     },
     {
+      "id": "supplier_item_info:guard:supplier_item_info",
+      "object_id": "supplier_item_info",
+      "kind": "guard",
+      "schema": "supplier_item_info.yaml",
+      "path": "validation_guards[0]",
+      "enabled": true,
+      "status": "enforced",
+      "domain": "procurement",
+      "layer": "L1_platform_schema",
+      "fingerprint": "c937172bdccfc0fd98691b5bd9905adb31b4732ea545dbee7400281fb1d28bc1",
+      "summary": {
+        "type": "guard_rule",
+        "handler": "meta.services.supplier_item_info_guard_interceptor:SupplierItemInfoGuardInterceptor._guard",
+        "trigger": [
+          "before_create",
+          "before_update"
+        ],
+        "severity": "error",
+        "message": "supplier_item_info 存量守卫不变量（DTBO-M7 元数据登记，执行语义不变）"
+      },
+      "consumers": [
+        "meta.services.supplier_item_info_guard_interceptor:SupplierItemInfoGuardInterceptor._guard",
+        "meta/core/yaml_loader.py:parse_validation_guards",
+        "meta/tools/domain_tx_bo_gate.py:_check_dtbo09"
+      ],
+      "tests": [
+        "meta/tests/declaration/test_validation_guards_registry.py",
+        "meta/tests/architecture/test_domain_rule_id_guards.py"
+      ],
+      "last_change": {
+        "commit": "063d2f29",
+        "date": "2026-12-24",
+        "author": "Dev Agent (V061 staging)",
+        "subject": "feat(meta): W6 identity convergence — canonical/alt migration + I3 unique index planner"
+      }
+    },
+    {
+      "id": "supplier_item_info:guard:supplier_item_info_2",
+      "object_id": "supplier_item_info",
+      "kind": "guard",
+      "schema": "supplier_item_info.yaml",
+      "path": "validation_guards[1]",
+      "enabled": true,
+      "status": "enforced",
+      "domain": "procurement",
+      "layer": "L1_platform_schema",
+      "fingerprint": "b24454edac3630c9112cec48b42917084d9d36ad4028cbc276adc35dd32f5bd7",
+      "summary": {
+        "type": "guard_rule",
+        "handler": "meta.services.supplier_item_info_guard_service:SupplierItemInfoGuardService.validate_write",
+        "trigger": [
+          "before_create",
+          "before_update"
+        ],
+        "severity": "error",
+        "message": "supplier_item_info 存量守卫不变量（DTBO-M7 元数据登记，执行语义不变）"
+      },
+      "consumers": [
+        "meta.services.supplier_item_info_guard_service:SupplierItemInfoGuardService.validate_write",
+        "meta/core/yaml_loader.py:parse_validation_guards",
+        "meta/tools/domain_tx_bo_gate.py:_check_dtbo09"
+      ],
+      "tests": [
+        "meta/tests/declaration/test_validation_guards_registry.py",
+        "meta/tests/architecture/test_domain_rule_id_guards.py"
+      ],
+      "last_change": {
+        "commit": "063d2f29",
+        "date": "2026-12-24",
+        "author": "Dev Agent (V061 staging)",
+        "subject": "feat(meta): W6 identity convergence — canonical/alt migration + I3 unique index planner"
+      }
+    },
+    {
       "id": "supplier_item_info:validations:valid_range_order",
       "object_id": "supplier_item_info",
       "kind": "validations",
@@ -55864,6 +58211,43 @@
       ],
       "tests": [
         "meta/tests/service/deletion/test_deletion_service.py"
+      ],
+      "last_change": {
+        "commit": "47ec9e74",
+        "date": "2026-12-24",
+        "author": "Dev Agent (V061 staging)",
+        "subject": "feat(meta): 领域事务 BO 状态目录与状态常量单源 M1（DTBO-03/04）"
+      }
+    },
+    {
+      "id": "supplier_negotiation:guard:supplier_negotiation",
+      "object_id": "supplier_negotiation",
+      "kind": "guard",
+      "schema": "supplier_negotiation.yaml",
+      "path": "validation_guards[0]",
+      "enabled": true,
+      "status": "enforced",
+      "domain": "procurement",
+      "layer": "L1_platform_schema",
+      "fingerprint": "23031c5a6996797ab8bdaa307f58835b2f8ae48e8244017c846e589e44d3d8e1",
+      "summary": {
+        "type": "guard_rule",
+        "handler": "meta.services.supplier_negotiation_guard_interceptor:SupplierNegotiationGuardInterceptor._guard_header",
+        "trigger": [
+          "before_create",
+          "before_update"
+        ],
+        "severity": "error",
+        "message": "supplier_negotiation 存量守卫不变量（DTBO-M7 元数据登记，执行语义不变）"
+      },
+      "consumers": [
+        "meta.services.supplier_negotiation_guard_interceptor:SupplierNegotiationGuardInterceptor._guard_header",
+        "meta/core/yaml_loader.py:parse_validation_guards",
+        "meta/tools/domain_tx_bo_gate.py:_check_dtbo09"
+      ],
+      "tests": [
+        "meta/tests/declaration/test_validation_guards_registry.py",
+        "meta/tests/architecture/test_domain_rule_id_guards.py"
       ],
       "last_change": {
         "commit": "47ec9e74",
@@ -58553,6 +60937,80 @@
       }
     },
     {
+      "id": "tax_code:guard:tax",
+      "object_id": "tax_code",
+      "kind": "guard",
+      "schema": "tax_code.yaml",
+      "path": "validation_guards[0]",
+      "enabled": true,
+      "status": "enforced",
+      "domain": "finance",
+      "layer": "L1_platform_schema",
+      "fingerprint": "e18bd8bd5bc43965e825a61ee74d1da8977d2493b236868acea8d1bc6a993d07",
+      "summary": {
+        "type": "guard_rule",
+        "handler": "meta.services.tax_guard_interceptor:TaxGuardInterceptor._guard",
+        "trigger": [
+          "before_create",
+          "before_update"
+        ],
+        "severity": "error",
+        "message": "tax 存量守卫不变量（DTBO-M7 元数据登记，执行语义不变）"
+      },
+      "consumers": [
+        "meta.services.tax_guard_interceptor:TaxGuardInterceptor._guard",
+        "meta/core/yaml_loader.py:parse_validation_guards",
+        "meta/tools/domain_tx_bo_gate.py:_check_dtbo09"
+      ],
+      "tests": [
+        "meta/tests/declaration/test_validation_guards_registry.py",
+        "meta/tests/architecture/test_domain_rule_id_guards.py"
+      ],
+      "last_change": {
+        "commit": "47ec9e74",
+        "date": "2026-12-24",
+        "author": "Dev Agent (V061 staging)",
+        "subject": "feat(meta): 领域事务 BO 状态目录与状态常量单源 M1（DTBO-03/04）"
+      }
+    },
+    {
+      "id": "tax_code:guard:tax_2",
+      "object_id": "tax_code",
+      "kind": "guard",
+      "schema": "tax_code.yaml",
+      "path": "validation_guards[1]",
+      "enabled": true,
+      "status": "enforced",
+      "domain": "finance",
+      "layer": "L1_platform_schema",
+      "fingerprint": "6289ef29beea561b2ba1e75a2fd0b26e2d860e0c13aa9cc51e96f0ef8a6dddd6",
+      "summary": {
+        "type": "guard_rule",
+        "handler": "meta.services.tax_guard_service:TaxGuardService.validate_tax_code_write",
+        "trigger": [
+          "before_create",
+          "before_update"
+        ],
+        "severity": "error",
+        "message": "tax 存量守卫不变量（DTBO-M7 元数据登记，执行语义不变）"
+      },
+      "consumers": [
+        "meta.services.tax_guard_service:TaxGuardService.validate_tax_code_write",
+        "meta/core/yaml_loader.py:parse_validation_guards",
+        "meta/tools/domain_tx_bo_gate.py:_check_dtbo09"
+      ],
+      "tests": [
+        "meta/tests/declaration/test_validation_guards_registry.py",
+        "meta/tests/architecture/test_domain_rule_id_guards.py"
+      ],
+      "last_change": {
+        "commit": "47ec9e74",
+        "date": "2026-12-24",
+        "author": "Dev Agent (V061 staging)",
+        "subject": "feat(meta): 领域事务 BO 状态目录与状态常量单源 M1（DTBO-03/04）"
+      }
+    },
+    {
       "id": "tax_code:state_transition:activate_tax_code",
       "object_id": "tax_code",
       "kind": "state_transition",
@@ -58708,6 +61166,80 @@
       ],
       "tests": [
         "meta/tests/service/deletion/test_deletion_service.py"
+      ],
+      "last_change": {
+        "commit": "47ec9e74",
+        "date": "2026-12-24",
+        "author": "Dev Agent (V061 staging)",
+        "subject": "feat(meta): 领域事务 BO 状态目录与状态常量单源 M1（DTBO-03/04）"
+      }
+    },
+    {
+      "id": "territory:guard:territory",
+      "object_id": "territory",
+      "kind": "guard",
+      "schema": "territory.yaml",
+      "path": "validation_guards[0]",
+      "enabled": true,
+      "status": "enforced",
+      "domain": "other",
+      "layer": "L1_platform_schema",
+      "fingerprint": "885c224e624635272fa74fe23261081cccf9b32ef83c89337c2d929d59e0cff3",
+      "summary": {
+        "type": "guard_rule",
+        "handler": "meta.services.territory_guard_interceptor:TerritoryGuardInterceptor.before_action",
+        "trigger": [
+          "before_create",
+          "before_update"
+        ],
+        "severity": "error",
+        "message": "territory 存量守卫不变量（DTBO-M7 元数据登记，执行语义不变）"
+      },
+      "consumers": [
+        "meta.services.territory_guard_interceptor:TerritoryGuardInterceptor.before_action",
+        "meta/core/yaml_loader.py:parse_validation_guards",
+        "meta/tools/domain_tx_bo_gate.py:_check_dtbo09"
+      ],
+      "tests": [
+        "meta/tests/declaration/test_validation_guards_registry.py",
+        "meta/tests/architecture/test_domain_rule_id_guards.py"
+      ],
+      "last_change": {
+        "commit": "47ec9e74",
+        "date": "2026-12-24",
+        "author": "Dev Agent (V061 staging)",
+        "subject": "feat(meta): 领域事务 BO 状态目录与状态常量单源 M1（DTBO-03/04）"
+      }
+    },
+    {
+      "id": "territory:guard:territory_2",
+      "object_id": "territory",
+      "kind": "guard",
+      "schema": "territory.yaml",
+      "path": "validation_guards[1]",
+      "enabled": true,
+      "status": "enforced",
+      "domain": "other",
+      "layer": "L1_platform_schema",
+      "fingerprint": "4c6b1e0522d850ad4d6bbf1643897f1503a0d5a0b93bc5a3f2ad45e50e7c40cc",
+      "summary": {
+        "type": "guard_rule",
+        "handler": "meta.services.territory_guard_service:TerritoryGuardService.validate_territory_write",
+        "trigger": [
+          "before_create",
+          "before_update"
+        ],
+        "severity": "error",
+        "message": "territory 存量守卫不变量（DTBO-M7 元数据登记，执行语义不变）"
+      },
+      "consumers": [
+        "meta.services.territory_guard_service:TerritoryGuardService.validate_territory_write",
+        "meta/core/yaml_loader.py:parse_validation_guards",
+        "meta/tools/domain_tx_bo_gate.py:_check_dtbo09"
+      ],
+      "tests": [
+        "meta/tests/declaration/test_validation_guards_registry.py",
+        "meta/tests/architecture/test_domain_rule_id_guards.py"
       ],
       "last_change": {
         "commit": "47ec9e74",
@@ -59085,6 +61617,80 @@
       }
     },
     {
+      "id": "transfer_order:guard:transfer_order",
+      "object_id": "transfer_order",
+      "kind": "guard",
+      "schema": "transfer_order.yaml",
+      "path": "validation_guards[0]",
+      "enabled": true,
+      "status": "enforced",
+      "domain": "inventory",
+      "layer": "L1_platform_schema",
+      "fingerprint": "d73af1944d4a2efabddb1cfc0086567d2dc8a39b005018549f0553a8518b9699",
+      "summary": {
+        "type": "guard_rule",
+        "handler": "meta.services.transfer_order_guard_interceptor:TransferOrderGuardInterceptor._guard",
+        "trigger": [
+          "before_create",
+          "before_update"
+        ],
+        "severity": "error",
+        "message": "transfer_order 存量守卫不变量（DTBO-M7 元数据登记，执行语义不变）"
+      },
+      "consumers": [
+        "meta.services.transfer_order_guard_interceptor:TransferOrderGuardInterceptor._guard",
+        "meta/core/yaml_loader.py:parse_validation_guards",
+        "meta/tools/domain_tx_bo_gate.py:_check_dtbo09"
+      ],
+      "tests": [
+        "meta/tests/declaration/test_validation_guards_registry.py",
+        "meta/tests/architecture/test_domain_rule_id_guards.py"
+      ],
+      "last_change": {
+        "commit": "fa0352cd",
+        "date": "2026-12-25",
+        "author": "Dev Agent (V061 staging)",
+        "subject": "feat(meta): 审批处理器元数据派生与决策豁免收敛 M3（DTBO-07）"
+      }
+    },
+    {
+      "id": "transfer_order:guard:transfer_order_2",
+      "object_id": "transfer_order",
+      "kind": "guard",
+      "schema": "transfer_order.yaml",
+      "path": "validation_guards[1]",
+      "enabled": true,
+      "status": "enforced",
+      "domain": "inventory",
+      "layer": "L1_platform_schema",
+      "fingerprint": "45f98201acd08bd051698b3558891cfa3b60f4d5bb21152546248a6059f484fd",
+      "summary": {
+        "type": "guard_rule",
+        "handler": "meta.services.transfer_order_guard_service:TransferOrderGuardService.validate_create",
+        "trigger": [
+          "before_create",
+          "before_update"
+        ],
+        "severity": "error",
+        "message": "transfer_order 存量守卫不变量（DTBO-M7 元数据登记，执行语义不变）"
+      },
+      "consumers": [
+        "meta.services.transfer_order_guard_service:TransferOrderGuardService.validate_create",
+        "meta/core/yaml_loader.py:parse_validation_guards",
+        "meta/tools/domain_tx_bo_gate.py:_check_dtbo09"
+      ],
+      "tests": [
+        "meta/tests/declaration/test_validation_guards_registry.py",
+        "meta/tests/architecture/test_domain_rule_id_guards.py"
+      ],
+      "last_change": {
+        "commit": "fa0352cd",
+        "date": "2026-12-25",
+        "author": "Dev Agent (V061 staging)",
+        "subject": "feat(meta): 审批处理器元数据派生与决策豁免收敛 M3（DTBO-07）"
+      }
+    },
+    {
       "id": "transfer_order:numbering:trf",
       "object_id": "transfer_order",
       "kind": "numbering",
@@ -59122,7 +61728,7 @@
       "status": "enforced",
       "domain": "inventory",
       "layer": "L1_platform_schema",
-      "fingerprint": "9a74b4a5e3aa53a99e57385784fb63141f5cc9164893276be45eae90cca86b0a",
+      "fingerprint": "1687250b238f454ebc905eaf8148f3f2ed49337c17810b5fcb4fc9c4f7858d6c",
       "summary": {
         "effect": "readonly"
       },
@@ -59150,7 +61756,7 @@
       "status": "enforced",
       "domain": "inventory",
       "layer": "L1_platform_schema",
-      "fingerprint": "0ff7903915aed866c5e1226d430bccd5557ae83d0115b6e12e07542f6b24bd34",
+      "fingerprint": "7fb3cc48c84cfdfb953111a19641b42dac0bf58be07bf2b39fd8fffe509c6a32",
       "summary": {
         "effect": "readonly"
       },
@@ -59209,15 +61815,8 @@
       "status": "enforced",
       "domain": "inventory",
       "layer": "L1_platform_schema",
-      "fingerprint": "f4fd1c20eaff276c7fa6d140e00aff7ec2be52282a0b43ea15ee03d6c17dea05",
+      "fingerprint": "7491bd86f321f07465b670aead155c6e1cf15bdead644983f9cd789fcfa5b581",
       "summary": {
-        "fields": [
-          "document_type_id",
-          "transfer_date",
-          "from_org_id",
-          "to_org_id",
-          "legal_entity_id"
-        ],
         "effect": "readonly",
         "rule": "TO_FIELD_IMMUTABLE"
       },
@@ -59245,7 +61844,7 @@
       "status": "enforced",
       "domain": "inventory",
       "layer": "L1_platform_schema",
-      "fingerprint": "80ffc1a1c60522673641da0fa885dec47ee017fc6828b78c2ec6a4fec27ba0ea",
+      "fingerprint": "6e2c1d0ffe769116c8cc5d158a1cac80dbedbb12b5aa504df1b23b2ca88d5b31",
       "summary": {
         "effect": "readonly"
       },
@@ -59273,9 +61872,38 @@
       "status": "enforced",
       "domain": "inventory",
       "layer": "L1_platform_schema",
-      "fingerprint": "000f5c7b3b805e47020fd7a0caf2257e6d009b8865ceb7b8be61983f4458132b",
+      "fingerprint": "b364e8886c17dcf03459c724a2ade6927f7a7a643b6433f231448aa2b4e96dd4",
       "summary": {
         "effect": "readonly"
+      },
+      "consumers": [
+        "meta/services/field_policy_engine.py:FieldPolicyEngine"
+      ],
+      "tests": [
+        "meta/tests/service/state/test_state_field_policy_all.py",
+        "meta/tests/service/field/test_field_policy.py"
+      ],
+      "last_change": {
+        "commit": "fa0352cd",
+        "date": "2026-12-25",
+        "author": "Dev Agent (V061 staging)",
+        "subject": "feat(meta): 审批处理器元数据派生与决策豁免收敛 M3（DTBO-07）"
+      }
+    },
+    {
+      "id": "transfer_order:state_field_policy:transfer_order_terminal_locked",
+      "object_id": "transfer_order",
+      "kind": "state_field_policy",
+      "schema": "transfer_order.yaml",
+      "path": "field_freezes[1]",
+      "enabled": true,
+      "status": "enforced",
+      "domain": "inventory",
+      "layer": "L1_platform_schema",
+      "fingerprint": "af46f324f20d9476d3dc6d0c1996db152d6f8a77c2069a9c0591282a06c89d02",
+      "summary": {
+        "effect": "readonly",
+        "rule": "TO_FIELD_IMMUTABLE"
       },
       "consumers": [
         "meta/services/field_policy_engine.py:FieldPolicyEngine"
@@ -60237,6 +62865,80 @@
       }
     },
     {
+      "id": "type_definition:guard:type_definition",
+      "object_id": "type_definition",
+      "kind": "guard",
+      "schema": "type_definition.yaml",
+      "path": "validation_guards[0]",
+      "enabled": true,
+      "status": "enforced",
+      "domain": "other",
+      "layer": "L1_platform_schema",
+      "fingerprint": "38776e71ee4507fe63fe2df1fbdf5a238bc838d01c2c7addcf148c24a7965f4c",
+      "summary": {
+        "type": "guard_rule",
+        "handler": "meta.services.type_definition_guard_interceptor:TypeDefinitionGuardInterceptor.before_action",
+        "trigger": [
+          "before_create",
+          "before_update"
+        ],
+        "severity": "error",
+        "message": "type_definition 存量守卫不变量（DTBO-M7 元数据登记，执行语义不变）"
+      },
+      "consumers": [
+        "meta.services.type_definition_guard_interceptor:TypeDefinitionGuardInterceptor.before_action",
+        "meta/core/yaml_loader.py:parse_validation_guards",
+        "meta/tools/domain_tx_bo_gate.py:_check_dtbo09"
+      ],
+      "tests": [
+        "meta/tests/declaration/test_validation_guards_registry.py",
+        "meta/tests/architecture/test_domain_rule_id_guards.py"
+      ],
+      "last_change": {
+        "commit": "47ec9e74",
+        "date": "2026-12-24",
+        "author": "Dev Agent (V061 staging)",
+        "subject": "feat(meta): 领域事务 BO 状态目录与状态常量单源 M1（DTBO-03/04）"
+      }
+    },
+    {
+      "id": "type_definition:guard:type_definition_2",
+      "object_id": "type_definition",
+      "kind": "guard",
+      "schema": "type_definition.yaml",
+      "path": "validation_guards[1]",
+      "enabled": true,
+      "status": "enforced",
+      "domain": "other",
+      "layer": "L1_platform_schema",
+      "fingerprint": "86a7b362e76cab1c16947bb3bd375b2b65253ebf1abdda590a2b9589e50c7551",
+      "summary": {
+        "type": "guard_rule",
+        "handler": "meta.services.type_definition_guard_service:TypeDefinitionGuardService.validate_write",
+        "trigger": [
+          "before_create",
+          "before_update"
+        ],
+        "severity": "error",
+        "message": "type_definition 存量守卫不变量（DTBO-M7 元数据登记，执行语义不变）"
+      },
+      "consumers": [
+        "meta.services.type_definition_guard_service:TypeDefinitionGuardService.validate_write",
+        "meta/core/yaml_loader.py:parse_validation_guards",
+        "meta/tools/domain_tx_bo_gate.py:_check_dtbo09"
+      ],
+      "tests": [
+        "meta/tests/declaration/test_validation_guards_registry.py",
+        "meta/tests/architecture/test_domain_rule_id_guards.py"
+      ],
+      "last_change": {
+        "commit": "47ec9e74",
+        "date": "2026-12-24",
+        "author": "Dev Agent (V061 staging)",
+        "subject": "feat(meta): 领域事务 BO 状态目录与状态常量单源 M1（DTBO-03/04）"
+      }
+    },
+    {
       "id": "type_definition:state_transition:activate_type_definition",
       "object_id": "type_definition",
       "kind": "state_transition",
@@ -60444,6 +63146,80 @@
       ],
       "tests": [
         "meta/tests/service/deletion/test_deletion_service.py"
+      ],
+      "last_change": {
+        "commit": "fe3efba2",
+        "date": "2026-12-16",
+        "author": "Dev Agent (V061 staging)",
+        "subject": "feat(schema): B17 rule id in YAML with snapshot guard and lint gate"
+      }
+    },
+    {
+      "id": "uom_conversion:guard:item_immutable_after_posting",
+      "object_id": "uom_conversion",
+      "kind": "guard",
+      "schema": "uom_conversion.yaml",
+      "path": "validation_guards[1]",
+      "enabled": true,
+      "status": "enforced",
+      "domain": "other",
+      "layer": "L1_platform_schema",
+      "fingerprint": "4ef2ad221bcf7a08ee7d7f092649ae95bb88534218e1002accc05b9c602e625f",
+      "summary": {
+        "type": "guard_rule",
+        "handler": "meta.services.uom_conversion_guard_service:UomConversionGuardService.validate_conversion_write",
+        "trigger": [
+          "before_create",
+          "before_update"
+        ],
+        "severity": "error",
+        "message": "过账后计量单位不可修改"
+      },
+      "consumers": [
+        "meta.services.uom_conversion_guard_service:UomConversionGuardService.validate_conversion_write",
+        "meta/core/yaml_loader.py:parse_validation_guards",
+        "meta/tools/domain_tx_bo_gate.py:_check_dtbo09"
+      ],
+      "tests": [
+        "meta/tests/declaration/test_validation_guards_registry.py",
+        "meta/tests/architecture/test_domain_rule_id_guards.py"
+      ],
+      "last_change": {
+        "commit": "fe3efba2",
+        "date": "2026-12-16",
+        "author": "Dev Agent (V061 staging)",
+        "subject": "feat(schema): B17 rule id in YAML with snapshot guard and lint gate"
+      }
+    },
+    {
+      "id": "uom_conversion:guard:uom_conversion",
+      "object_id": "uom_conversion",
+      "kind": "guard",
+      "schema": "uom_conversion.yaml",
+      "path": "validation_guards[0]",
+      "enabled": true,
+      "status": "enforced",
+      "domain": "other",
+      "layer": "L1_platform_schema",
+      "fingerprint": "0ce8d665aac647a73e71f6679efde5b7cac1c4010ac41ac5f490845cb6a3eb02",
+      "summary": {
+        "type": "guard_rule",
+        "handler": "meta.services.uom_conversion_guard_interceptor:UomConversionGuardInterceptor.before_action",
+        "trigger": [
+          "before_create",
+          "before_update"
+        ],
+        "severity": "error",
+        "message": "uom_conversion 存量守卫不变量（DTBO-M7 元数据登记，执行语义不变）"
+      },
+      "consumers": [
+        "meta.services.uom_conversion_guard_interceptor:UomConversionGuardInterceptor.before_action",
+        "meta/core/yaml_loader.py:parse_validation_guards",
+        "meta/tools/domain_tx_bo_gate.py:_check_dtbo09"
+      ],
+      "tests": [
+        "meta/tests/declaration/test_validation_guards_registry.py",
+        "meta/tests/architecture/test_domain_rule_id_guards.py"
       ],
       "last_change": {
         "commit": "fe3efba2",
@@ -61307,6 +64083,43 @@
       }
     },
     {
+      "id": "vendor_invoice:guard:vendor_invoice",
+      "object_id": "vendor_invoice",
+      "kind": "guard",
+      "schema": "vendor_invoice.yaml",
+      "path": "validation_guards[0]",
+      "enabled": true,
+      "status": "enforced",
+      "domain": "procurement",
+      "layer": "L1_platform_schema",
+      "fingerprint": "754415ddcfb9ad51a3d8afdba223ae0fd9a91f7e71a57dc4c9d191970e5020b0",
+      "summary": {
+        "type": "guard_rule",
+        "handler": "meta.services.vendor_invoice_guard_interceptor:VendorInvoiceGuardInterceptor._guard_header",
+        "trigger": [
+          "before_create",
+          "before_update"
+        ],
+        "severity": "error",
+        "message": "vendor_invoice 存量守卫不变量（DTBO-M7 元数据登记，执行语义不变）"
+      },
+      "consumers": [
+        "meta.services.vendor_invoice_guard_interceptor:VendorInvoiceGuardInterceptor._guard_header",
+        "meta/core/yaml_loader.py:parse_validation_guards",
+        "meta/tools/domain_tx_bo_gate.py:_check_dtbo09"
+      ],
+      "tests": [
+        "meta/tests/declaration/test_validation_guards_registry.py",
+        "meta/tests/architecture/test_domain_rule_id_guards.py"
+      ],
+      "last_change": {
+        "commit": "635be669",
+        "date": "2026-12-24",
+        "author": "Dev Agent (V061 staging)",
+        "subject": "feat(meta): 冲销档位与转单规则单源 M2（DTBO-05/06）"
+      }
+    },
+    {
       "id": "vendor_invoice:numbering:invoice_no",
       "object_id": "vendor_invoice",
       "kind": "numbering",
@@ -61341,13 +64154,15 @@
       "object_id": "vendor_invoice",
       "kind": "state_field_policy",
       "schema": "vendor_invoice.yaml",
-      "path": "state_field_policies[cancelled]",
+      "path": "field_policies[3]",
       "enabled": true,
       "status": "enforced",
       "domain": "procurement",
       "layer": "L1_platform_schema",
-      "fingerprint": "76e39551eb07c9499188f0a73269949966e3f1ec238d5150e29ce16eff1b313c",
-      "summary": {},
+      "fingerprint": "588f9a712bf0d9d9c2795f99f56f2ba6dd27324eb1193ff1b1e2b7afefef319a",
+      "summary": {
+        "effect": "readonly"
+      },
       "consumers": [
         "meta/services/field_policy_engine.py:FieldPolicyEngine"
       ],
@@ -61367,13 +64182,15 @@
       "object_id": "vendor_invoice",
       "kind": "state_field_policy",
       "schema": "vendor_invoice.yaml",
-      "path": "state_field_policies[draft]",
+      "path": "field_policies[0]",
       "enabled": true,
       "status": "enforced",
       "domain": "procurement",
       "layer": "L1_platform_schema",
-      "fingerprint": "85d97d7ff2f27127f81cc9baf6af54f9b8b0cf6685cc4a8eaae2fe6e9e320926",
-      "summary": {},
+      "fingerprint": "f2d5898387cab2810c4cb315b85794bd263e24289b717af8df8099ea156f84af",
+      "summary": {
+        "effect": "readonly"
+      },
       "consumers": [
         "meta/services/field_policy_engine.py:FieldPolicyEngine"
       ],
@@ -61393,13 +64210,15 @@
       "object_id": "vendor_invoice",
       "kind": "state_field_policy",
       "schema": "vendor_invoice.yaml",
-      "path": "state_field_policies[posted]",
+      "path": "field_policies[2]",
       "enabled": true,
       "status": "enforced",
       "domain": "procurement",
       "layer": "L1_platform_schema",
-      "fingerprint": "68f5736e736d2bf49a0bf1b28a66edc38a5ed9c171e988247c23a76c6969742d",
-      "summary": {},
+      "fingerprint": "8a99d94ef131b11117956372452d7350417250d44a17230a120e61e0d198799a",
+      "summary": {
+        "effect": "readonly"
+      },
       "consumers": [
         "meta/services/field_policy_engine.py:FieldPolicyEngine"
       ],
@@ -61419,13 +64238,15 @@
       "object_id": "vendor_invoice",
       "kind": "state_field_policy",
       "schema": "vendor_invoice.yaml",
-      "path": "state_field_policies[reversed]",
+      "path": "field_policies[4]",
       "enabled": true,
       "status": "enforced",
       "domain": "procurement",
       "layer": "L1_platform_schema",
-      "fingerprint": "00094da5585fb1e4b42a67d6036c1c9635a75a5c9af8deb6c471f7fc0872d16a",
-      "summary": {},
+      "fingerprint": "7346b4f4c679c2e8f701a876f7e6632f4f47bec19039364fabc0f39ae756a4d7",
+      "summary": {
+        "effect": "readonly"
+      },
       "consumers": [
         "meta/services/field_policy_engine.py:FieldPolicyEngine"
       ],
@@ -61445,13 +64266,77 @@
       "object_id": "vendor_invoice",
       "kind": "state_field_policy",
       "schema": "vendor_invoice.yaml",
-      "path": "state_field_policies[submitted]",
+      "path": "field_policies[1]",
       "enabled": true,
       "status": "enforced",
       "domain": "procurement",
       "layer": "L1_platform_schema",
-      "fingerprint": "df8fd1b4235095f427e54bc9a78704599d52043e27e42b6395827f35fa5a3d8c",
-      "summary": {},
+      "fingerprint": "10269f4e3a62a90dadb0cb42328c71dde9778779dedd25a5416ce3d5bec5bc57",
+      "summary": {
+        "effect": "readonly"
+      },
+      "consumers": [
+        "meta/services/field_policy_engine.py:FieldPolicyEngine"
+      ],
+      "tests": [
+        "meta/tests/service/state/test_state_field_policy_all.py",
+        "meta/tests/service/field/test_field_policy.py"
+      ],
+      "last_change": {
+        "commit": "635be669",
+        "date": "2026-12-24",
+        "author": "Dev Agent (V061 staging)",
+        "subject": "feat(meta): 冲销档位与转单规则单源 M2（DTBO-05/06）"
+      }
+    },
+    {
+      "id": "vendor_invoice:state_field_policy:vendor_invoice_exchange_rate_viewer_readonly",
+      "object_id": "vendor_invoice",
+      "kind": "state_field_policy",
+      "schema": "vendor_invoice.yaml",
+      "path": "field_policies[5]",
+      "enabled": true,
+      "status": "enforced",
+      "domain": "procurement",
+      "layer": "L1_platform_schema",
+      "fingerprint": "a6a6aa7b5ff56336dcd42e5f4b7c6847ab89b3b137b29d78337dd19c58012bea",
+      "summary": {
+        "fields": [
+          "exchange_rate"
+        ],
+        "effect": "readonly"
+      },
+      "consumers": [
+        "meta/services/field_policy_engine.py:FieldPolicyEngine"
+      ],
+      "tests": [
+        "meta/tests/service/state/test_state_field_policy_all.py",
+        "meta/tests/service/field/test_field_policy.py"
+      ],
+      "last_change": {
+        "commit": "635be669",
+        "date": "2026-12-24",
+        "author": "Dev Agent (V061 staging)",
+        "subject": "feat(meta): 冲销档位与转单规则单源 M2（DTBO-05/06）"
+      }
+    },
+    {
+      "id": "vendor_invoice:state_field_policy:vendor_invoice_gross_amount_viewer_hidden",
+      "object_id": "vendor_invoice",
+      "kind": "state_field_policy",
+      "schema": "vendor_invoice.yaml",
+      "path": "field_policies[6]",
+      "enabled": true,
+      "status": "enforced",
+      "domain": "procurement",
+      "layer": "L1_platform_schema",
+      "fingerprint": "1b5fd65fdb0a9a39d5e86108985b650af8743e3d329e7f05c84587f03c958d17",
+      "summary": {
+        "fields": [
+          "gross_amount"
+        ],
+        "effect": "hidden"
+      },
       "consumers": [
         "meta/services/field_policy_engine.py:FieldPolicyEngine"
       ],
@@ -61647,6 +64532,43 @@
       ],
       "tests": [
         "meta/tests/service/deletion/test_deletion_service.py"
+      ],
+      "last_change": {
+        "commit": "c8f1861a",
+        "date": "2026-12-23",
+        "author": "Dev Agent (V061 staging)",
+        "subject": "feat(relation): complete REL-C P1/P2 contract enforcement"
+      }
+    },
+    {
+      "id": "vendor_invoice_line:guard:internal_iso",
+      "object_id": "vendor_invoice_line",
+      "kind": "guard",
+      "schema": "vendor_invoice_line.yaml",
+      "path": "validation_guards[0]",
+      "enabled": true,
+      "status": "enforced",
+      "domain": "procurement",
+      "layer": "L1_platform_schema",
+      "fingerprint": "736d0f08ee6cfafcdc9da8607ff6a338236fd07aa9c88bc5d1bdca32aa12de04",
+      "summary": {
+        "type": "guard_rule",
+        "handler": "meta.services.internal_iso_guard_interceptor:InternalIsoGuardInterceptor.before_action",
+        "trigger": [
+          "before_create",
+          "before_update"
+        ],
+        "severity": "error",
+        "message": "internal_iso 存量守卫不变量（DTBO-M7 元数据登记，执行语义不变）"
+      },
+      "consumers": [
+        "meta.services.internal_iso_guard_interceptor:InternalIsoGuardInterceptor.before_action",
+        "meta/core/yaml_loader.py:parse_validation_guards",
+        "meta/tools/domain_tx_bo_gate.py:_check_dtbo09"
+      ],
+      "tests": [
+        "meta/tests/declaration/test_validation_guards_registry.py",
+        "meta/tests/architecture/test_domain_rule_id_guards.py"
       ],
       "last_change": {
         "commit": "c8f1861a",
@@ -62715,6 +65637,43 @@
       }
     },
     {
+      "id": "work_definition:guard:work_definition",
+      "object_id": "work_definition",
+      "kind": "guard",
+      "schema": "work_definition.yaml",
+      "path": "validation_guards[0]",
+      "enabled": true,
+      "status": "enforced",
+      "domain": "other",
+      "layer": "L1_platform_schema",
+      "fingerprint": "e2f606f7cc5affd85fd5871378db072e3fcec75e726f47c01900e7dba8ac0a82",
+      "summary": {
+        "type": "guard_rule",
+        "handler": "meta.services.work_definition_guard_interceptor:WorkDefinitionGuardInterceptor._guard_header",
+        "trigger": [
+          "before_create",
+          "before_update"
+        ],
+        "severity": "error",
+        "message": "work_definition 存量守卫不变量（DTBO-M7 元数据登记，执行语义不变）"
+      },
+      "consumers": [
+        "meta.services.work_definition_guard_interceptor:WorkDefinitionGuardInterceptor._guard_header",
+        "meta/core/yaml_loader.py:parse_validation_guards",
+        "meta/tools/domain_tx_bo_gate.py:_check_dtbo09"
+      ],
+      "tests": [
+        "meta/tests/declaration/test_validation_guards_registry.py",
+        "meta/tests/architecture/test_domain_rule_id_guards.py"
+      ],
+      "last_change": {
+        "commit": "c8fda9d4",
+        "date": "2026-12-24",
+        "author": "Dev Agent (V061 staging)",
+        "subject": "test(p2-b89): schema task_id/多态引用列类型修复，纳入 13 文件（PG 366P8S / SQLite 374P）"
+      }
+    },
+    {
       "id": "work_definition_item_requirement:deletion:restrict",
       "object_id": "work_definition_item_requirement",
       "kind": "deletion",
@@ -62827,6 +65786,43 @@
       }
     },
     {
+      "id": "work_definition_sequence:guard:work_definition_sequence",
+      "object_id": "work_definition_sequence",
+      "kind": "guard",
+      "schema": "work_definition_sequence.yaml",
+      "path": "validation_guards[0]",
+      "enabled": true,
+      "status": "enforced",
+      "domain": "other",
+      "layer": "L1_platform_schema",
+      "fingerprint": "0a36ea3f0b00c51f7daabef7806115731326ac3df592d83cb9fb47988d4dee78",
+      "summary": {
+        "type": "guard_rule",
+        "handler": "meta.services.work_definition_sequence_guard_interceptor:WorkDefinitionSequenceGuardInterceptor._guard",
+        "trigger": [
+          "before_create",
+          "before_update"
+        ],
+        "severity": "error",
+        "message": "work_definition_sequence 存量守卫不变量（DTBO-M7 元数据登记，执行语义不变）"
+      },
+      "consumers": [
+        "meta.services.work_definition_sequence_guard_interceptor:WorkDefinitionSequenceGuardInterceptor._guard",
+        "meta/core/yaml_loader.py:parse_validation_guards",
+        "meta/tools/domain_tx_bo_gate.py:_check_dtbo09"
+      ],
+      "tests": [
+        "meta/tests/declaration/test_validation_guards_registry.py",
+        "meta/tests/architecture/test_domain_rule_id_guards.py"
+      ],
+      "last_change": {
+        "commit": "d24fc071",
+        "date": "2026-12-23",
+        "author": "Dev Agent (V061 staging)",
+        "subject": "feat(masterdata): P2-2 目标三分类收口并清零 masterdata_target 基线"
+      }
+    },
+    {
       "id": "work_order:approval:approve",
       "object_id": "work_order",
       "kind": "approval",
@@ -62891,6 +65887,43 @@
       }
     },
     {
+      "id": "work_order:guard:outsourcing",
+      "object_id": "work_order",
+      "kind": "guard",
+      "schema": "work_order.yaml",
+      "path": "validation_guards[0]",
+      "enabled": true,
+      "status": "enforced",
+      "domain": "manufacturing",
+      "layer": "L1_platform_schema",
+      "fingerprint": "ebe23086cc2e5839c64dd5c43a33cbe54b6b29ab7476afcdf2e27a3f5f3118ce",
+      "summary": {
+        "type": "guard_rule",
+        "handler": "meta.services.outsourcing_guard_service:assert_time_entry_allowed",
+        "trigger": [
+          "before_create",
+          "before_update"
+        ],
+        "severity": "error",
+        "message": "outsourcing 存量守卫不变量（DTBO-M7 元数据登记，执行语义不变）"
+      },
+      "consumers": [
+        "meta.services.outsourcing_guard_service:assert_time_entry_allowed",
+        "meta/core/yaml_loader.py:parse_validation_guards",
+        "meta/tools/domain_tx_bo_gate.py:_check_dtbo09"
+      ],
+      "tests": [
+        "meta/tests/declaration/test_validation_guards_registry.py",
+        "meta/tests/architecture/test_domain_rule_id_guards.py"
+      ],
+      "last_change": {
+        "commit": "47ec9e74",
+        "date": "2026-12-24",
+        "author": "Dev Agent (V061 staging)",
+        "subject": "feat(meta): 领域事务 BO 状态目录与状态常量单源 M1（DTBO-03/04）"
+      }
+    },
+    {
       "id": "work_order:numbering:work_order_no",
       "object_id": "work_order",
       "kind": "numbering",
@@ -62926,13 +65959,15 @@
       "object_id": "work_order",
       "kind": "state_field_policy",
       "schema": "work_order.yaml",
-      "path": "state_field_policies[Cancelled]",
+      "path": "field_policies[5]",
       "enabled": true,
       "status": "enforced",
       "domain": "manufacturing",
       "layer": "L1_platform_schema",
-      "fingerprint": "e01ea5859774652f32854c3c46b9d34572608484ed066d4fc31a430eeb40aa6d",
-      "summary": {},
+      "fingerprint": "5adae414707804d9be312a0c046d77abdda92d9191587989a8aaa4b56c7f3c6d",
+      "summary": {
+        "effect": "readonly"
+      },
       "consumers": [
         "meta/services/field_policy_engine.py:FieldPolicyEngine"
       ],
@@ -62952,13 +65987,15 @@
       "object_id": "work_order",
       "kind": "state_field_policy",
       "schema": "work_order.yaml",
-      "path": "state_field_policies[Closed]",
+      "path": "field_policies[4]",
       "enabled": true,
       "status": "enforced",
       "domain": "manufacturing",
       "layer": "L1_platform_schema",
-      "fingerprint": "e45d45200dd936f4eae5532a6154f1127584f42837c4ff9af6830f53a27ad38a",
-      "summary": {},
+      "fingerprint": "e17a5e0e0e21f539b438ecfea66f19330bf8fe6da5f66e9a04fefee0ffbeb680",
+      "summary": {
+        "effect": "readonly"
+      },
       "consumers": [
         "meta/services/field_policy_engine.py:FieldPolicyEngine"
       ],
@@ -62978,13 +66015,15 @@
       "object_id": "work_order",
       "kind": "state_field_policy",
       "schema": "work_order.yaml",
-      "path": "state_field_policies[In Progress]",
+      "path": "field_policies[1]",
       "enabled": true,
       "status": "enforced",
       "domain": "manufacturing",
       "layer": "L1_platform_schema",
-      "fingerprint": "d366be173064fcdad7c4c49635356902bcd4c7e068042660efe825f23cd331f7",
-      "summary": {},
+      "fingerprint": "7842414460af289b7c505d45a6186003815914d8d66295142a71a1b424b22c25",
+      "summary": {
+        "effect": "readonly"
+      },
       "consumers": [
         "meta/services/field_policy_engine.py:FieldPolicyEngine"
       ],
@@ -63004,17 +66043,18 @@
       "object_id": "work_order",
       "kind": "state_field_policy",
       "schema": "work_order.yaml",
-      "path": "state_field_policies[New]",
+      "path": "field_policies[0]",
       "enabled": true,
       "status": "enforced",
       "domain": "manufacturing",
       "layer": "L1_platform_schema",
-      "fingerprint": "73ef856f7fdf0668da5415ba145d8bda9a02cb48652898952408e48c4aa02029",
+      "fingerprint": "293962cdd7bc8a3d7c0720786ebad0cb696f22b0156c9011ecedb6da4f22a5a4",
       "summary": {
-        "readonly": [
+        "fields": [
           "work_order_no",
           "opened_at"
-        ]
+        ],
+        "effect": "readonly"
       },
       "consumers": [
         "meta/services/field_policy_engine.py:FieldPolicyEngine"
@@ -63035,13 +66075,15 @@
       "object_id": "work_order",
       "kind": "state_field_policy",
       "schema": "work_order.yaml",
-      "path": "state_field_policies[Resolved]",
+      "path": "field_policies[3]",
       "enabled": true,
       "status": "enforced",
       "domain": "manufacturing",
       "layer": "L1_platform_schema",
-      "fingerprint": "11a19401c2324b925f981a727d94858aab18818574141bc6b1cc58b3e8c69ba2",
-      "summary": {},
+      "fingerprint": "f91cf4dbca0485fc08d95e83af1f81394691f7a6cae3cf70dd0605be297f35db",
+      "summary": {
+        "effect": "readonly"
+      },
       "consumers": [
         "meta/services/field_policy_engine.py:FieldPolicyEngine"
       ],
@@ -63061,13 +66103,77 @@
       "object_id": "work_order",
       "kind": "state_field_policy",
       "schema": "work_order.yaml",
-      "path": "state_field_policies[Waiting]",
+      "path": "field_policies[2]",
       "enabled": true,
       "status": "enforced",
       "domain": "manufacturing",
       "layer": "L1_platform_schema",
-      "fingerprint": "20457e5eef2482042bc3a804f90d4c9654bc1cbca5c9c36a9ff5e62d4d6456f0",
-      "summary": {},
+      "fingerprint": "d761ddb81d5153d6dcb5e9d8080991d8bed01fa063ad9a755ac803fcaba357b9",
+      "summary": {
+        "effect": "readonly"
+      },
+      "consumers": [
+        "meta/services/field_policy_engine.py:FieldPolicyEngine"
+      ],
+      "tests": [
+        "meta/tests/service/state/test_state_field_policy_all.py",
+        "meta/tests/service/field/test_field_policy.py"
+      ],
+      "last_change": {
+        "commit": "47ec9e74",
+        "date": "2026-12-24",
+        "author": "Dev Agent (V061 staging)",
+        "subject": "feat(meta): 领域事务 BO 状态目录与状态常量单源 M1（DTBO-03/04）"
+      }
+    },
+    {
+      "id": "work_order:state_field_policy:work_order_planned_qty_editor_required",
+      "object_id": "work_order",
+      "kind": "state_field_policy",
+      "schema": "work_order.yaml",
+      "path": "field_policies[7]",
+      "enabled": true,
+      "status": "enforced",
+      "domain": "manufacturing",
+      "layer": "L1_platform_schema",
+      "fingerprint": "ca692234a23394e872c8fe6da2b59dd5215b41d1f9338d277b06ca24c8f834b0",
+      "summary": {
+        "fields": [
+          "planned_qty"
+        ],
+        "effect": "required"
+      },
+      "consumers": [
+        "meta/services/field_policy_engine.py:FieldPolicyEngine"
+      ],
+      "tests": [
+        "meta/tests/service/state/test_state_field_policy_all.py",
+        "meta/tests/service/field/test_field_policy.py"
+      ],
+      "last_change": {
+        "commit": "47ec9e74",
+        "date": "2026-12-24",
+        "author": "Dev Agent (V061 staging)",
+        "subject": "feat(meta): 领域事务 BO 状态目录与状态常量单源 M1（DTBO-03/04）"
+      }
+    },
+    {
+      "id": "work_order:state_field_policy:work_order_planned_qty_viewer_readonly",
+      "object_id": "work_order",
+      "kind": "state_field_policy",
+      "schema": "work_order.yaml",
+      "path": "field_policies[6]",
+      "enabled": true,
+      "status": "enforced",
+      "domain": "manufacturing",
+      "layer": "L1_platform_schema",
+      "fingerprint": "5c2946e565622ab58d4d9f000154f0a3cfff88145921b2bdcd380f8ef6b20425",
+      "summary": {
+        "fields": [
+          "planned_qty"
+        ],
+        "effect": "readonly"
+      },
       "consumers": [
         "meta/services/field_policy_engine.py:FieldPolicyEngine"
       ],
@@ -63569,10 +66675,10 @@
         "meta/tests/service/deletion/test_deletion_service.py"
       ],
       "last_change": {
-        "commit": "b053d7ec",
-        "date": "2026-12-22",
+        "commit": "52bee9d3",
+        "date": "2026-12-25",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(masterdata): generate party merge registry and cover role references"
+        "subject": "feat(ptom): bucket task_kind, wire group_type check and enable full strict gate"
       }
     },
     {

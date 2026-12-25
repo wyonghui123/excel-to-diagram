@@ -902,38 +902,18 @@ ui_view_config:
 # reverse 的执行仍走 doc_effect / 红冲服务，本声明供 guard 与台账对齐。
 # [P3-lite 2026-12-05] 状态 × 字段矩阵（R-MM-03）：released 锁调拨日期与收发组织/库位
 # （发货回写字段不锁）；closed/reversed 终态整体只读；cancelled 锁身份维度。
+# [DTBO-M7 2026-12-25] 与 field_freezes 受限字段对齐（补 document_type_id）
 field_policies:
-  - id: transfer_order_draft_readonly
-    fields: [transfer_order_no]
-    when: {state: [draft]}
-    effect: readonly
-  - id: transfer_order_released_readonly
-    fields: [transfer_order_no, transfer_date, from_org_id, to_org_id, legal_entity_id, from_location_id, to_location_id, project_id, reversal_of_transfer_id]
-    when: {state: [released]}
-    effect: readonly
-  - id: transfer_order_closed_readonly
-    fields: [transfer_order_no, transfer_date, from_org_id, to_org_id, legal_entity_id, from_location_id, to_location_id, project_id, actual_ship_date, carrier_name, waybill_no, remark, reversal_of_transfer_id, approval_status, fulfillment_status]
-    when: {state: [closed]}
-    effect: readonly
-  - id: transfer_order_reversed_readonly
-    fields: [transfer_order_no, transfer_date, from_org_id, to_org_id, legal_entity_id, from_location_id, to_location_id, project_id, actual_ship_date, carrier_name, waybill_no, remark, reversal_of_transfer_id, approval_status, fulfillment_status]
-    when: {state: [reversed]}
-    effect: readonly
-  - id: transfer_order_cancelled_readonly
-    fields: [transfer_order_no, transfer_date, from_org_id, to_org_id, legal_entity_id, from_location_id, to_location_id, project_id, reversal_of_transfer_id]
-    when: {state: [cancelled]}
-    effect: readonly
-
+  - {id: transfer_order_draft_readonly, fields: [transfer_order_no], when: {state: [draft]}, effect: readonly}
+  - {id: transfer_order_released_readonly, fields: [transfer_order_no, transfer_date, from_org_id, to_org_id, legal_entity_id, from_location_id, to_location_id, project_id, reversal_of_transfer_id, document_type_id], when: {state: [released]}, effect: readonly}
+  - {id: transfer_order_closed_readonly, fields: [transfer_order_no, transfer_date, from_org_id, to_org_id, legal_entity_id, from_location_id, to_location_id, project_id, actual_ship_date, carrier_name, waybill_no, remark, reversal_of_transfer_id, approval_status, fulfillment_status, document_type_id], when: {state: [closed]}, effect: readonly}
+  - {id: transfer_order_reversed_readonly, fields: [transfer_order_no, transfer_date, from_org_id, to_org_id, legal_entity_id, from_location_id, to_location_id, project_id, actual_ship_date, carrier_name, waybill_no, remark, reversal_of_transfer_id, approval_status, fulfillment_status, document_type_id], when: {state: [reversed]}, effect: readonly}
+  - {id: transfer_order_cancelled_readonly, fields: [transfer_order_no, transfer_date, from_org_id, to_org_id, legal_entity_id, from_location_id, to_location_id, project_id, reversal_of_transfer_id, document_type_id], when: {state: [cancelled]}, effect: readonly}
 # [CAP-32] R-TO-5：下达后头字段冻结（变更感知）；状态口径 = 本单 status。
+# [DTBO-M7 2026-12-25] 按 released/cancelled 与 closed/reversed 对齐 field_policies 受限集合
 field_freezes:
-  - id: transfer_order_header_locked_after_release
-    fields: [document_type_id, transfer_date, from_org_id, to_org_id,
-             legal_entity_id]
-    when:
-      state: [released, closed, cancelled, reversed]
-    effect: readonly
-    rule: TO_FIELD_IMMUTABLE
-
+  - {id: transfer_order_header_locked_after_release, fields: [transfer_order_no, transfer_date, from_org_id, to_org_id, legal_entity_id, from_location_id, to_location_id, project_id, reversal_of_transfer_id, document_type_id], when: {state: [released, cancelled]}, effect: readonly, rule: TO_FIELD_IMMUTABLE}
+  - {id: transfer_order_terminal_locked, fields: [transfer_order_no, transfer_date, from_org_id, to_org_id, legal_entity_id, from_location_id, to_location_id, project_id, actual_ship_date, carrier_name, waybill_no, remark, reversal_of_transfer_id, approval_status, fulfillment_status, document_type_id], when: {state: [closed, reversed]}, effect: readonly, rule: TO_FIELD_IMMUTABLE}
 states:
   - code: draft
     label: "草稿"
@@ -1324,3 +1304,7 @@ action_runtime:
             allocations: {type: array, items: {type: integer}}
         message: {type: string}
         code: {type: string}
+
+validation_guards:
+  - {id: "transfer_order", type: "guard_rule", handler: "meta.services.transfer_order_guard_interceptor:TransferOrderGuardInterceptor._guard", trigger: [before_create, before_update], severity: "error", message: "transfer_order 存量守卫不变量（DTBO-M7 元数据登记，执行语义不变）"}
+  - {id: "transfer_order_2", type: "guard_rule", handler: "meta.services.transfer_order_guard_service:TransferOrderGuardService.validate_create", trigger: [before_create, before_update], severity: "error", message: "transfer_order 存量守卫不变量（DTBO-M7 元数据登记，执行语义不变）"}

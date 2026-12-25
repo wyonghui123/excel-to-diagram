@@ -440,6 +440,11 @@ rules:
 doc_effect:
   id: default
   reversal:
+    mode: red_reverse
+    commitment: no_revert
+    close_guard: false
+    reason_required: false
+    edges: []
     from_states: [posted]
     to_state: reversed
     idempotent_states: [reversed]

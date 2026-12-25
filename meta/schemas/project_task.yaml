@@ -560,3 +560,7 @@ category_config:
   update_permission: project_task:update
   delete_permission: project_task:delete
   owner_auto_permission: false
+
+validation_guards:
+  - {id: "project_task", type: "guard_rule", handler: "meta.services.project_task_guard:assert_task_scope", trigger: [before_create, before_update], severity: "error", message: "project_task 存量守卫不变量（DTBO-M7 元数据登记，执行语义不变）"}
+  - {id: "project_task_2", type: "guard_rule", handler: "meta.services.project_task_guard_interceptor:ProjectTaskGuardInterceptor.before_action", trigger: [before_create, before_update], severity: "error", message: "project_task 存量守卫不变量（DTBO-M7 元数据登记，执行语义不变）"}

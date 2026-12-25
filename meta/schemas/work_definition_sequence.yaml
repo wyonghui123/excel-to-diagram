@@ -390,3 +390,6 @@ master_data_profile:
   domain: manufacturing
   owner: masterdata.manufacturing
   sharing: tenant
+
+validation_guards:
+  - {id: "work_definition_sequence", type: "guard_rule", handler: "meta.services.work_definition_sequence_guard_interceptor:WorkDefinitionSequenceGuardInterceptor._guard", trigger: [before_create, before_update], severity: "error", message: "work_definition_sequence 存量守卫不变量（DTBO-M7 元数据登记，执行语义不变）"}

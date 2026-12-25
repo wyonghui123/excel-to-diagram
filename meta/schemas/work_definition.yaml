@@ -645,3 +645,6 @@ mastered_by:
     source: "*"
     compose: [most_recent, tiebreaker_keep_local]
     on_conflict: manual
+
+validation_guards:
+  - {id: "work_definition", type: "guard_rule", handler: "meta.services.work_definition_guard_interceptor:WorkDefinitionGuardInterceptor._guard_header", trigger: [before_create, before_update], severity: "error", message: "work_definition 存量守卫不变量（DTBO-M7 元数据登记，执行语义不变）"}

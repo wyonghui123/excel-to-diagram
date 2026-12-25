@@ -873,6 +873,11 @@ doc_effect:
       - name: rebate_settlement_credit_note
       - name: rebate_settlement_debit_note
   reversal:
+    mode: red_reverse
+    commitment: no_revert
+    close_guard: false
+    reason_required: false
+    edges: []
     from_states: [posted]
     to_state: reversed
     idempotent_states: [reversed]

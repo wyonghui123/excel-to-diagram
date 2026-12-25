@@ -667,3 +667,6 @@ category_config:
   update_permission: batch:update
   delete_permission: batch:delete
   owner_auto_permission: false
+
+validation_guards:
+  - {id: "batch", type: "guard_rule", handler: "meta.services.batch_guard_interceptor:BatchGuardInterceptor._guard", trigger: [before_create, before_update], severity: "error", message: "batch 存量守卫不变量（DTBO-M7 元数据登记，执行语义不变）"}

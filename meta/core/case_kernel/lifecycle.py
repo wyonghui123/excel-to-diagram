@@ -35,7 +35,9 @@ class CaseLifecycleError(Exception):
 # Case 状态机（固定，不可配置 —— spec §5.1）
 # ─────────────────────────────────────────────────────────────────────────────
 
-CASE_STATUSES = ('draft', 'open', 'in_progress', 'resolved', 'closed', 'cancelled')
+from meta.generated.state_codes import states_of as _states_of
+
+CASE_STATUSES = _states_of('case')
 
 #: 终态：closed 仅允许 reopen（→ open），cancelled 无出边
 CASE_TERMINAL_STATUSES: FrozenSet[str] = frozenset({'cancelled'})
@@ -53,8 +55,7 @@ CASE_TRANSITIONS: Dict[str, FrozenSet[str]] = {
 # CaseAction 状态机（固定 —— spec §5.3）
 # ─────────────────────────────────────────────────────────────────────────────
 
-ACTION_STATUSES = ('proposed', 'approval_pending', 'approved', 'rejected',
-                   'executing', 'executed', 'failed', 'cancelled')
+ACTION_STATUSES = _states_of('case_action')
 
 #: 终结动作状态：rejected / executed / cancelled
 ACTION_TERMINAL_STATUSES: FrozenSet[str] = frozenset(

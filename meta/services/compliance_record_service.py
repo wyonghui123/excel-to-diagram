@@ -67,7 +67,6 @@ COMPLIANCE_REASON_CODES = (
     SAFETY_PERMIT_SUSPENDED,
 )
 
-_BACKGROUND_STATUSES = ('requested', 'in_progress', 'completed', 'cancelled')
 _BACKGROUND_RESULTS = ('pass', 'conditional', 'fail')
 _HEALTH_EXAM_TYPES = ('pre_employment', 'periodic', 'post_transfer', 'exit')
 _HEALTH_FITNESS = ('fit', 'fit_with_restriction', 'unfit')

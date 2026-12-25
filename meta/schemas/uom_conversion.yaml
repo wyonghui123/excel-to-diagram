@@ -259,3 +259,7 @@ category_config:
   update_permission: uom_conversion:update
   delete_permission: uom_conversion:delete
   owner_auto_permission: false
+
+validation_guards:
+  - {id: "uom_conversion", type: "guard_rule", handler: "meta.services.uom_conversion_guard_interceptor:UomConversionGuardInterceptor.before_action", trigger: [before_create, before_update], severity: "error", message: "uom_conversion 存量守卫不变量（DTBO-M7 元数据登记，执行语义不变）"}
+  - {id: "item_immutable_after_posting", type: "guard_rule", handler: "meta.services.uom_conversion_guard_service:UomConversionGuardService.validate_conversion_write", trigger: [before_create, before_update], severity: "error", message: "过账后计量单位不可修改"}

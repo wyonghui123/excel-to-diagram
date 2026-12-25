@@ -162,6 +162,9 @@ def scan_approval_block(data: Dict[str, Any], source: str = '',
     if not isinstance(approval, dict):
         issues.append((source, 'approval', 'approval 必须是映射'))
         return issues
+    # [DTBO-M7 2026-12-25] 仅审批决策豁免声明（approval.exemption）不要求审批表
+    if approval and set(approval.keys()) <= {'exemption'}:
+        return issues
 
     table = approval.get('table')
     if not isinstance(table, str) or not table.strip():

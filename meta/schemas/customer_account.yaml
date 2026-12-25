@@ -653,3 +653,6 @@ master_data_profile:
     - default_payment_term_id
     - default_incoterm_code
     - default_rate_table_id
+
+validation_guards:
+  - {id: "party_account", type: "guard_rule", handler: "meta.services.party_account_guard_interceptor:PartyAccountGuardInterceptor._guard", trigger: [before_create, before_update], severity: "error", message: "party_account 存量守卫不变量（DTBO-M7 元数据登记，执行语义不变）"}

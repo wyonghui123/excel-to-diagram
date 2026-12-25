@@ -807,3 +807,13 @@ category_config:
   update_permission: project:time_entry_update
   delete_permission: project:time_entry_delete
   owner_auto_permission: false
+
+# [DTBO-M7 2026-12-25] 审批候选决策豁免迁入对象声明（原 governance approval.decision_exemptions）
+approval:
+  exemption:
+    decision: "external_sync_exempt"
+    reason: "time_entry.approval_status 由 HCM 外部同步维护，spec 已登记豁免"
+    owner: "platform-governance"
+    expires_on: "2027-06-30"
+    approved_by: "platform-governance"
+    decision_ref: "DTBO-M3-2026-12-25"

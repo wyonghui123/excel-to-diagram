@@ -380,3 +380,13 @@ ui_view_config:
         type: association
         order: 20
         association: supplier_form_answer
+
+# [DTBO-M7 2026-12-25] 审批候选决策豁免迁入对象声明（原 governance approval.decision_exemptions）
+approval:
+  exemption:
+    decision: "custom_domain_approval"
+    reason: "提交/接受/拒绝由供应商表单评估流程与评分服务承接，非通用审批任务"
+    owner: "platform-governance"
+    expires_on: "2027-06-30"
+    approved_by: "platform-governance"
+    decision_ref: "DTBO-M3-2026-12-25"

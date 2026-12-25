@@ -43,8 +43,6 @@ EVENT_ENTITY = 'journey'
 #: §3.5 旅程类型
 JOURNEY_TYPES = frozenset({'onboarding', 'offboarding', 'transfer', 'mobility'})
 
-#: 旅程状态（平台补充，见 journey.yaml 偏差登记③）
-JOURNEY_STATUSES = frozenset({'draft', 'in_progress', 'on_hold', 'completed', 'cancelled'})
 
 #: 未完成任务状态：命中即视为「任务尚未闭环」
 OPEN_TASK_STATUSES = frozenset({'pending', 'in_progress', 'blocked'})

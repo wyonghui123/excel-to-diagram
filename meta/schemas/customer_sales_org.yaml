@@ -529,3 +529,7 @@ ui_view_config:
       - title: 其他
         columns:
           - fields: [description]
+
+validation_guards:
+  - {id: "customer_sales_org", type: "guard_rule", handler: "meta.services.customer_sales_org_guard_interceptor:CustomerSalesOrgGuardInterceptor._guard", trigger: [before_create, before_update], severity: "error", message: "customer_sales_org 存量守卫不变量（DTBO-M7 元数据登记，执行语义不变）"}
+  - {id: "customer_sales_org_2", type: "guard_rule", handler: "meta.services.customer_sales_org_guard_service:CustomerSalesOrgGuardService.validate_write", trigger: [before_create, before_update], severity: "error", message: "customer_sales_org 存量守卫不变量（DTBO-M7 元数据登记，执行语义不变）"}

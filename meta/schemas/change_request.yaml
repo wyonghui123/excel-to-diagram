@@ -626,3 +626,13 @@ action_runtime:
         change_request_id: {type: integer}
         id: {type: integer}
     output_schema: *cr_envelope
+
+# [DTBO-M7 2026-12-25] 审批候选决策豁免迁入对象声明（原 governance approval.decision_exemptions）
+approval:
+  exemption:
+    decision: "custom_domain_approval"
+    reason: "draft→submitted→approved/rejected→applied 由 change_request 域状态机与变更服务承接审批判定"
+    owner: "platform-governance"
+    expires_on: "2027-06-30"
+    approved_by: "platform-governance"
+    decision_ref: "DTBO-M3-2026-12-25"

@@ -70,7 +70,7 @@ def test_generated_rule_catalog_in_sync_and_constants_usable():
 
 def test_reversal_profiles_single_source_and_facade():
     profiles = reversal_contract.get_all_profiles()
-    assert len(profiles) == 9
+    assert len(profiles) == 12
     assert reversal_profiles.get_profile('receipt')['mode'] == 'red_reverse'
     # 惰性 facade 不再持有字典字面量
     assert reversal_profiles.REVERSAL_PROFILES['shipment']['mode'] == 'counter'
@@ -80,7 +80,10 @@ def test_reversal_profiles_single_source_and_facade():
         pass
     else:
         raise AssertionError('未声明档位必须 KeyError')
-    assert reversal_contract.get_profile('grir_accrual_run') is None
+    # [DTBO-M7] grir_accrual_run / rebate_accrual / rebate_settlement 档位已迁入 schema
+    assert reversal_contract.get_profile('grir_accrual_run')['mode'] == 'red_reverse'
+    assert reversal_contract.get_profile('rebate_accrual')['mode'] == 'red_reverse'
+    assert reversal_contract.get_profile('rebate_settlement')['mode'] == 'red_reverse'
     # 两个委派对象档位来自 doc_effect.reversal_profile
     assert reversal_contract.get_profile('transfer_shipment')['mode'] == 'counter'
     assert reversal_contract.get_profile('inventory_count')['mode'] == 'red_reverse'

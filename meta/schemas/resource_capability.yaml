@@ -316,3 +316,6 @@ ui_view_config:
       - title: 认证与核实
         columns:
           - fields: [certification_ref, verified_by, verified_at]
+
+validation_guards:
+  - {id: "resource_capability", type: "guard_rule", handler: "meta.services.resource_capability_guard:ResourceCapabilityGuardInterceptor.before_action", trigger: [before_create, before_update], severity: "error", message: "resource_capability 存量守卫不变量（DTBO-M7 元数据登记，执行语义不变）"}

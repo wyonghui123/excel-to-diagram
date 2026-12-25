@@ -148,6 +148,8 @@ validation_guards:
     trigger: [after_create, after_update]
     severity: error
     message: "采购订单写入后重算金额 / 取价 / 取消级联"
+  - {id: "consignment_line_anchor", type: "guard_rule", handler: "meta.services.consignment_guard_interceptor:ConsignmentGuardInterceptor.before_action", trigger: [before_create, before_update], severity: "error", message: "寄售行锚点规则（跨对象守卫）"}
+  - {id: "non_consignment_line_anchor_forbidden", type: "guard_rule", handler: "meta.services.consignment_guard_interceptor:ConsignmentGuardInterceptor.before_action", trigger: [before_create, before_update], severity: "error", message: "非寄售行锚点禁止规则（跨对象守卫）"}
 
 table_name: purchase_orders
 exchangeable: true

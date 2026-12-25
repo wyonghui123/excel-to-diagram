@@ -924,3 +924,13 @@ master_data_profile:
   domain: contract
   owner: masterdata.contract
   sharing: tenant
+
+# [DTBO-M7 2026-12-25] 审批候选决策豁免迁入对象声明（原 governance approval.decision_exemptions）
+approval:
+  exemption:
+    decision: "custom_domain_approval"
+    reason: "approve/release/close 由返利合同状态机与反利服务承接，approval_required 为域内开关"
+    owner: "platform-governance"
+    expires_on: "2027-06-30"
+    approved_by: "platform-governance"
+    decision_ref: "DTBO-M3-2026-12-25"

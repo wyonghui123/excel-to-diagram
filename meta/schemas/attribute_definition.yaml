@@ -534,3 +534,6 @@ ui_view_config:
         filterable: true
         filter_type: select
         render_as: tag
+
+validation_guards:
+  - {id: "attribute", type: "guard_rule", handler: "meta.services.attribute_guard_interceptor:AttributeGuardInterceptor.before_action", trigger: [before_create, before_update], severity: "error", message: "attribute 存量守卫不变量（DTBO-M7 元数据登记，执行语义不变）"}

@@ -830,3 +830,7 @@ action_runtime:
         service_request_id: {type: integer}
         id: {type: integer}
     output_schema: *sr_envelope
+
+validation_guards:
+  - {id: "demand_entry", type: "guard_rule", handler: "meta.services.demand_entry_guard_interceptor:DemandEntryGuardInterceptor.before_action", trigger: [before_create, before_update], severity: "error", message: "demand_entry 存量守卫不变量（DTBO-M7 元数据登记，执行语义不变）"}
+  - {id: "self_service_fulfill", type: "guard_rule", handler: "meta.services.self_service_fulfill_interceptor:SelfServiceFulfillInterceptor.before_action", trigger: [before_create, before_update], severity: "error", message: "self_service_fulfill 存量守卫不变量（DTBO-M7 元数据登记，执行语义不变）"}

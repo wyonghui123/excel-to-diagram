@@ -35,7 +35,9 @@ MIN_SKILL_LEVEL = 1
 MAX_SKILL_LEVEL = 5
 
 SKILL_CATEGORIES = ('trade', 'certification', 'language', 'soft')
-SKILL_STATUSES = ('active', 'inactive')
+_SKILL_ACTIVE = 'active'
+_SKILL_INACTIVE = 'inactive'
+SKILL_STATUSES = (_SKILL_ACTIVE, _SKILL_INACTIVE)
 SKILL_TYPES = ('specialist', 'capability', 'technology', 'knowledge')
 #: 人员技能等级来源（migrated 仅历史回填写入）
 LEVEL_SOURCES = ('self_declared', 'evidence_computed', 'hr_adjusted', 'migrated')

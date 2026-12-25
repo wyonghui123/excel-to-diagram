@@ -37,7 +37,9 @@ LIABILITY_MODES: Tuple[str, ...] = ('none', 'optional', 'required')
 LIABILITY_PARTY_TYPES: Tuple[str, ...] = (
     'supplier', 'customer', 'carrier', 'internal', 'insurer', 'none')
 
-CASE_TYPE_STATUSES: Tuple[str, ...] = ('active', 'inactive')
+_CASE_TYPE_ACTIVE = 'active'
+_CASE_TYPE_INACTIVE = 'inactive'
+CASE_TYPE_STATUSES: Tuple[str, ...] = (_CASE_TYPE_ACTIVE, _CASE_TYPE_INACTIVE)
 
 #: 内核保留动作：效果验证，不列入 allowed_action_codes，不受其限制（§5.6）
 RESERVED_VERIFICATION_ACTION = 'effectiveness_verify'

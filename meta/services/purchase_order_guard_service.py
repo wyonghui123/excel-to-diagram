@@ -52,12 +52,16 @@ def _allocation_table() -> str:
 
 SCOPE_BO = 'purchase_order'
 
-ORDER_STATUSES = ('draft', 'submitted', 'confirmed', 'closed', 'cancelled')
-LINE_STATUSES = ('open', 'closed', 'cancelled')
-SCHEDULE_STATUSES = ('planned', 'confirmed', 'completed', 'cancelled')
+from meta.generated.state_codes import states_of as _states_of
+ORDER_STATUSES = _states_of('purchase_order')
+_PO_SCHEDULE_PLANNED = 'planned'
+_PO_SCHEDULE_CONFIRMED = 'confirmed'
+_PO_SCHEDULE_COMPLETED = 'completed'
+_PO_SCHEDULE_CANCELLED = 'cancelled'
+SCHEDULE_STATUSES = (_PO_SCHEDULE_PLANNED, _PO_SCHEDULE_CONFIRMED,
+                     _PO_SCHEDULE_COMPLETED, _PO_SCHEDULE_CANCELLED)
 #: G-11 服务进度口径：数量 / 金额 / 百分比（订单行 service_progress_basis）
 SERVICE_PROGRESS_BASES = ('qty', 'amount', 'percent')
-ALLOCATION_STATUSES = ('active', 'reversed')
 #: 项目任务守卫（G15 G1-G3）：只有可执行的 activity 任务允许挂分配
 TASK_TABLE = 'project_tasks'
 TASK_TYPE_ACTIVITY = 'activity'

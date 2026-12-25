@@ -638,3 +638,7 @@ category_config:
   update_permission: supplier_item_info:update
   delete_permission: supplier_item_info:delete
   owner_auto_permission: false
+
+validation_guards:
+  - {id: "supplier_item_info", type: "guard_rule", handler: "meta.services.supplier_item_info_guard_interceptor:SupplierItemInfoGuardInterceptor._guard", trigger: [before_create, before_update], severity: "error", message: "supplier_item_info 存量守卫不变量（DTBO-M7 元数据登记，执行语义不变）"}
+  - {id: "supplier_item_info_2", type: "guard_rule", handler: "meta.services.supplier_item_info_guard_service:SupplierItemInfoGuardService.validate_write", trigger: [before_create, before_update], severity: "error", message: "supplier_item_info 存量守卫不变量（DTBO-M7 元数据登记，执行语义不变）"}

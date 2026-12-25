@@ -117,9 +117,12 @@ def test_repository_validation_guards_registry_is_consistent():
         (ROOT / 'meta' / 'schemas' / 'sales_order.yaml')
         .read_text(encoding='utf-8'))
     ids = [item['id'] for item in sales_order['validation_guards']]
-    assert len(ids) == 13
-    assert ids[0] == 'w0_r1_order_no_immutable'
-    assert ids[-1] == 'w0_r13_exchange_rate_date_required'
+    pilot_ids = [item for item in ids if item.startswith('w0_r')]
+    assert len(pilot_ids) == 13
+    assert pilot_ids[0] == 'w0_r1_order_no_immutable'
+    assert pilot_ids[-1] == 'w0_r13_exchange_rate_date_required'
+    # [DTBO-M7] 追加客户信用/修订守卫登记
+    assert {'customer_credit', 'revision'} <= set(ids)
     for item in sales_order['validation_guards']:
         ok, _module = gate.resolve_guard_handler(ROOT, item['handler'])
         assert ok, item
@@ -134,18 +137,18 @@ def test_repository_validation_guards_registry_is_consistent():
     assert any('validate_order_write' in consumer
                for consumer in w0_r1['consumers'])
     assert w0_r1['tests']
-    assert catalog['summary']['by_kind']['guard'] == len(guard_items) == 45
+    assert catalog['summary']['by_kind']['guard'] == len(guard_items) == 123
 
-    # 基线只减：试点模块已移出 baseline，扫描集合 = 基线 ∪ 试点
+    # [DTBO-M7] 存量守卫基线已清零：全部 guard/interceptor 模块在对象 YAML 登记
     config = yaml.safe_load(
         (ROOT / 'meta' / 'config' / 'domain_tx_bo_governance.yaml')
         .read_text(encoding='utf-8'))
     baseline_modules = {entry['object']
                         for entry in config['guards']['modules_baseline']}
     scanned = set(gate.scan_guard_modules(ROOT))
+    assert baseline_modules == set()
     assert set(PILOT_MODULES) <= scanned
-    assert not (baseline_modules & set(PILOT_MODULES))
-    assert scanned - baseline_modules == set(PILOT_MODULES)
+    assert scanned - baseline_modules == scanned
 
 
 def test_yaml_loader_delegates_trigger_vocabulary():

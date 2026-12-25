@@ -310,7 +310,7 @@ def _approval_candidates():
 def test_approval_decision_registry_covers_all_candidates():
     """[DTBO-07 M3] 决策豁免元数据化：读治理配置 approval.decision_exemptions。"""
     registry = approval_meta_loader.decision_exemptions()
-    assert len(registry) == 18, sorted(registry)
+    assert len(registry) == 15, sorted(registry)
     valid_decisions = {'custom_domain_approval', 'action_name_only',
                        'child_of_approval_header', 'external_sync_exempt'}
     hygiene = ('owner', 'reason', 'expires_on', 'approved_by', 'decision_ref')

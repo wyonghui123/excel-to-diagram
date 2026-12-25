@@ -35,7 +35,8 @@ CONSENT_TYPES = (
 MARKETING_CONSENT_TYPES = (
     'marketing_sms', 'marketing_push', 'marketing_email',
 )
-CONSENT_STATUSES = ('granted', 'revoked')
+from meta.generated.state_codes import states_of as _states_of
+CONSENT_STATUSES = _states_of('member_consent')
 
 
 class MemberConsentService:

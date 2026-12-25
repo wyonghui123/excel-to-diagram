@@ -116,7 +116,7 @@ def approval_declaration(object_type: str) -> Dict[str, Any]:
 
 
 def decision_exemptions() -> Dict[str, Dict[str, Any]]:
-    """审批候选决策豁免只读视图（治理配置唯一真源，返回副本防改缓存）。"""
+    """审批候选决策豁免只读视图（治理配置 + 对象 YAML approval.exemption 合并）。"""
     global _decision_cache
     if _decision_cache is not None:
         return {key: dict(value) for key, value in _decision_cache.items()}
@@ -132,6 +132,30 @@ def decision_exemptions() -> Dict[str, Dict[str, Any]]:
         normalized = dict(entry)
         normalized['object'] = key
         entries[key] = normalized
+    # [DTBO-M7 2026-12-25] YAML approval.exemption 为对象级单一事实（配置台账可清零）
+    if os.path.isdir(_SCHEMA_DIR):
+        for filename in sorted(os.listdir(_SCHEMA_DIR)):
+            if not filename.endswith('.yaml') or filename.startswith('_'):
+                continue
+            path = os.path.join(_SCHEMA_DIR, filename)
+            try:
+                with open(path, 'r', encoding='utf-8') as handle:
+                    raw = yaml.safe_load(handle) or {}
+            except Exception:  # noqa: BLE001
+                continue
+            if not isinstance(raw, dict):
+                continue
+            approval = raw.get('approval')
+            exemption = approval.get('exemption') if isinstance(approval, dict) else None
+            if not isinstance(exemption, dict) or not exemption.get('decision'):
+                continue
+            key = str(raw.get('id') or filename[:-5]).strip()
+            if not key:
+                continue
+            normalized = dict(exemption)
+            normalized['object'] = key
+            normalized.setdefault('source', 'yaml')
+            entries.setdefault(key, normalized)
     _decision_cache = entries
     return {key: dict(value) for key, value in entries.items()}
 

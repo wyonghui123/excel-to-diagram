@@ -233,6 +233,10 @@ def validate_approval(
             continue
 
         object_id = str(getattr(meta_object, 'id', '') or '')
+        # [DTBO-M7 2026-12-25] 仅审批决策豁免声明（approval.exemption）不要求审批表
+        if not str(raw.get('table') or '') and isinstance(
+                raw.get('exemption'), dict) and raw['exemption'].get('decision'):
+            continue
         table = str(raw.get('table') or '')
         if not table or table not in table_names:
             errors.append(DeclarationError(

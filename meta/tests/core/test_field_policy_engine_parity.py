@@ -109,13 +109,18 @@ def test_state_all_matches_any_state_and_none_context():
     assert {'status', 'total_claimed_amount'} <= readonly_fields('expense_claim', None)
 
 
-def test_mapping_form_objects_are_covered_by_engine():
-    """mapping 形态对象（legacy）同样走归一模型求值，无私有解析分支。"""
+def test_migrated_list_objects_are_covered_by_engine():
+    """[DTBO-M7] 原 mapping 形态 3 对象已迁列表形态，仍走归一模型求值。"""
     for object_id in ('sales_order', 'vendor_invoice', 'work_order'):
         doc = load_declaration(object_id)
-        assert isinstance(doc, dict) and isinstance(doc.get('field_policies'), dict)
+        assert isinstance(doc, dict) and isinstance(doc.get('field_policies'), list)
+        assert 'state_field_policies' not in doc
         for state in _states_for(doc) + [None]:
             assert readonly_fields(object_id, state) == _expected_readonly(doc, state)
+        # 原映射角色规则等价迁入列表形态（viewer/editor）
+        role_entries = [item for item in doc['field_policies']
+                        if (item.get('when') or {}).get('role')]
+        assert role_entries, object_id
 
 
 @pytest.mark.parametrize('state', ['posted', 'reversed'])

@@ -1588,3 +1588,17 @@ action_runtime:
         reason: {type: string}
         reversal_date: {type: string}
     output_schema: *ci_output
+
+# [DTBO-M7 2026-12-25] 审批候选决策豁免迁入对象声明（原 governance approval.decision_exemptions）
+approval:
+  exemption:
+    decision: "action_name_only"
+    reason: "submit 仅将草稿提交为 submitted 供开票过账，无独立审批决策流；红冲/过账由发票域编排"
+    owner: "platform-governance"
+    expires_on: "2027-06-30"
+    approved_by: "platform-governance"
+    decision_ref: "DTBO-M3-2026-12-25"
+
+validation_guards:
+  - {id: "customer_invoice_guard_mixin", type: "guard_rule", handler: "meta.services.customer_invoice.guard_mixin:InvoiceGuardMixin._assert_header_totals", trigger: [before_create, before_update], severity: "error", message: "customer_invoice_guard_mixin 存量守卫不变量（DTBO-M7 元数据登记，执行语义不变）"}
+  - {id: "customer_invoice", type: "guard_rule", handler: "meta.services.customer_invoice_guard_interceptor:CustomerInvoiceGuardInterceptor._guard_header", trigger: [before_create, before_update], severity: "error", message: "customer_invoice 存量守卫不变量（DTBO-M7 元数据登记，执行语义不变）"}

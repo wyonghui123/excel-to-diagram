@@ -309,7 +309,8 @@ SCHEDULE_KINDS_ENABLED = ('delivery', 'billing', 'service')
 # [p2 B9.1 2026-12-16] 单据行禁止 YAML 状态机声明；R-SCH-9 状态图由本服务
 # 内联校验，与 sales_order_schedule.yaml 的 states 词表一致（planned/confirmed
 # 可走向终态 completed/cancelled，终态不可回退或复活）。
-SCHEDULE_STATES = ('planned', 'confirmed', 'completed', 'cancelled')
+from meta.generated.state_codes import states_of as _states_of
+SCHEDULE_STATES = _states_of('sales_order_schedule')
 SCHEDULE_TRANSITIONS = {
     'planned': ('confirmed', 'cancelled'),
     'confirmed': ('completed', 'cancelled'),
@@ -439,22 +440,8 @@ class SalesOrderGuardService(ServiceGuard):
                     '（billing_status=none），按 D46 放行并记审计',
                     data.get('id'))
 
-        # R8：非草稿后禁止改 order_no / document_type_id / currency_id
-        # （声明：sales_order.yaml › field_freezes › field_frozen_after_draft）
-        if old_status and old_status != DRAFT:
-            assert_unlocked(
-                data, old,
-                policies=policies_for(
-                    ORDER_OBJECT, rule='field_frozen_after_draft'),
-                context={'state': old_status},
-                comparator=_text_same,
-                error_factory=lambda field, rule: SalesOrderGuardError(
-                    t('validation.sales_order.field_frozen_after_draft',
-                      status=old_status, field_name=field),
-                    field_name=field,
-                    rule=rule or 'field_frozen_after_draft'))
-
         # R9：确认后汇率快照冻结（汇率 / 汇率类型 / 汇率日期）
+        # [DTBO-M7] 先于 R8 通用冻结判定，保持既有错误码 exchange_rate_frozen。
         if old_status in _CONFIRMED_STATES:
             new_rate = as_float(data.get('exchange_rate'))
             old_rate = as_float(old.get('exchange_rate'))
@@ -470,6 +457,21 @@ class SalesOrderGuardService(ServiceGuard):
                     raise SalesOrderGuardError(
                         t('validation.sales_order.exchange_rate_frozen'),
                         field_name=field, rule='exchange_rate_frozen')
+
+        # R8：非草稿后禁止改 order_no / document_type_id / currency_id 等锁定字段
+        # （声明：sales_order.yaml › field_freezes › field_frozen_after_draft）
+        if old_status and old_status != DRAFT:
+            assert_unlocked(
+                data, old,
+                policies=policies_for(
+                    ORDER_OBJECT, rule='field_frozen_after_draft'),
+                context={'state': old_status},
+                comparator=_text_same,
+                error_factory=lambda field, rule: SalesOrderGuardError(
+                    t('validation.sales_order.field_frozen_after_draft',
+                      status=old_status, field_name=field),
+                    field_name=field,
+                    rule=rule or 'field_frozen_after_draft'))
 
         # W0-R13：存在折算（exchange_rate != 1）时汇率日期必填；本币 rate = 1 允许留空
         effective_rate = as_float(data.get('exchange_rate')) if 'exchange_rate' in data \
