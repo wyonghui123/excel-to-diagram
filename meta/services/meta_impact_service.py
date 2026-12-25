@@ -171,6 +171,22 @@ class MetaImpactService:
                     refs.append(self._ref('state_field_policy',
                                           '{0}.{1}'.format(state, kind),
                                           'state={0}'.format(state)))
+        # [DTBO-M6/M7] 列表形态 field_policies 统一走归一模型，避免影响面漏报。
+        from meta.core.field_policy_model import (
+            SOURCE_FIELD_POLICIES, normalize_field_policies)
+        for entry in normalize_field_policies(obj).entries:
+            if entry.source_mechanism != SOURCE_FIELD_POLICIES:
+                continue
+            if entry.freeze_all:
+                matched = field_id not in entry.except_fields
+            else:
+                matched = field_id in entry.fields
+            if not matched:
+                continue
+            refs.append(self._ref(
+                'state_field_policy',
+                entry.rule_key or entry.policy_id or 'field_policies',
+                'field={0}; effect={1}'.format(field_id, entry.effect)))
         return refs
 
     def _relation_refs(self, obj: Any, field_id: str) -> List[Dict[str, Any]]:

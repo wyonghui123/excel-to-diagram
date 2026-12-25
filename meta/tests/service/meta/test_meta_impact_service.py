@@ -24,6 +24,10 @@ from meta.core.models_ui_config import (
     UIListViewConfig,
     UIViewConfig,
 )
+from meta.core.field_policy_model import (
+    SOURCE_FIELD_POLICIES,
+    NormalizedFieldPolicy,
+)
 from meta.services.meta_impact_service import MetaImpactService
 
 
@@ -120,6 +124,25 @@ def test_relation_source_field(service):
     refs = result['impacts'][0]['references']
     assert any(ref['kind'] == 'relation' and ref['detail'] == 'source_field' for ref in refs)
     assert any(ref['kind'] == 'state_field_policy' for ref in refs)
+
+
+def test_list_form_field_policies_are_referenced():
+    obj = MetaObject(
+        id="po_list", name="列表策略对象", table_name="po_list",
+        fields=[_f("remark", "备注")],
+        inline_field_policies=[
+            NormalizedFieldPolicy(
+                fields=("remark",), effect="readonly",
+                when_states=("submitted",),
+                rule_key="field_policies.submitted_readonly",
+                policy_id="submitted_readonly",
+                source_mechanism=SOURCE_FIELD_POLICIES),
+        ],
+    )
+    service = MetaImpactService(_FakeRegistry([obj]))
+    refs = service.analyze("po_list", "remark")['impacts'][0]['references']
+    assert any(ref['kind'] == 'state_field_policy'
+               and 'effect=readonly' in ref['detail'] for ref in refs)
 
 
 def test_object_level_analyze_covers_all_fields(service):
