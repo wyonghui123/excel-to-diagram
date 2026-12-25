@@ -108,7 +108,11 @@ def test_journey_task_declared_as_checklist_item_not_execution_task():
     assert '非执行任务，不挂执行器/工序' in text
     cfg = runtime.load_yaml_file(_ROOT / 'meta/config/ptom_governance.yaml')
     assert 'journey_task_blocking_flag_desc' not in cfg['step_terms']
-    entry = cfg['object_contract']['legacy_aux_tasks']['journey_task']
+    # PTOM J5：journey_task 归 process_checklist 并移出 legacy_aux_tasks
+    assert cfg['objects']['journey_task']['archetype'] == 'process_checklist'
+    assert 'process_checklist' in cfg['object_contract']['archetypes']
+    assert 'journey_task' not in cfg['object_contract']['legacy_aux_tasks']
+    entry = cfg['object_contract']['process_checklists']['journey_task']
     assert set(entry['forbidden_fields']) == {
         'executor_type', 'assignee_user_id', 'task_kind'}
 
@@ -120,7 +124,7 @@ def test_oc08_rejects_execution_kernel_fields_on_journey_task():
 
     cfg = copy.deepcopy(runtime.load_yaml_file(
         _ROOT / 'meta/config/ptom_governance.yaml'))
-    cfg['object_contract']['legacy_aux_tasks']['journey_task'][
+    cfg['object_contract']['process_checklists']['journey_task'][
         'forbidden_fields'] = ['executor_type', 'task_name']
     issues = ptom_gate._check_oc08(
         _ROOT, SchemaIndex(_ROOT), cfg, dt.date(2026, 12, 25), True)
@@ -130,6 +134,30 @@ def test_oc08_rejects_execution_kernel_fields_on_journey_task():
             and i.get('severity') == 'ERROR']
     assert hits, issues
     assert all(i.get('field') != 'executor_type' for i in issues)
+
+
+def test_oc08_process_checklists_guard_registration_and_writers():
+    import copy
+    import datetime as dt
+    from meta.governance.schema_index import SchemaIndex
+
+    base = runtime.load_yaml_file(_ROOT / 'meta/config/ptom_governance.yaml')
+    cfg = copy.deepcopy(base)
+    cfg['object_contract']['process_checklists'].pop('journey_task')
+    issues = ptom_gate._check_oc08(
+        _ROOT, SchemaIndex(_ROOT), cfg, dt.date(2026, 12, 25), True)
+    assert any(
+        i.get('object') == 'journey_task'
+        and i.get('field') == 'process_checklists' for i in issues)
+
+    cfg = copy.deepcopy(base)
+    cfg['object_contract']['process_checklists']['journey_task']['writers'] = []
+    issues = ptom_gate._check_oc08(
+        _ROOT, SchemaIndex(_ROOT), cfg, dt.date(2026, 12, 25), True)
+    assert any(
+        i.get('object') == 'journey_task' and i.get('field') == 'writers'
+        and i.get('file') == 'meta/services/journey_service.py'
+        for i in issues)
 
 
 def test_step_terms_description_banned_word_absent():
@@ -145,10 +173,10 @@ def test_oc08_rejects_incomplete_legacy_decision():
 
     cfg = copy.deepcopy(runtime.load_yaml_file(
         _ROOT / 'meta/config/ptom_governance.yaml'))
-    entry = dict(cfg['object_contract']['legacy_aux_tasks']['journey_task'])
+    entry = dict(cfg['object_contract']['legacy_aux_tasks']['background_tasks'])
     entry.pop('owner', None)
     entry['legacy_target'] = 'unknown_target'
-    cfg['object_contract']['legacy_aux_tasks']['journey_task'] = entry
+    cfg['object_contract']['legacy_aux_tasks']['background_tasks'] = entry
     import datetime as dt
     issues = ptom_gate._check_oc08(
         _ROOT, SchemaIndex(_ROOT), cfg, dt.date(2026, 12, 25), True)
@@ -173,7 +201,11 @@ def test_legacy_aux_writer_guard_and_background_tasks_retired():
     # P3：project_task 已定为计划层对象（plan_node），不再属于旁支任务表
     assert 'project_task' not in legacy
     assert cfg['objects']['project_task']['archetype'] == 'plan_node'
-    assert legacy['journey_task']['writers'] == [
+    # PTOM J5：journey_task 已归 process_checklist，不再属于旁支任务表
+    assert 'journey_task' not in legacy
+    assert cfg['objects']['journey_task']['archetype'] == 'process_checklist'
+    checklists = cfg['object_contract']['process_checklists']
+    assert checklists['journey_task']['writers'] == [
         'meta/services/journey_service.py']
     assert legacy['background_tasks']['writers'] == []
     assert legacy['background_tasks']['legacy_target'] == 'retire'

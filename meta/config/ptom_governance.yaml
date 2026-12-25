@@ -79,8 +79,8 @@ objects:
   work_order_permit: {layer: closure, archetype: closure_document, id_strategy: auto_int, no_fsm: true, extension_profile: closure}
   # plan layer（P3 复核：project_task 保留为计划层 WBS 对象，不与 tasks 合并；Q3/FR-004）
   project_task: {layer: execution, archetype: plan_node, id_strategy: auto_int, extension_profile: closure}
-  # legacy auxiliary task tables（不得新增，M3 收敛）
-  journey_task: {layer: execution, archetype: legacy_aux_task, id_strategy: auto_int, extension_profile: process, legacy_target: readonly_until_migration}
+  # 流程清单项（PTOM J5 终态归类；非执行任务，不挂执行器/工序）
+  journey_task: {layer: execution, archetype: process_checklist, id_strategy: auto_int, extension_profile: process}
   # event/audit ledgers
   task_event: {layer: event, archetype: event_ledger, id_strategy: string_uuid, no_fsm: true, extension_profile: event}
   task_worklog: {layer: event, archetype: event_ledger, id_strategy: string_uuid, no_fsm: true, extension_profile: event}
@@ -93,7 +93,7 @@ objects:
 task_table_whitelist:
   [tasks, task_groups, warehouse_tasks, production_tasks, asset_tasks, task_exceptions, project_tasks, background_tasks, journey_tasks]
 task_table_legacy:
-  journey_tasks: 存量 HCM 流程步骤子表（非执行实例，M3 收敛）
+  journey_tasks: 流程清单子表（PTOM J5 已归 process_checklist，非执行实例）
   background_tasks: 存量异步作业表（无 schema YAML，M3 收敛）
 task_derivation_legacy:
   channel_after_sale_service.py: [insert]
@@ -246,6 +246,7 @@ object_contract:
     execution_aux: {id_strategy: auto_int, state_required: false, extension_profile: execution_aux}
     closure_document: {id_strategy: auto_int, state_required: false, extension_profile: closure}
     plan_node: {id_strategy: auto_int, state_required: true, extension_profile: closure}
+    process_checklist: {id_strategy: auto_int, state_required: true, extension_profile: process}
     legacy_aux_task: {id_strategy: auto_int, state_required: false, extension_profile: closure}
     event_ledger: {id_strategy: mixed, state_required: false, extension_profile: event}
   common_fields: [id, tenant_id, created_at, created_by, updated_at, updated_by, trace_id]
@@ -295,7 +296,15 @@ object_contract:
     workflow_run: [workflow_id, workflow_version, definition_snapshot]
     task: [inputs.template_id, inputs.template_version, workflow_run_id, workflow_node_id]
     case_type_workflow: deprecated
+  # PTOM J5：流程清单项（archetype=process_checklist）写口白名单 + 禁扩执行字段扫描
+  process_checklists:
+    journey_task:
+      archetype: process_checklist
+      table: journey_tasks
+      owner: platform-governance
+      expires_on: '2027-06-30'
+      writers: [meta/services/journey_service.py]
+      forbidden_fields: [executor_type, assignee_user_id, task_kind]
   legacy_aux_tasks:
-    journey_task: {role: legacy_aux_task, legacy_target: readonly_until_migration, owner: platform-governance, expires_on: '2027-06-30', writers: [meta/services/journey_service.py], forbidden_fields: [executor_type, assignee_user_id, task_kind]}
     background_tasks: {role: legacy_aux_task, legacy_target: retire, owner: platform-governance, expires_on: '2027-06-30', schema_missing: true, writers: []}
     task_run: {role: job_execution_record, legacy_target: no_fsm_record, owner: platform-governance, expires_on: '2027-06-30', writers: []}

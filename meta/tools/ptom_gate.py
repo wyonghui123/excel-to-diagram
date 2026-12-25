@@ -62,7 +62,8 @@ ID_STRATEGIES = frozenset({'string_uuid', 'auto_int', 'shared_pk_task_id', 'mixe
 ARCHETYPES = (
     'definition', 'orchestration_instance', 'business_process_instance',
     'execution_core', 'execution_extension', 'execution_aux',
-    'closure_document', 'plan_node', 'legacy_aux_task', 'event_ledger',
+    'closure_document', 'plan_node', 'process_checklist', 'legacy_aux_task',
+    'event_ledger',
 )
 
 # top-level config key -> consumer check/phase（AC-23/PT-12：每个键都必须有消费方）
@@ -1177,13 +1178,20 @@ def _check_oc08(root: Path, index: SchemaIndex, cfg: Dict[str, Any],
     del strict
     ck = 'OC-08'
     issues: List[Dict[str, Any]] = []
-    legacy = (cfg.get('object_contract') or {}).get('legacy_aux_tasks') or {}
+    obj_contract = cfg.get('object_contract') or {}
+    legacy = obj_contract.get('legacy_aux_tasks') or {}
     if not isinstance(legacy, dict) or not legacy:
         return [_issue(ck, 'object_contract.legacy_aux_tasks 未声明',
                        file=CONFIG_REL, object='legacy_aux_tasks',
                        field='legacy_aux_tasks')]
+    checklists = obj_contract.get('process_checklists') or {}
+    checklist_tables = [
+        str(entry.get('table')) for entry in (
+            checklists.values() if isinstance(checklists, dict) else [])
+        if isinstance(entry, dict) and entry.get('table')]
     writers_scan = _scan_legacy_aux_writers(
-        root, [table for table in _LEGACY_TABLE_NAMES.values()])
+        root, [table for table in _LEGACY_TABLE_NAMES.values()]
+        + checklist_tables)
     for name, entry in sorted(legacy.items()):
         if not isinstance(entry, dict):
             issues.append(_issue(
@@ -1243,6 +1251,84 @@ def _check_oc08(root: Path, index: SchemaIndex, cfg: Dict[str, Any],
                                 % (rel, table),
                             file=rel, object=name, field='writers',
                             fix_hint='改走 child_task.ensure_task/tasks 或申请白名单评审（只减不增）'))
+        forbidden = [str(x) for x in (entry.get('forbidden_fields') or [])]
+        if forbidden:
+            rec = index.get(name)
+            if rec is not None:
+                fields = rec.get('fields') or set()
+                for field_name in forbidden:
+                    if field_name in fields:
+                        issues.append(_issue(
+                            ck, '%s 不得新增执行内核字段 %s（流程清单项，非执行任务）'
+                                % (name, field_name),
+                            file=_schema_rel(rec), object=name,
+                            field=field_name,
+                            fix_hint='流程清单项不挂执行器/工序；如需执行能力请建 tasks 行并回指'))
+    # [PTOM J5] 流程清单项（archetype=process_checklist，如 journey_task）：
+    # 写口白名单 + 禁扩执行字段扫描（迁移出 legacy_aux_tasks 后仍需守）。
+    if not isinstance(checklists, dict):
+        issues.append(_issue(
+            ck, 'object_contract.process_checklists 必须是 mapping',
+            file=CONFIG_REL, object='process_checklists',
+            field='process_checklists'))
+        checklists = {}
+    objects = cfg.get('objects') or {}
+    declared_objects = {
+        oid for oid, entry in objects.items()
+        if isinstance(entry, dict)
+        and entry.get('archetype') == 'process_checklist'}
+    for oid in sorted(declared_objects - set(checklists)):
+        issues.append(_issue(
+            ck, 'process_checklist 对象 %s 未在 object_contract.process_checklists 登记写口白名单' % oid,
+            file=CONFIG_REL, object=oid, field='process_checklists'))
+    for name, entry in sorted(checklists.items()):
+        if not isinstance(entry, dict):
+            issues.append(_issue(
+                ck, 'process_checklists.%s 必须是 mapping' % name,
+                file=CONFIG_REL, object=name, field='process_checklists'))
+            continue
+        obj_entry = objects.get(name) or {}
+        if obj_entry.get('archetype') != 'process_checklist':
+            issues.append(_issue(
+                ck, 'process_checklists.%s 必须对应 objects.%s.archetype=process_checklist' % (name, name),
+                file=CONFIG_REL, object=name, field='archetype'))
+        if name in legacy:
+            issues.append(_issue(
+                ck, 'process_checklists.%s 不得同时登记在 legacy_aux_tasks' % name,
+                file=CONFIG_REL, object=name, field='legacy_aux_tasks'))
+        for key in ('table', 'owner', 'expires_on'):
+            if not entry.get(key):
+                issues.append(_issue(
+                    ck, 'process_checklists.%s 缺少 %s' % (name, key),
+                    file=CONFIG_REL, object=name, field=key))
+        expires = entry.get('expires_on')
+        if expires:
+            try:
+                exp = _dt.date.fromisoformat(str(expires))
+            except ValueError:
+                issues.append(_issue(
+                    ck, 'process_checklists.%s expires_on 非 ISO 日期：%r' % (name, expires),
+                    file=CONFIG_REL, object=name, field='expires_on'))
+            else:
+                if exp < today:
+                    issues.append(_issue(
+                        ck, 'process_checklists.%s 登记已过期（%s < %s）' % (name, expires, today),
+                        file=CONFIG_REL, object=name, field='expires_on'))
+        table = str(entry.get('table') or '')
+        if table:
+            if 'writers' not in entry:
+                issues.append(_issue(
+                    ck, 'process_checklists.%s 缺少 writers 写者白名单' % name,
+                    file=CONFIG_REL, object=name, field='writers'))
+            else:
+                allowed = set(str(x) for x in (entry.get('writers') or []))
+                for rel in writers_scan.get(table, []):
+                    if rel not in allowed:
+                        issues.append(_issue(
+                            ck, '%s 写入流程清单表 %s，但不在 process_checklists.%s.writers 白名单'
+                                % (rel, table, name),
+                            file=rel, object=name, field='writers',
+                            fix_hint='流程清单项写口唯一（journey_service）；新代码请走对应服务'))
         forbidden = [str(x) for x in (entry.get('forbidden_fields') or [])]
         if forbidden:
             rec = index.get(name)
