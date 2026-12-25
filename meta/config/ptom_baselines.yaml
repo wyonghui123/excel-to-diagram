@@ -1,0 +1,48 @@
+# PTOM 历史冻结基线（只减不增；2026-12-25 M0 初建，已人工逐条审核）
+# 发现说明：M0 扫描 meta/services 实际命中 19 个存量直插/判重文件（旧测试仅登记 6 个，
+# 其对 .format/部分 SQL 未覆盖）；M2/M3 迁移 child_task.ensure_task / record_task_event 时逐条核销。
+version: 1
+PTOM-02:
+  - {key: "PTOM-02|meta/services/channel_after_sale_service.py|channel_after_sale_service.py|insert", owner: platform-governance, reason: "存量渠道售后任务直插 tasks 行，M2 迁移 child_task.ensure_task 前冻结", expires_on: "2027-06-30", approved_by: platform-governance, decision_ref: PTDM0-2026-12-25}
+  - {key: "PTOM-02|meta/services/channel_common.py|channel_common.py|insert", owner: platform-governance, reason: "存量渠道公共任务直插 tasks 行，M2 迁移前冻结", expires_on: "2027-06-30", approved_by: platform-governance, decision_ref: PTDM0-2026-12-25}
+  - {key: "PTOM-02|meta/services/channel_inventory_sync_service.py|channel_inventory_sync_service.py|insert", owner: platform-governance, reason: "存量渠道库存同步任务直插 tasks 行，M2 迁移前冻结", expires_on: "2027-06-30", approved_by: platform-governance, decision_ref: PTDM0-2026-12-25}
+  - {key: "PTOM-02|meta/services/channel_invoice_service.py|channel_invoice_service.py|insert", owner: platform-governance, reason: "存量渠道发票任务直插 tasks 行，M2 迁移前冻结", expires_on: "2027-06-30", approved_by: platform-governance, decision_ref: PTDM0-2026-12-25}
+  - {key: "PTOM-02|meta/services/channel_settlement_service.py|channel_settlement_service.py|insert", owner: platform-governance, reason: "存量渠道结算任务直插 tasks 行，M2 迁移前冻结", expires_on: "2027-06-30", approved_by: platform-governance, decision_ref: PTDM0-2026-12-25}
+  - {key: "PTOM-02|meta/services/channel_waybill_service.py|channel_waybill_service.py|insert", owner: platform-governance, reason: "存量渠道运单任务直插 tasks 行，M2 迁移前冻结", expires_on: "2027-06-30", approved_by: platform-governance, decision_ref: PTDM0-2026-12-25}
+  - {key: "PTOM-02|meta/services/member_consent_service.py|member_consent_service.py|insert", owner: platform-governance, reason: "存量会员授权任务直插 tasks 行，M2 迁移前冻结", expires_on: "2027-06-30", approved_by: platform-governance, decision_ref: PTDM0-2026-12-25}
+  - {key: "PTOM-02|meta/services/member_growth_service.py|member_growth_service.py|insert", owner: platform-governance, reason: "存量会员成长任务直插 tasks 行，M2 迁移前冻结", expires_on: "2027-06-30", approved_by: platform-governance, decision_ref: PTDM0-2026-12-25}
+  - {key: "PTOM-02|meta/services/omni_kpi_service.py|omni_kpi_service.py|insert", owner: platform-governance, reason: "存量全渠道 KPI 任务直插 tasks 行，M2 迁移前冻结", expires_on: "2027-06-30", approved_by: platform-governance, decision_ref: PTDM0-2026-12-25}
+  - {key: "PTOM-02|meta/services/omni_order_flow_service.py|omni_order_flow_service.py|insert", owner: platform-governance, reason: "存量全渠道订单流任务直插 tasks 行，M2 迁移前冻结", expires_on: "2027-06-30", approved_by: platform-governance, decision_ref: PTDM0-2026-12-25}
+  - {key: "PTOM-02|meta/services/omni_order_rule_service.py|omni_order_rule_service.py|insert", owner: platform-governance, reason: "存量全渠道订单规则任务直插 tasks 行，M2 迁移前冻结", expires_on: "2027-06-30", approved_by: platform-governance, decision_ref: PTDM0-2026-12-25}
+  - {key: "PTOM-02|meta/services/omni_pickup_service.py|omni_pickup_service.py|insert", owner: platform-governance, reason: "存量全渠道自提任务直插 tasks 行，M2 迁移前冻结", expires_on: "2027-06-30", approved_by: platform-governance, decision_ref: PTDM0-2026-12-25}
+  - {key: "PTOM-02|meta/services/omni_promise_service.py|omni_promise_service.py|insert", owner: platform-governance, reason: "存量全渠道承诺时效任务直插 tasks 行，M2 迁移前冻结", expires_on: "2027-06-30", approved_by: platform-governance, decision_ref: PTDM0-2026-12-25}
+  - {key: "PTOM-02|meta/services/omni_routing_service.py|omni_routing_service.py|insert", owner: platform-governance, reason: "存量全渠道路由任务直插 tasks 行，M2 迁移前冻结", expires_on: "2027-06-30", approved_by: platform-governance, decision_ref: PTDM0-2026-12-25}
+  - {key: "PTOM-02|meta/services/omni_store_fulfillment_service.py|omni_store_fulfillment_service.py|insert", owner: platform-governance, reason: "存量门店履约任务直插 tasks 行，M2 迁移前冻结", expires_on: "2027-06-30", approved_by: platform-governance, decision_ref: PTDM0-2026-12-25}
+  - {key: "PTOM-02|meta/services/performance_task_sync.py|performance_task_sync.py|insert", owner: platform-governance, reason: "存量绩效任务同步直插 tasks 行，M2 迁移前冻结", expires_on: "2027-06-30", approved_by: platform-governance, decision_ref: PTDM0-2026-12-25}
+  - {key: "PTOM-02|meta/services/piece_rate_service.py|piece_rate_service.py|key", owner: platform-governance, reason: "origin_key 为 piece_rate_records 推送幂等键（非 tasks 派生，T7）", expires_on: "2027-06-30", approved_by: platform-governance, decision_ref: PTDM0-2026-12-25}
+  - {key: "PTOM-02|meta/services/wave_allocation_service.py|wave_allocation_service.py|key", owner: platform-governance, reason: "存量 wave allocation origin_key 判重，M2 迁移前冻结", expires_on: "2027-06-30", approved_by: platform-governance, decision_ref: PTDM0-2026-12-25}
+  - {key: "PTOM-02|meta/services/work_execution_service.py|work_execution_service.py|insert", owner: platform-governance, reason: "存量 work_execution 直插 tasks 行（L3129），M2 迁移前冻结", expires_on: "2027-06-30", approved_by: platform-governance, decision_ref: PTDM0-2026-12-25}
+PTOM-03: []
+PTOM-04: []
+PTOM-05: []
+PTOM-06: []
+PTOM-07:
+  - {key: "PTOM-07|meta/schemas/journey_task.yaml|journey_task|blocking_flag-desc", owner: platform-governance, reason: "journey_task 头注释仍使用 blocking_flag 旧称，M3 统一为 is_blocking", expires_on: "2027-06-30", approved_by: platform-governance, decision_ref: PTDM0-2026-12-25}
+PTOM-08: []
+PTOM-09: []
+PTOM-10:
+  - {key: "PTOM-10|meta/services/work_execution_service.py|task_events|direct-insert", owner: platform-governance, reason: "task_events 存量直插 L2576/L3089（confirm/exception_report），M2 迁移 record_task_event", expires_on: "2027-06-30", approved_by: platform-governance, decision_ref: PTDM0-2026-12-25}
+  - {key: "PTOM-10|meta/services/production_reporting_service.py|task_events|direct-insert", owner: platform-governance, reason: "task_events 存量直插 L1371（EVENT_TABLE 常量），M2 迁移 record_task_event", expires_on: "2027-06-30", approved_by: platform-governance, decision_ref: PTDM0-2026-12-25}
+  - {key: "PTOM-10|meta/services/asset_task_service.py|task_events|direct-insert", owner: platform-governance, reason: "task_events 存量直插 L194（raw SQL % EVENT_TABLE），M2 迁移 record_task_event", expires_on: "2027-06-30", approved_by: platform-governance, decision_ref: PTDM0-2026-12-25}
+PTOM-11: []
+PTOM-12: []
+OC-01: []
+OC-02: []
+OC-03: []
+OC-04: []
+OC-05: []
+OC-06: []
+OC-07: []
+OC-08: []
+OC-09: []
+OC-10: []

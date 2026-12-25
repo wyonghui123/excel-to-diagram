@@ -267,6 +267,15 @@ repos:
         files: ^(meta/schemas/.*\.ya?ml|meta/config/(org|identity)_domain\.yaml|meta/config/(masterdata_target_domain|location_domain|masterdata_baselines)\.yaml|meta/config/artifact_registry\.yaml|meta/generated/.*|meta/core/(org_domain|org_guards|guard_registry|transition_engine|yaml_loader|declaration_(schema|consumers)|legacy_registry|relation_contract|schema_generator|masterdata_target_contract)\.py|meta/core/interceptors/declarative_guard_interceptor\.py|meta/tools/(ssot_lint|metadata_model_lint|org_model_lint|validate_ui_view_config|declaration_gate|org_domain|masterdata_relation_lint|legacy_registry|masterdata_target_contract)\.py|meta/migrations/v\d+__.*(enums|employee_master).*\.py)$
         stages: [pre-commit]
 
+      # 8d. PTOM 平台任务/案例/工作流对象层单一事实（M0，2026-12-25）
+      - id: ptom-gate
+        name: PTOM task/case/workflow object gate
+        entry: python -m meta.tools.ptom_gate --strict --check PTOM-01,PTOM-02,PTOM-03,PTOM-05,PTOM-06,PTOM-07,PTOM-09,PTOM-10,PTOM-11,PTOM-12,OC-01,OC-03,OC-04,OC-06
+        language: system
+        pass_filenames: false
+        files: ^(meta/schemas/.*\.ya?ml|meta/config/ptom_.*\.yaml|meta/tools/(ptom_gate|metadata_gate|schema_lint)\.py|meta/core/(task_event_schema|workflow_store|workflow_engine)\.py|meta/services/.*\.py|meta/tests/architecture/test_(ptom_gate|object_contract_guard|task_derivation_guard)\.py)$
+        stages: [pre-commit]
+
       # 9. docs/specs 索引重生（438 篇；只在 specs 变更时跑，约 0.3s）
       #    命中后会自动改写 docs/specs/INDEX.md，需 git add 后重新提交
       - id: specs-index

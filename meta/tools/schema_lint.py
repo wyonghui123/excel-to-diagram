@@ -238,7 +238,7 @@ def build_enum_truth(migrations_dir: Path) -> Dict[str, Any]:
                             codes = _extract_enum_codes(
                                 item.get('values') or item.get('codes') or ())
                             if codes:
-                                types[type_id] = codes
+                                types.setdefault(type_id, set()).update(codes)
                     elif isinstance(item, (list, tuple)) and len(item) >= 2 \
                             and isinstance(item[0], str) and id_re.match(item[0]):
                         type_id = item[0]
@@ -250,7 +250,7 @@ def build_enum_truth(migrations_dir: Path) -> Dict[str, Any]:
                                 break
                         codes = _extract_enum_codes(values or ())
                         if codes:
-                            types[type_id] = codes
+                            types.setdefault(type_id, set()).update(codes)
             elif isinstance(node, ast.Call):
                 func = node.func
                 fname = func.attr if isinstance(func, ast.Attribute) else (

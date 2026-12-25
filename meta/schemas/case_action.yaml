@@ -49,6 +49,16 @@ approval:
     executor_type: human
     title_prefix: 整改任务
 
+states:
+  - {code: proposed, label: 已提出, category: initial, seq: 1}
+  - {code: approval_pending, label: 待审批, category: normal, seq: 2}
+  - {code: approved, label: 已批准, category: normal, seq: 3}
+  - {code: rejected, label: 已驳回, category: terminal, seq: 4}
+  - {code: executing, label: 执行中, category: normal, seq: 5}
+  - {code: executed, label: 已执行, category: terminal, seq: 6}
+  - {code: failed, label: 执行失败, category: terminal, seq: 7}
+  - {code: cancelled, label: 已取消, category: terminal, seq: 8}
+
 semantics:
   meaning: 案例处置动作
   category: business_document_line
