@@ -220,16 +220,36 @@ def build_enum_truth(migrations_dir: Path) -> Dict[str, Any]:
                     names = [t.id for t in node.targets if isinstance(t, ast.Name)]
                 else:
                     names = [node.target.id] if isinstance(node.target, ast.Name) else []
-                if not any('ENUM' in name.upper() for name in names):
+                upper_names = [name.upper() for name in names]
+                is_enum = any('ENUM' in name for name in upper_names)
+                is_task_kind = any('TASK_KIND' in name for name in upper_names)
+                if not is_enum and not is_task_kind:
                     continue
                 data = _literal_eval(node.value)
                 if isinstance(data, str):
-                    if id_re.match(data):
+                    if is_enum and id_re.match(data):
                         ids.add(data)
                     continue
                 if data is None:
                     continue
                 items = data if isinstance(data, (list, tuple)) else [data]
+                if is_task_kind and not is_enum:
+                    # 任务类型种子/全集常量（如 NEW_TASK_KINDS / TASK_KIND_SEED_VALUES /
+                    # ALL_TASK_KINDS）以运行期 SQL 追加到 enum_values(task_kind)，
+                    # 静态真源必须一并纳入（M2 T2-11 truth gap 收口）。
+                    codes = set()
+                    for item in items:
+                        if isinstance(item, str) and item.strip():
+                            codes.add(item.strip())
+                        elif isinstance(item, (list, tuple)) and item \
+                                and isinstance(item[0], str) and item[0].strip():
+                            codes.add(item[0].strip())
+                    if codes:
+                        ids.add('task_kind')
+                        types.setdefault('task_kind', set()).update(codes)
+                    continue
+                if not is_enum:
+                    continue
                 for item in items:
                     if isinstance(item, dict):
                         type_id = item.get('id') or item.get('enum_type_id')

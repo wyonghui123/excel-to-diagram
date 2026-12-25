@@ -215,7 +215,7 @@ task_kind_policy:
   buckets:
     operation: [wms_pick, wms_putaway, wms_replenish, wms_move, wms_stage, wms_pack, production_operation, vas_operation, wms_inspection, wms_count, acceptance, data_collection, service_visit, asset_operation]
     store: [store_pick, store_pack, store_handover, pickup_verify, return_inspect, replenish, curbside_checkin]
-    channel_alert: [channel_off_shelf, channel_map_missing, channel_status_unmapped, channel_address_decrypt_failed, channel_order_exception, channel_stock_sync_failed, channel_waybill_failed, channel_ship_overdue, channel_collection_overdue, channel_false_shipment_risk, channel_invoice_upload, channel_privacy_number_expiry, channel_presale_due, channel_after_sale_deadline, channel_arbitration, channel_settlement_diff, channel_auth_expiry, atp_calibrate, offline_conflict, store_short_pick, promise_recalc, pickup_slot_release]
+    channel_alert: [channel_off_shelf, channel_map_missing, channel_status_unmapped, channel_address_decrypt_failed, channel_order_exception, channel_stock_sync_failed, channel_waybill_failed, channel_ship_overdue, channel_collection_overdue, channel_false_shipment_risk, channel_invoice_upload, channel_privacy_number_expiry, channel_presale_due, channel_after_sale_deadline, channel_arbitration, channel_settlement_diff, channel_auth_expiry, after_sale_deadline, after_sale_arbitration, atp_calibrate, offline_conflict, store_short_pick, promise_recalc, pickup_slot_release]
     performance: [SELF_EVAL, MANAGER_EVAL, PARTICIPANT_FEEDBACK, EMPLOYEE_ACK, APPROVAL]
     shared_service: [service_review, quality_inspection, rectification]
   frozen_buckets: [channel_alert, performance]

@@ -1,5 +1,5 @@
 -- 自动生成的 Schema
--- 生成时间: 2026-12-24 16:57:19.951427
+-- 生成时间: 2026-12-25 11:09:18.608341
 
 -- 应计规则: 假期应计规则（频率、授予量、基数、工龄分档、折算、年度上限）
 CREATE TABLE IF NOT EXISTS absence_accrual_rules (
@@ -13133,7 +13133,7 @@ CREATE TABLE IF NOT EXISTS tasks (
     doc_ref_id VARCHAR(200),
     line_refs TEXT,
     stage_no INTEGER DEFAULT 1,
-    task_kind VARCHAR(40) CHECK (task_kind IN ('wms_pick', 'wms_putaway', 'wms_replenish', 'wms_move', 'wms_stage', 'wms_pack', 'production_operation', 'vas_operation', 'wms_inspection', 'wms_count', 'acceptance', 'data_collection', 'service_visit', 'asset_operation', 'store_pick', 'store_pack', 'store_handover', 'pickup_verify', 'return_inspect', 'replenish', 'curbside_checkin', 'atp_calibrate', 'offline_conflict', 'channel_off_shelf', 'store_short_pick', 'promise_recalc', 'pickup_slot_release', 'channel_map_missing', 'channel_status_unmapped', 'channel_address_decrypt_failed', 'channel_order_exception', 'channel_stock_sync_failed', 'channel_waybill_failed', 'channel_ship_overdue', 'channel_collection_overdue', 'channel_false_shipment_risk', 'channel_invoice_upload', 'channel_privacy_number_expiry', 'channel_presale_due', 'channel_after_sale_deadline', 'channel_arbitration', 'channel_settlement_diff', 'channel_auth_expiry', 'SELF_EVAL', 'MANAGER_EVAL', 'PARTICIPANT_FEEDBACK', 'EMPLOYEE_ACK', 'APPROVAL', 'service_review', 'quality_inspection', 'rectification')),
+    task_kind VARCHAR(40) CHECK (task_kind IN ('wms_pick', 'wms_putaway', 'wms_replenish', 'wms_move', 'wms_stage', 'wms_pack', 'production_operation', 'vas_operation', 'wms_inspection', 'wms_count', 'acceptance', 'data_collection', 'service_visit', 'asset_operation', 'store_pick', 'store_pack', 'store_handover', 'pickup_verify', 'return_inspect', 'replenish', 'curbside_checkin', 'atp_calibrate', 'offline_conflict', 'channel_off_shelf', 'store_short_pick', 'promise_recalc', 'pickup_slot_release', 'channel_map_missing', 'channel_status_unmapped', 'channel_address_decrypt_failed', 'channel_order_exception', 'channel_stock_sync_failed', 'channel_waybill_failed', 'channel_ship_overdue', 'channel_collection_overdue', 'channel_false_shipment_risk', 'channel_invoice_upload', 'channel_privacy_number_expiry', 'channel_presale_due', 'channel_after_sale_deadline', 'channel_arbitration', 'channel_settlement_diff', 'channel_auth_expiry', 'after_sale_deadline', 'after_sale_arbitration', 'SELF_EVAL', 'MANAGER_EVAL', 'PARTICIPANT_FEEDBACK', 'EMPLOYEE_ACK', 'APPROVAL', 'service_review', 'quality_inspection', 'rectification')),
     queue_id INTEGER,
     group_id INTEGER,
     group_seq INTEGER,

@@ -1246,3 +1246,11 @@ python d:\filework\test.py --file meta/tests/architecture/test_ptom_gate.py,meta
 | M6 | 生成物 | `work_order_operation.yaml` 描述变更触发 `rule_catalog.json`/`bo_capability_matrix.yaml` 重放（生成物不手改） | declaration/schema_lint/sync_schema/state_field_matrix/state_codes 均通过 |
 
 **M3 未闭环（需单独立项/迁移窗口）**：task_kind 大写值改名/渠道异常迁出（data migration v61x，owner/评审/回滚）；`task_group_type` 补 `service_dispatch` 枚举与 `task_group_service` 创建路径强制传 `group_type`；T3-04 `project_task/journey_task/background_tasks` 表级收敛（当前保持 `readonly_until_migration` + `legacy_target` 登记）；T3-05 `asset_tasks` 主键对齐若改走 migration 另立项（现为永久 `pk_exception`）。
+
+## 附录 N：PTOM-11 真源收口（schema_lint 扩展 + 枚举对齐，2026-12-25）
+
+| # | 事项 | 落地结果 | 实测验证 |
+|---|---|---|---|
+| N1 | 静态真源缺口 | `schema_lint.build_enum_truth` 扩展：除 `*ENUM*` 常量外，识别 `TASK_KIND` 命名的种子/全集常量（`NEW_TASK_KINDS` / `TASK_KIND_SEED_VALUES` / `ALL_TASK_KINDS` 等，字符串或 `(code,label)` 元组首元素），并入 `enum_values(task_kind)` 真源；仅对非 ENUM 名分支生效，避免把 `TASK_KIND_ENUMS` 的 type_id 误当码值 | `test_schema_lint_enum_truth.py` 2 passed；PTOM-11 静态真源覆盖 51/51 |
+| N2 | 真源发现的漂移 | 迁移 v609 已运行期追加 `after_sale_deadline` / `after_sale_arbitration` 到 `enum_values(task_kind)`，但 `task.yaml` 枚举与生成的 CHECK 未对齐；本批补齐两值（含 label/color）并纳入 `task_kind_policy.buckets.channel_alert`；`sync_schema --generate` 重放 `generated_schema.sql`（仅 `tasks.task_kind` CHECK 增 2 值，无新列/新表） | `sync_schema --check` 通过；`ptom_gate --strict` 22/22 PASS 且 **0 WARN**（PTOM-11 WARN 清零） |
+| N3 | 生成物/测试 | `rule_catalog.json`（total=1912）、`bo_capability_matrix.yaml` 重放；新增桶测试仍断言 5 桶互斥覆盖 | `test_ptom_gate.py + test_ptom_object_boundary_guard.py + test_schema_lint_enum_truth.py` 17 passed |

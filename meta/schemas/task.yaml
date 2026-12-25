@@ -356,6 +356,12 @@ fields:
       - value: channel_auth_expiry
         label: 渠道授权到期
         color: warning
+      - value: after_sale_deadline
+        label: 售后时限（全渠道）
+        color: warning
+      - value: after_sale_arbitration
+        label: 售后仲裁（全渠道）
+        color: danger
       - value: SELF_EVAL
         label: 自评
         color: primary
