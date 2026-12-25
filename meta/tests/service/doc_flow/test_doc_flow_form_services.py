@@ -48,6 +48,19 @@ def _metas():
 
 
 @pytest.fixture(autouse=True)
+def _fixture_tables_system_scope():
+    """夹具临时表 s7_order_lines/s7_inventory_txns 不在租户分类表内，PG 严格守卫下走系统作用域。"""
+    from meta.core import db_backends as _db
+    from meta.tests import test_db_support as _tds
+    if _tds.current_backend() == _db.BACKEND_SQLITE:
+        yield
+        return
+    from meta.core.tenant_context import system_scope
+    with system_scope('test-doc-flow-form-services-fixture'):
+        yield
+
+
+@pytest.fixture(autouse=True)
 def isolated_env(tmp_path, monkeypatch):
     from meta.core.datasource import _clear_data_source_cache_for_testing
     monkeypatch.setenv('SQLITE_DB_DIR', str(tmp_path / 'db'))
