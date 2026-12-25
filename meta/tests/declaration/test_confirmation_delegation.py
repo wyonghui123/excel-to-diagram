@@ -104,12 +104,20 @@ def test_gate_dtbo08_and_dtbo11_pass_on_repository():
 
 def test_pipeline_ledger_matches_code_scan():
     scan = gate.scan_service_pipelines(ROOT)
-    assert len(scan['self_built']) == 10, sorted(scan['self_built'])
+    assert scan['self_built'] == []
     assert set(scan['migrated']) == {
+        'meta/services/asset_task_service.py',
         'meta/services/consignment_consumption_service.py',
         'meta/services/consignment_settlement_service.py',
         'meta/services/customer_consignment_service.py',
+        'meta/services/grir_accrual_service.py',
         'meta/services/inventory_adjustment_service.py',
+        'meta/services/inventory_count_service.py',
+        'meta/services/rebate_accrual_service.py',
+        'meta/services/rebate_settlement_service.py',
+        'meta/services/retail_transaction_service.py',
+        'meta/services/transfer_shipment_service.py',
+        'meta/services/transport_appointment_service.py',
     }
     assert scan['confirmation'] == []
 

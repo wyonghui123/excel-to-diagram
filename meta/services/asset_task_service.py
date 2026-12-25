@@ -19,6 +19,7 @@ from meta.services.equipment_warranty_service import (
     EquipmentWarrantyService,
     build_warranty_warning,
 )
+from meta.core.document_lifecycle import ConfirmationSpec, DocumentLifecycleService
 from meta.core.meta_repository import MetaRepository
 from meta.core.metadata_resolver import MetadataResolver
 from meta.core.repository_support import table_exists
@@ -47,63 +48,112 @@ class AssetTaskService:
     def confirm(self, task_id: Any,
                 payload: Optional[Dict[str, Any]] = None,
                 actor: Optional[str] = None) -> Dict[str, Any]:
-        with self.ds.transaction():
-            return self._confirm(task_id, payload or {}, actor)
+        data = payload or {}
+        state: Dict[str, Any] = {}
 
-    def _confirm(self, task_id: Any, payload: Dict[str, Any],
-                 actor: Optional[str]) -> Dict[str, Any]:
-        client_token = str(payload.get('client_token') or '').strip()
-        if not client_token:
-            raise InventoryError('TASK_TOKEN_REQUIRED', '确认缺少 client_token',
-                                 {'task_id': task_id})
-        task = self._load_task(task_id)
-        if not _blank(task.get('task_kind')) and not is_enabled(FEATURE_FLAG):
-            raise InventoryError('TASK_FEATURE_DISABLED',
-                                 '作业层未启用，不能执行作业类任务',
-                                 {'task_id': task_id})
-        if task.get('status') not in CONFIRMABLE_STATUSES:
-            raise InventoryError(
-                'TASK_STATUS_INVALID', '任务 %s 处于 %s，不可确认'
-                % (task_id, task.get('status')),
-                {'task_id': task_id, 'status': task.get('status')})
-
-        asset = self._load_asset(task_id)
-        if asset is None:
-            raise InventoryError('ASSET_TASK_NOT_FOUND',
-                                 '资产作业缺少 asset_tasks 事实行',
-                                 {'task_id': task_id})
-        # 资产作业无库存物理事实：存在 warehouse_task 即配置错误
-        if self._table_exists('warehouse_tasks'):
-            rows = tenant_scoped_query(
-                self.ds,
-                'SELECT 1 FROM warehouse_tasks WHERE task_id = ? LIMIT 1',
-                [task_id])
-            if rows:
-                raise InventoryError('ASSET_WT_NOT_ALLOWED',
-                                     '资产作业不得挂 warehouse_task',
+        def load() -> Dict[str, Any]:
+            client_token = str(data.get('client_token') or '').strip()
+            if not client_token:
+                raise InventoryError('TASK_TOKEN_REQUIRED',
+                                     '确认缺少 client_token',
                                      {'task_id': task_id})
+            task = self._load_task(task_id)
+            if (not _blank(task.get('task_kind'))
+                    and not is_enabled(FEATURE_FLAG)):
+                raise InventoryError('TASK_FEATURE_DISABLED',
+                                     '作业层未启用，不能执行作业类任务',
+                                     {'task_id': task_id})
+            state['client_token'] = client_token
+            return task
 
-        if self._event_posted(task_id, client_token):
-            return self._with_warranty_warning(
-                self._summary(task_id, asset), asset)
+        def precheck(task: Dict[str, Any]) -> Dict[str, Any]:
+            asset = self._load_asset(task_id)
+            if asset is None:
+                raise InventoryError('ASSET_TASK_NOT_FOUND',
+                                     '资产作业缺少 asset_tasks 事实行',
+                                     {'task_id': task_id})
+            # 资产作业无库存物理事实：存在 warehouse_task 即配置错误
+            if self._table_exists('warehouse_tasks'):
+                rows = tenant_scoped_query(
+                    self.ds,
+                    'SELECT 1 FROM warehouse_tasks WHERE task_id = ? LIMIT 1',
+                    [task_id])
+                if rows:
+                    raise InventoryError('ASSET_WT_NOT_ALLOWED',
+                                         '资产作业不得挂 warehouse_task',
+                                         {'task_id': task_id})
 
-        # EX-12：存在未处置异常的任务不得进入 done
-        open_count = self._open_exception_count(task_id)
-        if open_count:
-            raise InventoryError(
-                'TASK_EXCEPTION_OPEN', '存在未处置异常，不能完成任务',
-                {'task_id': task_id, 'open_exceptions': open_count})
+            if self._event_posted(task_id, state['client_token']):
+                return {
+                    'asset': asset,
+                    'prior_status': task.get('status'),
+                    'replay': self._with_warranty_warning(
+                        self._summary(task_id, asset), asset),
+                }
 
-        equipment = self._load_equipment(asset.get('equipment_id'))
-        if equipment is None:
-            raise InventoryError('ASSET_EQUIPMENT_NOT_FOUND', '设备不存在',
-                                 {'task_id': task_id,
-                                  'equipment_id': asset.get('equipment_id')})
+            # EX-12：存在未处置异常的任务不得进入 done
+            open_count = self._open_exception_count(task_id)
+            if open_count:
+                raise InventoryError(
+                    'TASK_EXCEPTION_OPEN', '存在未处置异常，不能完成任务',
+                    {'task_id': task_id, 'open_exceptions': open_count})
 
-        prior_status = task.get('status')
-        self._apply_asset(asset, actor)
-        self._set_task_done(task_id)
-        self._write_event(task_id, prior_status, client_token, asset, actor)
+            equipment = self._load_equipment(asset.get('equipment_id'))
+            if equipment is None:
+                raise InventoryError('ASSET_EQUIPMENT_NOT_FOUND', '设备不存在',
+                                     {'task_id': task_id,
+                                      'equipment_id': asset.get('equipment_id')})
+            state['asset'] = asset
+            return {'asset': asset, 'prior_status': task.get('status'),
+                    'replay': None}
+
+        def work(task: Dict[str, Any],
+                 context: Dict[str, Any]) -> Optional[Dict[str, Any]]:
+            if context.get('replay') is not None:
+                return context['replay']
+            self._apply_asset(context['asset'], actor)
+            return None
+
+        def apply_status(task: Dict[str, Any],
+                         context: Dict[str, Any]) -> None:
+            if context.get('replay') is not None:
+                return
+            self._set_task_done(task_id)
+
+        def after_write(task: Dict[str, Any],
+                        result: Optional[Dict[str, Any]]) -> None:
+            context = state['context']
+            if context.get('replay') is not None:
+                return
+            self._write_event(task_id, context['prior_status'],
+                              state['client_token'], context['asset'], actor)
+
+        def state_error(_message: str, current: str) -> InventoryError:
+            return InventoryError(
+                'TASK_STATUS_INVALID',
+                '任务 %s 处于 %s，不可确认' % (task_id, current),
+                {'task_id': task_id, 'status': current})
+
+        def precheck_and_keep(task: Dict[str, Any]) -> Dict[str, Any]:
+            context = precheck(task)
+            state['context'] = context
+            return context
+
+        outcome = DocumentLifecycleService(self.ds).run_confirmation(
+            ConfirmationSpec(
+                record_id=task_id,
+                to_status='done',
+                load=load,
+                from_status=CONFIRMABLE_STATUSES,
+                precheck=precheck_and_keep,
+                work=work,
+                apply_status=apply_status,
+                after_write=after_write,
+                action='confirm',
+                error=state_error))
+        if outcome.work is not None:
+            return outcome.work
+        asset = state['asset']
         return self._with_warranty_warning(
             self._summary(task_id, asset), asset)
 

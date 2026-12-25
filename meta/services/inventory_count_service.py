@@ -27,6 +27,7 @@ from dataclasses import replace
 from datetime import date, datetime
 from typing import Any, Dict, List, Optional
 
+from meta.core.document_lifecycle import ConfirmationSpec, DocumentLifecycleService
 from meta.core.line_items import LineItems
 from meta.core import stocking_type_policy
 from meta.core.rule_action_matrix import HOLD
@@ -472,151 +473,184 @@ class InventoryCountService:
 
     def post(self, count_id: Any,
              user_info: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
-        header = self._load_header(count_id)
-        if header['status'] != STATUS_APPROVED:
-            raise InventoryError(
-                INV_COUNT_STATE_INVALID,
-                '仅已审批盘点单可过账，当前状态: %s' % header['status'],
-                {'count_id': count_id, 'status': header['status']})
-        if not self.guard.posting_enabled():
-            raise InventoryError(INV_POSTING_DISABLED,
-                                 '库存过账开关已关闭，禁止过账',
-                                 {'count_id': count_id})
+        def load() -> Dict[str, Any]:
+            return self._load_header(count_id)
 
-        lines = self.lines.load(count_id)
-        missing = [int(line['line_no']) for line in lines
-                   if line.get('counted_qty') is None]
-        if missing:
-            raise InventoryError(
-                INV_COUNT_INCOMPLETE, '存在未录入实盘数量的盘点行',
-                {'count_id': count_id, 'lines': missing})
-        # 可存不可过：存在 active holds（任何规则）时禁止过账
-        held = [int(line['line_no']) for line in lines
-                if self.holds.is_held(CNT_LINE_OBJECT, line['id'])]
-        if held:
-            raise InventoryError(
-                INV_COUNT_HELD, '存在挂起盘点行（超容差未放行），不能过账',
-                {'count_id': count_id, 'lines': held})
+        def precheck(header: Dict[str, Any]) -> Dict[str, Any]:
+            if not self.guard.posting_enabled():
+                raise InventoryError(INV_POSTING_DISABLED,
+                                     '库存过账开关已关闭，禁止过账',
+                                     {'count_id': count_id})
 
-        diffs = []
-        for line in lines:
-            variance = (_float(line.get('counted_qty'))
-                        - _float(line.get('snapshot_qty')))
-            if abs(variance) <= _EPS:
-                continue
-            diffs.append((line, variance))
-        if not diffs:
-            raise InventoryError(INV_COUNT_NO_DIFF, '盘点差异为 0，无需过账',
-                                 {'count_id': count_id})
+            lines = self.lines.load(count_id)
+            missing = [int(line['line_no']) for line in lines
+                       if line.get('counted_qty') is None]
+            if missing:
+                raise InventoryError(
+                    INV_COUNT_INCOMPLETE, '存在未录入实盘数量的盘点行',
+                    {'count_id': count_id, 'lines': missing})
+            # 可存不可过：存在 active holds（任何规则）时禁止过账
+            held = [int(line['line_no']) for line in lines
+                    if self.holds.is_held(CNT_LINE_OBJECT, line['id'])]
+            if held:
+                raise InventoryError(
+                    INV_COUNT_HELD, '存在挂起盘点行（超容差未放行），不能过账',
+                    {'count_id': count_id, 'lines': held})
 
-        count_no = header.get('count_no')
-        serial_ready = self._serial_ready()
-        if serial_ready:
-            self._precheck_serials(header['id'])
-        user_name = _user_name(user_info)
-        today = today_str()
-        now = now_str()
-        entries: List[Dict[str, Any]] = []
+            diffs = []
+            for line in lines:
+                variance = (_float(line.get('counted_qty'))
+                            - _float(line.get('snapshot_qty')))
+                if abs(variance) <= _EPS:
+                    continue
+                diffs.append((line, variance))
+            if not diffs:
+                raise InventoryError(INV_COUNT_NO_DIFF, '盘点差异为 0，无需过账',
+                                     {'count_id': count_id})
 
-        # [CAP-16 2026-11-29] 幂等键 = 盘点单 id（服务端派生、用户不可编辑）。
-        # 串行重复过账仍由上方状态闸门拒绝（FR-007）；此处只兜住并发双过账：
-        # 第二个请求命中已领取键 → 返回首次结果，不重复生成调整单。
-        from meta.core.idempotency import build_key
-        from meta.core.task_idempotency import (
-            ensure_idempotency_table, idempotency_table_exists, run_idempotent)
-        idem_key = build_key('inventory_adjustment', header['id'])
-        if not idempotency_table_exists(self.ds):
-            ensure_idempotency_table(self.ds)
+            serial_ready = self._serial_ready()
+            if serial_ready:
+                self._precheck_serials(header['id'])
 
-        def _post_once(_ds):
-            with self.ds.transaction():
-                adjustment_no = next_document_no(self.ds, 'ADJ', today,
-                                                 _ADJ_SEQ_PATTERN)
-                cursor = tenant_scoped_execute(
-                    self.ds,
-                    'INSERT INTO %s (adjustment_no, adjustment_type, status, '
-                    'org_id, location_id, reason_code, reason_text, posting_date, '
-                    'source_count_id, created_by, created_at, posted_by, posted_at, '
-                    'updated_at) '
-                    'VALUES (?, ?, ?, ?, ?, NULL, ?, ?, ?, ?, ?, ?, ?, ?)'
-                    % ADJ_TABLE,
-                    [adjustment_no, TYPE_COUNT_DIFFERENCE, STATUS_POSTED,
-                     header['org_id'], header.get('location_id'),
-                     '盘点单 %s 差异' % count_no, today, header['id'],
-                     user_name, now, user_name, now, now])
-                adjustment_id = cursor.lastrowid
+            # [CAP-16 2026-11-29] 幂等键 = 盘点单 id（服务端派生、用户不可编辑）。
+            # 串行重复过账仍由上方状态闸门拒绝（FR-007）；此处只兜住并发双过账：
+            # 第二个请求命中已领取键 → 返回首次结果，不重复生成调整单。
+            from meta.core.idempotency import build_key
+            from meta.core.task_idempotency import (
+                ensure_idempotency_table, idempotency_table_exists)
+            idem_key = build_key('inventory_adjustment', header['id'])
+            if not idempotency_table_exists(self.ds):
+                ensure_idempotency_table(self.ds)
 
-                for line_no, (line, variance) in enumerate(diffs, start=1):
-                    batch_id = line.get('batch_id')
-                    if _blank(batch_id) or int(batch_id) == 0:
-                        batch_id = None
-                    stock_status = line.get('stock_status') or 'unrestricted'
-                    qty = abs(variance)
-                    if variance > 0:
-                        from_status, to_status = None, stock_status
-                        transaction_type, direction = 'COUNT_INCREASE', 'in'
-                    else:
-                        from_status, to_status = stock_status, None
-                        transaction_type, direction = 'COUNT_DECREASE', 'out'
-                    tenant_scoped_execute(
+            return {
+                'lines': lines, 'diffs': diffs,
+                'count_no': header.get('count_no'),
+                'serial_ready': serial_ready, 'idem_key': idem_key,
+                'user_name': _user_name(user_info),
+                'today': today_str(), 'now': now_str(),
+            }
+
+        def work(header: Dict[str, Any],
+                 context: Dict[str, Any]) -> Dict[str, Any]:
+            from meta.core.task_idempotency import run_idempotent
+
+            lines = context['lines']
+            diffs = context['diffs']
+            count_no = context['count_no']
+            serial_ready = context['serial_ready']
+            idem_key = context['idem_key']
+            user_name = context['user_name']
+            today = context['today']
+            now = context['now']
+
+            def _post_once(_ds):
+                with self.ds.transaction():
+                    entries: List[Dict[str, Any]] = []
+                    adjustment_no = next_document_no(self.ds, 'ADJ', today,
+                                                     _ADJ_SEQ_PATTERN)
+                    cursor = tenant_scoped_execute(
                         self.ds,
-                        'INSERT INTO %s (adjustment_id, line_no, item_id, '
-                        'location_id, batch_id, uom_id, qty, from_stock_status, '
-                        'to_stock_status, source_count_line_id, remark, '
-                        'created_at, updated_at) '
-                        'VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, ?, ?)'
-                        % ADJ_LINE_TABLE,
-                        [adjustment_id, line_no, line['item_id'],
-                         line.get('location_id'), batch_id, line['uom_id'], qty,
-                         from_status, to_status, line['id'], now, now])
-                    entries.append({
-                        'transaction_date': today,
-                        'org_id': header['org_id'],
-                        'location_id': line.get('location_id'),
-                        'item_id': line['item_id'],
-                        'uom_id': line['uom_id'],
-                        'qty': qty,
-                        'batch_id': batch_id,
-                        'stock_status': stock_status,
-                        'direction': direction,
-                        'transaction_type': transaction_type,
-                        'source_line_id': str(line['id']),
-                        'created_by': user_name,
-                    })
+                        'INSERT INTO %s (adjustment_no, adjustment_type, status, '
+                        'org_id, location_id, reason_code, reason_text, posting_date, '
+                        'source_count_id, created_by, created_at, posted_by, posted_at, '
+                        'updated_at) '
+                        'VALUES (?, ?, ?, ?, ?, NULL, ?, ?, ?, ?, ?, ?, ?, ?)'
+                        % ADJ_TABLE,
+                        [adjustment_no, TYPE_COUNT_DIFFERENCE, STATUS_POSTED,
+                         header['org_id'], header.get('location_id'),
+                         '盘点单 %s 差异' % count_no, today, header['id'],
+                         user_name, now, user_name, now, now])
+                    adjustment_id = cursor.lastrowid
 
-                result = self.posting.post_entries(
-                    entries,
-                    {
-                        'source_doc_type': 'inventory_count',
-                        'source_doc_id': header['id'],
-                        'source_doc_no': count_no,
-                        'source_event_key': 'count:%s' % count_no,
-                        'transaction_date': today,
-                        'created_by': user_name,
-                    },
-                    allow_non_unrestricted=True,
-                    allow_blocked_batch=True,
-                    bypass_posting_block=True)
-                if serial_ready:
-                    self._register_serials(header['id'])
-                self._apply_transition(
-                    'post', header, now=now,
-                    extra_sets={'posted_at': now,
-                                'generated_adjustment_id': adjustment_id})
-                # R2 ③：差异过账后派生差异任务（origin_key 幂等，不回写盘点行）
-                variance_task_id = self._ensure_variance_task(
-                    header, diffs, adjustment_no, user_name, now)
-            return {'count_id': header['id'], 'count_no': count_no,
-                    'status': STATUS_POSTED, 'adjustment_id': adjustment_id,
-                    'adjustment_no': adjustment_no,
-                    'variance_task_id': variance_task_id,
-                    'created': result.get('created', 0)}
+                    for line_no, (line, variance) in enumerate(diffs, start=1):
+                        batch_id = line.get('batch_id')
+                        if _blank(batch_id) or int(batch_id) == 0:
+                            batch_id = None
+                        stock_status = line.get('stock_status') or 'unrestricted'
+                        qty = abs(variance)
+                        if variance > 0:
+                            from_status, to_status = None, stock_status
+                            transaction_type, direction = 'COUNT_INCREASE', 'in'
+                        else:
+                            from_status, to_status = stock_status, None
+                            transaction_type, direction = 'COUNT_DECREASE', 'out'
+                        tenant_scoped_execute(
+                            self.ds,
+                            'INSERT INTO %s (adjustment_id, line_no, item_id, '
+                            'location_id, batch_id, uom_id, qty, from_stock_status, '
+                            'to_stock_status, source_count_line_id, remark, '
+                            'created_at, updated_at) '
+                            'VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, ?, ?)'
+                            % ADJ_LINE_TABLE,
+                            [adjustment_id, line_no, line['item_id'],
+                             line.get('location_id'), batch_id, line['uom_id'], qty,
+                             from_status, to_status, line['id'], now, now])
+                        entries.append({
+                            'transaction_date': today,
+                            'org_id': header['org_id'],
+                            'location_id': line.get('location_id'),
+                            'item_id': line['item_id'],
+                            'uom_id': line['uom_id'],
+                            'qty': qty,
+                            'batch_id': batch_id,
+                            'stock_status': stock_status,
+                            'direction': direction,
+                            'transaction_type': transaction_type,
+                            'source_line_id': str(line['id']),
+                            'created_by': user_name,
+                        })
 
-        payload = run_idempotent(self.ds, idem_key, _post_once)['result']
+                    result = self.posting.post_entries(
+                        entries,
+                        {
+                            'source_doc_type': 'inventory_count',
+                            'source_doc_id': header['id'],
+                            'source_doc_no': count_no,
+                            'source_event_key': 'count:%s' % count_no,
+                            'transaction_date': today,
+                            'created_by': user_name,
+                        },
+                        allow_non_unrestricted=True,
+                        allow_blocked_batch=True,
+                        bypass_posting_block=True)
+                    if serial_ready:
+                        self._register_serials(header['id'])
+                    self._apply_transition(
+                        'post', header, now=now,
+                        extra_sets={'posted_at': now,
+                                    'generated_adjustment_id': adjustment_id})
+                    # R2 ③：差异过账后派生差异任务（origin_key 幂等，不回写盘点行）
+                    variance_task_id = self._ensure_variance_task(
+                        header, diffs, adjustment_no, user_name, now)
+                return {'count_id': header['id'], 'count_no': count_no,
+                        'status': STATUS_POSTED, 'adjustment_id': adjustment_id,
+                        'adjustment_no': adjustment_no,
+                        'variance_task_id': variance_task_id,
+                        'created': result.get('created', 0)}
+
+            return run_idempotent(self.ds, idem_key, _post_once)['result']
+
+        def state_error(_message: str, current: str) -> InventoryError:
+            return InventoryError(
+                INV_COUNT_STATE_INVALID,
+                '仅已审批盘点单可过账，当前状态: %s' % current,
+                {'count_id': count_id, 'status': current})
+
+        outcome = DocumentLifecycleService(self.ds).run_confirmation(
+            ConfirmationSpec(
+                record_id=count_id,
+                to_status=STATUS_POSTED,
+                load=load,
+                from_status=(STATUS_APPROVED,),
+                precheck=precheck,
+                work=work,
+                action='post',
+                error=state_error))
+        payload = outcome.work
         logger.info(
             '[inventory-count] post id=%s no=%s adjustment=%s created=%s',
-            header['id'], count_no, payload.get('adjustment_no'),
-            payload.get('created'))
+            outcome.row.get('id'), payload.get('count_no'),
+            payload.get('adjustment_no'), payload.get('created'))
         return payload
 
     def _ensure_variance_task(self, header: Dict[str, Any],

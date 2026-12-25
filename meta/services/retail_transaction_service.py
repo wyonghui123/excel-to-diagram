@@ -28,6 +28,7 @@ from typing import Any, Dict, Iterable, List, Optional, Sequence
 
 from meta.core.child_task import ensure_task
 from meta.core.coercion import as_bool, as_int
+from meta.core.document_lifecycle import ConfirmationSpec, DocumentLifecycleService
 from meta.core.guard_support import as_decimal_or_raise
 from meta.core.tenant_sql_guard import apply_tenant_scope
 from meta.services import retail_posting
@@ -968,30 +969,60 @@ class RetailTransactionService:
     def post(self, transaction_id: Any,
              actor: Optional[str] = None) -> Dict[str, Any]:
         """库存过账 / 重试（幂等；失败不回滚交易）。"""
-        transaction = self.require_transaction(transaction_id)
-        status = str(transaction.get('status') or '')
-        if status == STATUS_VOIDED:
-            raise RetailError(
-                'RETAIL_TXN_STATE_INVALID',
-                '交易 %s 已作废，不能过账' % transaction_id,
-                {'transaction_id': transaction_id, 'status': status})
-        if str(transaction.get('posting_state') or '') == POSTING_POSTED:
-            return self._receipt(transaction, duplicate=True)
-        lines = self.list_lines(transaction.get('id'))
-        outcome = retail_posting.post_transaction(
-            self.ds, transaction, lines, actor=actor)
-        if outcome.get('posted'):
-            values = {'posting_state': POSTING_POSTED, 'posting_error': None,
-                      'updated_by': actor}
-        else:
-            values = {'posting_state': POSTING_FAILED,
-                      'posting_error': outcome.get('error') or '过账失败',
-                      'updated_by': actor}
-        with transaction_scope(self.ds):
-            self.ds.update(TXN_TABLE, transaction.get('id'), values)
-        refreshed = self.require_transaction(transaction.get('id'))
-        if not outcome.get('posted'):
-            self._ensure_posting_task(refreshed, actor)
+        def load() -> Dict[str, Any]:
+            transaction = self.require_transaction(transaction_id)
+            status = str(transaction.get('status') or '')
+            if status == STATUS_VOIDED:
+                raise RetailError(
+                    'RETAIL_TXN_STATE_INVALID',
+                    '交易 %s 已作废，不能过账' % transaction_id,
+                    {'transaction_id': transaction_id, 'status': status})
+            return transaction
+
+        def replay(row: Dict[str, Any]) -> Dict[str, Any]:
+            return self._receipt(row, duplicate=True)
+
+        def precheck(row: Dict[str, Any]) -> Dict[str, Any]:
+            return {'lines': self.list_lines(row.get('id'))}
+
+        def work(row: Dict[str, Any],
+                 context: Dict[str, Any]) -> Dict[str, Any]:
+            return retail_posting.post_transaction(
+                self.ds, row, context['lines'], actor=actor)
+
+        def apply_status(row: Dict[str, Any],
+                         outcome: Dict[str, Any]) -> None:
+            if outcome.get('posted'):
+                values = {'posting_state': POSTING_POSTED,
+                          'posting_error': None, 'updated_by': actor}
+            else:
+                values = {'posting_state': POSTING_FAILED,
+                          'posting_error': outcome.get('error') or '过账失败',
+                          'updated_by': actor}
+            with transaction_scope(self.ds):
+                self.ds.update(TXN_TABLE, row.get('id'), values)
+
+        def after_commit(_row: Dict[str, Any],
+                         outcome: Dict[str, Any]) -> None:
+            if not outcome.get('posted'):
+                refreshed = self.require_transaction(transaction_id)
+                self._ensure_posting_task(refreshed, actor)
+
+        outcome = DocumentLifecycleService(self.ds).run_confirmation(
+            ConfirmationSpec(
+                record_id=transaction_id,
+                to_status=POSTING_POSTED,
+                status_field='posting_state',
+                load=load,
+                replay=replay,
+                precheck=precheck,
+                work=work,
+                apply_status=apply_status,
+                after_commit=after_commit,
+                action='post'))
+        if outcome.replayed:
+            return outcome.payload
+        refreshed = self.require_transaction(transaction_id)
         return self._receipt(refreshed, duplicate=False)
 
     def void(self, transaction_id: Any, payload: Dict[str, Any] = None,

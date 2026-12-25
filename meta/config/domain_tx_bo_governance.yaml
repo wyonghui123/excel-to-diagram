@@ -51,23 +51,22 @@ approval:
 pipeline:
   # 待迁入 DocumentLifecycleService 的自建 confirm/post 服务（DTBO-08；只减不增）
   # 扫描口径：meta/services/*_service.py 顶层类定义 confirm/post/post_document 且未接 lifecycle/Confirmation 门面
-  pending_services:
-    - {object: "meta/services/asset_task_service.py", owner: platform-governance, reason: "自建 confirm 管线（资产任务确认），M4 扫描登记待迁入 DocumentLifecycleService", expires_on: "2027-06-30", approved_by: platform-governance, decision_ref: DTBO-M4-2026-12-25}
-    - {object: "meta/services/grir_accrual_service.py", owner: platform-governance, reason: "自建 post 管线（GR/IR 暂估过账），M4 扫描登记待迁入 DocumentLifecycleService", expires_on: "2027-06-30", approved_by: platform-governance, decision_ref: DTBO-M4-2026-12-25}
-    - {object: "meta/services/inventory_count_service.py", owner: platform-governance, reason: "自建 post 管线（盘点过账生成差异调整单），M4 扫描登记待迁入 DocumentLifecycleService", expires_on: "2027-06-30", approved_by: platform-governance, decision_ref: DTBO-M4-2026-12-25}
-    - {object: "meta/services/inventory_posting_service.py", owner: platform-governance, reason: "库存过账原语服务（post(entries, source) 为流水落账内核），M4 扫描登记，待域 owner 确认是否以 LifecycleHooks.post 能力边界收口", expires_on: "2027-06-30", approved_by: platform-governance, decision_ref: DTBO-M4-2026-12-25}
-    - {object: "meta/services/rebate_accrual_service.py", owner: platform-governance, reason: "自建 post 管线（返利计提过账），M4 扫描登记待迁入 DocumentLifecycleService", expires_on: "2027-06-30", approved_by: platform-governance, decision_ref: DTBO-M4-2026-12-25}
-    - {object: "meta/services/rebate_settlement_run_service.py", owner: platform-governance, reason: "自建 post 管线（返利结算批处理），M4 扫描登记待迁入 DocumentLifecycleService", expires_on: "2027-06-30", approved_by: platform-governance, decision_ref: DTBO-M4-2026-12-25}
-    - {object: "meta/services/rebate_settlement_service.py", owner: platform-governance, reason: "自建 post 管线（返利结算过账），M4 扫描登记待迁入 DocumentLifecycleService", expires_on: "2027-06-30", approved_by: platform-governance, decision_ref: DTBO-M4-2026-12-25}
-    - {object: "meta/services/retail_transaction_service.py", owner: platform-governance, reason: "自建 post 管线（零售交易过账），M4 扫描登记待迁入 DocumentLifecycleService", expires_on: "2027-06-30", approved_by: platform-governance, decision_ref: DTBO-M4-2026-12-25}
-    - {object: "meta/services/transfer_shipment_service.py", owner: platform-governance, reason: "自建 post 管线（调拨发运过账），M4 扫描登记待迁入 DocumentLifecycleService", expires_on: "2027-06-30", approved_by: platform-governance, decision_ref: DTBO-M4-2026-12-25}
-    - {object: "meta/services/transport_appointment_service.py", owner: platform-governance, reason: "自建 confirm 管线（运输预约确认），M4 扫描登记待迁入 DocumentLifecycleService", expires_on: "2027-06-30", approved_by: platform-governance, decision_ref: DTBO-M4-2026-12-25}
+  # [DTBO-M4 2026-12-25] 已清零：原 10 项全部收口（2 项改名脱离管线入口 + 8 项迁入 lifecycle）
+  pending_services: []
   # 已接入 DocumentLifecycleService 的服务（DTBO-08 防回退；只增）
   migrated_services:
     - {object: "meta/services/customer_consignment_service.py", owner: platform-governance, reason: "TP-13 已迁入 DocumentLifecycleService（确认 9 步 + 钩子）", expires_on: "2027-06-30", approved_by: platform-governance, decision_ref: DTBO-M4-2026-12-25}
     - {object: "meta/services/consignment_consumption_service.py", owner: platform-governance, reason: "TP-13 已迁入 DocumentLifecycleService（确认 9 步 + 钩子）", expires_on: "2027-06-30", approved_by: platform-governance, decision_ref: DTBO-M4-2026-12-25}
     - {object: "meta/services/inventory_adjustment_service.py", owner: platform-governance, reason: "DTBO-M7 已直连 DocumentLifecycleService.run_confirmation（ConfirmationSpec）", expires_on: "2027-06-30", approved_by: platform-governance, decision_ref: DTBO-M7-2026-12-25}
     - {object: "meta/services/consignment_settlement_service.py", owner: platform-governance, reason: "DTBO-M7 已直连 DocumentLifecycleService.run_confirmation（ConfirmationSpec）", expires_on: "2027-06-30", approved_by: platform-governance, decision_ref: DTBO-M7-2026-12-25}
+    - {object: "meta/services/grir_accrual_service.py", owner: platform-governance, reason: "DTBO-M4 已直连 DocumentLifecycleService.run_confirmation（ConfirmationSpec）", expires_on: "2027-06-30", approved_by: platform-governance, decision_ref: DTBO-M4-2026-12-25}
+    - {object: "meta/services/rebate_accrual_service.py", owner: platform-governance, reason: "DTBO-M4 已直连 DocumentLifecycleService.run_confirmation（ConfirmationSpec）", expires_on: "2027-06-30", approved_by: platform-governance, decision_ref: DTBO-M4-2026-12-25}
+    - {object: "meta/services/rebate_settlement_service.py", owner: platform-governance, reason: "DTBO-M4 已直连 DocumentLifecycleService.run_confirmation（ConfirmationSpec）", expires_on: "2027-06-30", approved_by: platform-governance, decision_ref: DTBO-M4-2026-12-25}
+    - {object: "meta/services/retail_transaction_service.py", owner: platform-governance, reason: "DTBO-M4 已直连 DocumentLifecycleService.run_confirmation（ConfirmationSpec；posting_state 为状态字段）", expires_on: "2027-06-30", approved_by: platform-governance, decision_ref: DTBO-M4-2026-12-25}
+    - {object: "meta/services/inventory_count_service.py", owner: platform-governance, reason: "DTBO-M4 已直连 DocumentLifecycleService.run_confirmation（ConfirmationSpec）", expires_on: "2027-06-30", approved_by: platform-governance, decision_ref: DTBO-M4-2026-12-25}
+    - {object: "meta/services/transport_appointment_service.py", owner: platform-governance, reason: "DTBO-M4 已直连 DocumentLifecycleService.run_confirmation（ConfirmationSpec）", expires_on: "2027-06-30", approved_by: platform-governance, decision_ref: DTBO-M4-2026-12-25}
+    - {object: "meta/services/asset_task_service.py", owner: platform-governance, reason: "DTBO-M4 已直连 DocumentLifecycleService.run_confirmation（ConfirmationSpec；asset_confirm 事件幂等锚保留）", expires_on: "2027-06-30", approved_by: platform-governance, decision_ref: DTBO-M4-2026-12-25}
+    - {object: "meta/services/transfer_shipment_service.py", owner: platform-governance, reason: "DTBO-M4 已直连 DocumentLifecycleService.run_confirmation（ConfirmationSpec；兼容视图写穿保持原状态写入路径）", expires_on: "2027-06-30", approved_by: platform-governance, decision_ref: DTBO-M4-2026-12-25}
 guards:
   # [DTBO-M7 2026-12-25] 已清零：77 个存量守卫/拦截器模块全部在对象 YAML validation_guards 登记
   modules_baseline: []

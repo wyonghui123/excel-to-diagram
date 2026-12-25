@@ -24,6 +24,7 @@ from datetime import date, datetime
 from decimal import Decimal, ROUND_DOWN
 from typing import Any, Callable, Dict, List, Optional
 
+from meta.core.document_lifecycle import ConfirmationSpec, DocumentLifecycleService
 from meta.core.metadata_resolver import MetadataResolver
 from meta.core.datasource import get_data_source
 from meta.services.rebate_accrual_service import RebateAccrualService
@@ -401,9 +402,9 @@ class RebateSettlementService:
              credit_issuer: Optional[Callable[[Dict[str, Any]], Any]] = None
              ) -> Dict[str, Any]:
         """过账并尝试兑现；返回 {'settlement', 'doc_effect', 'credit_error'}。"""
-        settlement = self.get_settlement(settlement_id)
         issuer = credit_issuer or self.credit_issuer
         can_fulfill = self.fulfillment_service is not None or issuer is not None
+        settlement = self.get_settlement(settlement_id)
 
         if settlement.get('status') in ('posted', 'closed'):
             # 已过账但未兑现时允许重试兑现（FR-013）。
@@ -414,35 +415,64 @@ class RebateSettlementService:
             return {'settlement': settlement, 'doc_effect': None,
                     'credit_error': None}
 
-        self._ensure_declared_transition(
-            settlement, 'posted', '结算单状态不可过账')
+        def precheck(row: Dict[str, Any]) -> Dict[str, Any]:
+            self._ensure_declared_transition(
+                row, 'posted', '结算单状态不可过账')
+            contract = self.get_contract(row['contract_id'])
+            ctype = self.get_contract_type(contract)
+            net = _dec(row.get('net_amount'))
+            if net < 0 and not self._clawback_allowed(ctype):
+                raise RebateSettlementError(
+                    'CLAWBACK_NOT_ALLOWED', '合同类型不允许负向结算（clawback）')
+            if (row.get('approval_required')
+                    and row.get('status') != 'approved'
+                    and row.get('approval_status') != 'approved'):
+                raise RebateSettlementError(
+                    'APPROVAL_REQUIRED', '金额超阈值或负向结算，需审批后才能过账')
+            return {'accrual_reversed': None}
 
-        contract = self.get_contract(settlement['contract_id'])
-        ctype = self.get_contract_type(contract)
-        net = _dec(settlement.get('net_amount'))
-        if net < 0 and not self._clawback_allowed(ctype):
-            raise RebateSettlementError(
-                'CLAWBACK_NOT_ALLOWED', '合同类型不允许负向结算（clawback）')
-        if (settlement.get('approval_required')
-                and settlement.get('status') != 'approved'
-                and settlement.get('approval_status') != 'approved'):
-            raise RebateSettlementError(
-                'APPROVAL_REQUIRED', '金额超阈值或负向结算，需审批后才能过账')
+        def work(row: Dict[str, Any], context: Dict[str, Any]) -> None:
+            if row.get('settlement_type') == 'final':
+                context['accrual_reversed'] = self._accrual().balance(
+                    row['contract_id'])
+                self._accrual().reverse(row['contract_id'], actor=actor)
 
-        accrual_reversed = None
-        if settlement.get('settlement_type') == 'final':
-            accrual_reversed = self._accrual().balance(settlement['contract_id'])
-            self._accrual().reverse(settlement['contract_id'], actor=actor)
+        def apply_status(row: Dict[str, Any], context: Dict[str, Any]) -> None:
+            accrual_reversed = context.get('accrual_reversed')
+            now = now_iso()
+            self.ds.update(SETTLEMENT_TABLE, settlement_id, {
+                'status': 'posted',
+                'accrual_reversed': (str(accrual_reversed)
+                                     if accrual_reversed is not None
+                                     else row.get('accrual_reversed')),
+                'posted_at': now,
+                'updated_at': now,
+                'updated_by': actor,
+            })
 
-        now = now_iso()
-        self.ds.update(SETTLEMENT_TABLE, settlement_id, {
-            'status': 'posted',
-            'accrual_reversed': str(accrual_reversed) if accrual_reversed is not None
-            else settlement.get('accrual_reversed'),
-            'posted_at': now,
-            'updated_at': now,
-            'updated_by': actor,
-        })
+        def replay(row: Dict[str, Any]) -> Dict[str, Any]:
+            return {'settlement': row, 'doc_effect': None,
+                    'credit_error': None}
+
+        def state_error(_message: str, current: str) -> RebateSettlementError:
+            return RebateSettlementError(
+                'INVALID_SETTLEMENT_STATUS',
+                '结算单状态不可过账: {0}'.format(current if current else '空'))
+
+        outcome = DocumentLifecycleService(self.ds).run_confirmation(
+            ConfirmationSpec(
+                record_id=settlement_id,
+                to_status='posted',
+                load=lambda: self.get_settlement(settlement_id),
+                from_status=('calculated', 'approved'),
+                replay=replay,
+                precheck=precheck,
+                work=work,
+                apply_status=apply_status,
+                action='post',
+                error=state_error))
+        if outcome.replayed:
+            return outcome.payload
         posted = self.get_settlement(settlement_id)
         doc_effect = self._posting_effect(posted)
 

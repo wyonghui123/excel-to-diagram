@@ -18,6 +18,7 @@ from datetime import datetime, timedelta
 from typing import Any, Dict, List, Optional
 
 from meta.core.meta_repository import MetaRepository
+from meta.core.document_lifecycle import ConfirmationSpec, DocumentLifecycleService
 from meta.core.asset_rule_codes import (
     RULES, TM_APPOINTMENT_DUPLICATE, TM_APPOINTMENT_STATE_INVALID,
     TM_APPOINTMENT_TIME_INVALID, TM_APPOINTMENT_WINDOW_CONFLICT,
@@ -197,7 +198,47 @@ class TransportAppointmentService:
 
     def confirm(self, appointment_id: Any,
                 actor: Optional[str] = None) -> Dict[str, Any]:
-        return self._apply(appointment_id, 'confirm', {}, actor)
+        trace_id = uuid.uuid4().hex
+        allowed, target = _load_transitions().get('confirm', ((), ''))
+        state: Dict[str, Any] = {}
+
+        def load() -> Dict[str, Any]:
+            row = self.get(appointment_id)
+            state['row'] = row
+            return row
+
+        def apply_status(row: Dict[str, Any], context: Any) -> None:
+            columns = {'status': target, 'updated_at': MetaRepository.now()}
+            assignments = ', '.join('%s = ?' % name for name in columns)
+            with self.ds.transaction():
+                tenant_scoped_execute(self.ds,
+                    'UPDATE %s SET %s WHERE id = ?' % (TABLE, assignments),
+                    list(columns.values()) + [_to_int(row.get('id'))])
+
+        def state_error(_message: str, current: str) -> AppointmentError:
+            row = state.get('row') or {}
+            return AppointmentError(
+                APPOINTMENT_STATUS_INVALID,
+                '预约 %s 处于 %s，不能执行 confirm' % (
+                    row.get('appointment_no'), current),
+                {'appointment_id': row.get('id'), 'status': current,
+                 'action': 'confirm', 'allowed': list(allowed),
+                 'target': target})
+
+        try:
+            DocumentLifecycleService(self.ds).run_confirmation(
+                ConfirmationSpec(
+                    record_id=appointment_id,
+                    to_status=target,
+                    load=load,
+                    from_status=tuple(allowed),
+                    apply_status=apply_status,
+                    action='confirm',
+                    error=state_error))
+        except AppointmentError as error:
+            _trace_error(self.ds, trace_id, error)
+            raise
+        return self.get(appointment_id)
 
     def check_in(self, appointment_id: Any,
                  payload: Optional[Dict[str, Any]] = None,

@@ -18,6 +18,7 @@ import re
 from datetime import datetime, timedelta
 from typing import Any, Dict, List, Optional
 
+from meta.core.document_lifecycle import ConfirmationSpec, DocumentLifecycleService
 from meta.core.line_reader import load_lines
 from meta.core.metadata_resolver import MetadataResolver
 from meta.core.period_calendar import bounds_from_period_code
@@ -327,36 +328,61 @@ class GrirAccrualService:
     # ------------------------------------------------------------------
     def post(self, run_id: Any) -> Dict[str, Any]:
         """draft → posted；分录随动作返回（不落表），写 `posted_at`。"""
-        header = self._load_header(run_id)
-        if not header:
-            raise GrirAccrualError('暂估批次不存在',
-                                   field_name='id', rule=GRIR_NOT_FOUND)
-        lines = self._load_lines(_to_int(header.get('id')))
-        status = str(header.get('status') or '')
-        if status == STATUS_REVERSED:
-            raise GrirAccrualError('已红冲批次不可过账',
-                                   field_name='status',
-                                   rule=GRIR_STATE_INVALID)
-        if status == STATUS_POSTED:
-            entries = self._entries(header, lines)
-            return self._posted_result(header, entries, replay=True)
-        if status != STATUS_DRAFT:
-            raise GrirAccrualError(
-                '状态 %s 不可过账（仅 draft）' % status,
+        state: Dict[str, Any] = {}
+
+        def load() -> Dict[str, Any]:
+            header = self._load_header(run_id)
+            if not header:
+                raise GrirAccrualError('暂估批次不存在',
+                                       field_name='id', rule=GRIR_NOT_FOUND)
+            return header
+
+        def replay(row: Dict[str, Any]) -> Dict[str, Any]:
+            lines = self._load_lines(_to_int(row.get('id')))
+            entries = self._entries(row, lines)
+            return self._posted_result(row, entries, replay=True)
+
+        def precheck(row: Dict[str, Any]) -> Dict[str, Any]:
+            lines = self._load_lines(_to_int(row.get('id')))
+            entries = self._entries(row, lines)
+            self._assert_balanced(entries, lines)
+            state['entries'] = entries
+            state['posted_at'] = MetaRepository.now()
+            return {'entries': entries, 'lines': lines}
+
+        def apply_status(row: Dict[str, Any], context: Dict[str, Any]) -> None:
+            apply_state(
+                self.ds, OBJECT_ID, RUN_TABLE, 'post', row.get('id'),
+                extra_fields={'posted_at': state['posted_at']},
+                error_factory=lambda error: GrirAccrualError(
+                    '状态已被并发修改，请刷新后重试', field_name='status',
+                    rule=GRIR_STATE_INVALID))
+
+        def state_error(_message: str, current: str) -> GrirAccrualError:
+            if current == STATUS_REVERSED:
+                return GrirAccrualError('已红冲批次不可过账',
+                                        field_name='status',
+                                        rule=GRIR_STATE_INVALID)
+            return GrirAccrualError(
+                '状态 %s 不可过账（仅 draft）' % current,
                 field_name='status', rule=GRIR_STATE_INVALID)
 
-        entries = self._entries(header, lines)
-        self._assert_balanced(entries, lines)
-        posted_at = MetaRepository.now()
-        apply_state(
-            self.ds, OBJECT_ID, RUN_TABLE, 'post', header.get('id'),
-            extra_fields={'posted_at': posted_at},
-            error_factory=lambda error: GrirAccrualError(
-                '状态已被并发修改，请刷新后重试', field_name='status',
-                rule=GRIR_STATE_INVALID))
-        header = self._load_header(header.get('id')) or header
-        header['posted_at'] = posted_at
-        return self._posted_result(header, entries, replay=False)
+        outcome = DocumentLifecycleService(self.ds).run_confirmation(
+            ConfirmationSpec(
+                record_id=run_id,
+                to_status=STATUS_POSTED,
+                load=load,
+                from_status=(STATUS_DRAFT,),
+                replay=replay,
+                precheck=precheck,
+                apply_status=apply_status,
+                action='post',
+                error=state_error))
+        if outcome.replayed:
+            return outcome.payload
+        header = self._load_header(run_id) or dict(outcome.row)
+        header['posted_at'] = state['posted_at']
+        return self._posted_result(header, state['entries'], replay=False)
 
     @staticmethod
     def _posted_result(header: Dict[str, Any],

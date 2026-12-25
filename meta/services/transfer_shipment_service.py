@@ -27,6 +27,7 @@ from meta.services.transfer_order_service import (
 )
 
 from meta.core.doc_flow_reversal import release_target_edges
+from meta.core.document_lifecycle import ConfirmationSpec, DocumentLifecycleService
 from meta.core.delivery.lifecycle import (
     DeliveryStateError,
     advance_milestone,
@@ -279,19 +280,20 @@ class TransferShipmentService:
     # ------------------------------------------------------------------
     def post(self, shipment_id: Any) -> Dict[str, Any]:
         """draft → posted：调 ship 累加调拨行已发量，成功后写里程碑事实派生状态。"""
-        with self.ds.transaction():
-            header = self._require_header(shipment_id)
-            if _status(header.get('status')) != STATUS_DRAFT:
-                raise TransferShipmentError(
-                    '仅草稿态发货单可过账', field_name='status',
-                    rule='TRS_STATE_INVALID')
+        def load() -> Dict[str, Any]:
+            return self._require_header(shipment_id)
 
+        def precheck(header: Dict[str, Any]) -> Dict[str, Any]:
             lines = self._load_lines(header['id'])
             if not lines:
                 raise TransferShipmentError(
                     '发货单没有任何行，禁止过账', field_name='lines',
                     rule='TRS_NO_LINES')
+            return {'lines': lines}
 
+        def work(header: Dict[str, Any],
+                 context: Dict[str, Any]) -> Dict[str, Any]:
+            lines = context['lines']
             payload = [{
                 'line_id': line.get('transfer_order_line_id'),
                 'qty': line.get('qty'),
@@ -323,7 +325,27 @@ class TransferShipmentService:
                 raise TransferShipmentError(
                     '发货单状态已变更，过账失败', field_name='status',
                     rule='TRS_STATE_INVALID') from error
+            return {'order_result': order_result, 'lines': lines}
 
+        def state_error(_message: str, current: str) -> TransferShipmentError:
+            return TransferShipmentError(
+                '仅草稿态发货单可过账', field_name='status',
+                rule='TRS_STATE_INVALID')
+
+        outcome = DocumentLifecycleService(self.ds).run_confirmation(
+            ConfirmationSpec(
+                record_id=shipment_id,
+                to_status=STATUS_POSTED,
+                load=load,
+                from_status=(STATUS_DRAFT,),
+                precheck=precheck,
+                work=work,
+                action='post',
+                error=state_error))
+        header = outcome.row
+        context = outcome.work
+        lines = context['lines']
+        order_result = context['order_result']
         logger.info('[transfer_shipment] posted id=%s order=%s lines=%s',
                     header['id'], header.get('transfer_order_id'), len(lines))
         return {'id': header['id'], 'shipment_no': header.get('shipment_no'),

@@ -18,6 +18,7 @@ from datetime import date, datetime, timedelta
 from decimal import Decimal
 from typing import Any, Dict, List, Optional, Tuple
 
+from meta.core.document_lifecycle import ConfirmationSpec, DocumentLifecycleService
 from meta.core.metadata_resolver import MetadataResolver
 from meta.core.datasource import get_data_source
 from meta.core.period_calendar import (
@@ -205,24 +206,49 @@ class RebateAccrualService:
 
     def post(self, accrual_id: Any, actor: Optional[str] = None) -> Dict[str, Any]:
         """过账待提应计：落台账并（可选）生成总账批次；重复调用复用批次。"""
-        row = self.ds.find_by_id(ACCRUAL_TABLE, accrual_id)
-        if not row:
-            raise RebateAccrualError(
-                'ACCRUAL_NOT_FOUND', '应计记录不存在: {0}'.format(accrual_id))
-        contract = self.get_contract(row['contract_id'])
-        if row.get('status') == 'posted':
-            return self._apply_posting(contract, row, actor)
-        if row.get('status') != 'pending':
-            raise RebateAccrualError(
+        state: Dict[str, Any] = {}
+
+        def load() -> Dict[str, Any]:
+            row = self.ds.find_by_id(ACCRUAL_TABLE, accrual_id)
+            if not row:
+                raise RebateAccrualError(
+                    'ACCRUAL_NOT_FOUND', '应计记录不存在: {0}'.format(accrual_id))
+            state['contract'] = self.get_contract(row['contract_id'])
+            return row
+
+        def replay(row: Dict[str, Any]) -> Dict[str, Any]:
+            return self._apply_posting(state['contract'], row, actor)
+
+        def precheck(row: Dict[str, Any]) -> Dict[str, Any]:
+            return {'posted_at': now_iso()}
+
+        def apply_status(row: Dict[str, Any], context: Dict[str, Any]) -> None:
+            now = context['posted_at']
+            self.ds.update(ACCRUAL_TABLE, row['id'], {
+                'status': 'posted', 'posted_at': now,
+                'updated_at': now, 'updated_by': actor,
+            })
+
+        def state_error(_message: str, current: str) -> RebateAccrualError:
+            return RebateAccrualError(
                 'ACCRUAL_NOT_POSTABLE',
-                '仅 pending 可过账，当前 {0}'.format(row.get('status')))
-        now = now_iso()
-        self.ds.update(ACCRUAL_TABLE, row['id'], {
-            'status': 'posted', 'posted_at': now,
-            'updated_at': now, 'updated_by': actor,
-        })
-        row = self.ds.find_by_id(ACCRUAL_TABLE, row['id']) or row
-        return self._apply_posting(contract, row, actor)
+                '仅 pending 可过账，当前 {0}'.format(current))
+
+        outcome = DocumentLifecycleService(self.ds).run_confirmation(
+            ConfirmationSpec(
+                record_id=accrual_id,
+                to_status='posted',
+                load=load,
+                from_status=('pending',),
+                replay=replay,
+                precheck=precheck,
+                apply_status=apply_status,
+                action='post',
+                error=state_error))
+        if outcome.replayed:
+            return outcome.payload
+        row = self.ds.find_by_id(ACCRUAL_TABLE, accrual_id) or dict(outcome.row)
+        return self._apply_posting(state['contract'], row, actor)
 
     def _reverse_prior(self, contract: Dict[str, Any], period: str,
                        actor: Optional[str] = None) -> Optional[Dict[str, Any]]:

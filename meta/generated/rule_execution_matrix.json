@@ -721,7 +721,7 @@
         "deletion"
       ],
       "file": "meta/services/inventory_count_service.py",
-      "line": 763,
+      "line": 797,
       "snippet": "DELETE FROM document_serial_links WHERE doc_type = 'inventory_count' AND doc_id = ?"
     },
     {
@@ -7023,7 +7023,7 @@
       "enabled": true,
       "status": "bypassable",
       "bypass": [
-        "delete_from@meta/services/inventory_count_service.py:763"
+        "delete_from@meta/services/inventory_count_service.py:797"
       ]
     },
     {
