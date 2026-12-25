@@ -2357,6 +2357,19 @@ TEST_READY_FILES: Mapping[str, Tuple[str, ...]] = MappingProxyType({
         'meta/tests/service/product/test_product_version_user_role_export_import.py',
         'meta/tests/service/doc_flow/test_doc_flow_reversal_all.py',
         'meta/tests/api/test_self_service_api.py',
+        # P2 第一百批（12）
+        'meta/tests/migrations/test_rebate_disable_unimplemented_fulfillment_options.py',
+        'meta/tests/migrations/test_hcm_gray_menu_activation_migration.py',
+        'meta/tests/migrations/test_platform_exception_retry_params_migration.py',
+        'meta/tests/migrations/test_v560_store_foundation.py',
+        'meta/tests/migrations/test_hcm_gray_menu_repair_migration.py',
+        'meta/tests/migrations/test_hcm_absence_accrual_jobs_migration.py',
+        'meta/tests/migrations/test_rebate_accrual_calendar_migration.py',
+        'meta/tests/migrations/test_v684_v685_reverse_migration.py',
+        'meta/tests/migrations/test_supplier_uninvoiced_view_v412.py',
+        'meta/tests/migrations/test_v693_task_kind_cleanup.py',
+        'meta/tests/service/rule/test_decision_config_publish.py',
+        'meta/tests/declaration/test_confirmation_delegation.py',
     ),
 
     BACKEND_SQLITE: (),
@@ -14999,6 +15012,61 @@ SQLITE_ONLY_TESTS: Tuple[Dict[str, str], ...] = (
         'test': 'meta/tests/api/test_self_service_api.py',
         'reason': 'module 模板库 sqlite3 直连建表种数据 + 每用例 copyfile + SQLiteAdapter/PRAGMA 直连',
         'removal_phase': 'P2/M3：模板改走 make_ds/后端无关 DDL 后移除',
+    },
+    {
+        'test': 'meta/tests/migrations/test_rebate_disable_unimplemented_fulfillment_options.py',
+        'reason': '整文件以 sqlite3.connect 直连临时库验证迁移禁用未实现履约选项的 migrate/verify/rollback（SQLite 专有 DDL 语义）',
+        'removal_phase': 'P2/M3：迁移用例改走 make_ds/current_backend 后移除',
+    },
+    {
+        'test': 'meta/tests/migrations/test_hcm_gray_menu_activation_migration.py',
+        'reason': '整文件以 sqlite3.connect 直连临时库验证 HCM 灰度菜单激活迁移（SQLite 专有 DDL 语义）',
+        'removal_phase': 'P2/M3：迁移用例改走 make_ds/current_backend 后移除',
+    },
+    {
+        'test': 'meta/tests/migrations/test_platform_exception_retry_params_migration.py',
+        'reason': '整文件以 sqlite3.connect 直连临时库验证平台异常重试参数迁移（SQLite 专有 DDL 语义）',
+        'removal_phase': 'P2/M3：迁移用例改走 make_ds/current_backend 后移除',
+    },
+    {
+        'test': 'meta/tests/migrations/test_v560_store_foundation.py',
+        'reason': '整文件以 sqlite3.connect 直连临时库验证 v560 门店基础表迁移（SQLite 专有 DDL 语义）',
+        'removal_phase': 'P2/M3：迁移用例改走 make_ds/current_backend 后移除',
+    },
+    {
+        'test': 'meta/tests/migrations/test_hcm_gray_menu_repair_migration.py',
+        'reason': '整文件以 sqlite3.connect 直连临时库验证 HCM 灰度菜单修复迁移（SQLite 专有 DDL 语义）',
+        'removal_phase': 'P2/M3：迁移用例改走 make_ds/current_backend 后移除',
+    },
+    {
+        'test': 'meta/tests/migrations/test_hcm_absence_accrual_jobs_migration.py',
+        'reason': '整文件以 sqlite3.connect 直连临时库验证 HCM 缺勤计提任务迁移（SQLite 专有 DDL 语义）',
+        'removal_phase': 'P2/M3：迁移用例改走 make_ds/current_backend 后移除',
+    },
+    {
+        'test': 'meta/tests/migrations/test_rebate_accrual_calendar_migration.py',
+        'reason': '整文件以 sqlite3.connect 直连临时库验证返利计提日历迁移（SQLite 专有 DDL 语义）',
+        'removal_phase': 'P2/M3：迁移用例改走 make_ds/current_backend 后移除',
+    },
+    {
+        'test': 'meta/tests/migrations/test_v684_v685_reverse_migration.py',
+        'reason': '整文件以 sqlite3.connect(:memory:) 验证 v684/v685 反向迁移（SQLite 专有 DDL 语义）',
+        'removal_phase': 'P2/M3：迁移用例改走 make_ds/current_backend 后移除',
+    },
+    {
+        'test': 'meta/tests/migrations/test_supplier_uninvoiced_view_v412.py',
+        'reason': '整文件经 _vendor_invoice_helpers 构建 SQLite 临时库 + 直连迁移脚本验证 v412 视图口径/回滚',
+        'removal_phase': 'P2/M3：_vendor_invoice_helpers 后端无关化后移除',
+    },
+    {
+        'test': 'meta/tests/migrations/test_v693_task_kind_cleanup.py',
+        'reason': '整文件以 sqlite3.connect 直连临时库验证 v693 task_kind 清理迁移（SQLite 专有 DDL 语义）',
+        'removal_phase': 'P2/M3：迁移用例改走 make_ds/current_backend 后移除',
+    },
+    {
+        'test': 'meta/tests/service/rule/test_decision_config_publish.py',
+        'reason': '整文件以临时 SQLite 文件 + PRAGMA 建库验证决策配置草稿/发布流程',
+        'removal_phase': 'P2/M3：改走 db fixture / make_ds 后移除',
     },
 )
 
