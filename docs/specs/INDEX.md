@@ -180,7 +180,7 @@
 - [P2：验收 / 上门服务移动端执行规范（单一事实 + 元数据模型驱动）](spec-service-acceptance-mobile-execution-2026-12-04.md) — 已实施 · 508 行 · 2026-12-05
 - [设计稿：财务模块边界与过账架构 — 元数据驱动 + 单一事实架构](spec-project-g15-finance-boundary-2026-11-04.md) — 设计稿（仅研究 · 594 行 · 2026-12-05
 - [平台分层与作业执行层架构 Spec（L0–L5 + 作业内核）](spec-platform-layering-execution-kernel-2026-12-01.md) · 1033 行 · 2026-12-05
-- [平台分层与业务域轴细化 Spec（域清单补全 + 前端分层）](spec-platform-layering-domain-axis-refinement-2026-12-04.md) · 567 行 · 2026-12-05
+- [平台分层与业务域轴细化 Spec（域清单补全 + 前端分层）](spec-platform-layering-domain-axis-refinement-2026-12-04.md) · 957 行 · 2026-12-05
 - [平台分层治理：代码瘦身与解耦实施方案（防回归版）](spec-platform-layering-code-slimming-2026-12-04.md) · 445 行 · 2026-12-05
 - [Spec：财务域 Phase 0 —— 会计事件与过账契约（C 混合型）](spec-finance-phase0-2026-12-03.md) — 待确认（Spec · 382 行 · 2026-12-05
 - [CRM 域构建方案（平台内落地，单一大事实源版）](spec-crm-platform-2026-12-04.md) · 746 行 · 2026-12-05

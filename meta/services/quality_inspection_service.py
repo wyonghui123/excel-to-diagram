@@ -27,7 +27,6 @@ from meta.core.meta_repository import MetaRepository
 from meta.core.state_action import apply_state
 from meta.services import quality_decision as decision
 from meta.services import quality_qualification_service as qualification
-from meta.services import equipment_calibration_service as calibration
 from meta.services import sampling_policy_service as sampling_policy
 from meta.services.quality_decision import QualityError
 from meta.services.quality_rollup import (
@@ -756,7 +755,7 @@ class QualityInspectionService:
             else plan.get('equipment_id'))
         business_date = str(inspection_date or today_str())[:10]
         # P2-4b：建检阶段校准门禁（开关/目标关闭时短路；block→409，warn→仅告警审计）
-        calibration.enforce_inspection_calibration_gate(
+        quality_contracts.enforce_inspection_calibration_gate(
             self.conn,
             {'org_id': org_id, 'instrument_id': snapshot_instrument,
              'equipment_id': snapshot_equipment},
@@ -1448,7 +1447,7 @@ class QualityInspectionService:
             plan, phase='approve', override_reason=qualification_override_reason,
             actor=user_id, plan_id=plan_id)
         # P2-4b（T-Q7b）：批准前设备校准门禁（按 gate_target 取 instrument/equipment，today 校验）
-        calibration.validate_plan_calibration_gate(self.conn, plan)
+        quality_contracts.validate_plan_calibration_gate(self.conn, plan)
 
         scope_key = self.build_plan_scope_key(plan)
         version = int(plan.get('version') or 1)
