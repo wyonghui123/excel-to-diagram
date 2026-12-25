@@ -57,7 +57,8 @@ _LEGACY_WRITES = {
     'external_worker_settlement_service.py': 2,
     'gig_assignment_service.py': 1,
     'internal_opportunity_service.py': 1,
-    'journey_service.py': 2,
+    # [PTOM J0 2026-12-25] journey_service 完成/强制完成改走 state_action.apply_state，
+    # 裸写 UPDATE ... status 归零，基线移除（只减不增）。
     'org_membership_projection_service.py': 1,
     'qualification_recertification_service.py': 1,
     'sales_order_return_actions.py': 1,

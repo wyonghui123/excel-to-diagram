@@ -8,7 +8,8 @@
 #
 # 实施偏差登记（相对 spec 表定义，2026-12-05）:
 #   ① 主键 uuid → integer（平台惯例）。
-#   ② task_code 保留字符串（最大 64）：任务编码按码表扩展，标准编码见描述，不硬编码 enum。
+#   ② task_code 保留字符串（最大 64）：标准编码见 enum_values（受控码表字典与 UI 值帮助），
+#      允许按码表扩展（DB 不生成 CHECK，历史/租户自定义码可写入）；模板项 task_code 须取码表值。
 #   ③ task_name 为平台补充字段（spec 未列），作为子表显示名与待办标题。
 #   ④ status 枚举 spec 未明确，按任务生命周期补
 #      pending / in_progress / completed / blocked / skipped / cancelled。
@@ -105,12 +106,44 @@ fields:
       hidden_in_form: true
 
   - id: task_code
+    value_help:
+      source:
+        type: enum
+        enum_type_id: journey_task_code
     name: 任务编码
     type: string
     db_column: task_code
     required: true
     max_length: 64
     description: 任务类型编码（标准：account_provision / asset_issue / asset_return / access_revoke / training / knowledge_transfer / settlement / qualification_archive / other；可经码表扩展）
+    enum_values:
+      - value: account_provision
+        label: 账号开通
+        color: primary
+      - value: asset_issue
+        label: 资产发放
+        color: primary
+      - value: asset_return
+        label: 资产归还
+        color: warning
+      - value: access_revoke
+        label: 权限回收
+        color: warning
+      - value: training
+        label: 培训
+        color: info
+      - value: knowledge_transfer
+        label: 知识转移
+        color: info
+      - value: settlement
+        label: 结算
+        color: primary
+      - value: qualification_archive
+        label: 资质归档
+        color: info
+      - value: other
+        label: 其他
+        color: info
     semantics:
       meaning: 任务类型编码
       searchable: true
@@ -269,6 +302,99 @@ states:
   - {code: blocked, label: "已阻塞", category: normal, seq: 4}
   - {code: skipped, label: "已跳过", category: terminal, seq: 5}
   - {code: cancelled, label: "已取消", category: terminal, seq: 6}
+
+# 迁移边单一真源（PTOM J0，2026-12-25）：journey_service 经 state_action.apply_state 校验落库；
+# rules[type=state_transition] 与 transitions 一一对应（动作/源/目标一致，门禁校验）。
+rules:
+  - id: start_journey_task
+    name: 开始旅程任务
+    ui_hints:
+      label: 开始
+    type: state_transition
+    state_field: status
+    from_states: [pending]
+    to_state: in_progress
+    triggers: [before_update]
+    action_ref: "journey_task:start"
+
+  - id: complete_journey_task
+    name: 完成旅程任务
+    ui_hints:
+      label: 完成
+    type: state_transition
+    state_field: status
+    from_states: [pending, in_progress, blocked]
+    to_state: completed
+    triggers: [before_update]
+    guards: [journey_active]
+    action_ref: "journey_task:complete"
+
+  - id: block_journey_task
+    name: 阻塞旅程任务
+    ui_hints:
+      label: 阻塞
+    type: state_transition
+    state_field: status
+    from_states: [pending, in_progress]
+    to_state: blocked
+    triggers: [before_update]
+    action_ref: "journey_task:block"
+
+  - id: unblock_journey_task
+    name: 解除阻塞
+    ui_hints:
+      label: 解除阻塞
+    type: state_transition
+    state_field: status
+    from_states: [blocked]
+    to_state: in_progress
+    triggers: [before_update]
+    action_ref: "journey_task:unblock"
+
+  - id: skip_journey_task
+    name: 跳过旅程任务
+    type: state_transition
+    state_field: status
+    from_states: [pending, in_progress, blocked]
+    to_state: skipped
+    triggers: [before_update]
+    action_ref: "journey_task:skip"
+
+  - id: cancel_journey_task
+    name: 取消旅程任务
+    type: state_transition
+    state_field: status
+    from_states: [pending, in_progress, blocked]
+    to_state: cancelled
+    triggers: [before_update]
+    action_ref: "journey_task:cancel"
+
+transitions:
+  - action: start
+    from: [pending]
+    to: in_progress
+    permission: "journey_task:start"
+  - action: complete
+    from: [pending, in_progress, blocked]
+    to: completed
+    permission: "journey_task:complete"
+    guards: [journey_active]
+  - action: block
+    from: [pending, in_progress]
+    to: blocked
+    permission: "journey_task:block"
+  - action: unblock
+    from: [blocked]
+    to: in_progress
+    permission: "journey_task:unblock"
+  - action: skip
+    from: [pending, in_progress, blocked]
+    to: skipped
+    permission: "journey_task:skip"
+  - action: cancel
+    from: [pending, in_progress, blocked]
+    to: cancelled
+    permission: "journey_task:cancel"
 
 ui_view_config:
   skip_auto_menu: true

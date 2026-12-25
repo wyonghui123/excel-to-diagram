@@ -353,3 +353,101 @@ states:
   - {code: on_hold, label: "已挂起", category: normal, seq: 3}
   - {code: completed, label: "已完成", category: terminal, seq: 4}
   - {code: cancelled, label: "已取消", category: terminal, seq: 5}
+
+# 迁移边单一真源（PTOM J0，2026-12-25）：journey_service 经 meta.core.state_action.apply_state
+# 校验并落库；rules[type=state_transition] 与 transitions 一一对应（动作/源/目标一致，门禁校验）。
+rules:
+  - id: submit_journey
+    name: 提交旅程
+    ui_hints:
+      label: 提交
+    type: state_transition
+    state_field: status
+    from_states: [draft]
+    to_state: in_progress
+    triggers: [before_update]
+    action_ref: "journey:submit"
+
+  - id: put_on_hold_journey
+    name: 挂起旅程
+    ui_hints:
+      label: 挂起
+    type: state_transition
+    state_field: status
+    from_states: [in_progress]
+    to_state: on_hold
+    triggers: [before_update]
+    action_ref: "journey:put_on_hold"
+
+  - id: resume_journey
+    name: 恢复旅程
+    ui_hints:
+      label: 恢复
+    type: state_transition
+    state_field: status
+    from_states: [on_hold]
+    to_state: in_progress
+    triggers: [before_update]
+    action_ref: "journey:resume"
+
+  - id: complete_journey
+    name: 完成旅程
+    ui_hints:
+      label: 完成
+    type: state_transition
+    state_field: status
+    from_states: [draft, in_progress, on_hold]
+    to_state: completed
+    triggers: [before_update]
+    # SS17 离场阻断：存在未完成 is_blocking=1 清单项时拒绝（force_complete 才可越权）
+    guards: [blocking_tasks_clear]
+    action_ref: "journey:complete"
+
+  - id: force_complete_journey
+    name: 强制完成旅程
+    ui_hints:
+      label: 强制完成
+    type: state_transition
+    state_field: status
+    from_states: [draft, in_progress, on_hold]
+    to_state: completed
+    triggers: [before_update]
+    action_ref: "journey:force_complete"
+
+  - id: cancel_journey
+    name: 取消旅程
+    ui_hints:
+      label: 取消
+    type: state_transition
+    state_field: status
+    from_states: [draft, in_progress, on_hold]
+    to_state: cancelled
+    triggers: [before_update]
+    action_ref: "journey:cancel"
+
+transitions:
+  - action: submit
+    from: [draft]
+    to: in_progress
+    permission: "journey:submit"
+  - action: put_on_hold
+    from: [in_progress]
+    to: on_hold
+    permission: "journey:put_on_hold"
+  - action: resume
+    from: [on_hold]
+    to: in_progress
+    permission: "journey:resume"
+  - action: complete
+    from: [draft, in_progress, on_hold]
+    to: completed
+    permission: "journey:complete"
+    guards: [blocking_tasks_clear]
+  - action: force_complete
+    from: [draft, in_progress, on_hold]
+    to: completed
+    permission: "journey:force_complete"
+  - action: cancel
+    from: [draft, in_progress, on_hold]
+    to: cancelled
+    permission: "journey:cancel"

@@ -28,11 +28,15 @@ from meta.core.event_outbox import (
     enqueue_event,
 )
 from meta.core.tenant_context import current_tenant_id
-from meta.services.external_worker_account_service import (
-    _tenant_scoped_execute,
-    _tenant_scoped_query,
-)
+from meta.services.external_worker_account_service import _tenant_scoped_query
 from meta.core.coercion import now_iso
+
+# [PTOM J0 2026-12-25] 状态迁移走声明真源：find_transition 校验边 + guard 执行声明守卫 +
+# apply_state 统一 CAS（不再手写 UPDATE ... status）。
+from meta.core.guard_registry import GuardContext, resolve as resolve_guards
+from meta.core.state_action import apply_state
+from meta.core.transition_engine import find_transition
+from meta.core.transition_service import TransitionConflict
 
 JOURNEY_TABLE = 'journeys'
 TASK_TABLE = 'journey_tasks'
@@ -101,11 +105,41 @@ def _load_process(ds, process_instance_id: int) -> Optional[Dict[str, Any]]:
     return rows[0] if rows else None
 
 
+def _transition(object_type: str, from_state: Any, action: str, target: str):
+    """校验声明中 (from, action) → target 的迁移边存在（单一真源 = YAML transitions）。"""
+    transition = find_transition(object_type, from_state, action)
+    if transition is None or transition.to_state != target:
+        raise JourneyError(
+            'invalid_transition',
+            '非法状态转换: %s.%s --%s--> %s' % (
+                object_type, from_state, action, target))
+    return transition
+
+
+def _run_guards(data_source, object_type: str, transition, action: str,
+                row_id: Any, record: Optional[Dict[str, Any]] = None) -> None:
+    """执行 transitions 声明的守卫（守卫实现在 meta.core.journey_guards 等处注册）。"""
+    names = list(getattr(transition, 'guards', None) or ())
+    if not names:
+        return
+    ctx = GuardContext(object_id=object_type, action=action, params={},
+                       old_data=dict(record or {}), data_source=data_source,
+                       row_id=row_id)
+    for guard in resolve_guards(names):
+        result = guard(ctx)
+        if not result.ok:
+            raise JourneyError(result.rule or 'guard_failed', result.message)
+
+
+def _transition_error(exc: TransitionConflict) -> JourneyError:
+    return JourneyError(getattr(exc, 'code', '') or 'invalid_transition', str(exc))
+
+
 def _insert_task(ds, tenant_id: int, journey_id: int,
                  task: Dict[str, Any], created_by: str) -> int:
     now = now_iso()
-    cursor = _tenant_scoped_execute(
-        ds,
+    # INSERT 列已显式含 tenant_id：不再经 apply_tenant_scope（该工具只追加 WHERE 谓词）
+    cursor = ds.execute(
         'INSERT INTO journey_tasks (tenant_id, journey_id, task_code, '
         'task_name, assignee_role, due_date, status, is_blocking, remark, '
         'created_by, created_at, updated_at) '
@@ -114,8 +148,7 @@ def _insert_task(ds, tenant_id: int, journey_id: int,
          task['assignee_role'], task['due_date'],
          task.get('status') or 'pending',
          1 if task.get('is_blocking') else 0, task.get('remark'),
-         created_by, now, now],
-        TASK_TABLE)
+         created_by, now, now])
     return cursor.lastrowid
 
 
@@ -157,15 +190,14 @@ def create_journey(
     no = journey_no or 'JNY-%s-%s' % (journey_type, uuid.uuid4().hex[:10])
     now = now_iso()
 
-    cursor = _tenant_scoped_execute(
-        data_source,
+    # INSERT 列已显式含 tenant_id：不再经 apply_tenant_scope（该工具只追加 WHERE 谓词）
+    cursor = data_source.execute(
         'INSERT INTO journeys (tenant_id, journey_no, process_instance_id, '
         'journey_type, subject_party_id, owner_party_id, status, due_date, '
         'remark, created_by, created_at, updated_at) '
         'VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
         [tenant, no, process_instance_id, journey_type, subject_party_id,
-         owner_party_id, status, due_date, remark, created_by, now, now],
-        JOURNEY_TABLE)
+         owner_party_id, status, due_date, remark, created_by, now, now])
     journey_id = cursor.lastrowid
 
     task_ids: List[int] = []
@@ -211,15 +243,18 @@ def complete_task(
     if task.get('status') == 'cancelled':
         raise JourneyError('task_cancelled', '已取消的任务不能完成')
 
+    # [PTOM J0] 边校验 + 声明守卫（journey_active）→ apply_state 统一 CAS 落库
+    transition = _transition('journey_task', task.get('status'), 'complete',
+                             'completed')
+    _run_guards(data_source, 'journey_task', transition, 'complete',
+                journey_task_id, task)
     now = now_iso()
-    _tenant_scoped_execute(
-        data_source,
-        'UPDATE journey_tasks SET status = ?, completed_at = ?, '
-        'remark = COALESCE(?, remark), updated_by = ?, updated_at = ? '
-        'WHERE id = ? AND tenant_id = ?',
-        ['completed', now, remark, actor, now,
-         journey_task_id, task.get('tenant_id') or 1],
-        TASK_TABLE)
+    extra: Dict[str, Any] = {'completed_at': now, 'updated_by': actor}
+    if remark is not None:
+        extra['remark'] = remark
+    apply_state(data_source, 'journey_task', TASK_TABLE, 'complete',
+                journey_task_id, extra_fields=extra, record=task,
+                error_factory=_transition_error)
 
     _emit(data_source, JOURNEY_TASK_COMPLETED, journey_task_id, {
         'journey_task_id': journey_task_id,
@@ -258,22 +293,19 @@ def complete_journey(
     if journey.get('status') == 'cancelled':
         raise JourneyError('journey_cancelled', '已取消的旅程不能完成')
 
+    # [PTOM J0] 边校验 + 声明守卫（blocking_tasks_clear）→ apply_state 统一 CAS 落库
+    action = 'force_complete' if force else 'complete'
+    transition = _transition('journey', journey.get('status'), action,
+                             'completed')
     blockers = open_blocking_tasks(data_source, journey_id)
-    if blockers and not force:
-        raise JourneyError(
-            'blocking_tasks_open',
-            '存在未完成的阻断任务: %s' % ','.join(
-                str(b.get('task_code')) for b in blockers))
-
+    _run_guards(data_source, 'journey', transition, action, journey_id, journey)
     now = now_iso()
-    _tenant_scoped_execute(
-        data_source,
-        'UPDATE journeys SET status = ?, completed_at = ?, '
-        'remark = COALESCE(?, remark), updated_by = ?, updated_at = ? '
-        'WHERE id = ? AND tenant_id = ?',
-        ['completed', now, remark, actor, now,
-         journey_id, journey.get('tenant_id') or 1],
-        JOURNEY_TABLE)
+    extra: Dict[str, Any] = {'completed_at': now, 'updated_by': actor}
+    if remark is not None:
+        extra['remark'] = remark
+    apply_state(data_source, 'journey', JOURNEY_TABLE, action, journey_id,
+                extra_fields=extra, record=journey,
+                error_factory=_transition_error)
 
     _emit(data_source, JOURNEY_COMPLETED, journey_id, {
         'journey_id': journey_id,

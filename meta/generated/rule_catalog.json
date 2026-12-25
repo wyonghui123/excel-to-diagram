@@ -8,8 +8,8 @@
     "snapshot": "meta/schemas/.rule_ids_snapshot.json"
   },
   "summary": {
-    "total": 1997,
-    "catalog_digest": "e50fb382904edf601c7ece3d60586eb03238a74b28949f57cb147af5fd8ee26c",
+    "total": 2009,
+    "catalog_digest": "4b8c0b954b7eb428fecb593e1d870937b0d9e381951e8553ee92442705b6ffb3",
     "by_kind": {
       "action": 280,
       "approval": 31,
@@ -20,13 +20,13 @@
       "guard": 123,
       "numbering": 56,
       "state_field_policy": 456,
-      "state_transition": 492,
+      "state_transition": 504,
       "validation": 10,
       "validations": 15
     },
     "by_domain": {
       "finance": 96,
-      "hcm": 250,
+      "hcm": 262,
       "inventory": 278,
       "manufacturing": 79,
       "other": 853,
@@ -38,10 +38,10 @@
     "by_status": {
       "bypassable": 103,
       "declared_only": 7,
-      "enforced": 1887
+      "enforced": 1899
     },
     "by_layer": {
-      "L1_platform_schema": 1997
+      "L1_platform_schema": 2009
     }
   },
   "rules": [
@@ -28675,6 +28675,255 @@
       }
     },
     {
+      "id": "journey:state_transition:cancel_journey",
+      "object_id": "journey",
+      "kind": "state_transition",
+      "schema": "journey.yaml",
+      "path": "rules[5]",
+      "enabled": true,
+      "status": "enforced",
+      "domain": "hcm",
+      "layer": "L1_platform_schema",
+      "fingerprint": "711793a4b903cdb6e1a91516bb5095ffb5b357544d194f5d06ebe40d99b85409",
+      "summary": {
+        "name": "取消旅程",
+        "type": "state_transition",
+        "state_field": "status",
+        "from_states": [
+          "draft",
+          "in_progress",
+          "on_hold"
+        ],
+        "to_state": "cancelled",
+        "triggers": [
+          "before_update"
+        ],
+        "action_ref": "journey:cancel"
+      },
+      "consumers": [
+        "meta/core/state_action.py:apply_state",
+        "meta/core/transition_service.py:TransitionService",
+        "meta/core/rule_executor.py:StateTransitionExecutor"
+      ],
+      "tests": [
+        "meta/tests/service/state/test_state_transition_all.py",
+        "meta/tests/service/transition/test_transition_all.py"
+      ],
+      "last_change": {
+        "commit": "9699aeeb",
+        "date": "2026-12-18",
+        "author": "Dev Agent (V061 staging)",
+        "subject": "feat(meta): 补齐能力矩阵缺口声明并固化基线审计口径"
+      }
+    },
+    {
+      "id": "journey:state_transition:complete_journey",
+      "object_id": "journey",
+      "kind": "state_transition",
+      "schema": "journey.yaml",
+      "path": "rules[3]",
+      "enabled": true,
+      "status": "enforced",
+      "domain": "hcm",
+      "layer": "L1_platform_schema",
+      "fingerprint": "6539118d88aef587d7e2d0acb27a1ff0cb926c668334a0da6f43edccd4755489",
+      "summary": {
+        "name": "完成旅程",
+        "type": "state_transition",
+        "state_field": "status",
+        "from_states": [
+          "draft",
+          "in_progress",
+          "on_hold"
+        ],
+        "to_state": "completed",
+        "triggers": [
+          "before_update"
+        ],
+        "guards": [
+          "blocking_tasks_clear"
+        ],
+        "action_ref": "journey:complete"
+      },
+      "consumers": [
+        "meta/core/state_action.py:apply_state",
+        "meta/core/transition_service.py:TransitionService",
+        "meta/core/rule_executor.py:StateTransitionExecutor"
+      ],
+      "tests": [
+        "meta/tests/service/state/test_state_transition_all.py",
+        "meta/tests/service/transition/test_transition_all.py"
+      ],
+      "last_change": {
+        "commit": "9699aeeb",
+        "date": "2026-12-18",
+        "author": "Dev Agent (V061 staging)",
+        "subject": "feat(meta): 补齐能力矩阵缺口声明并固化基线审计口径"
+      }
+    },
+    {
+      "id": "journey:state_transition:force_complete_journey",
+      "object_id": "journey",
+      "kind": "state_transition",
+      "schema": "journey.yaml",
+      "path": "rules[4]",
+      "enabled": true,
+      "status": "enforced",
+      "domain": "hcm",
+      "layer": "L1_platform_schema",
+      "fingerprint": "9c434f86d9e47f37df4ae83c4b0d7e78f336a7d418597628dcb71559501194a8",
+      "summary": {
+        "name": "强制完成旅程",
+        "type": "state_transition",
+        "state_field": "status",
+        "from_states": [
+          "draft",
+          "in_progress",
+          "on_hold"
+        ],
+        "to_state": "completed",
+        "triggers": [
+          "before_update"
+        ],
+        "action_ref": "journey:force_complete"
+      },
+      "consumers": [
+        "meta/core/state_action.py:apply_state",
+        "meta/core/transition_service.py:TransitionService",
+        "meta/core/rule_executor.py:StateTransitionExecutor"
+      ],
+      "tests": [
+        "meta/tests/service/state/test_state_transition_all.py",
+        "meta/tests/service/transition/test_transition_all.py"
+      ],
+      "last_change": {
+        "commit": "9699aeeb",
+        "date": "2026-12-18",
+        "author": "Dev Agent (V061 staging)",
+        "subject": "feat(meta): 补齐能力矩阵缺口声明并固化基线审计口径"
+      }
+    },
+    {
+      "id": "journey:state_transition:put_on_hold_journey",
+      "object_id": "journey",
+      "kind": "state_transition",
+      "schema": "journey.yaml",
+      "path": "rules[1]",
+      "enabled": true,
+      "status": "enforced",
+      "domain": "hcm",
+      "layer": "L1_platform_schema",
+      "fingerprint": "ad30be4fffb5d2984288774cbd9f8015a669ee83392889d4d4254a839c643575",
+      "summary": {
+        "name": "挂起旅程",
+        "type": "state_transition",
+        "state_field": "status",
+        "from_states": [
+          "in_progress"
+        ],
+        "to_state": "on_hold",
+        "triggers": [
+          "before_update"
+        ],
+        "action_ref": "journey:put_on_hold"
+      },
+      "consumers": [
+        "meta/core/state_action.py:apply_state",
+        "meta/core/transition_service.py:TransitionService",
+        "meta/core/rule_executor.py:StateTransitionExecutor"
+      ],
+      "tests": [
+        "meta/tests/service/state/test_state_transition_all.py",
+        "meta/tests/service/transition/test_transition_all.py"
+      ],
+      "last_change": {
+        "commit": "9699aeeb",
+        "date": "2026-12-18",
+        "author": "Dev Agent (V061 staging)",
+        "subject": "feat(meta): 补齐能力矩阵缺口声明并固化基线审计口径"
+      }
+    },
+    {
+      "id": "journey:state_transition:resume_journey",
+      "object_id": "journey",
+      "kind": "state_transition",
+      "schema": "journey.yaml",
+      "path": "rules[2]",
+      "enabled": true,
+      "status": "enforced",
+      "domain": "hcm",
+      "layer": "L1_platform_schema",
+      "fingerprint": "005555b2483ea9f3b85f7aebe647e0ad783805d31dc67d4e25b2be5738c84d3e",
+      "summary": {
+        "name": "恢复旅程",
+        "type": "state_transition",
+        "state_field": "status",
+        "from_states": [
+          "on_hold"
+        ],
+        "to_state": "in_progress",
+        "triggers": [
+          "before_update"
+        ],
+        "action_ref": "journey:resume"
+      },
+      "consumers": [
+        "meta/core/state_action.py:apply_state",
+        "meta/core/transition_service.py:TransitionService",
+        "meta/core/rule_executor.py:StateTransitionExecutor"
+      ],
+      "tests": [
+        "meta/tests/service/state/test_state_transition_all.py",
+        "meta/tests/service/transition/test_transition_all.py"
+      ],
+      "last_change": {
+        "commit": "9699aeeb",
+        "date": "2026-12-18",
+        "author": "Dev Agent (V061 staging)",
+        "subject": "feat(meta): 补齐能力矩阵缺口声明并固化基线审计口径"
+      }
+    },
+    {
+      "id": "journey:state_transition:submit_journey",
+      "object_id": "journey",
+      "kind": "state_transition",
+      "schema": "journey.yaml",
+      "path": "rules[0]",
+      "enabled": true,
+      "status": "enforced",
+      "domain": "hcm",
+      "layer": "L1_platform_schema",
+      "fingerprint": "5049f18f32b7ff4b2c55c8ceb162650d016f54f0050bc55106cbd4ed1a915ae5",
+      "summary": {
+        "name": "提交旅程",
+        "type": "state_transition",
+        "state_field": "status",
+        "from_states": [
+          "draft"
+        ],
+        "to_state": "in_progress",
+        "triggers": [
+          "before_update"
+        ],
+        "action_ref": "journey:submit"
+      },
+      "consumers": [
+        "meta/core/state_action.py:apply_state",
+        "meta/core/transition_service.py:TransitionService",
+        "meta/core/rule_executor.py:StateTransitionExecutor"
+      ],
+      "tests": [
+        "meta/tests/service/state/test_state_transition_all.py",
+        "meta/tests/service/transition/test_transition_all.py"
+      ],
+      "last_change": {
+        "commit": "9699aeeb",
+        "date": "2026-12-18",
+        "author": "Dev Agent (V061 staging)",
+        "subject": "feat(meta): 补齐能力矩阵缺口声明并固化基线审计口径"
+      }
+    },
+    {
       "id": "journey_task:deletion:restrict",
       "object_id": "journey_task",
       "kind": "deletion",
@@ -28694,6 +28943,256 @@
       ],
       "tests": [
         "meta/tests/service/deletion/test_deletion_service.py"
+      ],
+      "last_change": {
+        "commit": "52bee9d3",
+        "date": "2026-12-25",
+        "author": "Dev Agent (V061 staging)",
+        "subject": "feat(ptom): bucket task_kind, wire group_type check and enable full strict gate"
+      }
+    },
+    {
+      "id": "journey_task:state_transition:block_journey_task",
+      "object_id": "journey_task",
+      "kind": "state_transition",
+      "schema": "journey_task.yaml",
+      "path": "rules[2]",
+      "enabled": true,
+      "status": "enforced",
+      "domain": "hcm",
+      "layer": "L1_platform_schema",
+      "fingerprint": "bd8184e0e02abeb3844fe0e36390f9e36439a08a082fb995ecd91c68f69b649e",
+      "summary": {
+        "name": "阻塞旅程任务",
+        "type": "state_transition",
+        "state_field": "status",
+        "from_states": [
+          "pending",
+          "in_progress"
+        ],
+        "to_state": "blocked",
+        "triggers": [
+          "before_update"
+        ],
+        "action_ref": "journey_task:block"
+      },
+      "consumers": [
+        "meta/core/state_action.py:apply_state",
+        "meta/core/transition_service.py:TransitionService",
+        "meta/core/rule_executor.py:StateTransitionExecutor"
+      ],
+      "tests": [
+        "meta/tests/service/state/test_state_transition_all.py",
+        "meta/tests/service/transition/test_transition_all.py"
+      ],
+      "last_change": {
+        "commit": "52bee9d3",
+        "date": "2026-12-25",
+        "author": "Dev Agent (V061 staging)",
+        "subject": "feat(ptom): bucket task_kind, wire group_type check and enable full strict gate"
+      }
+    },
+    {
+      "id": "journey_task:state_transition:cancel_journey_task",
+      "object_id": "journey_task",
+      "kind": "state_transition",
+      "schema": "journey_task.yaml",
+      "path": "rules[5]",
+      "enabled": true,
+      "status": "enforced",
+      "domain": "hcm",
+      "layer": "L1_platform_schema",
+      "fingerprint": "266b5138cec61e95108cfdc78d947f521039ae06857649a807f1275d32ed3172",
+      "summary": {
+        "name": "取消旅程任务",
+        "type": "state_transition",
+        "state_field": "status",
+        "from_states": [
+          "pending",
+          "in_progress",
+          "blocked"
+        ],
+        "to_state": "cancelled",
+        "triggers": [
+          "before_update"
+        ],
+        "action_ref": "journey_task:cancel"
+      },
+      "consumers": [
+        "meta/core/state_action.py:apply_state",
+        "meta/core/transition_service.py:TransitionService",
+        "meta/core/rule_executor.py:StateTransitionExecutor"
+      ],
+      "tests": [
+        "meta/tests/service/state/test_state_transition_all.py",
+        "meta/tests/service/transition/test_transition_all.py"
+      ],
+      "last_change": {
+        "commit": "52bee9d3",
+        "date": "2026-12-25",
+        "author": "Dev Agent (V061 staging)",
+        "subject": "feat(ptom): bucket task_kind, wire group_type check and enable full strict gate"
+      }
+    },
+    {
+      "id": "journey_task:state_transition:complete_journey_task",
+      "object_id": "journey_task",
+      "kind": "state_transition",
+      "schema": "journey_task.yaml",
+      "path": "rules[1]",
+      "enabled": true,
+      "status": "enforced",
+      "domain": "hcm",
+      "layer": "L1_platform_schema",
+      "fingerprint": "60e905ef81dbcc1263c2cf2a300c80d5166fdd8de55762945b102fe3342af04e",
+      "summary": {
+        "name": "完成旅程任务",
+        "type": "state_transition",
+        "state_field": "status",
+        "from_states": [
+          "pending",
+          "in_progress",
+          "blocked"
+        ],
+        "to_state": "completed",
+        "triggers": [
+          "before_update"
+        ],
+        "guards": [
+          "journey_active"
+        ],
+        "action_ref": "journey_task:complete"
+      },
+      "consumers": [
+        "meta/core/state_action.py:apply_state",
+        "meta/core/transition_service.py:TransitionService",
+        "meta/core/rule_executor.py:StateTransitionExecutor"
+      ],
+      "tests": [
+        "meta/tests/service/state/test_state_transition_all.py",
+        "meta/tests/service/transition/test_transition_all.py"
+      ],
+      "last_change": {
+        "commit": "52bee9d3",
+        "date": "2026-12-25",
+        "author": "Dev Agent (V061 staging)",
+        "subject": "feat(ptom): bucket task_kind, wire group_type check and enable full strict gate"
+      }
+    },
+    {
+      "id": "journey_task:state_transition:skip_journey_task",
+      "object_id": "journey_task",
+      "kind": "state_transition",
+      "schema": "journey_task.yaml",
+      "path": "rules[4]",
+      "enabled": true,
+      "status": "enforced",
+      "domain": "hcm",
+      "layer": "L1_platform_schema",
+      "fingerprint": "c25ec983777e4fc707333d59bba6f0ce0091b446cad3d198245da38d309ef274",
+      "summary": {
+        "name": "跳过旅程任务",
+        "type": "state_transition",
+        "state_field": "status",
+        "from_states": [
+          "pending",
+          "in_progress",
+          "blocked"
+        ],
+        "to_state": "skipped",
+        "triggers": [
+          "before_update"
+        ],
+        "action_ref": "journey_task:skip"
+      },
+      "consumers": [
+        "meta/core/state_action.py:apply_state",
+        "meta/core/transition_service.py:TransitionService",
+        "meta/core/rule_executor.py:StateTransitionExecutor"
+      ],
+      "tests": [
+        "meta/tests/service/state/test_state_transition_all.py",
+        "meta/tests/service/transition/test_transition_all.py"
+      ],
+      "last_change": {
+        "commit": "52bee9d3",
+        "date": "2026-12-25",
+        "author": "Dev Agent (V061 staging)",
+        "subject": "feat(ptom): bucket task_kind, wire group_type check and enable full strict gate"
+      }
+    },
+    {
+      "id": "journey_task:state_transition:start_journey_task",
+      "object_id": "journey_task",
+      "kind": "state_transition",
+      "schema": "journey_task.yaml",
+      "path": "rules[0]",
+      "enabled": true,
+      "status": "enforced",
+      "domain": "hcm",
+      "layer": "L1_platform_schema",
+      "fingerprint": "92d422557b8ebd84553fc913aff651f130b44ac0d733cf447b1c791b2ec10d60",
+      "summary": {
+        "name": "开始旅程任务",
+        "type": "state_transition",
+        "state_field": "status",
+        "from_states": [
+          "pending"
+        ],
+        "to_state": "in_progress",
+        "triggers": [
+          "before_update"
+        ],
+        "action_ref": "journey_task:start"
+      },
+      "consumers": [
+        "meta/core/state_action.py:apply_state",
+        "meta/core/transition_service.py:TransitionService",
+        "meta/core/rule_executor.py:StateTransitionExecutor"
+      ],
+      "tests": [
+        "meta/tests/service/state/test_state_transition_all.py",
+        "meta/tests/service/transition/test_transition_all.py"
+      ],
+      "last_change": {
+        "commit": "52bee9d3",
+        "date": "2026-12-25",
+        "author": "Dev Agent (V061 staging)",
+        "subject": "feat(ptom): bucket task_kind, wire group_type check and enable full strict gate"
+      }
+    },
+    {
+      "id": "journey_task:state_transition:unblock_journey_task",
+      "object_id": "journey_task",
+      "kind": "state_transition",
+      "schema": "journey_task.yaml",
+      "path": "rules[3]",
+      "enabled": true,
+      "status": "enforced",
+      "domain": "hcm",
+      "layer": "L1_platform_schema",
+      "fingerprint": "2ed0e5bdbb1231f3a9c78ac35dc9679238459f1c28b393e4c1f854c2202775e6",
+      "summary": {
+        "name": "解除阻塞",
+        "type": "state_transition",
+        "state_field": "status",
+        "from_states": [
+          "blocked"
+        ],
+        "to_state": "in_progress",
+        "triggers": [
+          "before_update"
+        ],
+        "action_ref": "journey_task:unblock"
+      },
+      "consumers": [
+        "meta/core/state_action.py:apply_state",
+        "meta/core/transition_service.py:TransitionService",
+        "meta/core/rule_executor.py:StateTransitionExecutor"
+      ],
+      "tests": [
+        "meta/tests/service/state/test_state_transition_all.py",
+        "meta/tests/service/transition/test_transition_all.py"
       ],
       "last_change": {
         "commit": "52bee9d3",

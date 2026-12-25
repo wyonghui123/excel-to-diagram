@@ -3227,3 +3227,6 @@ from meta.core import channel_guards  # noqa: E402,F401  (注册副作用)
 
 # [OMC-M1 2026-12-22] 组织域声明式守卫（6 个，env 开关默认关）导入即注册。
 from meta.core import org_guards  # noqa: E402,F401  (注册副作用)
+
+# [PTOM J0 2026-12-25] 旅程 / 旅程任务状态迁移守卫（blocking_tasks_clear / journey_active）导入即注册。
+from meta.core import journey_guards  # noqa: E402,F401  (注册副作用)

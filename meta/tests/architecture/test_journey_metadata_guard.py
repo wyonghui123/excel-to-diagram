@@ -1,0 +1,119 @@
+# -*- coding: utf-8 -*-
+"""[PTOM J0 2026-12-25] journey / journey_task 状态机元数据守卫。
+
+口径（spec-platform-task-case-workflow-model-2026-12-24 §15.2.4 / §16.3.2）：
+  1. rules[state_transition] 与 transitions 边集一一对应（动作 / 源状态 / 目标状态）；
+  2. transitions 引用的状态必须在 states 目录内，终态不得有出边；
+  3. transitions[].guards 必须在 guard_registry 注册（fail-closed）；
+  4. journey_task.task_code 标准码表 = 9 值（受控字典，DB 不生成 CHECK）。
+"""
+from pathlib import Path
+
+import pytest
+import yaml
+
+from meta.core import guard_registry
+from meta.core.transition_engine import find_transition
+
+pytestmark = pytest.mark.unit
+
+_SCHEMA_DIR = Path(__file__).resolve().parents[2] / 'schemas'
+
+
+def _load(object_id):
+    path = _SCHEMA_DIR / ('%s.yaml' % object_id)
+    return yaml.safe_load(path.read_text(encoding='utf-8')) or {}
+
+
+def _rule_edges(data):
+    edges = set()
+    for rule in data.get('rules') or []:
+        if str(rule.get('type') or '') != 'state_transition':
+            continue
+        action = str(rule.get('action_ref') or '').rsplit(':', 1)[-1]
+        for from_state in rule.get('from_states') or []:
+            edges.add((action, str(from_state), str(rule.get('to_state'))))
+    return edges
+
+
+def _transition_edges(data):
+    edges = set()
+    for item in data.get('transitions') or []:
+        for from_state in item.get('from') or []:
+            edges.add((str(item.get('action')), str(from_state),
+                       str(item.get('to'))))
+    return edges
+
+
+@pytest.mark.parametrize('object_id', ['journey', 'journey_task'])
+def test_rules_and_transitions_edge_parity(object_id):
+    data = _load(object_id)
+    assert _rule_edges(data) == _transition_edges(data)
+
+
+@pytest.mark.parametrize('object_id', ['journey', 'journey_task'])
+def test_transitions_states_and_terminal_shape(object_id):
+    data = _load(object_id)
+    states = {str(item['code']): str(item.get('category') or '')
+              for item in data.get('states') or []}
+    for item in data.get('transitions') or []:
+        assert item.get('action'), '%s transition 缺少 action' % object_id
+        for from_state in item.get('from') or []:
+            assert str(from_state) in states, (
+                '%s 源状态 %s 未在 states 声明' % (object_id, from_state))
+            assert states[str(from_state)] != 'terminal', (
+                '%s 终态 %s 不允许出边' % (object_id, from_state))
+        assert str(item.get('to')) in states, (
+            '%s 目标状态 %s 未在 states 声明' % (object_id, item.get('to')))
+
+
+@pytest.mark.parametrize('object_id', ['journey', 'journey_task'])
+def test_declared_guards_registered(object_id):
+    data = _load(object_id)
+    names = guard_registry.all_names()
+    for item in data.get('transitions') or []:
+        for name in item.get('guards') or []:
+            assert str(name) in names, (
+                '%s transition %s 引用未注册守卫 %s'
+                % (object_id, item.get('action'), name))
+    for rule in data.get('rules') or []:
+        for name in rule.get('guards') or []:
+            assert str(name) in names, (
+                '%s rule %s 引用未注册守卫 %s'
+                % (object_id, rule.get('id'), name))
+
+
+def test_journey_complete_and_force_edges():
+    complete = find_transition('journey', 'draft', 'complete')
+    force = find_transition('journey', 'draft', 'force_complete')
+    assert complete is not None and complete.to_state == 'completed'
+    assert 'blocking_tasks_clear' in complete.guards
+    assert force is not None and force.to_state == 'completed'
+    assert not force.guards
+    for state in ('in_progress', 'on_hold'):
+        edge = find_transition('journey', state, 'complete')
+        assert edge is not None and edge.to_state == 'completed'
+    assert find_transition('journey', 'completed', 'cancel') is None
+    assert find_transition('journey', 'cancelled', 'complete') is None
+
+
+def test_journey_task_complete_requires_active_journey():
+    edge = find_transition('journey_task', 'pending', 'complete')
+    assert edge is not None and edge.to_state == 'completed'
+    assert 'journey_active' in edge.guards
+    for state in ('in_progress', 'blocked'):
+        assert find_transition('journey_task', state, 'complete') is not None
+    assert find_transition('journey_task', 'completed', 'complete') is None
+    assert find_transition('journey_task', 'cancelled', 'start') is None
+
+
+def test_journey_task_standard_task_code_dictionary():
+    data = _load('journey_task')
+    field = next(item for item in data.get('fields') or []
+                 if item.get('id') == 'task_code')
+    codes = [str(item['value']) for item in field.get('enum_values') or []]
+    assert codes == [
+        'account_provision', 'asset_issue', 'asset_return', 'access_revoke',
+        'training', 'knowledge_transfer', 'settlement',
+        'qualification_archive', 'other',
+    ]

@@ -154,3 +154,33 @@ def test_force_complete_records_open_blockers(env):
     events = fx.fetch_outbox(conn, EVENT_JOURNEY_COMPLETED)
     assert len(events) == 1
     assert '"forced": true' in events[0]['payload'].lower()
+
+
+def test_complete_task_rejected_when_journey_closed(env):
+    """journey_active 守卫：父旅程已结束，清单项不可再完成。"""
+    conn, ds, process_id = env
+    created = svc.create_journey(
+        ds, process_instance_id=process_id, journey_type='onboarding',
+        subject_party_id=9001, owner_party_id=8001, due_date='2026-12-20',
+        tasks=_tasks(('doc_collect', '收材料', 'hr', False)))
+    svc.complete_journey(ds, created['journey_id'], actor='hr')
+
+    with pytest.raises(svc.JourneyError) as exc:
+        svc.complete_task(ds, created['task_ids'][0], actor='hr')
+    assert exc.value.code == 'journey_closed'
+
+
+def test_complete_task_rejects_undeclared_transition(env):
+    """transitions 声明外的状态不得被手写更新（单一真源校验）。"""
+    conn, ds, process_id = env
+    created = svc.create_journey(
+        ds, process_instance_id=process_id, journey_type='onboarding',
+        subject_party_id=9001, owner_party_id=8001, due_date='2026-12-20',
+        tasks=_tasks(('doc_collect', '收材料', 'hr', False)))
+    task_id = created['task_ids'][0]
+    from meta.core.state_action import apply_state
+    apply_state(ds, 'journey_task', 'journey_tasks', 'skip', task_id)
+
+    with pytest.raises(svc.JourneyError) as exc:
+        svc.complete_task(ds, task_id, actor='hr')
+    assert exc.value.code == 'invalid_transition'

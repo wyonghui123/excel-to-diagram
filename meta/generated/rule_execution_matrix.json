@@ -10,9 +10,9 @@
     ]
   },
   "summary": {
-    "total": 1997,
+    "total": 2009,
     "status": {
-      "enforced": 1887,
+      "enforced": 1899,
       "declared_only": 7,
       "untested": 0,
       "bypassable": 103
@@ -312,9 +312,9 @@
       }
     },
     "state_transition": {
-      "total": 492,
+      "total": 504,
       "status": {
-        "enforced": 437,
+        "enforced": 449,
         "declared_only": 7,
         "untested": 0,
         "bypassable": 48
@@ -1636,34 +1636,6 @@
       "file": "meta/services/internal_opportunity_service.py",
       "line": 391,
       "snippet": "UPDATE internal_opportunities SET status = ?, %s = ?, remark = COALESCE(?, remark), updated_by = ?, updated_at = ? WHERE"
-    },
-    {
-      "type": "status_update",
-      "table": "journey_tasks",
-      "object_ids": [
-        "journey_task"
-      ],
-      "affected_kinds": [
-        "state_transition",
-        "state_field_policy"
-      ],
-      "file": "meta/services/journey_service.py",
-      "line": 217,
-      "snippet": "UPDATE journey_tasks SET status = ?, completed_at = ?, remark = COALESCE(?, remark), updated_by = ?, updated_at = ? WHER"
-    },
-    {
-      "type": "status_update",
-      "table": "journeys",
-      "object_ids": [
-        "journey"
-      ],
-      "affected_kinds": [
-        "state_transition",
-        "state_field_policy"
-      ],
-      "file": "meta/services/journey_service.py",
-      "line": 271,
-      "snippet": "UPDATE journeys SET status = ?, completed_at = ?, remark = COALESCE(?, remark), updated_by = ?, updated_at = ? WHERE id "
     },
     {
       "type": "status_update",
@@ -10123,11 +10095,119 @@
       "status": "enforced"
     },
     {
+      "id": "journey:state_transition:submit_journey",
+      "object_id": "journey",
+      "kind": "state_transition",
+      "schema": "journey.yaml",
+      "path": "rules[0]",
+      "enabled": true,
+      "status": "enforced"
+    },
+    {
+      "id": "journey:state_transition:put_on_hold_journey",
+      "object_id": "journey",
+      "kind": "state_transition",
+      "schema": "journey.yaml",
+      "path": "rules[1]",
+      "enabled": true,
+      "status": "enforced"
+    },
+    {
+      "id": "journey:state_transition:resume_journey",
+      "object_id": "journey",
+      "kind": "state_transition",
+      "schema": "journey.yaml",
+      "path": "rules[2]",
+      "enabled": true,
+      "status": "enforced"
+    },
+    {
+      "id": "journey:state_transition:complete_journey",
+      "object_id": "journey",
+      "kind": "state_transition",
+      "schema": "journey.yaml",
+      "path": "rules[3]",
+      "enabled": true,
+      "status": "enforced"
+    },
+    {
+      "id": "journey:state_transition:force_complete_journey",
+      "object_id": "journey",
+      "kind": "state_transition",
+      "schema": "journey.yaml",
+      "path": "rules[4]",
+      "enabled": true,
+      "status": "enforced"
+    },
+    {
+      "id": "journey:state_transition:cancel_journey",
+      "object_id": "journey",
+      "kind": "state_transition",
+      "schema": "journey.yaml",
+      "path": "rules[5]",
+      "enabled": true,
+      "status": "enforced"
+    },
+    {
       "id": "journey_task:deletion:restrict",
       "object_id": "journey_task",
       "kind": "deletion",
       "schema": "journey_task.yaml",
       "path": "deletion_policy",
+      "enabled": true,
+      "status": "enforced"
+    },
+    {
+      "id": "journey_task:state_transition:start_journey_task",
+      "object_id": "journey_task",
+      "kind": "state_transition",
+      "schema": "journey_task.yaml",
+      "path": "rules[0]",
+      "enabled": true,
+      "status": "enforced"
+    },
+    {
+      "id": "journey_task:state_transition:complete_journey_task",
+      "object_id": "journey_task",
+      "kind": "state_transition",
+      "schema": "journey_task.yaml",
+      "path": "rules[1]",
+      "enabled": true,
+      "status": "enforced"
+    },
+    {
+      "id": "journey_task:state_transition:block_journey_task",
+      "object_id": "journey_task",
+      "kind": "state_transition",
+      "schema": "journey_task.yaml",
+      "path": "rules[2]",
+      "enabled": true,
+      "status": "enforced"
+    },
+    {
+      "id": "journey_task:state_transition:unblock_journey_task",
+      "object_id": "journey_task",
+      "kind": "state_transition",
+      "schema": "journey_task.yaml",
+      "path": "rules[3]",
+      "enabled": true,
+      "status": "enforced"
+    },
+    {
+      "id": "journey_task:state_transition:skip_journey_task",
+      "object_id": "journey_task",
+      "kind": "state_transition",
+      "schema": "journey_task.yaml",
+      "path": "rules[4]",
+      "enabled": true,
+      "status": "enforced"
+    },
+    {
+      "id": "journey_task:state_transition:cancel_journey_task",
+      "object_id": "journey_task",
+      "kind": "state_transition",
+      "schema": "journey_task.yaml",
+      "path": "rules[5]",
       "enabled": true,
       "status": "enforced"
     },

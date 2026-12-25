@@ -16,8 +16,6 @@ state_machine:
     - {object: "external_worker_invoice", owner: platform-governance, reason: "纯枚举目录对象（无动作级迁移声明），M1 登记待域 owner 补 transitions", expires_on: "2027-06-30", approved_by: platform-governance, decision_ref: DTBO-M1-2026-12-24}
     - {object: "gig_assignment", owner: platform-governance, reason: "纯枚举目录对象（无动作级迁移声明），M1 登记待域 owner 补 transitions", expires_on: "2027-06-30", approved_by: platform-governance, decision_ref: DTBO-M1-2026-12-24}
     - {object: "internal_opportunity", owner: platform-governance, reason: "纯枚举目录对象（无动作级迁移声明），M1 登记待域 owner 补 transitions", expires_on: "2027-06-30", approved_by: platform-governance, decision_ref: DTBO-M1-2026-12-24}
-    - {object: "journey", owner: platform-governance, reason: "纯枚举目录对象（无动作级迁移声明），M1 登记待域 owner 补 transitions", expires_on: "2027-06-30", approved_by: platform-governance, decision_ref: DTBO-M1-2026-12-24}
-    - {object: "journey_task", owner: platform-governance, reason: "纯枚举目录对象（无动作级迁移声明），M1 登记待域 owner 补 transitions", expires_on: "2027-06-30", approved_by: platform-governance, decision_ref: DTBO-M1-2026-12-24}
     - {object: "payslip", owner: platform-governance, reason: "纯枚举目录对象（无动作级迁移声明），M1 登记待域 owner 补 transitions", expires_on: "2027-06-30", approved_by: platform-governance, decision_ref: DTBO-M1-2026-12-24}
     - {object: "security_access", owner: platform-governance, reason: "纯枚举目录对象（无动作级迁移声明），M1 登记待域 owner 补 transitions", expires_on: "2027-06-30", approved_by: platform-governance, decision_ref: DTBO-M1-2026-12-24}
     - {object: "timesheet", owner: platform-governance, reason: "纯枚举目录对象（无动作级迁移声明），M1 登记待域 owner 补 transitions", expires_on: "2027-06-30", approved_by: platform-governance, decision_ref: DTBO-M1-2026-12-24}

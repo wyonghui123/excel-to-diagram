@@ -155,6 +155,9 @@ CHECK_EXEMPT_COLUMNS = {
     ("audit_logs", "log_category"),
     ("audit_logs", "log_level"),
     ("audit_logs", "object_type"),
+    # [PTOM J0 2026-12-25] journey_tasks.task_code：标准码表在 YAML enum_values 声明（UI 值帮助），
+    # 任务编码允许按码表扩展（租户/历史自定义码），DB 不生成 CHECK 以免拦截合法扩展码。
+    ("journey_tasks", "task_code"),
 }
 
 
