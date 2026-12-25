@@ -175,7 +175,13 @@ def test_validate_hook_error_blocks(demo_object):
     assert result.error_code == 'VALIDATION_FAILED'
 
 
-def test_guard_rejects_illegal_transition(demo_object):
+def test_guard_rejects_illegal_transition(demo_object, monkeypatch):
+    # 迁移边唯一来源 = 统一状态图（DTBO-01/02）：桩状态机经 get_state_machine 提供
+    machine = SimpleNamespace(state_field='status', rules=[_StateRule()])
+    monkeypatch.setattr(
+        'meta.core.state_machine_loader.get_state_machine',
+        lambda object_id, state_field='status': machine
+        if object_id == BO and state_field == 'status' else None)
     demo_object.rules = [_StateRule()]
     ds = _FakeDS(header=_header(status='confirmed'), lines=_lines())
     result = _service(ds).confirm(BO, 1)
