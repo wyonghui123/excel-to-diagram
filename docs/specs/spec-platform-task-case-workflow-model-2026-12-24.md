@@ -1325,7 +1325,8 @@ python d:\filework\test.py --file meta/tests/architecture/test_ptom_gate.py,meta
 
 ## 15. M3-R 采纳版实现细则（路线 X + D1；2026-12-25）
 
-> 本节的字段/状态机/迁移/门禁/验收为**实现契约**；与 §14.1/§14.2/§14.3 冲突处以本节为准。事实基线不变：`meta/schemas/*.yaml` 声明真源、迁移播种元数据表为运行期配置真源、`sync_schema`/`schema_lint`/`declaration_gate`/`state_field_matrix`/`state_codes`/`ptom_gate` 为门禁链；每批独立 commit 可 revert；迁移不碰历史文件；测试入口 `python d:\filework\test.py --file ...`（禁 pytest）。
+> 本节的字段/状态机/迁移/门禁/验收为**实现契约**；与 §14.1/§14.2/§14.3 冲突处以本节为准。
+> **2026-12-25 头部产品对标复审**：§16 对告警生命周期（`event_action`/重开/并发 upsert）、枚举单一真值、`rules` 守卫、权限/审计、读模型字段白名单与门禁作了增补；与本节冲突处以 §16 为准。事实基线不变：`meta/schemas/*.yaml` 声明真源、迁移播种元数据表为运行期配置真源、`sync_schema`/`schema_lint`/`declaration_gate`/`state_field_matrix`/`state_codes`/`ptom_gate` 为门禁链；每批独立 commit 可 revert；迁移不碰历史文件；测试入口 `python d:\filework\test.py --file ...`（禁 pytest）。
 
 ### 15.1 范围与决策定稿
 
@@ -1531,6 +1532,109 @@ python d:\filework\test.py --file meta/tests/architecture/test_ptom_gate.py,meta
 6. **journey 语义开关**：`journey_blocking_gate` 默认 `warn` 灰度 1 个版本后 `enforce`（评审定），关闭时只告警不阻断；`force` 权限+outbox `forced=true` 审计。
 7. **过程副作用唯一入口**：`process_instance.state_changed` 事件消费或 `state_side_effects` 注册二选一，禁止两处同时推进 journey 状态；实现前先读 `meta/core/state_side_effects.py` 现有注册表。
 8. **未确认项**：`alert_event`/`alert_type_profile`/`journey_template_item` 的 `semantics.category`、菜单/权限是否开放（configuration 对象 `skip_auto_menu`）、`master_data_profile.domain` 归属、severity/action_required/assignee_role 24 值逐项初值——写入规格附录 R 评审记录后实施。
+
+---
+
+## 16. 头部产品对标复审：单一事实 + 元数据模型驱动（2026-12-25；冲突处以本节为准）
+
+### 16.1 对标样本
+
+| 产品/平台 | 关键机制（事实） | 对本方案的启示 | 来源 |
+|---|---|---|---|
+| ServiceNow | ① `sys_dictionary` 定义所有表/字段（数据类型/默认值/依赖），子类通过表继承复用父类字段（`task` → `incident/problem/change_request`，`sys_class_name` 区分）；② Event Management：alert 以 **message key** 去重、生命周期 `Open/Closed/Reopen/Flapping`，**closing event**（severity 0 / Clear）按同一 message key 关闭告警，窗口内同 key 再触发则 Reopen；severity 从入站事件复制、关闭保留；**Acknowledge 不创建任务/事件单、不自动指派**；告警可显式升级为 incident | ① 字段/取值必须有单一字典声明并生成 DDL/UI/API；② 告警必须有**源事件动作**（trigger/resolve/ack）与重开计数，不能只有人工状态流转；③ 「告警≠任务」被头部产品直接验证（本规格 R3/X 路线正确），升级为工单是显式动作而非自动 | [Table extension and classes](https://www.servicenow.com/docs/r/xanadu/platform-administration/table-administration-and-data-management/table-extension-and-classes.html)、[System Dictionary](http://raw.githubusercontent.com/ServiceNow/ServiceNowDocs/australia/markdown/platform-administration/table-administration-and-data-management/c_DataDictionaryTables.md)、[Event Management best practice](https://www.servicenow.com/docs/r/australia/it-operations-management/event-management/r_EMBestPractice.html)、[Acknowledge an alert](https://www.servicenow.com/docs/r/it-operations-management/event-management/operator-phase-acknowledge-analyze.html) |
+| PagerDuty | 每个 alert event 带 **`dedup_key`**：相同 dedup_key 的事件聚合到同一告警；`event_action` 支持 `trigger / acknowledge / resolve`；resolve 必须命中已存在告警的同 dedup_key，否则 **dropped**；告警 resolved 后再 trigger 会新建告警（ack/resolve 事件则丢弃） | `report()` 必须支持 `event_action`；resolve/ack 未命中应返回 dropped 而非新建；重复 trigger 应聚合且不破坏幂等键；重开语义需明确写进契约 | [Sending an Alert Event](https://docs.pagerduty.com/developer/send-alert-event)、[Alerts](https://docs.pagerduty.com/incident-management/incidents/alerts) |
+| Salesforce | 多租户平台**元数据驱动**：对象/字段/关系/安全共享/UI/校验规则/工作流均为声明式元数据；Metadata API 管理元数据组件；强类型 API/WSDL 由对象 schema 派生；生产部署前强制单测覆盖（≥75%） | 新对象的字段、枚举、权限、UI、读模型过滤都必须从 schema 元数据派生/校验，禁止服务里硬编码清单；门禁单测是元数据一致性的必要组成 | [Metadata: Software The Way You Want It](https://engineering.salesforce.com/metadata-software-the-way-you-want-it-2367b179558d)、[Platform Multitenant Architecture](https://architect.salesforce.com/fundamentals/platform-multitenant-architecture)、[Understanding Metadata API](https://developer.salesforce.com/docs/atlas.en-us.api_meta.meta/api_meta/meta_intro.htm) |
+| Jira | 工作流 transition = **Conditions（谁能做）+ Validators（前置校验，如子任务全部完成才可关闭）+ Post functions（转换后动作）**；工作流按 workflow scheme 绑定项目/工作项类型 | 状态机仅声明 `from→to` 不够：`journey_complete` 需 Validator「无未完成阻断项」、`force` 属 Condition（权限）、完成事件属 Post function；应沿用本仓库 `rules[type=state_transition]` + `guards` + `guard_registry` 声明，不把校验散落在 service if-else | [Advanced workflow configuration](https://confluence.atlassian.com/adminjiraserver100/advanced-workflow-configuration-1442845692.html)、[Jira workflow concepts](https://www.atlassian.com/blog/jira-software/building-workflow-awesome/amp) |
+| SAP PS | WBS 元素是层级化结构/成本归集对象（plan/budget/actuals），执行活动由 Network/Activity 承载，两者分离 | 与本规格 P3 `project_tasks`→`plan_node`、MM-05 D1 清单子表、MM-06 告警对象分离的边界一致（不同对象承载不同语义，不做大一统表） | [Project System in SAP S/4HANA](https://download.bibis.ir/Books/Management-Leadership/Project-Management/2023/Project_System_in_SAP_S4HANA_The_Comprehensive_Guide_to_Project_Management-bibis.ir.pdf)、[WBS Elements](http://media.techtarget.com/searchSAP/downloads/Proj_Sys_ch04.pdf) |
+
+**对标结论**：§15 的总体方向（告警/任务/流程清单/计划节点分离、schema 声明真源、配置表驱动、状态机 `transitions`）与头部产品一致；差距集中在**告警源事件生命周期、重开/去重契约、枚举单一真值、转换守卫声明化、权限与审计、读模型字段白名单**六类，以下 §16.2 逐条修订。
+
+### 16.2 差距与修订（G1–G10）
+
+| # | §15 现状 | 对标差距 | 修订（以本节为准） |
+|---|---|---|---|
+| G1 | 告警只有人工 `transition`；`report()` 对终态一律无条件重开 | ServiceNow/PagerDuty 以源事件驱动：`trigger/acknowledge/resolve`（+ Clear 关闭）；resolve 未命中 dropped；重开需计数可观测 | 见 16.3.1：`report(..., event_action='trigger'|'resolve'|'acknowledge')`、`alert_reopen` 扩到 `[resolved, ignored, expired]`、新增 `reopen_count` 字段、终态再 trigger 一律重开并 +1；resolve/ack 未命中返回 `dropped` 不新建 |
+| G2 | 幂等键语义写为 `(tenant_id, alert_key)` 唯一，但仓库现有唯一索引均按业务键单列（`uq_tasks_code`/`uq_tasks_origin_key`），`tasks.id`/`code` 全局唯一 | dedup_key 语义要明确单一作用域，且 upsert 需并发安全 | `alert_key` 单列全局唯一（与旧 `tasks.id`/`code` 一致，域前缀由写者保证）；`report()` 用原子 upsert（SQLite/PG `INSERT ... ON CONFLICT(alert_key) DO UPDATE occurrences=occurrences+1, last_seen_at=..., severity=...`）后按需流转，禁止先查后插竞态 |
+| G3 | 枚举真值「以 `schema_lint` 实跑为准」存在 schema inline enum_values 与迁移种子常量、`enum_types/enum_values` 多处手抄风险 | ServiceNow sys_dictionary / Salesforce schema 是唯一字典，生成物派生 | 单一真值 = schema inline `enum_values`；`v694` 冻结常量 `ALERT_TYPE_SEED/ALERT_SEVERITY_ENUM/ALERT_STATUS_ENUM` 仅作历史快照，新增门禁断言「schema ↔ 冻结常量 ↔ profile 种子 ↔ DB `enum_values`」四方一致；后续任何枚举变更只能新增迁移，禁止改历史迁移或复制清单到代码 |
+| G4 | `transitions` 只声明 `action/from/to`；`suite` 校验散在 service | Jira Conditions/Validators/Post functions 分层 | 沿用 `task.yaml` 既有 `rules[type=state_transition]` 键集（`action_ref/guards/triggers/ui_hints/description`，不新增 schema 键）与 `guard_registry.GUARDS`（`declarative_guard_interceptor` 加载期校验守卫名可解析）：`journey_complete` 声明 guard `blocking_tasks_clear`、`force` 声明 `permission:journey_force_complete`、`alert_event` 各动作声明 `permission:alert_event_<action>`；`rules` 与 `transitions` 的 action/from/to 一致性纳入门禁；无法元数据化的 DB 前置校验以 `description` 声明的服务层 guard 实现（唯一入口） |
+| G5 | 新对象权限/菜单/动作未在 §15 明确 | Salesforce 对象/字段级 CRUD、ServiceNow 表 ACL 由元数据生成 | 登记权限码与动作：`alert_event:read`、`alert_event:acknowledge/resolve/ignore/expire/reopen`、`alert_type_profile:read/write`、`journey_template_item:read/write`、`journey:complete/force_complete/cancel`、`journey_task:complete`；随 `gen_capability_matrix`/BO seeds 生成；内部服务调用以 `actor='system:<service>'` 免用户权限但须写审计；API 暴露则按生成路由权限校验。实现前核对 `task:dispatch` 等自定义动作声明位置并照做 |
+| G6 | 状态流转历史无落点 | ServiceNow alert activity / PagerDuty log entries | **不新增 `alert_event_log` 表**：`alert_event` 声明 `audit.enabled: true`（照 `journey_task.yaml`），状态流转/重开/自动 resolve 经平台 `audit_logs`（`audit_logger`，实施前核对直写接入方式）记录 from/to/actor/action/remark；`payload` 只存业务快照 |
+| G7 | 配置对象 `alert_type_profile`/`journey_template_item` 未声明审计/缓存/快照语义 | Salesforce 元数据部署需版本与测试；ServiceNow dictionary 变更可审计 | 两配置对象继承平台审计字段（`created_by/updated_by/created_at/updated_at`），变更走迁移或通用 BO API；读取器每次读库（同 `task_kind_profile` 模式，无 TTL 缓存），测试「改配置立即生效」；模板实例快照由 `journey_tasks` 行副本（`task_name/assignee_role/due_date/is_blocking`）承载，测试「改模板不影响已建旅程」 |
+| G8 | 告警→工单升级未定义边界 | ServiceNow 显式「Create incident」动作 | 明确 **v1 不自动/不隐式建 tasks**；升级为工单属后续显式动作（`escalate`，另立项），需新增字段/权限时再走新迁移，不在 v694 预留投机字段 |
+| G9 | 读模型过滤/展示字段与标签未要求从元数据派生 | Salesforce API/UI 由 schema 派生 | `AlertEventReadModel` 的 `filters/order_fields/output_fields` 白名单常量必须 ⊆ `alert_event.yaml` 字段（门禁单测断言），未知字段抛 `INVALID_FILTER`；`label/color` 由 `value_help`/枚举元数据解析，服务层不硬编码中文标签；`flapping` 为读模型派生指标（`reopen_count` + 最近 trigger 窗口；v1 只暴露 `reopen_count`，不定义 Flapping 状态，避免状态机膨胀） |
+| G10 | 写者切换只写「改调 `report()`」 | 源系统恢复/关闭分支若不同步映射，告警会永久挂起 | 逐写者核对既有「自动关闭/恢复/重试成功」分支（如库存同步恢复、运单补推成功、售后超时回收），映射为 `report(..., event_action='resolve', ...)`；无自动关闭语义的写者只传 `trigger`；清单写入 S3 验收表，不新增业务规则 |
+
+### 16.3 修订后的实现细节（覆盖/增补 §15）
+
+#### 16.3.1 `alert_event` 契约增补（v694 DDL 同步）
+
+- **新增字段**：`reopen_count integer NOT NULL DEFAULT 0`（重开次数；每次 `alert_reopen` +1）。其余字段同 §15.2.1。
+- **唯一约束**：`uq_alert_events_key` unique `fields: [alert_key]`（单列全局唯一，同 `uq_tasks_code` 约定；`tenant_id` 仅隔离/过滤，不进唯一键）。
+- **transitions 定稿**（`rules:` 同步声明，见 G4）：
+
+| action | from → to | 触发方 | 说明 |
+|---|---|---|---|
+| `alert_acknowledge` | `[open]` → `acknowledged` | 人 / 源事件 `event_action='acknowledge'` | 不改处理人（Acknowledge≠assign），记录 `acknowledged_by/at` |
+| `alert_resolve` | `[open, acknowledged]` → `resolved` | 人 / 源事件 `event_action='resolve'`（`actor='system:<source>'`） | 记录 `resolved_by/at`；保留下次 trigger 前的 severity 快照 |
+| `alert_ignore` | `[open, acknowledged]` → `ignored` | 人 | 终态（误报/忽略） |
+| `alert_expire` | `[open, acknowledged]` → `expired` | 系统定时任务 | 终态（超时回收） |
+| `alert_reopen` | `[resolved, ignored, expired]` → `open` | 源事件 `trigger` | `reopen_count+1`、`occurrences+1`、`last_seen_at=now`、按入站 severity 更新；保留上次 `resolved_by/at` 于 `audit_logs` |
+| `alert_escalate` | `[open, acknowledged]` → `acknowledged`（可选） | 人 | v1 可选；不产生 tasks/incident（G8） |
+
+- **`report()` 事件动作规则（定稿）**：
+
+| event_action | 命中 `open/acknowledged` | 命中终态（resolved/ignored/expired） | 未命中（无行） |
+|---|---|---|---|
+| `trigger`（默认） | `occurrences+1, last_seen_at=now`；入参带 severity 则更新；`payload` 以最新快照覆盖（并保留 `occurrences`） | 走 `alert_reopen`（+`occurrences+1`/`reopen_count+1`）；`resolved_by/at` 等从当前行写入 `audit_logs` 后清空 `acknowledged_by/at`（重新确认）；返回 `reopened=true` | `INSERT status='open'`（severity=入参或 profile 默认，`first_seen_at=last_seen_at=now`）；返回 `created=true` |
+| `resolve` | 走 `alert_resolve`（actor=system:<source>） | 返回 `{dropped: true, reason: 'ALREADY_TERMINAL'}`（不新建、不重开） | 返回 `{dropped: true, reason: 'NO_OPEN_ALERT'}`，不落库（对齐 PagerDuty：未知 key 的 resolve 丢弃） |
+| `acknowledge` | `open`→`alert_acknowledge`；已 `acknowledged` 返回 `{changed: false}` | 返回 `{dropped: true, reason: 'ALREADY_TERMINAL'}` | 同 resolve：`{dropped: true, reason: 'NO_OPEN_ALERT'}` |
+
+- **并发与幂等**：`INSERT INTO alert_events (...) VALUES (...) ON CONFLICT(alert_key) DO UPDATE SET occurrences=alert_events.occurrences+1, last_seen_at=excluded.last_seen_at, severity=COALESCE(excluded.severity, alert_events.severity)`（SQLite ≥3.24/PG 均支持；`verify` 无需变更）；随后按命中行状态执行流转并 `UPDATE ... WHERE id=? AND status=?` 校验影响行数；返回 `{alert_event_id, alert_key, status, created, reopened, dropped, dropped_reason, occurrences, reopen_count, severity}`。
+- **severity 规则**：入站携带则覆盖（对齐 ServiceNow「severity copied from incoming event」）；关闭时不清空 severity（保留上报口径）；`alert_type_profile.severity` 仅作缺省值。
+- **审计**：每次创建/聚合/流转写 `audit_logs`（`object_type='alert_event'`、`action`、`from_status/to_status`、`actor`、`remark`），由 `audit_logger` 统一出口。
+
+#### 16.3.2 `rules:` 守卫声明（journey / journey_task / alert_event）
+
+- 在 `journey.yaml`/`journey_task.yaml`/`alert_event.yaml` 的 `rules:` 中为每条 transition 增加 `type: state_transition` 条目（格式照 `task.yaml` L629-641：`id=<action>`、`state_field: status`、`from_states`、`to_state`、`action_ref`、`triggers: [before_update]`、`guards: [...]`、`description`、`ui_hints`）。
+- 守卫注册（`meta/core/guard_registry.py::GUARDS`，参照 `retail_guards.py`/`org_guards.py` 的 `register` 写法）：
+  - `alert_event_*`：`permission:alert_event_<action>`（动作权限校验，可从 `GuardContext` 读取 actor/权限时使用；否则服务入口校验 + `description` 标注）；
+  - `journey_complete`：guard `blocking_tasks_clear`（存在未完成 `journey_tasks.is_blocking=1` 时拒绝，`force_complete` 不挂该 guard，改挂 `permission:journey_force_complete`）；
+  - `journey_task_complete`：guard `journey_active`（父旅程非终态）。
+- 门禁：`test_journey_metadata_guard.py` / `test_alert_metadata_guard.py` 断言 `rules` 的 `(action, from_states, to_state)` 集合 == `transitions` 的 `(action, from, to)` 集合；所有 `guards` 名称存在于 `guard_registry.GUARDS`（与 `yaml_loader` 加载期校验同源）；`journey_service`/`AlertEventService` 调用 `get_state_machine` 校验，不再手写 `if status`。
+- 若 `GuardContext` 无法注入 `ds`/行数据（实施前核对 `meta/core/guard_registry.py`），`blocking_tasks_clear` 保留为服务层唯一校验并在 `rules.description` 标注触发点，测试覆盖拒绝/放行/force 三路径；不新增 schema 键。
+
+#### 16.3.3 权限/能力/审计登记（S1 验收项）
+
+- 权限码（随 BO seeds / `gen_capability_matrix` 生成并纳入种子断言）：`alert_event:read/create/update/delete`（CRUD 由元数据生成）、动作 `alert_event:acknowledge/resolve/ignore/expire/reopen`、`alert_type_profile:read/write`、`journey_template_item:read/write`、`journey:complete/force_complete/cancel`、`journey_task:complete/skip/block`。
+- 内部系统调用带 `actor='system:<service>'`，不要求用户权限但必须落 `audit_logs`；对用户开放的读/写接口走平台路由权限。
+- 配置对象（`alert_type_profile`/`journey_template_item`）变更通过迁移或通用 BO API（审计字段齐全）；`journey_template_item` 不缓存，改配置立即影响后续 `create_journey`；已有 `journey_tasks` 不受影响（快照测试）。
+- `AlertEventReadModel` 白名单：`FILTER_FIELDS = {alert_type, severity, status, biz_type, biz_id, source, alert_key, legacy_task_id, last_seen_at, first_seen_at}`（⊆ schema 字段）、`ORDER_FIELDS = {last_seen_at, first_seen_at, occurrences, reopen_count, id}`；`output_fields` 由 schema 字段清单派生；未知过滤/排序抛 `AlertEventError('INVALID_FILTER')`。
+
+#### 16.3.4 批次增补验收（叠加 §15.6）
+
+| 批次 | 增补内容 | 增补验收 |
+|---|---|---|
+| J0 | `rules:` 守卫条目 + `guard_registry` 注册 + `blocking_tasks_clear` | `rules ↔ transitions` 一致测试；拒绝/放行/force 三路径；`state_codes`/`state_field_matrix` 重放；`test_status_write_boundary` journey 直写=0 |
+| J3/J4 | 模板配置即时生效 + 旅程快照不受模板变更影响；`journey_complete` guard 接线 | 配置变更测试、快照测试、bridge 测试 |
+| S1 | `reopen_count` 字段 + 唯一键单列 + `rules:` 守卫 + 权限/动作/审计登记 + `AlertEventService.report(event_action)` 三动作规则 + 原子 upsert | `test_alert_event_service.py`：trigger 新建/聚合/重开、resolve 命中/未命中 dropped、ack 命中/重复 no-op/终态 dropped、并发 upsert（两连接同 key）、audit_logs 落行；`test_alert_metadata_guard.py`：schema↔冻结常量↔profile 种子↔DB 枚举四方一致、唯一索引列断言、`rules↔transitions` 一致、读模型白名单 ⊆ schema；权限种子断言；`test_v694...` 字段/索引断言 |
+| S3 | 写者自动关闭/恢复分支映射 `event_action='resolve'`（G10 清单） | 恢复场景测试：源事件 `resolve` → 告警 `resolved`（不新建 tasks）；无恢复语义写者仅 trigger |
+| S4 | 读模型白名单/标签元数据派生/`reopen_count` 暴露 | 非法过滤抛错测试；标签来自元数据测试；KPI 口径测试 |
+| S5 | 24 值从 `task.yaml`/桶/`task_kind_profiles` 清除后，检查 `alert_type` 枚举仍为唯一真值 | `ptom_gate --strict`；枚举真值守卫 |
+
+### 16.4 对标后明确不做/延后（防范围膨胀）
+
+| 项 | 决定 | 理由 |
+|---|---|---|
+| Flapping 独立状态 / 自动抑制 | 延后（v1 仅 `reopen_count` 可观测，读模型可派生指标） | ServiceNow flapping 需滑动窗口统计与去抖策略，属监控域增强，非本次迁移必需 |
+| 告警→incident/task 自动升级、SLA/多级升级策略、个人指派/轮值 | 延后（另立项） | Acknowledge 不自动建任务/指派（ServiceNow 明确语义）；v1 保持 `alert_event` 无 `assignee` 字段，受理角色来自 `alert_type_profile.assignee_role` |
+| 告警通知订阅/编排规则配置化（PagerDuty Event Orchestration 式） | 延后 | 复用现有通知规则/收件箱；`notify_roles` 等字段不在 v694 预留投机列 |
+| 多级流程审批（Jira workflow scheme 式按租户多工作流） | 延后 | `journeys` 状态机保持全局唯一声明；租户差异由 `journey_template_item` 承载；若将来多工作流再评估 `workflow_scheme` 配置对象 |
+
+### 16.5 复审遗留（少量）
+
+1. `guard_registry.GuardContext` 是否可注入 `ds`/行数据 → 决定 `blocking_tasks_clear` 在守卫还是服务层（以实施前核对为准，元数据声明两处一致）。
+2. 权限/动作码命名以 `gen_capability_matrix`/BO seeds 实际生成结果为准（`task:dispatch` 声明位置核对后照做）。
+3. `audit_logger` 对服务层直写的接入方式（BO 统一拦截 vs 显式调用）核对后确定。
 
 ---
 
