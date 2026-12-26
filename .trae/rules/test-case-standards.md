@@ -15,7 +15,7 @@ globs: "meta/tests/**/*,tests/**/*"
 3. **造数三问**（0.5 分钟）：①`python -m meta.tests.factories --list` 查注册表，有工厂就用 `Factory.build()/create()`，别手拼 HTTP payload；②需要直接读写库 → 用 `db` fixture（真实 schema + 每用例独立拷贝，`db.conn` 直查、`db.ds` 惰性 DataSource），别自写 `_make_db()` 玩具 schema；③`ds/conn/api_client/admin_headers` 先看 `meta/tests/shared/fixtures.py`，别在本文件重定义。
 4. **复制骨架**：正例 `meta/tests/_templates/test_file_template.py.tpl`；反例 `meta/tests/_templates/examples/`（每个反例头注对应 lint code）。
 5. **正向 + 失败路径**：至少 1 条字段级断言（用 `assert_created_roundtrip`）+ 1 条 4xx / `pytest.raises`。只断 `status_code == 200` 会被 `status-only-assert` 拦。
-6. **跑增量门禁**：`python scripts/lint_tests.py --changed --baseline meta/tests/lint_baseline.json --fail-on medium`（pre-commit 同样会跑）。
+6. **跑增量门禁**：`python scripts/lint_tests.py --changed --baseline meta/tests/lint_baseline.json --fail-on medium --sqlite-patterns`（pre-commit 同样会跑）。两条新增规则：`unregistered-new-test`（high）——新增 `test_*.py` 必须登记进 `meta/core/db_backends.py` 的 `PG_READY_TEST_FILES`（默认，双后端可跑）或 `SQLITE_ONLY_TESTS`（确需 SQLite 直连/`PRAGMA`/`sqlite3.connect` 等写法，附 `reason` + `removal_phase`），否则提交被拦；`sqlite-only-pattern`（medium）——文件内出现 SQLite 专有写法时，必须在该文件头加 `ALLOW_SQLITE_SYNTAX` + 理由（或改为 `db` fixture / `make_ds` 双后端写法）。
 7. **跑单文件**：`python d:\filework\test.py --file meta/tests/<layer>/test_<行为>.py`。
 
 三条最常见的坏味道：`skip-without-reason`（skip 无 reason）、`assert-return-only`（return 当断言）、`status-only-assert`（只断 2xx）。

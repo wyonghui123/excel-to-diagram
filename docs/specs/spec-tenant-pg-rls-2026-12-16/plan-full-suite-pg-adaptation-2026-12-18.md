@@ -10,7 +10,7 @@
 
 ## 1. 实测基线（2026-12-18 扫描）
 
-扫描范围：`meta/tests/**/test_*.py` 共 **1647** 个文件（2026-12-20 复核）；PG 就绪白名单已扩至 **1684** 个文件（按目录分批追加，见 §11；2026-12-23 批 80 清理 2 条重复登记、批 83 新增 2 个租户守卫文件、批 84 新增 2 个 omni/租户守卫文件、批 85 新增 16 个小文件、批 86 新增 4 个核心/契约文件、批 87 新增 6 个小文件、批 88 新增 2 个 inventory doubles 候选、批 89 新增 13 个 schema 类型修复后候选、批 90 新增 11 个小文件候选、批 91 新增 4 个候选、批 92 新增 2 个候选、批 93 新增 8 个候选、批 94 新增 11 个候选、批 95 新增 11 个候选、批 96 新增 11 个候选、批 97 新增 11 个候选、批 98 新增 12 个候选、批 99 新增 11 个候选、批 100 新增 12 个候选、批 101 新增 13 个候选、批 102 新增 4 个候选、批 103 新增 11 个候选、批 104 新增 7 个候选、批 105 新增 3 个候选；初始基线为 5 个文件 247 passed / 1 既有无关失败 / 11 skipped）。
+扫描范围：`meta/tests/**/test_*.py` 共 **1809** 个文件（2026-12-26 复核）；PG 就绪白名单已扩至 **1687** 个文件（按目录分批追加，见 §11；2026-12-23 批 80 清理 2 条重复登记、批 83 新增 2 个租户守卫文件、批 84 新增 2 个 omni/租户守卫文件、批 85 新增 16 个小文件、批 86 新增 4 个核心/契约文件、批 87 新增 6 个小文件、批 88 新增 2 个 inventory doubles 候选、批 89 新增 13 个 schema 类型修复后候选、批 90 新增 11 个小文件候选、批 91 新增 4 个候选、批 92 新增 2 个候选、批 93 新增 8 个候选、批 94 新增 11 个候选、批 95 新增 11 个候选、批 96 新增 11 个候选、批 97 新增 11 个候选、批 98 新增 12 个候选、批 99 新增 11 个候选、批 100 新增 12 个候选、批 101 新增 13 个候选、批 102 新增 4 个候选、批 103 新增 11 个候选、批 104 新增 7 个候选、批 105 新增 3 个候选、批 106 新增 3 个双后端守卫/桥接候选；初始基线为 5 个文件 247 passed / 1 既有无关失败 / 11 skipped）。
 
 ### 1.1 目录分布（文件数 / 含 SQLite 依赖数）
 
@@ -1514,6 +1514,22 @@
   - SQLite 基线（3 文件合跑，端口 3071）：**29 passed / 0 failed / 0 error / 0 skipped**（120.5s，exit 0，trusted）。
   - PG 终验（3 文件合跑，槽 15/端口 3070）：**0 passed / 29 skipped / 0 failed / 0 error**（46.8s，exit 0，trusted）。
 
+### P2 第一百零六批（2026-12-26）：plain 候选池 SQLite 基线筛查 + 双后端守卫/桥接套件纳入（3 文件）+ e2e/performance 33 定性豁免
+
+- **e2e / performance 33 覆盖必要性结论（正式记为「口径外（豁免）」，不再计入剩余待办池）**：
+  - `performance/` **6 文件**（含 `service/performance` 1）：定位为 SQLite `--perf` 性能画像，PG 性能另立基准；且 `test_entry.py` 在 `--db pg` 下本就拒绝 `--perf` 宽范围选择器（`_ready_scope_error`）。**无 PG 功能覆盖必要性**，保留 SQLite 画像即可。
+  - `e2e/` **27 文件**（`meta/tests/e2e/` 10 + `bo_action/` 17）：需真实服务端口 + PG 库 + `dev-login` + 数据清理，属 Phase 2 端到端专项（§7「最后实施」），不做逐文件白名单登记；另根目录 `meta/tests/test_export_e2e.py`（import 期直连 HTTP，pytest 收集即失败，已被 `test_entry` 忽略）同归 e2e 专项。
+  - 合计豁免 **34 文件**。未登记池结构 = `sqlite_pattern` 54（纯 SQLite 直连/PRAGMA/迁移夹具，可继续分批 SQLite 基线筛绿后登记 `SQLITE_ONLY_TESTS`）+ 豁免 34。
+- **plain 38 候选 SQLite 基线筛查**（单组 ≤3 文件、端口 3071/3072、timeout 300s）：
+  - **全绿 3 文件**：`architecture/test_task_derivation_guard.py`、`service/alert/test_alert_metadata_guard.py`、`service/journey/test_journey_bridge.py`（合并复核 19 passed / 0 failed / 0 skipped，105.9s，trusted）。
+  - **基线红（其他会话在途守卫未收敛，本批不处理）**：numbering_boundary、pii_declaration_guard、projection_write_owners、metadata_lifecycle_contract、action_registration_ratchet、app_db_routing（2F）、error_mapping、customer_consignment_schema、bo_semantics_derivation、guard_support_single_source、metadata_completeness、status_write_boundary、fulfillment_static_scan、sales_order_expand、sales_quotation_schema、state_guard_all、masterdata_relation_lint。
+  - **超时未判定（>300s，重静态扫描 / 重 seed 夹具，留待后续专项）**：test_layering_contract、domain_rule_config_guards、journey_metadata_guard、field_policy、governance_authorization、package_registry_service、extension_package_install_runtime、rule_package_delivery_service、platform_gates_all、payslip_print、recruiting_chain_e2e、recruiting_headcount_integration、recruiting_ui_contracts、rule_convergence_all、status_derivation、tenant_http_boundary、vendor_invoice_freight_match_p2e（17 文件，本批不纳入）。
+- **纳入（3，双后端可跑，登记 `PG_READY_TEST_FILES`，不进 `SQLITE_ONLY_TESTS`）**：`meta/tests/architecture/test_task_derivation_guard.py`、`meta/tests/service/alert/test_alert_metadata_guard.py`、`meta/tests/service/journey/test_journey_bridge.py`；白名单唯一数 1684 → **1687**（真实 PG-runnable 1587 → 1590）；`SQLITE_ONLY_TESTS` 保持 2397 不变。
+- **配套规则**：`.trae/rules/test-case-standards.md` 新增用例步骤 6 补齐 `--sqlite-patterns` 与 `unregistered-new-test` / `ALLOW_SQLITE_SYNTAX` 说明。
+- **验证**：
+  - SQLite 基线（3 文件合跑，端口 3071）：**19 passed / 0 failed / 0 error / 0 skipped**（105.9s，exit 0，trusted）。
+  - PG 终验（3 文件合跑，槽 15/端口 3070）：**19 passed / 0 failed / 0 error / 0 skipped**（239.8s，exit 0，trusted）。
+
 ## 12. 变更记录
 
 | 日期 | 变更 | 说明 |
@@ -1626,3 +1642,4 @@
 | 2026-12-26 | P2 第一百零三批 | 根因聚类：sqlite3.connect 直连 3 文件（pii_reveal_all / platformization_p1 / omni_after_sale_p0）+ get_data_source('sqlite') 副本库 6 文件（rule_center_api / e2e_tree_to_list / enrichment_and_search / party_group_wiring / party_status_wiring / request_data_source_binding）+ copy_sqlite_file 模板库 2 文件（concurrent_load / index_effectiveness），共 11 文件整文件登记 `SQLITE_ONLY_TESTS`（2376 → 2387）；基线库改用 worktree 本地补迁移 + 写守卫的 `base_test_wt103.db`（定位 `init_services` 指纹约 25s/次 为本机主耗时）；11 文件纳入白名单（1663 → 1674），PG 0P211S / 0F0E（75.3s trusted），SQLite 4 个可信分组目标文件全绿 + 登记后 GJ 复跑 82P/0S，见 §11 |
 | 2026-12-26 | P2 第一百零四批 | 根因聚类：迁移 migrate(db_path) 直连 2 文件（supplier_uninvoiced_open_line_view / supplier_uninvoiced_view）+ filter_variant_api 内部建表 tempfile .db e2e 2 文件（browser_e2e / filter_e2e）+ sqlite3.connect 直连临时库 e2e 1 文件（write_scope_e2e）+ sqlite3.connect/get_data_source('sqlite') 副本库 1 文件（employee_self_service_service）+ sqlite3.connect/schema_subset 手写夹具 1 文件（tm_masterdata_followup），共 7 文件整文件登记 `SQLITE_ONLY_TESTS`（2387 → 2394）；主候选池接近枯竭，另以宽口径扫描补充 2 个候选（write_scope_e2e 绿、rule_package_delivery_service 13P/6 红）；7 文件纳入白名单（1674 → 1681），PG 0P151S / 0F0E（69.3s trusted），SQLite 5 组可信 + 登记后复跑 16P/3S/0F，见 §11 |
 | 2026-12-26 | P2 第一百零五批 | 门禁补强：`lint_tests.py` 新增 `unregistered-new-test`（high，新增测试文件必须登记 `PG_READY_TEST_FILES` 或 `SQLITE_ONLY_TESTS`）+ pre-commit 开启 `--sqlite-patterns` 并带该参数重生成 lint 基线（2636 条）；根因聚类：v694/v695 迁移 sqlite3 直连 tmp_path + `migrate(db_path)` 2 文件 + AlertEventService sqlite3 手写夹具 1 文件，共 3 文件整文件登记 `SQLITE_ONLY_TESTS`（2394 → 2397）；3 文件纳入白名单（1681 → 1684），PG 0P29S / 0F0E（46.8s trusted），SQLite 29P，见 §11 |
+| 2026-12-26 | P2 第一百零六批 | e2e 27 + performance 6（+根目录 test_export_e2e）共 34 文件正式定性「口径外（豁免）不再计待办」；plain 38 候选 SQLite 基线筛查：3 文件双后端全绿纳入白名单（1684 → 1687，PG-runnable 1590），17 文件基线红（他会话守卫未收敛）不处理，17 文件 >300s 超时未判定留专项；`test-case-standards.md` 步骤 6 补 `--sqlite-patterns` / 新门禁说明，PG 19P / SQLite 19P，见 §11 |
