@@ -53530,10 +53530,10 @@
         "meta/tests/service/deletion/test_deletion_service.py"
       ],
       "last_change": {
-        "commit": "ec5ae8be",
-        "date": "2026-12-25",
+        "commit": "88c7e377",
+        "date": "2026-12-26",
         "author": "Dev Agent (V061 staging)",
-        "subject": "fix(dtbo): M7 存量台账清零（冲销/审批/字段策略/状态常量/守卫声明）"
+        "subject": "feat(dtbo14): 数量守恒链注记 —— validation_guards.conservation_chain + gate DTBO-14"
       }
     },
     {
@@ -53558,10 +53558,10 @@
         "meta/tests/declaration/test_doc_effect_declarations.py"
       ],
       "last_change": {
-        "commit": "ec5ae8be",
-        "date": "2026-12-25",
+        "commit": "88c7e377",
+        "date": "2026-12-26",
         "author": "Dev Agent (V061 staging)",
-        "subject": "fix(dtbo): M7 存量台账清零（冲销/审批/字段策略/状态常量/守卫声明）"
+        "subject": "feat(dtbo14): 数量守恒链注记 —— validation_guards.conservation_chain + gate DTBO-14"
       }
     },
     {
@@ -53595,10 +53595,10 @@
         "meta/tests/architecture/test_domain_rule_id_guards.py"
       ],
       "last_change": {
-        "commit": "ec5ae8be",
-        "date": "2026-12-25",
+        "commit": "88c7e377",
+        "date": "2026-12-26",
         "author": "Dev Agent (V061 staging)",
-        "subject": "fix(dtbo): M7 存量台账清零（冲销/审批/字段策略/状态常量/守卫声明）"
+        "subject": "feat(dtbo14): 数量守恒链注记 —— validation_guards.conservation_chain + gate DTBO-14"
       }
     },
     {
@@ -53624,10 +53624,10 @@
         "meta/tests/architecture/test_numbering_declarations.py"
       ],
       "last_change": {
-        "commit": "ec5ae8be",
-        "date": "2026-12-25",
+        "commit": "88c7e377",
+        "date": "2026-12-26",
         "author": "Dev Agent (V061 staging)",
-        "subject": "fix(dtbo): M7 存量台账清零（冲销/审批/字段策略/状态常量/守卫声明）"
+        "subject": "feat(dtbo14): 数量守恒链注记 —— validation_guards.conservation_chain + gate DTBO-14"
       }
     },
     {
@@ -53652,10 +53652,10 @@
         "meta/tests/service/field/test_field_policy.py"
       ],
       "last_change": {
-        "commit": "ec5ae8be",
-        "date": "2026-12-25",
+        "commit": "88c7e377",
+        "date": "2026-12-26",
         "author": "Dev Agent (V061 staging)",
-        "subject": "fix(dtbo): M7 存量台账清零（冲销/审批/字段策略/状态常量/守卫声明）"
+        "subject": "feat(dtbo14): 数量守恒链注记 —— validation_guards.conservation_chain + gate DTBO-14"
       }
     },
     {
@@ -53680,10 +53680,10 @@
         "meta/tests/service/field/test_field_policy.py"
       ],
       "last_change": {
-        "commit": "ec5ae8be",
-        "date": "2026-12-25",
+        "commit": "88c7e377",
+        "date": "2026-12-26",
         "author": "Dev Agent (V061 staging)",
-        "subject": "fix(dtbo): M7 存量台账清零（冲销/审批/字段策略/状态常量/守卫声明）"
+        "subject": "feat(dtbo14): 数量守恒链注记 —— validation_guards.conservation_chain + gate DTBO-14"
       }
     },
     {
@@ -53708,10 +53708,10 @@
         "meta/tests/service/field/test_field_policy.py"
       ],
       "last_change": {
-        "commit": "ec5ae8be",
-        "date": "2026-12-25",
+        "commit": "88c7e377",
+        "date": "2026-12-26",
         "author": "Dev Agent (V061 staging)",
-        "subject": "fix(dtbo): M7 存量台账清零（冲销/审批/字段策略/状态常量/守卫声明）"
+        "subject": "feat(dtbo14): 数量守恒链注记 —— validation_guards.conservation_chain + gate DTBO-14"
       }
     },
     {
@@ -53739,10 +53739,10 @@
         "meta/tests/service/field/test_field_policy.py"
       ],
       "last_change": {
-        "commit": "ec5ae8be",
-        "date": "2026-12-25",
+        "commit": "88c7e377",
+        "date": "2026-12-26",
         "author": "Dev Agent (V061 staging)",
-        "subject": "fix(dtbo): M7 存量台账清零（冲销/审批/字段策略/状态常量/守卫声明）"
+        "subject": "feat(dtbo14): 数量守恒链注记 —— validation_guards.conservation_chain + gate DTBO-14"
       }
     },
     {
@@ -53767,10 +53767,10 @@
         "meta/tests/service/field/test_field_policy.py"
       ],
       "last_change": {
-        "commit": "ec5ae8be",
-        "date": "2026-12-25",
+        "commit": "88c7e377",
+        "date": "2026-12-26",
         "author": "Dev Agent (V061 staging)",
-        "subject": "fix(dtbo): M7 存量台账清零（冲销/审批/字段策略/状态常量/守卫声明）"
+        "subject": "feat(dtbo14): 数量守恒链注记 —— validation_guards.conservation_chain + gate DTBO-14"
       }
     },
     {
@@ -53795,10 +53795,10 @@
         "meta/tests/service/field/test_field_policy.py"
       ],
       "last_change": {
-        "commit": "ec5ae8be",
-        "date": "2026-12-25",
+        "commit": "88c7e377",
+        "date": "2026-12-26",
         "author": "Dev Agent (V061 staging)",
-        "subject": "fix(dtbo): M7 存量台账清零（冲销/审批/字段策略/状态常量/守卫声明）"
+        "subject": "feat(dtbo14): 数量守恒链注记 —— validation_guards.conservation_chain + gate DTBO-14"
       }
     },
     {
@@ -53823,10 +53823,10 @@
         "meta/tests/service/field/test_field_policy.py"
       ],
       "last_change": {
-        "commit": "ec5ae8be",
-        "date": "2026-12-25",
+        "commit": "88c7e377",
+        "date": "2026-12-26",
         "author": "Dev Agent (V061 staging)",
-        "subject": "fix(dtbo): M7 存量台账清零（冲销/审批/字段策略/状态常量/守卫声明）"
+        "subject": "feat(dtbo14): 数量守恒链注记 —— validation_guards.conservation_chain + gate DTBO-14"
       }
     },
     {
@@ -53851,10 +53851,10 @@
         "meta/tests/service/field/test_field_policy.py"
       ],
       "last_change": {
-        "commit": "ec5ae8be",
-        "date": "2026-12-25",
+        "commit": "88c7e377",
+        "date": "2026-12-26",
         "author": "Dev Agent (V061 staging)",
-        "subject": "fix(dtbo): M7 存量台账清零（冲销/审批/字段策略/状态常量/守卫声明）"
+        "subject": "feat(dtbo14): 数量守恒链注记 —— validation_guards.conservation_chain + gate DTBO-14"
       }
     },
     {
@@ -53893,10 +53893,10 @@
         "meta/tests/service/transition/test_transition_all.py"
       ],
       "last_change": {
-        "commit": "ec5ae8be",
-        "date": "2026-12-25",
+        "commit": "88c7e377",
+        "date": "2026-12-26",
         "author": "Dev Agent (V061 staging)",
-        "subject": "fix(dtbo): M7 存量台账清零（冲销/审批/字段策略/状态常量/守卫声明）"
+        "subject": "feat(dtbo14): 数量守恒链注记 —— validation_guards.conservation_chain + gate DTBO-14"
       }
     },
     {
@@ -53933,10 +53933,10 @@
         "meta/tests/service/transition/test_transition_all.py"
       ],
       "last_change": {
-        "commit": "ec5ae8be",
-        "date": "2026-12-25",
+        "commit": "88c7e377",
+        "date": "2026-12-26",
         "author": "Dev Agent (V061 staging)",
-        "subject": "fix(dtbo): M7 存量台账清零（冲销/审批/字段策略/状态常量/守卫声明）"
+        "subject": "feat(dtbo14): 数量守恒链注记 —— validation_guards.conservation_chain + gate DTBO-14"
       }
     },
     {
@@ -53973,10 +53973,10 @@
         "meta/tests/service/transition/test_transition_all.py"
       ],
       "last_change": {
-        "commit": "ec5ae8be",
-        "date": "2026-12-25",
+        "commit": "88c7e377",
+        "date": "2026-12-26",
         "author": "Dev Agent (V061 staging)",
-        "subject": "fix(dtbo): M7 存量台账清零（冲销/审批/字段策略/状态常量/守卫声明）"
+        "subject": "feat(dtbo14): 数量守恒链注记 —— validation_guards.conservation_chain + gate DTBO-14"
       }
     },
     {
@@ -54013,10 +54013,10 @@
         "meta/tests/service/transition/test_transition_all.py"
       ],
       "last_change": {
-        "commit": "ec5ae8be",
-        "date": "2026-12-25",
+        "commit": "88c7e377",
+        "date": "2026-12-26",
         "author": "Dev Agent (V061 staging)",
-        "subject": "fix(dtbo): M7 存量台账清零（冲销/审批/字段策略/状态常量/守卫声明）"
+        "subject": "feat(dtbo14): 数量守恒链注记 —— validation_guards.conservation_chain + gate DTBO-14"
       }
     },
     {
@@ -54054,10 +54054,10 @@
         "meta/tests/service/transition/test_transition_all.py"
       ],
       "last_change": {
-        "commit": "ec5ae8be",
-        "date": "2026-12-25",
+        "commit": "88c7e377",
+        "date": "2026-12-26",
         "author": "Dev Agent (V061 staging)",
-        "subject": "fix(dtbo): M7 存量台账清零（冲销/审批/字段策略/状态常量/守卫声明）"
+        "subject": "feat(dtbo14): 数量守恒链注记 —— validation_guards.conservation_chain + gate DTBO-14"
       }
     },
     {
@@ -54094,10 +54094,10 @@
         "meta/tests/service/transition/test_transition_all.py"
       ],
       "last_change": {
-        "commit": "ec5ae8be",
-        "date": "2026-12-25",
+        "commit": "88c7e377",
+        "date": "2026-12-26",
         "author": "Dev Agent (V061 staging)",
-        "subject": "fix(dtbo): M7 存量台账清零（冲销/审批/字段策略/状态常量/守卫声明）"
+        "subject": "feat(dtbo14): 数量守恒链注记 —— validation_guards.conservation_chain + gate DTBO-14"
       }
     },
     {
@@ -54134,10 +54134,10 @@
         "meta/tests/service/transition/test_transition_all.py"
       ],
       "last_change": {
-        "commit": "ec5ae8be",
-        "date": "2026-12-25",
+        "commit": "88c7e377",
+        "date": "2026-12-26",
         "author": "Dev Agent (V061 staging)",
-        "subject": "fix(dtbo): M7 存量台账清零（冲销/审批/字段策略/状态常量/守卫声明）"
+        "subject": "feat(dtbo14): 数量守恒链注记 —— validation_guards.conservation_chain + gate DTBO-14"
       }
     },
     {

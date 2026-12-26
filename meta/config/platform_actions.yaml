@@ -1,0 +1,108 @@
+# [DTBO-13 2026-12-26] 组合根平台级 Action 声明（不属于任何 BO 对象）。
+# 键集与 BO YAML `action_runtime` 同构（meta/core/action_runtime_loader.py ALLOWED_ITEM_KEYS）；
+# 注册顺序：本文件 → meta/schemas/*.yaml 的 action_runtime → bo_action_registrations.py 剩余 Python 块。
+version: 1
+spec: docs/specs/spec-domain-transaction-bo-ssot-2026-12-24.md
+actions:
+  # ---- 批 A: v3.4 Function（4 个纯查询工具） ----
+  - action_ref: function.value_help.resolve
+    handler: meta.services.function_value_help_resolve:function_value_help_resolve_handler
+    description: '[Function] 解析 value_help 值的显示信息 (display/code)'
+    object_type: '*'
+    category: value_help
+    governance: none
+    input_schema:
+      type: object
+      required:
+        - source_type
+        - source_id
+        - value
+      properties:
+        source_type:
+          type: string
+          enum:
+            - enum
+            - bo
+            - custom
+        source_id:
+          type: string
+        value: {}
+        value_field:
+          type: string
+          default: id
+        display_field:
+          type: string
+          default: name
+        code_field:
+          type: string
+          default: code
+    requires_auth: true
+    idempotent: true
+    operation_type: function
+    cacheable: true
+    cache_ttl: 60
+
+  - action_ref: function.aggregate.query
+    handler: meta.services.function_aggregate:function_aggregate_query_handler
+    description: '[Function] 查询聚合表数据'
+    object_type: aggregate
+    category: stats
+    governance: none
+    input_schema:
+      type: object
+      required:
+        - aggregate_id
+      properties:
+        aggregate_id:
+          type: string
+        filters:
+          type: object
+        order_by:
+          type: string
+        limit:
+          type: integer
+          default: 1000
+          maximum: 10000
+    requires_auth: true
+    idempotent: true
+    operation_type: function
+    cacheable: true
+    cache_ttl: 30
+
+  - action_ref: function.aggregate.refresh
+    handler: meta.services.function_aggregate:function_aggregate_refresh_handler
+    description: '[Function] 刷新聚合表 (admin 限定, 注意: 实际是写操作, 标为 function 仅因 aggregate 域)'
+    object_type: aggregate
+    category: stats
+    governance: audit
+    input_schema:
+      type: object
+      required:
+        - aggregate_id
+      properties:
+        aggregate_id:
+          type: string
+        force:
+          type: boolean
+          default: true
+    requires_auth: true
+    requires_admin: true
+    idempotent: false
+    operation_type: function
+    cacheable: false
+
+  - action_ref: function.subscription.list
+    handler: meta.services.function_subscription_list:function_subscription_list_handler
+    description: '[Function] 列出当前用户的订阅 (可选 object_type 过滤)'
+    object_type: change_subscription
+    category: notification
+    governance: none
+    input_schema:
+      type: object
+      properties:
+        object_type:
+          type: string
+    requires_auth: true
+    idempotent: true
+    operation_type: function
+    cacheable: false

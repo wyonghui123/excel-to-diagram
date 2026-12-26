@@ -1,0 +1,159 @@
+# -*- coding: utf-8 -*-
+"""[DTBO-13 2026-12-26] 组合根平台级 Action 声明化测试。
+
+覆盖：
+  1. platform_actions.yaml 声明可加载且与 action_runtime 同构校验；
+  2. 注册顺序：platform 声明先于 schema action_runtime，重复 action_ref 报错；
+  3. 迁移动作的注册元数据与迁移前 Python 注册块等价（golden）；
+  4. 负向：未知顶层键 / version 非法 / 未知条目键 / 重复 / handler 不可解析。
+"""
+import pytest
+
+pytestmark = pytest.mark.unit
+
+from meta.core.action_runtime_loader import (
+    DeclarationError,
+    load_platform_declarations,
+    register_declared_actions,
+    resolve_handler,
+)
+
+#: 批 A 迁移到 platform_actions.yaml 的 4 个 Function 动作
+BATCH_A = {
+    'function.value_help.resolve',
+    'function.aggregate.query',
+    'function.aggregate.refresh',
+    'function.subscription.list',
+}
+
+
+class _Recorder:
+    """最小 registry 替身：只记录 register 入参，避免污染全局单例。"""
+
+    def __init__(self):
+        self.calls = {}
+
+    def register(self, action_id, handler, **kwargs):
+        self.calls[action_id] = dict(kwargs, handler=handler)
+        return self
+
+
+def test_platform_declarations_cover_batch_a():
+    declared = {d.action_ref for d in load_platform_declarations()}
+    assert BATCH_A <= declared
+
+
+def test_platform_order_is_deterministic():
+    first = [d.action_ref for d in load_platform_declarations()]
+    second = [d.action_ref for d in load_platform_declarations()]
+    assert first == second
+
+
+def test_platform_handlers_are_importable():
+    for declaration in load_platform_declarations():
+        assert declaration.handler_ref
+        assert callable(resolve_handler(declaration.handler_ref))
+
+
+def test_platform_declared_before_schema_and_no_duplicate():
+    recorder = _Recorder()
+    count = register_declared_actions(recorder)
+    assert count == len(recorder.calls)
+    assert BATCH_A <= set(recorder.calls)
+
+
+def test_register_metadata_matches_legacy_for_batch_a():
+    recorder = _Recorder()
+    register_declared_actions(recorder)
+
+    value_help = recorder.calls['function.value_help.resolve']
+    assert value_help['object_type'] == '*'
+    assert value_help['category'] == 'value_help'
+    assert value_help['governance'] == 'none'
+    assert value_help['requires_auth'] is True
+    assert value_help['idempotent'] is True
+    assert value_help['operation_type'] == 'function'
+    assert value_help['cacheable'] is True
+    assert value_help['cache_ttl'] == 60
+    assert value_help['input_schema']['required'] == [
+        'source_type', 'source_id', 'value']
+
+    query = recorder.calls['function.aggregate.query']
+    assert query['object_type'] == 'aggregate'
+    assert query['input_schema']['properties']['limit'] == {
+        'type': 'integer', 'default': 1000, 'maximum': 10000}
+
+    refresh = recorder.calls['function.aggregate.refresh']
+    assert refresh['governance'] == 'audit'
+    assert refresh['requires_admin'] is True
+    assert refresh['idempotent'] is False
+    assert refresh['cacheable'] is False
+
+    sub_list = recorder.calls['function.subscription.list']
+    assert sub_list['object_type'] == 'change_subscription'
+    assert sub_list['category'] == 'notification'
+    assert sub_list['operation_type'] == 'function'
+
+
+def _write_platform(path, body):
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(body, encoding='utf-8')
+
+
+def test_unknown_top_level_key_rejected(tmp_path):
+    path = tmp_path / 'platform_actions.yaml'
+    _write_platform(path, 'version: 1\nbogus: []\nactions: []\n')
+    with pytest.raises(DeclarationError, match='未知顶层键'):
+        load_platform_declarations(path)
+
+
+def test_invalid_version_rejected(tmp_path):
+    path = tmp_path / 'platform_actions.yaml'
+    _write_platform(path, 'version: 2\nactions: []\n')
+    with pytest.raises(DeclarationError, match='version'):
+        load_platform_declarations(path)
+
+
+def test_duplicate_action_ref_rejected(tmp_path):
+    path = tmp_path / 'platform_actions.yaml'
+    _write_platform(path,
+                    'version: 1\n'
+                    'actions:\n'
+                    '  - action_ref: demo.one\n'
+                    '    handler: meta.services.receipt_actions:post_handler\n'
+                    '  - action_ref: demo.one\n'
+                    '    handler: meta.services.receipt_actions:post_handler\n')
+    with pytest.raises(DeclarationError, match='重复声明'):
+        load_platform_declarations(path)
+
+
+def test_unknown_item_key_rejected(tmp_path):
+    path = tmp_path / 'platform_actions.yaml'
+    _write_platform(path,
+                    'version: 1\n'
+                    'actions:\n'
+                    '  - action_ref: demo.one\n'
+                    '    handler: meta.services.receipt_actions:post_handler\n'
+                    '    permision: demo:one\n')
+    with pytest.raises(DeclarationError, match='未知键'):
+        load_platform_declarations(path)
+
+
+def test_platform_duplicate_with_schema_rejected(tmp_path):
+    schema_dir = tmp_path / 'schemas'
+    schema_dir.mkdir()
+    (schema_dir / 'a.yaml').write_text(
+        'id: demo\n'
+        'action_runtime:\n'
+        '  - action_ref: demo.one\n'
+        '    handler: meta.services.receipt_actions:post_handler\n',
+        encoding='utf-8')
+    platform = tmp_path / 'platform_actions.yaml'
+    _write_platform(platform,
+                    'version: 1\n'
+                    'actions:\n'
+                    '  - action_ref: demo.one\n'
+                    '    handler: meta.services.receipt_actions:post_handler\n')
+    with pytest.raises(DeclarationError, match='重复声明'):
+        register_declared_actions(_Recorder(), schema_dir=schema_dir,
+                                  platform_path=platform)

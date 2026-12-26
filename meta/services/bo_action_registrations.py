@@ -71,13 +71,7 @@ def register_all_bo_actions(registry=None):
     # v3.2: action_handlers
     from meta.services.action_handlers import clear_other_current_versions_handler
 
-    # v3.4: Function
-    from meta.services.function_value_help_resolve import function_value_help_resolve_handler
-    from meta.services.function_aggregate import (
-        function_aggregate_query_handler,
-        function_aggregate_refresh_handler,
-    )
-    from meta.services.function_subscription_list import function_subscription_list_handler
+    # v3.4: Function 4 个动作已迁至 platform_actions.yaml（DTBO-13 批 A）
 
     # v3.5: enum_type CRUD
     from meta.services.enum_type_crud import (
@@ -375,93 +369,7 @@ def register_all_bo_actions(registry=None):
     )
 
     # ==================== 12-15: v3.4 Function (4 个读操作) ====================
-    registry.register(
-        'function.value_help.resolve',
-        function_value_help_resolve_handler,
-        governance='none',
-        description='[Function] 解析 value_help 值的显示信息 (display/code)',
-        object_type='*',
-        category='value_help',
-        input_schema={
-            'type': 'object',
-            'required': ['source_type', 'source_id', 'value'],
-            'properties': {
-                'source_type': {'type': 'string', 'enum': ['enum', 'bo', 'custom']},
-                'source_id': {'type': 'string'},
-                'value': {},
-                'value_field': {'type': 'string', 'default': 'id'},
-                'display_field': {'type': 'string', 'default': 'name'},
-                'code_field': {'type': 'string', 'default': 'code'},
-            }
-        },
-        requires_auth=True,
-        idempotent=True,
-        operation_type='function',
-        cacheable=True,
-        cache_ttl=60,
-    )
-    registry.register(
-        'function.aggregate.query',
-        function_aggregate_query_handler,
-        governance='none',
-        description='[Function] 查询聚合表数据',
-        object_type='aggregate',
-        category='stats',
-        input_schema={
-            'type': 'object',
-            'required': ['aggregate_id'],
-            'properties': {
-                'aggregate_id': {'type': 'string'},
-                'filters': {'type': 'object'},
-                'order_by': {'type': 'string'},
-                'limit': {'type': 'integer', 'default': 1000, 'maximum': 10000},
-            }
-        },
-        requires_auth=True,
-        idempotent=True,
-        operation_type='function',
-        cacheable=True,
-        cache_ttl=30,
-    )
-    registry.register(
-        'function.aggregate.refresh',
-        function_aggregate_refresh_handler,
-        governance='audit',
-        description='[Function] 刷新聚合表 (admin 限定, 注意: 实际是写操作, 标为 function 仅因 aggregate 域)',
-        object_type='aggregate',
-        category='stats',
-        input_schema={
-            'type': 'object',
-            'required': ['aggregate_id'],
-            'properties': {
-                'aggregate_id': {'type': 'string'},
-                'force': {'type': 'boolean', 'default': True},
-            }
-        },
-        requires_auth=True,
-        requires_admin=True,
-        idempotent=False,
-        operation_type='function',
-        cacheable=False,
-    )
-    registry.register(
-        'function.subscription.list',
-        function_subscription_list_handler,
-        governance='none',
-        description='[Function] 列出当前用户的订阅 (可选 object_type 过滤)',
-        object_type='change_subscription',
-        category='notification',
-        input_schema={
-            'type': 'object',
-            'properties': {
-                'object_type': {'type': 'string'},
-            }
-        },
-        requires_auth=True,
-        idempotent=True,
-        operation_type='function',
-        cacheable=False,
-    )
+    # 已迁至 platform_actions.yaml（DTBO-13 批 A）。
 
     # ==================== 16-18: v3.5 enum_type CRUD (admin 限定) ====================
     registry.register(
