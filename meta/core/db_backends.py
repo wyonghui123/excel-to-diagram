@@ -2427,6 +2427,10 @@ TEST_READY_FILES: Mapping[str, Tuple[str, ...]] = MappingProxyType({
         'meta/tests/architecture/test_task_derivation_guard.py',
         'meta/tests/service/alert/test_alert_metadata_guard.py',
         'meta/tests/service/journey/test_journey_bridge.py',
+        # P2 第一百零七批（2026-12-26）：sqlite_pattern 池 SQLite 基线全绿候选整文件登记（1 文件）。
+        # 根因：omni_fixtures.build_omni_conn 手写 SQLite DDL（AUTOINCREMENT 建表）在内存库
+        # 验证售后服务流程；SQLite 基线 9P，PG 下显式 skip（明细见 SQLITE_ONLY_TESTS）。
+        'meta/tests/omni/test_omni_after_sale_service.py',
     ),
 
     BACKEND_SQLITE: (),
@@ -15317,6 +15321,12 @@ SQLITE_ONLY_TESTS: Tuple[Dict[str, str], ...] = (
     {
         'test': 'meta/tests/service/alert/test_alert_event_service.py',
         'reason': '整文件以 sqlite3.connect + alert_event_fixture 手写 SQLite 表结构验证 AlertEventService（SQLite 专有夹具；? 占位符直查）',
+        'removal_phase': 'P2/M3：改走 db fixture / make_ds 后移除',
+    },
+    # ---- P2 第一百零七批（2026-12-26）：sqlite_pattern 池 SQLite 基线全绿候选整文件登记（1 条）----
+    {
+        'test': 'meta/tests/omni/test_omni_after_sale_service.py',
+        'reason': '整文件以 omni_fixtures.build_omni_conn 手写 SQLite DDL（AUTOINCREMENT 建表）验证售后服务流程（SQLite 专有夹具）',
         'removal_phase': 'P2/M3：改走 db fixture / make_ds 后移除',
     },
 )
