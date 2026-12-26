@@ -2415,6 +2415,12 @@ TEST_READY_FILES: Mapping[str, Tuple[str, ...]] = MappingProxyType({
         'meta/tests/e2e/test_write_scope_e2e.py',
         'meta/tests/service/employee/test_employee_self_service_service.py',
         'meta/tests/test_tm_masterdata_followup.py',
+        # P2 第一百零五批（2026-12-26）：SQLite 直连迁移/告警服务套件整文件登记（3 文件）。
+        # 根因：sqlite3.connect 直连 tmp_path 临时库 + 迁移 migrate(db_path) / AlertEventService
+        # 手写 SQLite fixture 表，无法在 PG 后端运行；明细见 SQLITE_ONLY_TESTS。
+        'meta/tests/migrations/test_v694_alert_event_metadata.py',
+        'meta/tests/migrations/test_v695_journey_template_and_alert_backfill.py',
+        'meta/tests/service/alert/test_alert_event_service.py',
     ),
 
     BACKEND_SQLITE: (),
@@ -15290,6 +15296,22 @@ SQLITE_ONLY_TESTS: Tuple[Dict[str, str], ...] = (
         'test': 'meta/tests/test_tm_masterdata_followup.py',
         'reason': "整文件以 sqlite3.connect + shared.schema_subset 手写 SQLite 夹具库验证主数据后续链路（SQLite 专有夹具）",
         'removal_phase': 'P2/M3：改走 db fixture / schema provider 后移除',
+    },
+    # ---- P2 第一百零五批（2026-12-26）：SQLite 直连迁移/告警服务套件整文件登记（3 条）----
+    {
+        'test': 'meta/tests/migrations/test_v694_alert_event_metadata.py',
+        'reason': '整文件以 sqlite3.connect 直连 tmp_path 临时库 + 迁移函数 migrate(db_path)/verify(db_path) 验证 v694 告警元数据迁移（SQLite 专有迁移夹具）',
+        'removal_phase': 'P2/M3：迁移验证改走 provider 双后端后移除',
+    },
+    {
+        'test': 'meta/tests/migrations/test_v695_journey_template_and_alert_backfill.py',
+        'reason': '整文件以 sqlite3.connect 直连 tmp_path 临时库手写 tasks 基线表 + 迁移函数 migrate(db_path)/verify(db_path) 验证 v695 回填迁移（SQLite 专有迁移夹具）',
+        'removal_phase': 'P2/M3：迁移验证改走 provider 双后端后移除',
+    },
+    {
+        'test': 'meta/tests/service/alert/test_alert_event_service.py',
+        'reason': '整文件以 sqlite3.connect + alert_event_fixture 手写 SQLite 表结构验证 AlertEventService（SQLite 专有夹具；? 占位符直查）',
+        'removal_phase': 'P2/M3：改走 db fixture / make_ds 后移除',
     },
 )
 
