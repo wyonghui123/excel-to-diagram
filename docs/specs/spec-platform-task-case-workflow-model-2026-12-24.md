@@ -1,6 +1,6 @@
 # 平台流程/任务/案例/事件对象模型单一事实规格（PTOM，v1，2026-12-24）
 
-> 状态：**已细化，待评审实施**（基线 main `7f09f069`，2026-12-24）
+> 状态：**已完成**（基线 main `7f09f069`，2026-12-24；M0–M3 / J0–J5 / S1–S5 全部落地并提交，2026-12-26，终态核对见附录 T）
 > 性质：把平台「流程 / 任务 / 步骤 / 派工包 / 案例 / 审批 / 事件」这一层的对象边界、命名、单一事实与入口收敛细化为可实施、可守卫的分批规格。
 > 边界：**不新增业务表、不新增 DDL、不改库存/财务过账、不改任务执行语义与审批决策语义**；只做对象归属收敛、术语统一、入口收口、注册表/守卫/测试补齐。涉及字段/枚举变更的批次单独立项并附 migration。
 > 关联：
@@ -2014,3 +2014,37 @@ python d:\filework\test.py --file meta/tests/architecture/test_ptom_gate.py,meta
 
 - 存量 `tasks` 只读投影行：v696 对 `tasks.task_kind IN (24 值)` 冲突行采「中止 + 计数」策略（§14.2.3 S5 ①），不物理删行；投影清理留待下版本评审（§15.7.1）。
 - `meta/schemas/pg_reference_seed.json` 为历史参考快照，不随 S5 重放。
+
+## 附录 T：终态核对与 §16.5 复审遗留闭环（2026-12-26）
+
+### T.1 批次收尾一览
+
+| 批次 | 结论 | 证据 |
+|---|---|---|
+| M0（T0-01..T0-10） | 已提交 `521d099e` | 附录 I |
+| M1（T1-01..T1-08） | 已提交 `4aa6a98d` | 附录 J |
+| M2（T2-01..T2-10） | 已落地（事件入口/派生声明/血缘/案例/信封中继/全量 strict） | 附录 K/L/O |
+| M3（T3-01..T3-07） | 已落地；大写值改名见 `v693`，24 渠道值退役见 `v696` | 附录 M/N/P |
+| J0–J5（MM-05 D1） | 已落地；`JOURNEY_TEMPLATES`/`JOURNEY_TYPES` 常量已删并由守卫断言 | §15.6 状态行；`test_journey_metadata_guard.py` |
+| S1–S5（MM-06 路线 X） | 已提交 `08b18e74`/`fe54dba6`/`28c44a8d`/`d0ecc8d3`/`48dba009`/`ef7a22d7` | 附录 R/S |
+
+### T.2 §16.5 复审遗留处置
+
+| # | 遗留项 | 处置结果 | 证据 |
+|---|---|---|---|
+| 1 | `guard_registry.GuardContext` 注入 → `blocking_tasks_clear` 位置 | 落**守卫层**：`meta/core/journey_guards.py::blocking_tasks_clear` 注册守卫（复用 `journey_service.open_blocking_tasks`），`journey.yaml` 两条 `completed` 转换声明 `guards: [blocking_tasks_clear]`；流程终态前由 `journey_bridge.preflight_process_state` 统一前置校验 | `meta/core/journey_guards.py`；`meta/schemas/journey.yaml`；`test_journey_metadata_guard.py` |
+| 2 | 权限/动作码命名以实际生成结果为准 | `alert_event.yaml` `transitions:` 声明动作权限码（如 `alert_event:acknowledge`）；`gen_capability_matrix` 生成物已含 `alert_event` 动作，`Capability matrix drift` hook 通过 | `meta/schemas/alert_event.yaml`；`meta/generated/bo_capability_matrix.yaml` |
+| 3 | `audit_logger` 服务层直写接入方式 | 落**显式调用**：`alert_event_service._write_audit` 统一走 `meta.core.audit_service.write_business_audit`，覆盖 create/aggregate/reopen/transition，写审计失败不阻断告警管道 | `meta/services/alert_event_service.py` L107-120（调用点 L251/272/309/386） |
+
+### T.3 遗留项回归验证（2026-12-26）
+
+- `T2-03` 当时未跑的存量迁移服务回归集补跑：`test_work_execution_service.py` + `test_work_execution_d_series.py` + `test_mes_execution_followup.py` + `test_wms_task_confirm_api.py` → **165 passed / 0 failed / 0 error / 0 skipped**（119s）。
+- `python -m meta.tools.ptom_gate --strict`：22/22 PASS，0 WARN。
+- 提交钩子 `ef7a22d7` 全量通过（Schema drift / Migration policy / PTOM gate / Specs index / Test asset lint 等）。
+
+### T.4 明确延后 / 不在本规格范围
+
+- 存量 `tasks` 24 值只读投影行清理（下一版本评审，不物理删行；§15.7.1）。
+- 明确延后项：flapping 抑制、告警→incident/SLA 升级、通知编排配置化、多级流程审批（§16.4）。
+- 需单独立项的 migration：`asset_tasks` 主键对齐（现为永久 `pk_exception`）、`project_tasks` 与 `tasks` 合并（须先推翻附录 Q 结论）。
+- 仓内与本规格无关的既有失败/在途状态（如 `ssot_lint --fast` 其它域项）不属本规格收尾范围。
