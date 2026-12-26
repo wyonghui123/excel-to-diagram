@@ -41,11 +41,11 @@ CONFIG_REL = 'meta/config/domain_tx_bo_governance.yaml'
 BASELINE_REL = 'meta/config/domain_tx_bo_baselines.yaml'
 
 RULES: Tuple[str, ...] = tuple(
-    'DTBO-%02d' % index for index in range(1, 13)) + ('DTBO-14', 'DTBO-17')
+    'DTBO-%02d' % index for index in range(1, 15)) + ('DTBO-17',)
 IMPLEMENTED = frozenset({
     'DTBO-01', 'DTBO-02', 'DTBO-03', 'DTBO-04', 'DTBO-05', 'DTBO-06',
     'DTBO-07', 'DTBO-08', 'DTBO-09', 'DTBO-10', 'DTBO-11', 'DTBO-12',
-    'DTBO-14', 'DTBO-17',
+    'DTBO-13', 'DTBO-14', 'DTBO-17',
 })
 DEFERRED_BATCH: Dict[str, str] = {}
 FIELD_MECHANISMS: Tuple[str, ...] = (
@@ -76,9 +76,14 @@ _CONFIG_FATAL_RULE_IDS = frozenset({
     'DTBO-CONFIG', 'BASELINE-MISSING', 'BASELINE-INVALID', 'BASELINE-META',
 })
 
+#: [DTBO-13] 平台动作仍保留的 Python 注册块白名单段（只减不增，复用基线增长校验）
+PLATFORM_BLOCK_SEGMENT = 'platform_action_python_blocks'
+PLATFORM_ACTIONS_REL = 'meta/config/platform_actions.yaml'
+PLATFORM_PY_REL = 'meta/services/bo_action_registrations.py'
+
 _BASELINE_SPEC = BaselineSpec(
-    path=BASELINE_REL, segments=RULES, owner='platform-governance',
-    spec_ref=SPEC_REF, require_approval=True)
+    path=BASELINE_REL, segments=RULES + (PLATFORM_BLOCK_SEGMENT,),
+    owner='platform-governance', spec_ref=SPEC_REF, require_approval=True)
 
 
 def _schema_rel(rec: Dict[str, Any]) -> str:
@@ -2590,6 +2595,179 @@ def _check_dtbo14(root: Path, index: SchemaIndex, cfg: Dict[str, Any],
     return issues
 
 
+def _platform_python_blocks(root: Path) -> Optional[List[str]]:
+    """[DTBO-13] 静态解析 bo_action_registrations.py 中的字面量 register 块。"""
+    path = root / PLATFORM_PY_REL
+    if not path.exists():
+        return None
+    try:
+        tree = ast.parse(path.read_text(encoding='utf-8'))
+    except (OSError, SyntaxError):
+        return None
+    ids: List[str] = []
+    for node in ast.walk(tree):
+        if not isinstance(node, ast.Call):
+            continue
+        func = node.func
+        if not (isinstance(func, ast.Attribute) and func.attr == 'register'):
+            continue
+        if not node.args:
+            continue
+        first = node.args[0]
+        if isinstance(first, ast.Constant) and isinstance(first.value, str):
+            ids.append(first.value)
+    return ids
+
+
+def _platform_block_whitelist(root: Path) -> List[str]:
+    baselines = load_baselines(root, _BASELINE_SPEC)
+    entries = baselines.get(PLATFORM_BLOCK_SEGMENT) or []
+    keys: List[str] = []
+    for entry in entries:
+        if isinstance(entry, dict):
+            key = str(entry.get('key') or '').strip()
+            if key:
+                keys.append(key)
+    return keys
+
+
+def _dummy_platform_handler(*_args, **_kwargs):
+    return None
+
+
+class _RegistryRecorder:
+    """[DTBO-13] 最小注册表替身：捕获 register_all_bo_actions 实际注册的 action_id。"""
+
+    def __init__(self) -> None:
+        self.calls: Dict[str, Dict[str, Any]] = {}
+
+    def register(self, action_id, handler=None, **kwargs):
+        self.calls[str(action_id)] = kwargs
+        return self
+
+    def list_ids(self) -> List[str]:
+        return list(self.calls)
+
+    def list_all(self) -> List[Any]:
+        return []
+
+
+def _check_dtbo13(root, index, cfg, today, strict):
+    """DTBO-13：组合根平台级 Action 声明化（platform_actions.yaml 唯一声明源 + 白名单只减不增）。"""
+    del index, cfg, today
+    issues: List[Dict[str, Any]] = []
+
+    def add(reason: str, message: str, *, obj: str = '', field: str = '',
+            file_rel: str = PLATFORM_ACTIONS_REL, severity: str = 'ERROR') -> None:
+        issues.append(runtime.make_issue(
+            'DTBO-13', message, check_id='DTBO-13', reason=reason,
+            severity=severity, file=file_rel, object=obj, field=field,
+            fix_hint='按 spec §13.13.2 DTBO-13 修正（键集复用 ALLOWED_ITEM_KEYS，'
+                     '四要件经 bo_action_contract 校验，Python 注册块只减不增）',
+            owner='platform-governance', spec_ref=SPEC_REF))
+
+    from meta.core.action_runtime_loader import (
+        PLATFORM_ACTIONS_PATH, DeclarationError, load_declarations,
+        load_platform_declarations)
+    from meta.core.bo_action_contract import validate_action_meta
+    from meta.core.bo_action_registry import BusinessActionMeta
+
+    platform_declarations = []
+    platform_invalid = False
+    try:
+        platform_declarations = load_platform_declarations(root / PLATFORM_ACTIONS_REL)
+    except DeclarationError as exc:
+        platform_invalid = True
+        add('platform_actions_invalid', 'platform_actions.yaml 声明非法：%s' % exc)
+    if not platform_declarations and not platform_invalid:
+        add('platform_actions_empty',
+            'platform_actions.yaml 未声明任何动作（DTBO-13 要求平台动作声明化）')
+
+    schema_declarations = []
+    try:
+        schema_declarations = load_declarations(root / 'meta' / 'schemas')
+    except DeclarationError as exc:
+        add('schema_actions_invalid', 'schema action_runtime 声明非法：%s' % exc,
+            file_rel='meta/schemas')
+
+    schema_ids = {d.action_ref for d in schema_declarations}
+    platform_ids = set()
+    for declaration in platform_declarations:
+        aid = declaration.action_ref
+        platform_ids.add(aid)
+        if aid in schema_ids:
+            add('platform_action_duplicate',
+                '动作 %s 同时声明于 platform_actions.yaml 与 schema action_runtime' % aid,
+                obj=aid, field='action_ref')
+        if declaration.handler_ref:
+            ok, _module = resolve_guard_handler(root, declaration.handler_ref)
+            if not ok:
+                add('platform_action_handler_unresolved',
+                    '动作 %s 的 handler 无法解析：%s' % (aid, declaration.handler_ref),
+                    obj=aid, field='handler')
+        elif not declaration.is_service:
+            add('platform_action_handler_missing',
+                '动作 %s 缺少 handler（平台声明必须显式绑定 handler 或 service）' % aid,
+                obj=aid, field='handler')
+        try:
+            meta = BusinessActionMeta(
+                action_id=aid,
+                handler=_dummy_platform_handler,
+                object_type=declaration.object_type,
+                **declaration.kwargs)
+        except TypeError as exc:
+            add('platform_action_contract_invalid',
+                '动作 %s 声明字段不满足注册契约：%s' % (aid, exc), obj=aid)
+            continue
+        problems = validate_action_meta(meta)
+        if problems:
+            add('platform_action_contract_invalid',
+                '动作 %s 契约校验失败：%s' % (aid, '；'.join(problems)), obj=aid)
+
+    python_ids = _platform_python_blocks(root)
+    if python_ids is None:
+        add('platform_action_source_missing',
+            '无法解析 Python 注册源：%s' % PLATFORM_PY_REL,
+            file_rel=PLATFORM_PY_REL)
+        python_ids = []
+    whitelist = set(_platform_block_whitelist(root))
+    for aid in python_ids:
+        if aid in platform_ids or aid in schema_ids:
+            add('platform_action_python_block_shadowing',
+                'Python 注册块 %s 与声明重复（注册顺序上 Python 块会覆盖声明）' % aid,
+                obj=aid, field='registry.register', file_rel=PLATFORM_PY_REL)
+        if aid not in whitelist:
+            add('platform_action_python_block_undeclared',
+                'Python 注册块 %s 未登记在 %s 基线（DTBO-13 只减不增）' % (
+                    aid, PLATFORM_BLOCK_SEGMENT),
+                obj=aid, field='registry.register', file_rel=PLATFORM_PY_REL)
+    for aid in sorted(whitelist - set(python_ids)):
+        add('platform_action_python_block_stale',
+            '%s 基线条目 %s 已无对应 Python 注册块（应删除基线项）' % (
+                PLATFORM_BLOCK_SEGMENT, aid),
+            obj=aid, file_rel=PLATFORM_PY_REL,
+            severity='ERROR' if strict else 'WARN')
+
+    # 真实仓库：验证声明源全部真实注册（防注册顺序/声明被静默跳过）。
+    # 临时夹具目录不执行服务层导入，仅做上述静态校验。
+    if (root / PLATFORM_ACTIONS_REL).resolve() == PLATFORM_ACTIONS_PATH.resolve():
+        try:
+            from meta.services.bo_action_registrations import register_all_bo_actions
+            recorder = _RegistryRecorder()
+            register_all_bo_actions(recorder)
+            registered = set(recorder.calls)
+        except Exception as exc:  # noqa: BLE001 - 注册失败即门禁失败
+            add('platform_action_registry_broken',
+                'register_all_bo_actions 执行失败：%s' % exc)
+        else:
+            declared = platform_ids | schema_ids | set(python_ids)
+            for aid in sorted(declared - registered):
+                add('platform_action_registry_missing',
+                    '声明动作 %s 未出现在注册表（register_all_bo_actions 漏注册）' % aid,
+                    obj=aid)
+    return issues
+
+
 _CHECKERS = {
     'DTBO-01': _check_dtbo01,
     'DTBO-02': _check_dtbo02,
@@ -2603,6 +2781,7 @@ _CHECKERS = {
     'DTBO-10': _check_dtbo10,
     'DTBO-11': _check_dtbo11,
     'DTBO-12': _check_dtbo12,
+    'DTBO-13': _check_dtbo13,
     'DTBO-14': _check_dtbo14,
     'DTBO-17': _check_dtbo17,
 }
