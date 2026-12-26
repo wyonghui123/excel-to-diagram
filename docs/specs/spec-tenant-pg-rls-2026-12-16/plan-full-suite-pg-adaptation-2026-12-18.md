@@ -10,7 +10,7 @@
 
 ## 1. 实测基线（2026-12-18 扫描）
 
-扫描范围：`meta/tests/**/test_*.py` 共 **1809** 个文件（2026-12-26 复核）；PG 就绪白名单已扩至 **1687** 个文件（按目录分批追加，见 §11；2026-12-23 批 80 清理 2 条重复登记、批 83 新增 2 个租户守卫文件、批 84 新增 2 个 omni/租户守卫文件、批 85 新增 16 个小文件、批 86 新增 4 个核心/契约文件、批 87 新增 6 个小文件、批 88 新增 2 个 inventory doubles 候选、批 89 新增 13 个 schema 类型修复后候选、批 90 新增 11 个小文件候选、批 91 新增 4 个候选、批 92 新增 2 个候选、批 93 新增 8 个候选、批 94 新增 11 个候选、批 95 新增 11 个候选、批 96 新增 11 个候选、批 97 新增 11 个候选、批 98 新增 12 个候选、批 99 新增 11 个候选、批 100 新增 12 个候选、批 101 新增 13 个候选、批 102 新增 4 个候选、批 103 新增 11 个候选、批 104 新增 7 个候选、批 105 新增 3 个候选、批 106 新增 3 个双后端守卫/桥接候选；初始基线为 5 个文件 247 passed / 1 既有无关失败 / 11 skipped）。
+扫描范围：`meta/tests/**/test_*.py` 共 **1809** 个文件（2026-12-26 复核）；PG 就绪白名单已扩至 **1688** 个文件（按目录分批追加，见 §11；2026-12-23 批 80 清理 2 条重复登记、批 83 新增 2 个租户守卫文件、批 84 新增 2 个 omni/租户守卫文件、批 85 新增 16 个小文件、批 86 新增 4 个核心/契约文件、批 87 新增 6 个小文件、批 88 新增 2 个 inventory doubles 候选、批 89 新增 13 个 schema 类型修复后候选、批 90 新增 11 个小文件候选、批 91 新增 4 个候选、批 92 新增 2 个候选、批 93 新增 8 个候选、批 94 新增 11 个候选、批 95 新增 11 个候选、批 96 新增 11 个候选、批 97 新增 11 个候选、批 98 新增 12 个候选、批 99 新增 11 个候选、批 100 新增 12 个候选、批 101 新增 13 个候选、批 102 新增 4 个候选、批 103 新增 11 个候选、批 104 新增 7 个候选、批 105 新增 3 个候选、批 106 新增 3 个双后端守卫/桥接候选、批 107 新增 1 个 sqlite-pattern 池候选；初始基线为 5 个文件 247 passed / 1 既有无关失败 / 11 skipped）。
 
 ### 1.1 目录分布（文件数 / 含 SQLite 依赖数）
 
@@ -1530,6 +1530,19 @@
   - SQLite 基线（3 文件合跑，端口 3071）：**19 passed / 0 failed / 0 error / 0 skipped**（105.9s，exit 0，trusted）。
   - PG 终验（3 文件合跑，槽 15/端口 3070）：**19 passed / 0 failed / 0 error / 0 skipped**（239.8s，exit 0，trusted）。
 
+### P2 第一百零七批（2026-12-26）：sqlite_pattern 候选池（53 文件）SQLite 基线筛查 + 1 文件整文件纳入
+
+- **候选扫描**：从 1809 文件中筛出「命中 `SQLITE_ONLY_PATTERNS`（sqlite3 直连 / PRAGMA / sqlite_master / AUTOINCREMENT / `get_data_source('sqlite')` / `datetime('now')` 等）且未登记白名单」的 54 文件；排除 `meta/tests/test_db_support.py`（P0-1 通用门面 helper，0 个 `test_*` 用例，非测试套件）后实际候选 **53 文件**。分 18 组（≤3 文件/组、并发 2、端口 3071/3072、timeout 300–420s），超时/收集错误组拆单复跑 14 次（第二轮 11 单文件 + 第三轮 3 单文件）。
+- **全绿纳入（1 文件）**：`meta/tests/omni/test_omni_after_sale_service.py`（SQLite 基线 9 passed / 0 failed / 0 error / 0 skipped，trusted）；整文件登记 `PG_READY_TEST_FILES` + `SQLITE_ONLY_TESTS`（根因：`omni_fixtures.build_omni_conn` 手写 SQLite DDL，AUTOINCREMENT 建表）。白名单唯一数 1687 → **1688**（真实 PG-runnable 保持 1590，文件级 sqlite-only 97 → 98）；`SQLITE_ONLY_TESTS` 2397 → **2398**（文件级 98 + 用例级 2300）。
+- **未纳入（52 文件）**：
+  - **基线红 43 文件**（失败/错误为主，属其他会话存量未收敛：tenant_id 列缺失、INSTANCE_CODE 环境变量缺失、ON CONFLICT 主键不匹配、迁移/DDL 契约与 schema 漂移、SQLite 夹具表缺列等），本批不处理。
+  - **基线 skip 依赖开发库 2 文件**（非全绿）：`service/customer/test_customer_dimension_key_migration.py`（8 skipped）、`service/migration/test_migrations_contracts.py`（31 passed / 5 skipped）——skip 条件为「开发库缺表」，留待后续专项。
+  - **超时未判定 6 文件**（>timeout 未完成，不可归属，多为挂起/重夹具）：`api/test_hierarchy_filter_api.py`、`permission/test_permission_services.py`、`service/health/test_health_apps_visibility_20260925.py`、`service/hierarchy/test_hierarchy_filter_service.py`、`service/server/test_server_app_db_routing_integration.py`、`service/server/test_server_app_integration.py`。
+  - **收集期错误 1 文件**：`migrations/test_e2e_verify.py`（`sqlite3.OperationalError: unable to open database file`）。
+- **验证**：
+  - SQLite 基线（`omni/test_omni_after_sale_service.py`，端口 3071，所属组 g07 3 文件合跑）：9 passed / 0 failed / 0 error / 0 skipped（144.1s 组耗时，exit 1 由同组另 1 文件 6 失败引起，本文件 0 失败，trusted）。
+  - PG 终验（单文件，槽 15/端口 3070）：**0 passed / 9 skipped / 0 failed / 0 error**（59.5s，exit 0，trusted）。
+
 ## 12. 变更记录
 
 | 日期 | 变更 | 说明 |
@@ -1643,3 +1656,4 @@
 | 2026-12-26 | P2 第一百零四批 | 根因聚类：迁移 migrate(db_path) 直连 2 文件（supplier_uninvoiced_open_line_view / supplier_uninvoiced_view）+ filter_variant_api 内部建表 tempfile .db e2e 2 文件（browser_e2e / filter_e2e）+ sqlite3.connect 直连临时库 e2e 1 文件（write_scope_e2e）+ sqlite3.connect/get_data_source('sqlite') 副本库 1 文件（employee_self_service_service）+ sqlite3.connect/schema_subset 手写夹具 1 文件（tm_masterdata_followup），共 7 文件整文件登记 `SQLITE_ONLY_TESTS`（2387 → 2394）；主候选池接近枯竭，另以宽口径扫描补充 2 个候选（write_scope_e2e 绿、rule_package_delivery_service 13P/6 红）；7 文件纳入白名单（1674 → 1681），PG 0P151S / 0F0E（69.3s trusted），SQLite 5 组可信 + 登记后复跑 16P/3S/0F，见 §11 |
 | 2026-12-26 | P2 第一百零五批 | 门禁补强：`lint_tests.py` 新增 `unregistered-new-test`（high，新增测试文件必须登记 `PG_READY_TEST_FILES` 或 `SQLITE_ONLY_TESTS`）+ pre-commit 开启 `--sqlite-patterns` 并带该参数重生成 lint 基线（2636 条）；根因聚类：v694/v695 迁移 sqlite3 直连 tmp_path + `migrate(db_path)` 2 文件 + AlertEventService sqlite3 手写夹具 1 文件，共 3 文件整文件登记 `SQLITE_ONLY_TESTS`（2394 → 2397）；3 文件纳入白名单（1681 → 1684），PG 0P29S / 0F0E（46.8s trusted），SQLite 29P，见 §11 |
 | 2026-12-26 | P2 第一百零六批 | e2e 27 + performance 6（+根目录 test_export_e2e）共 34 文件正式定性「口径外（豁免）不再计待办」；plain 38 候选 SQLite 基线筛查：3 文件双后端全绿纳入白名单（1684 → 1687，PG-runnable 1590），17 文件基线红（他会话守卫未收敛）不处理，17 文件 >300s 超时未判定留专项；`test-case-standards.md` 步骤 6 补 `--sqlite-patterns` / 新门禁说明，PG 19P / SQLite 19P，见 §11 |
+| 2026-12-26 | P2 第一百零七批 | sqlite_pattern 候选池 53 文件（扫描 54 排除 helper 1）SQLite 基线筛绿：1 文件全绿纳入（`omni/test_omni_after_sale_service.py`，登记 `PG_READY_TEST_FILES` + `SQLITE_ONLY_TESTS`，1687 → 1688，2397 → 2398）；未纳入 52（基线红 43 / 开发库 skip 2 / 超时 6 / 收集错误 1）；PG 0P9S / 0F0E（59.5s trusted），SQLite 9P，见 §11 |
