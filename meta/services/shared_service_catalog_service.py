@@ -10,6 +10,7 @@
 from __future__ import annotations
 
 import json
+import logging
 from typing import Any, Dict, List, Optional
 
 from meta.core.coercion import now_str
@@ -34,6 +35,8 @@ from meta.services.shared_service_common import (
     fail,
     parse_skills,
 )
+
+logger = logging.getLogger(__name__)
 
 CATALOG_FIELDS = (
     'code', 'name', 'status', 'default_priority', 'default_provider_org_id',
@@ -162,11 +165,30 @@ def _normalize_catalog_payload(data: Dict[str, Any], *, creating: bool) -> Dict[
     return payload
 
 
+def _apply_catalog_defaults(payload: Dict[str, Any]) -> Dict[str, Any]:
+    """[DTBO-17 T5 batch2 2026-12-26] 服务入口补挂 apply_defaults（DEFAULT 规则）。
+
+    request_mode / request_kind 默认值由 `service_catalog_item.yaml` 的
+    `default_catalog_item_request_mode` / `default_catalog_item_request_kind`
+    规则声明，替代原 2 处 `merged.setdefault(...)`；解析失败不阻断
+    （`_normalize_catalog_payload` 仍保留 `or` 兜底，行为等价）。
+    """
+    try:
+        from meta.core.models import registry
+        from meta.core.rule_executor import RuleEngine
+        meta_obj = registry.get('service_catalog_item')
+        if meta_obj is None:
+            return payload
+        data, _logs = RuleEngine().apply_defaults(meta_obj, payload)
+        return data
+    except Exception as exc:  # noqa: BLE001 - 默认值解析失败不阻断建单
+        logger.warning('[ssc_catalog] apply_defaults 失败（不阻断）: %s', exc)
+        return payload
+
+
 def create_catalog_item(ds, data: Dict[str, Any], actor: Any = None) -> Dict[str, Any]:
     _ensure_tables(ds)
-    merged = dict(data or {})
-    merged.setdefault('request_mode', 'service_request')
-    merged.setdefault('request_kind', 'service')
+    merged = _apply_catalog_defaults(dict(data or {}))
     _validate_catalog_required(merged, creating=True)
     if fetch_one(ds, 'SELECT id FROM %s WHERE code = ?' % CATALOG_TABLE,
                  (merged['code'],), CATALOG_TABLE):

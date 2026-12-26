@@ -8,13 +8,13 @@
     "snapshot": "meta/schemas/.rule_ids_snapshot.json"
   },
   "summary": {
-    "total": 2010,
-    "catalog_digest": "90cdee023dfc891c60f8de83e15492b84976c68bff3bf7e1e17134c236354933",
+    "total": 2014,
+    "catalog_digest": "2c9a40a7d6fdc99d9b34ed3c04d9469b9ea640293acfcb1424d4eda310828078",
     "by_kind": {
       "action": 280,
       "approval": 31,
       "constraint": 1,
-      "default": 3,
+      "default": 7,
       "deletion": 514,
       "doc_effect": 17,
       "guard": 123,
@@ -28,8 +28,8 @@
       "finance": 96,
       "hcm": 262,
       "inventory": 278,
-      "manufacturing": 79,
-      "other": 853,
+      "manufacturing": 81,
+      "other": 855,
       "platform": 64,
       "procurement": 170,
       "retail": 57,
@@ -38,10 +38,10 @@
     "by_status": {
       "bypassable": 103,
       "declared_only": 7,
-      "enforced": 1900
+      "enforced": 1904
     },
     "by_layer": {
-      "L1_platform_schema": 2010
+      "L1_platform_schema": 2014
     }
   },
   "rules": [
@@ -15091,10 +15091,10 @@
         "meta/tests/service/items/test_items_default_rules.py"
       ],
       "last_change": {
-        "commit": "ec5ae8be",
-        "date": "2026-12-25",
+        "commit": "6bfb91a2",
+        "date": "2026-12-26",
         "author": "Dev Agent (V061 staging)",
-        "subject": "fix(dtbo): M7 存量台账清零（冲销/审批/字段策略/状态常量/守卫声明）"
+        "subject": "feat(dtbo17): T3 —— customer_invoice 开票日期默认值规则化（handler 挂 apply_defaults）"
       }
     },
     {
@@ -15122,10 +15122,10 @@
         "meta/tests/service/deletion/test_deletion_service.py"
       ],
       "last_change": {
-        "commit": "ec5ae8be",
-        "date": "2026-12-25",
+        "commit": "6bfb91a2",
+        "date": "2026-12-26",
         "author": "Dev Agent (V061 staging)",
-        "subject": "fix(dtbo): M7 存量台账清零（冲销/审批/字段策略/状态常量/守卫声明）"
+        "subject": "feat(dtbo17): T3 —— customer_invoice 开票日期默认值规则化（handler 挂 apply_defaults）"
       }
     },
     {
@@ -15150,10 +15150,10 @@
         "meta/tests/declaration/test_doc_effect_declarations.py"
       ],
       "last_change": {
-        "commit": "ec5ae8be",
-        "date": "2026-12-25",
+        "commit": "6bfb91a2",
+        "date": "2026-12-26",
         "author": "Dev Agent (V061 staging)",
-        "subject": "fix(dtbo): M7 存量台账清零（冲销/审批/字段策略/状态常量/守卫声明）"
+        "subject": "feat(dtbo17): T3 —— customer_invoice 开票日期默认值规则化（handler 挂 apply_defaults）"
       }
     },
     {
@@ -15187,10 +15187,10 @@
         "meta/tests/architecture/test_domain_rule_id_guards.py"
       ],
       "last_change": {
-        "commit": "ec5ae8be",
-        "date": "2026-12-25",
+        "commit": "6bfb91a2",
+        "date": "2026-12-26",
         "author": "Dev Agent (V061 staging)",
-        "subject": "fix(dtbo): M7 存量台账清零（冲销/审批/字段策略/状态常量/守卫声明）"
+        "subject": "feat(dtbo17): T3 —— customer_invoice 开票日期默认值规则化（handler 挂 apply_defaults）"
       }
     },
     {
@@ -15224,10 +15224,10 @@
         "meta/tests/architecture/test_domain_rule_id_guards.py"
       ],
       "last_change": {
-        "commit": "ec5ae8be",
-        "date": "2026-12-25",
+        "commit": "6bfb91a2",
+        "date": "2026-12-26",
         "author": "Dev Agent (V061 staging)",
-        "subject": "fix(dtbo): M7 存量台账清零（冲销/审批/字段策略/状态常量/守卫声明）"
+        "subject": "feat(dtbo17): T3 —— customer_invoice 开票日期默认值规则化（handler 挂 apply_defaults）"
       }
     },
     {
@@ -15254,10 +15254,10 @@
         "meta/tests/architecture/test_numbering_declarations.py"
       ],
       "last_change": {
-        "commit": "ec5ae8be",
-        "date": "2026-12-25",
+        "commit": "6bfb91a2",
+        "date": "2026-12-26",
         "author": "Dev Agent (V061 staging)",
-        "subject": "fix(dtbo): M7 存量台账清零（冲销/审批/字段策略/状态常量/守卫声明）"
+        "subject": "feat(dtbo17): T3 —— customer_invoice 开票日期默认值规则化（handler 挂 apply_defaults）"
       }
     },
     {
@@ -15282,10 +15282,10 @@
         "meta/tests/service/field/test_field_policy.py"
       ],
       "last_change": {
-        "commit": "ec5ae8be",
-        "date": "2026-12-25",
+        "commit": "6bfb91a2",
+        "date": "2026-12-26",
         "author": "Dev Agent (V061 staging)",
-        "subject": "fix(dtbo): M7 存量台账清零（冲销/审批/字段策略/状态常量/守卫声明）"
+        "subject": "feat(dtbo17): T3 —— customer_invoice 开票日期默认值规则化（handler 挂 apply_defaults）"
       }
     },
     {
@@ -15313,10 +15313,10 @@
         "meta/tests/service/field/test_field_policy.py"
       ],
       "last_change": {
-        "commit": "ec5ae8be",
-        "date": "2026-12-25",
+        "commit": "6bfb91a2",
+        "date": "2026-12-26",
         "author": "Dev Agent (V061 staging)",
-        "subject": "fix(dtbo): M7 存量台账清零（冲销/审批/字段策略/状态常量/守卫声明）"
+        "subject": "feat(dtbo17): T3 —— customer_invoice 开票日期默认值规则化（handler 挂 apply_defaults）"
       }
     },
     {
@@ -15344,10 +15344,10 @@
         "meta/tests/service/field/test_field_policy.py"
       ],
       "last_change": {
-        "commit": "ec5ae8be",
-        "date": "2026-12-25",
+        "commit": "6bfb91a2",
+        "date": "2026-12-26",
         "author": "Dev Agent (V061 staging)",
-        "subject": "fix(dtbo): M7 存量台账清零（冲销/审批/字段策略/状态常量/守卫声明）"
+        "subject": "feat(dtbo17): T3 —— customer_invoice 开票日期默认值规则化（handler 挂 apply_defaults）"
       }
     },
     {
@@ -15375,10 +15375,10 @@
         "meta/tests/service/field/test_field_policy.py"
       ],
       "last_change": {
-        "commit": "ec5ae8be",
-        "date": "2026-12-25",
+        "commit": "6bfb91a2",
+        "date": "2026-12-26",
         "author": "Dev Agent (V061 staging)",
-        "subject": "fix(dtbo): M7 存量台账清零（冲销/审批/字段策略/状态常量/守卫声明）"
+        "subject": "feat(dtbo17): T3 —— customer_invoice 开票日期默认值规则化（handler 挂 apply_defaults）"
       }
     },
     {
@@ -15403,10 +15403,10 @@
         "meta/tests/service/field/test_field_policy.py"
       ],
       "last_change": {
-        "commit": "ec5ae8be",
-        "date": "2026-12-25",
+        "commit": "6bfb91a2",
+        "date": "2026-12-26",
         "author": "Dev Agent (V061 staging)",
-        "subject": "fix(dtbo): M7 存量台账清零（冲销/审批/字段策略/状态常量/守卫声明）"
+        "subject": "feat(dtbo17): T3 —— customer_invoice 开票日期默认值规则化（handler 挂 apply_defaults）"
       }
     },
     {
@@ -15431,10 +15431,10 @@
         "meta/tests/service/field/test_field_policy.py"
       ],
       "last_change": {
-        "commit": "ec5ae8be",
-        "date": "2026-12-25",
+        "commit": "6bfb91a2",
+        "date": "2026-12-26",
         "author": "Dev Agent (V061 staging)",
-        "subject": "fix(dtbo): M7 存量台账清零（冲销/审批/字段策略/状态常量/守卫声明）"
+        "subject": "feat(dtbo17): T3 —— customer_invoice 开票日期默认值规则化（handler 挂 apply_defaults）"
       }
     },
     {
@@ -15459,10 +15459,10 @@
         "meta/tests/service/field/test_field_policy.py"
       ],
       "last_change": {
-        "commit": "ec5ae8be",
-        "date": "2026-12-25",
+        "commit": "6bfb91a2",
+        "date": "2026-12-26",
         "author": "Dev Agent (V061 staging)",
-        "subject": "fix(dtbo): M7 存量台账清零（冲销/审批/字段策略/状态常量/守卫声明）"
+        "subject": "feat(dtbo17): T3 —— customer_invoice 开票日期默认值规则化（handler 挂 apply_defaults）"
       }
     },
     {
@@ -15500,10 +15500,10 @@
         "meta/tests/service/transition/test_transition_all.py"
       ],
       "last_change": {
-        "commit": "ec5ae8be",
-        "date": "2026-12-25",
+        "commit": "6bfb91a2",
+        "date": "2026-12-26",
         "author": "Dev Agent (V061 staging)",
-        "subject": "fix(dtbo): M7 存量台账清零（冲销/审批/字段策略/状态常量/守卫声明）"
+        "subject": "feat(dtbo17): T3 —— customer_invoice 开票日期默认值规则化（handler 挂 apply_defaults）"
       }
     },
     {
@@ -15540,10 +15540,10 @@
         "meta/tests/service/transition/test_transition_all.py"
       ],
       "last_change": {
-        "commit": "ec5ae8be",
-        "date": "2026-12-25",
+        "commit": "6bfb91a2",
+        "date": "2026-12-26",
         "author": "Dev Agent (V061 staging)",
-        "subject": "fix(dtbo): M7 存量台账清零（冲销/审批/字段策略/状态常量/守卫声明）"
+        "subject": "feat(dtbo17): T3 —— customer_invoice 开票日期默认值规则化（handler 挂 apply_defaults）"
       }
     },
     {
@@ -15580,10 +15580,10 @@
         "meta/tests/service/transition/test_transition_all.py"
       ],
       "last_change": {
-        "commit": "ec5ae8be",
-        "date": "2026-12-25",
+        "commit": "6bfb91a2",
+        "date": "2026-12-26",
         "author": "Dev Agent (V061 staging)",
-        "subject": "fix(dtbo): M7 存量台账清零（冲销/审批/字段策略/状态常量/守卫声明）"
+        "subject": "feat(dtbo17): T3 —— customer_invoice 开票日期默认值规则化（handler 挂 apply_defaults）"
       }
     },
     {
@@ -15620,10 +15620,10 @@
         "meta/tests/service/transition/test_transition_all.py"
       ],
       "last_change": {
-        "commit": "ec5ae8be",
-        "date": "2026-12-25",
+        "commit": "6bfb91a2",
+        "date": "2026-12-26",
         "author": "Dev Agent (V061 staging)",
-        "subject": "fix(dtbo): M7 存量台账清零（冲销/审批/字段策略/状态常量/守卫声明）"
+        "subject": "feat(dtbo17): T3 —— customer_invoice 开票日期默认值规则化（handler 挂 apply_defaults）"
       }
     },
     {
@@ -52346,6 +52346,80 @@
       }
     },
     {
+      "id": "service_catalog_item:default:default_catalog_item_request_kind",
+      "object_id": "service_catalog_item",
+      "kind": "default",
+      "schema": "service_catalog_item.yaml",
+      "path": "rules[3]",
+      "enabled": true,
+      "status": "enforced",
+      "domain": "other",
+      "layer": "L1_platform_schema",
+      "fingerprint": "10f8736a159e16c4c5a9a96e1d4eea3709632ea4a20c200aeda5a7cafe55a30f",
+      "summary": {
+        "name": "请求类别默认服务",
+        "type": "default",
+        "target_fields": [
+          "request_kind"
+        ],
+        "source_type": "constant",
+        "source_value": "service",
+        "condition": "",
+        "apply_mode": "fill_if_empty",
+        "priority": 10
+      },
+      "consumers": [
+        "meta/core/rule_executor.py:DefaultExecutor"
+      ],
+      "tests": [
+        "meta/tests/service/default/test_default_rule_integration.py",
+        "meta/tests/service/items/test_items_default_rules.py"
+      ],
+      "last_change": {
+        "commit": "47ec9e74",
+        "date": "2026-12-24",
+        "author": "Dev Agent (V061 staging)",
+        "subject": "feat(meta): 领域事务 BO 状态目录与状态常量单源 M1（DTBO-03/04）"
+      }
+    },
+    {
+      "id": "service_catalog_item:default:default_catalog_item_request_mode",
+      "object_id": "service_catalog_item",
+      "kind": "default",
+      "schema": "service_catalog_item.yaml",
+      "path": "rules[2]",
+      "enabled": true,
+      "status": "enforced",
+      "domain": "other",
+      "layer": "L1_platform_schema",
+      "fingerprint": "7ed8b7f3a18514ee0b159dd801ae499ab5f6d7c87f7110a4a7b6f9e176cd8d63",
+      "summary": {
+        "name": "请求模式默认服务请求单",
+        "type": "default",
+        "target_fields": [
+          "request_mode"
+        ],
+        "source_type": "constant",
+        "source_value": "service_request",
+        "condition": "",
+        "apply_mode": "fill_if_empty",
+        "priority": 10
+      },
+      "consumers": [
+        "meta/core/rule_executor.py:DefaultExecutor"
+      ],
+      "tests": [
+        "meta/tests/service/default/test_default_rule_integration.py",
+        "meta/tests/service/items/test_items_default_rules.py"
+      ],
+      "last_change": {
+        "commit": "47ec9e74",
+        "date": "2026-12-24",
+        "author": "Dev Agent (V061 staging)",
+        "subject": "feat(meta): 领域事务 BO 状态目录与状态常量单源 M1（DTBO-03/04）"
+      }
+    },
+    {
       "id": "service_catalog_item:deletion:restrict",
       "object_id": "service_catalog_item",
       "kind": "deletion",
@@ -52784,6 +52858,80 @@
         "date": "2026-12-24",
         "author": "Dev Agent (V061 staging)",
         "subject": "feat(identity): M3 删除 36 处 conflict_key 双声明 + conflict_duplicate 入 error_tokens"
+      }
+    },
+    {
+      "id": "service_quality_plan:default:default_quality_plan_inspection_mode",
+      "object_id": "service_quality_plan",
+      "kind": "default",
+      "schema": "service_quality_plan.yaml",
+      "path": "rules[1]",
+      "enabled": true,
+      "status": "enforced",
+      "domain": "manufacturing",
+      "layer": "L1_platform_schema",
+      "fingerprint": "17115b87c3416d0d389d205447efbba92231c72259245d47885450f1a497714c",
+      "summary": {
+        "name": "质检模式默认人工",
+        "type": "default",
+        "target_fields": [
+          "inspection_mode"
+        ],
+        "source_type": "constant",
+        "source_value": "manual",
+        "condition": "",
+        "apply_mode": "fill_if_empty",
+        "priority": 10
+      },
+      "consumers": [
+        "meta/core/rule_executor.py:DefaultExecutor"
+      ],
+      "tests": [
+        "meta/tests/service/default/test_default_rule_integration.py",
+        "meta/tests/service/items/test_items_default_rules.py"
+      ],
+      "last_change": {
+        "commit": "063d2f29",
+        "date": "2026-12-24",
+        "author": "Dev Agent (V061 staging)",
+        "subject": "feat(meta): W6 identity convergence — canonical/alt migration + I3 unique index planner"
+      }
+    },
+    {
+      "id": "service_quality_plan:default:default_quality_plan_sample_method",
+      "object_id": "service_quality_plan",
+      "kind": "default",
+      "schema": "service_quality_plan.yaml",
+      "path": "rules[0]",
+      "enabled": true,
+      "status": "enforced",
+      "domain": "manufacturing",
+      "layer": "L1_platform_schema",
+      "fingerprint": "108df300afc79131d262bb8e6c2a4abffb824c9fd5f7638eb6f342403e3d8a87",
+      "summary": {
+        "name": "抽样方式默认随机",
+        "type": "default",
+        "target_fields": [
+          "sample_method"
+        ],
+        "source_type": "constant",
+        "source_value": "random",
+        "condition": "",
+        "apply_mode": "fill_if_empty",
+        "priority": 10
+      },
+      "consumers": [
+        "meta/core/rule_executor.py:DefaultExecutor"
+      ],
+      "tests": [
+        "meta/tests/service/default/test_default_rule_integration.py",
+        "meta/tests/service/items/test_items_default_rules.py"
+      ],
+      "last_change": {
+        "commit": "063d2f29",
+        "date": "2026-12-24",
+        "author": "Dev Agent (V061 staging)",
+        "subject": "feat(meta): W6 identity convergence — canonical/alt migration + I3 unique index planner"
       }
     },
     {

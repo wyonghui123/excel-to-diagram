@@ -401,6 +401,31 @@ relations:
     cardinality: N:1
     description: 承接组织
 
+# [DTBO-17 T5 batch2 2026-12-26] 质检计划默认值声明化：由
+# shared_service_quality_service.create_plan 入口的 `_apply_plan_defaults`
+# （apply_defaults 挂载）执行，替代原 2 处
+# `merged.setdefault('sample_method'/'inspection_mode', ...)`。
+rules:
+  - id: default_quality_plan_sample_method
+    name: 抽样方式默认随机
+    type: default
+    target_fields: [sample_method]
+    source_type: constant
+    source_value: random
+    condition: ""
+    apply_mode: fill_if_empty
+    priority: 10
+
+  - id: default_quality_plan_inspection_mode
+    name: 质检模式默认人工
+    type: default
+    target_fields: [inspection_mode]
+    source_type: constant
+    source_value: manual
+    condition: ""
+    apply_mode: fill_if_empty
+    priority: 10
+
 ui_view_config:
   list:
     detail_mode: drawer

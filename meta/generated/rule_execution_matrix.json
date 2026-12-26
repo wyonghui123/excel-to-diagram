@@ -10,9 +10,9 @@
     ]
   },
   "summary": {
-    "total": 2010,
+    "total": 2014,
     "status": {
-      "enforced": 1900,
+      "enforced": 1904,
       "declared_only": 7,
       "untested": 0,
       "bypassable": 103
@@ -258,9 +258,9 @@
       }
     },
     "default": {
-      "total": 3,
+      "total": 7,
       "status": {
-        "enforced": 3,
+        "enforced": 7,
         "declared_only": 0,
         "untested": 0,
         "bypassable": 0
@@ -16487,6 +16487,24 @@
       "status": "enforced"
     },
     {
+      "id": "service_catalog_item:default:default_catalog_item_request_mode",
+      "object_id": "service_catalog_item",
+      "kind": "default",
+      "schema": "service_catalog_item.yaml",
+      "path": "rules[2]",
+      "enabled": true,
+      "status": "enforced"
+    },
+    {
+      "id": "service_catalog_item:default:default_catalog_item_request_kind",
+      "object_id": "service_catalog_item",
+      "kind": "default",
+      "schema": "service_catalog_item.yaml",
+      "path": "rules[3]",
+      "enabled": true,
+      "status": "enforced"
+    },
+    {
       "id": "service_catalog_item:deletion:restrict",
       "object_id": "service_catalog_item",
       "kind": "deletion",
@@ -16600,6 +16618,24 @@
       "kind": "action",
       "schema": "service_module.yaml",
       "path": "actions[6]",
+      "enabled": true,
+      "status": "enforced"
+    },
+    {
+      "id": "service_quality_plan:default:default_quality_plan_sample_method",
+      "object_id": "service_quality_plan",
+      "kind": "default",
+      "schema": "service_quality_plan.yaml",
+      "path": "rules[0]",
+      "enabled": true,
+      "status": "enforced"
+    },
+    {
+      "id": "service_quality_plan:default:default_quality_plan_inspection_mode",
+      "object_id": "service_quality_plan",
+      "kind": "default",
+      "schema": "service_quality_plan.yaml",
+      "path": "rules[1]",
       "enabled": true,
       "status": "enforced"
     },
