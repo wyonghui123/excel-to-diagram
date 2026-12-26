@@ -323,9 +323,12 @@ repos:
       # 12. 测试资产增量门禁：只看本次改动文件，历史问题由 baseline 冻结；
       #     比 CI 全量（--fail-on high）更严：medium 也拦（skip 无 reason / 弱断言等
       #     新增用例最常犯的姿势）。--changed 只扫改动文件，亚秒级。
+      #     --sqlite-patterns：改动文件默认按非 SQLite 后端标准检查，新写 sqlite3 直连 /
+      #     PRAGMA 等必须显式加 ALLOW_SQLITE_SYNTAX（存量由 baseline 冻结）；
+      #     unregistered-new-test：新增测试文件必须登记 PG_READY_TEST_FILES 或 SQLITE_ONLY_TESTS。
       - id: test-asset-lint-changed
         name: Test asset lint (changed, medium)
-        entry: python scripts/lint_tests.py --changed --baseline meta/tests/lint_baseline.json --fail-on medium
+        entry: python scripts/lint_tests.py --changed --baseline meta/tests/lint_baseline.json --fail-on medium --sqlite-patterns
         language: system
         pass_filenames: false
         files: ^meta/tests/.*\.py$

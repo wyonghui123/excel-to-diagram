@@ -173,6 +173,12 @@ CHECKS = {
         "SQLite 专有测试写法（sqlite3 直连/PRAGMA/sqlite_master/AUTOINCREMENT/datetime('now') 等）："
         "非 SQLite 后端不可运行；确为方言翻译类测试时文件头加 ALLOW_SQLITE_SYNTAX + 理由",
     ),
+    "unregistered-new-test": (
+        "high",
+        "新增测试文件未登记 PG 白名单：必须加入 meta/core/db_backends.py 的 "
+        "PG_READY_TEST_FILES（默认，双后端可跑）或 SQLITE_ONLY_TESTS（确需 SQLite 专有写法，"
+        "附 reason + removal_phase），避免新用例落在 --db pg 覆盖之外",
+    ),
 }
 
 
@@ -875,6 +881,61 @@ def _git_changed_files(base):
     return paths
 
 
+def _git_added_files(base):
+    """相对 `base` 新增的文件（含未跟踪），返回 resolve 后的路径集合；失败返回 None。"""
+    commands = [["git", "diff", "--name-only", "--diff-filter=A", base]]
+    if base == "HEAD":
+        commands.append(["git", "ls-files", "--others", "--exclude-standard"])
+    paths = set()
+    for cmd in commands:
+        try:
+            out = subprocess.run(
+                cmd, cwd=str(REPO_ROOT), capture_output=True, text=True, check=True).stdout
+        except (OSError, subprocess.CalledProcessError) as exc:
+            print(f"[changed] git 命令失败（{cmd[-1]}）：{exc}", file=sys.stderr)
+            return None
+        for line in out.splitlines():
+            if line.strip():
+                paths.add((REPO_ROOT / line.strip()).resolve())
+    return paths
+
+
+def _registered_test_files():
+    """db_backends 中已登记 PG 就绪 / SQLite-only 的测试文件集合（relpath 与 basename 均可匹配）。"""
+    from meta.core import db_backends as _db
+
+    registered = set()
+    for entry in list(_db.PG_READY_TEST_FILES) + list(_db.SQLITE_ONLY_TESTS):
+        if isinstance(entry, dict):
+            entry = entry.get("test") or entry.get("file") or entry.get("path") or ""
+        if not isinstance(entry, str) or not entry:
+            continue
+        rel = entry.replace("\\", "/")
+        registered.add(rel)
+        registered.add(Path(rel).name)
+    return registered
+
+
+def _unregistered_new_test_findings(files, base):
+    """新增测试文件必须登记 PG 白名单或 SQLITE_ONLY_TESTS（存量未登记不追溯）。"""
+    added = _git_added_files(base)
+    if added is None:
+        return []
+    registered = _registered_test_files()
+    findings = []
+    for path in files:
+        if path.resolve() not in added:
+            continue
+        rel = path.relative_to(REPO_ROOT).as_posix()
+        if rel in registered or path.name in registered:
+            continue
+        findings.append(Finding(
+            rel, 1, "unregistered-new-test",
+            "新增测试文件未登记：加入 meta/core/db_backends.py 的 PG_READY_TEST_FILES"
+            "（PG 可运行）或 SQLITE_ONLY_TESTS（SQLite 专有写法，附 reason/removal_phase）"))
+    return findings
+
+
 def _cjk_header_literals(tree, lines):
     """断言里与 3 个以上中文字面量列表比较的行号（模板表头写死）。
 
@@ -1435,6 +1496,9 @@ def main(argv=None):
     # quarantine 清单只在扫全量目录时校验（--root 探针目录不掺入真实清单）
     if root == (REPO_ROOT / "meta" / "tests").resolve() and QUARANTINE_FILE.exists():
         findings.extend(scan_quarantine(QUARANTINE_FILE))
+    # 新增测试文件必须登记 PG 白名单 / SQLITE_ONLY_TESTS（仅 --changed 增量模式，不追溯存量）
+    if args.changed is not None and root == (REPO_ROOT / "meta" / "tests").resolve():
+        findings.extend(_unregistered_new_test_findings(files, args.changed))
     json_path = Path(args.json) if args.json else None
     report(findings, file_count, test_count, args.max_detail, json_path)
 
