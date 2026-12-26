@@ -2420,6 +2420,7 @@ TEST_READY_FILES: Mapping[str, Tuple[str, ...]] = MappingProxyType({
         # 手写 SQLite fixture 表，无法在 PG 后端运行；明细见 SQLITE_ONLY_TESTS。
         'meta/tests/migrations/test_v694_alert_event_metadata.py',
         'meta/tests/migrations/test_v695_journey_template_and_alert_backfill.py',
+        'meta/tests/migrations/test_v696_task_kind_channel_alert_retire.py',
         'meta/tests/service/alert/test_alert_event_service.py',
         # P2 第一百零六批（2026-12-26）：双后端可跑的静态守卫/桥接套件整文件登记（3 文件）。
         # 根因：纯静态扫描（AST/YAML/常量）或纯内存逻辑，不依赖 SQLite 方言；SQLite 基线 19P
@@ -15316,6 +15317,11 @@ SQLITE_ONLY_TESTS: Tuple[Dict[str, str], ...] = (
     {
         'test': 'meta/tests/migrations/test_v695_journey_template_and_alert_backfill.py',
         'reason': '整文件以 sqlite3.connect 直连 tmp_path 临时库手写 tasks 基线表 + 迁移函数 migrate(db_path)/verify(db_path) 验证 v695 回填迁移（SQLite 专有迁移夹具）',
+        'removal_phase': 'P2/M3：迁移验证改走 provider 双后端后移除',
+    },
+    {
+        'test': 'meta/tests/migrations/test_v696_task_kind_channel_alert_retire.py',
+        'reason': '整文件以 sqlite3.connect 直连 tmp_path 临时库手写 tasks / task_kind_profiles / enum_values 基线表 + 迁移函数 migrate/rollback/verify 验证 v696 退役迁移（SQLite 专有迁移夹具）',
         'removal_phase': 'P2/M3：迁移验证改走 provider 双后端后移除',
     },
     {

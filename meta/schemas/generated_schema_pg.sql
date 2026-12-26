@@ -1,5 +1,5 @@
 -- 自动生成的 PostgreSQL 基线 Schema（禁止手改，由 sync_schema --generate --source postgresql 产出）
--- 生成时间: 2026-12-26 10:27:37.491963
+-- 生成时间: 2026-12-26 18:15:24.933681
 
 -- 应计规则: 假期应计规则（频率、授予量、基数、工龄分档、折算、年度上限）
 CREATE TABLE IF NOT EXISTS absence_accrual_rules (

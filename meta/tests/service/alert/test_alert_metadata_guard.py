@@ -2,7 +2,8 @@
 """告警元数据守卫（PTOM S1；spec §15.2.1 / §15.2.2 / §16.3.3）。
 
 守卫点：
-  1. alert_event.yaml inline enum 24 值与 task.yaml task_kind 收口一致；
+  1. alert_event.yaml inline enum 24 值与 task.yaml task_kind 互斥（S5 退役后
+     task_kind 保留 29 值；告警类值与 ALERT_TYPE_SEEDS 静态真源一致）；
   2. transitions ↔ rules 双轨一致（state_machine_contract.compare_rule_edges）；
   3. 状态/迁移自洽：边端点都在 states 内、三终态均可 reopen、无 terminal 出边；
   4. 权限码命名 alert_event:<action>（§16.3.3）；
@@ -41,16 +42,37 @@ def test_alert_type_enum_has_24_unique_values():
     assert len(set(values)) == 24
 
 
-def test_alert_type_enum_subset_of_task_kind():
-    """24 值来自 task_kind 收口，必须全部存在于 task.yaml 枚举值域内。"""
+def test_alert_type_enum_disjoint_from_task_kind():
+    """S5：24 告警值已退役出 task_kind（保留 29 值），两枚举互斥。"""
     alert_doc = _load('alert_event.yaml')
     task_doc = _load('task.yaml')
     alert_values = {item['value'] for item in
                     (_field(alert_doc, 'alert_type').get('enum_values') or [])}
     task_values = {item['value'] for item in
                    (_field(task_doc, 'task_kind').get('enum_values') or [])}
-    missing = sorted(alert_values - task_values)
-    assert not missing, 'alert_type 值不在 task_kind 枚举内: %r' % missing
+    assert len(task_values) == 29
+    overlap = sorted(alert_values & task_values)
+    assert not overlap, 'alert_type 已退役值仍在 task_kind 枚举内: %r' % overlap
+
+
+def test_alert_type_and_task_kind_static_truth():
+    """S5：静态真源 — alert_type = ALERT_TYPE_SEEDS 24，task_kind 扣除退役后 29。"""
+    from meta.migrations import v694__alert_event_metadata as v694
+    from meta.tools.schema_lint import build_enum_truth
+    truth = build_enum_truth(_SCHEMA_DIR.parent / 'migrations')
+    alert_doc = _load('alert_event.yaml')
+    task_doc = _load('task.yaml')
+    alert_values = {item['value'] for item in
+                    (_field(alert_doc, 'alert_type').get('enum_values') or [])}
+    task_values = {item['value'] for item in
+                   (_field(task_doc, 'task_kind').get('enum_values') or [])}
+    seed_values = {row[0] for row in v694.ALERT_TYPE_SEEDS}
+    assert truth['types']['alert_type'] == alert_values == seed_values
+    # v693 历史大写旧名由 governance legacy_renamed 抵消，不入 schema
+    legacy_upper = {'SELF_EVAL', 'MANAGER_EVAL', 'PARTICIPANT_FEEDBACK',
+                    'EMPLOYEE_ACK', 'APPROVAL'}
+    assert truth['types']['task_kind'] - legacy_upper == task_values
+    assert set(truth['retired']['task_kind']) == alert_values
 
 
 def test_transitions_and_rules_dual_track_consistent():

@@ -72,28 +72,74 @@ def test_group_kind_matrix_matches_task_group_enum():
 
 def test_task_kind_buckets_cover_schema_enum_exactly():
     cfg = runtime.load_yaml_file(_ROOT / 'meta/config/ptom_governance.yaml')
-    buckets = cfg['task_kind_policy']['buckets']
+    policy = cfg['task_kind_policy']
+    buckets = policy['buckets']
+    # S5：channel_alert 桶随 24 告警值退役同步移除
     assert set(buckets) == {
-        'operation', 'store', 'channel_alert', 'performance', 'shared_service'}
+        'operation', 'store', 'performance', 'shared_service'}
+    assert 'channel_alert' not in buckets
+    assert 'channel_prefix' not in policy
+    assert policy['frozen_buckets'] == ['performance']
     seen = []
     for values in buckets.values():
         seen.extend(values)
+    assert len(seen) == 29
     assert len(seen) == len(set(seen)), '任务类型桶必须互斥'
     schema = (_ROOT / 'meta/schemas/task.yaml').read_text(encoding='utf-8')
     for value in seen:
         assert '- value: %s\n' % value in schema, value
-    channel_values = [v for v in seen if v.startswith('channel_')]
-    assert len(channel_values) == 17
-    assert all(v in buckets['channel_alert'] for v in channel_values)
-    assert cfg['task_kind_policy']['uppercase_legacy'] == []
+    assert not [v for v in seen if v.startswith('channel_')]
+    assert policy['uppercase_legacy'] == []
     assert set(buckets['performance']) == {
         'performance_self_eval', 'performance_manager_eval',
         'performance_participant_feedback', 'performance_ack',
         'performance_approval'}
     # 旧大写值仅存在于历史迁移；legacy_renamed 映射目标必须在桶内
-    for old, new in cfg['task_kind_policy']['legacy_renamed'].items():
+    for old, new in policy['legacy_renamed'].items():
         assert old.isupper()
         assert new in buckets['performance']
+
+
+def test_services_never_write_retired_task_kind_to_tasks():
+    """S5：24 告警值退役后不得再以 task_kind 写入 tasks（唯一入口为告警写侧）。"""
+    from meta.core.alert_type_profile import ALERT_TYPE_CODES
+    hits = ptom_gate._scan_retired_task_kind_writers(_ROOT)
+    assert hits == [], hits
+    assert len(ALERT_TYPE_CODES) == 24
+
+
+def test_retired_task_kind_writer_scan_positive_and_negative(tmp_path):
+    svc = tmp_path / 'meta' / 'services'
+    svc.mkdir(parents=True)
+    (svc / 'bad_sql.py').write_text(
+        "def f(ds):\n"
+        "    ds.execute(\"INSERT INTO tasks (id, task_kind) \"\n"
+        "               \"VALUES (?, 'channel_off_shelf')\", ['t1'])\n",
+        encoding='utf-8')
+    (svc / 'bad_row.py').write_text(
+        "def f(ds):\n"
+        "    row = {'title': 'x', 'task_kind': 'atp_calibrate'}\n"
+        "    return row\n",
+        encoding='utf-8')
+    (svc / 'ok_alert.py').write_text(
+        "def f(ds):\n"
+        "    return {'alert_type': 'channel_off_shelf',\n"
+        "            'title': 'x'}\n",
+        encoding='utf-8')
+    (svc / 'ok_rule_param.py').write_text(
+        "def f(ds):\n"
+        "    return {'type': 'hold_order',\n"
+        "            'params': {'reason_code': 'r',\n"
+        "                       'task_kind': 'channel_order_exception'}}\n",
+        encoding='utf-8')
+    (svc / 'ok_retained.py').write_text(
+        "def f(ds):\n"
+        "    row = {'title': 'x', 'task_kind': 'wms_pick'}\n"
+        "    return row\n",
+        encoding='utf-8')
+    hits = ptom_gate._scan_retired_task_kind_writers(tmp_path)
+    assert hits == [
+        'meta/services/bad_row.py', 'meta/services/bad_sql.py'], hits
 
 
 def test_journey_task_uses_is_blocking_only():

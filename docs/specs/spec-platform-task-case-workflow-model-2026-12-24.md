@@ -1525,7 +1525,7 @@ python d:\filework\test.py --file meta/tests/architecture/test_ptom_gate.py,meta
 | S4 | 读方（`omni_read_model_service`/`omni_kpi_service`/`omni_store_fulfillment_service`/前端如有）切 `AlertEventReadModel`；移除前缀查询/硬编码标签 | 读模型/KPI/工作台/前端测试；禁前缀查询门禁 |
 | S5 | `task.yaml` 删 24 值 + `generated_schema` 重放 + governance 桶收口 + `v696` + PTOM-11 `alert_type` 校验 | `ptom_gate --strict`、`test_v696...`、枚举真值守卫、全量相关测试 |
 
-> 状态：S1–S3 已提交（`08b18e74`/`fe54dba6`/`28c44a8d`/`d0ecc8d3`）；S4 读侧切换已落地（2026-12-26，见附录 R）；下一批 S5。
+> 状态：S1–S3 已提交（`08b18e74`/`fe54dba6`/`28c44a8d`/`d0ecc8d3`）；S4 读侧切换已落地（2026-12-26，见附录 R）；S5 枚举退场已落地（2026-12-26，见附录 S）；S1–S5 全部完成。
 
 ### 15.7 风险与实施注意
 
@@ -1988,3 +1988,29 @@ python d:\filework\test.py --file meta/tests/architecture/test_ptom_gate.py,meta
 
 - 初值来源：v694 由旧 `task.yaml` enum label/color + 现有 `task_kind_profiles` 24 行搬迁；`severity/action_required/assignee_role/task_priority` 按 §14.2.2 建议表固化（`action_required=true` 全部 24 值，`severity` 分 major/minor，`assignee_role` 按渠道/门店/售后域），后续调整只改 profile 数据不改 schema。
 - 遗留风险：① 写者未显式传 `biz_type/biz_id` 时读侧回退 payload 解析（含 `legacy_inputs`），S5 可要求写者补齐；② `legacy_task_projection` 仅兼容 1 个版本，S5 后旧投影清理由下版本评审；③ `open_tasks` 含告警计数属读侧合并口径，若下游需要区分请读 `counts.open_alerts`。
+
+## 附录 S：S5 枚举退场执行记录（2026-12-26）
+
+### S.1 改动清单
+
+| # | 对象 | 改动 | 验证 |
+|---|---|---|---|
+| S1 | `meta/schemas/task.yaml` | `task_kind.enum_values` 删 24 告警值（53 → 29）；description 注明告警已迁 `alert_event.alert_type` | `schema_lint` 全绿；`generated_schema.sql` / `generated_schema_pg.sql` 重放（仅 tasks CHECK 行 diff） |
+| S2 | `meta/config/ptom_governance.yaml` | 移除 `channel_prefix` / `channel_alert` 桶；`frozen_buckets` → `[performance]`；桶合计 29 值 | `test_task_kind_buckets_cover_schema_enum_exactly` |
+| S3 | `meta/tools/ptom_gate.py` PTOM-11 | 移除 `channel_prefix` 检查；新增 `alert_type` 枚举真值校验（`alert_event.yaml` ↔ `ALERT_TYPE_SEEDS` 静态真源，缺/多即 ERROR）；新增与 `task_kind` 交集守卫（24 值不得回填）；新增 `_scan_retired_task_kind_writers` | `ptom_gate --strict` 0 issue；`test_services_never_write_retired_task_kind_to_tasks` 0 命中 + 正反样例 |
+| S4 | `meta/tools/schema_lint.py` | `build_enum_truth` 支持 `RETIRED_TASK_KIND*` 退役扣除（返回 `retired` 段）与 `ALERT_TYPE_SEEDS` 真源（`types.alert_type`） | `test_alert_type_and_task_kind_static_truth`（alert_type 24 / task_kind 29 + 5 历史大写由 `legacy_renamed` 抵消） |
+| S5 | `meta/migrations/v696__task_kind_channel_alert_retire.py` | 断言 `tasks` 无 24 值冲突行（否则中止并打印计数）→ CHECK 先放宽 53 值并集再收口 29 保留值 → 删 `enum_values(task_kind)` 24 行 + `task_kind_profiles` 24 行；含 verify / rollback / migrate_pg / 幂等 | `test_v696_task_kind_channel_alert_retire.py` 7 passed |
+| S6 | 守卫测试 | `test_alert_metadata_guard.py` 由「24 值 ⊆ task_kind」改为互斥（29 值）+ 静态真源断言；`test_omni_ssot_guard.py` v588 种子 6 值退役断言 | 4 文件 62 passed |
+
+### S.2 验收
+
+- `python -m meta.tools.ptom_gate --strict`：PASS
+- `python -m meta.tools.schema_lint`：PASS
+- `python -m meta.tools.sync_schema --check --against snapshot --tracked-only` / `declaration_gate` / `metadata_gate --steps migration_policy,migration_lint`：PASS
+- `python scripts/lint_tests.py --changed --baseline meta/tests/lint_baseline.json --fail-on medium`：PASS（high 0 / medium 0）
+- 测试：test_v696 7 passed；alert_metadata_guard + ptom_object_boundary_guard + omni_ssot_guard + task_kind_governance 62 passed。
+
+### S.3 遗留
+
+- 存量 `tasks` 只读投影行：v696 对 `tasks.task_kind IN (24 值)` 冲突行采「中止 + 计数」策略（§14.2.3 S5 ①），不物理删行；投影清理留待下版本评审（§15.7.1）。
+- `meta/schemas/pg_reference_seed.json` 为历史参考快照，不随 S5 重放。

@@ -163,12 +163,13 @@ def test_task_kinds_declared_and_decision_key_pointer():
     field = [item for item in task['fields']
              if item['id'] == 'task_kind'][0]
     declared = {item['value'] for item in field['enum_values']}
-    required = {row[0] for row in v588.TASK_KIND_SEED}
-    required.update({
-        'store_short_pick', 'promise_recalc', 'pickup_slot_release',
-        'channel_off_shelf', 'channel_order_exception',
-        'channel_stock_sync_failed'})
+    # S5：24 告警类 task_kind 已退役至 alert_event.alert_type（v588 种子中的 6 值同步退役）
+    retired = {
+        'atp_calibrate', 'offline_conflict', 'channel_off_shelf',
+        'store_short_pick', 'promise_recalc', 'pickup_slot_release'}
+    required = {row[0] for row in v588.TASK_KIND_SEED} - retired
     assert required <= declared
+    assert not (retired & declared), sorted(retired & declared)
     promise_text = (REPO_ROOT / 'meta' / 'services' /
                     'omni_promise_service.py').read_text(encoding='utf-8')
     assert 'redispatch:%s:%s' not in promise_text

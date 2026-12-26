@@ -191,6 +191,7 @@ def build_enum_truth(migrations_dir: Path) -> Dict[str, Any]:
     if key in _ENUM_TRUTH_CACHE:
         return _ENUM_TRUTH_CACHE[key]
     types: Dict[str, set] = {}
+    retired: Dict[str, set] = {}
     ids: set = set()
     mentioned: set = set()
     id_re = re.compile(r'^[a-z][a-z0-9_]*$')
@@ -223,7 +224,10 @@ def build_enum_truth(migrations_dir: Path) -> Dict[str, Any]:
                 upper_names = [name.upper() for name in names]
                 is_enum = any('ENUM' in name for name in upper_names)
                 is_task_kind = any('TASK_KIND' in name for name in upper_names)
-                if not is_enum and not is_task_kind:
+                is_alert_type = any(
+                    name.strip('_') == 'ALERT_TYPE_SEEDS'
+                    for name in upper_names)
+                if not is_enum and not is_task_kind and not is_alert_type:
                     continue
                 data = _literal_eval(node.value)
                 if isinstance(data, str):
@@ -233,10 +237,12 @@ def build_enum_truth(migrations_dir: Path) -> Dict[str, Any]:
                 if data is None:
                     continue
                 items = data if isinstance(data, (list, tuple)) else [data]
-                if is_task_kind and not is_enum:
+                if (is_task_kind or is_alert_type) and not is_enum:
                     # 任务类型种子/全集常量（如 NEW_TASK_KINDS / TASK_KIND_SEED_VALUES /
                     # ALL_TASK_KINDS）以运行期 SQL 追加到 enum_values(task_kind)，
                     # 静态真源必须一并纳入（M2 T2-11 truth gap 收口）。
+                    # RETIRED_TASK_KIND*：已退役值（S5 告警类 24 值）从累积真源中扣除。
+                    # ALERT_TYPE_SEEDS：告警类型种子（v694），真源类型 alert_type。
                     codes = set()
                     for item in items:
                         if isinstance(item, str) and item.strip():
@@ -245,8 +251,15 @@ def build_enum_truth(migrations_dir: Path) -> Dict[str, Any]:
                                 and isinstance(item[0], str) and item[0].strip():
                             codes.add(item[0].strip())
                     if codes:
-                        ids.add('task_kind')
-                        types.setdefault('task_kind', set()).update(codes)
+                        if is_task_kind:
+                            if any('RETIRED' in name for name in upper_names):
+                                retired.setdefault('task_kind', set()).update(codes)
+                            else:
+                                ids.add('task_kind')
+                                types.setdefault('task_kind', set()).update(codes)
+                        else:
+                            ids.add('alert_type')
+                            types.setdefault('alert_type', set()).update(codes)
                     continue
                 if not is_enum:
                     continue
@@ -291,7 +304,9 @@ def build_enum_truth(migrations_dir: Path) -> Dict[str, Any]:
                             codes.add(stmt.value.value)
                     if codes:
                         types.setdefault(type_id, codes)
-    result = {'types': types, 'ids': ids, 'mentioned': mentioned}
+    for type_id, codes in retired.items():
+        types.setdefault(type_id, set()).difference_update(codes)
+    result = {'types': types, 'retired': retired, 'ids': ids, 'mentioned': mentioned}
     _ENUM_TRUTH_CACHE[key] = result
     return result
 

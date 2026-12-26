@@ -615,6 +615,79 @@ def _scan_case_totals_writers(root: Path) -> List[str]:
     return writers
 
 
+_TASK_WRITE_HEAD_RE = re.compile(r'(?is)\b(?:INSERT\s+INTO|UPDATE)\s+tasks\b')
+_TASK_INSERT_DICT_KEY = 'task_kind'
+
+
+def _retired_task_kind_values() -> set:
+    from meta.core.alert_type_profile import ALERT_TYPE_CODES
+    return set(ALERT_TYPE_CODES)
+
+
+def _scan_retired_task_kind_writers(root: Path) -> List[str]:
+    """S5 守卫：扫描 meta/services/**/*.py 禁止再以 24 退役值写 tasks.task_kind。
+
+    命中判定（AST 字面量；不含 docstring）：
+      1) 字符串常量含 INSERT INTO tasks / UPDATE tasks 且出现退役值字面量；
+      2) dict 字面量键 task_kind 值为退役值字面量（规则动作 params 载荷内豁免：
+         该参数按 ALERT_TYPE_CODES 路由到 alert_events，不写入 tasks）。
+    """
+    import ast
+    retired = _retired_task_kind_values()
+    services = root / 'meta' / 'services'
+    writers: List[str] = []
+    if not services.is_dir():
+        return writers
+    for path in sorted(services.rglob('*.py')):
+        try:
+            tree = ast.parse(path.read_text(encoding='utf-8', errors='replace'))
+        except SyntaxError:
+            continue
+        parents = {}
+        for parent in ast.walk(tree):
+            for child in ast.iter_child_nodes(parent):
+                parents[child] = parent
+        found = False
+        for node in ast.walk(tree):
+            if isinstance(node, ast.Constant) and isinstance(node.value, str):
+                text = node.value
+                if _TASK_WRITE_HEAD_RE.search(text) and any(
+                        ("'%s'" % kind) in text or ('"%s"' % kind) in text
+                        for kind in retired):
+                    found = True
+                    break
+            elif isinstance(node, ast.Dict):
+                keys = [key.value for key in node.keys
+                        if isinstance(key, ast.Constant)]
+                if _TASK_INSERT_DICT_KEY not in keys:
+                    continue
+                cur = parents.get(node)
+                in_params = False
+                while cur is not None:
+                    if isinstance(cur, ast.Dict):
+                        parent_keys = [k.value for k in cur.keys
+                                       if isinstance(k, ast.Constant)]
+                        if 'params' in parent_keys:
+                            in_params = True
+                            break
+                    cur = parents.get(cur)
+                if in_params:
+                    continue
+                for key, value in zip(node.keys, node.values):
+                    if isinstance(key, ast.Constant) and \
+                            key.value == _TASK_INSERT_DICT_KEY and \
+                            isinstance(value, ast.Constant) and \
+                            isinstance(value.value, str) and \
+                            value.value in retired:
+                        found = True
+                        break
+                if found:
+                    break
+        if found:
+            writers.append(path.relative_to(root).as_posix())
+    return writers
+
+
 def _check_ptom08(root: Path, index: SchemaIndex, cfg: Dict[str, Any],
                   today: _dt.date, strict: bool) -> List[Dict[str, Any]]:
     """PTOM-08：case 闭环边界与来源治理（gate 部分）。"""
@@ -819,7 +892,7 @@ def _check_ptom11(root: Path, index: SchemaIndex, cfg: Dict[str, Any],
         issues.append(_issue(
             ck, 'task_kind_policy.buckets 未落 5 桶归属配置',
             file=CONFIG_REL, object='task_kind', field='buckets',
-            fix_hint='在 task_kind_policy.buckets 落 operation/store/channel_alert/performance/shared_service'))
+            fix_hint='在 task_kind_policy.buckets 落 operation/store/performance/shared_service'))
     else:
         seen: Dict[str, str] = {}
         for bucket_name, values in sorted(buckets.items()):
@@ -848,19 +921,68 @@ def _check_ptom11(root: Path, index: SchemaIndex, cfg: Dict[str, Any],
                     ck, '大写存量值 %s 必须归属 performance 桶（当前 %r）'
                         % (upper, seen.get(upper)),
                     file=CONFIG_REL, object='task_kind', field='buckets'))
-        prefix = str(policy.get('channel_prefix') or 'channel_')
-        for value in sorted(codes):
-            if value.startswith(prefix) and seen.get(value) != 'channel_alert':
-                issues.append(_issue(
-                    ck, '%s 必须归属 channel_alert 桶（当前 %r）'
-                        % (value, seen.get(value)),
-                    file=CONFIG_REL, object='task_kind', field='buckets'))
         frozen = set(str(x) for x in (policy.get('frozen_buckets') or []))
         unknown_frozen = frozen - set(str(k) for k in buckets.keys())
         if unknown_frozen:
             issues.append(_issue(
                 ck, 'frozen_buckets 引用未定义桶：%s' % sorted(unknown_frozen),
                 file=CONFIG_REL, object='task_kind', field='frozen_buckets'))
+    retired_truth = set((truth.get('retired') or {}).get('task_kind') or ())
+    retired_in_schema = sorted(retired_truth & codes)
+    if retired_in_schema:
+        issues.append(_issue(
+            ck, '已退役 task_kind 仍在 schema 枚举：%s' % retired_in_schema,
+            file='meta/schemas/task.yaml', object='task', field='task_kind',
+            fix_hint='已退役值（告警类）不得回到 task_kind，见 RETIRED_TASK_KIND_VALUES'))
+    # S5：alert_type 唯一真源 = alert_event.yaml inline enum ↔ ALERT_TYPE_SEEDS；
+    # 24 值退役后不得再出现在 task_kind 枚举（PTOM S5 §15.5）。
+    alert_rec = index.get('alert_event')
+    alert_field = None
+    if alert_rec is None:
+        issues.append(_issue(
+            ck, '缺少 alert_event schema',
+            file='meta/schemas/alert_event.yaml', object='alert_event',
+            field='alert_type'))
+    else:
+        alert_raw = alert_rec.get('raw') or {}
+        for item in alert_raw.get('fields') or []:
+            if isinstance(item, dict) and item.get('id') == 'alert_type':
+                alert_field = item
+                break
+        if alert_field is None:
+            issues.append(_issue(
+                ck, 'alert_event.yaml 缺少 alert_type 字段',
+                file='meta/schemas/alert_event.yaml', object='alert_event',
+                field='alert_type'))
+    alert_codes = set()
+    for item in (alert_field or {}).get('enum_values') or []:
+        if isinstance(item, str):
+            alert_codes.add(item)
+        elif isinstance(item, dict):
+            value = item.get('value', item.get('code'))
+            if value is not None:
+                alert_codes.add(str(value))
+    alert_truth = set((truth.get('types') or {}).get('alert_type') or ())
+    if not alert_truth:
+        issues.append(_issue(
+            ck, 'alert_type 静态真源为空（期望来自 v694 ALERT_TYPE_SEEDS）',
+            file='meta/migrations/v694__alert_event_metadata.py',
+            object='alert_event', field='alert_type',
+            fix_hint='schema_lint.build_enum_truth 需支持 ALERT_TYPE_SEEDS'))
+    elif alert_codes != alert_truth:
+        issues.append(_issue(
+            ck, 'alert_type 枚举与画像种子真源不一致（schema 缺 %s / 多 %s）'
+                % (sorted(alert_truth - alert_codes),
+                   sorted(alert_codes - alert_truth)),
+            file='meta/schemas/alert_event.yaml', object='alert_event',
+            field='alert_type',
+            fix_hint='以 v694 ALERT_TYPE_SEEDS 为唯一真源同步 alert_event.yaml'))
+    overlap = sorted(alert_codes & codes)
+    if overlap:
+        issues.append(_issue(
+            ck, 'alert_type 已退役值不得再出现在 task_kind 枚举：%s' % overlap,
+            file='meta/schemas/task.yaml', object='task', field='task_kind',
+            fix_hint='告警类值唯一真源在 alert_event.alert_type，不得回填 task_kind'))
     return issues
 
 
