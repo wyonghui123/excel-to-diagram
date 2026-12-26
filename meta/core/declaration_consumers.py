@@ -138,6 +138,23 @@ CONSUMERS: Dict[str, Tuple[str, ...]] = {
     'validation_guard_item.handler': (
         'meta.tools.domain_tx_bo_gate._check_dtbo09',
     ),
+    # ── [DTBO-14 2026-12-26] 数量守恒链注记（仅注记，不参与执行）────────
+    'conservation_chain.chain': (
+        'meta.core.declaration_schema._validate_conservation_chain',
+        'meta.tools.domain_tx_bo_gate._check_dtbo14',
+    ),
+    'conservation_chain.op': (
+        'meta.core.declaration_schema._validate_conservation_chain',
+        'meta.tools.domain_tx_bo_gate._check_dtbo14',
+    ),
+    'conservation_chain.scope': (
+        'meta.core.declaration_schema._validate_conservation_chain',
+        'meta.tools.domain_tx_bo_gate._check_dtbo14',
+    ),
+    'conservation_chain.handler_ref': (
+        'meta.core.declaration_schema._validate_conservation_chain',
+        'meta.tools.domain_tx_bo_gate._check_dtbo14',
+    ),
     'relation_item': (
         'meta.core.yaml_loader.parse_relation',
         'meta.core.schema_generator.SchemaGenerator._generate_foreign_key',

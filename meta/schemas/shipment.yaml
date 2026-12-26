@@ -1293,4 +1293,17 @@ action_runtime:
     idempotent: true
 
 validation_guards:
-  - {id: "shipment", type: "guard_rule", handler: "meta.services.shipment_guard_interceptor:ShipmentGuardInterceptor._guard_header", trigger: [before_create, before_update], severity: "error", message: "shipment 存量守卫不变量（DTBO-M7 元数据登记，执行语义不变）"}
+  - id: "shipment"
+    type: "guard_rule"
+    handler: "meta.services.shipment_guard_interceptor:ShipmentGuardInterceptor._guard_header"
+    trigger: [before_create, before_update]
+    severity: "error"
+    message: "shipment 存量守卫不变量（DTBO-M7 元数据登记，执行语义不变）"
+    # [DTBO-14 2026-12-26] 数量守恒链注记（仅注记，不参与执行；字段名以 schema 实测为准）
+    # 工单工序报工良量(work_order_operation.qty_confirmed) >= 入库量(receipt_line.qty_received)
+    # >= 发运量(shipment_line.shipped_qty)
+    conservation_chain:
+      chain: [work_order_operation.qty_confirmed, receipt_line.qty_received, shipment_line.shipped_qty]
+      op: ">="
+      scope: line
+      handler_ref: meta.core.fulfillment_qty_materializer:recompute_line

@@ -1,7 +1,7 @@
 # -*- coding: utf-8 -*-
 """[DTBO 2026-12-24] 领域事务/业务流程级 BO 层单一事实门禁。
 
-规则编号 DTBO-01..12 + DTBO-17（spec-domain-transaction-bo-ssot-2026-12-24）。
+规则编号 DTBO-01..12 + DTBO-14 + DTBO-17（spec-domain-transaction-bo-ssot-2026-12-24）。
 M0 批次启用：DTBO-01（状态机双轨零分叉）/ DTBO-02（guard 单源）/
 DTBO-12（校验内核委派）。其余规则在后续批次实现；未实现规则显式标记
 not_run/skipped（不得假绿：--check 显式选中未实现规则 → not_run 失败；
@@ -41,11 +41,11 @@ CONFIG_REL = 'meta/config/domain_tx_bo_governance.yaml'
 BASELINE_REL = 'meta/config/domain_tx_bo_baselines.yaml'
 
 RULES: Tuple[str, ...] = tuple(
-    'DTBO-%02d' % index for index in range(1, 13)) + ('DTBO-17',)
+    'DTBO-%02d' % index for index in range(1, 13)) + ('DTBO-14', 'DTBO-17')
 IMPLEMENTED = frozenset({
     'DTBO-01', 'DTBO-02', 'DTBO-03', 'DTBO-04', 'DTBO-05', 'DTBO-06',
     'DTBO-07', 'DTBO-08', 'DTBO-09', 'DTBO-10', 'DTBO-11', 'DTBO-12',
-    'DTBO-17',
+    'DTBO-14', 'DTBO-17',
 })
 DEFERRED_BATCH: Dict[str, str] = {}
 FIELD_MECHANISMS: Tuple[str, ...] = (
@@ -2485,6 +2485,111 @@ def _check_dtbo17(root: Path, index: SchemaIndex, cfg: Dict[str, Any],
     return issues
 
 
+_CONSERVATION_CHAIN_OPS = frozenset({'>=', '=='})
+_CONSERVATION_CHAIN_SCOPES = frozenset({'line', 'header'})
+_CONSERVATION_CHAIN_KEYS = frozenset({'chain', 'op', 'scope', 'handler_ref'})
+_CONSERVATION_SEGMENT_RE = re.compile(
+    r'^[A-Za-z_][A-Za-z0-9_]*\.[A-Za-z_][A-Za-z0-9_]*$')
+
+
+def _check_dtbo14(root: Path, index: SchemaIndex, cfg: Dict[str, Any],
+                  today: _dt.date, strict: bool) -> List[Dict[str, Any]]:
+    """DTBO-14：validation_guards.conservation_chain 注记一致性（只读静态核对）。"""
+    del cfg, today, strict
+    issues: List[Dict[str, Any]] = []
+    for record in index.all():
+        raw = record.get('raw') if isinstance(record, dict) else None
+        if not isinstance(raw, dict):
+            continue
+        items = raw.get('validation_guards')
+        if not isinstance(items, list):
+            continue
+        object_id = str(raw.get('id') or record.get('object_id') or '')
+        schema_rel = 'meta/schemas/%s' % record.get('filename')
+        for position, item in enumerate(items):
+            if not isinstance(item, dict) or 'conservation_chain' not in item:
+                continue
+            guard_id = str(item.get('id') or '').strip()
+            guard_handler = str(item.get('handler') or '').strip()
+            field = 'validation_guards[%d].conservation_chain' % position
+            obj = ('%s:guard:%s' % (object_id, guard_id)) if guard_id else object_id
+
+            def add(reason: str, message: str, sub: str = '') -> None:
+                issues.append(runtime.make_issue(
+                    'DTBO-14', message, check_id='DTBO-14', reason=reason,
+                    file=schema_rel, object=obj,
+                    field=field + ('.' + sub if sub else ''),
+                    fix_hint='按 spec §13.13.3 注记 schema 修正（chain 2–4 段 bo.field / '
+                             'op ∈ >=,== / scope ∈ line,header / handler_ref 可解析）',
+                    owner='platform-governance', spec_ref=SPEC_REF,
+                    baseline_key=_baseline_key('DTBO-14', schema_rel, obj, reason)))
+
+            if not guard_id or not guard_handler:
+                add('conservation_chain_guard_missing',
+                    'conservation_chain 必须挂在 id/handler 非空的 validation_guards 条目上（%s）'
+                    % schema_rel)
+            block = item.get('conservation_chain')
+            if not isinstance(block, dict):
+                add('conservation_chain_invalid',
+                    'conservation_chain 必须是映射（%s）' % obj)
+                continue
+            unknown = sorted(str(key) for key in block
+                             if str(key) not in _CONSERVATION_CHAIN_KEYS)
+            if unknown:
+                add('conservation_chain_invalid',
+                    'conservation_chain 含未知键 %s（%s）' % (','.join(unknown), obj))
+            chain = block.get('chain')
+            if not isinstance(chain, list) or not (2 <= len(chain) <= 4):
+                add('conservation_chain_invalid',
+                    'conservation_chain.chain 必须是 2–4 段列表（%s）' % obj, 'chain')
+                chain = None
+            elif any(not isinstance(seg, str)
+                     or not _CONSERVATION_SEGMENT_RE.match(seg.strip())
+                     for seg in chain):
+                add('conservation_chain_invalid',
+                    'conservation_chain.chain 每段必须形如 bo.field（%s）' % obj, 'chain')
+                chain = None
+            elif len({seg.strip() for seg in chain}) != len(chain):
+                add('conservation_chain_invalid',
+                    'conservation_chain.chain 不得含重复段（%s）' % obj, 'chain')
+                chain = None
+            if chain is not None:
+                for seg in chain:
+                    bo_id, _, field_id = seg.strip().partition('.')
+                    target = index.get(bo_id)
+                    if target is None:
+                        add('conservation_chain_segment_unresolved',
+                            'conservation_chain.chain 段 %s 的 BO 不存在（%s）' % (seg, obj),
+                            'chain')
+                        continue
+                    fields = target.get('fields') or {}
+                    if field_id not in fields:
+                        add('conservation_chain_segment_unresolved',
+                            'conservation_chain.chain 段 %s 的字段不存在（%s）' % (seg, obj),
+                            'chain')
+            op = block.get('op')
+            if op not in _CONSERVATION_CHAIN_OPS:
+                add('conservation_chain_op_invalid',
+                    'conservation_chain.op 非法 %r（仅允许 %s，>= 为递减链）（%s）' % (
+                        op, '/'.join(sorted(_CONSERVATION_CHAIN_OPS)), obj), 'op')
+            scope = block.get('scope')
+            if scope not in _CONSERVATION_CHAIN_SCOPES:
+                add('conservation_chain_scope_invalid',
+                    'conservation_chain.scope 非法 %r（允许 %s）（%s）' % (
+                        scope, '/'.join(sorted(_CONSERVATION_CHAIN_SCOPES)), obj), 'scope')
+            handler_ref = block.get('handler_ref')
+            if not isinstance(handler_ref, str) or not handler_ref.strip():
+                add('conservation_chain_handler_unresolved',
+                    'conservation_chain.handler_ref 缺失（%s）' % obj, 'handler_ref')
+            else:
+                ok, _module = resolve_guard_handler(root, handler_ref)
+                if not ok:
+                    add('conservation_chain_handler_unresolved',
+                        'conservation_chain.handler_ref 无法解析：%s（%s）' % (
+                            handler_ref, obj), 'handler_ref')
+    return issues
+
+
 _CHECKERS = {
     'DTBO-01': _check_dtbo01,
     'DTBO-02': _check_dtbo02,
@@ -2498,6 +2603,7 @@ _CHECKERS = {
     'DTBO-10': _check_dtbo10,
     'DTBO-11': _check_dtbo11,
     'DTBO-12': _check_dtbo12,
+    'DTBO-14': _check_dtbo14,
     'DTBO-17': _check_dtbo17,
 }
 

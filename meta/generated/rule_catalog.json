@@ -9,7 +9,7 @@
   },
   "summary": {
     "total": 2009,
-    "catalog_digest": "4b8c0b954b7eb428fecb593e1d870937b0d9e381951e8553ee92442705b6ffb3",
+    "catalog_digest": "6fa4430b8d3449db7c5c893f7b46952aad55b543b7f145cc85d357331778574e",
     "by_kind": {
       "action": 280,
       "approval": 31,
@@ -53574,7 +53574,7 @@
       "status": "enforced",
       "domain": "inventory",
       "layer": "L1_platform_schema",
-      "fingerprint": "aff538b0c89d70937fd5972ff5f4aa405d56e9ac58a0da7429648d5805689b45",
+      "fingerprint": "36bbf595d5438eb6c9363ab4f8a4e5600327b0d7fa877b447ceff0f0984f52ec",
       "summary": {
         "type": "guard_rule",
         "handler": "meta.services.shipment_guard_interceptor:ShipmentGuardInterceptor._guard_header",

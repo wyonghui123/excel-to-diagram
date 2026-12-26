@@ -166,6 +166,11 @@ VALIDATION_GUARD_SEVERITIES = frozenset({"error", "warn"})
 VALIDATION_GUARD_HANDLER_RE = re.compile(
     r"^[A-Za-z_][A-Za-z0-9_]*(?:\.[A-Za-z_][A-Za-z0-9_]*)*"
     r":[A-Za-z_][A-Za-z0-9_]*(?:\.[A-Za-z_][A-Za-z0-9_]*)*$")
+#: [DTBO-14 2026-12-26] conservation_chain 注记取值（仅注记，不参与执行）
+CONSERVATION_CHAIN_OPS = frozenset({">=", "=="})
+CONSERVATION_CHAIN_SCOPES = frozenset({"line", "header"})
+CONSERVATION_CHAIN_SEGMENT_RE = re.compile(
+    r"^[A-Za-z_][A-Za-z0-9_]*\.[A-Za-z_][A-Za-z0-9_]*$")
 #: [MTD 2026-12-23] 字段级声明键命名空间（CONSUMERS 以 field.<key> 登记；
 #: 字段完整键集由 metadata_model_lint.FIELD_MODEL_KEYS 管辖，此处只登记有消费者的键）
 FIELD_SCOPE_KEYS = frozenset({
@@ -248,7 +253,10 @@ KNOWN_KEYS: Dict[str, frozenset] = {
     # [DTBO-09 M5 2026-12-25] 业务不变量登记项（yaml_loader.parse_validation_guards 消费）
     'validation_guard_item': frozenset({
         "id", "type", "handler", "trigger", "severity", "message", "previous_ids",
+        "conservation_chain",
     }),
+    # [DTBO-14 2026-12-26] 数量守恒链注记（仅注记，不参与执行）
+    'conservation_chain': frozenset({"chain", "op", "scope", "handler_ref"}),
     # [MD-IDR 2026-12-22] 关系契约元数据（身份/角色 SSOT v1.1）
     'relation_item': frozenset({
         "id", "name", "type", "target", "target_object", "source_field",
@@ -991,6 +999,62 @@ def _validate_validation_guards(data: Mapping, source: str) -> List[DeclarationI
                 message='[{0}] {1}'.format(
                     trigger_issue.reason, trigger_issue.message),
                 key='trigger', source=source))
+        if 'conservation_chain' in item:
+            issues.extend(_validate_conservation_chain(
+                item.get('conservation_chain'), source, prefix + '.conservation_chain'))
+    return issues
+
+
+def _validate_conservation_chain(block: Any, source: str,
+                                 prefix: str) -> List[DeclarationIssue]:
+    """[DTBO-14] conservation_chain 注记形态校验（跨对象解析由 domain_tx_bo_gate 负责）。"""
+    if not isinstance(block, Mapping):
+        return [DeclarationIssue(
+            level=ERROR, path=prefix,
+            message='conservation_chain 必须是映射（chain/op/scope/handler_ref）',
+            key='conservation_chain', source=source)]
+    issues = list(validate_keys(
+        'conservation_chain', block, source=source, prefix=prefix))
+    chain = block.get('chain')
+    if not isinstance(chain, list) or not (2 <= len(chain) <= 4):
+        issues.append(DeclarationIssue(
+            level=ERROR, path=prefix + '.chain',
+            message='conservation_chain.chain 必须是 2–4 段 bo.field 列表',
+            key='chain', source=source))
+    else:
+        normalized = [str(seg).strip() for seg in chain]
+        if any(not CONSERVATION_CHAIN_SEGMENT_RE.match(seg) for seg in normalized):
+            issues.append(DeclarationIssue(
+                level=ERROR, path=prefix + '.chain',
+                message='conservation_chain.chain 每段必须形如 bo.field',
+                key='chain', source=source))
+        elif len(set(normalized)) != len(normalized):
+            issues.append(DeclarationIssue(
+                level=ERROR, path=prefix + '.chain',
+                message='conservation_chain.chain 不得含重复段',
+                key='chain', source=source))
+    op = block.get('op')
+    if op not in CONSERVATION_CHAIN_OPS:
+        issues.append(DeclarationIssue(
+            level=ERROR, path=prefix + '.op',
+            message='conservation_chain.op 非法: {0!r}（允许 {1}）'.format(
+                op, '/'.join(sorted(CONSERVATION_CHAIN_OPS))),
+            key='op', source=source))
+    scope = block.get('scope')
+    if scope not in CONSERVATION_CHAIN_SCOPES:
+        issues.append(DeclarationIssue(
+            level=ERROR, path=prefix + '.scope',
+            message='conservation_chain.scope 非法: {0!r}（允许 {1}）'.format(
+                scope, '/'.join(sorted(CONSERVATION_CHAIN_SCOPES))),
+            key='scope', source=source))
+    handler_ref = block.get('handler_ref')
+    if not isinstance(handler_ref, str) or not VALIDATION_GUARD_HANDLER_RE.match(
+            handler_ref.strip()):
+        issues.append(DeclarationIssue(
+            level=ERROR, path=prefix + '.handler_ref',
+            message='conservation_chain.handler_ref 必须形如 module:callable，'
+                    '实际 {0!r}'.format(handler_ref),
+            key='handler_ref', source=source))
     return issues
 
 

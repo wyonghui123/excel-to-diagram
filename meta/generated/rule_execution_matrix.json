@@ -1424,7 +1424,7 @@
         "state_field_policy"
       ],
       "file": "meta/services/configuration_price_service.py",
-      "line": 729,
+      "line": 730,
       "snippet": "UPDATE calc_results SET status = 'invalid', updated_at = ? WHERE document_type = 'configuration' AND document_id = ? AND"
     },
     {
@@ -1438,7 +1438,7 @@
         "state_field_policy"
       ],
       "file": "meta/services/configuration_price_service.py",
-      "line": 742,
+      "line": 743,
       "snippet": "UPDATE calc_results SET status = 'invalid', updated_at = ? WHERE id = ? AND status = 'active'"
     },
     {
