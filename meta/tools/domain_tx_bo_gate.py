@@ -1,7 +1,7 @@
 # -*- coding: utf-8 -*-
 """[DTBO 2026-12-24] 领域事务/业务流程级 BO 层单一事实门禁。
 
-规则编号 DTBO-01..12（spec-domain-transaction-bo-ssot-2026-12-24）。
+规则编号 DTBO-01..12 + DTBO-17（spec-domain-transaction-bo-ssot-2026-12-24）。
 M0 批次启用：DTBO-01（状态机双轨零分叉）/ DTBO-02（guard 单源）/
 DTBO-12（校验内核委派）。其余规则在后续批次实现；未实现规则显式标记
 not_run/skipped（不得假绿：--check 显式选中未实现规则 → not_run 失败；
@@ -9,7 +9,7 @@ not_run/skipped（不得假绿：--check 显式选中未实现规则 → not_run
 
 用法：
   python -m meta.tools.domain_tx_bo_gate [--root .] [--changed-only]
-      [--base HEAD] [--check DTBO-01,DTBO-02,DTBO-12] [--strict]
+      [--base HEAD] [--check DTBO-01,DTBO-02,DTBO-17] [--strict]
       [--json [out.json|-]] [--emit-baseline]
 退出码：0 通过；1 存在 ERROR/未实现规则；2 配置或运行异常。
 """
@@ -40,10 +40,12 @@ SPEC_REF = 'docs/specs/spec-domain-transaction-bo-ssot-2026-12-24.md'
 CONFIG_REL = 'meta/config/domain_tx_bo_governance.yaml'
 BASELINE_REL = 'meta/config/domain_tx_bo_baselines.yaml'
 
-RULES: Tuple[str, ...] = tuple('DTBO-%02d' % index for index in range(1, 13))
+RULES: Tuple[str, ...] = tuple(
+    'DTBO-%02d' % index for index in range(1, 13)) + ('DTBO-17',)
 IMPLEMENTED = frozenset({
     'DTBO-01', 'DTBO-02', 'DTBO-03', 'DTBO-04', 'DTBO-05', 'DTBO-06',
     'DTBO-07', 'DTBO-08', 'DTBO-09', 'DTBO-10', 'DTBO-11', 'DTBO-12',
+    'DTBO-17',
 })
 DEFERRED_BATCH: Dict[str, str] = {}
 FIELD_MECHANISMS: Tuple[str, ...] = (
@@ -68,7 +70,7 @@ APPROVAL_FIELDS = ('owner', 'reason', 'expires_on', 'approved_by', 'decision_ref
 PLACEHOLDERS = ('', 'tbd', 'todo', 'pending', 'pending-human-review', '待定', '待确认')
 _ALLOWED_CONFIG_KEYS = frozenset({
     'version', 'spec', 'state_machine', 'reversal', 'doc_flow', 'approval',
-    'pipeline', 'guards', 'field_policies', 'confirmation',
+    'pipeline', 'guards', 'field_policies', 'confirmation', 'default_rules',
 })
 _CONFIG_FATAL_RULE_IDS = frozenset({
     'DTBO-CONFIG', 'BASELINE-MISSING', 'BASELINE-INVALID', 'BASELINE-META',
@@ -2424,6 +2426,65 @@ def _check_dtbo10(root: Path, index: SchemaIndex, cfg: Dict[str, Any],
     return issues
 
 
+def _count_default_rules(index: SchemaIndex) -> int:
+    """统计口径：schema 顶层 rules: 段内 type=default 条目数（排除 ui.actions 假阳性）。"""
+    count = 0
+    for rec in index.all():
+        rules = rec['raw'].get('rules')
+        if not isinstance(rules, list):
+            continue
+        for rule in rules:
+            if isinstance(rule, dict) and str(rule.get('type') or '') == 'default':
+                count += 1
+    return count
+
+
+def _check_dtbo17(root: Path, index: SchemaIndex, cfg: Dict[str, Any],
+                  today: _dt.date, strict: bool) -> List[Dict[str, Any]]:
+    """DTBO-17：DEFAULT 规则采用率棘轮（min_count 只增不减，方向与 baselines 相反）。"""
+    del root, today, strict
+    issues: List[Dict[str, Any]] = []
+    block = cfg.get('default_rules')
+    if not isinstance(block, dict):
+        issues.append(runtime.make_issue(
+            'DTBO-17', '缺少 default_rules 配置段（min_count/target）', check_id='DTBO-17',
+            file=CONFIG_REL, field='default_rules',
+            fix_hint='在 %s 增加 default_rules: {min_count: N, target: M}' % CONFIG_REL,
+            owner='platform-governance', spec_ref=SPEC_REF, config_fatal=True))
+        return issues
+    min_count = block.get('min_count')
+    target = block.get('target')
+    problems = []
+    if not isinstance(min_count, int) or isinstance(min_count, bool) or min_count < 0:
+        problems.append('min_count 必须是非负整数')
+    if not isinstance(target, int) or isinstance(target, bool) or target < 0:
+        problems.append('target 必须是非负整数')
+    if (isinstance(min_count, int) and not isinstance(min_count, bool)
+            and isinstance(target, int) and not isinstance(target, bool)
+            and target < min_count):
+        problems.append('target 不得小于 min_count')
+    if problems:
+        issues.append(runtime.make_issue(
+            'DTBO-17', 'default_rules 配置非法：%s' % '；'.join(problems),
+            check_id='DTBO-17', file=CONFIG_REL, field='default_rules',
+            fix_hint='修正 default_rules.min_count / target（整数，target >= min_count）',
+            owner='platform-governance', spec_ref=SPEC_REF, config_fatal=True))
+        return issues
+    count = _count_default_rules(index)
+    if count < min_count:
+        issues.append(runtime.make_issue(
+            'DTBO-17',
+            'rules[type=default] 采用率回退：现有 %d 条 < min_count=%d（棘轮只增不减）' % (
+                count, min_count),
+            check_id='DTBO-17', file='meta/schemas', field='rules[type=default]',
+            reason='default_rules_count',
+            fix_hint='恢复被删除的 type: default 规则，或随迁移批次附迁移证据后上调 min_count',
+            owner='platform-governance', spec_ref=SPEC_REF,
+            baseline_key=_baseline_key(
+                'DTBO-17', 'meta/schemas', '-', 'default_rules_count')))
+    return issues
+
+
 _CHECKERS = {
     'DTBO-01': _check_dtbo01,
     'DTBO-02': _check_dtbo02,
@@ -2437,6 +2498,7 @@ _CHECKERS = {
     'DTBO-10': _check_dtbo10,
     'DTBO-11': _check_dtbo11,
     'DTBO-12': _check_dtbo12,
+    'DTBO-17': _check_dtbo17,
 }
 
 
@@ -2456,7 +2518,7 @@ def run_gate(
     explicit = [str(item).strip() for item in (checks or []) if str(item).strip()]
     unknown = [item for item in explicit if item not in RULES]
     if unknown:
-        raise ValueError('未知检查 ID: %s（允许 DTBO-01..DTBO-12）' % ','.join(unknown))
+        raise ValueError('未知检查 ID: %s（允许 %s）' % (','.join(unknown), ','.join(RULES)))
     selected = explicit or list(RULES)
     baselines = load_baselines(root, _BASELINE_SPEC)
     entries_by_seg = {segment: list(baselines.get(segment) or []) for segment in RULES}
@@ -2605,7 +2667,7 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     parser.add_argument('--root', default='')
     parser.add_argument('--changed-only', action='store_true')
     parser.add_argument('--base', default='HEAD')
-    parser.add_argument('--check', default='', help='逗号分隔检查 ID（DTBO-01..DTBO-12）')
+    parser.add_argument('--check', default='', help='逗号分隔检查 ID（%s）' % ','.join(RULES))
     parser.add_argument('--strict', action='store_true')
     parser.add_argument('--json', nargs='?', const='-', default='')
     parser.add_argument('--emit-baseline', action='store_true')

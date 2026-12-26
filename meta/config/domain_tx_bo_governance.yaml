@@ -77,3 +77,10 @@ confirmation:
   # document_confirmation 调用方白名单（DTBO-11；只减不增，新增调用方必须改走 DocumentLifecycleService）
   # [DTBO-M7 2026-12-25] 已清零：3 个存量调用方均改为直接 DocumentLifecycleService.run_confirmation
   legacy_services: []
+default_rules:
+  # DTBO-17 DEFAULT 规则采用率棘轮（spec §13.13.1 D4）
+  # 方向差异：本段「只增不减」（min_count 随迁移批次上调），与 domain_tx_bo_baselines.yaml
+  # 的「只减不增」相反，故写入 governance 而非 baselines。
+  # 统计口径：meta/schemas/*.yaml 顶层 rules: 段内 type: default 条目数（排除 ui.actions 假阳性）。
+  min_count: 2
+  target: 10
