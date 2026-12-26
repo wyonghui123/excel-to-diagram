@@ -2391,6 +2391,20 @@ TEST_READY_FILES: Mapping[str, Tuple[str, ...]] = MappingProxyType({
         'meta/tests/service/automation/test_automation_task_service.py',
         'meta/tests/service/app/test_app_table_name_collision_probe.py',
         'meta/tests/migrations/test_e2e_real_archive.py',
+        # P2 第一百零三批（2026-12-26）：SQLite 直连套件整文件登记（11 文件）。
+        # 根因：sqlite3.connect / get_data_source('sqlite') / copy_sqlite_file 模板库
+        # 直连 SQLite 副本库，无法在 PG 后端运行；明细见 SQLITE_ONLY_TESTS。
+        'meta/tests/api/test_pii_reveal_all.py',
+        'meta/tests/api/test_rule_center_api.py',
+        'meta/tests/e2e/test_e2e_tree_to_list.py',
+        'meta/tests/omni/test_omni_after_sale_p0.py',
+        'meta/tests/performance/test_concurrent_load.py',
+        'meta/tests/performance/test_index_effectiveness.py',
+        'meta/tests/service/enrichment/test_enrichment_and_search.py',
+        'meta/tests/service/expense/test_platformization_p1.py',
+        'meta/tests/service/party/test_party_group_wiring.py',
+        'meta/tests/service/party/test_party_status_wiring.py',
+        'meta/tests/service/request/test_request_data_source_binding.py',
     ),
 
     BACKEND_SQLITE: (),
@@ -15174,6 +15188,62 @@ SQLITE_ONLY_TESTS: Tuple[Dict[str, str], ...] = (
         'test': 'meta/tests/migrations/test_e2e_real_archive.py',
         'reason': "整文件以 copy_sqlite_file 复制 main 架构库验证真实归档 E2E（SQLite 文件模板夹具）",
         'removal_phase': 'P2/M3：模板库/provider 后端无关化后移除',
+    },
+    # ---- P2 第一百零三批（2026-12-26）：SQLite 直连套件整文件登记（11 条）----
+    {
+        'test': 'meta/tests/api/test_pii_reveal_all.py',
+        'reason': '整文件以 sqlite3.connect 直连 PII 明文揭示库验证揭示审批/解密全链路（测试写法 SQLite 专有）',
+        'removal_phase': 'P2/M3：改走 db fixture / make_ds 后移除',
+    },
+    {
+        'test': 'meta/tests/api/test_rule_center_api.py',
+        'reason': "整文件以 get_data_source('sqlite') / sqlite3.connect 直连副本库验证规则中心 API（SQLite 专有数据源夹具）",
+        'removal_phase': 'P2/M3：改用 app_client + 后端无关数据源后移除',
+    },
+    {
+        'test': 'meta/tests/e2e/test_e2e_tree_to_list.py',
+        'reason': "整文件以 get_data_source('sqlite') 副本库验证树形到列表 E2E 链路（SQLite 专有数据源夹具）",
+        'removal_phase': 'P2/M3：改用 db fixture 后移除',
+    },
+    {
+        'test': 'meta/tests/omni/test_omni_after_sale_p0.py',
+        'reason': "整文件以 sqlite3.connect(':memory:') 手写 DDL 验证全渠道售后 P0 链路（测试写法 SQLite 专有）",
+        'removal_phase': 'P2/M3：改走 db fixture / make_ds 后移除',
+    },
+    {
+        'test': 'meta/tests/performance/test_concurrent_load.py',
+        'reason': "整文件以 copy_sqlite_file 复制模板库 + get_data_source('sqlite') 做并发读压测（SQLite 文件模板夹具）",
+        'removal_phase': 'P2/M3：模板库/provider 并发压测后端无关化后移除',
+    },
+    {
+        'test': 'meta/tests/performance/test_index_effectiveness.py',
+        'reason': "整文件以 copy_sqlite_file 复制模板库 + get_data_source('sqlite') 对比索引命中效果（SQLite 文件模板夹具）",
+        'removal_phase': 'P2/M3：模板库/provider 索引基准后端无关化后移除',
+    },
+    {
+        'test': 'meta/tests/service/enrichment/test_enrichment_and_search.py',
+        'reason': "整文件以 get_data_source('sqlite') 副本库验证数据富化与检索服务（SQLite 专有数据源夹具）",
+        'removal_phase': 'P2/M3：改用 db fixture 后移除',
+    },
+    {
+        'test': 'meta/tests/service/expense/test_platformization_p1.py',
+        'reason': '整文件以 sqlite3.connect 直连临时库验证费用平台化 P1 链路（测试写法 SQLite 专有）',
+        'removal_phase': 'P2/M3：改走 db fixture / make_ds 后移除',
+    },
+    {
+        'test': 'meta/tests/service/party/test_party_group_wiring.py',
+        'reason': "整文件以 get_data_source('sqlite') 副本库验证往来方集团字段接线（SQLite 专有数据源夹具）",
+        'removal_phase': 'P2/M3：改用 db fixture 后移除',
+    },
+    {
+        'test': 'meta/tests/service/party/test_party_status_wiring.py',
+        'reason': "整文件以 get_data_source('sqlite') 副本库验证往来方状态字段接线（SQLite 专有数据源夹具）",
+        'removal_phase': 'P2/M3：改用 db fixture 后移除',
+    },
+    {
+        'test': 'meta/tests/service/request/test_request_data_source_binding.py',
+        'reason': "整文件以 get_data_source('sqlite') 副本库验证请求-数据源绑定服务（SQLite 专有数据源夹具）",
+        'removal_phase': 'P2/M3：改用 db fixture 后移除',
     },
 )
 

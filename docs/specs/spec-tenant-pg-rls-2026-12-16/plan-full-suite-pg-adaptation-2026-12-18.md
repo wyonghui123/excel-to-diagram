@@ -10,7 +10,7 @@
 
 ## 1. 实测基线（2026-12-18 扫描）
 
-扫描范围：`meta/tests/**/test_*.py` 共 **1647** 个文件（2026-12-20 复核）；PG 就绪白名单已扩至 **1659** 个文件（按目录分批追加，见 §11；2026-12-23 批 80 清理 2 条重复登记、批 83 新增 2 个租户守卫文件、批 84 新增 2 个 omni/租户守卫文件、批 85 新增 16 个小文件、批 86 新增 4 个核心/契约文件、批 87 新增 6 个小文件、批 88 新增 2 个 inventory doubles 候选、批 89 新增 13 个 schema 类型修复后候选、批 90 新增 11 个小文件候选、批 91 新增 4 个候选、批 92 新增 2 个候选、批 93 新增 8 个候选、批 94 新增 11 个候选、批 95 新增 11 个候选、批 96 新增 11 个候选、批 97 新增 11 个候选、批 98 新增 12 个候选、批 99 新增 11 个候选、批 100 新增 12 个候选、批 101 新增 13 个候选；初始基线为 5 个文件 247 passed / 1 既有无关失败 / 11 skipped）。
+扫描范围：`meta/tests/**/test_*.py` 共 **1647** 个文件（2026-12-20 复核）；PG 就绪白名单已扩至 **1674** 个文件（按目录分批追加，见 §11；2026-12-23 批 80 清理 2 条重复登记、批 83 新增 2 个租户守卫文件、批 84 新增 2 个 omni/租户守卫文件、批 85 新增 16 个小文件、批 86 新增 4 个核心/契约文件、批 87 新增 6 个小文件、批 88 新增 2 个 inventory doubles 候选、批 89 新增 13 个 schema 类型修复后候选、批 90 新增 11 个小文件候选、批 91 新增 4 个候选、批 92 新增 2 个候选、批 93 新增 8 个候选、批 94 新增 11 个候选、批 95 新增 11 个候选、批 96 新增 11 个候选、批 97 新增 11 个候选、批 98 新增 12 个候选、批 99 新增 11 个候选、批 100 新增 12 个候选、批 101 新增 13 个候选、批 102 新增 4 个候选、批 103 新增 11 个候选；初始基线为 5 个文件 247 passed / 1 既有无关失败 / 11 skipped）。
 
 ### 1.1 目录分布（文件数 / 含 SQLite 依赖数）
 
@@ -1459,6 +1459,29 @@
   - SQLite（可信分组）：sqA 142T/12P/2F（`bo_audit_log_enrich` 绿）、sqF 185T/90P/3F/7E/8S（`automation_task_service`/`app_table_name_collision_probe` 绿）、sqC2 114T/53P/18F（`e2e_real_archive` 绿）、sqC4b 11T/11P（concurrent_load/index_effectiveness 双绿但按 clustered 归入 sqlite-only）。
   - `lint_tests.py --changed`：本批仅改 `meta/core/db_backends.py` 与计划文档（无变更测试文件），high=0 / medium=0 / low=0。
 
+### P2 第一百零三批（2026-12-26）：SQLite 直连 API/性能/域接线套件整文件登记（11 文件闭环）
+
+- **环境与性能**：worktree `d:/filework/p2b103-worktree`（分支 `p2b103-main`，基于 main `cd84a94d`）、PG 槽位 15/端口 3070；SQLite 端口 3071–3079，分组并发 ≤2、单组墙钟 520s。基线库改用 worktree 本地生成的 `base_test_wt103.db`（复制 main `base_test.db` + 跑 8 个迁移补 15 张缺失表 + 写入 worktree 指纹守卫行）：主 `base_test.db` 被他会话未提交改动刷新后 `schema_sync_guard` 持续 miss（全量 `sync_schema_from_meta` 实测 131.5s/次）；另实测 `_fingerprint` 每次 `init_services` 约 22–27s（`tenancy.load_tenancy_policy` / `identity_contract.load_policy` 反复 stat，本机 D: 盘 stat ≈ 3ms/pair），是重型 app setup 测试的主要耗时来源。候选池：SQLite 标记扫描 44 个候选（`meta/tests/test_db_support.py` 为 P0-1 支撑模块无测试用例，剔除 → 43 个真实候选；批 101/102 淘汰文件不重试）。
+- **根因聚类与处置（11 文件整文件 sqlite-only 登记）**：
+  1. **`sqlite3.connect` 直连业务/临时库（3 文件）**：`api/test_pii_reveal_all.py`（PII 明文揭示库全链路）、`service/expense/test_platformization_p1.py`（费用平台化 P1 临时库）、`omni/test_omni_after_sale_p0.py`（`:memory:` 手写 DDL 全渠道售后 P0）。
+  2. **`get_data_source('sqlite')` 副本库直连（6 文件）**：`api/test_rule_center_api.py`、`e2e/test_e2e_tree_to_list.py`、`service/enrichment/test_enrichment_and_search.py`、`service/party/test_party_group_wiring.py`、`service/party/test_party_status_wiring.py`、`service/request/test_request_data_source_binding.py` 以 SQLite 副本库 + SQLite 专有数据源夹具验证 API/域字段接线。
+  3. **`copy_sqlite_file` 模板库性能套件（2 文件）**：`performance/test_concurrent_load.py`、`performance/test_index_effectiveness.py` 以模板库副本做并发读与索引命中对比（SQLite 文件模板夹具）。
+- **试跑淘汰（SQLite 基线红/错误/超时或环境 gate skip，不重试）**：
+  - 提前单跑：`api/test_pii_export_api.py`（1 红 `PII_EXPORT_TOKEN_REQUIRED != PII_EXPORT_TOKEN_FORBIDDEN`）；`api/test_hierarchy_filter_api.py`（520s 仅 11/15 通过、0 红但不可证，受 `init_services` 每次 ~25s 指纹成本限制）。
+  - GA 组：`architecture/test_quality_master_metadata_md.py`（2 红 `fieldGroup` / `sampling_method` 契约漂移）；BO Action 6 文件（`test_6_10_agents` / `test_bug_v007_regression` / `test_bug_v007_regression_v2` / `test_db_integrity` / `test_gevent_experimental` / `test_unlock_admin_v314`）环境 gate 全 skip，非业务绿；`e2e/test_governance_live_e2e.py`、`test_layered_delivery_live_e2e.py`、`test_v007_50_real_archive_e2e.py` 同属环境 gate skip。
+  - GB 组：`unit/test_seed_generator.py`（4 红）、`tools/test_transaction_review_report.py`（1 红）、`service/type/test_type_seed_fields.py`（2 红）、`service/transition/test_state_action_audit.py`（2 红）。
+  - GC 组：`service/delete/test_delete_operation.py`（1 红）、`service/fk/test_fk_declaration_wiring.py`（4 红）、`service/fulfillment/test_fulfillment_templates.py`（3 红）、`service/org/test_org_associate_audit.py`（4 红 1 skip），组尾文件撞 520s 未跑完。
+  - GE 组：`service/event/test_event_outbox_poc4.py`（16P/9E）。
+  - GG 组：`service/g7/test_g7_task_domain_meta_migration.py`（3 红）、`service/server/test_server_app_db_routing_integration.py`（2 红）；同组 `warehouse/test_warehouse_app_poc2.py` 超时，`service/server/test_server_app_integration.py`（17P 0F）单独复跑 GK 组时 setup 挂起 520s 0 用例完成，与 `health/test_health_apps_visibility_20260925.py` 均不可证，不纳入。
+  - GH 组：`service/demand/test_demand_entry_m1.py`（1 红）、`service/hierarchy/test_hierarchy_filter_service.py`（9/25 后超时）。
+  - GL 组：`service/supplier/test_supplier_sourcing_all.py`（3 红）。
+  - 本批未试跑（留待后续批次）：`service/resource/test_resource_domain_schema.py`、`meta/tests/test_tm_masterdata_followup.py`。
+- **纳入（11）**：`meta/tests/api/test_pii_reveal_all.py`、`meta/tests/api/test_rule_center_api.py`、`meta/tests/e2e/test_e2e_tree_to_list.py`、`meta/tests/omni/test_omni_after_sale_p0.py`、`meta/tests/performance/test_concurrent_load.py`、`meta/tests/performance/test_index_effectiveness.py`、`meta/tests/service/enrichment/test_enrichment_and_search.py`、`meta/tests/service/expense/test_platformization_p1.py`、`meta/tests/service/party/test_party_group_wiring.py`、`meta/tests/service/party/test_party_status_wiring.py`、`meta/tests/service/request/test_request_data_source_binding.py`；白名单唯一数 1663 → **1674**；`SQLITE_ONLY_TESTS` 2376 → **2387**（本批无纯逻辑双绿文件，PG 侧全部显式 skip）。
+- **验证**：
+  - PG（11 文件合跑，槽 15/端口 3070）：**0 passed / 211 skipped / 0 failed / 0 error**（75.3s，exit 0，trusted；211 skipped = 11 个整文件 sqlite-only 登记的全部用例）。
+  - SQLite（可信分组，目标文件全部用例跑完且 0 failed / 0 error / 0 skip）：GB 94T（目标 `pii_reveal_all` 47P、`rule_center_api` 32P 绿；组内 9 红全部归属上文淘汰文件）、GD 50T/33P/17S（`e2e_tree_to_list` 7P、`omni_after_sale_p0` 15P、`concurrent_load` 4P、`index_effectiveness` 7P 绿；17S 为 3 个环境 gate skip 文件）、GE 42T/33P/9E（`enrichment_and_search` 6P、`platformization_p1` 11P 绿；9E 全属 `event_outbox_poc4`）、GJ 82T/82P（`party_group_wiring` 18P、`party_status_wiring` 31P、`request_data_source_binding` 33P 绿）；登记后复跑 GJ 三文件 SQLite **82 passed / 0 skipped**（124s，trusted），确认登记不影响 SQLite 侧执行。
+  - `lint_tests.py --changed`：本批仅改 `meta/core/db_backends.py` 与计划文档（无变更测试文件），high=0 / medium=0 / low=0。
+
 ## 12. 变更记录
 
 | 日期 | 变更 | 说明 |
@@ -1568,3 +1591,4 @@
 | 2026-12-25 | P2 第一百批 | 根因聚类：`migrations/` 10 个迁移幂等/回滚文件 + `service/rule/test_decision_config_publish.py` 整文件登记 `SQLITE_ONLY_TESTS`（11 条，sqlite3 直连临时库/PRAGMA 建库），`declaration/test_confirmation_delegation.py` 纯声明守卫 PG+SQLite 双绿；12 文件纳入（1634 → 1646），PG 6P36S / SQLite 42P（分组可信），见 §11 |
 | 2026-12-25 | P2 第一百零一批 | 根因聚类：迁移链/幂等矩阵 5 文件（idempotency_matrix、billing_plan_v478、v23x/v243-v248/v300s 系列）+ copy_sqlite_file 模板库 4 文件（print/inventory_issue/sales_header/project_p1）+ `:memory:` 手写 DDL 2 文件（mes_execution/masterdata_wms）+ 双库 PRAGMA doc_flow + sqlite3/app 混合 rule_simulate_api，共 13 文件整文件登记 `SQLITE_ONLY_TESTS`（2359 → 2372）；13 文件纳入白名单（1646 → 1659），PG 0P317S / 0F0E（171s trusted），SQLite 8 分组可信基线且日志核对目标文件 0 红，见 §11 |
 | 2026-12-25 | P2 第一百零二批 | 根因聚类：app 全量 init 直连 3 文件（bo_audit_log_enrich/automation_task_service/app_table_name_collision_probe，`init_services` ~33s 绑 SQLite 副本）+ copy_sqlite_file 真实归档 1 文件（e2e_real_archive），共 4 文件整文件登记 `SQLITE_ONLY_TESTS`（2372 → 2376）；首轮 14 个陈旧候选（export/finance/joinplan/omni/pricing/purchase/sales/entity）经存在性核查剔除（他会话已删除/迁移）；4 文件纳入白名单（1661 → 1663），PG 0P30S / 0F0E（trusted），SQLite 可信分组基线，见 §11 |
+| 2026-12-26 | P2 第一百零三批 | 根因聚类：sqlite3.connect 直连 3 文件（pii_reveal_all / platformization_p1 / omni_after_sale_p0）+ get_data_source('sqlite') 副本库 6 文件（rule_center_api / e2e_tree_to_list / enrichment_and_search / party_group_wiring / party_status_wiring / request_data_source_binding）+ copy_sqlite_file 模板库 2 文件（concurrent_load / index_effectiveness），共 11 文件整文件登记 `SQLITE_ONLY_TESTS`（2376 → 2387）；基线库改用 worktree 本地补迁移 + 写守卫的 `base_test_wt103.db`（定位 `init_services` 指纹约 25s/次 为本机主耗时）；11 文件纳入白名单（1663 → 1674），PG 0P211S / 0F0E（75.3s trusted），SQLite 4 个可信分组目标文件全绿 + 登记后 GJ 复跑 82P/0S，见 §11 |
