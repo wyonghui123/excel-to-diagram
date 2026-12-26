@@ -9,7 +9,9 @@
 
 > **v1.7（2026-12-26 同日）**：§13.15 新增「BO 与关系业务逻辑审视」（只读全量盘点 625 schema / 1204 关系，产出 O1–O7 七项细化方案 + 5 项待决策 D-O1..D-O5）。核心发现：① `deliveries`/`delivery_lines` 被 4 个 BO 共表（P0）；② 22/24 个 `*_snapshot` 字段无不可变保护（P0）；③ 12 个服务文件直写 `status` 不走 `apply_state`（P1，`change_control_service` 对应 `change_request` 已声明 transitions）；④ 30 个 BO 有 `states` 无 `transitions`（P1）；⑤ 221 个关系孤岛、7 个死对象、10 处隐式系统列约定。健康项：悬空 target 0、12 对双向关系均不同列。**仍为待评审实施，未改代码**。
 
-> 状态：**§13.13 已实施完成（2026-12-26，v1.6）；§13.15 待评审（v1.7）**（此前：已细化待评审，v2；审视基线 main `f517a9e0`，v2 增补基线 main `f784b272`）
+> **v1.8（2026-12-26 同日）**：§13.15.11 门禁化方案（把 O1–O7 固化为 7 条静态检查 G-O1..G-O7，分三层落点：`domain_tx_bo_gate` 新增 DTBO-18 / 新工具 `model_health_check.py` / pytest 棘轮，存量走 baseline 只减不增，分 H1–H4 四批）+ §13.16 行业对标（Dataverse `EnforceStateTransitions`+`TransitionData`、SAP 状态参数文件与 BS22、Salesforce Health Check 基线打分与「遗留堆积」域、金蝶 BOS 字段锁定性、Odoo `_inherits`）。据对标给出 2 处修正：① `apply_state` 对未声明 `transitions` 的对象应**拒绝**而非放行；② `model_health_check` 输出格式参照 Solution Checker（规则号/严重级/位置/修复锚点 + `--write-baseline`）。
+
+> 状态：**§13.13 已实施完成（2026-12-26，v1.6）；§13.15 待评审（v1.7）；§13.15.11 + §13.16 待评审（v1.8）**（此前：已细化待评审，v2；审视基线 main `f517a9e0`，v2 增补基线 main `f784b272`）
 > 性质：把「领域事务/业务流程级 BO 层」的单一事实缺口（状态机、状态×字段策略、冲销/转单、审批编排、确认管线、业务不变量、校验内核）细化为可实施的分批规格。
 > v2 变更：新增漂移面 SS-DTBO-6/7/8 与规则 DTBO-10/11/12、工作包 M6、§11 单一事实×元数据模型驱动审视矩阵、§12 文件级实施契约。
 > 关联：
@@ -1393,6 +1395,75 @@ validation_guards:
 | D-O3 | 审计列 `created_by` 是否统一建「创建人」关系 | 统一建 / 明确不建并写进规范 |
 | D-O4 | 关系孤岛是否加登记门禁（新增 BO 零关系须显式声明） | 加 / 不加 |
 | D-O5 | O4 的 30 个 BO 补 `transitions` 是否全部推进，或只推库存/履约主链 | 全量 / 只主链 |
+
+#### 13.15.11 门禁化方案（把 O1–O7 固化为静态检查 + 存量棘轮）
+
+> 目标：**避免「发现一次、修一次、下一轮再漏一批」**。原则：能静态判定的全部进门禁；存量走 baseline **只减不增**；不做「只报告不阻断」的摆设（WARN 项也要有棘轮）。
+> 根因回顾（用户 2026-12-26 追问「为何之前没发现」）：DTBO-01..17 全部校验「声明 ↔ 声明」一致性（YAML 内部、与基线比对、allowlist 过期），**不校验「声明 ↔ 物理事实」**（表名是否撞、快照是否受保护、服务 SQL 是否绕过状态机、关系是否成孤岛）⇒ 门禁全 PASS 不等于模型无问题。本节把这一层补上。
+
+**落点分三层**（避免全塞进一个 gate）：
+
+| 层 | 落点 | 管什么 | 现状 |
+|---|---|---|---|
+| 层 1 | `meta/tools/domain_tx_bo_gate.py`（DTBO 规则集） | 纯 schema 声明类可静态判定 | 现有 15 条规则（DTBO-01..14 + 17）；`RULES` 常量硬编码，新增需同步扩 |
+| 层 2 | 新工具 `meta/tools/model_health_check.py` | 跨文件聚合类（共表、孤岛、死对象、服务层 status 直写） | **不存在**，对标 Dataverse Solution Checker / Salesforce Health Check |
+| 层 3 | pytest 棘轮（参考 `test_action_registration_ratchet.py`） | 需读 Python 源码的计数类 | 已有 1 个（action 注册棘轮），本层新增 2 个 |
+
+**门禁清单**：
+
+| 编号 | 判定规则 | 对应 | 落点 | 存量 | 严重级 |
+|---|---|---|---|---|---|
+| G-O1 | 同一 `table_name` 被 >1 个 BO 声明（先查是否同 app；跨 app 记 INFO） | O1 | 层 2 | 2 组（`deliveries` / `delivery_lines` 各 4 BO） | ERROR（先入 baseline） |
+| G-O2（= **DTBO-18**） | `*_snapshot` / `*_snapshot_json` 字段必须出现在某条 `validation_guards[*].params.immutable_fields` 或 `field_policies` readonly 中 | O2 | 层 1 | 22 | ERROR（baseline 22，只减不增） |
+| G-O3 | 服务文件内 `SET ... status = ?`（或 `payload['status'] =`）处数按文件计数 | O3 | 层 3 | 47 文件含 status 写，其中 12 文件未用 `apply_state` | 棘轮（只降不升） |
+| G-O4 | `states` 非空但 `transitions` 为空的 BO 数 | O4 | 层 3 或层 2 | 30 | 棘轮（只降不升） |
+| G-O5 | 零关系 BO 必须在 `meta/config/relation_islands_allowlist.yaml` 登记（登记需带 `reason`） | O5 | 层 2 | 221（一次性生成） | 未登记 ERROR |
+| G-O6 | 零关系 + 无 schema 引用 + 代码无字面引用 → 死对象清单 | O6 | 层 2 | 7 | WARN（报告，不阻断；数量棘轮只降不升） |
+| G-O7 | `relations[].source_field` 不在 `fields` 中必须命中 `system_columns` 显式声明 | O7 | 层 1 或 Declaration gate | 10（9×`document_type_id` + 1×`created_by`） | ERROR |
+
+**分批**：
+
+| 批 | 内容 | 依赖 | 风险 |
+|---|---|---|---|
+| **H1** | 纯声明门禁：`domain_tx_bo_gate.py` 的 `RULES` 常量扩到 `DTBO-18` + 新增 `_check_dtbo18`（快照保护扫描，存量 baseline 22，只减不增）+ `test_domain_tx_bo_gate.py` 用例；G-O7 系统列显式化（schema 声明规范 + 校验） | 无 | 低 |
+| **H2** | 新工具 `meta/tools/model_health_check.py`：输出 ERROR/WARN/INFO 三段 + `--write-baseline`（写 `meta/config/model_health_baseline.json`，只降不升）+ `--check <G-Ox>` 单查；挂 `.pre-commit-config.yaml`（id: `model-health-check`，与现有 34 个 hook 并列，仅对变更文件触发可省时） | H1 无硬依赖，可并行 | 低 |
+| **H3** | 层 3 两个 pytest 棘轮：G-O3（服务 status 直写，按文件计数上限）+ G-O4（states 无 transitions 数上限），形态照抄 `meta/tests/service/action/test_action_registration_ratchet.py`（`MAX_*` 常量 + 只降不升断言） | 无 | 低 |
+| **H4** | G-O5 孤岛登记：一次性生成 221 条 `relation_islands_allowlist.yaml`（带分类 + reason），未登记的新零关系 BO 报 ERROR | H2 | 低 |
+
+**验收**：每批 `python -m meta.tools.domain_tx_bo_gate --strict`（15/15，H1 后 16/16）；`python d:/filework/test.py --file meta/tests/declaration/test_domain_tx_bo_gate.py`；新棘轮测试文件；`git commit` 时 pre-commit 新 hook 通过；`python -m meta.tools.rule_catalog --write` 若动 schema。
+
+**回滚**：逐批 revert commit（H1 回滚需同时回退 `RULES` 常量与 baseline；H2/H3 回滚删文件 + 摘 hook）。
+
+**风险**：低（全部为检查器与基线，不改业务代码）；唯一注意点是 H1 的 DTBO-18 存量基线必须精确等于实测 22，否则 `--strict` 会红；H4 的 allowlist 生成必须按「配置型 / 平台型 / 业务型」分类给出 reason，避免把业务孤岛一次性洗白。
+
+**与既有门禁的关系（不重复造）**：DTBO-01 管 `transitions ↔ rules[state_transition]` 派生一致性、DTBO-03 管状态 category 建议、DTBO-17 管 default 规则采用率、DTBO-13 管平台动作声明化；本节 7 条只补**「声明 ↔ 物理事实」**（表名/快照/系统列）与**「跨文件聚合」**（孤岛/死对象/服务直写）两块空白，与既有规则无重叠。
+
+---
+
+### 13.16 行业对标：头部产品如何处理同类问题（2026-12-26，Web 检索）
+
+> 目的：验证 §13.15 的 7 项判断是否符合主流做法，并给「门禁化」方案找参照系。检索事实如下（链接见各条）。
+
+| 平台 / 产品 | 机制事实 | 对应审视项 | 对我们的启示 |
+|---|---|---|---|
+| **Microsoft Dataverse** | ① 表有 `StateCode` / `StatusCode` 配对；② 表可设 `EntityMetadata.EnforceStateTransitions = true`，每个 `StatusOptionMetadata.TransitionData` 存一份 XML 声明「当前状态允许迁到哪些状态」，**由平台强制校验**（[Define custom state model transitions](https://learn.microsoft.com/en-us/power-apps/developer/data-platform/define-custom-state-model-transitions)）；③ Solution Checker 对组件做规则化体检（规则名 + 严重级 + 修复文档链接）；Solution Component Validator 做 ALM 分层校验（[Solution component validator](https://learn.microsoft.com/en-au/dynamics365/guidance/resources/solution-component-validator)） | O4 / O3 / 门禁化 | ① 状态机的正确形态是「元数据声明合法迁移 + **平台强制**」，不是「服务自觉调 `apply_state`」⇒ O3 与 O4 必须一起做，只补声明不强制等于没补；② 聚合类问题应由**体检器**统一出报告，而非等人工审视 |
+| **SAP S/4HANA** | 状态管理是表驱动：用户状态参数文件（TJ30T）、系统状态（TJ02T / JEST 由业务事务写入）；事务码 BS22 控制「某业务事务在某状态下允许/禁止」；字段编辑性按状态设定（[SAP status management](https://gary5496.github.io/2018/03/sap-status-functions/)） | O3 / O4 | 「服务里直接 `UPDATE ... SET status`」在 SAP 语境里等于**绕过业务事务**，属模型违规而非实现细节 ⇒ O3 的整改方向正确（改走 `apply_state`），不是可选项 |
+| **Salesforce** | Health Check 按基线打分（Salesforce Baseline Standard 或自定义 baseline，可导出/导入，见 [Salesforce Security Guide Spring '26](https://resources.docs.salesforce.com/latest/latest/en-us/sfdc/pdf/salesforce_security_impl_guide.pdf)）；完整 org 体检六域包含「**遗留或不再支持的构建堆积**」「数据可信」（[Salesforce Health Check 2026](https://www.getclientell.com/salesforce-blogs/salesforce-health-check-complete-guide-2026)、[六域清单](https://www.abstraktsolutions.com/resources/salesforce-health-check-checklist/)） | O6 / O2 / 门禁化 | ① 「基线 + 打分」与我们 DTBO 基线棘轮（只降不升）是同一思路，说明方向对；② 「遗留堆积」被列为独立审视域 ⇒ O6 死对象清理应**常态化**（进体检器），不是一次性清扫 |
+| **金蝶云星空 BOS** | 字段锁定性是一等公民：`修改时锁定`、按「单据状态列表」配置各状态下的字段锁定性、单据类型级「修改时不可维护」；字段值更新事件 / 实体服务规则均为声明式配置（[BOS 字段锁定](https://vip.kingdee.com/article/373274761772030208)、[按状态控制字段锁定性](https://vip.kingdee.com/questions/622810052067604736)） | O2 | 快照不可变在国产主流 ERP 里就是「**字段级声明 + 状态驱动锁定**」。我们已有 `validation_guards.state_field_immutability` 机制（7 个 schema 在用），**缺的是覆盖率（22/24）不是能力** ⇒ O2 纯声明即可闭环 |
+| **Odoo**（参考） | `_inherits` 委托继承允许「同一物理表多个 model」，但必须**显式声明**；`compute` + `store` 字段可 `readonly` | O1 | 同表多 BO 本身不是错，**错在「隐式共表」**：要么显式契约（委托/继承声明），要么分表 ⇒ D-O1 的两个选项都成立，但不能维持现状 |
+
+**共性结论（5 条）**：
+
+1. **状态机必须平台强制**（Dataverse `EnforceStateTransitions`、SAP 业务事务控制）：声明合法迁移只是第一步，**不强制则等于没声明** ⇒ O3（改走 `apply_state`）+ O4（补 `transitions`）应合并推进，并在 `apply_state` 侧对「未声明 transitions 的对象」拒绝写状态（而不是放行）。
+2. **不可变/快照是字段级一等公民声明**（金蝶 BOS 字段锁定性、Salesforce formula 只读）：我们机制已有、覆盖不足 ⇒ O2 + DTBO-18 方向正确，成本最低、收益最直接，**应排第一**。
+3. **模型体检工具要常态化**（Solution Checker / Health Check / SAP ATC）：头部产品都把「模型/元数据体检」做成独立工具 + 基线打分，而不是靠人工评审 ⇒ O1/O5/O6 进 `model_health_check.py` 并挂 pre-commit 是必要投入，不是锦上添花。
+4. **遗留物清理是独立审视域**（Salesforce 六域之「遗留堆积」）：O6 死对象不该只做一次，要有持续检测（G-O6 棘轮）。
+5. **同表多 BO 需要显式契约**（Odoo `_inherits`）：O1 的 D-O1 决策必须落到「显式声明」——无论选合并还是分表，都要有可被门禁读到的声明。
+
+**对 §13.15.11 门禁化方案的两处修正（据对标）**：
+
+- **修正 1**：`apply_state` 对「目标 BO 未声明 `transitions`」应**拒绝并报错**（对应 Dataverse `EnforceStateTransitions`），而不是静默放行 —— 否则 O4 补声明永远可以被绕过。建议在 O3-C1 同批加该拒绝逻辑（配 1 条测试）。
+- **修正 2**：`model_health_check.py` 的输出格式参照 Solution Checker：每条 finding 带 `规则编号 / 严重级 / 位置 / 修复文档链接（spec 锚点）`，并支持 `--write-baseline` 生成只降不升基线，与 DTBO 基线同构（便于统一「基线只减不增」的团队认知）。
 
 
 
