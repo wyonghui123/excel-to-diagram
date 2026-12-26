@@ -19116,10 +19116,10 @@
         "meta/tests/service/approval/test_approval_flow_all.py"
       ],
       "last_change": {
-        "commit": "063d2f29",
-        "date": "2026-12-24",
+        "commit": "6780554b",
+        "date": "2026-12-26",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(meta): W6 identity convergence — canonical/alt migration + I3 unique index planner"
+        "subject": "fix(expense): 29 条 expense_* 带 handler 动作补 reason（T6，platform_check --actions 清零）"
       }
     },
     {
@@ -19144,10 +19144,10 @@
         "meta/tests/service/deletion/test_deletion_service.py"
       ],
       "last_change": {
-        "commit": "063d2f29",
-        "date": "2026-12-24",
+        "commit": "6780554b",
+        "date": "2026-12-26",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(meta): W6 identity convergence — canonical/alt migration + I3 unique index planner"
+        "subject": "fix(expense): 29 条 expense_* 带 handler 动作补 reason（T6，platform_check --actions 清零）"
       }
     },
     {
@@ -19172,10 +19172,10 @@
         "meta/tests/architecture/test_numbering_declarations.py"
       ],
       "last_change": {
-        "commit": "063d2f29",
-        "date": "2026-12-24",
+        "commit": "6780554b",
+        "date": "2026-12-26",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(meta): W6 identity convergence — canonical/alt migration + I3 unique index planner"
+        "subject": "fix(expense): 29 条 expense_* 带 handler 动作补 reason（T6，platform_check --actions 清零）"
       }
     },
     {
@@ -19200,10 +19200,10 @@
         "meta/tests/service/field/test_field_policy.py"
       ],
       "last_change": {
-        "commit": "063d2f29",
-        "date": "2026-12-24",
+        "commit": "6780554b",
+        "date": "2026-12-26",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(meta): W6 identity convergence — canonical/alt migration + I3 unique index planner"
+        "subject": "fix(expense): 29 条 expense_* 带 handler 动作补 reason（T6，platform_check --actions 清零）"
       }
     },
     {
@@ -19236,10 +19236,10 @@
         "meta/tests/service/field/test_field_policy.py"
       ],
       "last_change": {
-        "commit": "063d2f29",
-        "date": "2026-12-24",
+        "commit": "6780554b",
+        "date": "2026-12-26",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(meta): W6 identity convergence — canonical/alt migration + I3 unique index planner"
+        "subject": "fix(expense): 29 条 expense_* 带 handler 动作补 reason（T6，platform_check --actions 清零）"
       }
     },
     {
@@ -19292,10 +19292,10 @@
         "meta/tests/service/deletion/test_deletion_service.py"
       ],
       "last_change": {
-        "commit": "063d2f29",
-        "date": "2026-12-24",
+        "commit": "6780554b",
+        "date": "2026-12-26",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(meta): W6 identity convergence — canonical/alt migration + I3 unique index planner"
+        "subject": "fix(expense): 29 条 expense_* 带 handler 动作补 reason（T6，platform_check --actions 清零）"
       }
     },
     {
@@ -19323,10 +19323,10 @@
         "meta/tests/service/field/test_field_policy.py"
       ],
       "last_change": {
-        "commit": "063d2f29",
-        "date": "2026-12-24",
+        "commit": "6780554b",
+        "date": "2026-12-26",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(meta): W6 identity convergence — canonical/alt migration + I3 unique index planner"
+        "subject": "fix(expense): 29 条 expense_* 带 handler 动作补 reason（T6，platform_check --actions 清零）"
       }
     },
     {
@@ -19351,10 +19351,10 @@
         "meta/tests/service/deletion/test_deletion_service.py"
       ],
       "last_change": {
-        "commit": "063d2f29",
-        "date": "2026-12-24",
+        "commit": "6780554b",
+        "date": "2026-12-26",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(meta): W6 identity convergence — canonical/alt migration + I3 unique index planner"
+        "subject": "fix(expense): 29 条 expense_* 带 handler 动作补 reason（T6，platform_check --actions 清零）"
       }
     },
     {
@@ -19414,10 +19414,10 @@
         "meta/tests/service/approval/test_approval_flow_all.py"
       ],
       "last_change": {
-        "commit": "063d2f29",
-        "date": "2026-12-24",
+        "commit": "6780554b",
+        "date": "2026-12-26",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(meta): W6 identity convergence — canonical/alt migration + I3 unique index planner"
+        "subject": "fix(expense): 29 条 expense_* 带 handler 动作补 reason（T6，platform_check --actions 清零）"
       }
     },
     {
@@ -19447,10 +19447,10 @@
         "meta/tests/service/deletion/test_deletion_service.py"
       ],
       "last_change": {
-        "commit": "063d2f29",
-        "date": "2026-12-24",
+        "commit": "6780554b",
+        "date": "2026-12-26",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(meta): W6 identity convergence — canonical/alt migration + I3 unique index planner"
+        "subject": "fix(expense): 29 条 expense_* 带 handler 动作补 reason（T6，platform_check --actions 清零）"
       }
     },
     {
@@ -19475,10 +19475,10 @@
         "meta/tests/architecture/test_numbering_declarations.py"
       ],
       "last_change": {
-        "commit": "063d2f29",
-        "date": "2026-12-24",
+        "commit": "6780554b",
+        "date": "2026-12-26",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(meta): W6 identity convergence — canonical/alt migration + I3 unique index planner"
+        "subject": "fix(expense): 29 条 expense_* 带 handler 动作补 reason（T6，platform_check --actions 清零）"
       }
     },
     {
@@ -19503,10 +19503,10 @@
         "meta/tests/service/field/test_field_policy.py"
       ],
       "last_change": {
-        "commit": "063d2f29",
-        "date": "2026-12-24",
+        "commit": "6780554b",
+        "date": "2026-12-26",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(meta): W6 identity convergence — canonical/alt migration + I3 unique index planner"
+        "subject": "fix(expense): 29 条 expense_* 带 handler 动作补 reason（T6，platform_check --actions 清零）"
       }
     },
     {
@@ -19531,10 +19531,10 @@
         "meta/tests/service/field/test_field_policy.py"
       ],
       "last_change": {
-        "commit": "063d2f29",
-        "date": "2026-12-24",
+        "commit": "6780554b",
+        "date": "2026-12-26",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(meta): W6 identity convergence — canonical/alt migration + I3 unique index planner"
+        "subject": "fix(expense): 29 条 expense_* 带 handler 动作补 reason（T6，platform_check --actions 清零）"
       }
     },
     {
@@ -19676,10 +19676,10 @@
         "meta/tests/service/deletion/test_deletion_service.py"
       ],
       "last_change": {
-        "commit": "0475b111",
-        "date": "2026-12-18",
+        "commit": "6780554b",
+        "date": "2026-12-26",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(finance): 费控单一事实规范 EX-01~EX-08 收口"
+        "subject": "fix(expense): 29 条 expense_* 带 handler 动作补 reason（T6，platform_check --actions 清零）"
       }
     },
     {
@@ -19704,10 +19704,10 @@
         "meta/tests/service/deletion/test_deletion_service.py"
       ],
       "last_change": {
-        "commit": "063d2f29",
-        "date": "2026-12-24",
+        "commit": "6780554b",
+        "date": "2026-12-26",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(meta): W6 identity convergence — canonical/alt migration + I3 unique index planner"
+        "subject": "fix(expense): 29 条 expense_* 带 handler 动作补 reason（T6，platform_check --actions 清零）"
       }
     },
     {
@@ -19732,10 +19732,10 @@
         "meta/tests/architecture/test_numbering_declarations.py"
       ],
       "last_change": {
-        "commit": "063d2f29",
-        "date": "2026-12-24",
+        "commit": "6780554b",
+        "date": "2026-12-26",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(meta): W6 identity convergence — canonical/alt migration + I3 unique index planner"
+        "subject": "fix(expense): 29 条 expense_* 带 handler 动作补 reason（T6，platform_check --actions 清零）"
       }
     },
     {
@@ -19760,10 +19760,10 @@
         "meta/tests/service/field/test_field_policy.py"
       ],
       "last_change": {
-        "commit": "063d2f29",
-        "date": "2026-12-24",
+        "commit": "6780554b",
+        "date": "2026-12-26",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(meta): W6 identity convergence — canonical/alt migration + I3 unique index planner"
+        "subject": "fix(expense): 29 条 expense_* 带 handler 动作补 reason（T6，platform_check --actions 清零）"
       }
     },
     {
@@ -19788,10 +19788,10 @@
         "meta/tests/service/deletion/test_deletion_service.py"
       ],
       "last_change": {
-        "commit": "063d2f29",
-        "date": "2026-12-24",
+        "commit": "6780554b",
+        "date": "2026-12-26",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(meta): W6 identity convergence — canonical/alt migration + I3 unique index planner"
+        "subject": "fix(expense): 29 条 expense_* 带 handler 动作补 reason（T6，platform_check --actions 清零）"
       }
     },
     {
@@ -19822,10 +19822,10 @@
         "meta/tests/service/field/test_field_policy.py"
       ],
       "last_change": {
-        "commit": "063d2f29",
-        "date": "2026-12-24",
+        "commit": "6780554b",
+        "date": "2026-12-26",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(meta): W6 identity convergence — canonical/alt migration + I3 unique index planner"
+        "subject": "fix(expense): 29 条 expense_* 带 handler 动作补 reason（T6，platform_check --actions 清零）"
       }
     },
     {
@@ -19850,10 +19850,10 @@
         "meta/tests/service/field/test_field_policy.py"
       ],
       "last_change": {
-        "commit": "063d2f29",
-        "date": "2026-12-24",
+        "commit": "6780554b",
+        "date": "2026-12-26",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(meta): W6 identity convergence — canonical/alt migration + I3 unique index planner"
+        "subject": "fix(expense): 29 条 expense_* 带 handler 动作补 reason（T6，platform_check --actions 清零）"
       }
     },
     {
@@ -19912,10 +19912,10 @@
         "meta/tests/service/approval/test_approval_flow_all.py"
       ],
       "last_change": {
-        "commit": "063d2f29",
-        "date": "2026-12-24",
+        "commit": "6780554b",
+        "date": "2026-12-26",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(meta): W6 identity convergence — canonical/alt migration + I3 unique index planner"
+        "subject": "fix(expense): 29 条 expense_* 带 handler 动作补 reason（T6，platform_check --actions 清零）"
       }
     },
     {
@@ -19940,10 +19940,10 @@
         "meta/tests/service/deletion/test_deletion_service.py"
       ],
       "last_change": {
-        "commit": "063d2f29",
-        "date": "2026-12-24",
+        "commit": "6780554b",
+        "date": "2026-12-26",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(meta): W6 identity convergence — canonical/alt migration + I3 unique index planner"
+        "subject": "fix(expense): 29 条 expense_* 带 handler 动作补 reason（T6，platform_check --actions 清零）"
       }
     },
     {
@@ -19968,10 +19968,10 @@
         "meta/tests/architecture/test_numbering_declarations.py"
       ],
       "last_change": {
-        "commit": "063d2f29",
-        "date": "2026-12-24",
+        "commit": "6780554b",
+        "date": "2026-12-26",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(meta): W6 identity convergence — canonical/alt migration + I3 unique index planner"
+        "subject": "fix(expense): 29 条 expense_* 带 handler 动作补 reason（T6，platform_check --actions 清零）"
       }
     },
     {
@@ -19996,10 +19996,10 @@
         "meta/tests/service/field/test_field_policy.py"
       ],
       "last_change": {
-        "commit": "063d2f29",
-        "date": "2026-12-24",
+        "commit": "6780554b",
+        "date": "2026-12-26",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(meta): W6 identity convergence — canonical/alt migration + I3 unique index planner"
+        "subject": "fix(expense): 29 条 expense_* 带 handler 动作补 reason（T6，platform_check --actions 清零）"
       }
     },
     {
@@ -20031,10 +20031,10 @@
         "meta/tests/service/field/test_field_policy.py"
       ],
       "last_change": {
-        "commit": "063d2f29",
-        "date": "2026-12-24",
+        "commit": "6780554b",
+        "date": "2026-12-26",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(meta): W6 identity convergence — canonical/alt migration + I3 unique index planner"
+        "subject": "fix(expense): 29 条 expense_* 带 handler 动作补 reason（T6，platform_check --actions 清零）"
       }
     },
     {

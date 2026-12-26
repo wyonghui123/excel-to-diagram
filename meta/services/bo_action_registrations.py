@@ -1,25 +1,15 @@
-"""
-BO Action 注册模块
+# -*- coding: utf-8 -*-
+"""BO Action 注册模块（组合根）。
 
-提取自 server.py L663-1067（19 个 bo_action_registry.register 调用），
-避免 server.py 过于庞大，同时让 ApplicationBuilder 也能复用。
+[DTBO-13 2026-12-26] 原 server.py L663-1067 的 26 个 Python `bo_action_registry.register`
+注册块已全部声明化：
+- 18 个平台级动作 → meta/config/platform_actions.yaml（批 A–D）
+- 8 个 auth/profile/crud 动作 → meta/config/platform_actions.yaml（续批 6A–6C）
 
-提供 register_all_bo_actions(registry) 函数供：
-1. server.py create_app() 调用（向后兼容）
-2. ApplicationBuilder.with_bo_actions() 调用（新入口）
-
-21 个 Action 分类:
-- 5 个 auth (user.*)
-- 1 个 profile (user.update_profile)
-- 2 个 crud (batch_save, batch_delete)
-- 1 个 business (version.clear_other_current)
-- 2 个 ops (audit.*)
-- 1 个 notification (subscription.create)
-- 4 个 v3.4 function (function.value_help.resolve, function.aggregate.*, function.subscription.list)
-- 3 个 v3.5 enum_type CRUD
-- 2 个 v2.0 allocation (allocation.apply, allocation.split)
-- 1 个 sales_order (sales_order.recalc_header_discount)
-- 3 个 M3 change_request (change_request.approve / .reject / .apply)
+本文件只保留：
+1. `register_all_bo_actions(registry)` 入口：先按声明注册（platform_actions.yaml →
+   meta/schemas/*.yaml 的 action_runtime），再注入动作可用性 provider 与契约校验；
+2. 供 server.py create_app() 与 ApplicationBuilder.with_bo_actions() 复用。
 
 [B1 2026-10-02] 注册尾部执行「注册契约机器校验」（见 meta/core/bo_action_contract.py）：
   idempotent / 前置条件 preconditions / 参数 schema / 返回契约四要件的固化与校验。
@@ -30,7 +20,7 @@ logger = logging.getLogger(__name__)
 
 
 def _register_declared(registry):
-    """[P2-M1 2026-11-22] 按 BO YAML 的 `action_runtime:` 声明注册动作。
+    """[P2-M1 2026-11-22] 按声明注册动作。
 
     声明优先：同 action_ref 若仍有 Python 注册块，后注册会覆盖声明并告警；
     因此迁移完成的动作必须从本文件删除对应注册块（棘轮测试守住）。
@@ -52,284 +42,8 @@ def register_all_bo_actions(registry=None):
         from meta.core.bo_action_registry import bo_action_registry
         registry = bo_action_registry
 
-    # 声明优先：先按 YAML `action_runtime:` 注册，再由下方 Python 块补齐存量动作
+    # 声明注册：platform_actions.yaml → meta/schemas/*.yaml 的 action_runtime
     _register_declared(registry)
-
-    # ==================== Imports（懒加载以避免循环依赖） ====================
-    from meta.services.user_authenticate import user_authenticate_handler
-    from meta.services.user_logout import user_logout_handler
-    from meta.services.user_get_current import user_get_current_handler
-    from meta.services.user_change_password import user_change_password_handler
-    from meta.services.user_update_profile import user_update_profile_handler
-    from meta.services.draft_batch_save import batch_save_handler
-    from meta.services.user_reset_password import user_reset_password_handler
-    from meta.services.batch_delete import batch_delete_handler
-
-    # v3.2: action_handlers / v3.4 Function / v3.5 enum_type / allocation /
-    # audit.* / subscription.create / amount.recalc 已迁至 platform_actions.yaml
-    # （DTBO-13 批 A/B/C）。
-
-    # M3 变更申请动作：已迁至 change_request.yaml 的 action_runtime 声明（P2-M2-B5）
-
-    # M1 需求入口审批动作：已迁至 service_request.yaml / requisition.yaml 的
-    # action_runtime 声明（P2-M2-B5）
-
-    # 销售合同审批决策 / 采购合同审批决策·取价·期次开票 / 供应商寻源建单
-    # / 销售报价转化与状态推进：已迁至对应 BO YAML 的 action_runtime 声明（P2-M2-B1）
-
-    # 销售退货订单建单 / 可退行清单：已迁至 sales_order.yaml 的 action_runtime 声明（P2-M2-B2）
-    # 供应商寄售消耗 / 结算动作：已迁至 consignment_*.yaml 的 action_runtime 声明（P2-M2-B3）
-
-    # MDM-P1 主数据合并审批动作：已迁至 party.yaml 的 action_runtime 声明（P2-M2-B5）
-
-    # S8 销售发票动作：已迁至 customer_invoice.yaml 的 action_runtime 声明（P2-M2-B3）
-
-    # W5 采购发票动作：已迁至 vendor_invoice.yaml 的 action_runtime 声明（P2-M2-B3）
-
-    # M4 调拨单 / 调拨发货单动作：已迁至 transfer_order.yaml / transfer_shipment.yaml
-    # 的 action_runtime 声明（P2-M2-B2）
-
-    # W14 盘点更正动作：已迁至 inventory_count.yaml 的 action_runtime 声明（P2-M2-B5）
-
-    # G15 ETO P2-2 项目结构基线 + S1/S3 单据流 derive/reverse 4 个动作
-    # 已迁至 platform_actions.yaml（DTBO-13 批 D）。
-
-    # ==================== 1-5: 用户认证 (auth) ====================
-    registry.register(
-        'user.authenticate',
-        user_authenticate_handler,
-        governance='none',
-        description='用户登录认证',
-        object_type='user',
-        category='auth',
-        input_schema={
-            'type': 'object',
-            'required': ['username', 'password'],
-            'properties': {
-                'username': {'type': 'string', 'minLength': 1},
-                'password': {'type': 'string', 'minLength': 1},
-            }
-        },
-        output_schema={
-            'type': 'object',
-            'properties': {
-                'token': {'type': 'string'},
-                'user': {'type': 'object'},
-            }
-        },
-        requires_auth=False,
-        idempotent=True,
-    )
-    registry.register(
-        'user.logout',
-        user_logout_handler,
-        governance='none',
-        description='用户登出（token 加入黑名单）',
-        object_type='user',
-        category='auth',
-        requires_auth=True,
-        idempotent=True,
-    )
-    registry.register(
-        'user.get_current',
-        user_get_current_handler,
-        governance='none',
-        description='获取当前登录用户信息',
-        object_type='user',
-        category='auth',
-        requires_auth=True,
-        idempotent=True,
-    )
-    registry.register(
-        'user.change_password',
-        user_change_password_handler,
-        governance='audit',
-        description='修改当前用户密码',
-        object_type='user',
-        category='auth',
-        input_schema={
-            'type': 'object',
-            'required': ['old_password', 'new_password'],
-            'properties': {
-                'old_password': {'type': 'string'},
-                'new_password': {'type': 'string', 'minLength': 6},
-            }
-        },
-        requires_auth=True,
-        idempotent=False,
-    )
-    registry.register(
-        'user.update_profile',
-        user_update_profile_handler,
-        governance='audit',
-        description='更新当前用户个人信息（display_name/email/locale/timezone 等）',
-        object_type='user',
-        category='profile',
-        input_schema={
-            'type': 'object',
-            'properties': {
-                'display_name': {'type': 'string'},
-                'email': {'type': 'string', 'format': 'email'},
-                'locale': {'type': 'string'},
-                'timezone': {'type': 'string'},
-                'date_style': {'type': 'string'},
-                'time_style': {'type': 'string'},
-                'hour_cycle': {'type': 'string'},
-            }
-        },
-        requires_auth=True,
-        idempotent=True,
-    )
-
-    # ==================== 6-7: CRUD 批量 ====================
-    registry.register(
-        'batch_save',  # 命名建议: 后续可改为 'draft.batch_save' (v3.2)
-        batch_save_handler,
-        governance='audit',
-        description='草稿批量保存（支持 is_new/create+update）',
-        object_type='*',
-        category='crud',
-        input_schema={
-            'type': 'object',
-            'required': ['object_type', 'drafts'],
-            'properties': {
-                'object_type': {'type': 'string'},
-                'drafts': {
-                    'type': 'array',
-                    'items': {
-                        'type': 'object',
-                        'properties': {
-                            'row_id': {'type': ['string', 'integer']},
-                            'is_new': {'type': 'boolean'},
-                            'fields': {'type': 'object'},
-                        }
-                    }
-                },
-            }
-        },
-        requires_auth=True,
-        idempotent=False,
-    )
-    registry.register(
-        'batch_delete',
-        batch_delete_handler,
-        governance='audit',
-        description='批量删除（任意 object_type, 与 batch_save 对称）',
-        object_type='*',
-        category='crud',
-        input_schema={
-            'type': 'object',
-            'required': ['object_type', 'ids'],
-            'properties': {
-                'object_type': {'type': 'string'},
-                'ids': {'type': 'array', 'items': {'type': 'integer'}},
-                'force': {'type': 'boolean', 'default': False},
-            }
-        },
-        requires_auth=True,
-        idempotent=False,
-    )
-
-    # ==================== 8-9: 审计 (ops, admin) ====================
-    registry.register(
-        'user.reset_password',
-        user_reset_password_handler,
-        governance='audit',
-        description='管理员重置指定用户密码（强制 must_change_password=1）',
-        object_type='user',
-        category='auth',
-        input_schema={
-            'type': 'object',
-            'required': ['user_id', 'new_password'],
-            'properties': {
-                'user_id': {'type': 'integer'},
-                'new_password': {'type': 'string', 'minLength': 6},
-            }
-        },
-        output_schema={
-            'type': 'object',
-            'properties': {
-                'user_id': {'type': 'integer'},
-                'must_change_password': {'type': 'boolean'},
-            }
-        },
-        requires_auth=True,
-        requires_admin=True,
-        idempotent=True,
-        visibility='important',
-    )
-    # ==================== 7-9: 运维 (audit) ====================
-    # 已迁至 platform_actions.yaml（DTBO-13 批 C）。
-
-    # ==================== 10: 订阅 ====================
-    # 已迁至 platform_actions.yaml（DTBO-13 批 C）。
-
-    # ==================== 11: 业务 (version internal trigger) ====================
-    # 已迁至 platform_actions.yaml（DTBO-13 批 C）。
-
-    # ==================== 12-15: v3.4 Function (4 个读操作) ====================
-    # 已迁至 platform_actions.yaml（DTBO-13 批 A）。
-
-    # ==================== 16-18: v3.5 enum_type CRUD (admin 限定) ====================
-    # 已迁至 platform_actions.yaml（DTBO-13 批 B）。
-
-    # ==================== 20-21: 拆分 / 分摊 (规则模型二期 P7/M7) ====================
-    # 已迁至 platform_actions.yaml（DTBO-13 批 B）。
-
-    # ==================== 22 / 22a: 抬头折扣重算 + 退货建单 / 可退行 ====================
-    # 已迁至 sales_order.yaml 的 action_runtime 声明（P2-M2-B2）。
-
-    # ==================== 22c: 通用金额重算（四类单据共用） ====================
-    # 已迁至 platform_actions.yaml（DTBO-13 批 C）。
-
-    # ==================== 22b: 开票计划补跑 ====================
-    # 已迁至 sales_order.yaml 的 action_runtime 声明（P2-M2-B2）。
-
-    # ==================== 23-29: 变更申请 / 需求入口审批 ====================
-    # change_request 3 个 + service_request / requisition 4 个动作已迁至
-    # change_request.yaml / service_request.yaml / requisition.yaml 的
-    # action_runtime 声明（P2-M2-B5）。
-
-    # 采购订单审批 / 需求转单 / 内部派发已迁至 purchase_order.yaml 的 action_runtime 声明
-
-    # ==================== 商务域审批 / 取价 / 寻源 / 期次开票 ====================
-    # 销售合同审批、采购合同审批·行取价·期次开票、供应商寻源建单
-    # 已迁至 sales_contract.yaml / purchase_contract.yaml / supplier_negotiation.yaml
-    # 的 action_runtime 声明（P2-M2-B1）。
-
-    # ==================== 32: 采购订单需求转单（M3） ====================
-    # 已迁至 purchase_order.yaml 的 action_runtime 声明
-
-    # ==================== 33-37: 收货单（M3） ====================
-    # 5 个动作已迁至 receipt.yaml 的 action_runtime 声明
-
-    # ==================== 37-45: 调拨单 / 调拨发货单（M4） ====================
-    # 11 个调拨单动作 + 3 个发货单动作已迁至 transfer_order.yaml /
-    # transfer_shipment.yaml 的 action_runtime 声明（P2-M2-B2）。
-
-    # ==================== 37-38: 项目结构基线（G15 ETO P2-2） ====================
-    # 已迁至 platform_actions.yaml（DTBO-13 批 D）。
-
-    # ==================== 39: 销售发票（S8 Wave A/B/C/D） ====================
-    # 11 个动作已迁至 customer_invoice.yaml 的 action_runtime 声明（P2-M2-B3）。
-
-    # ==================== 40: 采购发票三单匹配（W5） ====================
-    # 8 个动作已迁至 vendor_invoice.yaml 的 action_runtime 声明（P2-M2-B3）。
-
-    # ==================== 单据流 derive / reverse（§9.3.13 S1/S3） ====================
-    # 已迁至 platform_actions.yaml（DTBO-13 批 D）。
-
-    # ==================== W14: 盘点更正（R-VI-60） ====================
-    # 已迁至 inventory_count.yaml 的 action_runtime 声明（P2-M2-B5）。
-
-    # ==================== 41-45: 销售报价转化 / 状态推进 / 审批 / 行拒绝 ====================
-    # convert / revise / renew / copy / submit / accept / withdraw / cancel / reject /
-    # approve / approval_reject / expire_stale / margin_preview / 行拒绝
-    # 已迁至 sales_quotation.yaml 与 sales_quotation_line.yaml 的 action_runtime 声明（P2-M2-B1）。
-
-    # ==================== 平台级 Case（K4/K5） ====================
-    # 15 个动作已迁至 case.yaml 的 action_runtime 声明（P2-M2-B4）；
-    # 动作可用性仍由 case_action_policy 注入。
 
     # [K10a 2026-11-20] 详情动作可用性 provider（Case 领域状态规则）
     try:
@@ -347,10 +61,6 @@ def register_all_bo_actions(registry=None):
     except Exception as e:  # noqa: BLE001
         logger.warning("[BO Action] KB Article 动作可用性注册失败: %s", str(e))
 
-    # ==================== 41-48: 供应商寄售消耗 / 结算 ====================
-    # 8 个动作已迁至 consignment_consumption.yaml / consignment_settlement.yaml
-    # 的 action_runtime 声明（P2-M2-B3）。
-
     # [CUSTOMER_CONSIGNMENT 2026-11-21] 客户寄售消耗动作（create/confirm/reverse/
     #   generate_invoice）；动作在 YAML ui_view_config 中声明，元数据契约要求
     #   registry 可解析，故随 register_all_bo_actions 一并注册。
@@ -358,9 +68,6 @@ def register_all_bo_actions(registry=None):
         register_customer_consignment_actions,
     )
     register_customer_consignment_actions(registry)
-
-    # ==================== MDM-P1: 主数据整单合并审批（FR-7） ====================
-    # 2 个动作已迁至 party.yaml 的 action_runtime 声明（P2-M2-B5）。
 
     logger.info(f"[BO Action] Registered {len(registry.list_ids())} business action(s)")
 

@@ -573,3 +573,184 @@ actions:
     requires_auth: false
     idempotent: true
     operation_type: action
+
+  # ---- 批 6A: 用户认证（auth 4 个，DTBO-13 续批） ----
+  - action_ref: user.authenticate
+    handler: meta.services.user_authenticate:user_authenticate_handler
+    description: 用户登录认证
+    object_type: user
+    category: auth
+    governance: none
+    input_schema:
+      type: object
+      required:
+        - username
+        - password
+      properties:
+        username:
+          type: string
+          minLength: 1
+        password:
+          type: string
+          minLength: 1
+    output_schema:
+      type: object
+      properties:
+        token:
+          type: string
+        user:
+          type: object
+    requires_auth: false
+    idempotent: true
+
+  - action_ref: user.logout
+    handler: meta.services.user_logout:user_logout_handler
+    description: 用户登出（token 加入黑名单）
+    object_type: user
+    category: auth
+    governance: none
+    requires_auth: true
+    idempotent: true
+
+  - action_ref: user.get_current
+    handler: meta.services.user_get_current:user_get_current_handler
+    description: 获取当前登录用户信息
+    object_type: user
+    category: auth
+    governance: none
+    requires_auth: true
+    idempotent: true
+
+  - action_ref: user.change_password
+    handler: meta.services.user_change_password:user_change_password_handler
+    description: 修改当前用户密码
+    object_type: user
+    category: auth
+    governance: audit
+    input_schema:
+      type: object
+      required:
+        - old_password
+        - new_password
+      properties:
+        old_password:
+          type: string
+        new_password:
+          type: string
+          minLength: 6
+    requires_auth: true
+    idempotent: false
+
+  # ---- 批 6B: 个人资料 / 管理员重置密码 ----
+  - action_ref: user.update_profile
+    handler: meta.services.user_update_profile:user_update_profile_handler
+    description: 更新当前用户个人信息（display_name/email/locale/timezone 等）
+    object_type: user
+    category: profile
+    governance: audit
+    input_schema:
+      type: object
+      properties:
+        display_name:
+          type: string
+        email:
+          type: string
+          format: email
+        locale:
+          type: string
+        timezone:
+          type: string
+        date_style:
+          type: string
+        time_style:
+          type: string
+        hour_cycle:
+          type: string
+    requires_auth: true
+    idempotent: true
+
+  - action_ref: user.reset_password
+    handler: meta.services.user_reset_password:user_reset_password_handler
+    description: 管理员重置指定用户密码（强制 must_change_password=1）
+    object_type: user
+    category: auth
+    governance: audit
+    input_schema:
+      type: object
+      required:
+        - user_id
+        - new_password
+      properties:
+        user_id:
+          type: integer
+        new_password:
+          type: string
+          minLength: 6
+    output_schema:
+      type: object
+      properties:
+        user_id:
+          type: integer
+        must_change_password:
+          type: boolean
+    requires_auth: true
+    requires_admin: true
+    idempotent: true
+    visibility: important
+
+  # ---- 批 6C: CRUD 批量入口（object_type='*' 跨对象复用） ----
+  - action_ref: batch_save
+    handler: meta.services.draft_batch_save:batch_save_handler
+    description: 草稿批量保存（支持 is_new/create+update）
+    object_type: '*'
+    category: crud
+    governance: audit
+    reason: 通用批量入口，跨对象复用，需在组合根统一校验 object_type 并调用 BO 批量保存
+    input_schema:
+      type: object
+      required:
+        - object_type
+        - drafts
+      properties:
+        object_type:
+          type: string
+        drafts:
+          type: array
+          items:
+            type: object
+            properties:
+              row_id:
+                type:
+                  - string
+                  - integer
+              is_new:
+                type: boolean
+              fields:
+                type: object
+    requires_auth: true
+    idempotent: false
+
+  - action_ref: batch_delete
+    handler: meta.services.batch_delete:batch_delete_handler
+    description: 批量删除（任意 object_type, 与 batch_save 对称）
+    object_type: '*'
+    category: crud
+    governance: audit
+    reason: 通用批量入口，跨对象复用，需在组合根统一校验 object_type 并执行强制/级联删除策略
+    input_schema:
+      type: object
+      required:
+        - object_type
+        - ids
+      properties:
+        object_type:
+          type: string
+        ids:
+          type: array
+          items:
+            type: integer
+        force:
+          type: boolean
+          default: false
+    requires_auth: true
+    idempotent: false

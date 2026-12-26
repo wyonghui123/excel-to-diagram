@@ -52,15 +52,31 @@ BATCH_D = {
     'doc_flow.reverse',
 }
 
-#: 全部迁入 platform_actions.yaml 的 18 个动作
-ALL_PLATFORM = BATCH_A | BATCH_B | BATCH_C | BATCH_D
-
-#: 仍保留在 bo_action_registrations.py 的 8 个 Python 注册块（auth/crud）
-PYTHON_BLOCKS_KEPT = {
-    'user.authenticate', 'user.logout', 'user.get_current',
-    'user.change_password', 'user.update_profile',
-    'batch_save', 'batch_delete', 'user.reset_password',
+#: 续批 6A（DTBO-13）迁移的 4 个 auth 动作
+BATCH_6A = {
+    'user.authenticate',
+    'user.logout',
+    'user.get_current',
+    'user.change_password',
 }
+
+#: 续批 6B（DTBO-13）迁移的 2 个个人资料/管理员动作
+BATCH_6B = {
+    'user.update_profile',
+    'user.reset_password',
+}
+
+#: 续批 6C（DTBO-13）迁移的 2 个 CRUD 批量入口
+BATCH_6C = {
+    'batch_save',
+    'batch_delete',
+}
+
+#: 全部迁入 platform_actions.yaml 的 26 个动作（批 A–D 18 + 续批 6A–6C 8）
+ALL_PLATFORM = BATCH_A | BATCH_B | BATCH_C | BATCH_D | BATCH_6A | BATCH_6B | BATCH_6C
+
+#: 仍保留在 bo_action_registrations.py 的 Python 注册块（续批 6A–6C 后清空）
+PYTHON_BLOCKS_KEPT = set()
 
 
 class _Recorder:
@@ -94,10 +110,15 @@ def test_platform_declarations_cover_batch_d():
     assert BATCH_D <= declared
 
 
+def test_platform_declarations_cover_batch_6():
+    declared = {d.action_ref for d in load_platform_declarations()}
+    assert (BATCH_6A | BATCH_6B | BATCH_6C) <= declared
+
+
 def test_platform_declarations_exact_set():
     declared = [d.action_ref for d in load_platform_declarations()]
     assert set(declared) == ALL_PLATFORM
-    assert len(declared) == len(set(declared)) == 18
+    assert len(declared) == len(set(declared)) == 26
 
 
 def test_platform_order_is_deterministic():
@@ -243,6 +264,50 @@ def test_register_metadata_matches_legacy_for_batch_d():
     assert reverse['input_schema']['properties']['mode']['enum'] == [
         'cancel', 'partial', 'update', 'compensate', 'none']
     assert reverse['idempotent'] is True
+
+
+def test_register_metadata_matches_legacy_for_batch_6():
+    recorder = _Recorder()
+    register_declared_actions(recorder)
+
+    auth = recorder.calls['user.authenticate']
+    assert auth['object_type'] == 'user'
+    assert auth['category'] == 'auth'
+    assert auth['governance'] == 'none'
+    assert auth['requires_auth'] is False
+    assert auth['idempotent'] is True
+    assert auth['input_schema']['required'] == ['username', 'password']
+    assert auth['output_schema']['properties']['token'] == {'type': 'string'}
+
+    logout = recorder.calls['user.logout']
+    assert logout['requires_auth'] is True
+    assert logout['idempotent'] is True
+
+    change = recorder.calls['user.change_password']
+    assert change['governance'] == 'audit'
+    assert change['input_schema']['properties']['new_password'] == {
+        'type': 'string', 'minLength': 6}
+
+    profile = recorder.calls['user.update_profile']
+    assert profile['category'] == 'profile'
+    assert profile['input_schema']['properties']['email'] == {
+        'type': 'string', 'format': 'email'}
+
+    reset = recorder.calls['user.reset_password']
+    assert reset['requires_admin'] is True
+    assert reset['visibility'] == 'important'
+    assert reset['input_schema']['required'] == ['user_id', 'new_password']
+
+    batch_save = recorder.calls['batch_save']
+    assert batch_save['object_type'] == '*'
+    assert batch_save['category'] == 'crud'
+    assert batch_save['governance'] == 'audit'
+    assert batch_save['input_schema']['required'] == ['object_type', 'drafts']
+
+    batch_delete = recorder.calls['batch_delete']
+    assert batch_delete['object_type'] == '*'
+    assert batch_delete['input_schema']['properties']['force'] == {
+        'type': 'boolean', 'default': False}
 
 
 @pytest.fixture(scope='module')

@@ -1187,21 +1187,22 @@ validation_guards:
 | # | 待办 | 现状 / 入口 | 建议 |
 |---|---|---|---|
 | T1 | **DTBO-15 降级条文未落规范正文**（§13.11.1 裁决「规范条文，零代码」）：要求草稿态用 `category: draft` 声明 + 一行「draft 不进业务统计口径」口径约定 | **已落地**：`meta/schemas/README.md` 新增「状态机与草稿态声明规范（DTBO-15 降级条文，零代码）」节（4 条：草稿态声明 / 两套词表不混用 / 统计口径 / 既有守卫） | 已关闭（零代码，纯文档条文） |
-| T2 | DTBO-13 保留的 8 个 Python 块（auth 5 + profile 1 + crud 2）白名单到期 | `domain_tx_bo_baselines.yaml` `platform_action_python_blocks`，`expires_on: 2027-06-30` | 细化方案见 **§13.14 T2**（续批 6A–6C 声明化，或带 owner 续期） |
+| T2 | DTBO-13 保留的 8 个 Python 块（auth 5 + profile 1 + crud 2）白名单到期 | **已落地**：续批 6A–6C 迁至 `platform_actions.yaml`（共 26 条），`bo_action_registrations.py` 80 行 / 0 次 register，白名单清空 | 已关闭（方案见 §13.14.1） |
 | T3 | D3 处置 (a)：域服务入口补挂 `apply_defaults` | 未立项；customer_invoice 7 处 `invoice_date` setdefault 仍留 handler | 细化方案见 **§13.14 T3**（需先立项验证，中风险） |
 | T4 | `$org.id` 伪变量 TBD | `meta/core/pseudo_variables.py` 注释登记；`PSEUDO_VARIABLES` 不含 | 细化方案见 **§13.14 T4** |
 | T5 | DTBO-17 采用率目标 `target: 10` 未达（当前 2 条） | `domain_tx_bo_governance.yaml` `default_rules`；棘轮 `min_count: 2` 守底 | 细化方案见 **§13.14 T5**（三批迁移 + `min_count` 同步上调） |
-| T6 | `platform_check --actions` 29 条 `expense_*` reason 报错 | 既有状态（本批未触碰 expense YAML/声明） | 细化方案见 **§13.14 T6**（(a) 删 handler 交通用执行器 / (b) 补 reason） |
+| T6 | `platform_check --actions` 29 条 `expense_*` reason 报错 | **已落地**：`6780554b` 8 个 `expense_*.yaml` 29 条动作补 `reason`（均为业务副作用 handler，走 (b) 口径），`--actions` 0 ERROR | 已关闭（方案见 §13.14.5） |
 
 ### 13.14 遗留待办细化方案（T2–T6，2026-12-26，待排期实施）
 
 > 口径：T1 已关闭（`meta/schemas/README.md` 状态机与草稿态声明规范节）；
-> 本节只做方案细化，不改代码。建议排期：**T6 → T2 → T5 → T4 → T3**
+> T2 已落地（续批 6A–6C 声明化，platform_actions.yaml 26 条 / 白名单清空）；T6 已落地（expense_* 29 条补 reason）。
+> 建议排期：**T6 → T2 → T5 → T4 → T3**
 > （先清存量 ERROR 与到期风险，再做采用率，最后立项中风险项）。
 > 每项遵循 §13.13 同一纪律：worktree 独立分支、逐批 commit、逐批验收/回滚、
 > 改测试须 `rule_catalog --write`、新增测试走 `python d:/filework/test.py`。
 
-#### 13.14.1 T2 —— DTBO-13 续批 6：剩余 8 个 Python 块声明化
+#### 13.14.1 T2 —— DTBO-13 续批 6：剩余 8 个 Python 块声明化（**已落地 2026-12-26**）
 
 | 项 | 内容 |
 |---|---|

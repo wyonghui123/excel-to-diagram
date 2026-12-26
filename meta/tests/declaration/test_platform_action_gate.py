@@ -8,11 +8,8 @@ from meta.tools import domain_tx_bo_gate as gate
 
 ROOT = Path(__file__).resolve().parents[3]
 
-KEPT_PYTHON_BLOCKS = {
-    'user.authenticate', 'user.logout', 'user.get_current',
-    'user.change_password', 'user.update_profile',
-    'batch_save', 'batch_delete', 'user.reset_password',
-}
+#: 续批 6A–6C 后 bo_action_registrations.py 已无 Python 注册块，白名单为空
+KEPT_PYTHON_BLOCKS = set()
 
 VALID_PLATFORM_YAML = (
     'version: 1\n'

@@ -7,7 +7,7 @@
 ## （根目录） (514)
 
 - [平台分层与业务域轴细化 Spec（域清单补全 + 前端分层）](spec-platform-layering-domain-axis-refinement-2026-12-04.md) · 1016 行 · 2026-12-26
-- [领域事务/业务流程级 BO 层单一事实收口规格（DTBO，v1，2026-12-24）](spec-domain-transaction-bo-ssot-2026-12-24.md) · 1259 行 · 2026-12-26
+- [领域事务/业务流程级 BO 层单一事实收口规格（DTBO，v1，2026-12-24）](spec-domain-transaction-bo-ssot-2026-12-24.md) · 1260 行 · 2026-12-26
 - [平台流程/任务/案例/事件对象模型单一事实规格（PTOM，v1，2026-12-24）](spec-platform-task-case-workflow-model-2026-12-24.md) · 1958 行 · 2026-12-25
 - [Spec：租户防线通用化到全部 BO 类型 + 身份声明单一事实审视](spec-tenant-bo-generalization-2026-12-24.md) · 774 行 · 2026-12-24
 - [Spec：租户旧防线失效收口（应用层隔离强硬化）](spec-tenant-defense-hardening-2026-12-23.md) · 223 行 · 2026-12-23
