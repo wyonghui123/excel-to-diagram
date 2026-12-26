@@ -10,7 +10,7 @@
 
 ## 1. 实测基线（2026-12-18 扫描）
 
-扫描范围：`meta/tests/**/test_*.py` 共 **1647** 个文件（2026-12-20 复核）；PG 就绪白名单已扩至 **1674** 个文件（按目录分批追加，见 §11；2026-12-23 批 80 清理 2 条重复登记、批 83 新增 2 个租户守卫文件、批 84 新增 2 个 omni/租户守卫文件、批 85 新增 16 个小文件、批 86 新增 4 个核心/契约文件、批 87 新增 6 个小文件、批 88 新增 2 个 inventory doubles 候选、批 89 新增 13 个 schema 类型修复后候选、批 90 新增 11 个小文件候选、批 91 新增 4 个候选、批 92 新增 2 个候选、批 93 新增 8 个候选、批 94 新增 11 个候选、批 95 新增 11 个候选、批 96 新增 11 个候选、批 97 新增 11 个候选、批 98 新增 12 个候选、批 99 新增 11 个候选、批 100 新增 12 个候选、批 101 新增 13 个候选、批 102 新增 4 个候选、批 103 新增 11 个候选；初始基线为 5 个文件 247 passed / 1 既有无关失败 / 11 skipped）。
+扫描范围：`meta/tests/**/test_*.py` 共 **1647** 个文件（2026-12-20 复核）；PG 就绪白名单已扩至 **1681** 个文件（按目录分批追加，见 §11；2026-12-23 批 80 清理 2 条重复登记、批 83 新增 2 个租户守卫文件、批 84 新增 2 个 omni/租户守卫文件、批 85 新增 16 个小文件、批 86 新增 4 个核心/契约文件、批 87 新增 6 个小文件、批 88 新增 2 个 inventory doubles 候选、批 89 新增 13 个 schema 类型修复后候选、批 90 新增 11 个小文件候选、批 91 新增 4 个候选、批 92 新增 2 个候选、批 93 新增 8 个候选、批 94 新增 11 个候选、批 95 新增 11 个候选、批 96 新增 11 个候选、批 97 新增 11 个候选、批 98 新增 12 个候选、批 99 新增 11 个候选、批 100 新增 12 个候选、批 101 新增 13 个候选、批 102 新增 4 个候选、批 103 新增 11 个候选、批 104 新增 7 个候选；初始基线为 5 个文件 247 passed / 1 既有无关失败 / 11 skipped）。
 
 ### 1.1 目录分布（文件数 / 含 SQLite 依赖数）
 
@@ -1482,6 +1482,23 @@
   - SQLite（可信分组，目标文件全部用例跑完且 0 failed / 0 error / 0 skip）：GB 94T（目标 `pii_reveal_all` 47P、`rule_center_api` 32P 绿；组内 9 红全部归属上文淘汰文件）、GD 50T/33P/17S（`e2e_tree_to_list` 7P、`omni_after_sale_p0` 15P、`concurrent_load` 4P、`index_effectiveness` 7P 绿；17S 为 3 个环境 gate skip 文件）、GE 42T/33P/9E（`enrichment_and_search` 6P、`platformization_p1` 11P 绿；9E 全属 `event_outbox_poc4`）、GJ 82T/82P（`party_group_wiring` 18P、`party_status_wiring` 31P、`request_data_source_binding` 33P 绿）；登记后复跑 GJ 三文件 SQLite **82 passed / 0 skipped**（124s，trusted），确认登记不影响 SQLite 侧执行。
   - `lint_tests.py --changed`：本批仅改 `meta/core/db_backends.py` 与计划文档（无变更测试文件），high=0 / medium=0 / low=0。
 
+### P2 第一百零四批（2026-12-26）：SQLite 直连迁移/e2e/员工自助/主数据套件整文件登记（7 文件闭环）
+
+- **环境与性能**：worktree `d:/filework/p2b104-worktree`（分支 `p2b104-main`，基于 main `9dd2b677`）、PG 槽位 15/端口 3070；SQLite 端口 3071–3077，分组并发 ≤2、单组墙钟 540s。基线库复用 worktree 本地 `base_test_wt104.db`（复制 main `base_test.db` + 跑 8 个迁移补 15 张缺失表 + 写入 worktree 指纹守卫行）。候选池：SQLite 标记扫描仅剩 9 个真实候选（批 101–103 淘汰不重试，主池接近枯竭），另以宽口径扫描（`sqlite` 关键字 / 间接夹具标记）补充 2 个候选（`e2e/test_write_scope_e2e.py`、`service/package/test_rule_package_delivery_service.py`），全批共试跑 11 个候选。
+- **根因聚类与处置（7 文件整文件 sqlite-only 登记）**：
+  1. **迁移函数 `migrate(db_path)` / `verify(db_path)` 直连临时 SQLite 文件（2 文件）**：`migrations/test_supplier_uninvoiced_open_line_view.py`、`migrations/test_supplier_uninvoiced_view.py`。
+  2. **tempfile `.db` + `filter_variant_api._init_table` / `_execute_query` SQLite 内部建表 e2e（2 文件）**：`e2e/test_browser_e2e.py`、`e2e/test_filter_e2e.py`。
+  3. **`sqlite3.connect` 直连临时库 e2e（1 文件）**：`e2e/test_write_scope_e2e.py`。
+  4. **`sqlite3.connect` + `get_data_source('sqlite')` 副本库（1 文件）**：`service/employee/test_employee_self_service_service.py`。
+  5. **`sqlite3.connect` + `shared.schema_subset` 手写 SQLite 夹具（1 文件）**：`test_tm_masterdata_followup.py`。
+- **试跑淘汰（SQLite 基线红，不重试）**：
+  - `service/app/test_app_db_routing.py`（2 红：platform 回退断言漂移）；`e2e/test_supplier_sourcing_e2e.py`（9 红：ON CONFLICT 约束漂移）；`service/resource/test_resource_domain_schema.py`（28P/4 红，批 103 留下的未试跑项本批已试跑并淘汰）；`service/package/test_rule_package_delivery_service.py`（13P/6 红）。
+- **纳入（7）**：`meta/tests/migrations/test_supplier_uninvoiced_open_line_view.py`、`meta/tests/migrations/test_supplier_uninvoiced_view.py`、`meta/tests/e2e/test_browser_e2e.py`、`meta/tests/e2e/test_filter_e2e.py`、`meta/tests/e2e/test_write_scope_e2e.py`、`meta/tests/service/employee/test_employee_self_service_service.py`、`meta/tests/test_tm_masterdata_followup.py`；白名单唯一数 1674 → **1681**；`SQLITE_ONLY_TESTS` 2387 → **2394**（本批无纯逻辑双绿文件，PG 侧全部显式 skip）。
+- **验证**：
+  - PG（7 文件合跑，槽 15/端口 3070）：**0 passed / 151 skipped / 0 failed / 0 error**（69.3s，exit 0，trusted；151 skipped = 7 个整文件 sqlite-only 登记的全部用例）。
+  - SQLite（可信分组，均 trusted）：sqA 30T/30P（open_line_view 9P、uninvoiced_view 11P、browser_e2e 10P）、sqB 53T/42P/11F（filter_e2e 10P 绿；11 红全部归属淘汰的 app_db_routing 2 红 + supplier_sourcing_e2e 9 红）、sqC 84T/80P/4F（employee_self_service 52P 绿；4 红归属淘汰的 resource_domain_schema）、sqD 51T/51P（tm_masterdata_followup）、sqE 8T/5P/3S（write_scope_e2e，3 skip 为环境 gate）；登记后复跑 sqR104（write_scope_e2e + uninvoiced_view）**16 passed / 3 skipped / 0 failed**（73.9s，trusted），确认登记不影响 SQLite 侧执行。
+  - `lint_tests.py --changed`：本批仅改 `meta/core/db_backends.py` 与计划文档（无变更测试文件），high=0 / medium=0 / low=0。
+
 ## 12. 变更记录
 
 | 日期 | 变更 | 说明 |
@@ -1592,3 +1609,4 @@
 | 2026-12-25 | P2 第一百零一批 | 根因聚类：迁移链/幂等矩阵 5 文件（idempotency_matrix、billing_plan_v478、v23x/v243-v248/v300s 系列）+ copy_sqlite_file 模板库 4 文件（print/inventory_issue/sales_header/project_p1）+ `:memory:` 手写 DDL 2 文件（mes_execution/masterdata_wms）+ 双库 PRAGMA doc_flow + sqlite3/app 混合 rule_simulate_api，共 13 文件整文件登记 `SQLITE_ONLY_TESTS`（2359 → 2372）；13 文件纳入白名单（1646 → 1659），PG 0P317S / 0F0E（171s trusted），SQLite 8 分组可信基线且日志核对目标文件 0 红，见 §11 |
 | 2026-12-25 | P2 第一百零二批 | 根因聚类：app 全量 init 直连 3 文件（bo_audit_log_enrich/automation_task_service/app_table_name_collision_probe，`init_services` ~33s 绑 SQLite 副本）+ copy_sqlite_file 真实归档 1 文件（e2e_real_archive），共 4 文件整文件登记 `SQLITE_ONLY_TESTS`（2372 → 2376）；首轮 14 个陈旧候选（export/finance/joinplan/omni/pricing/purchase/sales/entity）经存在性核查剔除（他会话已删除/迁移）；4 文件纳入白名单（1661 → 1663），PG 0P30S / 0F0E（trusted），SQLite 可信分组基线，见 §11 |
 | 2026-12-26 | P2 第一百零三批 | 根因聚类：sqlite3.connect 直连 3 文件（pii_reveal_all / platformization_p1 / omni_after_sale_p0）+ get_data_source('sqlite') 副本库 6 文件（rule_center_api / e2e_tree_to_list / enrichment_and_search / party_group_wiring / party_status_wiring / request_data_source_binding）+ copy_sqlite_file 模板库 2 文件（concurrent_load / index_effectiveness），共 11 文件整文件登记 `SQLITE_ONLY_TESTS`（2376 → 2387）；基线库改用 worktree 本地补迁移 + 写守卫的 `base_test_wt103.db`（定位 `init_services` 指纹约 25s/次 为本机主耗时）；11 文件纳入白名单（1663 → 1674），PG 0P211S / 0F0E（75.3s trusted），SQLite 4 个可信分组目标文件全绿 + 登记后 GJ 复跑 82P/0S，见 §11 |
+| 2026-12-26 | P2 第一百零四批 | 根因聚类：迁移 migrate(db_path) 直连 2 文件（supplier_uninvoiced_open_line_view / supplier_uninvoiced_view）+ filter_variant_api 内部建表 tempfile .db e2e 2 文件（browser_e2e / filter_e2e）+ sqlite3.connect 直连临时库 e2e 1 文件（write_scope_e2e）+ sqlite3.connect/get_data_source('sqlite') 副本库 1 文件（employee_self_service_service）+ sqlite3.connect/schema_subset 手写夹具 1 文件（tm_masterdata_followup），共 7 文件整文件登记 `SQLITE_ONLY_TESTS`（2387 → 2394）；主候选池接近枯竭，另以宽口径扫描补充 2 个候选（write_scope_e2e 绿、rule_package_delivery_service 13P/6 红）；7 文件纳入白名单（1674 → 1681），PG 0P151S / 0F0E（69.3s trusted），SQLite 5 组可信 + 登记后复跑 16P/3S/0F，见 §11 |

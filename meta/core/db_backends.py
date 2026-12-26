@@ -2405,6 +2405,16 @@ TEST_READY_FILES: Mapping[str, Tuple[str, ...]] = MappingProxyType({
         'meta/tests/service/party/test_party_group_wiring.py',
         'meta/tests/service/party/test_party_status_wiring.py',
         'meta/tests/service/request/test_request_data_source_binding.py',
+        # P2 第一百零四批（2026-12-26）：SQLite 直连套件整文件登记（7 文件）。
+        # 根因：sqlite3.connect / 临时 .db 文件 + api 模块 SQLite 内部建表 / 迁移
+        # migrate(db_path) 直连 SQLite 副本库，无法在 PG 后端运行；明细见 SQLITE_ONLY_TESTS。
+        'meta/tests/migrations/test_supplier_uninvoiced_open_line_view.py',
+        'meta/tests/migrations/test_supplier_uninvoiced_view.py',
+        'meta/tests/e2e/test_browser_e2e.py',
+        'meta/tests/e2e/test_filter_e2e.py',
+        'meta/tests/e2e/test_write_scope_e2e.py',
+        'meta/tests/service/employee/test_employee_self_service_service.py',
+        'meta/tests/test_tm_masterdata_followup.py',
     ),
 
     BACKEND_SQLITE: (),
@@ -15244,6 +15254,42 @@ SQLITE_ONLY_TESTS: Tuple[Dict[str, str], ...] = (
         'test': 'meta/tests/service/request/test_request_data_source_binding.py',
         'reason': "整文件以 get_data_source('sqlite') 副本库验证请求-数据源绑定服务（SQLite 专有数据源夹具）",
         'removal_phase': 'P2/M3：改用 db fixture 后移除',
+    },
+    # ---- P2 第一百零四批（2026-12-26）：SQLite 直连套件整文件登记（7 条）----
+    {
+        'test': 'meta/tests/migrations/test_supplier_uninvoiced_open_line_view.py',
+        'reason': '整文件以迁移函数 migrate(db_path) / verify(db_path) 直连临时 SQLite 文件验证未开票明细视图（SQLite 专有迁移夹具）',
+        'removal_phase': 'P2/M3：迁移验证改走 provider 双后端后移除',
+    },
+    {
+        'test': 'meta/tests/migrations/test_supplier_uninvoiced_view.py',
+        'reason': '整文件以迁移函数 migrate(db_path) / verify(db_path) 直连临时 SQLite 文件验证未开票视图迁移（SQLite 专有迁移夹具）',
+        'removal_phase': 'P2/M3：迁移验证改走 provider 双后端后移除',
+    },
+    {
+        'test': 'meta/tests/e2e/test_browser_e2e.py',
+        'reason': '整文件以 tempfile .db + filter_variant_api._init_table/_execute_query SQLite 内部建表验证筛选变体链路（SQLite 专有夹具）',
+        'removal_phase': 'P2/M3：filter_variant_api 数据访问后端无关化后移除',
+    },
+    {
+        'test': 'meta/tests/e2e/test_filter_e2e.py',
+        'reason': '整文件以 tempfile .db + filter_variant_api._init_table/_execute_query SQLite 内部建表验证筛选 E2E 链路（SQLite 专有夹具）',
+        'removal_phase': 'P2/M3：filter_variant_api 数据访问后端无关化后移除',
+    },
+    {
+        'test': 'meta/tests/e2e/test_write_scope_e2e.py',
+        'reason': '整文件以 sqlite3.connect 直连临时库验证写作用域 E2E 链路（测试写法 SQLite 专有）',
+        'removal_phase': 'P2/M3：改走 db fixture / make_ds 后移除',
+    },
+    {
+        'test': 'meta/tests/service/employee/test_employee_self_service_service.py',
+        'reason': "整文件以 sqlite3.connect + get_data_source('sqlite') 直连副本库验证员工自助服务全链路（测试写法 SQLite 专有）",
+        'removal_phase': 'P2/M3：改走 db fixture / make_ds 后移除',
+    },
+    {
+        'test': 'meta/tests/test_tm_masterdata_followup.py',
+        'reason': "整文件以 sqlite3.connect + shared.schema_subset 手写 SQLite 夹具库验证主数据后续链路（SQLite 专有夹具）",
+        'removal_phase': 'P2/M3：改走 db fixture / schema provider 后移除',
     },
 )
 
