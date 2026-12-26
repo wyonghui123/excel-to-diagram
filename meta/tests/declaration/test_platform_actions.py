@@ -26,6 +26,15 @@ BATCH_A = {
     'function.subscription.list',
 }
 
+#: 批 B 迁移的 5 个写操作（enum_type CRUD + allocation）
+BATCH_B = {
+    'enum_type.create',
+    'enum_type.update',
+    'enum_type.delete',
+    'allocation.apply',
+    'allocation.split',
+}
+
 
 class _Recorder:
     """最小 registry 替身：只记录 register 入参，避免污染全局单例。"""
@@ -41,6 +50,11 @@ class _Recorder:
 def test_platform_declarations_cover_batch_a():
     declared = {d.action_ref for d in load_platform_declarations()}
     assert BATCH_A <= declared
+
+
+def test_platform_declarations_cover_batch_b():
+    declared = {d.action_ref for d in load_platform_declarations()}
+    assert BATCH_B <= declared
 
 
 def test_platform_order_is_deterministic():
@@ -93,6 +107,36 @@ def test_register_metadata_matches_legacy_for_batch_a():
     assert sub_list['object_type'] == 'change_subscription'
     assert sub_list['category'] == 'notification'
     assert sub_list['operation_type'] == 'function'
+
+
+def test_register_metadata_matches_legacy_for_batch_b():
+    recorder = _Recorder()
+    register_declared_actions(recorder)
+
+    create = recorder.calls['enum_type.create']
+    assert create['object_type'] == 'enum_type'
+    assert create['governance'] == 'audit'
+    assert create['requires_admin'] is True
+    assert create['idempotent'] is False
+    assert create['input_schema']['required'] == ['id', 'name']
+    assert create['input_schema']['properties']['mutability']['enum'] == [
+        'extensible', 'frozen']
+
+    assert recorder.calls['enum_type.update']['idempotent'] is True
+    assert recorder.calls['enum_type.delete']['idempotent'] is False
+
+    apply_meta = recorder.calls['allocation.apply']
+    assert apply_meta['object_type'] == '*'
+    assert apply_meta['category'] == 'allocation'
+    assert apply_meta['requires_admin'] is True
+    assert apply_meta['idempotent'] is False
+    assert apply_meta['input_schema']['required'] == [
+        'parent_id', 'target_object', 'target_field']
+    assert 'allocation_rule_id' in apply_meta['input_schema']['properties']
+
+    split_meta = recorder.calls['allocation.split']
+    assert 'split_count' in split_meta['input_schema']['properties']
+    assert 'template' in split_meta['input_schema']['properties']
 
 
 def _write_platform(path, body):

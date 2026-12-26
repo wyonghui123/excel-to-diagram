@@ -73,18 +73,7 @@ def register_all_bo_actions(registry=None):
 
     # v3.4: Function 4 个动作已迁至 platform_actions.yaml（DTBO-13 批 A）
 
-    # v3.5: enum_type CRUD
-    from meta.services.enum_type_crud import (
-        enum_type_create_handler,
-        enum_type_update_handler,
-        enum_type_delete_handler,
-    )
-
-    # 规则模型二期 P7/M7: 拆分 / 分摊
-    from meta.services.allocation_apply import (
-        allocation_apply_handler,
-        allocation_split_handler,
-    )
+    # v3.5: enum_type CRUD 3 个 + 拆分/分摊 2 个已迁至 platform_actions.yaml（DTBO-13 批 B）
 
     # 通用金额重算（四类单据共用，草稿态）
     from meta.services.amount_recalc_service import amount_recalc_handler
@@ -372,139 +361,10 @@ def register_all_bo_actions(registry=None):
     # 已迁至 platform_actions.yaml（DTBO-13 批 A）。
 
     # ==================== 16-18: v3.5 enum_type CRUD (admin 限定) ====================
-    registry.register(
-        'enum_type.create',
-        enum_type_create_handler,
-        governance='audit',
-        description='创建业务枚举类型 (admin 限定, 不允许 system 类别)',
-        object_type='enum_type',
-        category='metadata',
-        input_schema={
-            'type': 'object',
-            'required': ['id', 'name'],
-            'properties': {
-                'id': {'type': 'string', 'minLength': 1},
-                'name': {'type': 'string', 'minLength': 1},
-                'category': {'type': 'string', 'enum': ['business'], 'default': 'business'},
-                'mutability': {'type': 'string', 'enum': ['extensible', 'frozen'], 'default': 'extensible'},
-                'dimension_schema': {'type': 'object'},
-                'description': {'type': 'string'},
-            }
-        },
-        requires_auth=True,
-        requires_admin=True,
-        idempotent=False,
-    )
-    registry.register(
-        'enum_type.update',
-        enum_type_update_handler,
-        governance='audit',
-        description='更新业务枚举类型 (admin 限定, system 不可改)',
-        object_type='enum_type',
-        category='metadata',
-        input_schema={
-            'type': 'object',
-            'required': ['id'],
-            'properties': {
-                'id': {'type': 'string'},
-                'name': {'type': 'string'},
-                'mutability': {'type': 'string', 'enum': ['extensible', 'frozen']},
-                'dimension_schema': {'type': 'object'},
-                'description': {'type': 'string'},
-            }
-        },
-        requires_auth=True,
-        requires_admin=True,
-        idempotent=True,
-    )
-    registry.register(
-        'enum_type.delete',
-        enum_type_delete_handler,
-        governance='audit',
-        description='删除业务枚举类型 (admin 限定, 仅当无 enum_values 时)',
-        object_type='enum_type',
-        category='metadata',
-        input_schema={
-            'type': 'object',
-            'required': ['id'],
-            'properties': {
-                'id': {'type': 'string'},
-            }
-        },
-        requires_auth=True,
-        requires_admin=True,
-        idempotent=False,
-    )
+    # 已迁至 platform_actions.yaml（DTBO-13 批 B）。
 
     # ==================== 20-21: 拆分 / 分摊 (规则模型二期 P7/M7) ====================
-    registry.register(
-        'allocation.apply',
-        allocation_apply_handler,
-        governance='audit',
-        description='把父行的量按权重守恒地分摊到已有 N 个子行 (Σ子行=父行)',
-        object_type='*',
-        category='allocation',
-        # 两种口径：带 allocation_rule_id = 规则驱动（含留痕），
-        # 不带 = 显式 weights 直调。故 required 不锁 weights ——
-        # 规则驱动时权重由 rule.basis / basis_field 推导。
-        input_schema={
-            'type': 'object',
-            'required': ['parent_id', 'target_object', 'target_field'],
-            'properties': {
-                'parent_id': {'type': 'integer'},
-                'target_object': {'type': 'string'},
-                'target_field': {'type': 'string'},
-                'source_field': {'type': 'string'},
-                'fk_field': {'type': 'string'},
-                'parent_object': {'type': 'string'},
-                'scale': {'type': 'integer'},
-                'weights': {'type': 'array'},
-                # ---- 规则驱动口径（allocate_by_rule）----
-                'allocation_rule_id': {'type': 'integer'},
-                'basis_field': {'type': 'string'},
-                'group_by': {'type': 'string'},
-                'rounding': {'type': 'string'},
-                'floor': {'type': 'number'},
-                'persist_result': {'type': 'boolean'},
-                'document_type': {'type': 'string'},
-                'charge_source': {'type': 'string'},
-                'source_document_type': {'type': 'string'},
-                'source_document_id': {'type': 'integer'},
-                'target': {'type': 'string'},
-                'currency': {'type': 'string'},
-            }
-        },
-        requires_auth=True,
-        requires_admin=True,
-        idempotent=False,
-    )
-    registry.register(
-        'allocation.split',
-        allocation_split_handler,
-        governance='audit',
-        description='把父行的量守恒地拆分成 N 个新建子行 (Σ新行=父行)',
-        object_type='*',
-        category='allocation',
-        input_schema={
-            'type': 'object',
-            'required': ['parent_id', 'target_object', 'target_field'],
-            'properties': {
-                'parent_id': {'type': 'integer'},
-                'target_object': {'type': 'string'},
-                'target_field': {'type': 'string'},
-                'source_field': {'type': 'string'},
-                'fk_field': {'type': 'string'},
-                'parent_object': {'type': 'string'},
-                'scale': {'type': 'integer'},
-                'weights': {'type': 'array'},
-                'split_count': {'type': 'integer'},
-                'template': {'type': 'object'},
-            }
-        },
-        requires_auth=True,
-        requires_admin=True,
-        idempotent=False,
-    )
+    # 已迁至 platform_actions.yaml（DTBO-13 批 B）。
 
     # ==================== 22 / 22a: 抬头折扣重算 + 退货建单 / 可退行 ====================
     # 已迁至 sales_order.yaml 的 action_runtime 声明（P2-M2-B2）。

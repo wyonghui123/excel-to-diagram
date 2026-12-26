@@ -17,8 +17,9 @@ TARGET = Path(__file__).resolve().parents[3] / 'services' / 'bo_action_registrat
 #: M1 迁移后的基线；后续每迁一批只允许下调。
 #: M2 全量收口（M1 9 + B1 22 + B2 18 + B3 27 + B4 15 + B5 10）实测：834 行 / 26 次 register。
 #: DTBO-13 批 A（4 个 Function 动作迁至 platform_actions.yaml）后：751 行 / 22 次 register。
-MAX_LINES = 751
-MAX_REGISTERS = 22
+#: DTBO-13 批 B（enum_type CRUD 3 + allocation 2 迁至 platform_actions.yaml）后：611 行 / 17 次 register。
+MAX_LINES = 611
+MAX_REGISTERS = 17
 
 
 def test_registration_file_line_count_only_shrinks():

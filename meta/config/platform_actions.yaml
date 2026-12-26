@@ -106,3 +106,180 @@ actions:
     idempotent: true
     operation_type: function
     cacheable: false
+
+  # ---- 批 B: 枚举类型 CRUD + 拆分/分摊（5 个写操作） ----
+  - action_ref: enum_type.create
+    handler: meta.services.enum_type_crud:enum_type_create_handler
+    description: 创建业务枚举类型 (admin 限定, 不允许 system 类别)
+    object_type: enum_type
+    category: metadata
+    governance: audit
+    input_schema:
+      type: object
+      required:
+        - id
+        - name
+      properties:
+        id:
+          type: string
+          minLength: 1
+        name:
+          type: string
+          minLength: 1
+        category:
+          type: string
+          enum:
+            - business
+          default: business
+        mutability:
+          type: string
+          enum:
+            - extensible
+            - frozen
+          default: extensible
+        dimension_schema:
+          type: object
+        description:
+          type: string
+    requires_auth: true
+    requires_admin: true
+    idempotent: false
+
+  - action_ref: enum_type.update
+    handler: meta.services.enum_type_crud:enum_type_update_handler
+    description: 更新业务枚举类型 (admin 限定, system 不可改)
+    object_type: enum_type
+    category: metadata
+    governance: audit
+    input_schema:
+      type: object
+      required:
+        - id
+      properties:
+        id:
+          type: string
+        name:
+          type: string
+        mutability:
+          type: string
+          enum:
+            - extensible
+            - frozen
+        dimension_schema:
+          type: object
+        description:
+          type: string
+    requires_auth: true
+    requires_admin: true
+    idempotent: true
+
+  - action_ref: enum_type.delete
+    handler: meta.services.enum_type_crud:enum_type_delete_handler
+    description: 删除业务枚举类型 (admin 限定, 仅当无 enum_values 时)
+    object_type: enum_type
+    category: metadata
+    governance: audit
+    input_schema:
+      type: object
+      required:
+        - id
+      properties:
+        id:
+          type: string
+    requires_auth: true
+    requires_admin: true
+    idempotent: false
+
+  - action_ref: allocation.apply
+    handler: meta.services.allocation_apply:allocation_apply_handler
+    description: 把父行的量按权重守恒地分摊到已有 N 个子行 (Σ子行=父行)
+    object_type: '*'
+    category: allocation
+    governance: audit
+    input_schema:
+      type: object
+      required:
+        - parent_id
+        - target_object
+        - target_field
+      properties:
+        parent_id:
+          type: integer
+        target_object:
+          type: string
+        target_field:
+          type: string
+        source_field:
+          type: string
+        fk_field:
+          type: string
+        parent_object:
+          type: string
+        scale:
+          type: integer
+        weights:
+          type: array
+        allocation_rule_id:
+          type: integer
+        basis_field:
+          type: string
+        group_by:
+          type: string
+        rounding:
+          type: string
+        floor:
+          type: number
+        persist_result:
+          type: boolean
+        document_type:
+          type: string
+        charge_source:
+          type: string
+        source_document_type:
+          type: string
+        source_document_id:
+          type: integer
+        target:
+          type: string
+        currency:
+          type: string
+    requires_auth: true
+    requires_admin: true
+    idempotent: false
+
+  - action_ref: allocation.split
+    handler: meta.services.allocation_apply:allocation_split_handler
+    description: 把父行的量守恒地拆分成 N 个新建子行 (Σ新行=父行)
+    object_type: '*'
+    category: allocation
+    governance: audit
+    input_schema:
+      type: object
+      required:
+        - parent_id
+        - target_object
+        - target_field
+      properties:
+        parent_id:
+          type: integer
+        target_object:
+          type: string
+        target_field:
+          type: string
+        source_field:
+          type: string
+        fk_field:
+          type: string
+        parent_object:
+          type: string
+        scale:
+          type: integer
+        weights:
+          type: array
+        split_count:
+          type: integer
+        template:
+          type: object
+    requires_auth: true
+    requires_admin: true
+    idempotent: false
