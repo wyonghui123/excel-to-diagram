@@ -1186,7 +1186,7 @@ validation_guards:
 
 | # | 待办 | 现状 / 入口 | 建议 |
 |---|---|---|---|
-| T1 | **DTBO-15 降级条文未落规范正文**（§13.11.1 裁决「规范条文，零代码」）：要求草稿态用 `category: draft` 声明 + 一行「draft 不进业务统计口径」口径约定 | 仅存在于 §13.11.1 裁决文字；docs 下未检索到独立条文 | 在状态机声明规范章节补 2 行条文（零代码），关闭 DTBO-15 尾项 |
+| T1 | **DTBO-15 降级条文未落规范正文**（§13.11.1 裁决「规范条文，零代码」）：要求草稿态用 `category: draft` 声明 + 一行「draft 不进业务统计口径」口径约定 | **已落地**：`meta/schemas/README.md` 新增「状态机与草稿态声明规范（DTBO-15 降级条文，零代码）」节（4 条：草稿态声明 / 两套词表不混用 / 统计口径 / 既有守卫） | 已关闭（零代码，纯文档条文） |
 | T2 | DTBO-13 保留的 8 个 Python 块（auth 5 + profile 1 + crud 2）白名单到期 | `domain_tx_bo_baselines.yaml` `platform_action_python_blocks`，`expires_on: 2027-06-30` | 到期前评估是否声明化或带 owner 续期（gate 到期告警会拦） |
 | T3 | D3 处置 (a)：域服务入口补挂 `apply_defaults` | 未立项；customer_invoice 7 处 `invoice_date` setdefault 仍留 handler | 若未来要做动态默认值声明化，单独立项评估（涉及域服务入口改造） |
 | T4 | `$org.id` 伪变量 TBD | `meta/core/pseudo_variables.py` 注释登记；`PSEUDO_VARIABLES` 不含 | 待 `RuleContext` 可得 org 上下文后补白名单与测试 |
