@@ -2192,8 +2192,15 @@ class RuleEngine:
         """
         rules = [r for r in get_rule_provider().get_default_rules(meta_object)
                  if getattr(r, 'enabled', True)]
+        # [DTBO-17 D1 2026-12-26] 触发陷阱修复：BEFORE_SAVE 是 DEFAULT 规则的
+        # 缺省 triggers 且历史上唯一被执行的时机，故在此视为通配 —— 声明
+        # triggers=[before_create]/[before_update] 的规则在对应挂载点也能命中，
+        # 同时保留 before_save 规则跨 create/update 两挂载点的既有行为。
         if trigger is not None:
-            rules = [r for r in rules if not r.triggers or trigger in r.triggers]
+            rules = [r for r in rules
+                     if not r.triggers
+                     or trigger in r.triggers
+                     or RuleTrigger.BEFORE_SAVE in r.triggers]
 
         # 全局排序 + tie-break（对标 EBS 同序按字母序）
         rules.sort(key=lambda r: (r.priority, r.id))

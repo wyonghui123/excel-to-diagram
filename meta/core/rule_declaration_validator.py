@@ -38,7 +38,7 @@ from typing import Any, Callable, Dict, Iterable, List, Optional, Tuple
 from meta.core.condition_converter import ConditionParseError, validate_condition_text
 from meta.core.event_names import ALL_EVENTS
 from meta.core.models import registry
-from meta.core.models_enums import RuleType, ValidationSeverity
+from meta.core.models_enums import RuleTrigger, RuleType, ValidationSeverity
 from meta.core.notification_contract import (
     DELIVERY_CHANNELS,
     DEDUPE_MODES as NOTIFICATION_DEDUPE_MODES,
@@ -553,6 +553,56 @@ def validate_hit_policy_warnings(
                     % (full_a, full_b, report['reason'],
                        '（strict 模式将阻断）' if mode == 'strict' else '')))
     return warnings
+
+
+#: DTBO-17 D1：DEFAULT 规则 triggers 白名单（与 validate_default_rule_triggers
+#: docstring 保持一致；before_save 为通配，另两个为显式挂载点）。
+DEFAULT_ALLOWED_TRIGGERS = frozenset({
+    RuleTrigger.BEFORE_SAVE,
+    RuleTrigger.BEFORE_CREATE,
+    RuleTrigger.BEFORE_UPDATE,
+})
+
+
+def validate_default_rule_triggers(
+        objects: Optional[Iterable[Any]] = None) -> List[DeclarationError]:
+    """DEFAULT 规则 triggers 白名单校验（DTBO-17 D1 / spec §13.13.1）。
+
+    ``type: default`` 的 ``triggers`` 仅接受
+    ``{before_save, before_create, before_update}``：
+
+    - ``before_save``  ：通配，create/update 挂载点均执行（缺省行为，兼容存量）；
+    - ``before_create``：仅 create 挂载点（``action_executor`` L1796 传入）；
+    - ``before_update``：仅 update 挂载点（``action_executor`` L2237 传入）。
+
+    白名单之外的值（如 ``after_save``）**没有 DEFAULT 执行挂载点**，声明即「写了
+    不生效」——运行期静默忽略、无告警（触发陷阱，spec §13.12 实测）。加载期直接
+    报错，不静默忽略。
+
+    空 triggers 不报错：``MetaDefaultRule.__post_init__`` 会补缺省
+    ``[BEFORE_SAVE]``（通配），行为不变。
+    """
+    errors: List[DeclarationError] = []
+    for meta_object in _objects(objects):
+        object_id = str(getattr(meta_object, 'id', '') or '')
+        for rule in (getattr(meta_object, 'rules', None) or []):
+            if getattr(rule, 'rule_type', None) != RuleType.DEFAULT:
+                continue
+            triggers = getattr(rule, 'triggers', None) or []
+            if not triggers:
+                continue
+            for trig in triggers:
+                if trig in DEFAULT_ALLOWED_TRIGGERS:
+                    continue
+                rule_key = bo_yaml_key(object_id, getattr(rule, 'id', ''))
+                errors.append(DeclarationError(
+                    'RULE_DEFAULT_TRIGGER_INVALID', object_id,
+                    '%s：triggers 含 %r，default 规则仅支持 '
+                    '[before_save/before_create/before_update]（%r 无执行挂载点，'
+                    '声明即不生效）'
+                    % (rule_key, getattr(trig, 'value', trig),
+                       getattr(trig, 'value', trig))))
+    return errors
 
 
 def validate_rule_lifecycle(
@@ -1162,6 +1212,9 @@ def validate_all(
     errors.extend(validate_constraint_keys(target))
     errors.extend(validate_anchor_policies(target))
     errors.extend(validate_quantity_limits(target))
+    # [DTBO-17 D1 2026-12-26] DEFAULT 规则 triggers 白名单：无挂载点的
+    # 触发时机（如 after_save）加载期报错，不静默忽略（触发陷阱防线）。
+    errors.extend(validate_default_rule_triggers(target))
     # [Rule Model M6a-3 2026-11-10] 传入对象字段表：度量的 inputs 必须
     # 是「已声明度量」或「该对象字段」，加载期即可拦下拼写错误。
     known_fields = {

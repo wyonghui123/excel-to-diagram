@@ -1793,8 +1793,11 @@ class ActionExecutor:
 
             # [规则模型 T-11 2026-10-03] 属性确定（默认值）规则：先于 BEFORE_SAVE 校验执行，
             # 使校验能看到被自动带出的值。默认值规则不存在时为纯透传（零行为变更）。
+            # [DTBO-17 D1 2026-12-26] create 挂载点显式传 BEFORE_CREATE：声明
+            # triggers=[before_create] 的规则此前永不执行（恒按 BEFORE_SAVE 过滤）。
             data, default_logs = self.rule_engine.apply_defaults(
                 meta_object, data,
+                trigger=RuleTrigger.BEFORE_CREATE,
                 change_source=self._resolve_change_source(),
             )
             self._log_default_rules(meta_object, default_logs, mode="create")
@@ -2232,8 +2235,11 @@ class ActionExecutor:
                 return result
 
             # [规则模型 T-11 2026-10-03] 属性确定（默认值）规则：先于 BEFORE_SAVE 校验执行
+            # [DTBO-17 D1 2026-12-26] update 挂载点显式传 BEFORE_UPDATE：声明
+            # triggers=[before_update] 的规则此前永不执行（恒按 BEFORE_SAVE 过滤）。
             data, default_logs = self.rule_engine.apply_defaults(
                 meta_object, data, original_data=original_data,
+                trigger=RuleTrigger.BEFORE_UPDATE,
                 change_source=self._resolve_change_source(),
             )
             self._log_default_rules(meta_object, default_logs, mode="update")
