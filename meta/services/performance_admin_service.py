@@ -11,11 +11,14 @@
 """
 from __future__ import annotations
 
+import logging
 from datetime import date
 from typing import Any, Dict, Iterable, List, Optional, Set, Tuple
 
 from meta.core.tenant_sql_guard import tenant_scoped_query
 from meta.services.performance_score import PerformanceError
+
+logger = logging.getLogger(__name__)
 
 TEMPLATE_TABLE = 'performance_templates'
 SECTION_TABLE = 'performance_template_sections'
@@ -108,6 +111,29 @@ def _must_template(ds, template_id: Any) -> Dict[str, Any]:
     return row
 
 
+def _apply_template_defaults(payload: Dict[str, Any]) -> Dict[str, Any]:
+    """[DTBO-17 T5 batch4 2026-12-26] 服务入口补挂 apply_defaults（DEFAULT 规则）。
+
+    template_type / calc_method 默认值由 `performance_template.yaml` 的
+    `default_performance_template_type` / `default_performance_template_calc_method`
+    规则声明，替代原 2 处 `payload.setdefault(...)`；解析失败时回退原默认值
+    （行为等价）。
+    """
+    try:
+        from meta.core.models import registry
+        from meta.core.rule_executor import RuleEngine
+        meta_obj = registry.get('performance_template')
+        if meta_obj is None:
+            raise RuntimeError('registry 未加载 performance_template')
+        data, _logs = RuleEngine().apply_defaults(meta_obj, payload)
+        return data
+    except Exception as exc:  # noqa: BLE001 - 默认值解析失败不阻断建单
+        logger.warning('[performance] apply_defaults 失败（回退默认值）: %s', exc)
+        payload.setdefault('template_type', 'ANNUAL')
+        payload.setdefault('calc_method', 'WEIGHTED_AVERAGE')
+        return payload
+
+
 def _validate_template_payload(ds, payload: Dict[str, Any]) -> None:
     if str(payload.get('template_type') or '') not in TEMPLATE_TYPES:
         raise PerformanceError('PERF_TEMPLATE_TYPE_INVALID', 'template_type 非法', 422)
@@ -132,8 +158,7 @@ def create_template(ds, data: Dict[str, Any],
         raise PerformanceError('PERF_TEMPLATE_NAME_REQUIRED', '模板名称必填', 422)
     if _tenant_scoped_one(ds, 'SELECT id FROM performance_templates WHERE code = ?', (code,)):
         raise PerformanceError('PERF_TEMPLATE_CODE_DUPLICATE', '模板编码已存在', 409)
-    payload.setdefault('template_type', 'ANNUAL')
-    payload.setdefault('calc_method', 'WEIGHTED_AVERAGE')
+    payload = _apply_template_defaults(payload)
     _validate_template_payload(ds, payload)
     now = _now()
     with ds.transaction():

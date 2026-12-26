@@ -10,9 +10,9 @@
     ]
   },
   "summary": {
-    "total": 2017,
+    "total": 2022,
     "status": {
-      "enforced": 1907,
+      "enforced": 1912,
       "declared_only": 7,
       "untested": 0,
       "bypassable": 103
@@ -258,9 +258,9 @@
       }
     },
     "default": {
-      "total": 10,
+      "total": 15,
       "status": {
-        "enforced": 10,
+        "enforced": 15,
         "declared_only": 0,
         "untested": 0,
         "bypassable": 0
@@ -4136,6 +4136,24 @@
       "kind": "numbering",
       "schema": "calibration_session.yaml",
       "path": "numbering",
+      "enabled": true,
+      "status": "enforced"
+    },
+    {
+      "id": "candidate:default:default_candidate_consent_scope",
+      "object_id": "candidate",
+      "kind": "default",
+      "schema": "candidate.yaml",
+      "path": "rules[0]",
+      "enabled": true,
+      "status": "enforced"
+    },
+    {
+      "id": "candidate:default:default_candidate_recontact_allowed",
+      "object_id": "candidate",
+      "kind": "default",
+      "schema": "candidate.yaml",
+      "path": "rules[1]",
       "enabled": true,
       "status": "enforced"
     },
@@ -12280,6 +12298,24 @@
       "status": "enforced"
     },
     {
+      "id": "performance_template:default:default_performance_template_type",
+      "object_id": "performance_template",
+      "kind": "default",
+      "schema": "performance_template.yaml",
+      "path": "rules[0]",
+      "enabled": true,
+      "status": "enforced"
+    },
+    {
+      "id": "performance_template:default:default_performance_template_calc_method",
+      "object_id": "performance_template",
+      "kind": "default",
+      "schema": "performance_template.yaml",
+      "path": "rules[1]",
+      "enabled": true,
+      "status": "enforced"
+    },
+    {
       "id": "performance_template:deletion:restrict",
       "object_id": "performance_template",
       "kind": "deletion",
@@ -14423,6 +14459,15 @@
       "kind": "state_transition",
       "schema": "rebate_contract_type.yaml",
       "path": "rules[1]",
+      "enabled": true,
+      "status": "enforced"
+    },
+    {
+      "id": "rebate_eligibility:default:default_rebate_eligibility_priority",
+      "object_id": "rebate_eligibility",
+      "kind": "default",
+      "schema": "rebate_eligibility.yaml",
+      "path": "rules[0]",
       "enabled": true,
       "status": "enforced"
     },

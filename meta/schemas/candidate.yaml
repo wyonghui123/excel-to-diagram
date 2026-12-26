@@ -535,6 +535,30 @@ fields:
       meaning: 记录更新时间
       audit_field: true
 
+# [DTBO-17 T5 batch4 2026-12-26] 候选人同意项默认值声明化：由
+# recruiting_service.register_candidate 入口的 `_apply_candidate_defaults`
+# （apply_defaults 挂载）执行，替代原 2 处 `payload.setdefault(...)`。
+rules:
+  - id: default_candidate_consent_scope
+    name: 同意范围默认仅本次
+    type: default
+    target_fields: [consent_scope]
+    source_type: constant
+    source_value: CURRENT_ONLY
+    condition: ""
+    apply_mode: fill_if_empty
+    priority: 10
+
+  - id: default_candidate_recontact_allowed
+    name: 默认不允许再联系
+    type: default
+    target_fields: [recontact_allowed]
+    source_type: constant
+    source_value: 0
+    condition: ""
+    apply_mode: fill_if_empty
+    priority: 10
+
 indexes:
   - fields: [phone]
     name: ux_candidate_phone

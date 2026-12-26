@@ -415,6 +415,29 @@ def detect_duplicate_candidate(ds, *, phone: Optional[str] = None,
     return None
 
 
+def _apply_candidate_defaults(payload: Dict[str, Any]) -> Dict[str, Any]:
+    """[DTBO-17 T5 batch4 2026-12-26] 服务入口补挂 apply_defaults（DEFAULT 规则）。
+
+    consent_scope / recontact_allowed 默认值由 `candidate.yaml` 的
+    `default_candidate_consent_scope` / `default_candidate_recontact_allowed`
+    规则声明，替代原 2 处 `payload.setdefault(...)`；解析失败时回退原默认值
+    （行为等价）。
+    """
+    try:
+        from meta.core.models import registry
+        from meta.core.rule_executor import RuleEngine
+        meta_obj = registry.get('candidate')
+        if meta_obj is None:
+            raise RuntimeError('registry 未加载 candidate')
+        data, _logs = RuleEngine().apply_defaults(meta_obj, payload)
+        return data
+    except Exception as exc:  # noqa: BLE001 - 默认值解析失败不阻断建单
+        logger.warning('[recruiting] apply_defaults 失败（回退默认值）: %s', exc)
+        payload.setdefault('consent_scope', 'CURRENT_ONLY')
+        payload.setdefault('recontact_allowed', 0)
+        return payload
+
+
 def register_candidate(ds, data: Dict[str, Any]) -> Dict[str, Any]:
     """注册候选人：PII 只落哈希键 + 保留期；重复只标记 duplicate_of_candidate_id。"""
     payload = dict(data or {})
@@ -443,8 +466,7 @@ def register_candidate(ds, data: Dict[str, Any]) -> Dict[str, Any]:
     if duplicate:
         payload['duplicate_of_candidate_id'] = duplicate['duplicate_of_candidate_id']
 
-    payload.setdefault('consent_scope', 'CURRENT_ONLY')
-    payload.setdefault('recontact_allowed', 0)
+    payload = _apply_candidate_defaults(payload)
     payload['consent_obtained_at'] = _normalize_dt(payload.get('consent_obtained_at')) or now
     payload['retention_until'] = _normalize_dt(payload.get('retention_until')) or (
         datetime.now() + timedelta(days=30 * _retention_months(ds))).strftime('%Y-%m-%d %H:%M:%S')

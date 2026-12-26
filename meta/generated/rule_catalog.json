@@ -8,13 +8,13 @@
     "snapshot": "meta/schemas/.rule_ids_snapshot.json"
   },
   "summary": {
-    "total": 2017,
-    "catalog_digest": "51334221338410c12c56cc8cb5171421fd6c47847ce034ad447b94e886daa9c0",
+    "total": 2022,
+    "catalog_digest": "f66556689a63ab1b241f5b2a4ebf893429b06ac5af31f2edba9122a0831c1622",
     "by_kind": {
       "action": 280,
       "approval": 31,
       "constraint": 1,
-      "default": 10,
+      "default": 15,
       "deletion": 514,
       "doc_effect": 17,
       "guard": 123,
@@ -25,11 +25,11 @@
       "validations": 15
     },
     "by_domain": {
-      "finance": 96,
-      "hcm": 265,
+      "finance": 97,
+      "hcm": 267,
       "inventory": 278,
       "manufacturing": 81,
-      "other": 855,
+      "other": 857,
       "platform": 64,
       "procurement": 170,
       "retail": 57,
@@ -38,10 +38,10 @@
     "by_status": {
       "bypassable": 103,
       "declared_only": 7,
-      "enforced": 1907
+      "enforced": 1912
     },
     "by_layer": {
-      "L1_platform_schema": 2017
+      "L1_platform_schema": 2022
     }
   },
   "rules": [
@@ -7137,6 +7137,80 @@
         "date": "2026-12-24",
         "author": "Dev Agent (V061 staging)",
         "subject": "feat(meta): 领域事务 BO 状态目录与状态常量单源 M1（DTBO-03/04）"
+      }
+    },
+    {
+      "id": "candidate:default:default_candidate_consent_scope",
+      "object_id": "candidate",
+      "kind": "default",
+      "schema": "candidate.yaml",
+      "path": "rules[0]",
+      "enabled": true,
+      "status": "enforced",
+      "domain": "other",
+      "layer": "L1_platform_schema",
+      "fingerprint": "a78ff2225079416f5e9970f098e7eeb80ba80ab62d5247f11705d1bb3b30dc19",
+      "summary": {
+        "name": "同意范围默认仅本次",
+        "type": "default",
+        "target_fields": [
+          "consent_scope"
+        ],
+        "source_type": "constant",
+        "source_value": "CURRENT_ONLY",
+        "condition": "",
+        "apply_mode": "fill_if_empty",
+        "priority": 10
+      },
+      "consumers": [
+        "meta/core/rule_executor.py:DefaultExecutor"
+      ],
+      "tests": [
+        "meta/tests/service/default/test_default_rule_integration.py",
+        "meta/tests/service/items/test_items_default_rules.py"
+      ],
+      "last_change": {
+        "commit": "fe3efba2",
+        "date": "2026-12-16",
+        "author": "Dev Agent (V061 staging)",
+        "subject": "feat(schema): B17 rule id in YAML with snapshot guard and lint gate"
+      }
+    },
+    {
+      "id": "candidate:default:default_candidate_recontact_allowed",
+      "object_id": "candidate",
+      "kind": "default",
+      "schema": "candidate.yaml",
+      "path": "rules[1]",
+      "enabled": true,
+      "status": "enforced",
+      "domain": "other",
+      "layer": "L1_platform_schema",
+      "fingerprint": "6bde80b0f98d9a85c4b405fd3751956ab196b32a20d22cf3975093af9b91d35b",
+      "summary": {
+        "name": "默认不允许再联系",
+        "type": "default",
+        "target_fields": [
+          "recontact_allowed"
+        ],
+        "source_type": "constant",
+        "source_value": 0,
+        "condition": "",
+        "apply_mode": "fill_if_empty",
+        "priority": 10
+      },
+      "consumers": [
+        "meta/core/rule_executor.py:DefaultExecutor"
+      ],
+      "tests": [
+        "meta/tests/service/default/test_default_rule_integration.py",
+        "meta/tests/service/items/test_items_default_rules.py"
+      ],
+      "last_change": {
+        "commit": "fe3efba2",
+        "date": "2026-12-16",
+        "author": "Dev Agent (V061 staging)",
+        "subject": "feat(schema): B17 rule id in YAML with snapshot guard and lint gate"
       }
     },
     {
@@ -36880,6 +36954,80 @@
       }
     },
     {
+      "id": "performance_template:default:default_performance_template_calc_method",
+      "object_id": "performance_template",
+      "kind": "default",
+      "schema": "performance_template.yaml",
+      "path": "rules[1]",
+      "enabled": true,
+      "status": "enforced",
+      "domain": "hcm",
+      "layer": "L1_platform_schema",
+      "fingerprint": "6de31e1ecd05833515b8654b35198b1520a28e77c55d017974851277b4d0698e",
+      "summary": {
+        "name": "计分方式默认加权平均",
+        "type": "default",
+        "target_fields": [
+          "calc_method"
+        ],
+        "source_type": "constant",
+        "source_value": "WEIGHTED_AVERAGE",
+        "condition": "",
+        "apply_mode": "fill_if_empty",
+        "priority": 10
+      },
+      "consumers": [
+        "meta/core/rule_executor.py:DefaultExecutor"
+      ],
+      "tests": [
+        "meta/tests/service/default/test_default_rule_integration.py",
+        "meta/tests/service/items/test_items_default_rules.py"
+      ],
+      "last_change": {
+        "commit": "47ec9e74",
+        "date": "2026-12-24",
+        "author": "Dev Agent (V061 staging)",
+        "subject": "feat(meta): 领域事务 BO 状态目录与状态常量单源 M1（DTBO-03/04）"
+      }
+    },
+    {
+      "id": "performance_template:default:default_performance_template_type",
+      "object_id": "performance_template",
+      "kind": "default",
+      "schema": "performance_template.yaml",
+      "path": "rules[0]",
+      "enabled": true,
+      "status": "enforced",
+      "domain": "hcm",
+      "layer": "L1_platform_schema",
+      "fingerprint": "3e504392120157ab67ea45cfc81b220548223d20145d29add13ef9e08d72045e",
+      "summary": {
+        "name": "模板类型默认年度",
+        "type": "default",
+        "target_fields": [
+          "template_type"
+        ],
+        "source_type": "constant",
+        "source_value": "ANNUAL",
+        "condition": "",
+        "apply_mode": "fill_if_empty",
+        "priority": 10
+      },
+      "consumers": [
+        "meta/core/rule_executor.py:DefaultExecutor"
+      ],
+      "tests": [
+        "meta/tests/service/default/test_default_rule_integration.py",
+        "meta/tests/service/items/test_items_default_rules.py"
+      ],
+      "last_change": {
+        "commit": "47ec9e74",
+        "date": "2026-12-24",
+        "author": "Dev Agent (V061 staging)",
+        "subject": "feat(meta): 领域事务 BO 状态目录与状态常量单源 M1（DTBO-03/04）"
+      }
+    },
+    {
       "id": "performance_template:deletion:restrict",
       "object_id": "performance_template",
       "kind": "deletion",
@@ -44840,6 +44988,43 @@
       }
     },
     {
+      "id": "rebate_eligibility:default:default_rebate_eligibility_priority",
+      "object_id": "rebate_eligibility",
+      "kind": "default",
+      "schema": "rebate_eligibility.yaml",
+      "path": "rules[0]",
+      "enabled": true,
+      "status": "enforced",
+      "domain": "finance",
+      "layer": "L1_platform_schema",
+      "fingerprint": "538b21bf149a627aff6ca723a67cd277fb2dd2bce701b847ff2df96e2fa34a91",
+      "summary": {
+        "name": "资格行优先级默认0",
+        "type": "default",
+        "target_fields": [
+          "priority"
+        ],
+        "source_type": "constant",
+        "source_value": 0,
+        "condition": "",
+        "apply_mode": "fill_if_empty",
+        "priority": 10
+      },
+      "consumers": [
+        "meta/core/rule_executor.py:DefaultExecutor"
+      ],
+      "tests": [
+        "meta/tests/service/default/test_default_rule_integration.py",
+        "meta/tests/service/items/test_items_default_rules.py"
+      ],
+      "last_change": {
+        "commit": "7d4ad549",
+        "date": "2026-12-22",
+        "author": "Dev Agent (V061 staging)",
+        "subject": "feat(masterdata): expand governed coverage and health collectors"
+      }
+    },
+    {
       "id": "rebate_eligibility:deletion:restrict",
       "object_id": "rebate_eligibility",
       "kind": "deletion",
@@ -46444,10 +46629,10 @@
         "meta/tests/service/approval/test_approval_flow_all.py"
       ],
       "last_change": {
-        "commit": "3cda8f9f",
-        "date": "2026-12-23",
+        "commit": "48d63465",
+        "date": "2026-12-26",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(meta): org relation alignment contracts, metadata and gates (ORG-ALIGN P0-P2)"
+        "subject": "feat(dtbo17): T5 batch3 —— recruiting_requisition 默认值规则化，DTBO-17 target 10/10 达成"
       }
     },
     {
@@ -46481,10 +46666,10 @@
         "meta/tests/service/items/test_items_default_rules.py"
       ],
       "last_change": {
-        "commit": "3cda8f9f",
-        "date": "2026-12-23",
+        "commit": "48d63465",
+        "date": "2026-12-26",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(meta): org relation alignment contracts, metadata and gates (ORG-ALIGN P0-P2)"
+        "subject": "feat(dtbo17): T5 batch3 —— recruiting_requisition 默认值规则化，DTBO-17 target 10/10 达成"
       }
     },
     {
@@ -46518,10 +46703,10 @@
         "meta/tests/service/items/test_items_default_rules.py"
       ],
       "last_change": {
-        "commit": "3cda8f9f",
-        "date": "2026-12-23",
+        "commit": "48d63465",
+        "date": "2026-12-26",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(meta): org relation alignment contracts, metadata and gates (ORG-ALIGN P0-P2)"
+        "subject": "feat(dtbo17): T5 batch3 —— recruiting_requisition 默认值规则化，DTBO-17 target 10/10 达成"
       }
     },
     {
@@ -46555,10 +46740,10 @@
         "meta/tests/service/items/test_items_default_rules.py"
       ],
       "last_change": {
-        "commit": "3cda8f9f",
-        "date": "2026-12-23",
+        "commit": "48d63465",
+        "date": "2026-12-26",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(meta): org relation alignment contracts, metadata and gates (ORG-ALIGN P0-P2)"
+        "subject": "feat(dtbo17): T5 batch3 —— recruiting_requisition 默认值规则化，DTBO-17 target 10/10 达成"
       }
     },
     {
@@ -46583,10 +46768,10 @@
         "meta/tests/service/deletion/test_deletion_service.py"
       ],
       "last_change": {
-        "commit": "3cda8f9f",
-        "date": "2026-12-23",
+        "commit": "48d63465",
+        "date": "2026-12-26",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(meta): org relation alignment contracts, metadata and gates (ORG-ALIGN P0-P2)"
+        "subject": "feat(dtbo17): T5 batch3 —— recruiting_requisition 默认值规则化，DTBO-17 target 10/10 达成"
       }
     },
     {
@@ -46614,10 +46799,10 @@
         "meta/tests/architecture/test_numbering_declarations.py"
       ],
       "last_change": {
-        "commit": "3cda8f9f",
-        "date": "2026-12-23",
+        "commit": "48d63465",
+        "date": "2026-12-26",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(meta): org relation alignment contracts, metadata and gates (ORG-ALIGN P0-P2)"
+        "subject": "feat(dtbo17): T5 batch3 —— recruiting_requisition 默认值规则化，DTBO-17 target 10/10 达成"
       }
     },
     {
@@ -46647,10 +46832,10 @@
         "meta/tests/service/field/test_field_policy.py"
       ],
       "last_change": {
-        "commit": "3cda8f9f",
-        "date": "2026-12-23",
+        "commit": "48d63465",
+        "date": "2026-12-26",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(meta): org relation alignment contracts, metadata and gates (ORG-ALIGN P0-P2)"
+        "subject": "feat(dtbo17): T5 batch3 —— recruiting_requisition 默认值规则化，DTBO-17 target 10/10 达成"
       }
     },
     {
@@ -46680,10 +46865,10 @@
         "meta/tests/service/field/test_field_policy.py"
       ],
       "last_change": {
-        "commit": "3cda8f9f",
-        "date": "2026-12-23",
+        "commit": "48d63465",
+        "date": "2026-12-26",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(meta): org relation alignment contracts, metadata and gates (ORG-ALIGN P0-P2)"
+        "subject": "feat(dtbo17): T5 batch3 —— recruiting_requisition 默认值规则化，DTBO-17 target 10/10 达成"
       }
     },
     {
@@ -46713,10 +46898,10 @@
         "meta/tests/service/field/test_field_policy.py"
       ],
       "last_change": {
-        "commit": "3cda8f9f",
-        "date": "2026-12-23",
+        "commit": "48d63465",
+        "date": "2026-12-26",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(meta): org relation alignment contracts, metadata and gates (ORG-ALIGN P0-P2)"
+        "subject": "feat(dtbo17): T5 batch3 —— recruiting_requisition 默认值规则化，DTBO-17 target 10/10 达成"
       }
     },
     {
@@ -46746,10 +46931,10 @@
         "meta/tests/service/field/test_field_policy.py"
       ],
       "last_change": {
-        "commit": "3cda8f9f",
-        "date": "2026-12-23",
+        "commit": "48d63465",
+        "date": "2026-12-26",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(meta): org relation alignment contracts, metadata and gates (ORG-ALIGN P0-P2)"
+        "subject": "feat(dtbo17): T5 batch3 —— recruiting_requisition 默认值规则化，DTBO-17 target 10/10 达成"
       }
     },
     {
@@ -46779,10 +46964,10 @@
         "meta/tests/service/field/test_field_policy.py"
       ],
       "last_change": {
-        "commit": "3cda8f9f",
-        "date": "2026-12-23",
+        "commit": "48d63465",
+        "date": "2026-12-26",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(meta): org relation alignment contracts, metadata and gates (ORG-ALIGN P0-P2)"
+        "subject": "feat(dtbo17): T5 batch3 —— recruiting_requisition 默认值规则化，DTBO-17 target 10/10 达成"
       }
     },
     {
@@ -46819,10 +47004,10 @@
         "meta/tests/service/transition/test_transition_all.py"
       ],
       "last_change": {
-        "commit": "3cda8f9f",
-        "date": "2026-12-23",
+        "commit": "48d63465",
+        "date": "2026-12-26",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(meta): org relation alignment contracts, metadata and gates (ORG-ALIGN P0-P2)"
+        "subject": "feat(dtbo17): T5 batch3 —— recruiting_requisition 默认值规则化，DTBO-17 target 10/10 达成"
       }
     },
     {
@@ -46860,10 +47045,10 @@
         "meta/tests/service/transition/test_transition_all.py"
       ],
       "last_change": {
-        "commit": "3cda8f9f",
-        "date": "2026-12-23",
+        "commit": "48d63465",
+        "date": "2026-12-26",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(meta): org relation alignment contracts, metadata and gates (ORG-ALIGN P0-P2)"
+        "subject": "feat(dtbo17): T5 batch3 —— recruiting_requisition 默认值规则化，DTBO-17 target 10/10 达成"
       }
     },
     {
@@ -46901,10 +47086,10 @@
         "meta/tests/service/transition/test_transition_all.py"
       ],
       "last_change": {
-        "commit": "3cda8f9f",
-        "date": "2026-12-23",
+        "commit": "48d63465",
+        "date": "2026-12-26",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(meta): org relation alignment contracts, metadata and gates (ORG-ALIGN P0-P2)"
+        "subject": "feat(dtbo17): T5 batch3 —— recruiting_requisition 默认值规则化，DTBO-17 target 10/10 达成"
       }
     },
     {
@@ -46941,10 +47126,10 @@
         "meta/tests/service/transition/test_transition_all.py"
       ],
       "last_change": {
-        "commit": "3cda8f9f",
-        "date": "2026-12-23",
+        "commit": "48d63465",
+        "date": "2026-12-26",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(meta): org relation alignment contracts, metadata and gates (ORG-ALIGN P0-P2)"
+        "subject": "feat(dtbo17): T5 batch3 —— recruiting_requisition 默认值规则化，DTBO-17 target 10/10 达成"
       }
     },
     {
@@ -46981,10 +47166,10 @@
         "meta/tests/service/transition/test_transition_all.py"
       ],
       "last_change": {
-        "commit": "3cda8f9f",
-        "date": "2026-12-23",
+        "commit": "48d63465",
+        "date": "2026-12-26",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(meta): org relation alignment contracts, metadata and gates (ORG-ALIGN P0-P2)"
+        "subject": "feat(dtbo17): T5 batch3 —— recruiting_requisition 默认值规则化，DTBO-17 target 10/10 达成"
       }
     },
     {
@@ -47021,10 +47206,10 @@
         "meta/tests/service/transition/test_transition_all.py"
       ],
       "last_change": {
-        "commit": "3cda8f9f",
-        "date": "2026-12-23",
+        "commit": "48d63465",
+        "date": "2026-12-26",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(meta): org relation alignment contracts, metadata and gates (ORG-ALIGN P0-P2)"
+        "subject": "feat(dtbo17): T5 batch3 —— recruiting_requisition 默认值规则化，DTBO-17 target 10/10 达成"
       }
     },
     {
@@ -47061,10 +47246,10 @@
         "meta/tests/service/transition/test_transition_all.py"
       ],
       "last_change": {
-        "commit": "3cda8f9f",
-        "date": "2026-12-23",
+        "commit": "48d63465",
+        "date": "2026-12-26",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(meta): org relation alignment contracts, metadata and gates (ORG-ALIGN P0-P2)"
+        "subject": "feat(dtbo17): T5 batch3 —— recruiting_requisition 默认值规则化，DTBO-17 target 10/10 达成"
       }
     },
     {

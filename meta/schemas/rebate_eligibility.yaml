@@ -295,6 +295,20 @@ fields:
       hidden_in_form: true
       readonly: true
 
+# [DTBO-17 T5 batch4 2026-12-26] 返利资格默认值声明化：由
+# rebate_contract_service._apply_eligibility_defaults（apply_defaults 挂载）
+# 执行，替代原 `data.setdefault('priority', 0)`。
+rules:
+  - id: default_rebate_eligibility_priority
+    name: 资格行优先级默认0
+    type: default
+    target_fields: [priority]
+    source_type: constant
+    source_value: 0
+    condition: ""
+    apply_mode: fill_if_empty
+    priority: 10
+
 indexes:
   - fields: [contract_id, seq]
     unique: true

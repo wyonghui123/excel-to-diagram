@@ -16,6 +16,7 @@ from meta.core.meta_repository import MetaRepository
 from meta.core.metadata_resolver import MetadataResolver
 
 import json
+import logging
 from datetime import datetime
 from typing import Any, Dict, List, Optional
 from meta.core.guard_support import is_blank as _blank
@@ -30,6 +31,30 @@ ACCRUAL_TABLE = MetadataResolver.table_name('rebate_accrual', 'rebate_accrual')
 KEY_SCHEMA_TABLE = MetadataResolver.table_name('key_schema', 'key_schemas')
 RATE_RECORD_TABLE = MetadataResolver.table_name('rate_record', 'rate_records')
 RATE_TYPE_TABLE = MetadataResolver.table_name('rate_type', 'rate_types')
+
+logger = logging.getLogger(__name__)
+
+
+def _apply_eligibility_defaults(payload: Dict[str, Any]) -> Dict[str, Any]:
+    """[DTBO-17 T5 batch4 2026-12-26] 资格行入口补挂 apply_defaults（DEFAULT 规则）。
+
+    priority 默认值由 `rebate_eligibility.yaml` 的
+    `default_rebate_eligibility_priority` 规则声明，替代原
+    `data.setdefault('priority', 0)`；解析失败时回退原默认值（行为等价）。
+    """
+    try:
+        from meta.core.models import registry
+        from meta.core.rule_executor import RuleEngine
+        meta_obj = registry.get('rebate_eligibility')
+        if meta_obj is None:
+            raise RuntimeError('registry 未加载 rebate_eligibility')
+        data, _logs = RuleEngine().apply_defaults(meta_obj, payload)
+        return data
+    except Exception as exc:  # noqa: BLE001 - 默认值解析失败不阻断写入
+        logger.warning('[rebate] apply_defaults 失败（回退默认值）: %s', exc)
+        payload.setdefault('priority', 0)
+        return payload
+
 
 # 只有 released 才可聚合业务量（locked 是旧版本/人工锁定的只读态）
 AGGREGATABLE_STATUSES = ('released',)
@@ -399,7 +424,7 @@ class RebateContractService(object):
         data['include_exclude'] = data.get('include_exclude') or 'include'
         data['status'] = data.get('status') or 'active'
         data['seq'] = data.get('seq') or self._next_seq(ELIGIBILITY_TABLE, contract['id'])
-        data.setdefault('priority', 0)
+        data = _apply_eligibility_defaults(data)
 
         exists = self.ds.find(
             ELIGIBILITY_TABLE, {'contract_id': contract['id'], 'seq': data['seq']})
