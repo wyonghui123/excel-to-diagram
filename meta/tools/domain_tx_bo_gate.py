@@ -2635,23 +2635,6 @@ def _dummy_platform_handler(*_args, **_kwargs):
     return None
 
 
-class _RegistryRecorder:
-    """[DTBO-13] 最小注册表替身：捕获 register_all_bo_actions 实际注册的 action_id。"""
-
-    def __init__(self) -> None:
-        self.calls: Dict[str, Dict[str, Any]] = {}
-
-    def register(self, action_id, handler=None, **kwargs):
-        self.calls[str(action_id)] = kwargs
-        return self
-
-    def list_ids(self) -> List[str]:
-        return list(self.calls)
-
-    def list_all(self) -> List[Any]:
-        return []
-
-
 def _check_dtbo13(root, index, cfg, today, strict):
     """DTBO-13：组合根平台级 Action 声明化（platform_actions.yaml 唯一声明源 + 白名单只减不增）。"""
     del index, cfg, today
@@ -2667,8 +2650,7 @@ def _check_dtbo13(root, index, cfg, today, strict):
             owner='platform-governance', spec_ref=SPEC_REF))
 
     from meta.core.action_runtime_loader import (
-        PLATFORM_ACTIONS_PATH, DeclarationError, load_declarations,
-        load_platform_declarations)
+        DeclarationError, load_declarations, load_platform_declarations)
     from meta.core.bo_action_contract import validate_action_meta
     from meta.core.bo_action_registry import BusinessActionMeta
 
@@ -2747,24 +2729,8 @@ def _check_dtbo13(root, index, cfg, today, strict):
                 PLATFORM_BLOCK_SEGMENT, aid),
             obj=aid, file_rel=PLATFORM_PY_REL,
             severity='ERROR' if strict else 'WARN')
-
-    # 真实仓库：验证声明源全部真实注册（防注册顺序/声明被静默跳过）。
-    # 临时夹具目录不执行服务层导入，仅做上述静态校验。
-    if (root / PLATFORM_ACTIONS_REL).resolve() == PLATFORM_ACTIONS_PATH.resolve():
-        try:
-            from meta.services.bo_action_registrations import register_all_bo_actions
-            recorder = _RegistryRecorder()
-            register_all_bo_actions(recorder)
-            registered = set(recorder.calls)
-        except Exception as exc:  # noqa: BLE001 - 注册失败即门禁失败
-            add('platform_action_registry_broken',
-                'register_all_bo_actions 执行失败：%s' % exc)
-        else:
-            declared = platform_ids | schema_ids | set(python_ids)
-            for aid in sorted(declared - registered):
-                add('platform_action_registry_missing',
-                    '声明动作 %s 未出现在注册表（register_all_bo_actions 漏注册）' % aid,
-                    obj=aid)
+    # 注：注册表运行期「声明 ⊆ 注册」由 meta.tools.platform_check.collect_actions
+    # 校验（其已纳入 platform_actions.yaml）；本门禁保持静态，避免门禁期导入服务层。
     return issues
 
 
