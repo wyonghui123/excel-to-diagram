@@ -1189,14 +1189,15 @@ validation_guards:
 | T1 | **DTBO-15 降级条文未落规范正文**（§13.11.1 裁决「规范条文，零代码」）：要求草稿态用 `category: draft` 声明 + 一行「draft 不进业务统计口径」口径约定 | **已落地**：`meta/schemas/README.md` 新增「状态机与草稿态声明规范（DTBO-15 降级条文，零代码）」节（4 条：草稿态声明 / 两套词表不混用 / 统计口径 / 既有守卫） | 已关闭（零代码，纯文档条文） |
 | T2 | DTBO-13 保留的 8 个 Python 块（auth 5 + profile 1 + crud 2）白名单到期 | **已落地**：续批 6A–6C 迁至 `platform_actions.yaml`（共 26 条），`bo_action_registrations.py` 80 行 / 0 次 register，白名单清空 | 已关闭（方案见 §13.14.1） |
 | T3 | D3 处置 (a)：域服务入口补挂 `apply_defaults` | 未立项；customer_invoice 7 处 `invoice_date` setdefault 仍留 handler | 细化方案见 **§13.14 T3**（需先立项验证，中风险） |
-| T4 | `$org.id` 伪变量 TBD | `meta/core/pseudo_variables.py` 注释登记；`PSEUDO_VARIABLES` 不含 | 细化方案见 **§13.14 T4** |
+| T4 | `$org.id` 伪变量 TBD | **已核查，维持 TBD**：token payload 无 `org_id`（`token_service.create_token` L98-108），`current_user()` 无可靠 org 来源，不硬造 | 已关闭（方案见 §13.14.3） |
 | T5 | DTBO-17 采用率目标 `target: 10` 未达（当前 2 条） | `domain_tx_bo_governance.yaml` `default_rules`；棘轮 `min_count: 2` 守底 | 细化方案见 **§13.14 T5**（三批迁移 + `min_count` 同步上调） |
 | T6 | `platform_check --actions` 29 条 `expense_*` reason 报错 | **已落地**：`6780554b` 8 个 `expense_*.yaml` 29 条动作补 `reason`（均为业务副作用 handler，走 (b) 口径），`--actions` 0 ERROR | 已关闭（方案见 §13.14.5） |
 
 ### 13.14 遗留待办细化方案（T2–T6，2026-12-26，待排期实施）
 
 > 口径：T1 已关闭（`meta/schemas/README.md` 状态机与草稿态声明规范节）；
-> T2 已落地（续批 6A–6C 声明化，platform_actions.yaml 26 条 / 白名单清空）；T6 已落地（expense_* 29 条补 reason）。
+> T2 已落地（续批 6A–6C 声明化，platform_actions.yaml 26 条 / 白名单清空）；T6 已落地（expense_* 29 条补 reason）；
+> T4 已核查（token payload 无 `org_id`，维持 TBD 不硬造）。
 > 建议排期：**T6 → T2 → T5 → T4 → T3**
 > （先清存量 ERROR 与到期风险，再做采用率，最后立项中风险项）。
 > 每项遵循 §13.13 同一纪律：worktree 独立分支、逐批 commit、逐批验收/回滚、
@@ -1226,11 +1227,12 @@ validation_guards:
 | 回滚 | revert commit（YAML 规则 + setdefault 恢复） |
 | 风险 | 中（涉及域服务入口；若 `create_from_shipment` 有非 action 调用方，需限定挂点或扩大评估） |
 
-#### 13.14.3 T4 —— `$org.id` 伪变量 TBD
+#### 13.14.3 T4 —— `$org.id` 伪变量 TBD（**已核查 2026-12-26：维持 TBD**）
 
 | 项 | 内容 |
 |---|---|
 | 实证事实 | `RuleContext`（`rule_executor.py` L170-190）有 `user_context` 无 `org_id`；`current_user()`（`user_context.py` L26-44）返回 user dict（`g.current_user` / 线程局部），不含稳定 org 字段 |
+| 实证结论（2026-12-26） | `TokenService.create_token`（`meta/services/token_service.py` L98-108）payload 仅含 `jti / user_id / username / display_name / roles / permissions / token_version / exp / iat`，**无 `org_id`**；`auth_middleware.py` L67 `g.current_user = user_info` 原样透传；线程局部 user 同为该 dict ⇒ 当前无可靠 org 上下文来源，**维持 TBD 不硬造**；如未来要在会话/Token 引入 org 上下文，另立项后再补 `$org.id` |
 | 方案 | 先核查 user dict 是否携带 `org_id`（auth 登录会话写入点）；可取则在 `meta/core/pseudo_variables.py` 增加 `$org.id` 白名单与取值函数（消费 `RuleContext.user_context`，未传入回退 `current_user()` 同 `$user.*` 口径），并加 1 条单测；不可取则维持 TBD，不硬造 |
 | 验收 | `python d:/filework/test.py --file meta/tests/unit/test_default_rule_pseudo_source.py` 新增 `$org.id` 用例；`--check DTBO-17 --strict` |
 | 回滚 | revert commit |
