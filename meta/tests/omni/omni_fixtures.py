@@ -113,6 +113,8 @@ def build_omni_conn(shared_profile: bool = True,
     with redirect_stdout(io.StringIO()):
         migrate_conn(conn)
         v594.migrate_conn(conn)
+    from meta.tests.factories.alert_event_fixture import create_alert_schema
+    create_alert_schema(conn)
     ds = MemDataSource(conn)
     if shared_profile:
         data = {

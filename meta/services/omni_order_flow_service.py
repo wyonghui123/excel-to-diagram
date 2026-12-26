@@ -13,6 +13,8 @@ from __future__ import annotations
 from datetime import datetime, timedelta
 from typing import Any, Dict, List, Optional
 
+from meta.core.alert_type_profile import ALERT_TYPE_CODES
+from meta.services import alert_event_service
 from meta.services.adapter_registry import get_adapter
 from meta.services.omni_common import (
     OmniError, as_bool, as_float, as_int, dumps_json, loads_json, now,
@@ -903,6 +905,11 @@ class OmniOrderFlowService:
                         new={'key': key, 'channel': channel_code,
                              'external_ref': result.get('external_ref')},
                         extra={'reason': '平台履约回传成功'})
+            alert_event_service.report(
+                self.ds, alert_type='channel_order_exception',
+                alert_key='order_feedback_failed:%s:%s' % (sales_order_id, key),
+                summary='履约回传补推成功，关闭告警', event_action='resolve',
+                actor=str(actor or 'system:omni'))
         return {'synced': True, 'idempotent': False,
                 'sales_order_id': sales_order_id, 'mode': mode, 'key': key,
                 'channel': channel_code,
@@ -1069,6 +1076,12 @@ class OmniOrderFlowService:
     # ------------------------------------------------------------------- tasks
     def _task(self, code: str, title: str, kind: str,
               inputs: Dict[str, Any], moment: str) -> str:
+        if kind in ALERT_TYPE_CODES:
+            result = alert_event_service.report(
+                self.ds, alert_type=kind, alert_key=code, title=title[:200],
+                summary=title, payload=inputs or {},
+                source='omni_order_flow')
+            return str(result.get('alert_key') or code)
         if not table_has_column(self.ds, 'tasks', 'id'):
             return ''
         if table_has_column(self.ds, 'tasks', 'code'):

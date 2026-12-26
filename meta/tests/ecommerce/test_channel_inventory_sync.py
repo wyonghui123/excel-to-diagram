@@ -196,9 +196,9 @@ def test_off_shelf_creates_task_and_recovers_after_restock():
     assert first['status'] == 'off_shelf' and first['off_shelf'] is True
     assert first['task_id']
     assert fake.calls == []
-    task = ds.query(
-        "SELECT * FROM tasks WHERE task_kind = 'channel_off_shelf'")[0]
-    assert task['status'] == 'pending'
+    alerts = ds.query(
+        "SELECT * FROM alert_events WHERE alert_type = 'channel_off_shelf'")
+    assert alerts and alerts[0]['status'] == 'open'
     listing = ds.query(
         'SELECT * FROM channel_listings WHERE id = ?', [listing_id])[0]
     assert listing['sync_status'] == 'blocked'
@@ -218,6 +218,9 @@ def test_off_shelf_creates_task_and_recovers_after_restock():
     assert listing['sync_status'] == 'synced'
     assert listing['last_synced_qty'] == 28
     assert listing['last_error'] is None
+    alerts = ds.query(
+        "SELECT * FROM alert_events WHERE alert_type = 'channel_off_shelf'")
+    assert alerts and alerts[0]['status'] == 'resolved'
 
 
 def test_manual_mode_skips_auto_but_manual_trigger_syncs():
@@ -298,9 +301,9 @@ def test_failed_push_retry_then_dead_letter_task():
     assert third['retryable'] is False
     assert third['dead_letter_task_id']
     tasks = ds.query(
-        "SELECT * FROM tasks WHERE code LIKE 'channel_sync_dead_letter:%'")
-    assert tasks and tasks[0]['task_kind'] == 'channel_stock_sync_failed'
-    assert len(tasks) == 1 and tasks[0]['status'] == 'pending'
+        "SELECT * FROM alert_events WHERE alert_key LIKE 'channel_sync_dead_letter:%'")
+    assert tasks and tasks[0]['alert_type'] == 'channel_stock_sync_failed'
+    assert len(tasks) == 1 and tasks[0]['status'] == 'open'
     listing = ds.query(
         'SELECT * FROM channel_listings WHERE id = ?', [listing_id])[0]
     assert listing['sync_status'] == 'failed'
@@ -330,9 +333,9 @@ def test_readback_mismatch_creates_conflict_task_without_overwrite():
     assert conflict['readback_qty'] == 7
     assert conflict['task_id']
     tasks = ds.query(
-        "SELECT * FROM tasks WHERE code LIKE 'channel_sync_conflict:%'")
-    assert tasks and tasks[0]['task_kind'] == 'channel_stock_sync_failed'
-    assert len(tasks) == 1 and tasks[0]['status'] == 'pending'
+        "SELECT * FROM alert_events WHERE alert_key LIKE 'channel_sync_conflict:%'")
+    assert tasks and tasks[0]['alert_type'] == 'channel_stock_sync_failed'
+    assert len(tasks) == 1 and tasks[0]['status'] == 'open'
     listing = ds.query(
         'SELECT * FROM channel_listings WHERE id = ?', [listing_id])[0]
     assert listing['sync_status'] == 'failed'

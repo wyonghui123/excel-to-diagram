@@ -1139,7 +1139,12 @@
       "tests": [
         "meta/tests/service/deletion/test_deletion_service.py"
       ],
-      "last_change": {}
+      "last_change": {
+        "commit": "08b18e74",
+        "date": "2026-12-26",
+        "author": "Dev Agent (V061 staging)",
+        "subject": "[pm-authorized] feat(ptom): S1 alert_event 告警事实对象与 alert_type_profile 类型配置"
+      }
     },
     {
       "id": "alert_event:state_transition:alert_acknowledge_alert_event",
@@ -1174,7 +1179,12 @@
         "meta/tests/service/state/test_state_transition_all.py",
         "meta/tests/service/transition/test_transition_all.py"
       ],
-      "last_change": {}
+      "last_change": {
+        "commit": "08b18e74",
+        "date": "2026-12-26",
+        "author": "Dev Agent (V061 staging)",
+        "subject": "[pm-authorized] feat(ptom): S1 alert_event 告警事实对象与 alert_type_profile 类型配置"
+      }
     },
     {
       "id": "alert_event:state_transition:alert_escalate_alert_event",
@@ -1209,7 +1219,12 @@
         "meta/tests/service/state/test_state_transition_all.py",
         "meta/tests/service/transition/test_transition_all.py"
       ],
-      "last_change": {}
+      "last_change": {
+        "commit": "08b18e74",
+        "date": "2026-12-26",
+        "author": "Dev Agent (V061 staging)",
+        "subject": "[pm-authorized] feat(ptom): S1 alert_event 告警事实对象与 alert_type_profile 类型配置"
+      }
     },
     {
       "id": "alert_event:state_transition:alert_expire_alert_event",
@@ -1245,7 +1260,12 @@
         "meta/tests/service/state/test_state_transition_all.py",
         "meta/tests/service/transition/test_transition_all.py"
       ],
-      "last_change": {}
+      "last_change": {
+        "commit": "08b18e74",
+        "date": "2026-12-26",
+        "author": "Dev Agent (V061 staging)",
+        "subject": "[pm-authorized] feat(ptom): S1 alert_event 告警事实对象与 alert_type_profile 类型配置"
+      }
     },
     {
       "id": "alert_event:state_transition:alert_ignore_alert_event",
@@ -1281,7 +1301,12 @@
         "meta/tests/service/state/test_state_transition_all.py",
         "meta/tests/service/transition/test_transition_all.py"
       ],
-      "last_change": {}
+      "last_change": {
+        "commit": "08b18e74",
+        "date": "2026-12-26",
+        "author": "Dev Agent (V061 staging)",
+        "subject": "[pm-authorized] feat(ptom): S1 alert_event 告警事实对象与 alert_type_profile 类型配置"
+      }
     },
     {
       "id": "alert_event:state_transition:alert_reopen_alert_event",
@@ -1318,7 +1343,12 @@
         "meta/tests/service/state/test_state_transition_all.py",
         "meta/tests/service/transition/test_transition_all.py"
       ],
-      "last_change": {}
+      "last_change": {
+        "commit": "08b18e74",
+        "date": "2026-12-26",
+        "author": "Dev Agent (V061 staging)",
+        "subject": "[pm-authorized] feat(ptom): S1 alert_event 告警事实对象与 alert_type_profile 类型配置"
+      }
     },
     {
       "id": "alert_event:state_transition:alert_resolve_alert_event",
@@ -1354,7 +1384,12 @@
         "meta/tests/service/state/test_state_transition_all.py",
         "meta/tests/service/transition/test_transition_all.py"
       ],
-      "last_change": {}
+      "last_change": {
+        "commit": "08b18e74",
+        "date": "2026-12-26",
+        "author": "Dev Agent (V061 staging)",
+        "subject": "[pm-authorized] feat(ptom): S1 alert_event 告警事实对象与 alert_type_profile 类型配置"
+      }
     },
     {
       "id": "alert_type_profile:deletion:restrict",
@@ -1377,7 +1412,12 @@
       "tests": [
         "meta/tests/service/deletion/test_deletion_service.py"
       ],
-      "last_change": {}
+      "last_change": {
+        "commit": "08b18e74",
+        "date": "2026-12-26",
+        "author": "Dev Agent (V061 staging)",
+        "subject": "[pm-authorized] feat(ptom): S1 alert_event 告警事实对象与 alert_type_profile 类型配置"
+      }
     },
     {
       "id": "allocation_result:deletion:cascade",

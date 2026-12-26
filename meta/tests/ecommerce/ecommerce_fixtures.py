@@ -148,6 +148,8 @@ def build_ecom_ds(shop_active: bool = True, dead_letter_threshold: int = 5):
         migrate_conn(conn)
         migrate_delivery_restriction(conn)
         migrate_after_sale_settlement(conn)
+    from meta.tests.factories.alert_event_fixture import create_alert_schema
+    create_alert_schema(conn)
     ds = MemDataSource(conn)
     shop_id = None
     if shop_active:

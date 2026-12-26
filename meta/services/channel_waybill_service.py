@@ -17,6 +17,7 @@ import hashlib
 from datetime import datetime, timedelta
 from typing import Any, Dict, List, Optional
 
+from meta.core.alert_type_profile import ALERT_TYPE_CODES
 from meta.services.channel_adapter_registry import (
     DEFAULT_CAPABILITIES, get_adapter,
 )
@@ -25,6 +26,7 @@ from meta.services.channel_common import (
     transaction_scope, write_audit,
 )
 from meta.services.omni_order_flow_service import OmniOrderFlowService
+from meta.services import alert_event_service
 
 WAYBILL_OBJECT = 'waybill_receipt'
 PRINT_OBJECT = 'waybill_print'
@@ -159,6 +161,11 @@ class ChannelWaybillService:
     def _task(self, code: str, title: str, kind: str,
               inputs: Dict[str, Any], moment: str,
               priority: str = 'P1') -> str:
+        if kind in ALERT_TYPE_CODES:
+            result = alert_event_service.report(
+                self.ds, alert_type=kind, alert_key=code, title=title[:200],
+                summary=title, payload=inputs or {}, source='channel_waybill')
+            return str(result.get('alert_key') or code)
         if not table_has_column(self.ds, 'tasks', 'id'):
             return ''
         if table_has_column(self.ds, 'tasks', 'code'):
@@ -182,8 +189,16 @@ class ChannelWaybillService:
             [row[key] for key in cols])
         return code
 
-    def _close_task(self, code: str, moment: str) -> None:
-        if not table_has_column(self.ds, 'tasks', 'code') or not code:
+    def _close_task(self, code: str, moment: str,
+                    alert_type: Optional[str] = None) -> None:
+        if not code:
+            return
+        if alert_type:
+            alert_event_service.report(
+                self.ds, alert_type=alert_type, alert_key=code,
+                summary='重试成功，关闭告警', event_action='resolve')
+            return
+        if not table_has_column(self.ds, 'tasks', 'code'):
             return
         found = rows(self.ds, 'SELECT * FROM tasks WHERE code = ?', [code])
         if not found:
@@ -345,7 +360,8 @@ class ChannelWaybillService:
                 carrier_id=carrier_id, carrier_name=carrier_name,
                 external_ref=external_ref, moment=moment, actor=actor)
             self._close_task(
-                'channel_waybill_failed:%s:%s' % (sid, shipment_no), moment)
+                'channel_waybill_failed:%s:%s' % (sid, shipment_no), moment,
+                alert_type='channel_waybill_failed')
             write_audit(self.ds, 'sales_order', sid,
                         'channel_waybill_request', actor=actor,
                         new={'shipment_no': shipment_no,
@@ -566,6 +582,12 @@ class ChannelWaybillService:
                         'ship_deadline_warning:%s' % sid, moment)
                     self._close_task(
                         'ship_deadline_overdue:%s' % sid, moment)
+                    self._close_task(
+                        'shipment_info_upload_failed:%s:%s' % (sid, shipment_no),
+                        moment, alert_type='channel_order_exception')
+                    self._close_task(
+                        'shipment_feedback_unsupported:%s:%s' % (sid, shipment_no),
+                        moment, alert_type='channel_order_exception')
             results.append(entry)
 
         synced_count = sum(1 for r in results if r.get('synced'))

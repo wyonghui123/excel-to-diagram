@@ -14,6 +14,8 @@ from datetime import date, datetime, timedelta
 from typing import Any, Dict, List, Optional, Sequence
 
 from meta.core.state_action import apply_state
+from meta.core.alert_type_profile import ALERT_TYPE_CODES
+from meta.services import alert_event_service
 from meta.services.omni_common import (
     OmniError, as_bool, as_float, as_int, dumps_json, loads_json, now,
     parse_date, rows, scoped_rows, table_has_column, tenant_id, today,
@@ -69,9 +71,15 @@ class OmniPickupService:
 
     def _task(self, title: str, description: str, kind: str,
               inputs: Dict[str, Any], code: str = None) -> Optional[str]:
+        code = code or 'OMNI-%s' % uuid.uuid4().hex[:14]
+        if kind in ALERT_TYPE_CODES:
+            result = alert_event_service.report(
+                self.ds, alert_type=kind, alert_key=code, title=title[:200],
+                summary=description or title, payload=inputs or {},
+                source='omni_pickup')
+            return str(result.get('alert_key') or code)
         if not table_has_column(self.ds, 'tasks', 'id'):
             return None
-        code = code or 'OMNI-%s' % uuid.uuid4().hex[:14]
         if table_has_column(self.ds, 'tasks', 'code'):
             existing = rows(self.ds,
                             'SELECT id FROM tasks WHERE code = ?', [code])

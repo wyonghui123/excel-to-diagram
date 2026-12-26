@@ -15,6 +15,8 @@ from typing import Any, Dict, List, Optional
 
 from meta.core.repository_support import column_exists
 from meta.core.state_action import apply_state
+from meta.core.alert_type_profile import ALERT_TYPE_CODES
+from meta.services import alert_event_service
 from meta.services.delivery_change_service import (
     ADDRESS_FIELDS, CARRIER_CAPABILITY_TABLE, CRL_TABLE, CR_TABLE,
     DELIVERY_LINE_TABLE, DELIVERY_TABLE, HU_TABLE, DeliveryChangeError,
@@ -117,6 +119,12 @@ class OmniOrderChangeService:
     def _task(self, code: str, title: str, kind: str,
               inputs: Dict[str, Any], moment: str,
               priority: str = 'P1') -> str:
+        if kind in ALERT_TYPE_CODES:
+            result = alert_event_service.report(
+                self.ds, alert_type=kind, alert_key=code, title=title[:200],
+                summary=title, payload=inputs or {},
+                source='omni_order_change')
+            return str(result.get('alert_key') or code)
         if not table_has_column(self.ds, 'tasks', 'id'):
             return ''
         if table_has_column(self.ds, 'tasks', 'code'):
@@ -134,13 +142,11 @@ class OmniOrderChangeService:
         return code
 
     def _close_task(self, code: str, moment: str) -> None:
-        if not table_has_column(self.ds, 'tasks', 'code') or not code:
+        if not code:
             return
-        found = self.ds.find('tasks', {'code': code}, limit=1) or []
-        if not found:
-            return
-        self._update_row('tasks', found[0].get('id'), {
-            'status': 'done', 'updated_at': moment})
+        alert_event_service.report(
+            self.ds, alert_type='channel_order_exception', alert_key=code,
+            summary='承运商处理成功，关闭告警', event_action='resolve')
 
     def _insert_change_request(self, delivery: Dict[str, Any], reason: str,
                                changes: Dict[str, Any], stage: str,

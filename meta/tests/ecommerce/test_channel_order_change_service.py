@@ -215,9 +215,9 @@ def test_cancel_feedback_failure_creates_task_and_retries(monkeypatch):
     assert first['feedback']['synced'] is False
     assert first['feedback']['retryable'] is True
     task = conn.execute(
-        'SELECT id, status FROM tasks WHERE code = ?',
+        'SELECT id, status FROM alert_events WHERE alert_key = ?',
         ['order_cancel_feedback_failed:100']).fetchone()
-    assert task['status'] == 'pending'
+    assert task['status'] == 'open'
 
     monkeypatch.setattr(
         TaobaoAdapter, 'notify_order_cancel',
@@ -228,9 +228,9 @@ def test_cancel_feedback_failure_creates_task_and_retries(monkeypatch):
     assert retried['feedback']['synced'] is True
     assert retried['feedback']['external_ref'] == 'TB-CANCEL:RETRY'
     task = conn.execute(
-        'SELECT status FROM tasks WHERE code = ?',
+        'SELECT status FROM alert_events WHERE alert_key = ?',
         ['order_cancel_feedback_failed:100']).fetchone()
-    assert task['status'] == 'done'
+    assert task['status'] == 'resolved'
 
 
 def test_address_change_editable_applies_directly_and_idempotent():
@@ -398,8 +398,9 @@ def test_carrier_result_failure_task_then_success_applies():
     assert failed['billed'] is False
     task_code = 'order_change_carrier_failed:100:%s' % cr_id
     task = conn.execute(
-        'SELECT status FROM tasks WHERE code = ?', [task_code]).fetchone()
-    assert task['status'] == 'pending'
+        'SELECT status FROM alert_events WHERE alert_key = ?',
+        [task_code]).fetchone()
+    assert task['status'] == 'open'
     cr = conn.execute(
         'SELECT status, external_status FROM change_requests WHERE id = ?',
         [cr_id]).fetchone()
@@ -413,8 +414,9 @@ def test_carrier_result_failure_task_then_success_applies():
     assert done['billed'] is True
     assert done['fee_amount'] == 12.5
     task = conn.execute(
-        'SELECT status FROM tasks WHERE code = ?', [task_code]).fetchone()
-    assert task['status'] == 'done'
+        'SELECT status FROM alert_events WHERE alert_key = ?',
+        [task_code]).fetchone()
+    assert task['status'] == 'resolved'
     cr = conn.execute(
         'SELECT status, external_status, external_ref_no '
         'FROM change_requests WHERE id = ?', [cr_id]).fetchone()
@@ -482,10 +484,10 @@ def test_shortage_without_fulfillment_line_creates_manual_task():
     assert result['status'] == 'manual'
     assert result['task_id'] == 'order_shortage_manual:101'
     task = conn.execute(
-        'SELECT status, task_kind FROM tasks WHERE code = ?',
+        'SELECT status, alert_type FROM alert_events WHERE alert_key = ?',
         ['order_shortage_manual:101']).fetchone()
-    assert task['status'] == 'pending'
-    assert task['task_kind'] == 'channel_order_exception'
+    assert task['status'] == 'open'
+    assert task['alert_type'] == 'channel_order_exception'
 
 
 def test_ingest_platform_cancel_event_cancels_order():

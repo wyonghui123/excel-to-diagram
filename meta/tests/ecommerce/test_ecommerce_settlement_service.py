@@ -251,10 +251,11 @@ def test_match_bill_differences_tasks_and_mark_ignored():
         assert line['match_status'] == 'difference'
         assert line['diff_reason'].startswith(reason)
         assert line['task_id'] in res['task_ids']
-        task = ds.query('SELECT * FROM tasks WHERE id = ?', [line['task_id']])
+        task = ds.query('SELECT * FROM alert_events WHERE alert_key = ?',
+                        [line['task_id']])
         assert len(task) == 1
-        assert task[0]['task_kind'] == 'channel_settlement_diff'
-        inputs = loads_json(task[0]['inputs'], {})
+        assert task[0]['alert_type'] == 'channel_settlement_diff'
+        inputs = loads_json(task[0]['payload'], {})
         assert inputs['diff_reason'] == reason
         assert inputs['owner_role'] == 'finance'
 
@@ -264,7 +265,8 @@ def test_match_bill_differences_tasks_and_mark_ignored():
     assert again['difference_count'] == 7
     assert len(again['task_ids']) == 7
     diff_tasks = ds.query(
-        "SELECT * FROM tasks WHERE task_kind = 'channel_settlement_diff'")
+        "SELECT * FROM alert_events WHERE alert_type = "
+        "'channel_settlement_diff'")
     assert len(diff_tasks) == 7
 
     # 忽略差异行
@@ -286,9 +288,9 @@ def test_match_bill_differences_tasks_and_mark_ignored():
     assert ignored['line']['task_id'] in (None, '')
     assert ignored['line']['diff_reason'] == '财务确认无需对账'
     assert ignored['bill']['difference_count'] == 6
-    old_task = ds.query('SELECT * FROM tasks WHERE id = ?',
+    old_task = ds.query('SELECT * FROM alert_events WHERE alert_key = ?',
                         [no_order['task_id']])
-    assert old_task[0]['status'] == 'done'
+    assert old_task[0]['status'] == 'resolved'
     assert ds.query(
         "SELECT * FROM audit_logs WHERE action = "
         "'channel.settlement_line_ignored'")
@@ -434,9 +436,10 @@ def test_invoice_unsupported_fallback_task_and_idempotent():
     assert res['issues'] == ['INVOICE_UPLOAD_UNSUPPORTED']
     assert res['task_id'].startswith('CH-INV-')
     assert res['invoice_info']['upload_status'] == 'manual_pending'
-    tasks = ds.query('SELECT * FROM tasks WHERE id = ?', [res['task_id']])
+    tasks = ds.query('SELECT * FROM alert_events WHERE alert_key = ?',
+                     [res['task_id']])
     assert len(tasks) == 1
-    assert tasks[0]['task_kind'] == 'channel_invoice_upload'
+    assert tasks[0]['alert_type'] == 'channel_invoice_upload'
     assert ds.query(
         "SELECT * FROM audit_logs WHERE action = "
         "'channel.invoice_upload_unsupported'")
@@ -444,7 +447,7 @@ def test_invoice_unsupported_fallback_task_and_idempotent():
     repeated = svc.upload_invoice(100, payload, actor='tester', moment=MOMENT)
     assert repeated['task_id'] == res['task_id']
     tasks = ds.query(
-        "SELECT * FROM tasks WHERE task_kind = 'channel_invoice_upload'")
+        "SELECT * FROM alert_events WHERE alert_type = 'channel_invoice_upload'")
     assert len(tasks) == 1
     current = svc.get_invoice_info(100)
     assert current['uploaded'] is False
@@ -490,9 +493,9 @@ def test_invoice_supported_failure_then_success_and_idempotent():
         assert ok['invoice_info']['upload_status'] == 'uploaded'
         assert ok['issues'] == []
         assert ok['task_ids'] == []
-        task = ds.query('SELECT * FROM tasks WHERE id = ?',
+        task = ds.query('SELECT * FROM alert_events WHERE alert_key = ?',
                         [failed['task_id']])
-        assert task[0]['status'] == 'done'
+        assert task[0]['status'] == 'resolved'
         assert len(adapter.invoice_calls) == 2
         assert ds.query(
             "SELECT * FROM audit_logs WHERE action = "

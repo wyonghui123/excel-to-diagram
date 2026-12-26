@@ -13,6 +13,7 @@ import time
 from datetime import datetime
 from typing import Any, Dict, List, Optional, Sequence
 
+from meta.services import alert_event_service
 from meta.services.omni_atp_service import OmniAtpService
 from meta.services.omni_common import (
     OmniError, as_bool, as_float, as_int, dumps_json, loads_json, now,
@@ -232,29 +233,11 @@ class OmniPromiseService:
 
     def _task(self, kind: str, code: str, title: str, inputs: Dict[str, Any]
               ) -> Optional[str]:
-        if not table_has_column(self.ds, 'tasks', 'id'):
-            return None
-        if table_has_column(self.ds, 'tasks', 'code'):
-            existing = rows(self.ds, 'SELECT id FROM tasks WHERE code = ?',
-                            [code])
-            if existing:
-                return str(existing[0].get('id'))
-        row = {
-            'id': code, 'code': code, 'title': title[:200],
-            'description': inputs.get('reason') or title,
-            'type': 'task', 'status': 'pending', 'priority': 'P1',
-            'executor_type': 'human', 'task_kind': kind,
-            'inputs': dumps_json(inputs or {}),
-            'created_at': now(), 'created_by': 'system:omni',
-        }
-        cols = [key for key in row if table_has_column(self.ds, 'tasks', key)]
-        if not cols:
-            return None
-        self.ds.execute(
-            'INSERT INTO tasks (%s) VALUES (%s)'
-            % (', '.join(cols), ', '.join('?' for _ in cols)),
-            [row[key] for key in cols])
-        return code
+        result = alert_event_service.report(
+            self.ds, alert_type=kind, alert_key=code, title=title[:200],
+            summary=title, payload=inputs or {},
+            source='omni_promise')
+        return str(result.get('alert_key') or code)
 
     def _candidate_profiles(self, exclude: Optional[int] = None
                             ) -> List[Dict[str, Any]]:

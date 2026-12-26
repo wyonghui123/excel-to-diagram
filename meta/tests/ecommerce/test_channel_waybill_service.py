@@ -63,10 +63,10 @@ def test_waybill_failure_retry_and_carrier_swap():
     assert failed['status'] == 'failed'
     assert failed['retryable'] is True
     assert failed['error']['error_code'] == 'CARRIER_REQUIRED'
-    task = ds.query('SELECT * FROM tasks WHERE code = ?',
+    task = ds.query('SELECT * FROM alert_events WHERE alert_key = ?',
                     [failed['task_id']])
     assert len(task) == 1
-    assert task[0]['task_kind'] == 'channel_waybill_failed'
+    assert task[0]['alert_type'] == 'channel_waybill_failed'
     assert not ds.query(
         'SELECT * FROM deliveries WHERE order_id = 201')
 
@@ -75,10 +75,10 @@ def test_waybill_failure_retry_and_carrier_swap():
               'carrier_name': '圆通'}, actor='tester', moment=MOMENT)
     assert retried['success'] is True
     assert retried['channel'] == 'taobao'
-    task_after = ds.query('SELECT * FROM tasks WHERE code = ?',
+    task_after = ds.query('SELECT * FROM alert_events WHERE alert_key = ?',
                           [failed['task_id']])
     assert len(task_after) == 1
-    assert task_after[0]['status'] == 'done'
+    assert task_after[0]['status'] == 'resolved'
 
 
 def test_self_order_waybill_and_print_receipt():
@@ -217,9 +217,10 @@ def test_capabilities_unsupported_feedback_creates_task():
             actor='tester', moment=MOMENT)
         assert result['all_synced'] is False
         assert result['results'][0]['status'] == 'unsupported'
-        task = ds.query('SELECT * FROM tasks WHERE code = ?',
+        task = ds.query('SELECT * FROM alert_events WHERE alert_key = ?',
                         [result['results'][0]['task_id']])
         assert len(task) == 1
+        assert task[0]['alert_type'] == 'channel_order_exception'
     finally:
         unregister_adapter('xhs')
 

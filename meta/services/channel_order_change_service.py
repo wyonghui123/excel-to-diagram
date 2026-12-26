@@ -29,6 +29,7 @@ from meta.services.delivery_change_service import (
     DELIVERY_LINE_TABLE, DELIVERY_TABLE, HU_TABLE,
     DeliveryChangeService,
 )
+from meta.services import alert_event_service
 from meta.services.omni_order_change_service import OmniOrderChangeService
 
 CANCEL_OBJECT = 'order_cancel'
@@ -193,33 +194,17 @@ class ChannelOrderChangeService:
     def _task(self, code: str, title: str, kind: str,
               inputs: Dict[str, Any], moment: str,
               priority: str = 'P1') -> str:
-        if not table_has_column(self.ds, 'tasks', 'id'):
-            return ''
-        if table_has_column(self.ds, 'tasks', 'code'):
-            existing = rows(self.ds, 'SELECT id FROM tasks WHERE code = ?',
-                            [code])
-            if existing:
-                return str(existing[0].get('id'))
-        row = {
-            'id': code, 'code': code, 'title': title,
-            'description': title, 'type': 'task', 'status': 'pending',
-            'priority': priority, 'executor_type': 'human',
-            'task_kind': kind, 'inputs': dumps_json(inputs or {}),
-            'created_at': moment, 'created_by': 'system:omni',
-        }
-        self._insert_row('tasks', row)
-        return code
+        result = alert_event_service.report(
+            self.ds, alert_type=kind, alert_key=code, title=title[:200],
+            summary=title, payload=inputs or {}, source='channel_order_change')
+        return str(result.get('alert_key') or code)
 
     def _close_task(self, code: str, moment: str) -> None:
-        if not table_has_column(self.ds, 'tasks', 'code') or not code:
+        if not code:
             return
-        found = rows(self.ds, 'SELECT * FROM tasks WHERE code = ?', [code])
-        if not found:
-            return
-        self._update_row('tasks', found[0].get('id'), {
-            'status': 'done',
-            'updated_at': moment,
-        })
+        alert_event_service.report(
+            self.ds, alert_type='channel_order_exception', alert_key=code,
+            summary='平台回传成功，关闭告警', event_action='resolve')
 
     # ------------------------------------------------------------------ 取消
     def _cancel_feedback(self, order: Dict[str, Any], reason_code: str,

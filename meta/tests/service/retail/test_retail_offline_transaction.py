@@ -140,6 +140,8 @@ def env():
                  'affects_total INTEGER NOT NULL DEFAULT 1')
     for sql in INDEX_SQLS:
         conn.execute(sql)
+    from meta.tests.factories.alert_event_fixture import create_alert_schema
+    create_alert_schema(conn)
     ds = MemDataSource(conn)
     ds.insert('locations', {'id': STORE_ID, 'code': 'S010', 'name': '门店10',
                             'org_id': 1, 'warehouse_role': 'store',
@@ -221,6 +223,16 @@ def _tasks(ds, task_kind=None):
     return ds.query(sql, params)
 
 
+def _alerts(ds, alert_type=None):
+    sql = ("SELECT * FROM alert_events "
+           "WHERE alert_key LIKE 'retail_transaction:%'")
+    params = []
+    if alert_type:
+        sql += ' AND alert_type = ?'
+        params.append(alert_type)
+    return ds.query(sql, params)
+
+
 # ------------------------------------------------------------ 策略前置校验
 def test_offline_submit_requires_occurred_at(env):
     payload = _payload()
@@ -279,12 +291,12 @@ def test_offline_price_diff_creates_adjustment_task_and_audit(env, monkeypatch):
     assert row['affects_total'] == 0
     assert row['amount'] == pytest.approx(2.50)
 
-    tasks = _tasks(env, 'offline_conflict')
+    tasks = _alerts(env, 'offline_conflict')
     assert len(tasks) == 1
     task = tasks[0]
-    assert task['task_kind'] == 'offline_conflict'
-    assert task['origin_key'] == 'retail_transaction:%s:offline_price_diff' % txn_id
-    inputs = json.loads(task['inputs'])
+    assert task['alert_type'] == 'offline_conflict'
+    assert task['alert_key'] == 'retail_transaction:%s:offline_price_diff' % txn_id
+    inputs = json.loads(task['payload'])
     assert inputs['feature'] == 'offline_price_diff'
     assert inputs['diff'] == pytest.approx(2.50)
     assert inputs['abs_diff'] == pytest.approx(2.50)
@@ -297,7 +309,7 @@ def test_offline_price_diff_creates_adjustment_task_and_audit(env, monkeypatch):
     assert len(env.query(
         'SELECT id FROM retail_transaction_discounts '
         "WHERE transaction_id = ? AND source = 'adjustment'", [txn_id])) == 1
-    assert len(_tasks(env, 'offline_conflict')) == 1
+    assert len(_alerts(env, 'offline_conflict')) == 1
     assert len(_audit_rows(env, 'offline_price_diff')) == 1
 
 
@@ -313,7 +325,7 @@ def test_offline_price_diff_below_threshold_not_applied(env, monkeypatch):
     assert env.query(
         'SELECT id FROM retail_transaction_discounts '
         "WHERE source = 'adjustment'") == []
-    assert _tasks(env, 'offline_conflict') == []
+    assert _alerts(env, 'offline_conflict') == []
 
 
 def test_offline_pricing_failed_records_task_without_adjustment(env, monkeypatch):
@@ -325,10 +337,10 @@ def test_offline_pricing_failed_records_task_without_adjustment(env, monkeypatch
     assert env.query(
         'SELECT id FROM retail_transaction_discounts '
         "WHERE source = 'adjustment'") == []
-    tasks = _tasks(env, 'offline_conflict')
+    tasks = _alerts(env, 'offline_conflict')
     assert len(tasks) == 1
-    assert tasks[0]['task_kind'] == 'offline_conflict'
-    assert json.loads(tasks[0]['inputs'])['pricing_failed'] is True
+    assert tasks[0]['alert_type'] == 'offline_conflict'
+    assert json.loads(tasks[0]['payload'])['pricing_failed'] is True
     rows = _audit_rows(env, 'offline_price_diff')
     assert len(rows) == 1
     assert json.loads(rows[0]['extra_data'])['after']['pricing_failed'] is True
@@ -372,7 +384,7 @@ def test_non_offline_receipt_offline_block_is_none(env):
     receipt = RetailTransactionService(env).submit(
         _payload(is_offline=False))
     assert receipt['offline'] is None
-    assert _tasks(env, 'offline_conflict') == []
+    assert _alerts(env, 'offline_conflict') == []
 
 
 # ------------------------------------------------------------ 派生行走唯一合计

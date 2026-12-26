@@ -207,8 +207,8 @@ def test_slots_reserve_no_oversell_release_and_cutoff():
     assert released['released'][0]['remaining'] == 1
     assert released['task_id']
     task = ds.query(
-        "SELECT * FROM tasks WHERE task_kind = 'pickup_slot_release'")[0]
-    assert task['code'] == 'pickup_slot_release:order:600'
+        "SELECT * FROM alert_events WHERE alert_type = 'pickup_slot_release'")[0]
+    assert task['alert_key'] == 'pickup_slot_release:order:600'
     replay = service.release_order_slots(600, moment='2026-12-15 10:20:01')
     assert replay['released'] == []
     with pytest.raises(OmniError) as exc:

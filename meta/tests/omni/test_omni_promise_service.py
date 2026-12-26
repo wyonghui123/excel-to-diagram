@@ -213,9 +213,9 @@ def test_recalculate_promises_updates_unshipped_and_skips_shipped():
     assert parse_date(line10['promised_ship_date']) == '2026-12-16'
     assert parse_date(line11['promised_ship_date']) == '2026-12-10'
     tasks = ds.query(
-        "SELECT * FROM tasks WHERE task_kind = 'promise_recalc'")
+        "SELECT * FROM alert_events WHERE alert_type = 'promise_recalc'")
     assert len(tasks) == 1
-    inputs = _tds.loads_json(tasks[0]['inputs'])
+    inputs = _tds.loads_json(tasks[0]['payload'])
     assert inputs['fulfillment_line_id'] == 10
     assert inputs['reason'] == 'atp_changed'
     assert inputs['original_promised_ship_date'] == '2026-12-10'
@@ -235,9 +235,9 @@ def test_recalculate_promises_blocks_without_atp():
     line = ds.query('SELECT * FROM fulfillment_order_lines WHERE id = 12')[0]
     assert parse_date(line['promised_ship_date']) == '2026-12-10'
     tasks = ds.query(
-        "SELECT * FROM tasks WHERE task_kind = 'promise_recalc'")
+        "SELECT * FROM alert_events WHERE alert_type = 'promise_recalc'")
     assert len(tasks) == 1
-    assert _tds.loads_json(tasks[0]['inputs'])['action'] == 'needs_redispatch'
+    assert _tds.loads_json(tasks[0]['payload'])['action'] == 'needs_redispatch'
 
 
 def test_short_pick_reallocate_splits_to_other_store_with_atp():
@@ -276,9 +276,9 @@ def test_short_pick_reallocate_splits_to_other_store_with_atp():
         OTHER_LOCATION_ID
     assert synced_by_line[detail['new_line_id']]['peg_type'] == 'hard'
     tasks = ds.query(
-        "SELECT * FROM tasks WHERE task_kind = 'store_short_pick' "
-        "AND code LIKE 'short_pick:fol:20:%'")
-    assert len(tasks) == 1 and tasks[0]['status'] == 'pending'
+        "SELECT * FROM alert_events WHERE alert_type = 'store_short_pick' "
+        "AND alert_key LIKE 'short_pick:fol:20:%'")
+    assert len(tasks) == 1 and tasks[0]['status'] == 'open'
     logs = ds.query(
         "SELECT * FROM rule_hit_logs WHERE rule_type = 'redispatch' "
         'AND trace_key = ?', [result['trace_key']])
@@ -299,9 +299,9 @@ def test_short_pick_reallocate_blocks_atp_and_keeps_line_open():
         'SELECT COUNT(*) AS c FROM fulfillment_order_lines '
         'WHERE parent_line_id = 21')[0]['c'] == 0
     tasks = ds.query(
-        "SELECT * FROM tasks WHERE task_kind = 'store_short_pick'")
+        "SELECT * FROM alert_events WHERE alert_type = 'store_short_pick'")
     assert len(tasks) == 2
-    assert all(row['status'] == 'pending' for row in tasks)
+    assert all(row['status'] == 'open' for row in tasks)
 
 
 def test_short_pick_substitute_same_cross_store_atp_consent():
@@ -476,8 +476,9 @@ def test_timeout_redispatch_blocked_creates_task_without_closing_line():
     assert parse_date(line['promised_ship_date']) == '2026-12-14'
     assert line['status'] == 'picking'
     tasks = ds.query(
-        "SELECT * FROM tasks WHERE code = 'redispatch:fol:60:manual'")
-    assert len(tasks) == 1 and tasks[0]['status'] == 'pending'
+        "SELECT * FROM alert_events WHERE alert_key = "
+        "'redispatch:fol:60:manual'")
+    assert len(tasks) == 1 and tasks[0]['status'] == 'open'
 
 
 def test_promise_api_smoke(monkeypatch):

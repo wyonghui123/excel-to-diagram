@@ -13,6 +13,7 @@ from __future__ import annotations
 from datetime import datetime
 from typing import Any, Dict, Iterable, List, Optional
 
+from meta.core.alert_type_profile import ALERT_TYPE_CODES
 from meta.services.channel_adapter_registry import get_adapter
 from meta.services.channel_common import (
     OmniError, as_float, as_int, create_exception_task, dumps_json, loads_json,
@@ -40,6 +41,13 @@ class ChannelInventorySyncService:
     def _task(self, kind: str, code: str, title: str,
               inputs: Dict[str, Any], priority: str = 'P1'
               ) -> Optional[str]:
+        if kind in ALERT_TYPE_CODES:
+            from meta.services import alert_event_service
+            result = alert_event_service.report(
+                self.ds, alert_type=kind, alert_key=code, title=title[:200],
+                summary=title, payload=inputs or {},
+                source='channel_inventory_sync')
+            return str(result.get('alert_key') or code)
         if not table_has_column(self.ds, 'tasks', 'id'):
             return None
         if table_has_column(self.ds, 'tasks', 'code'):
@@ -365,6 +373,13 @@ class ChannelInventorySyncService:
             as_int(listing.get('id')), 'synced',
             last_synced_price=price, last_synced_qty=platform_qty,
             last_error=None, actor=actor)
+        if resumed:
+            from meta.services import alert_event_service
+            alert_event_service.report(
+                self.ds, alert_type='channel_off_shelf',
+                alert_key='channel_off_shelf:%s' % as_int(listing.get('id')),
+                summary='补货恢复，关闭下架告警', event_action='resolve',
+                actor=str(actor or 'system:omni'))
         return {'status': 'synced', 'resumed': resumed,
                 'pushed': items[0], 'report': report}
 

@@ -203,8 +203,9 @@ def test_b2b_and_platform_hold_fail_closed_parity():
     for order_id, reason in ((320, 'B2B_REVIEW_REQUIRED'),
                              (321, 'PAYMENT_NOT_PAID')):
         tasks = ds.query(
-            "SELECT * FROM tasks WHERE task_kind = 'channel_order_exception' "
-            'AND code = ?', ['channel_hold:%s:%s' % (order_id, reason)])
+            "SELECT * FROM alert_events WHERE alert_type = "
+            "'channel_order_exception' "
+            'AND alert_key = ?', ['channel_hold:%s:%s' % (order_id, reason)])
         assert len(tasks) == 1
         holds = ds.query(
             "SELECT * FROM holds WHERE object_type = 'sales_order' "

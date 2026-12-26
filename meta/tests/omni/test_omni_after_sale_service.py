@@ -11,6 +11,7 @@ from meta.core import event_outbox as _event_outbox
 from meta.migrations import v575__retail_returns as v575
 from meta.migrations import v576__retail_return_inventory_align as v576
 from meta.migrations import v591__omni_after_sale_seed as v591
+from meta.services import omni_after_sale_service as _after_sale_mod
 from meta.services.omni_after_sale_service import OmniAfterSaleService
 from meta.services.omni_common import OmniError, dumps_json
 from meta.tests.inventory_test_doubles import ITEM_ID, LOCATION_ID, ORG_ID, UOM_ID
@@ -783,9 +784,9 @@ def test_exchange_order_and_threshold_approval_and_reject():
                                   actor='boss')
     assert done['pending_approval'] is False
     assert done['execution']['return_order_id']
-    task = ds.query('SELECT status FROM tasks WHERE code = ?',
+    task = ds.query('SELECT status FROM alert_events WHERE alert_key = ?',
                     ['after_sale_approval:%s' % hc])[0]
-    assert task['status'] == 'done'
+    assert task['status'] == 'resolved'
 
     rej_case = svc.create_after_sale(_order_payload(
         request_seq='rej-1', amount=50), actor='tester')['case']['id']
@@ -870,9 +871,9 @@ def test_boris_retail_return_full_flow_and_refund_failure_retry():
                                      actor='finance')
     assert failed['refund']['status'] == 'failed'
     assert 'l1 down' in failed['refund']['error']
-    retry_task = ds.query('SELECT * FROM tasks WHERE code = ?',
+    retry_task = ds.query('SELECT * FROM alert_events WHERE alert_key = ?',
                           ['after_sale_refund_retry:%s:1' % failed_case])
-    assert retry_task and retry_task[0]['task_kind'] == 'channel_order_exception'
+    assert retry_task and retry_task[0]['alert_type'] == 'channel_order_exception'
 
 
 def test_refund_port_missing_fail_closed():
@@ -896,7 +897,8 @@ def test_refund_port_missing_fail_closed():
 
 
 # ------------------------------------------------------------------ 平台时效 / 仲裁
-def test_platform_sla_overdue_escalation_and_sync():
+def test_platform_sla_overdue_escalation_and_sync(monkeypatch):
+    monkeypatch.setattr(_after_sale_mod, 'now', lambda: MOMENT)
     conn, ds = _build()
     _platform_rule(ds)
     svc = OmniAfterSaleService(ds)
@@ -909,9 +911,9 @@ def test_platform_sla_overdue_escalation_and_sync():
     assert platform['status'] == 'pending'
     assert platform['external_after_sale_no'] == 'TB-AS-77'
     assert platform['due_at'] == '2026-12-18 10:00:00'
-    deadline = ds.query('SELECT * FROM tasks WHERE code = ?',
+    deadline = ds.query('SELECT * FROM alert_events WHERE alert_key = ?',
                         ['after_sale_deadline:%s' % case_id])
-    assert deadline and deadline[0]['task_kind'] == 'after_sale_deadline'
+    assert deadline and deadline[0]['alert_type'] == 'after_sale_deadline'
 
     escalated = svc.check_platform_sla(case_id, {
         'as_of': '2026-12-19 10:00:00', 'owner_user_id': 88}, actor='system')
@@ -923,11 +925,12 @@ def test_platform_sla_overdue_escalation_and_sync():
     assert arb['parent_case_id'] == case_id
     assert arb['source_object_type'] == 'case'
     assert arb['owner_user_id'] == 88
-    arb_task = ds.query('SELECT * FROM tasks WHERE code = ?',
+    arb_task = ds.query('SELECT * FROM alert_events WHERE alert_key = ?',
                         ['after_sale_arbitration:%s' % case_id])
-    assert arb_task and arb_task[0]['task_kind'] == 'after_sale_arbitration'
-    assert ds.query('SELECT status FROM tasks WHERE code = ?',
-                    ['after_sale_deadline:%s' % case_id])[0]['status'] == 'done'
+    assert arb_task and arb_task[0]['alert_type'] == 'after_sale_arbitration'
+    assert ds.query('SELECT status FROM alert_events WHERE alert_key = ?',
+                    ['after_sale_deadline:%s' % case_id]
+                    )[0]['status'] == 'resolved'
     dup = svc.check_platform_sla(case_id, {'as_of': '2026-12-20 10:00:00'},
                                  actor='system')
     assert dup['idempotent'] is True
@@ -943,7 +946,7 @@ def test_platform_sla_overdue_escalation_and_sync():
         'status': 'failed', 'as_of': MOMENT, 'message': 'timeout'},
         actor='system')
     assert resynced['platform']['status'] == 'failed'
-    assert ds.query('SELECT id FROM tasks WHERE code = ?',
+    assert ds.query('SELECT id FROM alert_events WHERE alert_key = ?',
                     ['after_sale_platform_retry:%s' % synced_case])
     synced = svc.record_platform_sync(synced_case, {
         'status': 'synced', 'as_of': '2026-12-16 12:00:00'}, actor='system')

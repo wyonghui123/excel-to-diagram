@@ -31,7 +31,7 @@ from meta.core.coercion import as_bool, as_int
 from meta.core.document_lifecycle import ConfirmationSpec, DocumentLifecycleService
 from meta.core.guard_support import as_decimal_or_raise
 from meta.core.tenant_sql_guard import apply_tenant_scope
-from meta.services import retail_posting
+from meta.services import alert_event_service, retail_posting
 from meta.services.retail_audit import log_retail_event
 from meta.services.retail_common import (
     RetailError, date_key, now, resolve_business_date, scoped_rows,
@@ -1250,11 +1250,12 @@ class RetailTransactionService:
             'applied': False,
         }
         rows = self._scoped_optional_rows(
-            'SELECT inputs FROM tasks WHERE origin_key = ?',
-            ['retail_transaction:%s:offline_price_diff' % tid], 'tasks') or []
+            'SELECT payload FROM alert_events WHERE alert_key = ?',
+            ['retail_transaction:%s:offline_price_diff' % tid],
+            'alert_events') or []
         if rows:
             try:
-                inputs = json.loads(rows[0].get('inputs') or '{}')
+                inputs = json.loads(rows[0].get('payload') or '{}')
             except (TypeError, ValueError):
                 inputs = {}
             if not inputs.get('pricing_failed'):
@@ -1285,18 +1286,19 @@ class RetailTransactionService:
     def _ensure_offline_price_diff_task(self, transaction: Dict[str, Any],
                                         inputs: Dict[str, Any],
                                         actor: Optional[str]) -> Optional[str]:
-        return self._ensure_task(
-            origin_key='retail_transaction:%s:offline_price_diff'
-                       % transaction.get('id'),
+        alert_key = ('retail_transaction:%s:offline_price_diff'
+                     % transaction.get('id'))
+        result = alert_event_service.report(
+            self.ds, alert_type='offline_conflict', alert_key=alert_key,
             title='离线价差待核对：小票 %s' % transaction.get('receipt_no'),
-            description=('离线成交净额与服务端参考取价不一致；只派生 adjustment '
-                         '行留痕，不改原单金额，须人工核对'),
-            inputs=dict(inputs, transaction_id=transaction.get('id'),
-                        receipt_no=transaction.get('receipt_no'),
-                        feature='offline_price_diff'),
-            actor=actor,
-            task_kind='offline_conflict',
-        )
+            summary=('离线成交净额与服务端参考取价不一致；只派生 adjustment '
+                     '行留痕，不改原单金额，须人工核对'),
+            payload=dict(inputs, transaction_id=transaction.get('id'),
+                         receipt_no=transaction.get('receipt_no'),
+                         feature='offline_price_diff'),
+            source='retail_transaction',
+            actor=str(actor or 'system:retail'))
+        return str(result.get('alert_key') or alert_key)
 
     def _audit_offline_eval_failed(self, transaction: Dict[str, Any],
                                    actor: Optional[str],

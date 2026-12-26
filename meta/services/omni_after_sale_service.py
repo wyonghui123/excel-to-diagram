@@ -22,6 +22,8 @@ from meta.services.omni_common import (
     OmniError, as_bool, as_float, as_int, dumps_json, loads_json, now,
     rows, scoped_rows, table_has_column, tenant_id,
 )
+from meta.core.alert_type_profile import ALERT_TYPE_CODES
+from meta.services import alert_event_service
 from meta.services.omni_policy_service import OmniPolicyService
 from meta.core.parameter_reader import read_parameter
 
@@ -1784,10 +1786,29 @@ class OmniAfterSaleService:
         from meta.services.case_service import CaseService
         return CaseService(self.ds)
 
+    _ALERT_KIND_PREFIXES = (
+        ('after_sale_deadline:', 'after_sale_deadline'),
+        ('after_sale_arbitration:', 'after_sale_arbitration'),
+        ('after_sale_chargeback_approval:', 'channel_order_exception'),
+        ('after_sale_approval:', 'channel_order_exception'),
+        ('after_sale_refund_retry:', 'channel_order_exception'),
+        ('after_sale_early_refund_approval:', 'channel_order_exception'),
+        ('after_sale_platform_retry:', 'channel_order_exception'),
+    )
+
     def _make_task(self, code: str, title: str, kind: str,
                    inputs: Dict[str, Any], moment: str, priority: str = 'P1',
                    description: str = '',
                    due_at: Optional[str] = None) -> str:
+        if kind in ALERT_TYPE_CODES:
+            payload = dict(_mask_pii(inputs or {}))
+            if due_at:
+                payload['due_at'] = due_at
+            result = alert_event_service.report(
+                self.ds, alert_type=kind, alert_key=code, title=title[:200],
+                summary=title, payload=payload,
+                source='omni_after_sale')
+            return str(result.get('alert_key') or code)
         if not self._has_table('tasks'):
             return ''
         if table_has_column(self.ds, 'tasks', 'code'):
@@ -1812,7 +1833,15 @@ class OmniAfterSaleService:
 
     def _finish_task(self, code: str, moment: str,
                      outputs: Optional[Dict[str, Any]] = None) -> None:
-        if not code or not self._has_table('tasks') or not table_has_column(
+        if not code:
+            return
+        for prefix, kind in self._ALERT_KIND_PREFIXES:
+            if code.startswith(prefix):
+                alert_event_service.report(
+                    self.ds, alert_type=kind, alert_key=code,
+                    summary='流程处理完成，关闭告警', event_action='resolve')
+                return
+        if not self._has_table('tasks') or not table_has_column(
                 self.ds, 'tasks', 'code'):
             return
         found = self._first('SELECT * FROM tasks WHERE code = ?', [code])

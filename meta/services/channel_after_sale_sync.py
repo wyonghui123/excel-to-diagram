@@ -447,15 +447,12 @@ class ChannelAfterSaleSyncMixin:
                              inputs: Dict[str, Any], moment: str,
                              priority: str = 'P1') -> tuple:
         code = str(code)[:40]
-        existed = False
-        if column_exists(self.ds, 'tasks', 'code'):
-            existed = bool(rows(
-                self.ds, 'SELECT id FROM tasks WHERE code = ?', [code]))
-        elif column_exists(self.ds, 'tasks', 'id'):
-            existed = bool(rows(
-                self.ds, 'SELECT id FROM tasks WHERE id = ?', [code]))
-        task_id = self._ensure_task(code, title, kind, inputs, moment, priority)
-        return task_id, bool(task_id) and not existed
+        from meta.services import alert_event_service
+        result = alert_event_service.report(
+            self.ds, alert_type=kind, alert_key=code, title=title[:200],
+            summary=title, payload=inputs or {}, source='channel_after_sale')
+        created = bool(result.get('created') or result.get('reopened'))
+        return str(result.get('alert_key') or code), created
 
 
 

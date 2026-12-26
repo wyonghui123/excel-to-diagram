@@ -28,6 +28,7 @@ from meta.services.channel_settlement_common import (
 from meta.services.channel_settlement_review import (
     ChannelSettlementReviewMixin,
 )
+from meta.services import alert_event_service
 
 
 class ChannelSettlementService(ChannelSettlementReviewMixin):
@@ -93,55 +94,18 @@ class ChannelSettlementService(ChannelSettlementReviewMixin):
                      inputs: Dict[str, Any], moment: str,
                      priority: str = 'P1') -> str:
         code = str(code)[:40]
-        if not table_has_column(self.ds, 'tasks', 'id'):
-            return ''
-        has_code = column_exists(self.ds, 'tasks', 'code')
-        if has_code:
-            existing = rows(self.ds, 'SELECT * FROM tasks WHERE code = ?',
-                            [code])
-        else:
-            existing = rows(self.ds, 'SELECT * FROM tasks WHERE id = ?',
-                            [code])
-        if existing:
-            return str(existing[0].get('id') or code)
-        row = {
-            'id': code, 'code': code, 'title': title[:200],
-            'description': title, 'type': 'exception', 'status': 'pending',
-            'priority': priority, 'executor_type': 'human',
-            'task_kind': kind, 'inputs': dumps_json(inputs or {}),
-            'created_at': moment,
-        }
-        insert_cols = [key for key in row
-                       if column_exists(self.ds, 'tasks', key)]
-        if not insert_cols:
-            return ''
-        self.ds.execute(
-            'INSERT INTO tasks (%s) VALUES (%s)'
-            % (', '.join(insert_cols), ', '.join('?' for _ in insert_cols)),
-            [row[key] for key in insert_cols])
-        return code
+        result = alert_event_service.report(
+            self.ds, alert_type=kind, alert_key=code, title=title[:200],
+            summary=title, payload=inputs or {}, source='channel_settlement')
+        return str(result.get('alert_key') or code)
 
     def _close_task(self, code: Any, moment: str) -> None:
         code = str(code or '')[:40]
-        if not code or not table_has_column(self.ds, 'tasks', 'id'):
+        if not code:
             return
-        if column_exists(self.ds, 'tasks', 'code'):
-            found = rows(self.ds, 'SELECT * FROM tasks WHERE code = ?', [code])
-        else:
-            found = rows(self.ds, 'SELECT * FROM tasks WHERE id = ?', [code])
-        if not found:
-            return
-        updates: Dict[str, Any] = {}
-        if column_exists(self.ds, 'tasks', 'status'):
-            updates['status'] = 'done'
-        if column_exists(self.ds, 'tasks', 'updated_at'):
-            updates['updated_at'] = moment
-        if not updates:
-            return
-        self.ds.execute(
-            'UPDATE tasks SET %s WHERE id = ?'
-            % ', '.join('%s = ?' % key for key in updates),
-            list(updates.values()) + [found[0].get('id')])
+        alert_event_service.report(
+            self.ds, alert_type='channel_settlement_diff', alert_key=code,
+            summary='账单差异已核对，关闭告警', event_action='resolve')
 
     def _resolve_order(self, shop: Dict[str, Any], external_order_no: Any) -> Optional[int]:
         ext_no = str(external_order_no or '').strip()

@@ -475,11 +475,11 @@ def test_platform_sla_tasks_kind_due_at_and_arbitration():
         require_platform_sync=True), actor='tester')
     case_id = admin['case']['id']
     task = conn.execute(
-        'SELECT task_kind, due_at FROM tasks WHERE code = ?',
+        'SELECT alert_type, payload FROM alert_events WHERE alert_key = ?',
         ['after_sale_deadline:%s' % case_id]).fetchone()
     assert task is not None
     assert task[0] == 'after_sale_deadline'
-    assert task[1] == '2026-12-17 10:00:00'
+    assert '2026-12-17 10:00:00' in str(task[1])
     # 到点前 6 小时：预警（默认提前量 12h）
     warning = svc.check_platform_sla(
         case_id, {'as_of': '2026-12-17 04:00:00'}, actor='tester')
@@ -493,11 +493,11 @@ def test_platform_sla_tasks_kind_due_at_and_arbitration():
     assert overdue['sla']['overdue'] is True
     assert overdue['sla']['arbitration_task_id']
     arb_task = conn.execute(
-        'SELECT task_kind, due_at FROM tasks WHERE code = ?',
+        'SELECT alert_type, payload FROM alert_events WHERE alert_key = ?',
         ['after_sale_arbitration:%s' % case_id]).fetchone()
     assert arb_task is not None
     assert arb_task[0] == 'after_sale_arbitration'
-    assert arb_task[1] == '2026-12-17 10:00:00'
+    assert '2026-12-17 10:00:00' in str(arb_task[1])
 
 
 def test_negotiation_requires_reason_and_writes_evidence():

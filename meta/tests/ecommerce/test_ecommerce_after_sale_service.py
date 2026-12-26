@@ -183,7 +183,7 @@ def _setup(order_id=100):
 
 
 def _task_rows(ds, code):
-    return ds.query('SELECT * FROM tasks WHERE code = ?', [code])
+    return ds.query('SELECT * FROM alert_events WHERE alert_key = ?', [code])
 
 
 def test_sync_creates_mirror_idempotent_and_audit():

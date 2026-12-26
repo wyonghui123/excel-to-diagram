@@ -21,6 +21,8 @@ from meta.core.omni_rules_dsl import (
     evaluate_condition, validate_action, validate_condition,
 )
 from meta.core.state_action import apply_state
+from meta.core.alert_type_profile import ALERT_TYPE_CODES
+from meta.services import alert_event_service
 from meta.services.delivery_restriction_service import (
     DeliveryRestrictionService,
 )
@@ -81,6 +83,12 @@ class OmniOrderRuleService:
 
     def _task(self, kind: str, code: str, title: str, inputs: Dict[str, Any],
               priority: str = 'P1') -> Optional[str]:
+        if kind in ALERT_TYPE_CODES:
+            result = alert_event_service.report(
+                self.ds, alert_type=kind, alert_key=code, title=title[:200],
+                summary=title, payload=inputs or {},
+                source='omni_order_rule')
+            return str(result.get('alert_key') or code)
         if not table_has_column(self.ds, 'tasks', 'id'):
             return None
         if table_has_column(self.ds, 'tasks', 'code'):

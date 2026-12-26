@@ -99,11 +99,8 @@ task_table_legacy:
   journey_tasks: 流程清单子表（PTOM J5 已归 process_checklist，非执行实例）
   background_tasks: 存量异步作业表（无 schema YAML，M3 收敛）
 task_derivation_legacy:
-  channel_after_sale_service.py: [insert]
   channel_common.py: [insert]
   channel_inventory_sync_service.py: [insert]
-  channel_invoice_service.py: [insert]
-  channel_settlement_service.py: [insert]
   channel_waybill_service.py: [insert]
   member_consent_service.py: [insert]
   member_growth_service.py: [insert]
@@ -111,7 +108,6 @@ task_derivation_legacy:
   omni_order_flow_service.py: [insert]
   omni_order_rule_service.py: [insert]
   omni_pickup_service.py: [insert]
-  omni_promise_service.py: [insert]
   omni_routing_service.py: [insert]
   omni_store_fulfillment_service.py: [insert]
   performance_task_sync.py: [insert]

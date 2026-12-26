@@ -221,8 +221,8 @@ def test_review_stop_ship_unpaid_hold_and_release():
         'AND record_id = 101')
     assert len(holds) == 1 and holds[0]['code'] == 'STOP_SHIP_REGION'
     tasks = ds.query(
-        "SELECT * FROM tasks WHERE task_kind = 'channel_order_exception'")
-    assert len(tasks) == 1 and tasks[0]['status'] == 'pending'
+        "SELECT * FROM alert_events WHERE alert_type = 'channel_order_exception'")
+    assert len(tasks) == 1 and tasks[0]['status'] == 'open'
     released = service.release_hold(101, actor='tester', moment=MOMENT)
     assert released['released'] == 1
     hold = ds.query(
@@ -299,7 +299,7 @@ def test_review_reject_cancels_order_and_creates_task():
     order = ds.query('SELECT * FROM sales_orders WHERE id = 108')[0]
     assert order['status'] == 'cancelled'
     tasks = ds.query(
-        "SELECT * FROM tasks WHERE code LIKE 'channel_reject:108:%'")
+        "SELECT * FROM alert_events WHERE alert_key LIKE 'channel_reject:108:%'")
     assert len(tasks) == 1
 
 
@@ -407,9 +407,10 @@ def test_merge_and_combine_only_plan_tasks_without_new_orders():
     assert merge['status'] == 'merge_planned'
     assert merge['task_id']
     task = ds.query(
-        "SELECT * FROM tasks WHERE code = 'channel_merge_candidate:105'")[0]
-    assert task['task_kind'] == 'channel_order_exception'
-    assert task['status'] == 'pending'
+        "SELECT * FROM alert_events WHERE alert_key = "
+        "'channel_merge_candidate:105'")[0]
+    assert task['alert_type'] == 'channel_order_exception'
+    assert task['status'] == 'open'
     combine = service.plan_fulfillment(
         105, context={'seller_flag': 'combine', 'buyer_id_hash': 'buyer-1'},
         actor='tester', moment=MOMENT)

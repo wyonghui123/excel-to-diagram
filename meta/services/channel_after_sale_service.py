@@ -25,6 +25,7 @@ from meta.services.channel_after_sale_common import (
     _fmt, _parse_dt, _short_hash,
 )
 from meta.services.channel_after_sale_sync import ChannelAfterSaleSyncMixin
+from meta.services import alert_event_service
 from meta.services.channel_common import (
     OmniError, as_bool, as_float, as_int, dumps_json, loads_json, now, rows,
     table_has_column, transaction_scope, write_audit,
@@ -61,62 +62,30 @@ class ChannelAfterSaleService(ChannelAfterSaleSyncMixin,
     def _ensure_task(self, code: str, title: str, kind: str,
                      inputs: Dict[str, Any], moment: str,
                      priority: str = 'P1') -> str:
-        """幂等异常 task：以确定性 code 作为 tasks.id，重复命中直接返回。"""
+        """幂等异常告警：以确定性 code 作为 alert_key，重复命中自动聚合。"""
         code = str(code)[:40]
-        if not self._has_table('tasks'):
-            return ''
-        def has(col):
-            return column_exists(self.ds, 'tasks', col)
-        if has('code'):
-            existing = rows(self.ds, 'SELECT * FROM tasks WHERE code = ?',
-                            [code])
-            if existing:
-                return str(existing[0].get('id') or code)
-        elif has('id'):
-            existing = rows(self.ds, 'SELECT id FROM tasks WHERE id = ?',
-                            [code])
-            if existing:
-                return str(existing[0].get('id') or code)
-        row = {
-            'id': code, 'code': code, 'title': title[:200],
-            'description': title, 'type': 'exception', 'status': 'pending',
-            'priority': priority, 'executor_type': 'human',
-            'task_kind': kind, 'inputs': dumps_json(inputs or {}),
-            'created_at': moment, 'created_by': 'system:omni',
-        }
-        insert_cols = [key for key in row if has(key)]
-        if not insert_cols:
-            return ''
-        self.ds.execute(
-            'INSERT INTO tasks (%s) VALUES (%s)'
-            % (', '.join(insert_cols), ', '.join('?' for _ in insert_cols)),
-            [row[key] for key in insert_cols])
-        return code
+        result = alert_event_service.report(
+            self.ds, alert_type=kind, alert_key=code, title=title[:200],
+            summary=title, payload=inputs or {}, source='channel_after_sale')
+        return str(result.get('alert_key') or code)
 
-    def _close_task(self, code: str, moment: str) -> None:
-        if not code or not self._has_table('tasks'):
+    def _close_task(self, code: str, moment: str,
+                    alert_type: Optional[str] = None) -> None:
+        if not code:
             return
-        def has(col):
-            return column_exists(self.ds, 'tasks', col)
-        if has('code'):
-            found = rows(self.ds, 'SELECT * FROM tasks WHERE code = ?', [code])
-        elif has('id'):
-            found = rows(self.ds, 'SELECT * FROM tasks WHERE id = ?', [code])
-        else:
+        kind = alert_type
+        if not kind:
+            for prefix, value in (
+                    ('CH-AS-DL-', 'channel_after_sale_deadline'),
+                    ('CH-AS-ARB-', 'channel_arbitration')):
+                if code.startswith(prefix):
+                    kind = value
+                    break
+        if not kind:
             return
-        if not found:
-            return
-        updates: Dict[str, Any] = {}
-        if has('status'):
-            updates['status'] = 'done'
-        if has('updated_at'):
-            updates['updated_at'] = moment
-        if not updates:
-            return
-        self.ds.execute(
-            'UPDATE tasks SET %s WHERE id = ?'
-            % ', '.join('%s = ?' % key for key in updates),
-            list(updates.values()) + [found[0].get('id')])
+        alert_event_service.report(
+            self.ds, alert_type=kind, alert_key=code,
+            summary='条件恢复正常，关闭告警', event_action='resolve')
 
     def _audit(self, after_sale_id: int, action: str, old: Any = None,
                new: Any = None, actor: Any = None,

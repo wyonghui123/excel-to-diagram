@@ -252,7 +252,7 @@ def test_chargeback_over_threshold_enters_approval_without_deduction():
     chargeback = pending['inspection']['chargeback']
     assert chargeback['status'] == 'pending_approval'
     assert chargeback['approval_task_id']
-    tasks = ds.query('SELECT * FROM tasks WHERE code = ?',
+    tasks = ds.query('SELECT * FROM alert_events WHERE alert_key = ?',
                      [chargeback['approval_task_id']])
     assert len(tasks) == 1
     refund = svc.request_refund(case_id, {'as_of': MOMENT, 'amount': 100},
@@ -342,7 +342,7 @@ def test_early_refund_approval_threshold_blocks_until_approved():
             actor='cs')
     assert blocked.value.code == 'AFTER_SALE_EARLY_REFUND_BLOCKED'
     assert blocked.value.details['reason'] == 'APPROVAL_REQUIRED'
-    tasks = ds.query('SELECT * FROM tasks WHERE code = ?',
+    tasks = ds.query('SELECT * FROM alert_events WHERE alert_key = ?',
                      ['after_sale_early_refund_approval:%s' % case_id])
     assert len(tasks) == 1
     assert not port.calls

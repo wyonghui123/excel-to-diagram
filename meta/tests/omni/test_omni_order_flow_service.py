@@ -333,9 +333,9 @@ def test_platform_shipment_feedback_failure_task_and_retry():
     assert failed['task_id']
     assert 'WAYBILL_REQUIRED' in str(failed['error'])
     tasks = ds.query(
-        "SELECT * FROM tasks WHERE task_kind = 'channel_order_exception' "
-        "AND code = ?", [failed['task_id']])
-    assert len(tasks) == 1 and tasks[0]['status'] == 'pending'
+        "SELECT * FROM alert_events WHERE alert_type = 'channel_order_exception' "
+        "AND alert_key = ?", [failed['task_id']])
+    assert len(tasks) == 1 and tasks[0]['status'] == 'open'
     assert not ds.query('SELECT * FROM deliveries WHERE order_id = 103')
     lines = ds.query(
         'SELECT fol.* FROM fulfillment_order_lines fol '
@@ -351,6 +351,10 @@ def test_platform_shipment_feedback_failure_task_and_retry():
     deliveries = ds.query('SELECT * FROM deliveries WHERE order_id = 103')
     assert len(deliveries) == 1
     assert deliveries[0]['external_ref'] == 'TB-SHIP:S3'
+    resolved = ds.query(
+        'SELECT status FROM alert_events WHERE alert_key = ?',
+        [failed['task_id']])
+    assert len(resolved) == 1 and resolved[0]['status'] == 'resolved'
     again = flow.report_shipment(
         103, {'shipment_no': 'S3', 'waybill_no': 'W3'},
         actor='tester', moment=MOMENT)
@@ -524,8 +528,8 @@ def test_b2b_confirm_uses_unified_intake_and_fallback_hold(monkeypatch):
     assert int(hits[0]['is_matched']) == 1
     # 未通过审单 fail-closed：异常 task + hold，不生成履约单
     tasks = ds.query(
-        "SELECT * FROM tasks WHERE task_kind = 'channel_order_exception' "
-        "AND code = ?", ['channel_hold:200:B2B_REVIEW_REQUIRED'])
+        "SELECT * FROM alert_events WHERE alert_type = 'channel_order_exception' "
+        "AND alert_key = ?", ['channel_hold:200:B2B_REVIEW_REQUIRED'])
     assert len(tasks) == 1
     holds = ds.query(
         "SELECT * FROM holds WHERE object_type = 'sales_order' "
@@ -583,10 +587,10 @@ def test_b2b_confirm_fail_closed_when_review_rule_missing(monkeypatch):
         ['sales_order:202:review'])
     assert any(str(hit['outcome']) == 'fallback' for hit in hits)
     tasks = ds.query(
-        "SELECT * FROM tasks WHERE code = ?",
+        "SELECT * FROM alert_events WHERE alert_key = ?",
         ['channel_hold:202:REVIEW_NO_RULE'])
     assert len(tasks) == 1
-    assert tasks[0]['task_kind'] == 'channel_order_exception'
+    assert tasks[0]['alert_type'] == 'channel_order_exception'
 
 
 def test_b2b_and_platform_share_review_route_redispatch_rules():
