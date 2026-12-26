@@ -44,6 +44,24 @@ BATCH_C = {
     'amount.recalc',
 }
 
+#: 批 D 迁移的 4 个动作（项目结构基线 + 单据流）
+BATCH_D = {
+    'project_structure_baseline.check_drift',
+    'project_structure_baseline.refresh',
+    'doc_flow.derive',
+    'doc_flow.reverse',
+}
+
+#: 全部迁入 platform_actions.yaml 的 18 个动作
+ALL_PLATFORM = BATCH_A | BATCH_B | BATCH_C | BATCH_D
+
+#: 仍保留在 bo_action_registrations.py 的 8 个 Python 注册块（auth/crud）
+PYTHON_BLOCKS_KEPT = {
+    'user.authenticate', 'user.logout', 'user.get_current',
+    'user.change_password', 'user.update_profile',
+    'batch_save', 'batch_delete', 'user.reset_password',
+}
+
 
 class _Recorder:
     """最小 registry 替身：只记录 register 入参，避免污染全局单例。"""
@@ -69,6 +87,17 @@ def test_platform_declarations_cover_batch_b():
 def test_platform_declarations_cover_batch_c():
     declared = {d.action_ref for d in load_platform_declarations()}
     assert BATCH_C <= declared
+
+
+def test_platform_declarations_cover_batch_d():
+    declared = {d.action_ref for d in load_platform_declarations()}
+    assert BATCH_D <= declared
+
+
+def test_platform_declarations_exact_set():
+    declared = [d.action_ref for d in load_platform_declarations()]
+    assert set(declared) == ALL_PLATFORM
+    assert len(declared) == len(set(declared)) == 18
 
 
 def test_platform_order_is_deterministic():
@@ -184,6 +213,93 @@ def test_register_metadata_matches_legacy_for_batch_c():
     assert recalc['idempotent'] is True
     assert recalc['input_schema']['properties']['object_type']['enum'] == [
         'sales_order', 'purchase_order', 'vendor_invoice', 'customer_invoice']
+
+
+def test_register_metadata_matches_legacy_for_batch_d():
+    recorder = _Recorder()
+    register_declared_actions(recorder)
+
+    drift = recorder.calls['project_structure_baseline.check_drift']
+    assert drift['object_type'] == 'project_structure_baseline'
+    assert drift['permission_required'] == 'project_structure_baseline:check_drift'
+    assert drift['governance'] == 'none'
+    assert drift['idempotent'] is True
+    assert drift['output_schema']['properties']['status'] == {'type': 'string'}
+
+    refresh = recorder.calls['project_structure_baseline.refresh']
+    assert refresh['permission_required'] == 'project_structure_baseline:refresh'
+    assert refresh['governance'] == 'audit'
+
+    derive = recorder.calls['doc_flow.derive']
+    assert derive['object_type'] == '*'
+    assert derive['category'] == 'doc_flow'
+    assert derive['governance'] == 'audit'
+    assert derive['requires_auth'] is False
+    assert derive['operation_type'] == 'action'
+    assert derive.get('permission_required') is None
+    assert derive['input_schema']['required'] == ['rule_id', 'sources']
+
+    reverse = recorder.calls['doc_flow.reverse']
+    assert reverse['input_schema']['properties']['mode']['enum'] == [
+        'cancel', 'partial', 'update', 'compensate', 'none']
+    assert reverse['idempotent'] is True
+
+
+@pytest.fixture(scope='module')
+def registered_registry():
+    from meta.core.bo_action_registry import bo_action_registry
+    from meta.services.bo_action_registrations import register_all_bo_actions
+    register_all_bo_actions(bo_action_registry)
+    return bo_action_registry
+
+
+def test_full_registry_covers_platform_and_python_blocks(registered_registry):
+    ids = set(registered_registry.list_ids())
+    assert ALL_PLATFORM <= ids
+    assert PYTHON_BLOCKS_KEPT <= ids
+
+
+def test_golden_login_action(registered_registry):
+    from meta.services.user_authenticate import user_authenticate_handler
+    meta = registered_registry.get('user.authenticate')
+    assert meta.object_type == 'user'
+    assert meta.requires_auth is False
+    assert meta.handler is user_authenticate_handler
+    result = meta.handler({}, {})
+    assert result['success'] is False
+    assert result['message'] == '用户名和密码不能为空'
+
+
+def test_golden_batch_save_action(registered_registry):
+    from meta.services.draft_batch_save import batch_save_handler
+    meta = registered_registry.get('batch_save')
+    assert meta.object_type == '*'
+    assert meta.category == 'crud'
+    assert meta.governance == 'audit'
+    assert meta.requires_auth is True
+    assert meta.handler is batch_save_handler
+    assert meta.input_schema['required'] == ['object_type', 'drafts']
+
+
+def test_golden_amount_recalc_action(registered_registry):
+    from meta.services.amount_recalc_service import amount_recalc_handler
+    meta = registered_registry.get('amount.recalc')
+    assert meta.object_type == '*'
+    assert meta.handler is amount_recalc_handler
+    result = meta.handler({}, {})
+    assert result['success'] is False
+    assert result['message'] == '缺少 object_type / id 参数'
+
+
+def test_golden_doc_flow_derive_action(registered_registry):
+    from meta.services.doc_flow_action import doc_flow_derive_handler
+    meta = registered_registry.get('doc_flow.derive')
+    assert meta.object_type == '*'
+    assert meta.governance == 'audit'
+    assert meta.handler is doc_flow_derive_handler
+    result = meta.handler({'rule_id': '', 'sources': []}, {})
+    assert result['success'] is False
+    assert str(result.get('code') or '').startswith('DOC_FLOW_')
 
 
 def _write_platform(path, body):

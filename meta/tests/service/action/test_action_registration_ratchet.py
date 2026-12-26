@@ -19,8 +19,9 @@ TARGET = Path(__file__).resolve().parents[3] / 'services' / 'bo_action_registrat
 #: DTBO-13 批 A（4 个 Function 动作迁至 platform_actions.yaml）后：751 行 / 22 次 register。
 #: DTBO-13 批 B（enum_type CRUD 3 + allocation 2 迁至 platform_actions.yaml）后：611 行 / 17 次 register。
 #: DTBO-13 批 C（audit 2 + subscription 1 + version 1 + amount.recalc 1）后：501 行 / 12 次 register。
-MAX_LINES = 501
-MAX_REGISTERS = 12
+#: DTBO-13 批 D（项目结构基线 2 + doc_flow 2）后：373 行 / 8 次 register（余下 8 个 auth/crud 入基线）。
+MAX_LINES = 373
+MAX_REGISTERS = 8
 
 
 def test_registration_file_line_count_only_shrinks():

@@ -411,3 +411,165 @@ actions:
           type: string
     requires_auth: true
     idempotent: true
+
+  # ---- 批 D: 项目结构基线 + 单据流 derive/reverse（4 个动作） ----
+  - action_ref: project_structure_baseline.check_drift
+    handler: meta.services.item_structure_baseline_service:check_drift_handler
+    description: 项目结构基线漂移检查（OK / DRIFT / STRUCTURE_MISSING）
+    object_type: project_structure_baseline
+    category: business
+    governance: none
+    permission: project_structure_baseline:check_drift
+    input_schema:
+      type: object
+      required:
+        - baseline_id
+      properties:
+        baseline_id:
+          type: integer
+        id:
+          type: integer
+    output_schema:
+      type: object
+      properties:
+        baseline_id:
+          type: integer
+        status:
+          type: string
+        structure_id:
+          type: integer
+        baseline_structure_id:
+          type: integer
+        baseline_hash:
+          type: string
+        current_hash:
+          type: string
+        captured_at:
+          type: string
+    requires_auth: true
+    idempotent: true
+
+  - action_ref: project_structure_baseline.refresh
+    handler: meta.services.item_structure_baseline_service:refresh_handler
+    description: 项目结构基线刷新（按当前结构重算哈希，幂等）
+    object_type: project_structure_baseline
+    category: business
+    governance: audit
+    permission: project_structure_baseline:refresh
+    input_schema:
+      type: object
+      required:
+        - baseline_id
+      properties:
+        baseline_id:
+          type: integer
+        id:
+          type: integer
+        note:
+          type: string
+    output_schema:
+      type: object
+      properties:
+        baseline_id:
+          type: integer
+        status:
+          type: string
+        structure_id:
+          type: integer
+        baseline_structure_id:
+          type: integer
+        baseline_hash:
+          type: string
+        current_hash:
+          type: string
+        captured_at:
+          type: string
+    requires_auth: true
+    idempotent: true
+
+  - action_ref: doc_flow.derive
+    handler: meta.services.doc_flow_action:doc_flow_derive_handler
+    description: 按单据流规则批量派生下游单据（幂等：重复执行返回 replayed）
+    object_type: '*'
+    category: doc_flow
+    governance: audit
+    input_schema:
+      type: object
+      required:
+        - rule_id
+        - sources
+      properties:
+        rule_id:
+          type: string
+        sources:
+          type: array
+          description: 源单 id 列表或 {source_id, source_item, quantity} 列表
+        target:
+          type: object
+          description: mode=create|append；append 时 data 为抬头覆写
+        head_overrides:
+          type: object
+    output_schema:
+      type: object
+      properties:
+        created:
+          type: array
+        replayed:
+          type: array
+        target_ids:
+          type: array
+        edge_ids:
+          type: array
+        totals:
+          type: object
+    requires_auth: false
+    idempotent: true
+    operation_type: action
+
+  - action_ref: doc_flow.reverse
+    handler: meta.services.doc_flow_action:doc_flow_reverse_handler
+    description: 补偿任务执行 E6 三档冲销 / 追加补偿（cancel|partial|update|compensate）
+    object_type: '*'
+    category: doc_flow
+    governance: audit
+    input_schema:
+      type: object
+      required:
+        - mode
+      properties:
+        mode:
+          type: string
+          enum:
+            - cancel
+            - partial
+            - update
+            - compensate
+            - none
+        edge_ids:
+          type: array
+        ref_id:
+          type: string
+        quantity:
+          type: number
+        return_rule_id:
+          type: string
+        target_data:
+          type: object
+    output_schema:
+      type: object
+      properties:
+        mode:
+          type: string
+        reversed_edge_ids:
+          type: array
+        created_edge_ids:
+          type: array
+        edge_ids:
+          type: array
+        replayed:
+          type: array
+        replay:
+          type: boolean
+    requires_auth: false
+    idempotent: true
+    operation_type: action

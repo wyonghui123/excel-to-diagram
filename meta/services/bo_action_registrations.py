@@ -91,17 +91,8 @@ def register_all_bo_actions(registry=None):
 
     # W14 盘点更正动作：已迁至 inventory_count.yaml 的 action_runtime 声明（P2-M2-B5）
 
-    # G15 ETO P2-2: 项目结构基线漂移检查 / 刷新
-    from meta.services.item_structure_baseline_service import (
-        check_drift_handler as project_structure_baseline_check_drift_handler,
-        refresh_handler as project_structure_baseline_refresh_handler,
-    )
-
-    # S1/S3 接缝: 单据流建单 / E6 三档冲销（spec 2026-11-09 §9.3.13）
-    from meta.services.doc_flow_action import (
-        doc_flow_derive_handler,
-        doc_flow_reverse_handler,
-    )
+    # G15 ETO P2-2 项目结构基线 + S1/S3 单据流 derive/reverse 4 个动作
+    # 已迁至 platform_actions.yaml（DTBO-13 批 D）。
 
     # ==================== 1-5: 用户认证 (auth) ====================
     registry.register(
@@ -317,59 +308,7 @@ def register_all_bo_actions(registry=None):
     # transfer_shipment.yaml 的 action_runtime 声明（P2-M2-B2）。
 
     # ==================== 37-38: 项目结构基线（G15 ETO P2-2） ====================
-    _project_structure_baseline_output_schema = {
-        'type': 'object',
-        'properties': {
-            'baseline_id': {'type': 'integer'},
-            'status': {'type': 'string'},
-            'structure_id': {'type': 'integer'},
-            'baseline_structure_id': {'type': 'integer'},
-            'baseline_hash': {'type': 'string'},
-            'current_hash': {'type': 'string'},
-            'captured_at': {'type': 'string'},
-        },
-    }
-    registry.register(
-        'project_structure_baseline.check_drift',
-        project_structure_baseline_check_drift_handler,
-        governance='none',
-        description='项目结构基线漂移检查（OK / DRIFT / STRUCTURE_MISSING）',
-        object_type='project_structure_baseline',
-        category='business',
-        permission_required='project_structure_baseline:check_drift',
-        input_schema={
-            'type': 'object',
-            'required': ['baseline_id'],
-            'properties': {
-                'baseline_id': {'type': 'integer'},
-                'id': {'type': 'integer'},
-            },
-        },
-        output_schema=_project_structure_baseline_output_schema,
-        requires_auth=True,
-        idempotent=True,
-    )
-    registry.register(
-        'project_structure_baseline.refresh',
-        project_structure_baseline_refresh_handler,
-        governance='audit',
-        description='项目结构基线刷新（按当前结构重算哈希，幂等）',
-        object_type='project_structure_baseline',
-        category='business',
-        permission_required='project_structure_baseline:refresh',
-        input_schema={
-            'type': 'object',
-            'required': ['baseline_id'],
-            'properties': {
-                'baseline_id': {'type': 'integer'},
-                'id': {'type': 'integer'},
-                'note': {'type': 'string'},
-            },
-        },
-        output_schema=_project_structure_baseline_output_schema,
-        requires_auth=True,
-        idempotent=True,
-    )
+    # 已迁至 platform_actions.yaml（DTBO-13 批 D）。
 
     # ==================== 39: 销售发票（S8 Wave A/B/C/D） ====================
     # 11 个动作已迁至 customer_invoice.yaml 的 action_runtime 声明（P2-M2-B3）。
@@ -378,74 +317,7 @@ def register_all_bo_actions(registry=None):
     # 8 个动作已迁至 vendor_invoice.yaml 的 action_runtime 声明（P2-M2-B3）。
 
     # ==================== 单据流 derive / reverse（§9.3.13 S1/S3） ====================
-    registry.register(
-        'doc_flow.derive',
-        doc_flow_derive_handler,
-        governance='audit',
-        description='按单据流规则批量派生下游单据（幂等：重复执行返回 replayed）',
-        object_type='*',
-        category='doc_flow',
-        permission_required=None,
-        input_schema={
-            'type': 'object',
-            'required': ['rule_id', 'sources'],
-            'properties': {
-                'rule_id': {'type': 'string'},
-                'sources': {'type': 'array', 'description': '源单 id 列表或 {source_id, source_item, quantity} 列表'},
-                'target': {'type': 'object', 'description': 'mode=create|append；append 时 data 为抬头覆写'},
-                'head_overrides': {'type': 'object'},
-            },
-        },
-        output_schema={
-            'type': 'object',
-            'properties': {
-                'created': {'type': 'array'},
-                'replayed': {'type': 'array'},
-                'target_ids': {'type': 'array'},
-                'edge_ids': {'type': 'array'},
-                'totals': {'type': 'object'},
-            },
-        },
-        requires_auth=False,
-        idempotent=True,
-        operation_type='action',
-    )
-    registry.register(
-        'doc_flow.reverse',
-        doc_flow_reverse_handler,
-        governance='audit',
-        description='补偿任务执行 E6 三档冲销 / 追加补偿（cancel|partial|update|compensate）',
-        object_type='*',
-        category='doc_flow',
-        permission_required=None,
-        input_schema={
-            'type': 'object',
-            'required': ['mode'],
-            'properties': {
-                'mode': {'type': 'string',
-                         'enum': ['cancel', 'partial', 'update', 'compensate', 'none']},
-                'edge_ids': {'type': 'array'},
-                'ref_id': {'type': 'string'},
-                'quantity': {'type': 'number'},
-                'return_rule_id': {'type': 'string'},
-                'target_data': {'type': 'object'},
-            },
-        },
-        output_schema={
-            'type': 'object',
-            'properties': {
-                'mode': {'type': 'string'},
-                'reversed_edge_ids': {'type': 'array'},
-                'created_edge_ids': {'type': 'array'},
-                'edge_ids': {'type': 'array'},
-                'replayed': {'type': 'array'},
-                'replay': {'type': 'boolean'},
-            },
-        },
-        requires_auth=False,
-        idempotent=True,
-        operation_type='action',
-    )
+    # 已迁至 platform_actions.yaml（DTBO-13 批 D）。
 
     # ==================== W14: 盘点更正（R-VI-60） ====================
     # 已迁至 inventory_count.yaml 的 action_runtime 声明（P2-M2-B5）。
