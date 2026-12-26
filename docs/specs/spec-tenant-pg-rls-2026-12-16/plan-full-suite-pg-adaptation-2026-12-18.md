@@ -10,7 +10,7 @@
 
 ## 1. 实测基线（2026-12-18 扫描）
 
-扫描范围：`meta/tests/**/test_*.py` 共 **1809** 个文件（2026-12-26 复核）；PG 就绪白名单已扩至 **1688** 个文件（按目录分批追加，见 §11；2026-12-23 批 80 清理 2 条重复登记、批 83 新增 2 个租户守卫文件、批 84 新增 2 个 omni/租户守卫文件、批 85 新增 16 个小文件、批 86 新增 4 个核心/契约文件、批 87 新增 6 个小文件、批 88 新增 2 个 inventory doubles 候选、批 89 新增 13 个 schema 类型修复后候选、批 90 新增 11 个小文件候选、批 91 新增 4 个候选、批 92 新增 2 个候选、批 93 新增 8 个候选、批 94 新增 11 个候选、批 95 新增 11 个候选、批 96 新增 11 个候选、批 97 新增 11 个候选、批 98 新增 12 个候选、批 99 新增 11 个候选、批 100 新增 12 个候选、批 101 新增 13 个候选、批 102 新增 4 个候选、批 103 新增 11 个候选、批 104 新增 7 个候选、批 105 新增 3 个候选、批 106 新增 3 个双后端守卫/桥接候选、批 107 新增 1 个 sqlite-pattern 池候选；初始基线为 5 个文件 247 passed / 1 既有无关失败 / 11 skipped）。
+扫描范围：`meta/tests/**/test_*.py` 共 **1809** 个文件（2026-12-26 复核）；PG 就绪白名单已扩至 **1689** 个文件（按目录分批追加，见 §11；2026-12-23 批 80 清理 2 条重复登记、批 83 新增 2 个租户守卫文件、批 84 新增 2 个 omni/租户守卫文件、批 85 新增 16 个小文件、批 86 新增 4 个核心/契约文件、批 87 新增 6 个小文件、批 88 新增 2 个 inventory doubles 候选、批 89 新增 13 个 schema 类型修复后候选、批 90 新增 11 个小文件候选、批 91 新增 4 个候选、批 92 新增 2 个候选、批 93 新增 8 个候选、批 94 新增 11 个候选、批 95 新增 11 个候选、批 96 新增 11 个候选、批 97 新增 11 个候选、批 98 新增 12 个候选、批 99 新增 11 个候选、批 100 新增 12 个候选、批 101 新增 13 个候选、批 102 新增 4 个候选、批 103 新增 11 个候选、批 104 新增 7 个候选、批 105 新增 3 个候选、批 106 新增 3 个双后端守卫/桥接候选、批 107 新增 1 个 sqlite-pattern 池候选、批 108 新增 1 个 plain 超时专项候选；初始基线为 5 个文件 247 passed / 1 既有无关失败 / 11 skipped）。
 
 ### 1.1 目录分布（文件数 / 含 SQLite 依赖数）
 
@@ -1543,6 +1543,19 @@
   - SQLite 基线（`omni/test_omni_after_sale_service.py`，端口 3071，所属组 g07 3 文件合跑）：9 passed / 0 failed / 0 error / 0 skipped（144.1s 组耗时，exit 1 由同组另 1 文件 6 失败引起，本文件 0 失败，trusted）。
   - PG 终验（单文件，槽 15/端口 3070）：**0 passed / 9 skipped / 0 failed / 0 error**（59.5s，exit 0，trusted）。
 
+### P2 第一百零八批（2026-12-26）：plain 超时专项（17 文件）长超时单跑复判 + 1 文件双绿纳入
+
+- **背景**：批 106 plain 池残留的 17 个超时文件（组跑 >300s 未判定）。本批单文件复跑：`--timeout 1800` 且放开卡死守卫 `TEST_STALL_TIMEOUT=2400`（默认 600s「无新 report 即判卡死」会以 exit -4 终止；首轮 6 文件 t05/t06/t07/t08/t10/t16 均因此被杀，`dur≈658–685s`）。
+- **根因（重要）**：首跑 `[SEED-CACHE] miss platform_seed_5fc92fe9cfa20503.db` → 每个文件重新冷建 platform seed（>600s），触发卡死守卫。t05 在 19:36:45 生成 `d:\filework\.platform_seed_cache\platform_seed_5fc92fe9cfa20503.db` 后，后续复跑耗时降至 61–125s。→ 复跑这批文件前须确认 seed 缓存已热（冷缓存先预热 1 个重文件）。
+- **SQLite 基线结果（17 文件）**：全绿 **5**（t03 `architecture/test_journey_metadata_guard.py` 13P；t05 `service/governance/test_governance_authorization.py` 7P；t06 `service/governance/test_package_registry_service.py` 7P；t07 `service/package/test_extension_package_install_runtime.py` 10P；t10 `service/print/test_payslip_print.py` 5P）；红 **12**：t01 test_layering_contract 30P/6F/2S、t02 domain_rule_config_guards 10P/3F、t04 field_policy 50P/1F、t08 rule_package_delivery_service 13P/6F、t09 platform_gates_all 82P/6F、t11 recruiting_chain_e2e 0P/1F、t12 recruiting_headcount_integration 0P/7F、t13 recruiting_ui_contracts 12P/1F、t14 rule_convergence_all 41P/4F、t15 status_derivation 3P/2F、t16 tenant_http_boundary 11P/1F、t17 vendor_invoice_freight_match_p2e 1P/4F。
+- **PG 终验（5 个 SQLite 全绿文件合跑，槽 15/端口 3070）**：42 tests / 31P / 5F / 6E（920.4s，exit 1，trusted）。按文件归属仅 `architecture/test_journey_metadata_guard.py` 双绿（PG 单文件 **13P / 0F / 0E / 0S**，92s，exit 0，trusted）→ **整文件登记 `PG_READY_TEST_FILES`**（plain 静态守卫，无 DB 依赖，不进 SQLITE_ONLY）。白名单唯一数 1688 → **1689**（真实 PG-runnable 1590 → **1591**；文件级 sqlite-only 98 不变；`SQLITE_ONLY_TESTS` 2398 不变）。
+- **PG 侧失败的 4 文件（SQLite 全绿但不予登记，留待 PG 适配专项）**：
+  - `service/governance/test_governance_authorization.py`：5P/2F（PG 侧 `audit_logs` 缺 `cascade_root_id` 列 → 审计写入失败，break-glass 断言 `None` / `0 >= 1`）。
+  - `service/governance/test_package_registry_service.py`：4P/2F/1E（依赖解析断言失败 + `QueryCanceled` 语句超时）。
+  - `service/package/test_extension_package_install_runtime.py`：9P/1F（push 白名单审计计数 `0 >= 1`，同审计写入失败）。
+  - `service/print/test_payslip_print.py`：0P/5E（`operator does not exist: integer = boolean`）。
+- **未纳入**：12 个 SQLite 基线红文件维持原池（未登记）。
+
 ## 12. 变更记录
 
 | 日期 | 变更 | 说明 |
@@ -1657,3 +1670,4 @@
 | 2026-12-26 | P2 第一百零五批 | 门禁补强：`lint_tests.py` 新增 `unregistered-new-test`（high，新增测试文件必须登记 `PG_READY_TEST_FILES` 或 `SQLITE_ONLY_TESTS`）+ pre-commit 开启 `--sqlite-patterns` 并带该参数重生成 lint 基线（2636 条）；根因聚类：v694/v695 迁移 sqlite3 直连 tmp_path + `migrate(db_path)` 2 文件 + AlertEventService sqlite3 手写夹具 1 文件，共 3 文件整文件登记 `SQLITE_ONLY_TESTS`（2394 → 2397）；3 文件纳入白名单（1681 → 1684），PG 0P29S / 0F0E（46.8s trusted），SQLite 29P，见 §11 |
 | 2026-12-26 | P2 第一百零六批 | e2e 27 + performance 6（+根目录 test_export_e2e）共 34 文件正式定性「口径外（豁免）不再计待办」；plain 38 候选 SQLite 基线筛查：3 文件双后端全绿纳入白名单（1684 → 1687，PG-runnable 1590），17 文件基线红（他会话守卫未收敛）不处理，17 文件 >300s 超时未判定留专项；`test-case-standards.md` 步骤 6 补 `--sqlite-patterns` / 新门禁说明，PG 19P / SQLite 19P，见 §11 |
 | 2026-12-26 | P2 第一百零七批 | sqlite_pattern 候选池 53 文件（扫描 54 排除 helper 1）SQLite 基线筛绿：1 文件全绿纳入（`omni/test_omni_after_sale_service.py`，登记 `PG_READY_TEST_FILES` + `SQLITE_ONLY_TESTS`，1687 → 1688，2397 → 2398）；未纳入 52（基线红 43 / 开发库 skip 2 / 超时 6 / 收集错误 1）；PG 0P9S / 0F0E（59.5s trusted），SQLite 9P，见 §11 |
+| 2026-12-26 | P2 第一百零八批 | plain 超时专项 17 文件（timeout 1800 + TEST_STALL_TIMEOUT 2400）；定位冷 seed 缓存（`.platform_seed_cache`）触发 600s 卡死守卫（6 文件 exit -4）；SQLite 全绿 5，PG 终验双绿仅 1（`architecture/test_journey_metadata_guard.py` 13P）→ 登记 `PG_READY_TEST_FILES`（1688 → 1689）；另 4 文件 PG 侧失败（audit_logs.cascade_root_id / integer=boolean / 语句超时）留待 PG 适配专项；SQLite 红 12 未纳入，见 §11 |
