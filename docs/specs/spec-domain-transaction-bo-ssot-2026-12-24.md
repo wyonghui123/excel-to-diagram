@@ -5,8 +5,9 @@
 > **v1.3（2026-12-26 同日）**：§13.11 二次评审（过度设计批判）——**DTBO-16 撤销**（RuleType.DEFAULT 全链已存在，373 个 YAML 采用率为 0，缺的是采用率不是新词汇表）、**DTBO-15 降级**（`category: draft`/`is_initial` 声明与守卫已存在，并入声明规范零代码）；DTBO-13 保留（先非 auth 17 个）、DTBO-14 保留但缩批（首批 1 条守恒链注记，不做通用 DSL）。终版候选 = DTBO-13/14。新增方法论：新候选规则立项前必须先跑「已有机制检索」。
 > **v1.4（2026-12-26 同日）**：§13.12 三次复核修正 §13.11 两处误判——①「采用率为 0」实为 **2 条**（items 试点，脚本级复核排除 ui.actions 假阳性）；②「零新代码」不成立：实测**触发过滤陷阱**（DEFAULT 声明 triggers≠BEFORE_SAVE 时挂载点永不执行且无告警）与 **pseudo 取值缺口**（source_type 无 today/user/org，域 service 315 处 setdefault 无法迁移）两处机制实锤缺陷。新增 **DTBO-17 DEFAULT 规则复兴**（陷阱修复 + pseudo 取值 + customer_invoice/sales_order 首批迁移 + 采用棘轮）。方法论补全：三轮根因审查——存量机制采用率 ≈0 时必须查「机制本身是否挡路」，不能只归咎「没人用」。
 > **v1.5（2026-12-26 同日）**：§13.13 实现方案细化与任务分解——DTBO-17 D1–D4 逐步挂点/验收/回滚、DTBO-13 声明 schema + 18 项迁移批次表 + 棘轮、DTBO-14 注记 schema + 扫描器 + 首批主链实例、分批交接清单与实施顺序；**勘误 §13.2/§13.3「25 个」为 26 个**（实测 `registry.register` 调用数，分类和亦为 26），「非 auth 17 个」修正为 18 个；登记 D3-P0 阻塞项（customer_invoice 7 处 setdefault 不经 apply_defaults 挂载点，迁移前必须验证）。**仍为待评审实施，未改代码**。
+> **v1.6（2026-12-26 实施完成）**：§13.13 全部批次落地 —— DTBO-17 D1 `18e070ee` / D2 `11c1e87a` / D3 实证 `7e9f9b6e`（裁决「仅记录不迁移」）/ D4 `afffe84e`；DTBO-14 `88c7e377`；DTBO-13 批 A–D `bf196af9`·`23740ba0`·`24da35b1`·`336bd7ba` + 门禁 `f7231126`·`8708cca9`。DTBO 规则集 15 条（DTBO-01..14 + DTBO-17）`--strict` 全 PASS；§13.13.4/§13.13.5 回填状态与处置结果，§13.13.6 登记遗留待办。
 
-> 状态：**已细化，待评审实施**（v2；审视基线 main `f517a9e0`，v2 增补基线 main `f784b272`）
+> 状态：**§13.13 已实施完成（2026-12-26，v1.6）**（此前：已细化待评审，v2；审视基线 main `f517a9e0`，v2 增补基线 main `f784b272`）
 > 性质：把「领域事务/业务流程级 BO 层」的单一事实缺口（状态机、状态×字段策略、冲销/转单、审批编排、确认管线、业务不变量、校验内核）细化为可实施的分批规格。
 > v2 变更：新增漂移面 SS-DTBO-6/7/8 与规则 DTBO-10/11/12、工作包 M6、§11 单一事实×元数据模型驱动审视矩阵、§12 文件级实施契约。
 > 关联：
@@ -909,7 +910,7 @@ determinations:
 
 **三次复核的方法论补全**：一轮对标（行业有什么）→ 二轮批判（我们已有什么）→ **三轮根因（为什么已有机制没人用）**。第二轮只回答「机制存在」，容易得出「零成本推广」的乐观结论；只有查清「为什么 2026-10-06 试点后 2.5 个月零扩散」，才能发现触发陷阱与取值缺口这类「存在但不可用」的实况。审查存量机制采用率时，**必须同时回答「该用而未用的场景在哪」与「机制本身是否挡路」**。
 
-### 13.13 实现方案细化与任务分解（2026-12-26，待评审实施）
+### 13.13 实现方案细化与任务分解（2026-12-26，已实施 v1.6）
 
 > 把 §13.12.4 终版候选（DTBO-13/14/17）细化为**文件级挂点 + 验收（含 mutant）+ 回滚 + 分批交接**。所有行号基于 worktree `agent/domain-layering` 2026-12-26 实测；**本轮只细化方案，不实施代码**。
 
@@ -1034,6 +1035,12 @@ rules:
 > （`_apply_create_defaults`）而非 `rules: type=default`，两套机制并存。
 > ⇒ 处置落在 (a)（域服务入口补挂，超出预估需单独评估）与「仅记录不迁移」之间，
 > **实施暂停待用户裁决**；D3 迁移未执行，D4 棘轮 min_count 基线取现存量 2 条。
+>
+> **D3 裁决（2026-12-26，v1.6）**：用户未选 (a)/(b)/(c) 而指示继续推进 ⇒ 取保守口径
+> **「仅记录不迁移」**——customer_invoice 7 处 `invoice_date` setdefault 保留在 handler
+> （登记为「DEFAULT 规则不适用」，对应 D3-P0 处置 (b) 的保留口径）；D4 棘轮
+> `min_count` 基线维持现存量 **2** 条；处置 (a)「域服务入口补挂 `apply_defaults`」
+> 超出本批预估，列为后续可选工作项、不立项。
 
 ##### D4 采用率棘轮（方向与既有基线相反，须显式标注）
 
@@ -1143,14 +1150,22 @@ validation_guards:
 
 #### 13.13.4 分批实施交接清单
 
-| 批 | 目标 | 改动文件 | 验收命令 | 回滚 | 依赖 |
-|---|---|---|---|---|---|
-| 0 | DTBO-17 D1 触发陷阱修复 | `meta/core/action_executor.py`（L1796/L2235）、`meta/core/rule_executor.py`（L2195-2196）、`rule_declaration_validator`、测试 | `test.py --file` + `--check DTBO-17`（D4 前以单测为准） | revert commit | 无 |
-| 1 | DTBO-17 D2 pseudo 取值 | 新 `meta/core/pseudo_variables.py`、`rule_executor.py`（L989-1009）、`action_executor.py`（L482-501 改 import）、加载期校验、测试 | 同上 | revert commit | 无 |
-| 2 | DTBO-17 D3 首批迁移 | 先 D3-P0 验证；`customer_invoice.yaml` / `sales_order.yaml` 规则段、对应 action/service setdefault 删除 | `--check DTBO-17`；迁移前后 payload 对比；`test.py --file` | 逐条 revert | D1、D2 |
-| 3 | DTBO-17 D4 采用棘轮 | `domain_tx_bo_governance.yaml`（`default_rules`）、`domain_tx_bo_gate.py`（`RULES`/`IMPLEMENTED`/`_check_dtbo17`/`_CHECKERS`）、棘轮测试 | `--check DTBO-17 --strict`；mutant | revert | D3 |
-| 4 | DTBO-14 守恒注记 | 履约 schema `validation_guards` 注记、`fulfillment_static_scan.py`（M6-⑥）或 `domain_tx_bo_gate._check_dtbo14`、测试 | `--check DTBO-14 --strict`；mutant | revert | 无（可与 0/1 并行） |
-| 5A–5D | DTBO-13 平台 Action 声明化 | 新 `meta/config/platform_actions.yaml`、`action_runtime_loader.py`（`load_platform_declarations`）、`bo_action_registrations.py`（删对应 Python 块）、governance 基线、测试 | `--check DTBO-13 --strict`；golden 4 条 | 逐批 revert | 无（最后做） |
+| 批 | 目标 | 改动文件 | 验收命令 | 回滚 | 依赖 | 状态（commit） |
+|---|---|---|---|---|---|---|
+| 0 | DTBO-17 D1 触发陷阱修复 | `meta/core/action_executor.py`（L1796/L2235）、`meta/core/rule_executor.py`（L2195-2196）、`rule_declaration_validator`、测试 | `test.py --file` + `--check DTBO-17`（D4 前以单测为准） | revert commit | 无 | 已落地 `18e070ee` |
+| 1 | DTBO-17 D2 pseudo 取值 | 新 `meta/core/pseudo_variables.py`、`rule_executor.py`（L989-1009）、`action_executor.py`（L482-501 改 import）、加载期校验、测试 | 同上 | revert commit | 无 | 已落地 `11c1e87a` |
+| 2 | DTBO-17 D3 首批迁移 | 先 D3-P0 验证；`customer_invoice.yaml` / `sales_order.yaml` 规则段、对应 action/service setdefault 删除 | `--check DTBO-17`；迁移前后 payload 对比；`test.py --file` | 逐条 revert | D1、D2 | 实证结论 `7e9f9b6e`；裁决「仅记录不迁移」（未迁移） |
+| 3 | DTBO-17 D4 采用棘轮 | `domain_tx_bo_governance.yaml`（`default_rules`）、`domain_tx_bo_gate.py`（`RULES`/`IMPLEMENTED`/`_check_dtbo17`/`_CHECKERS`）、棘轮测试 | `--check DTBO-17 --strict`；mutant | revert | D3 | 已落地 `afffe84e` |
+| 4 | DTBO-14 守恒注记 | 履约 schema `validation_guards` 注记、`fulfillment_static_scan.py`（M6-⑥）或 `domain_tx_bo_gate._check_dtbo14`、测试 | `--check DTBO-14 --strict`；mutant | revert | 无（可与 0/1 并行） | 已落地 `88c7e377`（gate 实现，未改扫描器） |
+| 5A–5D | DTBO-13 平台 Action 声明化 | 新 `meta/config/platform_actions.yaml`、`action_runtime_loader.py`（`load_platform_declarations`）、`bo_action_registrations.py`（删对应 Python 块）、governance 基线、测试 | `--check DTBO-13 --strict`；golden 4 条 | 逐批 revert | 无（最后做） | 已落地 `bf196af9` / `23740ba0` / `24da35b1` / `336bd7ba` |
+| 5E | DTBO-13 门禁 | `domain_tx_bo_gate.py`（`_check_dtbo13` + `platform_action_python_blocks` 基线段）、`domain_tx_bo_baselines.yaml`、`test_platform_action_gate.py` | `--check DTBO-13 --strict`；mutant | revert | 5A–5D | 已落地 `f7231126` + 静态化 `8708cca9` |
+
+**实施完成记录（2026-12-26，v1.6）**：以上 7 批全部落地并验证 ——
+`domain_tx_bo_gate --strict` 15/15 PASS（DTBO-01..14 + DTBO-17）；`metadata_gate --steps domain_tx_bo_gate` OK；
+`declaration_gate` 0 错误；`sync_schema --check --against snapshot` 0 diff；`rule_catalog --check` OK；
+`test_layering_contract.py` 45 passed / 2 skipped（ssot-facts 与 boundary_out_pairs 10 已同步 `6b64624a` / `7d3b2f47`）；
+新增测试：D1 17、D2 26、D4 7、DTBO-14 11、platform_actions 22、platform_action_gate 12 用例全绿；
+注册棘轮 `bo_action_registrations.py` 834 行/26 次 → 373 行/8 次。
 
 **通用门禁（每批必跑）**：`python -m meta.tools.domain_tx_bo_gate --strict`、`python -m meta.tools.metadata_gate --steps domain_tx_bo_gate`、`sync_schema --check`（DDL 零 diff）、`python d:\filework\test.py --file <相关测试>`（worktree 需 `TEST_PROJECT_ROOT`）。
 
@@ -1158,14 +1173,25 @@ validation_guards:
 
 #### 13.13.5 风险与未决项
 
-| # | 风险/未决 | 处置 |
-|---|---|---|
-| R1 | **D3-P0**：customer_invoice 7 处 setdefault 位于 action handler 内（直接调 service），不经 `apply_defaults` 挂载点 → 迁移后规则不生效 | 先验证挂载点再迁移；二选一裁决（service 入口补挂 / 改选通用路径字段）；未验证不迁移 |
-| R2 | DTBO-13 `doc_flow.derive/reverse` 的 `requires_auth: false` 需声明侧支持 | `ALLOWED_ITEM_KEYS` 已含 `requires_auth`（L45），加载期校验通过即可 |
-| R3 | `$org.id` 依赖 `RuleContext` 是否可得 org 上下文 | 可得则纳入 D2，不可得登记 TBD，不硬造 |
-| R4 | DTBO-14 字段名以 schema 为准 | 实施时以 `meta/schemas/*.yaml` 实测替换示例值 |
-| R5 | D4 棘轮方向与 `domain_tx_bo_baselines.yaml`「只减不增」相反 | 写入 governance 而非 baselines，段头注释标注方向差异 |
-| R6 | 迁移删除 Python 注册块后，若 YAML 声明漏写字段 → 启动期注册缺失 | 加载期 `DeclarationError` fail-closed + 启动日志 `Registered N business action(s)` 计数断言（golden 覆盖） |
+| # | 风险/未决 | 处置 | 处置结果（2026-12-26，v1.6） |
+|---|---|---|---|
+| R1 | **D3-P0**：customer_invoice 7 处 setdefault 位于 action handler 内（直接调 service），不经 `apply_defaults` 挂载点 → 迁移后规则不生效 | 先验证挂载点再迁移；二选一裁决（service 入口补挂 / 改选通用路径字段）；未验证不迁移 | 已实证（`7e9f9b6e`）：处置 (b) 无候选；裁决「仅记录不迁移」，`min_count=2` 守底；处置 (a) 留 §13.13.6 |
+| R2 | DTBO-13 `doc_flow.derive/reverse` 的 `requires_auth: false` 需声明侧支持 | `ALLOWED_ITEM_KEYS` 已含 `requires_auth`（L45），加载期校验通过即可 | 已验证：`platform_actions.yaml` 批 D 两条 `requires_auth: false` 正常加载注册（`336bd7ba` + golden） |
+| R3 | `$org.id` 依赖 `RuleContext` 是否可得 org 上下文 | 可得则纳入 D2，不可得登记 TBD，不硬造 | 不可得：`pseudo_variables.py` 模块注释登记 TBD，`PSEUDO_VARIABLES` 不含 `$org.id`（`11c1e87a`） |
+| R4 | DTBO-14 字段名以 schema 为准 | 实施时以 `meta/schemas/*.yaml` 实测替换示例值 | 已按实测落地：`work_order_operation.qty_confirmed >= receipt_line.qty_received >= shipment_line.shipped_qty`（`shipment.yaml`，`88c7e377`） |
+| R5 | D4 棘轮方向与 `domain_tx_bo_baselines.yaml`「只减不增」相反 | 写入 governance 而非 baselines，段头注释标注方向差异 | 已落地：`domain_tx_bo_governance.yaml` `default_rules: {min_count: 2, target: 10}` 含方向注释（`afffe84e`） |
+| R6 | 迁移删除 Python 注册块后，若 YAML 声明漏写字段 → 启动期注册缺失 | 加载期 `DeclarationError` fail-closed + 启动日志 `Registered N business action(s)` 计数断言（golden 覆盖） | 已落地：加载期 fail-closed + 18 条精确集合断言 + 4 条 golden（`bf196af9`–`336bd7ba`、`test_platform_actions.py`） |
+
+#### 13.13.6 遗留待办（2026-12-26 核对，非本批阻塞）
+
+| # | 待办 | 现状 / 入口 | 建议 |
+|---|---|---|---|
+| T1 | **DTBO-15 降级条文未落规范正文**（§13.11.1 裁决「规范条文，零代码」）：要求草稿态用 `category: draft` 声明 + 一行「draft 不进业务统计口径」口径约定 | 仅存在于 §13.11.1 裁决文字；docs 下未检索到独立条文 | 在状态机声明规范章节补 2 行条文（零代码），关闭 DTBO-15 尾项 |
+| T2 | DTBO-13 保留的 8 个 Python 块（auth 5 + profile 1 + crud 2）白名单到期 | `domain_tx_bo_baselines.yaml` `platform_action_python_blocks`，`expires_on: 2027-06-30` | 到期前评估是否声明化或带 owner 续期（gate 到期告警会拦） |
+| T3 | D3 处置 (a)：域服务入口补挂 `apply_defaults` | 未立项；customer_invoice 7 处 `invoice_date` setdefault 仍留 handler | 若未来要做动态默认值声明化，单独立项评估（涉及域服务入口改造） |
+| T4 | `$org.id` 伪变量 TBD | `meta/core/pseudo_variables.py` 注释登记；`PSEUDO_VARIABLES` 不含 | 待 `RuleContext` 可得 org 上下文后补白名单与测试 |
+| T5 | DTBO-17 采用率目标 `target: 10` 未达（当前 2 条） | `domain_tx_bo_governance.yaml` `default_rules`；棘轮 `min_count: 2` 守底 | 按域 owner 分批迁移条件字段联动（§13.12.2 甜点区）后再上调 `min_count` |
+| T6 | `platform_check --actions` 29 条 `expense_*` reason 报错 | 既有状态（本批未触碰 expense YAML/声明） | 独立跟进 expense 动作 reason 登记，不阻塞 DTBO 门禁 |
 
 
 
