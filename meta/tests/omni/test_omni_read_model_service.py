@@ -7,7 +7,6 @@ from meta.services.channel_exception_service import ChannelExceptionService
 from meta.services.channel_ingest_service import ChannelIngestService
 from meta.services.channel_order_map_service import ChannelOrderMapService
 from meta.services.channel_shop_service import ChannelShopService
-from meta.services.omni_common import dumps_json
 from meta.services.omni_read_model_service import OmniReadModelService
 from meta.tests.ecommerce.ecommerce_fixtures import (
     CONNECTION_ID, LOCATION_ID, add_listing, build_ecom_ds,
@@ -125,18 +124,17 @@ def test_exceptions_unified_tasks_legacy_and_scope():
 
     ingest.process_event(event_id, processor=_boom, actor='tester')
 
-    # 非 raw/event 的异常任务（对账差异），带店铺范围
-    task_id = 'TASK-RM-DIFF'
-    ds.insert('tasks', {
-        'id': task_id, 'code': task_id, 'title': '对账差异待处理',
-        'description': '金额不一致', 'type': 'exception',
-        'status': 'pending', 'priority': 'P1', 'executor_type': 'human',
-        'task_kind': 'channel_settlement_diff',
-        'inputs': dumps_json({'biz_type': 'ecommerce', 'biz_id': 777,
-                              'shop_id': shop_id,
-                              'reason_code': 'SETTLEMENT_DIFF'}),
-        'created_at': MOMENT,
-    })
+    # 非 raw/event 的异常告警（对账差异），S4 起读 alert_events，带店铺范围
+    alert_key = 'ALERT-RM-DIFF'
+    from meta.services.alert_event_service import report as report_alert
+    report_alert(
+        ds, 'channel_settlement_diff', alert_key,
+        biz_type='ecommerce', biz_id='777',
+        title='对账差异待处理', summary='金额不一致',
+        payload={'biz_type': 'ecommerce', 'biz_id': 777,
+                 'shop_id': shop_id, 'reason_code': 'SETTLEMENT_DIFF',
+                 'description': '金额不一致'},
+        actor='tester')
     # 普通任务不应进入统一异常队列
     ds.insert('tasks', {
         'id': 'TASK-RM-NORMAL', 'code': 'TASK-RM-NORMAL', 'title': '普通任务',
@@ -149,15 +147,19 @@ def test_exceptions_unified_tasks_legacy_and_scope():
     sources = {item['source'] for item in queue}
     assert 'channel_order_raw' in sources
     assert 'channel_inbound_event' in sources
-    assert 'task' in sources
-    # raw/event 已有投影条目时，其关联 task 不重复出队
-    assert sum(1 for item in queue if item['source'] == 'task') == 1
+    assert 'alert_event' in sources
+    # raw/event 已有投影条目时，其关联告警不重复出队
+    assert sum(1 for item in queue
+               if item['source'] == 'alert_event') == 1
     raw_item = [item for item in queue
                 if item['source'] == 'channel_order_raw'][0]
     assert raw_item['error_code'] == 'ITEM_MAPPING_MISSING'
     assert raw_item['shop_id'] == shop_id
-    task_item = [item for item in queue if item['source'] == 'task'][0]
-    assert task_item['task_id'] == task_id
+    task_item = [item for item in queue
+                 if item['source'] == 'alert_event'][0]
+    assert task_item['task_id'] == alert_key
+    assert task_item['alert_event_id']
+    assert task_item['label'] == '结算对账差异'
     assert task_item['error_code'] == 'SETTLEMENT_DIFF'
     assert task_item['task_kind'] == 'channel_settlement_diff'
     assert task_item['shop_id'] == shop_id

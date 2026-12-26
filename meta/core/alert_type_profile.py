@@ -14,9 +14,11 @@ PTOM S1，spec §15.2.2）。
 分层：本模块属 L0，只依赖 ``meta.core``，不得 import ``meta.services``。
 """
 
+from functools import lru_cache
 from typing import Any, Dict, Optional
 
 from meta.core.coercion import is_blank
+from meta.core.schema_metadata import schema_field_map
 from meta.core.tenant_sql_guard import apply_tenant_scope
 
 TABLE = 'alert_type_profiles'
@@ -46,6 +48,29 @@ _NEUTRAL_PROFILE = {
     'task_priority': 'P2',
     'is_enabled': 1,
 }
+
+
+@lru_cache(maxsize=1)
+def alert_type_meta() -> Dict[str, Dict[str, str]]:
+    """告警类型展示元数据（label/color），由 alert_event.yaml enum_values 派生。"""
+    field = schema_field_map('alert_event').get('alert_type') or {}
+    meta: Dict[str, Dict[str, str]] = {}
+    for entry in field.get('enum_values') or []:
+        if not isinstance(entry, dict) or entry.get('value') is None:
+            continue
+        code = str(entry['value'])
+        meta[code] = {
+            'label': str(entry.get('label') or code),
+            'color': str(entry.get('color') or ''),
+        }
+    return meta
+
+
+def alert_type_label(alert_type: Any) -> str:
+    """展示标签（未知/空值回退原码；服务层不硬编码中文标签）。"""
+    code = '' if is_blank(alert_type) else str(alert_type)
+    entry = alert_type_meta().get(code)
+    return entry['label'] if entry else code
 
 
 class AlertTypeProfileError(ValueError):

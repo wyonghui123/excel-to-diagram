@@ -8,6 +8,7 @@
   4. 权限码命名 alert_event:<action>（§16.3.3）；
   5. alert_type_profile.yaml 唯一键 / is_enabled / 索引声明齐备。
 """
+import re
 from pathlib import Path
 
 import pytest
@@ -112,3 +113,68 @@ def test_alert_type_profile_schema_contract():
     assert 'uq_alert_type_profiles_type' in indexes
     assert 'idx_alert_type_profiles_severity' in indexes
     assert doc.get('master_data_profile'), '缺 master_data_profile 声明'
+
+
+# ── S4：读模型白名单 ⊆ schema / 标签元数据派生 / 禁前缀查询 ──────────────
+
+_REPO_ROOT = _SCHEMA_DIR.parents[1]
+
+
+def test_read_model_whitelist_subset_of_schema_fields():
+    from meta.core.schema_metadata import schema_field_names
+    from meta.services import alert_event_read_model as rm
+    fields = set(schema_field_names('alert_event'))
+    assert set(rm.FILTER_FIELDS) <= fields, rm.FILTER_FIELDS - fields
+    assert set(rm.ORDER_FIELDS) <= fields, rm.ORDER_FIELDS - fields
+    # 输出字段 = schema 字段 + profile JOIN 派生字段
+    derived = {'label', 'action_required', 'assignee_role'}
+    assert set(rm._OUTPUT_FIELDS) <= fields | derived, (
+        set(rm._OUTPUT_FIELDS) - fields - derived)
+    assert {'label', 'reopen_count'} <= set(rm._OUTPUT_FIELDS)
+
+
+def test_alert_type_label_comes_from_enum_metadata():
+    from meta.core.alert_type_profile import (
+        ALERT_TYPE_CODES, alert_type_label, alert_type_meta)
+    meta = alert_type_meta()
+    doc = _load('alert_event.yaml')
+    expected = {item['value']: item['label']
+                for item in _field(doc, 'alert_type')['enum_values']}
+    assert set(ALERT_TYPE_CODES) <= set(meta)
+    for code in ALERT_TYPE_CODES:
+        assert alert_type_label(code) == expected[code], code
+        assert alert_type_label(code) != code, code
+    assert alert_type_label('no_such_alert_type') == 'no_such_alert_type'
+
+
+def test_no_task_kind_prefix_query_guard():
+    """禁止 task_kind LIKE 'channel%' 前缀查询（S4 读侧切换门禁）。
+
+    仅扫描非 docstring 的字符串常量（避免注释/文档误报）。
+    """
+    import ast
+    pattern = re.compile(r"LIKE\s+['\"]channel%", re.IGNORECASE)
+    offenders = []
+    for sub in ('meta/services', 'meta/api'):
+        for path in (_REPO_ROOT / sub).rglob('*.py'):
+            try:
+                tree = ast.parse(path.read_text(encoding='utf-8'))
+            except SyntaxError:  # 模板/占位脚本非可解析 Python
+                continue
+            docstrings = set()
+            for node in ast.walk(tree):
+                if isinstance(node, (ast.Module, ast.ClassDef,
+                                     ast.FunctionDef, ast.AsyncFunctionDef)):
+                    body = getattr(node, 'body', None) or []
+                    if body and isinstance(body[0], ast.Expr) and \
+                            isinstance(body[0].value, ast.Constant) and \
+                            isinstance(body[0].value.value, str):
+                        docstrings.add(id(body[0].value))
+            for node in ast.walk(tree):
+                if isinstance(node, ast.Constant) and \
+                        isinstance(node.value, str) and \
+                        id(node) not in docstrings and \
+                        pattern.search(node.value):
+                    offenders.append('%s:%s' % (
+                        path.relative_to(_REPO_ROOT), node.lineno))
+    assert not offenders, '存在 channel 前缀查询: %r' % offenders

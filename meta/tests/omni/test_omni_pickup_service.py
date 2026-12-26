@@ -333,14 +333,22 @@ def test_curbside_checkin_idempotent_and_workspace_masking():
     workspace_service = OmniStoreFulfillmentService(ds)
     before = {table: ds.query('SELECT COUNT(*) AS c FROM %s' % table)[0]['c']
               for table in ('fulfillment_pickups', 'fulfillment_order_lines')}
+    # S4：门店告警（alert_events）计入 open_tasks / open_alerts
+    from meta.services.alert_event_service import report as report_alert
+    report_alert(ds, 'store_short_pick', 'STORE-ALERT-1', title='门店短拣',
+                 payload={'location_id': LOCATION_ID,
+                          'fulfillment_line_id': 10})
     workspace = workspace_service.workspace(LOCATION_ID)
     assert workspace['readonly'] is True
     assert workspace['counts']['pickups_ready'] == 1
+    assert workspace['counts']['open_alerts'] == 1
+    assert workspace['counts']['open_tasks'] >= 2
     assert set(workspace['task_kinds']) == {
         'store_pick', 'store_pack', 'store_handover', 'pickup_verify',
-        'curbside_checkin', 'return_inspect', 'replenish', 'atp_calibrate',
-        'offline_conflict', 'channel_off_shelf', 'store_short_pick',
-        'promise_recalc', 'pickup_slot_release'}
+        'curbside_checkin', 'return_inspect', 'replenish'}
+    assert set(workspace['alert_types']) == {
+        'atp_calibrate', 'offline_conflict', 'channel_off_shelf',
+        'store_short_pick', 'promise_recalc', 'pickup_slot_release'}
     pickup = workspace['pickups'][0]
     assert pickup['authorized_pickup_name'] == '李*'
     assert pickup['authorized_pickup_phone'] == '139****78'

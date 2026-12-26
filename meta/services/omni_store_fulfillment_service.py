@@ -4,15 +4,19 @@ from __future__ import annotations
 
 from typing import Any, Dict, List, Optional
 
+from meta.services.alert_event_read_model import worklist as alert_event_worklist
 from meta.services.omni_common import as_float, as_int, dumps_json, \
     loads_json, now, rows, scoped_rows, table_has_column
 from meta.services.omni_pickup_service import mask_name, mask_phone
 
 STORE_TASK_KINDS = (
     'store_pick', 'store_pack', 'store_handover', 'pickup_verify',
-    'return_inspect', 'replenish', 'curbside_checkin', 'atp_calibrate',
-    'offline_conflict', 'channel_off_shelf', 'store_short_pick',
-    'promise_recalc', 'pickup_slot_release',
+    'return_inspect', 'replenish', 'curbside_checkin',
+)
+#: 门店可见告警类型（S4 起读 alert_events，不再混入 STORE_TASK_KINDS）
+STORE_ALERT_TYPES = (
+    'atp_calibrate', 'offline_conflict', 'channel_off_shelf',
+    'store_short_pick', 'promise_recalc', 'pickup_slot_release',
 )
 
 
@@ -63,16 +67,24 @@ class OmniStoreFulfillmentService:
                     item.get('authorized_pickup_phone'))
                 item['pickup_code'] = self._mask_code(item.get('pickup_code'))
                 pickups.append(item)
+        local_line_ids = {as_int(row.get('id')) for row in lines}
         task_count = 0
         if table_has_column(self.ds, 'tasks', 'id'):
-            local_line_ids = {as_int(row.get('id')) for row in lines}
             task_cols = [
                 col for col in ('id', 'inputs', 'doc_ref_type', 'doc_ref_id')
                 if table_has_column(self.ds, 'tasks', col)]
+            placeholders = ', '.join('?' for _ in STORE_TASK_KINDS)
+            kind_filter = (
+                ' AND task_kind IN (%s)' % placeholders
+                if table_has_column(self.ds, 'tasks', 'task_kind') else '')
+            task_params: List[Any] = (
+                list(STORE_TASK_KINDS) if kind_filter else [])
             found = rows(
                 self.ds,
                 "SELECT %s FROM tasks WHERE status IN "
-                "('pending', 'in_progress')" % ', '.join(task_cols or ['id']))
+                "('pending', 'in_progress')%s" % (
+                    ', '.join(task_cols or ['id']), kind_filter),
+                task_params)
             for task in found:
                 payload = loads_json(task.get('inputs'), {}) or {}
                 if not isinstance(payload, dict):
@@ -87,6 +99,26 @@ class OmniStoreFulfillmentService:
                         'fulfillment_order_line' and \
                         as_int(task.get('doc_ref_id')) in local_line_ids:
                     task_count += 1
+        alert_count = 0
+        if table_has_column(self.ds, 'alert_events', 'id'):
+            try:
+                found_alerts = alert_event_worklist(
+                    self.ds,
+                    {'alert_type': list(STORE_ALERT_TYPES),
+                     'status': ['open', 'acknowledged']},
+                    order_by='last_seen_at', desc=True, limit=500,
+                    include_payload=True)
+            except Exception:  # noqa: BLE001 - 缺表/精简夹具降级为 0
+                found_alerts = {'items': []}
+            for event in found_alerts.get('items') or []:
+                payload = event.get('payload') or {}
+                if not isinstance(payload, dict):
+                    payload = {}
+                if as_int(payload.get('location_id')) == location_id:
+                    alert_count += 1
+                    continue
+                if as_int(payload.get('fulfillment_line_id')) in local_line_ids:
+                    alert_count += 1
         capacity = self._capacity_view(location_id, lines)
         return {
             'location_id': location_id,
@@ -98,12 +130,14 @@ class OmniStoreFulfillmentService:
                                         if p.get('status') == 'pending']),
                 'pickups_ready': len([p for p in pickups
                                       if p.get('status') == 'ready']),
-                'open_tasks': task_count,
+                'open_tasks': task_count + alert_count,
+                'open_alerts': alert_count,
             },
             'store_capacity_view': capacity,
             'fulfillment_lines': lines,
             'pickups': pickups,
             'task_kinds': list(STORE_TASK_KINDS),
+            'alert_types': list(STORE_ALERT_TYPES),
         }
 
     def _capacity_view(self, location_id: int,

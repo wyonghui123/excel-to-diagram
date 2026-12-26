@@ -412,20 +412,15 @@ def test_store_performance_and_service_workspace_are_read_only():
 
 def test_kpi_snapshot_metrics_alerts_and_idempotent_tasks():
     conn, ds, _shop_id = _build_views_ds()
-    # 盘点校准任务：1 完成 / 1 待办 → 0.5
-    ds.insert('tasks', {
-        'id': 'TASK-KPI-CAL-1', 'code': 'CAL-1', 'title': '盘点校准',
-        'type': 'task', 'status': 'done', 'priority': 'P1',
-        'executor_type': 'human', 'task_kind': 'atp_calibrate',
-        'created_at': '2026-12-16 08:00:00',
-        'finished_at': '2026-12-16 09:00:00',
-    })
-    ds.insert('tasks', {
-        'id': 'TASK-KPI-CAL-2', 'code': 'CAL-2', 'title': '盘点校准',
-        'type': 'task', 'status': 'pending', 'priority': 'P1',
-        'executor_type': 'human', 'task_kind': 'atp_calibrate',
-        'created_at': MOMENT,
-    })
+    from meta.services.alert_event_service import report as report_alert
+    # 盘点校准告警（S4 起读 alert_events）：1 已闭环 / 1 未闭环 → 0.5
+    report_alert(ds, 'atp_calibrate', 'KPI-CAL-1', title='盘点校准')
+    report_alert(ds, 'atp_calibrate', 'KPI-CAL-1', event_action='resolve')
+    report_alert(ds, 'atp_calibrate', 'KPI-CAL-2', title='盘点校准')
+    # 离线冲突告警：1 未闭环 / 1 已闭环 → oversell_negative_atp_alerts 仅计 1
+    report_alert(ds, 'offline_conflict', 'KPI-OC-1', title='离线冲突')
+    report_alert(ds, 'offline_conflict', 'KPI-OC-1', event_action='resolve')
+    report_alert(ds, 'offline_conflict', 'KPI-OC-2', title='离线冲突')
     # 拣货任务时长 30 分钟
     ds.insert('tasks', {
         'id': 'TASK-KPI-PICK-1', 'code': 'PICK-1', 'title': '拣货',
@@ -474,6 +469,7 @@ def test_kpi_snapshot_metrics_alerts_and_idempotent_tasks():
     assert metrics['inventory_accuracy']['value'] == 0.5
     assert metrics['inventory_accuracy']['numerator'] == 1
     assert metrics['inventory_accuracy']['denominator'] == 2
+    assert metrics['oversell_negative_atp_alerts']['value'] == 1
     assert metrics['store_pick_duration_minutes']['value'] == 30.0
     assert metrics['store_pick_duration_minutes']['p50'] == 30.0
     assert metrics['pickup_no_show_rate']['value'] == 0.5

@@ -1525,6 +1525,8 @@ python d:\filework\test.py --file meta/tests/architecture/test_ptom_gate.py,meta
 | S4 | 读方（`omni_read_model_service`/`omni_kpi_service`/`omni_store_fulfillment_service`/前端如有）切 `AlertEventReadModel`；移除前缀查询/硬编码标签 | 读模型/KPI/工作台/前端测试；禁前缀查询门禁 |
 | S5 | `task.yaml` 删 24 值 + `generated_schema` 重放 + governance 桶收口 + `v696` + PTOM-11 `alert_type` 校验 | `ptom_gate --strict`、`test_v696...`、枚举真值守卫、全量相关测试 |
 
+> 状态：S1–S3 已提交（`08b18e74`/`fe54dba6`/`28c44a8d`/`d0ecc8d3`）；S4 读侧切换已落地（2026-12-26，见附录 R）；下一批 S5。
+
 ### 15.7 风险与实施注意
 
 1. **存量 tasks 只读投影保留 1 个版本**：S5 只删枚举/CHECK/旧 profile 行，**不物理删 `tasks` 行**；下个版本评审清理（清理前导出审计快照）；`legacy_task_id`/`inputs` 临时键 S5 后不再作为查询维度（R11）。
@@ -1959,3 +1961,30 @@ python d:\filework\test.py --file meta/tests/architecture/test_ptom_gate.py,meta
 | Q5 | 文档同步 | inv2 `spec.md` D5 / §4.1、`tasks.md` C1 / I10 更新为不自动建根任务；本规格 §11.1/11.2/11.3/11.4、§13.2 P3、§12 未闭环、附录 P 同步 | — |
 
 **未闭环/边界**：`project_tasks` 的普通业务写入仍走 BO 通用入口（非本批范围）；若未来要合并 `project_tasks` 与 `tasks`，须先推翻 Q3 并完成 12+ 表 `project_task_id` 主键类型迁移（单独立项）。
+
+## 附录 R：S4 读侧切换执行记录与 24 值 profile 初值固化（2026-12-26）
+
+### R.1 读侧切换（唯一读入口 = `AlertEventReadModel`）
+
+| # | 读方 | 原实现 | 现实现 | 实测 |
+|---|---|---|---|---|
+| R1 | `omni_read_model_service._task_exceptions` | `tasks` + `type='exception' OR task_kind LIKE 'channel%'` | `AlertEventReadModel.worklist(..., include_payload=True)`；payload 兼容 `legacy_inputs`（v695 回填结构），来源 `source='alert_event'`，保留 `task_id/code/error_code/task_kind/priority` 兼容键并新增 `alert_event_id/label/severity/occurrences/reopen_count/last_seen_at`；队列不再扫描 `tasks` | `test_omni_read_model_service.py` 2 passed |
+| R2 | `omni_kpi_service._inventory_accuracy` / `_oversell_negative_atp_alerts` | `tasks.task_kind IN (atp_calibrate,stocktake_calibrate,inventory_calibration)` / `tasks.task_kind='offline_conflict' AND status!='done'` | `atp_calibrate` 经 `summary_by_type` 折 `total/open_count`（闭环 = total − open_count）；`offline_conflict` 计 `open_count`（open+acknowledged）；非告警类 `stocktake_calibrate/inventory_calibration` 仍读 `tasks`；`sources` 增 `alert_events.alert_type/status` | `test_omni_read_model_views.py` 5 passed |
+| R3 | `omni_store_fulfillment_service.workspace` | `STORE_TASK_KINDS` 混 6 个告警值；`open_tasks` 读全部 `tasks` | 拆分 `STORE_TASK_KINDS`(7 作业类) + `STORE_ALERT_TYPES`(6 告警类)；`tasks` 计数限 `task_kind IN STORE_TASK_KINDS`；告警经 `worklist({'alert_type': STORE_ALERT_TYPES, 'status': [open, acknowledged]})` 按 payload `location_id/fulfillment_line_id` 过滤；返回新增 `alert_types`、`counts.open_alerts`，`open_tasks = tasks + alerts` | `test_omni_pickup_service.py` 6 passed |
+| R4 | `AlertEventReadModel.worklist` | `label = alert_type` 占位（注释「标签元数据派生在 S4 接入」） | 新增 `meta/core/alert_type_profile.alert_type_meta()/alert_type_label()`：label 由 `alert_event.yaml` enum_values 派生，未知/空值回退原码，服务层无硬编码中文；`filters` 值为序列时按 `IN` 语义；新增 `include_payload=False` 可选附带解析后 payload；`reopen_count` 保持暴露 | `test_alert_event_service.py` 25 passed |
+| R5 | 前端 `src/` | 扫描 24 个告警类字面量 0 命中（无硬编码标签/颜色） | 无需改造；后续工作台直接消费 `worklist` 的 `label/severity/status/reopen_count` | grep 0 命中 |
+
+### R.2 新增门禁（`meta/tests/service/alert/test_alert_metadata_guard.py`）
+
+| 门禁 | 用例 | 断言 |
+|---|---|---|
+| 读模型白名单 ⊆ schema | `test_read_model_whitelist_subset_of_schema_fields` | `FILTER_FIELDS`/`ORDER_FIELDS` ⊆ `alert_event` schema 字段；`_OUTPUT_FIELDS` ⊆ schema ∪ `{label, action_required, assignee_role}` 且含 `label`/`reopen_count` |
+| 标签来自枚举元数据 | `test_alert_type_label_comes_from_enum_metadata` | 24 个 `ALERT_TYPE_CODES` 的 label = `alert_event.yaml` enum label 且 ≠ 原码；未知回退原码 |
+| 禁前缀查询 | `test_no_task_kind_prefix_query_guard` | AST 扫描 `meta/services` + `meta/api` 非 docstring 字符串常量，禁止 `LIKE 'channel%'`；0 命中 |
+| 非法过滤/排序抛错 | `test_alert_event_service.py::test_worklist_whitelist_filter_rejected` | `AlertEventError('INVALID_FILTER')` |
+| `IN` 过滤 / payload / reopen_count | `test_alert_event_service.py::test_worklist_filter_list_in_semantics_and_payload` / `test_worklist_exposes_reopen_count` | 列表值 `IN`、`include_payload` 开关、resolve 后 reopen `reopen_count=1` |
+
+### R.3 24 值 `alert_type_profiles` 初值固化说明
+
+- 初值来源：v694 由旧 `task.yaml` enum label/color + 现有 `task_kind_profiles` 24 行搬迁；`severity/action_required/assignee_role/task_priority` 按 §14.2.2 建议表固化（`action_required=true` 全部 24 值，`severity` 分 major/minor，`assignee_role` 按渠道/门店/售后域），后续调整只改 profile 数据不改 schema。
+- 遗留风险：① 写者未显式传 `biz_type/biz_id` 时读侧回退 payload 解析（含 `legacy_inputs`），S5 可要求写者补齐；② `legacy_task_projection` 仅兼容 1 个版本，S5 后旧投影清理由下版本评审；③ `open_tasks` 含告警计数属读侧合并口径，若下游需要区分请读 `counts.open_alerts`。

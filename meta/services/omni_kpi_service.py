@@ -192,20 +192,40 @@ class OmniKpiService:
         except Exception:  # noqa: BLE001 - 缺表/缺列降级为空集
             return []
 
+    def _alert_summary_by_type(self) -> List[Dict[str, Any]]:
+        try:
+            from meta.services.alert_event_read_model import summary_by_type
+            return summary_by_type(self.ds) or []
+        except Exception:  # noqa: BLE001 - 精简夹具缺告警表时降级为空集
+            return []
+
+    def _alert_open_count(self, alert_type: str) -> int:
+        for entry in self._alert_summary_by_type():
+            if str(entry.get('alert_type')) == alert_type:
+                return as_int(entry.get('open_count'))
+        return 0
+
     def _inventory_accuracy(self) -> Dict[str, Any]:
-        kind_list = ('atp_calibrate', 'stocktake_calibrate',
-                     'inventory_calibration')
+        kind_list = ('stocktake_calibrate', 'inventory_calibration')
         result = self._safe_query(
-            'SELECT status FROM tasks WHERE task_kind IN (?, ?, ?)',
+            'SELECT status FROM tasks WHERE task_kind IN (?, ?)',
             list(kind_list))
         total = len(result)
         done = sum(1 for row in result
                    if str(row.get('status') or '').lower()
                    in ('done', 'completed', 'finished', 'closed'))
+        for entry in self._alert_summary_by_type():
+            if str(entry.get('alert_type')) != 'atp_calibrate':
+                continue
+            entry_total = as_int(entry.get('total'))
+            entry_open = as_int(entry.get('open_count'))
+            total += entry_total
+            done += max(entry_total - entry_open, 0)
         return self._metric(
             _rate(done, total), 'ratio',
             '盘点/校准任务闭环率（已完成任务数 / 校准任务总数）',
-            ['tasks.task_kind', 'tasks.status'],
+            ['tasks.task_kind', 'tasks.status',
+             'alert_events.alert_type=atp_calibrate', 'alert_events.status'],
             numerator=done, denominator=total)
 
     def _atp_commit_achievement_rate(self) -> Dict[str, Any]:
@@ -263,17 +283,13 @@ class OmniKpiService:
                 "WHERE action LIKE '%NEGATIVE_ATP%'")
             if found:
                 count += as_int(found[0].get('c'))
-        if table_has_column(self.ds, 'tasks', 'task_kind'):
-            found = self._safe_query(
-                "SELECT COUNT(*) AS c FROM tasks "
-                "WHERE task_kind = 'offline_conflict' "
-                "AND COALESCE(status, 'pending') != 'done'")
-            if found:
-                count += as_int(found[0].get('c'))
+        count += self._alert_open_count('offline_conflict')
         return self._metric(
             count, 'count',
             '超卖/负 ATP 告警数（audit_logs NEGATIVE_ATP* + 未闭环离线冲突）',
-            ['audit_logs.action', 'tasks.task_kind=offline_conflict'])
+            ['audit_logs.action',
+             'alert_events.alert_type=offline_conflict',
+             'alert_events.status'])
 
     def _online_ship_on_time_rate(self) -> Dict[str, Any]:
         if not table_has_column(self.ds, 'channel_order_exts', 'shop_id') \

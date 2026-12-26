@@ -12,6 +12,7 @@ from __future__ import annotations
 from typing import Any, Dict, List, Optional
 
 from meta.core.sql_predicates import in_clause
+from meta.services.alert_event_read_model import worklist as alert_event_worklist
 from meta.services.omni_common import (
     as_float, as_int, loads_json, rows, table_has_column, tenant_clause,
 )
@@ -250,7 +251,7 @@ class OmniReadModelService:
     def exceptions(self, shop_id: Optional[int] = None, limit: int = 100,
                    allowed_shop_ids: Optional[List[int]] = None,
                    include_tasks: bool = True) -> List[Dict[str, Any]]:
-        """异常中心读模型：raw rejected / 入站 failed + tasks 异常（去重统一）。"""
+        """异常中心读模型：raw rejected / 入站 failed + 告警事件（去重统一）。"""
         allowed = None
         if allowed_shop_ids is not None:
             allowed = [as_int(x) for x in allowed_shop_ids if as_int(x)]
@@ -334,39 +335,41 @@ class OmniReadModelService:
                          allowed: Optional[List[int]], limit: int,
                          shop_by_biz: Dict[str, Optional[int]],
                          seen_biz: set) -> List[Dict[str, Any]]:
-        if not table_has_column(self.ds, 'tasks', 'id'):
+        """告警事件异常队列（S4 切 AlertEventReadModel，不再直读 tasks）。
+
+        旧告警类 tasks 行已由 v695 回填为 alert_events；兼容期经
+        ``legacy_task_projection`` 单条投影（不参与本队列扫描）。
+        """
+        if not table_has_column(self.ds, 'alert_events', 'id'):
             return []
-        has_type = table_has_column(self.ds, 'tasks', 'type')
-        has_kind = table_has_column(self.ds, 'tasks', 'task_kind')
-        if not has_type and not has_kind:
+        try:
+            found = alert_event_worklist(
+                self.ds, None, order_by='last_seen_at', desc=True,
+                limit=limit, include_payload=True)
+        except Exception:  # noqa: BLE001 - 精简夹具缺 profile 表时降级为空集
             return []
-        if has_type and has_kind:
-            sql = ("SELECT * FROM tasks WHERE (type = 'exception' OR "
-                   "task_kind LIKE 'channel%')")
-        elif has_type:
-            sql = "SELECT * FROM tasks WHERE type = 'exception'"
-        else:
-            sql = "SELECT * FROM tasks WHERE task_kind LIKE 'channel%'"
-        params: List[Any] = []
-        clause, clause_params = tenant_clause(self.ds, 'tasks')
-        sql += clause
-        params.extend(clause_params)
-        order_col = 'created_at' if table_has_column(
-            self.ds, 'tasks', 'created_at') else 'id'
-        sql += ' ORDER BY %s DESC LIMIT ?' % order_col
-        params.append(limit)
         result: List[Dict[str, Any]] = []
-        for row in rows(self.ds, sql, params):
-            inputs = loads_json(row.get('inputs'), {}) or {}
-            if not isinstance(inputs, dict):
-                inputs = {}
-            biz_type = inputs.get('biz_type') or 'ecommerce'
-            biz_id = inputs.get('biz_id')
-            task_kind = row.get('task_kind')
-            # 与 legacy 投影去重：raw/event 已有条目时不再重复出 task 条目
+        for event in found.get('items') or []:
+            payload = event.get('payload') or {}
+            if not isinstance(payload, dict):
+                payload = {}
+            legacy_inputs = payload.get('legacy_inputs')
+            if isinstance(legacy_inputs, dict):
+                merged = dict(legacy_inputs)
+                for key, value in payload.items():
+                    if key != 'legacy_inputs':
+                        merged[key] = value
+                payload = merged
+            alert_type = event.get('alert_type')
+            biz_type = event.get('biz_type') or payload.get('biz_type') \
+                or 'ecommerce'
+            biz_id = event.get('biz_id')
+            if biz_id in (None, ''):
+                biz_id = payload.get('biz_id')
+            # 与 legacy 投影去重：raw/event 已有条目时不再重复出告警条目
             if biz_id is not None and str(biz_id) in seen_biz:
                 continue
-            resolved_shop = inputs.get('shop_id')
+            resolved_shop = payload.get('shop_id')
             if resolved_shop in (None, ''):
                 resolved_shop = shop_by_biz.get('raw:%s' % biz_id)
                 if resolved_shop is None:
@@ -377,20 +380,29 @@ class OmniReadModelService:
                 continue
             if allowed is not None and resolved_shop not in allowed:
                 continue
-            task_id = row.get('id')
+            title = event.get('title')
+            description = payload.get('description') or title
+            task_id = event.get('legacy_task_id') or event.get('alert_key')
             result.append({
-                'source': 'task', 'id': task_id, 'task_id': task_id,
-                'code': row.get('code') or task_id,
-                'title': row.get('title'),
-                'description': row.get('description'),
-                'task_kind': task_kind, 'status': row.get('status'),
-                'priority': row.get('priority'),
+                'source': 'alert_event', 'id': event.get('id'),
+                'alert_event_id': event.get('id'), 'task_id': task_id,
+                'code': event.get('alert_key') or task_id,
+                'title': title,
+                'description': description,
+                'alert_type': alert_type, 'task_kind': alert_type,
+                'label': event.get('label'),
+                'severity': event.get('severity'),
+                'status': event.get('status'),
+                'priority': payload.get('legacy_priority'),
                 'biz_type': biz_type, 'biz_id': biz_id,
                 'shop_id': resolved_shop,
-                'error_code': inputs.get('reason_code') or task_kind
-                or 'TASK_EXCEPTION',
-                'error_message': row.get('description') or row.get('title'),
-                'occurred_at': row.get('created_at'),
+                'error_code': payload.get('reason_code') or alert_type
+                or 'ALERT_EVENT',
+                'error_message': description,
+                'occurred_at': event.get('first_seen_at'),
+                'occurrences': event.get('occurrences'),
+                'reopen_count': event.get('reopen_count'),
+                'last_seen_at': event.get('last_seen_at'),
                 'retry_count': None,
             })
         return result

@@ -8,6 +8,7 @@ import sqlite3
 
 import pytest
 
+from meta.core.alert_type_profile import alert_type_label
 from meta.services import alert_event_service as svc
 from meta.services.alert_event_read_model import legacy_task_projection, worklist
 from meta.tests.factories import alert_event_fixture as fixture
@@ -226,7 +227,8 @@ def test_worklist_whitelist_filter_rejected(ds):
     svc.report(ds, 'channel_order_exception', 'TK-001', title='a')
     out = worklist(ds, {'alert_type': 'channel_order_exception'})
     assert out['total'] == 1
-    assert out['items'][0]['label'] == 'channel_order_exception'
+    assert out['items'][0]['label'] == alert_type_label(
+        'channel_order_exception')
     with pytest.raises(svc.AlertEventError) as exc_info:
         worklist(ds, {'password': 'x'})
     assert exc_info.value.code == 'INVALID_FILTER'
@@ -241,6 +243,48 @@ def test_worklist_join_profile_fields(ds):
     assert item['assignee_role'] == 'channel_ops'
     assert item['action_required'] == 1
     assert item['severity'] == 'major'
+
+
+# ── S4：标签元数据派生 / reopen_count 暴露 / IN 过滤 / payload 附带 ────────
+
+def test_worklist_label_derived_from_enum_metadata(ds):
+    """label 来自 alert_event.yaml 枚举元数据，不是 alert_type 原码。"""
+    svc.report(ds, 'channel_order_exception', 'TK-001', title='a')
+    svc.report(ds, 'after_sale_deadline', 'TK-002', title='b')
+    labels = {item['alert_type']: item['label']
+              for item in worklist(ds)['items']}
+    assert labels['channel_order_exception'] == '渠道订单异常'
+    assert labels['after_sale_deadline'] == '售后时限（全渠道）'
+    assert labels['channel_order_exception'] == alert_type_label(
+        'channel_order_exception')
+    # 未知编码回退原码（不抛错、不硬编码中文）
+    assert alert_type_label('unknown_alert_x') == 'unknown_alert_x'
+    assert alert_type_label(None) == ''
+
+
+def test_worklist_exposes_reopen_count(ds):
+    svc.report(ds, 'channel_order_exception', 'TK-001', title='a')
+    svc.report(ds, 'channel_order_exception', 'TK-001', event_action='resolve')
+    svc.report(ds, 'channel_order_exception', 'TK-001', title='a')
+    item = worklist(ds, {'alert_key': 'TK-001'})['items'][0]
+    assert item['reopen_count'] == 1
+    assert item['status'] == 'open'
+
+
+def test_worklist_filter_list_in_semantics_and_payload(ds):
+    svc.report(ds, 'channel_order_exception', 'TK-001', title='a',
+               payload={'shop_id': 11, 'reason_code': 'R1'})
+    svc.report(ds, 'channel_order_exception', 'TK-002', title='b')
+    svc.report(ds, 'channel_order_exception', 'TK-002',
+               event_action='resolve')
+    out = worklist(ds, {'alert_key': ['TK-001', 'TK-002']})
+    assert out['total'] == 2
+    opened = worklist(ds, {'status': ['open', 'acknowledged']})
+    assert [item['alert_key'] for item in opened['items']] == ['TK-001']
+    with_payload = worklist(ds, {'alert_key': 'TK-001'},
+                            include_payload=True)
+    assert with_payload['items'][0]['payload']['shop_id'] == 11
+    assert 'payload' not in worklist(ds, {'alert_key': 'TK-001'})['items'][0]
 
 
 # ── 旧 tasks 只读投影兼容（S2 / §15.4.2）────────────────────────────────

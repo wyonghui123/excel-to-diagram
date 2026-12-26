@@ -5,13 +5,15 @@
   · ``FILTER_FIELDS`` / ``ORDER_FIELDS`` ⊆ schema 字段清单（§16.3.3 S1 验收）；
     未知过滤 / 排序抛 ``AlertEventError('INVALID_FILTER')``；
   · ``output_fields`` 由 schema 字段清单派生（不另抄列名）；
-  · ``worklist`` LEFT JOIN ``alert_type_profiles`` 取 label/action_required/
-    assignee_role（profile 缺行时中性输出）。
+  · ``worklist`` LEFT JOIN ``alert_type_profiles`` 取 action_required/
+    assignee_role（profile 缺行时中性输出）；``label`` 由
+    ``alert_event.yaml`` 枚举元数据派生（``alert_type_label``，未知回退原码）。
 """
 
+import json
 from typing import Any, Dict, List, Optional
 
-from meta.core.alert_type_profile import ALERT_TYPE_CODES
+from meta.core.alert_type_profile import ALERT_TYPE_CODES, alert_type_label
 from meta.core.coercion import is_blank
 from meta.services.alert_event_service import AlertEventError
 from meta.services.external_worker_account_service import _tenant_scoped_query
@@ -48,40 +50,71 @@ def _validate_order(order_by: str) -> None:
             'INVALID_FILTER', '非法排序字段: %s' % order_by)
 
 
+def _load_payload(raw: Any) -> Dict[str, Any]:
+    if isinstance(raw, dict):
+        return raw
+    if is_blank(raw):
+        return {}
+    try:
+        parsed = json.loads(raw)
+    except (TypeError, ValueError):
+        return {}
+    return parsed if isinstance(parsed, dict) else {}
+
+
 def worklist(ds, filters: Optional[Dict[str, Any]] = None, *,
              order_by: str = 'last_seen_at', desc: bool = True,
-             limit: int = 50, offset: int = 0) -> Dict[str, Any]:
-    """告警工作台列表（LEFT JOIN profile 补 label/受理角色/通知策略）。"""
+             limit: int = 50, offset: int = 0,
+             include_payload: bool = False) -> Dict[str, Any]:
+    """告警工作台列表（LEFT JOIN profile 补 label/受理角色/通知策略）。
+
+    filters 值为序列时按 ``IN`` 语义过滤；``include_payload=True`` 时额外
+    返回解析后的 ``payload``（S4 兼容期异常队列/门店待办按业务对象归属过滤）。
+    """
     filters = dict(filters or {})
     _validate_filters(filters)
     _validate_order(order_by)
 
     where, params = [], []
     for column in sorted(filters):
-        where.append('a.%s = ?' % column)
-        params.append(filters[column])
+        value = filters[column]
+        if isinstance(value, (list, tuple, set, frozenset)):
+            values = list(value)
+            if not values:
+                where.append('1 = 0')
+                continue
+            where.append('a.%s IN (%s)' % (
+                column, ', '.join('?' for _ in values)))
+            params.extend(values)
+        else:
+            where.append('a.%s = ?' % column)
+            params.append(value)
     clause = (' WHERE %s' % ' AND '.join(where)) if where else ''
     direction = 'DESC' if desc else 'ASC'
+    payload_column = ', a.payload' if include_payload else ''
     sql = (
         'SELECT a.id, a.alert_key, a.alert_type, a.severity, a.status, '
         'a.biz_type, a.biz_id, a.title, a.occurrences, a.reopen_count, '
-        'a.first_seen_at, a.last_seen_at, a.legacy_task_id, '
+        'a.first_seen_at, a.last_seen_at, a.legacy_task_id%s, '
         'p.assignee_role, p.is_action_required AS action_required, '
         'p.severity AS profile_severity '
         'FROM alert_events a '
         'LEFT JOIN alert_type_profiles p '
         'ON p.alert_type = a.alert_type AND p.tenant_id = a.tenant_id'
-        '%s ORDER BY a.%s %s, a.id %s LIMIT ? OFFSET ?' % (
-            clause, order_by, direction, direction))
+        + clause +
+        ' ORDER BY a.%s %s, a.id %s LIMIT ? OFFSET ?'
+    ) % (payload_column, order_by, direction, direction)
     rows = _tenant_scoped_query(ds, sql, params + [int(limit), int(offset)],
                                 TABLE)
     items = []
     for row in rows:
         item = {key: row.get(key) for key in _OUTPUT_FIELDS
                 if key in row and key != 'label'}
-        item['label'] = row.get('alert_type')  # 标签元数据派生在 S4 接入
+        item['label'] = alert_type_label(row.get('alert_type'))
         item['action_required'] = row.get('action_required')
         item['assignee_role'] = row.get('assignee_role')
+        if include_payload:
+            item['payload'] = _load_payload(row.get('payload'))
         items.append(item)
     total_rows = _tenant_scoped_query(
         ds, 'SELECT COUNT(1) AS n FROM alert_events a%s' % clause, params,
