@@ -2432,6 +2432,12 @@ TEST_READY_FILES: Mapping[str, Tuple[str, ...]] = MappingProxyType({
         # 根因：omni_fixtures.build_omni_conn 手写 SQLite DDL（AUTOINCREMENT 建表）在内存库
         # 验证售后服务流程；SQLite 基线 9P，PG 下显式 skip（明细见 SQLITE_ONLY_TESTS）。
         'meta/tests/omni/test_omni_after_sale_service.py',
+        # P2 第一百零八批（2026-12-26）：plain 超时专项（17 文件）提高 TEST_STALL_TIMEOUT 单跑复判，
+        # SQLite 基线 + PG 终验双绿候选整文件登记（1 文件；plain 静态守卫，无 DB 依赖）。
+        # 另 4 个 SQLite 全绿文件（governance_authorization / package_registry_service /
+        # extension_package_install_runtime / payslip_print）PG 终验失败，受阻于 PG 侧
+        # audit_logs.cascade_root_id 缺列 / integer=boolean / 语句超时，暂不登记（明细见 §11 批 108）。
+        'meta/tests/architecture/test_journey_metadata_guard.py',
     ),
 
     BACKEND_SQLITE: (),
