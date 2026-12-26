@@ -7,7 +7,9 @@
 > **v1.5（2026-12-26 同日）**：§13.13 实现方案细化与任务分解——DTBO-17 D1–D4 逐步挂点/验收/回滚、DTBO-13 声明 schema + 18 项迁移批次表 + 棘轮、DTBO-14 注记 schema + 扫描器 + 首批主链实例、分批交接清单与实施顺序；**勘误 §13.2/§13.3「25 个」为 26 个**（实测 `registry.register` 调用数，分类和亦为 26），「非 auth 17 个」修正为 18 个；登记 D3-P0 阻塞项（customer_invoice 7 处 setdefault 不经 apply_defaults 挂载点，迁移前必须验证）。**仍为待评审实施，未改代码**。
 > **v1.6（2026-12-26 实施完成）**：§13.13 全部批次落地 —— DTBO-17 D1 `18e070ee` / D2 `11c1e87a` / D3 实证 `7e9f9b6e`（裁决「仅记录不迁移」）/ D4 `afffe84e`；DTBO-14 `88c7e377`；DTBO-13 批 A–D `bf196af9`·`23740ba0`·`24da35b1`·`336bd7ba` + 门禁 `f7231126`·`8708cca9`。DTBO 规则集 15 条（DTBO-01..14 + DTBO-17）`--strict` 全 PASS；§13.13.4/§13.13.5 回填状态与处置结果，§13.13.6 登记遗留待办，§13.14 为 T2–T6 细化方案（待排期）。
 
-> 状态：**§13.13 已实施完成（2026-12-26，v1.6）**（此前：已细化待评审，v2；审视基线 main `f517a9e0`，v2 增补基线 main `f784b272`）
+> **v1.7（2026-12-26 同日）**：§13.15 新增「BO 与关系业务逻辑审视」（只读全量盘点 625 schema / 1204 关系，产出 O1–O7 七项细化方案 + 5 项待决策 D-O1..D-O5）。核心发现：① `deliveries`/`delivery_lines` 被 4 个 BO 共表（P0）；② 22/24 个 `*_snapshot` 字段无不可变保护（P0）；③ 12 个服务文件直写 `status` 不走 `apply_state`（P1，`change_control_service` 对应 `change_request` 已声明 transitions）；④ 30 个 BO 有 `states` 无 `transitions`（P1）；⑤ 221 个关系孤岛、7 个死对象、10 处隐式系统列约定。健康项：悬空 target 0、12 对双向关系均不同列。**仍为待评审实施，未改代码**。
+
+> 状态：**§13.13 已实施完成（2026-12-26，v1.6）；§13.15 待评审（v1.7）**（此前：已细化待评审，v2；审视基线 main `f517a9e0`，v2 增补基线 main `f784b272`）
 > 性质：把「领域事务/业务流程级 BO 层」的单一事实缺口（状态机、状态×字段策略、冲销/转单、审批编排、确认管线、业务不变量、校验内核）细化为可实施的分批规格。
 > v2 变更：新增漂移面 SS-DTBO-6/7/8 与规则 DTBO-10/11/12、工作包 M6、§11 单一事实×元数据模型驱动审视矩阵、§12 文件级实施契约。
 > 关联：
@@ -1263,6 +1265,134 @@ validation_guards:
 | 验收 | `python -m meta.tools.platform_check --actions` 0 ERROR；`python -m meta.tools.domain_tx_bo_gate --strict`（DTBO-13 不受影响）；expense 域相关测试回归（`test.py --file meta/tests/service/.../test_expense_*.py` 按实际文件） |
 | 回滚 | 逐文件 revert commit |
 | 风险 | 低–中（删 handler 前必须确认 transitions 能承接，否则动作不可用；纯补 `reason` 零行为风险） |
+
+### 13.15 BO 与关系业务逻辑审视（2026-12-26，细化方案，待评审实施）
+
+> 口径：§13.14 待办（T6/T2/T4/T3/T5）已全部关闭；本节是**新一轮「业务逻辑视角」审视**（用户 2026-12-26 提出「针对领域业务层的 BO 和关系更多从业务逻辑角度审视」），
+> 只做只读盘点 + 细化方案，**未改任何代码**。审视项编号 O1–O7（O = Object/Relation）。
+> 建议排期：**O2 → O7 → O3 → O4 → O1 → O5 → O6**（先低风险纯声明、再中风险行为改动、最后结构合并与清理）。
+> 每项沿用 §13.13 纪律：worktree 独立分支、逐批 commit、逐批验收/回滚、改测试须 `rule_catalog --write`、测试走 `python d:/filework/test.py`。
+
+#### 13.15.1 实测盘点（2026-12-26，worktree agent/domain-layering，只读脚本全量解析 625 schema）
+
+| 维度 | 实测值 | 结论 |
+|---|---|---|
+| BO schema 总数 | 625 | — |
+| 关系总数 | 1204（reference 1173 / parent_child 24 / composition 7） | — |
+| 关系基数分布 | N:1 1178 / 1:N 20 / 1:1 6 | 基本合理 |
+| 悬空 target（目标 BO 不存在） | **0** | 健康，无需处理 |
+| 双向关系对 | 12 对，**均指向不同列**（如 `location.org_id` ↔ `org.default_inventory_location_id`、`uom.uom_group_id` ↔ `uom_group.base_uom_id`） | 合法双向导航，非重复声明，无需处理 |
+| 关系孤岛（零关系 BO） | 221（占 35%） | 需区分配置型白名单 vs 漏建关系 → O5 |
+| 物理表重名 | `deliveries` 4 BO / `delivery_lines` 4 BO | **语义分裂，最高风险** → O1 |
+| 死对象（零关系 + 无 schema 引用 + 代码无字面引用） | 7 | 可清理 → O6 |
+| 声明 `transitions` 的 BO | 146 | — |
+| 有 `states` 无 `transitions` 的 BO | 30 | 状态可被任意改写 → O4 |
+| 含 `status` 写入的服务文件 | 47，其中 12 个**完全未用** `apply_state` | 状态机双轨 → O3 |
+| `*_snapshot` 字段 | 24，仅 2 个有不可变保护 | 快照可漂移 → O2 |
+| `source_field` 不在 `fields` | 10（9×`document_type_id` + 1×`created_by`） | 隐式系统列约定 → O7 |
+
+**方法论注记**：本节先做「已有机制检索」再提方案 —— 不可变保护已存在两套机制（`validation_guards` 的 `state_field_immutability.params.immutable_fields`，7 个 schema 使用；`field_policies`，116 个 schema 使用；`readonly: true` 共 540 处），故 O2 **复用既有机制、不新造词汇**（沿用 §13.11 方法论）。
+
+#### 13.15.2 O1 —— `deliveries` / `delivery_lines` 四 BO 共表（P0，需决策先行）
+
+| 项 | 内容 |
+|---|---|
+| 实证事实 | 4 个 BO 同声明 `table_name: deliveries`：`delivery` / `shipment_delivery` / `internal_transfer_delivery` / `purchase_receipt_delivery`（字段数 25/23/17/13）；4 个 `*_line` 同声明 `delivery_lines`：`delivery_line` / `shipment_delivery_line` / `internal_transfer_delivery_line` / `purchase_receipt_delivery_line`。其中 `purchase_receipt_delivery` / `internal_transfer_delivery` / `shipment_delivery_line` 属死对象（零关系 + 无 schema 引用 + 服务/API 无字面引用）；`delivery` 有 2 处 schema 引用且被 `case_executors/case_service_grc.py`、`delivery_discrepancy.py`、`case_intake.py`、`change_request_service.py`、`channel_order_change_service.py` 引用 |
+| 业务风险 | 同一物理表 4 套字段声明：任一侧加字段/改校验，其余三侧变「声明不一致」；写库按哪个 BO 校验取决于调用方 ⇒ 同一行数据可过一套规则绕另一套规则。与项目「同应用内重复物理表名启动期守卫」不变量直接冲突 |
+| 方案（决策 D-O1） | 二选一：**(a) 合并**——保留 `delivery` + `delivery_line` 为唯一真源，用 `delivery_type` 区分 `shipment / purchase_receipt / internal_transfer` 语义，其余 3 个 BO 标 `deprecated: true` 后删除；**(b) 分表**——3 个 BO 各自改独立 `table_name`（`shipment_deliveries` 等），保留各自字段集。推荐 (a)（与「单据类型规范」一致，避免再建三张近似表） |
+| 前置核查（必须先做） | ① 4 个 schema 分属哪个 app manifest / 是否走 legacy 白名单（解释守卫为何未拦截）；② 真实库 `deliveries` 表实际列集合与哪一侧 schema 一致；③ 若选 (a)：删除 schema 需同步 `python -m meta.tools.sync_schema`（`meta/schemas/generated_schema.sql` 快照）并过 Schema drift 钩子；④ 确认 `delivery_type` 字段是否已存在 |
+| 验收 | `python -m meta.tools.domain_tx_bo_gate --strict`（15/15）；Layering domain guard（schema unique）；Schema drift 钩子通过；引用 3 个死 BO 的测试若有则同步清理 |
+| 回滚 | revert commit（schema 恢复 + 重新生成 `generated_schema.sql`） |
+| 风险 | 中高（涉物理表语义与 DDL 快照；必须先完成前置核查与 D-O1 决策，不得直接删 schema） |
+
+#### 13.15.3 O2 —— 快照字段不可变保护（P0，纯声明低风险，可立即开工）
+
+| 项 | 内容 |
+|---|---|
+| 实证事实 | 24 个 `*_snapshot` / `*_snapshot_json` 字段中仅 2 个有保护（`expense_claim.policy_snapshot` 见 `expense_claim.yaml:151-162` 的 `validation_guards[state_field_immutability].params.immutable_fields`；`expense_request.policy_snapshot` 同构）。**22 个无保护**：`sales_order_line.price_snapshot` / `config_snapshot`、`sales_quotation_line.price_snapshot` / `config_snapshot`、`freight_order_line.rate_snapshot`、`grir_accrual_line.{qty,price,amount}_snapshot`、`expense_payment.bank_account_snapshot`、`expense_claim_line.policy_snapshot`、`rebate_settlement.approval_snapshot`、`contract_version.rule_snapshot`、`calc_detail.factor_snapshot`、`calc_result.fact_snapshot`、`benefit_enrollment.calc_snapshot_json`、`piece_rate_record.rule_snapshot_json`、`performance_review_item.{title,description,target,actual,unit}_snapshot`、`workflow_run.definition_snapshot`、`customer_credit_check_log.{credit_limit,tolerance_pct}_snapshot` |
+| 业务语义 | 快照是「单据成立/计算发生时的历史事实」：允许普通 update 改写，则审计追溯、返利与 GRIR 复算、绩效回顾比对全部失去基准（不是理论风险，是口径风险） |
+| 方案 | 复用 `validation_guards` 的 `state_field_immutability`（`params.immutable_fields` 增列快照字段，配 `immutable_unless: <草稿态>`；无草稿态的对象用 `field_policies` readonly）。**不新增机制、不新增字段** |
+| 分批 | **O2-A（交易单据 12 字段）**：sales_order_line 2 / sales_quotation_line 2 / freight_order_line 1 / grir_accrual_line 3 / expense_payment 1 / expense_claim_line 1 / rebate_settlement 1 / contract_version 1；**O2-B（计算与审计 10 字段）**：calc_detail 1 / calc_result 1 / benefit_enrollment 1 / piece_rate_record 1 / performance_review_item 5 / workflow_run 1 / customer_credit_check_log 2 |
+| 门禁建议（候选规则 DTBO-18） | 扫描所有 `*_snapshot` / `*_snapshot_json` 字段必须落在某条 `validation_guards[*].params.immutable_fields` 或 `field_policies` readonly 中；存量走 baseline 只减不增（与 DTBO-01/17 同构）。**实施前提**：`domain_tx_bo_gate.py` 的 `RULES` 常量需扩到 DTBO-18（当前硬编码 `DTBO-01..14 + DTBO-17`） |
+| 验收 | 每批：`python -m meta.tools.domain_tx_bo_gate --strict`；对应域测试回归（如 `test_sales_order_*`、`test_expense_*`）；若加 DTBO-18 则加 `test_domain_tx_bo_gate.py` 用例 |
+| 回滚 | 逐批 revert commit |
+| 风险 | 低（纯声明；唯一注意点是 `immutable_unless` 草稿态取值必须与对象状态枚举一致，否则会拦住正常的草稿期编辑） |
+
+#### 13.15.4 O3 —— 状态机双轨：服务直写 `status` 不走 `apply_state`（P1，中风险）
+
+| 项 | 内容 |
+|---|---|
+| 实证事实 | 47 个服务文件含 `status` 写入；其中 **12 个完全未用 `apply_state`**：`change_control_service.py`（9 处 `UPDATE ... SET status = ?`，L745/764/791…）、`inventory_reservation_service.py`（7 处，L321/414/724…）、`rule_package_delivery_service.py`（5）、`approval_service.py`（4）、`print_repository.py`（4）、`org_role_service.py`（3）、`skill_service.py`（3）、`receipt/cancel_reverse_mixin.py`（3）、`employee_mobility_service.py`（2）、`external_worker_account_service.py`（2）、`external_worker_settlement_service.py`（2）、`import_staging_service.py`（2） |
+| 最清晰缺口 | `change_control_service.py` 对应 `change_request.yaml` **已声明 `transitions`**，服务侧却用裸 SQL 改状态 ⇒ 声明被绕过：无 guard、无 CAS 并发保护、不校验合法迁移 |
+| 方案 | **O3-C1**：`change_control_service.py` 9 处 SQL 改走 `apply_state`（`meta/core/state_action.py`，语义同 `supplier_negotiation_service._apply_transition` 的封装方式），补并发/非法迁移测试；**O3-C2**：其余 11 个文件逐个判定——对应 BO 有 transitions 的照 C1 改，无 transitions 的先归 O4 补声明再改；**O3-C3（可选门禁）**：服务层 `SET ... status = ?` 计数棘轮（存量只减不增） |
+| 验收 | 每批：`python -m meta.tools.domain_tx_bo_gate --strict`；`python d:/filework/test.py --file meta/tests/service/<域>/test_<service>.py`；`change_request` 状态迁移 golden 用例（非法迁移必须被拒） |
+| 回滚 | 逐文件 revert commit |
+| 风险 | 中（改状态写入路径会改变并发与非法迁移行为；必须先确认该域现有测试覆盖迁移路径，未覆盖的先补测试再改） |
+
+#### 13.15.5 O4 —— 30 个 BO 有 `states` 无 `transitions`（P1，需域 owner 确认边集）
+
+| 项 | 内容 |
+|---|---|
+| 实证事实 | 30 个 BO 声明了 `states` 但无 `transitions`：`inventory_reservation`(6 态) / `serial_number`(8) / `case`(6) / `case_action`(8) / `signature_request`(8) / `global_assignment`(11) / `timesheet`(5) / `transfer_shipment`(3) / `payslip`(2) / `store_shift`(5) / `store_receipt_note`(3) / `store_stock_clearance`(4) / `sales_order_schedule`(4) / `sales_quotation_line`(3) / `work_plan_forecast`(4) / `external_work_order`(4) / `external_worker_asset`(5) / `external_worker_invoice`(4) / `background_check`(4) / `person_document`(4) / `person_identification`(4) / `security_access`(5) / `mobility_document`(5) / `engagement`(5) / `internal_opportunity`(3) / `gig_assignment`(3) / `absence_certification`(4) / `attendance_period_summary`(3) / `attendance_schedule`(4) / `cash_drawer_session`(2) |
+| 业务风险 | 状态枚举只当字典用：任何调用方能从任意态改到任意态，无合法迁移校验、无并发保护（`inventory_reservation_service.py` 7 处直写 SQL 正是此缺口） |
+| 方案 | 分批补 `transitions`（按业务重要性）：**O4-D1** 库存/履约类 `inventory_reservation` / `transfer_shipment` / `sales_order_schedule`；**O4-D2** 工单与案例 `case` / `case_action` / `signature_request` / `external_work_order`；**O4-D3** 人资类 `timesheet` / `payslip` / `global_assignment` / `background_check` 等；**O4-D4** 零售/门店类 `store_shift` / `store_receipt_note` / `store_stock_clearance` / `cash_drawer_session` |
+| 硬约束 | ① 边集必须逐对象经域 owner 确认（§8 风险）；② 补 `transitions` 后必须跑 `python -m meta.tools.sync_transition_rules`（§12.3）同步 `rules[state_transition]`，否则 DTBO-01 报「双轨分叉」；③ 无出边状态需按 DTBO-03 标 `category: terminal`（当前 DTBO-03 已报 4 条：`interview.NO_SHOW`、`inventory_count.posted`、`retail_transactions.draft/suspended`，补边集时一并处理） |
+| 验收 | `python -m meta.tools.domain_tx_bo_gate --strict`（DTBO-01/03 通过）；`sync_transition_rules` 后 `rule_catalog --write`；对应域测试 |
+| 回滚 | 逐对象 revert commit |
+| 风险 | 中（补边集可能收紧既有业务路径；必须先跑该域全量测试确认无「现在能改、补边后改不了」的路径） |
+
+#### 13.15.6 O5 —— 221 个关系孤岛（P2，需分类，非全量补关系）
+
+| 项 | 内容 |
+|---|---|
+| 实证事实 | 221 个 BO 零关系（占 625 的 35%）。其中合理孤立：`audit_log` / `attachment` / `agent_runs` / `agent_tool_invocations` / `attribute_definition` / `annotation` 等平台与配置型对象；**疑似漏建关系的业务对象**：`allocation_rule` / `batch_selection_policy` / `benefit_option` / `calc_detail` / `calc_procedure` / `calc_procedure_step` / `background_check` / `assignment_package`（例：`calc_detail.factor_snapshot` 存在但无指向 `calc_procedure` 的关系 ⇒「算出来但说不清依据哪条规程」） |
+| 方案 | **O5-E1（只读盘点，先做）**：对 221 个孤岛做机器分类——按表名前缀/目录归属 + 是否有 `action_runtime`/`states`/`rules` 判定「配置型 / 平台型 / 业务型」，输出清单交域 owner 过目；**O5-E2**：业务型孤岛逐个补关系（每条关系需给出业务语义说明）；**O5-E3（可选门禁）**：新增「关系孤岛登记」配置（如 `meta/config/relation_islands_allowlist.yaml`），未登记的零关系 BO 报 WARN（新增 BO 必须显式声明「为何无关系」） |
+| 验收 | O5-E1：清单产出并附分类依据；O5-E2：每批 `domain_tx_bo_gate --strict` + Layering domain guard；O5-E3：门禁用例 + 存量进 allowlist |
+| 回滚 | 逐批 revert commit |
+| 风险 | 低（纯声明）；但**不要为了降数字批量补假关系**——每条关系必须能说出业务语义 |
+
+#### 13.15.7 O6 —— 7 个死对象清理（P2，纯清理）
+
+| 项 | 内容 |
+|---|---|
+| 实证事实 | 零关系 + 无任何 schema 引用 + `meta/services|api|core` 无字面引用的 BO 共 7 个：`internal_transfer_delivery`(13 字段) / `internal_transfer_delivery_line`(9) / `purchase_receipt_delivery`(25) / `purchase_receipt_delivery_line`(23) / `shipment_delivery_line`(17) / `permission_resource_inheritance`(7) / `stock_segment_stocking_policy`(7)；均无 `states` / 无 `action_runtime` |
+| 方案 | 前 5 个随 O1 决策一并处理（若选合并则一起删）；后 2 个（`permission_resource_inheritance` / `stock_segment_stocking_policy`）单独确认后标 `deprecated: true` 或删除 |
+| 前置核查 | ① 是否有 DB 表仍在用（真实库 `data_permission_rules` / `stock_segment_stocking_policies` 是否被非 schema 路径写入）；② 删除后必须 `python -m meta.tools.sync_schema` 重生成 `generated_schema.sql` 并过 Schema drift 钩子；③ 删除前 grep 迁移脚本/种子数据是否引用 |
+| 验收 | `python -m meta.tools.domain_tx_bo_gate --strict`；Schema drift 钩子；Layering domain guard |
+| 回滚 | revert commit（schema 恢复 + 重生成 DDL 快照） |
+| 风险 | 低–中（删 schema 影响 DDL 快照；必须先确认无 DB 侧引用） |
+
+#### 13.15.8 O7 —— 隐式系统列约定显式化（P3，低风险）
+
+| 项 | 内容 |
+|---|---|
+| 实证事实 | 10 处关系的 `source_field` 不在本 BO `fields` 中：9 处为 `document_type_id`（走 `document_type_field:` 声明，如 `purchase_order.yaml:1676-1683` 的 `purchase_order_to_type_definition`），1 处为 `org_hierarchy_def.created_by`（`org_hierarchy_def.yaml:339`）。两类都是平台注入列，但「不算普通字段」是隐式约定 ⇒ 静态校验只能特判放行 |
+| 方案 | ① 在 schema 声明规范里把「系统保留列」（`document_type_id`、`created_by`、`updated_by`、`tenant_id`）显式化为 `system_columns:` 或字段级 `injected: true`，让门禁能真正校验（而不是白名单特判）；② 顺带决策：`created_by → user` 全库仅 1 处建模，其余 577 个 schema 无「创建人」关系 —— 是否统一补，或明确「审计列不建关系」写进规范 |
+| 验收 | `python -m meta.tools.domain_tx_bo_gate --strict`；Declaration gate（schema keys）；`python d:/filework/test.py --file meta/tests/declaration/...` |
+| 回滚 | revert commit |
+| 风险 | 低（声明层；若新增 `system_columns` 键需同步 `meta/schemas/README.md` 与 Declaration gate 白名单） |
+
+#### 13.15.9 分批实施顺序与依赖
+
+| 顺序 | 批 | 内容 | 依赖 | 风险 |
+|---|---|---|---|---|
+| 1 | O2-A / O2-B | 22 个快照字段补不可变（复用 `state_field_immutability`） | 无 | 低 |
+| 2 | O7 | 系统列约定显式化（先写规范再改 schema） | 无 | 低 |
+| 3 | O3-C1 | `change_control_service` 改走 `apply_state` | 先补该域迁移测试 | 中 |
+| 4 | O4-D1..D4 | 30 个 BO 补 `transitions`（逐对象域 owner 确认） | 与 O3-C2 联动 | 中 |
+| 5 | O1 | `deliveries` 四合一（决策 D-O1 先行） | 前置核查 4 项 | 中高 |
+| 6 | O5-E1..E3 | 221 孤岛分类 → 业务型补关系 → 可选门禁 | O5-E1 只读盘点 | 低 |
+| 7 | O6 | 7 个死对象清理 | O1 决策 | 低–中 |
+
+#### 13.15.10 待决策项（需用户/域 owner 拍板）
+
+| 编号 | 决策 | 选项 |
+|---|---|---|
+| D-O1 | `deliveries` / `delivery_lines` 四 BO 共表如何处理 | (a) 合并为 `delivery` + `delivery_type`（推荐） / (b) 各 BO 独立表名 |
+| D-O2 | 快照不可变是否加门禁 DTBO-18（存量 baseline 只减不增） | 加 / 不加（只补声明） |
+| D-O3 | 审计列 `created_by` 是否统一建「创建人」关系 | 统一建 / 明确不建并写进规范 |
+| D-O4 | 关系孤岛是否加登记门禁（新增 BO 零关系须显式声明） | 加 / 不加 |
+| D-O5 | O4 的 30 个 BO 补 `transitions` 是否全部推进，或只推库存/履约主链 | 全量 / 只主链 |
 
 
 
