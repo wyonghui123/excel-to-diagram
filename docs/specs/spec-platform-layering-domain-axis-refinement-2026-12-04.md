@@ -716,7 +716,7 @@ python d:\filework\test.py --file meta/tests/test_layering_contract.py
 | T21 | P2 | D03 拆分预研：现状 94 模块（T19 迁入 `transport_pricing_service` 后 95）→ D03a 23 / D03b 50（含 `work_order_fulfillment_actions`）/ D03c 15 / **D03d 6（新增：需求与承诺）**，T19 后 D03b 51；9 个例外逐项给 owner/到期；详见 §13.8.4 | spec + baseline 注记 | 94/95 模块零遗漏；例外逐项有 owner/到期；拆分后直连棘轮重算规则已定义 |
 | T22 | P2 | D10 子边界落地：95 模块 = 组织 21（`org_*` 18 + `position_hierarchy_service` + `security_member_exception_service` + `party_scope_service`）+ 人力/权限协作 74；逐模块出分组表；P02 权限引擎复核；详见 §13.8.5 | spec + baseline 注记 | 95 模块逐项有子边界归属；无跨边界误归；HCM 文件不拆 |
 | T23 | P2 | X3/SSC 子边界：10 个 SSC 模块（9 `shared_service_*` + `payment_shared_service_adapter`，T19 后含 `expense_shared_service_adapter` 共 11）以 SSC 子域管理；评估是否拆 X4 | spec + baseline | 评估结论入 spec；SSC 归属不再变化 |
-| T24 | P1（✅ 2026-12-25 完成） | 文档数字自动校验：spec §13.8.6 内嵌 `ssot-facts` JSON 块（service_modules=799 / service_lines=327814 / prefix=258 / domains=23 / 组合=13 / 棘轮对 22·32·11 / violations={}）；`test_spec_ssot_facts_matches_baseline` 逐字段比对；**test 通过数不纳入自动断言**（自引用） | 守卫 + spec | 上线当轮即拦住 2 处手写漂移（328063→327814、21→13）；手改静态数字导致测试失败 |
+| T24 | P1（✅ 2026-12-25 完成） | 文档数字自动校验：spec §13.8.6 内嵌 `ssot-facts` JSON 块（service_modules=799 / service_lines=327344 / prefix=258 / domains=23 / 组合=13 / 棘轮对 22·32·10 / violations={}）；`test_spec_ssot_facts_matches_baseline` 逐字段比对；**test 通过数不纳入自动断言**（自引用） | 守卫 + spec | 上线当轮即拦住 2 处手写漂移（328063→327814、21→13）；手改静态数字导致测试失败 |
 
 **阶段 3（后续，不在本轮）**
 
@@ -926,7 +926,7 @@ T20 分三步（每步独立验证/提交）：
 ```json ssot-facts
 {
   "service_modules": 799,
-  "service_lines": 327814,
+  "service_lines": 327344,
   "prefix_registry_entries": 258,
   "domains_total": 23,
   "domain_layer_alignment_combos": 13,
@@ -934,11 +934,11 @@ T20 分三步（每步独立验证/提交）：
   "domain_violations": {},
   "platform_bucket_pairs": 22,
   "business_direct_pairs": 32,
-  "boundary_out_pairs": 11
+  "boundary_out_pairs": 10
 }
 ```
 
-- 守卫 `test_spec_ssot_facts`：解析该 JSON 块，与 baseline 实测对比：`service_modules`（`len(list(iter_all_service_modules()))`）、`service_lines`（模块文件总行数）、`prefix_registry_entries`（`len(domains.prefix_registry)`）、`domains_total`（`len(definitions)`=14 + X1/X3 2 + P01–P07 7 = **23**；X2 未注册独立桶，逻辑归并 P02+P03+P07）、`domain_layer_alignment_combos`（`domain_layer_alignment.exceptions` 的域-层组合数，T19 迁移与 allowed_layers 扩容后实测 **13**，非模块数）、`layer_violations` / `domain_violations` 与 baseline 键值完全相等；另断言三个新棘轮的域对数（`platform_bucket_pairs`=22 / `business_direct_pairs`=32 / `boundary_out_pairs`=11）。
+- 守卫 `test_spec_ssot_facts`：解析该 JSON 块，与 baseline 实测对比：`service_modules`（`len(list(iter_all_service_modules()))`）、`service_lines`（模块文件总行数）、`prefix_registry_entries`（`len(domains.prefix_registry)`）、`domains_total`（`len(definitions)`=14 + X1/X3 2 + P01–P07 7 = **23**；X2 未注册独立桶，逻辑归并 P02+P03+P07）、`domain_layer_alignment_combos`（`domain_layer_alignment.exceptions` 的域-层组合数，T19 迁移与 allowed_layers 扩容后实测 **13**，非模块数）、`layer_violations` / `domain_violations` 与 baseline 键值完全相等；另断言三个新棘轮的域对数（`platform_bucket_pairs`=22 / `business_direct_pairs`=32 / `boundary_out_pairs`=10；DTBO-13 批 A–D 删除 `bo_action_registrations.py` 对 5 个服务模块的 import 后由 11 降为 10）。
 - **不纳入自动断言**：`test_layering_contract.py` 的 passed/skipped 数量（测试内无法自引用）、spec 文件行数、`INDEX.md` 行数（由 `scripts/gen_specs_index.py` 派生）。这些仍由提交前人工/CI 记录。
 - 任何合法基线变更后，同步更新 `ssot-facts` 块并重跑守卫；守卫输出差异字段与实测值，避免手改猜数。
 
