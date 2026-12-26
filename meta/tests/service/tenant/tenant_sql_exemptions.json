@@ -424,6 +424,15 @@
    "owner": "tenant-guard-governance",
    "expires_at": "2027-06-30",
    "approval": "spec-platform-task-case-workflow-model-2026-12-24 S1"
+  },
+  {
+   "file": "meta/services/alert_event_read_model.py",
+   "table": "tasks",
+   "kind": "read",
+   "reason": "旧 tasks 只读投影 legacy_task_projection（兼容期只读，按 tasks.id + task_kind 24 值显式清单，经 _tenant_scoped_query 走 apply_tenant_scope；S5 清理）",
+   "owner": "tenant-guard-governance",
+   "expires_at": "2027-06-30",
+   "approval": "spec-platform-task-case-workflow-model-2026-12-24 S2"
   }
  ],
  "legacy_scripts": [

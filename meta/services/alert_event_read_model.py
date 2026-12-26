@@ -11,6 +11,8 @@
 
 from typing import Any, Dict, List, Optional
 
+from meta.core.alert_type_profile import ALERT_TYPE_CODES
+from meta.core.coercion import is_blank
 from meta.services.alert_event_service import AlertEventError
 from meta.services.external_worker_account_service import _tenant_scoped_query
 
@@ -113,6 +115,23 @@ def summary_by_type(ds, date_from: Optional[str] = None,
             "SUM(CASE WHEN status IN ('open', 'acknowledged') THEN 1 ELSE 0 END) "
             'AS open_count FROM alert_events%s GROUP BY alert_type' % clause,
         params, TABLE)
+
+
+def legacy_task_projection(ds, alert_key: str) -> Optional[Dict[str, Any]]:
+    """旧 tasks 只读投影（§15.4.2；仅兼容期使用，1 个版本后随 S5 清理）。
+
+    按 ``tasks.id = alert_key AND task_kind IN (24 值显式清单)`` 读取；
+    禁止 ``LIKE 'channel%'`` 前缀匹配。
+    """
+    if is_blank(alert_key):
+        return None
+    placeholders = ', '.join('?' for _ in ALERT_TYPE_CODES)
+    rows = _tenant_scoped_query(
+        ds,
+        'SELECT * FROM tasks WHERE id = ? AND task_kind IN (%s)'
+        % placeholders,
+        [str(alert_key)] + list(ALERT_TYPE_CODES), 'tasks')
+    return dict(rows[0]) if rows else None
 
 
 def summary_by_severity(ds, date_from: Optional[str] = None,

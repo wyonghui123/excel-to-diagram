@@ -25,6 +25,21 @@ TABLE = 'alert_type_profiles'
 ALERT_TYPE_UNKNOWN = 'ALERT_TYPE_UNKNOWN'
 ALERT_TYPE_DISABLED = 'ALERT_TYPE_DISABLED'
 
+#: 24 个告警类型编码（与 alert_event.yaml alert_type inline enum 同源，spec §14.2.1；
+#: 旧 tasks 只读投影显式枚举清单，禁止 LIKE 前缀匹配）
+ALERT_TYPE_CODES = (
+    'atp_calibrate', 'offline_conflict', 'channel_off_shelf', 'store_short_pick',
+    'promise_recalc', 'pickup_slot_release', 'channel_map_missing',
+    'channel_status_unmapped', 'channel_address_decrypt_failed',
+    'channel_order_exception', 'channel_stock_sync_failed',
+    'channel_waybill_failed', 'channel_ship_overdue',
+    'channel_collection_overdue', 'channel_false_shipment_risk',
+    'channel_invoice_upload', 'channel_privacy_number_expiry',
+    'channel_presale_due', 'channel_after_sale_deadline',
+    'channel_arbitration', 'channel_settlement_diff', 'channel_auth_expiry',
+    'after_sale_deadline', 'after_sale_arbitration',
+)
+
 _NEUTRAL_PROFILE = {
     'severity': 'minor',
     'is_action_required': 1,

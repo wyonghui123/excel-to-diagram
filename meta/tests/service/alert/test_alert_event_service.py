@@ -9,7 +9,7 @@ import sqlite3
 import pytest
 
 from meta.services import alert_event_service as svc
-from meta.services.alert_event_read_model import worklist
+from meta.services.alert_event_read_model import legacy_task_projection, worklist
 from meta.tests.factories import alert_event_fixture as fixture
 
 pytestmark = pytest.mark.unit
@@ -241,3 +241,25 @@ def test_worklist_join_profile_fields(ds):
     assert item['assignee_role'] == 'channel_ops'
     assert item['action_required'] == 1
     assert item['severity'] == 'major'
+
+
+# ── 旧 tasks 只读投影兼容（S2 / §15.4.2）────────────────────────────────
+
+def test_legacy_task_projection_reads_whitelisted_kind(ds):
+    fixture.create_legacy_tasks_table(ds)
+    fixture.seed_legacy_task(ds, 'T-legacy-1', 'channel_off_shelf', '旧告警')
+    row = legacy_task_projection(ds, 'T-legacy-1')
+    assert row is not None
+    assert row['id'] == 'T-legacy-1'
+    assert row['task_kind'] == 'channel_off_shelf'
+    assert row['title'] == '旧告警'
+
+
+def test_legacy_task_projection_rejects_non_whitelist_kind(ds):
+    fixture.create_legacy_tasks_table(ds)
+    fixture.seed_legacy_task(ds, 'T-other', 'wms_pick', '非告警任务')
+    fixture.seed_legacy_task(ds, 'T-unknown-kind', 'channel_something_new')
+    assert legacy_task_projection(ds, 'T-other') is None
+    assert legacy_task_projection(ds, 'T-unknown-kind') is None
+    assert legacy_task_projection(ds, 'T-not-exist') is None
+    assert legacy_task_projection(ds, '') is None
