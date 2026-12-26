@@ -35,6 +35,15 @@ BATCH_B = {
     'allocation.split',
 }
 
+#: 批 C 迁移的 5 个动作（audit / subscription / version / amount.recalc）
+BATCH_C = {
+    'audit.retry',
+    'audit.export',
+    'subscription.create',
+    'version.clear_other_current',
+    'amount.recalc',
+}
+
 
 class _Recorder:
     """最小 registry 替身：只记录 register 入参，避免污染全局单例。"""
@@ -55,6 +64,11 @@ def test_platform_declarations_cover_batch_a():
 def test_platform_declarations_cover_batch_b():
     declared = {d.action_ref for d in load_platform_declarations()}
     assert BATCH_B <= declared
+
+
+def test_platform_declarations_cover_batch_c():
+    declared = {d.action_ref for d in load_platform_declarations()}
+    assert BATCH_C <= declared
 
 
 def test_platform_order_is_deterministic():
@@ -137,6 +151,39 @@ def test_register_metadata_matches_legacy_for_batch_b():
     split_meta = recorder.calls['allocation.split']
     assert 'split_count' in split_meta['input_schema']['properties']
     assert 'template' in split_meta['input_schema']['properties']
+
+
+def test_register_metadata_matches_legacy_for_batch_c():
+    recorder = _Recorder()
+    register_declared_actions(recorder)
+
+    retry = recorder.calls['audit.retry']
+    assert retry['object_type'] == 'audit_log'
+    assert retry['governance'] == 'none'
+    assert retry['requires_admin'] is True
+    assert retry['idempotent'] is False
+
+    export = recorder.calls['audit.export']
+    assert export['input_schema']['properties']['format'] == {
+        'type': 'string', 'enum': ['xlsx', 'csv'], 'default': 'xlsx'}
+
+    subscription = recorder.calls['subscription.create']
+    assert subscription['object_type'] == 'change_subscription'
+    assert subscription['governance'] == 'audit'
+    assert subscription['input_schema']['properties']['event_types']['items'][
+        'enum'] == ['created', 'updated', 'deleted']
+
+    version = recorder.calls['version.clear_other_current']
+    assert version['visibility'] == 'internal'
+    assert version['category'] == 'business'
+
+    recalc = recorder.calls['amount.recalc']
+    assert recalc['object_type'] == '*'
+    assert recalc['category'] == 'amount'
+    assert recalc['governance'] == 'audit'
+    assert recalc['idempotent'] is True
+    assert recalc['input_schema']['properties']['object_type']['enum'] == [
+        'sales_order', 'purchase_order', 'vendor_invoice', 'customer_invoice']
 
 
 def _write_platform(path, body):

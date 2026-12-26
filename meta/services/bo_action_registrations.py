@@ -63,20 +63,11 @@ def register_all_bo_actions(registry=None):
     from meta.services.user_update_profile import user_update_profile_handler
     from meta.services.draft_batch_save import batch_save_handler
     from meta.services.user_reset_password import user_reset_password_handler
-    from meta.services.audit_retry import audit_retry_handler
-    from meta.services.audit_export import audit_export_handler
     from meta.services.batch_delete import batch_delete_handler
-    from meta.services.subscription_create import subscription_create_handler
 
-    # v3.2: action_handlers
-    from meta.services.action_handlers import clear_other_current_versions_handler
-
-    # v3.4: Function 4 个动作已迁至 platform_actions.yaml（DTBO-13 批 A）
-
-    # v3.5: enum_type CRUD 3 个 + 拆分/分摊 2 个已迁至 platform_actions.yaml（DTBO-13 批 B）
-
-    # 通用金额重算（四类单据共用，草稿态）
-    from meta.services.amount_recalc_service import amount_recalc_handler
+    # v3.2: action_handlers / v3.4 Function / v3.5 enum_type / allocation /
+    # audit.* / subscription.create / amount.recalc 已迁至 platform_actions.yaml
+    # （DTBO-13 批 A/B/C）。
 
     # M3 变更申请动作：已迁至 change_request.yaml 的 action_runtime 声明（P2-M2-B5）
 
@@ -276,86 +267,14 @@ def register_all_bo_actions(registry=None):
         idempotent=True,
         visibility='important',
     )
-    registry.register(
-        'audit.retry',
-        audit_retry_handler,
-        governance='none',
-        description='重试失败的审计日志记录（管理员）',
-        object_type='audit_log',
-        category='ops',
-        input_schema={
-            'type': 'object',
-            'required': ['record_id'],
-            'properties': {
-                'record_id': {'type': 'integer'},
-            }
-        },
-        requires_auth=True,
-        requires_admin=True,
-        idempotent=False,
-    )
-    registry.register(
-        'audit.export',
-        audit_export_handler,
-        governance='none',
-        description='导出审计日志为 xlsx/csv 文件（管理员, [DECORATIVE] v3.1 文件流）',
-        object_type='audit_log',
-        category='ops',
-        input_schema={
-            'type': 'object',
-            'properties': {
-                'action': {'type': 'string'},
-                'object_type': {'type': 'string'},
-                'user_name': {'type': 'string'},
-                'start_date': {'type': 'string', 'format': 'date'},
-                'end_date': {'type': 'string', 'format': 'date'},
-                'format': {'type': 'string', 'enum': ['xlsx', 'csv'], 'default': 'xlsx'},
-            }
-        },
-        requires_auth=True,
-        requires_admin=True,
-        idempotent=True,
-    )
+    # ==================== 7-9: 运维 (audit) ====================
+    # 已迁至 platform_actions.yaml（DTBO-13 批 C）。
 
     # ==================== 10: 订阅 ====================
-    registry.register(
-        'subscription.create',
-        subscription_create_handler,
-        governance='audit',
-        description='创建对象变更通知订阅（websocket/webhook）',
-        object_type='change_subscription',
-        category='notification',
-        input_schema={
-            'type': 'object',
-            'required': ['object_type'],
-            'properties': {
-                'object_type': {'type': 'string'},
-                'event_types': {
-                    'type': 'array',
-                    'items': {'type': 'string', 'enum': ['created', 'updated', 'deleted']},
-                },
-                'channel': {'type': 'string', 'enum': ['websocket', 'webhook'], 'default': 'websocket'},
-                'webhook_url': {'type': 'string'},
-                'webhook_secret': {'type': 'string'},
-                'filter_condition': {'type': 'object'},
-            }
-        },
-        requires_auth=True,
-        idempotent=False,
-    )
+    # 已迁至 platform_actions.yaml（DTBO-13 批 C）。
 
     # ==================== 11: 业务 (version internal trigger) ====================
-    registry.register(
-        'version.clear_other_current',
-        clear_other_current_versions_handler,
-        governance='audit',
-        description='清除同产品下其他版本的 is_current 标志 (set_current action 的 trigger)',
-        object_type='version',
-        category='business',
-        requires_auth=True,
-        idempotent=True,
-        visibility='internal',  # 内部 trigger, 不暴露给前端
-    )
+    # 已迁至 platform_actions.yaml（DTBO-13 批 C）。
 
     # ==================== 12-15: v3.4 Function (4 个读操作) ====================
     # 已迁至 platform_actions.yaml（DTBO-13 批 A）。
@@ -370,36 +289,7 @@ def register_all_bo_actions(registry=None):
     # 已迁至 sales_order.yaml 的 action_runtime 声明（P2-M2-B2）。
 
     # ==================== 22c: 通用金额重算（四类单据共用） ====================
-    # 与 `amount-trace`（GET /api/v2/bo/<obj>/<id>/amount-trace）共用同一内核口径：
-    # 展示的 recomputed 值 = 本 Action 落库后的值。仅草稿（CI 含 submitted）。
-    registry.register(
-        'amount.recalc',
-        amount_recalc_handler,
-        governance='audit',
-        description='按当前数据重算单据金额并落库（销售订单 / 采购订单 / 采购发票 / 销售发票）',
-        object_type='*',
-        category='amount',
-        input_schema={
-            'type': 'object',
-            'required': ['object_type', 'id'],
-            'properties': {
-                'object_type': {'type': 'string',
-                                'enum': ['sales_order', 'purchase_order',
-                                         'vendor_invoice', 'customer_invoice']},
-                'id': {'type': 'integer'},
-            }
-        },
-        output_schema={
-            'type': 'object',
-            'properties': {
-                'success': {'type': 'boolean'},
-                'data': {'type': 'object'},
-                'message': {'type': 'string'},
-            }
-        },
-        requires_auth=True,
-        idempotent=True,
-    )
+    # 已迁至 platform_actions.yaml（DTBO-13 批 C）。
 
     # ==================== 22b: 开票计划补跑 ====================
     # 已迁至 sales_order.yaml 的 action_runtime 声明（P2-M2-B2）。

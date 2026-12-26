@@ -283,3 +283,131 @@ actions:
     requires_auth: true
     requires_admin: true
     idempotent: false
+
+  # ---- 批 C: 运维 / 订阅 / 版本 / 金额重算（5 个动作） ----
+  - action_ref: audit.retry
+    handler: meta.services.audit_retry:audit_retry_handler
+    description: 重试失败的审计日志记录（管理员）
+    object_type: audit_log
+    category: ops
+    governance: none
+    input_schema:
+      type: object
+      required:
+        - record_id
+      properties:
+        record_id:
+          type: integer
+    requires_auth: true
+    requires_admin: true
+    idempotent: false
+
+  - action_ref: audit.export
+    handler: meta.services.audit_export:audit_export_handler
+    description: 导出审计日志为 xlsx/csv 文件（管理员, [DECORATIVE] v3.1 文件流）
+    object_type: audit_log
+    category: ops
+    governance: none
+    input_schema:
+      type: object
+      properties:
+        action:
+          type: string
+        object_type:
+          type: string
+        user_name:
+          type: string
+        start_date:
+          type: string
+          format: date
+        end_date:
+          type: string
+          format: date
+        format:
+          type: string
+          enum:
+            - xlsx
+            - csv
+          default: xlsx
+    requires_auth: true
+    requires_admin: true
+    idempotent: true
+
+  - action_ref: subscription.create
+    handler: meta.services.subscription_create:subscription_create_handler
+    description: 创建对象变更通知订阅（websocket/webhook）
+    object_type: change_subscription
+    category: notification
+    governance: audit
+    input_schema:
+      type: object
+      required:
+        - object_type
+      properties:
+        object_type:
+          type: string
+        event_types:
+          type: array
+          items:
+            type: string
+            enum:
+              - created
+              - updated
+              - deleted
+        channel:
+          type: string
+          enum:
+            - websocket
+            - webhook
+          default: websocket
+        webhook_url:
+          type: string
+        webhook_secret:
+          type: string
+        filter_condition:
+          type: object
+    requires_auth: true
+    idempotent: false
+
+  - action_ref: version.clear_other_current
+    handler: meta.services.action_handlers:clear_other_current_versions_handler
+    description: 清除同产品下其他版本的 is_current 标志 (set_current action 的 trigger)
+    object_type: version
+    category: business
+    governance: audit
+    requires_auth: true
+    idempotent: true
+    visibility: internal
+
+  - action_ref: amount.recalc
+    handler: meta.services.amount_recalc_service:amount_recalc_handler
+    description: 按当前数据重算单据金额并落库（销售订单 / 采购订单 / 采购发票 / 销售发票）
+    object_type: '*'
+    category: amount
+    governance: audit
+    input_schema:
+      type: object
+      required:
+        - object_type
+        - id
+      properties:
+        object_type:
+          type: string
+          enum:
+            - sales_order
+            - purchase_order
+            - vendor_invoice
+            - customer_invoice
+        id:
+          type: integer
+    output_schema:
+      type: object
+      properties:
+        success:
+          type: boolean
+        data:
+          type: object
+        message:
+          type: string
+    requires_auth: true
+    idempotent: true
