@@ -2,7 +2,7 @@
 
 > 状态：**P1 已落地；三轴重排已启动（2026-12-25）**（域轴注册表 + 守卫测试已实施；§11 SSOT 任务 T0/T9–T16 全部落地；2026-12-25 完成 41 个未归层 / 32 个未归域模块补登记、新增 P07、跨层 import 清零，`test_layering_contract.py` 36 passed / 2 skipped；`meta/services` 799 个模块层/域命中率 100%；三轴目标模型、现状映射、阶段任务 T17–T24 见 §13）
 > 状态更新：2026-12-05（P1.2 已提交 `d66c2770`；T13–T16 已合并 `a89689f9`；新增 §9 新对象自动归属与守卫、§10 头部产品对标与补充项、§11 单一事实（SSOT）审视与实现任务、§12 元数据模型驱动下的 SSOT 实现细化）
-> 状态更新：2026-12-25（补登记 41 未归层 / 32 未归域；新增平台治理与变更域 P07；X3 共享能力 allowed_layers 扩为 L1/L5；D10 改名「组织与人力」；质量→设备校准改走 `meta/core/contracts/quality.py`；新增 §13 三轴重排启动与细化；§13.8 完成 T18–T24 实现方案可行性核查与细化；§13.9 守卫自证措施防同类漏洞；**T18/T19/T20/T24 已实施**：守卫全模块化 + canary + 三棘轮 + 方向矩阵 + ssot-facts，X3/X1→业务域与 D08→D03 全部清零，平台桶 22 对/198，45 passed / 2 skipped）
+> 状态更新：2026-12-25（补登记 41 未归层 / 32 未归域；新增平台治理与变更域 P07；X3 共享能力 allowed_layers 扩为 L1/L5；D10 改名「组织与人力」；质量→设备校准改走 `meta/core/contracts/quality.py`；新增 §13 三轴重排启动与细化；§13.8 完成 T18–T24 实现方案可行性核查与细化；§13.9 守卫自证措施防同类漏洞；**T18/T19/T20/T24 已实施**：守卫全模块化 + canary + 三棘轮 + 方向矩阵 + ssot-facts，X3/X1→业务域与 D08→D03 全部清零，平台桶 22 对/198，45 passed / 2 skipped）；2026-12-26 新增 §13.10（BO 层系统分析残留靶点 → T21/T22/T23 落位，联动 DTBO spec §13 候选规则 DTBO-13/14）
 > 日期：2026-12-04（§13 细化于 2026-12-25）
 > 性质：架构口径细化，不新增业务功能、不搬目录、不改表结构
 >
@@ -123,6 +123,7 @@
 ```
 
 > **2026-12-25 细化**：三轴目标模型 v2、现有 23 个域/桶到目标轴的映射、P07 平台治理与变更、X2 治理交付归并建议、D10/D03/X3-SSC 裁决以及阶段任务 T17–T24，统一见 **§13**；本节保留原始模型描述。
+> **2026-12-26 增补**：§12.7 事务单据 SSOT 交叉审视——本轮 BO 层分析（DTBO spec §13）的新事实全部归位 F1–F10 无需扩编号；登记 2 处真源边界（B1 DTBO 治理声明与 F7 职责分离、B2 组合根双登记语义区分）；假阳性教训入档为统计口径三纪律。
 
 ### 3.2 域注册表（核心交付物）
 
@@ -558,6 +559,40 @@ python d:\filework\test.py --file meta/tests/test_layering_contract.py
 12. `python -m meta.tools.platform_check --all` 与 §12.3 五条命令在本机全绿。
 13. 新增对象六件套由 `new_bo.py` 一次产出，不再依赖人工补漏。
 
+### 12.7 事务单据 SSOT 交叉审视（2026-12-26，BO 层系统分析第三轮回看）
+
+> 用户要求「继续细化 spec 单一事实与元数据模型驱动审视」——即用 §11/§12 建立的方法论回看本轮 BO 层分析（DTBO spec §13）产出的新事实与新候选，验证「一条事实只有一个可写源」是否仍然成立。结论：**F1–F10 框架依然覆盖全部新事实，无需新增事实域编号；但发现 2 处需要登记确认的边界与 1 处已实际发生的假阳性教训**。
+
+#### 12.7.1 本轮新事实对 F1–F10 的归位核查
+
+| 本轮新事实/候选 | 事实域归位 | 可写源 | 守卫 | 核查结论 |
+|---|---|---|---|---|
+| DTBO-13 组合根声明化（platform_actions.yaml 提案） | F3（声明键）扩展 | `meta/config/platform_actions.yaml`（若立项） | 沿用 declaration_gate + action 四要件契约 | ✅ 不新增事实域：platform 级 Action 是 F3 声明键在「无归属对象」维度的延伸，真源仍走 config/ 声明文件体系 |
+| DTBO-14 守恒链注记（conservation_chain） | F1 同一 YAML 的声明块 | 各对象 YAML `validation_guards[].conservation_chain` 注记 | DTBO-09 既有登记门禁扩展 | ✅ 不新增事实域：守恒三元组是对象声明的一部分，禁止另建 invariant.yaml 第二真源（防 C7 复刻） |
+| DTBO-17 DEFAULT 复兴（triggers/pseudo 语义修补 + 迁移声明） | F3 | 各对象 YAML `rules:` 段（已有） | 采用率棘轮入 `domain_tx_bo_baselines.yaml`（只增） | ✅ 不新增事实域；**注意**：采用率基线方向与既有棘轮相反（只增），登记时须显式标注方向防误读 |
+| `category: draft` / `is_initial` 草稿语义 | F1（status 枚举声明） | 对象 YAML status enum_values | state guard 既有 is_initial 校验 | ✅ 已有真源，DTBO-15 撤销正确——草稿是 F1 声明的语义注释，不是新机制 |
+| 本轮统计数字（373 schema / 363 动作 / 315 setdefault / 1830 default 等） | **派生视图**，不入任何真源 | 扫描脚本临时产出（.tmp，用后即删） | 无（数字会漂移，spec 引用时必须带日期） | ⚠️ 教训：spec 内数字一律标注「实测日期 + 口径」，只作决策依据不作守卫常量 |
+
+#### 12.7.2 发现的 2 处真源边界确认（登记）
+
+| # | 边界 | 确认口径 |
+|---|---|---|
+| B1 | **`domain_tx_bo_governance.yaml` 与 §12.1 F3 的关系** | DTBO 治理声明（enum_only/no_declaration/pending_services 等 10 个豁免块）的可写源就是该文件（头注已写「唯一真源」），消费端是 `domain_tx_bo_gate.py` 12 项检查（DTBO-01…12 注册表 L2428-2439）。它**不与** `layering_baseline.json`（F7 代码归属）交叉——前者管声明完备性、后者管归属，两套基线文件职责分离，**禁止互相引用对方条目**（防跨真源耦合）。豁免字段格式沿用 M4 统一五字段（owner/expires_on/approved_by/reason/decision_ref），已达标。 |
+| B2 | **组合根登记（composition_root_modules）的唯一性** | `bo_action_registrations` 同时出现在 F7（`layering_baseline.json.composition_root_modules`，T20 产物）与 DTBO-13 的迁移对象清单里——但语义不同：前者是「该文件是组合根、平台桶棘轮剔除」的归属声明，后者是「文件内 25 个注册块迁往 YAML」的迁移事实。二者不冲突，DTBO-13 实施时**只动注册块、不改 composition_root_modules 登记**；迁移完成后该文件仍保留（空壳或仅 auth 5 个），归属声明不撤销。 |
+
+#### 12.7.3 三轮复核的假阳性教训入档（F10 文档纪律）
+
+本轮实证：Grep 工具输出被清空（假阴性）+ 全文 grep 撞上 `ui.actions[].type: default`（假阳性），两度导致「采用率 0」的错误结论进入 spec v1.2/v1.3。沉淀为**统计数字入 spec 的三条纪律**（并入 F10 文档索引纪律）：
+
+1. **口径先行**：spec 内任何「XX 处/XX 条」统计必须标注扫描口径（全文 grep / 段内解析 / AST）与日期；段结构统计（rules: 段内）不得用全文 grep 代替；
+2. **脚本可重放**：超过 10 行的逻辑判断（如「rules: 段内 type 分布」）必须落成临时脚本执行并保留命令行于会话记录，禁止只信 grep 行数；
+3. **结论双验**：颠覆前轮结论（0 → 2）时，必须同时给出两轮的口径差异说明，否则读者无法判断哪轮正确。
+
+#### 12.7.4 验收补充
+
+14. B1/B2 的两条边界口径写进对应 spec 后，`domain_tx_bo_gate.py --strict` 与 `test_layering_contract.py` 全绿不受影响（本轮已验证 45 passed / 2 skipped）。
+15. F1–F10 编号不扩充；后续新事实一律先尝试归位 F3（声明键）或 F1（对象形态），归位失败才允许新增 F 编号并修订本表。
+
 ---
 
 ## 13. 三轴重排启动与细化（2026-12-25）
@@ -950,6 +985,21 @@ T20 分三步（每步独立验证/提交）：
 **落地顺序**（并入 §13.8.7 步骤 1）：M3/M4（扫描器重构）→ M1/M5/M6（自测 + 金丝雀 + docstring）→ M2（下限随新基线键一起上）。全部改动限于 `test_layering_contract.py` + `layering_baseline.json`，无生产代码。T19 清零后删金丝雀，`domain_violations` 的 5 条已知泄漏随收缩语义自动清空。
 
 > **T18/T19 落地记录（2026-12-25）**：M1–M6 全部实现——`_scan_all_domain_edges`（全模块、零预过滤）+ `_resolve_target_domain`（子包逐段解析）；canary 三场景（X3→D03 / X1→D14 延迟 / 子包 D03→D09）；分母校验；`_ratchet_edges` 统一「下限 + 棘轮 + 收缩」；X3/X1 专项全禁。M5 金丝雀实现为：T18 提交时三个棘轮断言泄漏非空（X3 5 边/X1 2 边可见），T19 清零后随棘轮收缩为空集——无需独立金丝雀测试，收缩语义即验证。`forbidden_edges` 收缩为仅 `D03->D08`；守卫 36→42 个测试。
+
+### 13.10 BO 层系统分析 → 分层残留靶点（2026-12-26）
+
+> 来源：对「领域业务事务单据 BO 层」的系统分析（结论与现状快照见 `spec-domain-transaction-bo-ssot-2026-12-24.md` §13）。核心结论：**纵切（单据共性单源化）已由 DTBO M0–M7 收口；横切（BO 框架与域的物理解耦）即本 spec P2 任务**。DTBO 的单源化降低了搬家风险——状态机/审批/确认执行路径已不依赖文件物理位置。以下把 BO 层残留逐项落到 T21/T22/T23：
+
+| BO 层残留（DTBO 分析 §13.6） | 实测规模 | 落位靶点 | 备注 |
+|---|---|---|---|
+| core 内域内容文件：`retail_guards`(56KB) / `omni_guards` / `fulfillment_reconcile` / `fulfillment_qty_materializer` / `fulfillment_static_scan` / `work_order_commands` / `work_order_status` / `asset_rule_codes` / `asset_rule_params` / `contract_clause_rule_engine` / `pricing_seed` / `tm_masterdata_seed` / `wms_masterdata_seed` / `stocking_type_policy` 等 | ~14 文件 | **T21/T22 物理迁移**（D03/D04/D05/D06/D14 各自归位） | M5 `validation_guards` 已登记身份，迁移不动执行；`retail_guards` 保持 frozenset |
+| core→services import 存量 | 54 行（黑名单 6 冻结） | 阶段 3 第 4 条（继续只降不增） | `guard_registry` 对 quality service 的运行期 import 待评估迁契约 |
+| 跨域直连 | 33 域对 / 139 引用（D03→D09 45 / D13→D12 10 / D04→D09 10 为大头） | **T21** 拆 D03 时一次性重算；大域对沿 D03→D08 finance 契约先例拆端口 | `business_direct_violations` 棘轮守住 |
+| 域-层错位豁免 | D06 16 文件在 L1；P01 在 L1/L2 共 17；X3 在 L2/L4 共 8 | **T22**（D10 子边界顺带 D06 归位）/ **T23**（X3/SSC） | `domain_layer_alignment.exceptions` 只减不增 |
+| 组合根内 12 类平台 Action 硬注册 | 25 个 | **不归本 spec**：DTBO-13 候选（声明化，见 DTBO spec §13.3） | 组合根已从平台桶棘轮剔除（T20） |
+| 数量守恒无声明模型 | 散在 fulfillment_* 与域 service | **不归本 spec**：DTBO-14 候选（invariant kind，见 DTBO spec §13.4） | M5 validation_guards 已有身份登记底座 |
+
+裁决口径：P2 三个任务（T21/T22/T23）启动时，上表第 1/3/4 行作为其验收输入；DTBO-13/14 若立项，与本 spec 守卫无耦合（组合根剔除逻辑已先行落地）。
 
 ---
 
