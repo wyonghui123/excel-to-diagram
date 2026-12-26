@@ -2049,6 +2049,37 @@ python d:\filework\test.py --file meta/tests/architecture/test_ptom_gate.py,meta
 - 需单独立项的 migration：`asset_tasks` 主键对齐（现为永久 `pk_exception`，`asset_task_id` 全仓零引用，维持例外）、`project_tasks` 与 `tasks` 合并（须先推翻附录 Q 结论）。
 - 仓内与本规格无关的既有失败/在途状态（如 `ssot_lint --fast` 其它域项）不属本规格收尾范围。
 
+### T.5 终态对账补遗（2026-12-26 二次核查）
+
+| # | 项 | 处置 |
+|---|---|---|
+| 1 | 附录 C 选项 A 承诺的 worklog「审计/导出消费点」此前未落地 | **已补**：`meta/core/task_event_schema.py` 新增只读 `list_task_worklogs` / `task_duration_from_worklogs`；API `/api/v1/tasks/<id>/worklogs`（可见性同 events，fail-closed）；任务详情响应附 `worklog_summary`（claim→done 时长派生） |
+| 2 | AC-13「治理审批无业务域调用」守卫此前未落 | **已补**：PTOM-09 新增 `governance_approval_imports` 校验（`ptom_gate._scan_governance_approval_imports` + 白名单 `allowed_importers`，现登记 `change_control_service.py` 控制面豁免）；业务域直接 import 审批引擎 → ERROR |
+| 3 | AC-19 `case_kernel/config.py` 对 `workflow_key` 的解析-only 现状 | **说明**（非缺口）：Q3 决策 deprecated 后 schema 字段声明保留（零 DDL 兼容），解析-only 属「配置读入但无运行期消费」的既定终态；PTOM-08 已闭环校验 `case_type.workflow_key: deprecated`，无悬空声明，不需改代码 |
+
+## 附录 V：二次核查补丁（2026-12-26）
+
+### V.1 worklog 只读消费点（附录 C 选项 A 收尾）
+
+| # | 改动 | 说明 |
+|---|---|---|
+| V1 | `meta/core/task_event_schema.py` 新增 `list_task_worklogs(data_source, task_id, *, limit=200)` 与 `task_duration_from_worklogs(data_source, task_id)` | append-only 账只读查询（升序 / limit≤500 / ValueError 防御）；detail JSON 解析；时长派生按 `idx_task_worklogs_task` 注释口径（first→last，秒 3 位）；无记录 count=0 |
+| V2 | `meta/api/task_inbox_api.py` 新增 `GET /api/v1/tasks/<task_id>/worklogs`（`task_worklogs_service`，可见性闸门同 events：先 `_visible_or_404` 再查询）；`task_detail_service` 响应附 `worklog_summary` | 不泄露任务存在性；limit 非法 → 400 |
+| V3 | `meta/tests/service/task/test_task_event_schema_all.py` 新增 `TestWorklogReadConsumer`（4 用例） | 配对+独立 worklog 混合读取与事件回链 / limit 截断与参数校验与其他任务隔离 / 时长派生 / 空任务 count=0 |
+
+### V.2 AC-13 治理审批 import 守卫（M1 承诺收尾）
+
+| # | 改动 | 说明 |
+|---|---|---|
+| V4 | `meta/tools/ptom_gate.py` 新增 `_GOVERNANCE_APPROVAL_IMPORT_RE` + `_scan_governance_approval_imports(root)`；`_check_ptom09` 末尾新增校验块 | 扫描 `meta/services/*.py` 直接 `from/import meta.services.approval_service`；未登记白名单 → ERROR（field=`forbidden-approval-import`，fix_hint 指向适配器路径）；`allowed_importers` 空声明本身 → ERROR |
+| V5 | `meta/config/ptom_governance.yaml` 新增 `governance_approval_imports.allowed_importers: [change_control_service.py]` | 变更控制 = 控制面（CR 审批调度本体），书面豁免；白名单只减不增 |
+| V6 | `meta/tests/architecture/test_approval_projection_guard.py` 新增 3 用例 | repo 全量无违规 / 扫描器正反例（豁免注释与适配器 import 不误报）/ 白名单清空即报违规（守卫生效） |
+
+### V.3 验收
+
+- `test_task_event_schema_all.py`（含新增 4 用例）+ `test_approval_projection_guard.py`（含新增 3 用例）全绿。
+- `ptom_gate --strict` PASS（0 违规，change_control 白名单生效）。
+
 ## 附录 U：S5 投影清理收尾 —— v697（2026-12-26）
 
 ### U.1 现状判定（只读诊断）

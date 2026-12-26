@@ -49,7 +49,8 @@ from meta.core.task_assignment import (
 from meta.core.task_control import (
     TaskControlError, TaskNotFoundError, cancel_task,
 )
-from meta.core.task_event_schema import list_task_events
+from meta.core.task_event_schema import (
+    list_task_events, list_task_worklogs, task_duration_from_worklogs)
 from meta.core.task_hold import TaskHoldError, hold_task, release_task
 from meta.core.task_inbox import DEFAULT_LIMIT, inbox_counts, inbox_query, task_detail
 from meta.core.task_query import list_tasks
@@ -183,12 +184,33 @@ def task_detail_service(task_id: str, *, user):
     """任务详情（actor 可见性 fail-closed）。Returns: (payload, http_status)"""
     try:
         task = _visible_or_404(task_id, user)
+        if task is None:
+            return {'success': False, 'message': '任务不存在或无权查看'}, 404
+        # WORKLOG 审计账派生执行时长（附录 C 选项 A 只读消费点）
+        task['worklog_summary'] = task_duration_from_worklogs(
+            _platform_ds(), str(task_id))
     except Exception as e:
         logger.error("[P1] 任务详情失败: %s", e)
         return {'success': False, 'message': str(e)}, 500
-    if task is None:
-        return {'success': False, 'message': '任务不存在或无权查看'}, 404
     return {'success': True, 'data': task}, 200
+
+
+def task_worklogs_service(task_id: str, *, user, limit: int = 200):
+    """任务 WORKLOG 执行记录（actor 可见性 fail-closed；附录 C 选项 A）。
+
+    Returns: (payload, http_status)
+    """
+    try:
+        task = _visible_or_404(task_id, user)
+        if task is None:
+            return {'success': False, 'message': '任务不存在或无权查看'}, 404
+        worklogs = list_task_worklogs(_platform_ds(), str(task_id), limit=limit)
+    except ValueError as e:
+        return {'success': False, 'message': str(e)}, 400
+    except Exception as e:
+        logger.error("[P1] 任务工作日志查询失败: %s", e)
+        return {'success': False, 'message': str(e)}, 500
+    return {'success': True, 'data': worklogs}, 200
 
 
 def task_events_service(task_id: str, *, user, limit: int = 200):
@@ -538,6 +560,16 @@ def task_detail_route(task_id: str):
 @login_required
 def task_events_route(task_id: str):
     payload, code = task_events_service(
+        task_id, user=get_current_user(),
+        limit=request.args.get('limit', default=200, type=int))
+    return json_response(payload, code)
+
+
+@task_inbox_bp.route('/api/v1/tasks/<task_id>/worklogs', methods=['GET'])
+@login_required
+def task_worklogs_route(task_id: str):
+    """任务 WORKLOG 执行记录（审计账只读消费；可见性同 events）"""
+    payload, code = task_worklogs_service(
         task_id, user=get_current_user(),
         limit=request.args.get('limit', default=200, type=int))
     return json_response(payload, code)

@@ -38,8 +38,11 @@ from meta.core.task_event_schema import (
     WORKLOG_TABLE,
     ensure_task_event_tables,
     get_task_event_meta_objects,
+    list_task_worklogs,
     record_task_event,
     record_transition,
+    record_worklog,
+    task_duration_from_worklogs,
     task_event_tables_exist,
 )
 from meta.core.task_idempotency import (
@@ -308,9 +311,12 @@ class TestMetaObjects:
 
     def test_event_type_value_set(self):
         """TC-TEV-002: 事件类型值域 = created/status_changed/hold/release/legacy_execution/measurement_reversed"""
+        # 词表真源 = ptom_governance.event_vocab.task_event（10 值，含
+        # confirm/production_report/exception_report/asset_confirm 扩展期四值）
         assert EVENT_TYPES == (
             "created", "status_changed", "hold", "release", "legacy_execution",
-            "measurement_reversed",
+            "measurement_reversed", "confirm", "production_report",
+            "exception_report", "asset_confirm",
         )
         assert set(WORKLOG_ENTRY_TYPES) == {
             "transition", "bo_call", "agent_tool", "heartbeat", "note"}
@@ -481,6 +487,67 @@ class TestAppendOnly:
         forbidden = [n for n in public
                      if any(k in n.lower() for k in ("update", "delete", "remove"))]
         assert forbidden == [], f"事件账不应暴露可变 API：{forbidden}"
+
+
+class TestWorklogReadConsumer:
+    """WORKLOG 只读消费（附录 C 选项 A：审计/执行记录查询入口）"""
+
+    def test_list_task_worklogs_returns_parsed_rows(self, ds):
+        """迁移配对 + 独立 worklog 均可按任务读取，detail JSON 已解析"""
+        ensure_task_event_tables(ds)
+        with ds.transaction():
+            _, worklog_id = record_transition(
+                ds, task_id="t-wl", from_status="pending", to_status="ready",
+                actor="u1", actor_kind="human", detail={"k": "v"})
+        note_id = record_worklog(
+            ds, task_id="t-wl", entry_type="note", summary="审核意见",
+            detail={"comment": "ok"}, actor="u2", actor_kind="human")
+
+        rows = list_task_worklogs(ds, "t-wl")
+        assert [r["id"] for r in rows] == [worklog_id, note_id]
+        assert rows[0]["entry_type"] == "transition"
+        assert rows[0]["detail"] == {"k": "v"}
+        assert rows[0]["actor"] == "u1"
+        assert rows[1]["entry_type"] == "note"
+        assert rows[1]["detail"] == {"comment": "ok"}
+        # 与事件账回链
+        assert rows[0]["event_id"] and not rows[1]["event_id"]
+
+    def test_list_task_worklogs_limit_and_validation(self, ds):
+        """limit 截断 / 非法参数报错 / 其他任务隔离"""
+        ensure_task_event_tables(ds)
+        with ds.transaction():
+            for i in range(3):
+                record_transition(
+                    ds, task_id="t-wl2", from_status="pending", to_status="ready")
+        record_worklog(ds, task_id="t-other", summary="别的任务")
+
+        assert len(list_task_worklogs(ds, "t-wl2", limit=2)) == 2
+        assert len(list_task_worklogs(ds, "t-wl2")) == 3
+        with pytest.raises(ValueError):
+            list_task_worklogs(ds, "t-wl2", limit=0)
+        with pytest.raises(ValueError):
+            list_task_worklogs(ds, "")
+
+    def test_task_duration_from_worklogs(self, ds):
+        """claim→done 时长派生（idx_task_worklogs_task 注释口径）"""
+        ensure_task_event_tables(ds)
+        record_worklog(ds, task_id="t-dur", summary="start",
+                       occurred_at="2026-12-26 10:00:00")
+        record_worklog(ds, task_id="t-dur", summary="end",
+                       occurred_at="2026-12-26 10:30:15.500")
+
+        result = task_duration_from_worklogs(ds, "t-dur")
+        assert result["count"] == 2
+        assert result["first_at"] == "2026-12-26 10:00:00"
+        assert result["duration_sec"] == 1815.5
+
+    def test_task_duration_empty_returns_zero(self, ds):
+        """无记录时 count=0 / 其余 None"""
+        ensure_task_event_tables(ds)
+        result = task_duration_from_worklogs(ds, "t-none")
+        assert result == {"first_at": None, "last_at": None, "count": 0,
+                          "duration_sec": None}
 
 
 class TestConfirmAnchorIndex:

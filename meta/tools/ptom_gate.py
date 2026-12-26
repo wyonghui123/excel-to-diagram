@@ -81,6 +81,7 @@ _CONFIG_CONSUMERS = {
     'event_ledgers': 'PTOM-10',
     'event_envelope': 'PTOM-10',
     'approval_waivers': 'PTOM-09(M1)',
+    'governance_approval_imports': 'PTOM-09(M1)',
     'projection_fields': 'PTOM-09(M1)',
     'case_posting_sources': 'PTOM-08(M2)',
     'case_workflow_binding': 'PTOM-08(M2)',
@@ -1482,6 +1483,12 @@ _APPROVAL_WRITE_PATTERNS = (
     re.compile(r"['\"]approval_status['\"]\s*:"),
 )
 
+# [AC-13] 业务域服务直接 import 审批引擎即违规（白名单见
+# ptom_governance.governance_approval_imports.allowed_importers）
+_GOVERNANCE_APPROVAL_IMPORT_RE = re.compile(
+    r'(?m)^\s*(?:from|import)\s+meta\.services\.approval_service\b'
+    r'|^\s*from\s+meta\.services\s+import\s+[^\n]*\bapproval_service\b')
+
 
 def _resolve_dotted(data: Any, dotted: str) -> Any:
     cur = data
@@ -1505,6 +1512,25 @@ def _scan_approval_status_files(root: Path) -> Dict[str, bool]:
         writes = any(rx.search(text) for rx in _APPROVAL_WRITE_PATTERNS)
         result[path.relative_to(root).as_posix()] = writes
     return result
+
+
+def _scan_governance_approval_imports(root: Path) -> List[str]:
+    """[AC-13] 扫描业务域服务对审批引擎（meta.services.approval_service）的 import。
+
+    审批引擎属控制面：业务域服务必须经审批任务/适配器间接消费，禁止直接 import
+    ApprovalService 绕过 PTOM-09 适配器纪律。返回违规文件相对路径列表。
+    """
+    services = root / 'meta' / 'services'
+    offenders: List[str] = []
+    if not services.is_dir():
+        return offenders
+    for path in sorted(services.glob('*.py')):
+        text = path.read_text(encoding='utf-8', errors='replace')
+        if 'approval_service' not in text:
+            continue
+        if _GOVERNANCE_APPROVAL_IMPORT_RE.search(text):
+            offenders.append(path.relative_to(root).as_posix())
+    return offenders
 
 
 def _approval_candidates(index: SchemaIndex, cfg: Dict[str, Any]) -> set:
@@ -1688,6 +1714,26 @@ def _check_ptom09(root: Path, index: SchemaIndex, cfg: Dict[str, Any],
                 ck, '%s 写入 approval_status 但不在 allowed_writers' % rel,
                 file=rel, object='approval_status', field='unregistered-writer',
                 fix_hint='改为审批/投影写面维护；新增写文件须登记并经 PTOM-09 审核'))
+
+    # [AC-13] 业务域禁止直接 import 审批引擎（治理/控制面白名单除外）
+    gov_imports = (cfg.get('governance_approval_imports') or {})
+    allowed_importers = set(
+        str(x) for x in (gov_imports.get('allowed_importers') or []))
+    if not allowed_importers:
+        issues.append(_issue(
+            ck, 'governance_approval_imports.allowed_importers 未声明（控制面白名单）',
+            file=CONFIG_REL, object='approval_service',
+            field='governance-approval-imports'))
+    for rel in _scan_governance_approval_imports(root):
+        if rel not in allowed_importers:
+            issues.append(_issue(
+                ck, '%s 直接 import meta.services.approval_service（审批引擎属控制面，'
+                    '业务域须走审批任务/适配器）' % rel,
+                file=rel, object='approval_service',
+                field='forbidden-approval-import',
+                fix_hint='业务域消费审批能力改走 approval_workflow_service / '
+                         'DocumentApprovalResolver 适配器；确属控制面的文件在 '
+                         'governance_approval_imports.allowed_importers 登记'))
     return issues
 
 

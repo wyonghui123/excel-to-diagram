@@ -30,6 +30,7 @@ import uuid
 from datetime import datetime
 from typing import Any, Dict, List, Optional, Tuple
 from meta.core.coercion import now_iso
+from meta.core.tenant_sql_guard import apply_tenant_scope
 
 logger = logging.getLogger(__name__)
 
@@ -400,3 +401,99 @@ def list_task_events(data_source, task_id: str, *,
         (str(task_id), limit),
     ).fetchall()
     return [_event_row(r) for r in rows]
+
+
+# ─────────────────────────────────────────────────────────────────────────────
+# WORKLOG 只读消费（附录 C 选项 A 承诺的审计/执行记录查询入口）
+# ─────────────────────────────────────────────────────────────────────────────
+
+_WORKLOG_COLUMNS = (
+    "id", "task_id", "workflow_run_id", "event_id", "entry_type",
+    "actor", "actor_kind", "summary", "detail",
+    "inputs_hash", "outputs_hash", "progress_pct", "doc_ref", "trace_id",
+    "occurred_at", "created_at",
+)
+
+MAX_WORKLOGS_LIMIT = 500
+
+
+def _worklog_row(r) -> Dict[str, Any]:
+    return {
+        "id": r[0], "task_id": r[1], "workflow_run_id": r[2] or None,
+        "event_id": r[3] or None, "entry_type": r[4],
+        "actor": r[5] or None, "actor_kind": r[6] or None,
+        "summary": r[7] or None, "detail": _parse_json(r[8], None),
+        "inputs_hash": r[9] or None, "outputs_hash": r[10] or None,
+        "progress_pct": r[11], "doc_ref": r[12] or None,
+        "trace_id": r[13] or None,
+        "occurred_at": r[14] or None, "created_at": r[15] or None,
+    }
+
+
+def list_task_worklogs(data_source, task_id: str, *,
+                       limit: int = 200) -> List[Dict[str, Any]]:
+    """取一个任务的 WORKLOG 执行记录（升序）。
+
+    只读（append-only 账）；迁移配对 / bo_call / agent_tool / heartbeat / note
+    全部返回，`detail` JSON 已解析。供任务详情 / 审计查询消费（附录 C 选项 A）。
+
+    Raises:
+        ValueError: task_id 为空 / limit 非正。
+    """
+    if not task_id:
+        raise ValueError("task_id 不能为空")
+    try:
+        limit = int(limit)
+    except (TypeError, ValueError):
+        raise ValueError(f"limit 非法：{limit!r}")
+    if limit <= 0:
+        raise ValueError(f"limit 必须为正：{limit}")
+    limit = min(limit, MAX_WORKLOGS_LIMIT)
+
+    # limit 已校验为 int 并 clamp：内联为字面量，避免 tail 占位符与
+    # apply_tenant_scope 追加的 tenant_id 参数顺序错位
+    sql, params = apply_tenant_scope(
+        f"SELECT {', '.join(_WORKLOG_COLUMNS)} FROM {WORKLOG_TABLE} "
+        f"WHERE task_id = ? ORDER BY occurred_at ASC, created_at ASC "
+        f"LIMIT {int(limit)}",
+        (str(task_id),),
+        table=WORKLOG_TABLE, data_source=data_source)
+    rows = data_source.execute(sql, params).fetchall()
+    return [_worklog_row(r) for r in rows]
+
+
+def task_duration_from_worklogs(data_source, task_id: str) -> Dict[str, Any]:
+    """按 WORKLOG 账派生任务执行时长（claim→done；idx_task_worklogs_task 注释口径）。
+
+    Returns:
+        ``{"first_at": ..., "last_at": ..., "count": N, "duration_sec": ...}``；
+        无记录时 count=0、其余为 None。纯只读派生，无副作用。
+    """
+    sql, params = apply_tenant_scope(
+        f"SELECT MIN(occurred_at), MAX(occurred_at), COUNT(1) "
+        f"FROM {WORKLOG_TABLE} WHERE task_id = ?",
+        (str(task_id),),
+        table=WORKLOG_TABLE, data_source=data_source)
+    rows = data_source.execute(sql, params).fetchone()
+    if not rows or not rows[2]:
+        return {"first_at": None, "last_at": None, "count": 0,
+                "duration_sec": None}
+    first_at, last_at, count = rows[0], rows[1], int(rows[2])
+    duration_sec: Optional[float] = None
+    if first_at and last_at:
+        fmts = ("%Y-%m-%d %H:%M:%S.%f", "%Y-%m-%d %H:%M:%S")
+        try:
+            def _parse(ts: str):
+                ts = str(ts).strip()
+                for f in fmts:
+                    try:
+                        return datetime.strptime(ts[:26 if f.endswith('%f') else 19], f)
+                    except ValueError:
+                        continue
+                raise ValueError(ts)
+            delta = _parse(last_at) - _parse(first_at)
+            duration_sec = round(delta.total_seconds(), 3)
+        except ValueError:
+            duration_sec = None
+    return {"first_at": first_at, "last_at": last_at, "count": count,
+            "duration_sec": duration_sec}

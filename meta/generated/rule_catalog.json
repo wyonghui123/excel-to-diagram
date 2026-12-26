@@ -1140,10 +1140,10 @@
         "meta/tests/service/deletion/test_deletion_service.py"
       ],
       "last_change": {
-        "commit": "08b18e74",
+        "commit": "3b8ba95e",
         "date": "2026-12-26",
         "author": "Dev Agent (V061 staging)",
-        "subject": "[pm-authorized] feat(ptom): S1 alert_event 告警事实对象与 alert_type_profile 类型配置"
+        "subject": "feat(ptom): S5 收尾 v697 归档并删除 legacy_task_id 回链列 + 读侧移除 [pm-authorized]"
       }
     },
     {
@@ -1180,10 +1180,10 @@
         "meta/tests/service/transition/test_transition_all.py"
       ],
       "last_change": {
-        "commit": "08b18e74",
+        "commit": "3b8ba95e",
         "date": "2026-12-26",
         "author": "Dev Agent (V061 staging)",
-        "subject": "[pm-authorized] feat(ptom): S1 alert_event 告警事实对象与 alert_type_profile 类型配置"
+        "subject": "feat(ptom): S5 收尾 v697 归档并删除 legacy_task_id 回链列 + 读侧移除 [pm-authorized]"
       }
     },
     {
@@ -1220,10 +1220,10 @@
         "meta/tests/service/transition/test_transition_all.py"
       ],
       "last_change": {
-        "commit": "08b18e74",
+        "commit": "3b8ba95e",
         "date": "2026-12-26",
         "author": "Dev Agent (V061 staging)",
-        "subject": "[pm-authorized] feat(ptom): S1 alert_event 告警事实对象与 alert_type_profile 类型配置"
+        "subject": "feat(ptom): S5 收尾 v697 归档并删除 legacy_task_id 回链列 + 读侧移除 [pm-authorized]"
       }
     },
     {
@@ -1261,10 +1261,10 @@
         "meta/tests/service/transition/test_transition_all.py"
       ],
       "last_change": {
-        "commit": "08b18e74",
+        "commit": "3b8ba95e",
         "date": "2026-12-26",
         "author": "Dev Agent (V061 staging)",
-        "subject": "[pm-authorized] feat(ptom): S1 alert_event 告警事实对象与 alert_type_profile 类型配置"
+        "subject": "feat(ptom): S5 收尾 v697 归档并删除 legacy_task_id 回链列 + 读侧移除 [pm-authorized]"
       }
     },
     {
@@ -1302,10 +1302,10 @@
         "meta/tests/service/transition/test_transition_all.py"
       ],
       "last_change": {
-        "commit": "08b18e74",
+        "commit": "3b8ba95e",
         "date": "2026-12-26",
         "author": "Dev Agent (V061 staging)",
-        "subject": "[pm-authorized] feat(ptom): S1 alert_event 告警事实对象与 alert_type_profile 类型配置"
+        "subject": "feat(ptom): S5 收尾 v697 归档并删除 legacy_task_id 回链列 + 读侧移除 [pm-authorized]"
       }
     },
     {
@@ -1344,10 +1344,10 @@
         "meta/tests/service/transition/test_transition_all.py"
       ],
       "last_change": {
-        "commit": "08b18e74",
+        "commit": "3b8ba95e",
         "date": "2026-12-26",
         "author": "Dev Agent (V061 staging)",
-        "subject": "[pm-authorized] feat(ptom): S1 alert_event 告警事实对象与 alert_type_profile 类型配置"
+        "subject": "feat(ptom): S5 收尾 v697 归档并删除 legacy_task_id 回链列 + 读侧移除 [pm-authorized]"
       }
     },
     {
@@ -1385,10 +1385,10 @@
         "meta/tests/service/transition/test_transition_all.py"
       ],
       "last_change": {
-        "commit": "08b18e74",
+        "commit": "3b8ba95e",
         "date": "2026-12-26",
         "author": "Dev Agent (V061 staging)",
-        "subject": "[pm-authorized] feat(ptom): S1 alert_event 告警事实对象与 alert_type_profile 类型配置"
+        "subject": "feat(ptom): S5 收尾 v697 归档并删除 legacy_task_id 回链列 + 读侧移除 [pm-authorized]"
       }
     },
     {

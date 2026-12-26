@@ -104,3 +104,50 @@ def test_waiver_source_is_single_fact_not_duplicated():
     # 旧复制清单字段不应存在（避免 17/18 双份漂移）
     for key in ('benefit_enrollment', 'org_adjustment'):
         assert key not in waivers
+
+
+def test_governance_approval_imports_passes_on_repo():
+    """[AC-13] 业务域服务无未登记的 approval_service 直接 import"""
+    report = ptom_gate.run_gate(_ROOT, checks=['PTOM-09'], strict=True)
+    offenders = [
+        i for i in report.get('issues') or []
+        if i.get('field') == 'forbidden-approval-import'
+        and not i.get('baseline_hit')
+    ]
+    assert offenders == []
+
+
+def test_governance_approval_import_scan_positive_and_negative(tmp_path):
+    """扫描器命中直接 import，豁免 import 名提及（字符串/注释不误报）"""
+    svc = tmp_path / 'meta' / 'services'
+    svc.mkdir(parents=True)
+    (svc / 'bad_importer.py').write_text(
+        "from meta.services.approval_service import ApprovalService\n"
+        "def f():\n    return ApprovalService\n", encoding='utf-8')
+    (svc / 'good_adapter.py').write_text(
+        "# 参考 meta.services.approval_service 适配器协议\n"
+        "from meta.services.approval_workflow_service import submit\n"
+        "def f(ds):\n    return submit(ds)\n", encoding='utf-8')
+    assert ptom_gate._scan_governance_approval_imports(tmp_path) == [
+        'meta/services/bad_importer.py']
+
+
+def test_governance_approval_import_unregistered_rejected(tmp_path):
+    """白名单不含的 import 文件被判违规（守卫生效；白名单空声明亦报错）"""
+    svc = tmp_path / 'meta' / 'services'
+    svc.mkdir(parents=True)
+    (svc / 'rogue.py').write_text(
+        "from meta.services.approval_service import ApprovalService\n"
+        "def f():\n    return ApprovalService\n", encoding='utf-8')
+    cfg = copy.deepcopy(_cfg())
+    cfg['governance_approval_imports']['allowed_importers'] = []
+    issues = ptom_gate._check_ptom09(
+        tmp_path, SchemaIndex(tmp_path), cfg, _dt.date.today(), False)
+    assert any(
+        i.get('file') == 'meta/services/rogue.py'
+        and i.get('field') == 'forbidden-approval-import'
+        for i in issues
+    )
+    # 白名单未声明本身也是违规
+    assert any(
+        i.get('field') == 'governance-approval-imports' for i in issues)

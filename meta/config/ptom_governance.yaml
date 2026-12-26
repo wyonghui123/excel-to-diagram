@@ -195,6 +195,14 @@ projection_fields:
     source: M1-T1-01-scan-baseline-2026-12-25
     read_discipline: 业务前置/展示只读；禁止替代审批判定或权限判断；新增读/写文件必须登记（只减不增）
 
+governance_approval_imports:
+  # [AC-13] 审批引擎（meta.services.approval_service）属控制面；业务域服务禁止直接 import
+  #（应走 approval_workflow_service / DocumentApprovalResolver 适配器）。白名单只减不增。
+  allowed_importers:
+    [
+      meta/services/change_control_service.py,   # 变更控制 = 控制面（CR 审批调度本体）
+    ]
+
 case_posting_sources:
   inventory: case_action
   grc: case
