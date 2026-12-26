@@ -8,13 +8,13 @@
     "snapshot": "meta/schemas/.rule_ids_snapshot.json"
   },
   "summary": {
-    "total": 2014,
-    "catalog_digest": "2c9a40a7d6fdc99d9b34ed3c04d9469b9ea640293acfcb1424d4eda310828078",
+    "total": 2017,
+    "catalog_digest": "51334221338410c12c56cc8cb5171421fd6c47847ce034ad447b94e886daa9c0",
     "by_kind": {
       "action": 280,
       "approval": 31,
       "constraint": 1,
-      "default": 7,
+      "default": 10,
       "deletion": 514,
       "doc_effect": 17,
       "guard": 123,
@@ -26,7 +26,7 @@
     },
     "by_domain": {
       "finance": 96,
-      "hcm": 262,
+      "hcm": 265,
       "inventory": 278,
       "manufacturing": 81,
       "other": 855,
@@ -38,10 +38,10 @@
     "by_status": {
       "bypassable": 103,
       "declared_only": 7,
-      "enforced": 1904
+      "enforced": 1907
     },
     "by_layer": {
-      "L1_platform_schema": 2014
+      "L1_platform_schema": 2017
     }
   },
   "rules": [
@@ -46451,6 +46451,117 @@
       }
     },
     {
+      "id": "recruiting_requisition:default:default_requisition_employment_type",
+      "object_id": "recruiting_requisition",
+      "kind": "default",
+      "schema": "recruiting_requisition.yaml",
+      "path": "rules[9]",
+      "enabled": true,
+      "status": "enforced",
+      "domain": "hcm",
+      "layer": "L1_platform_schema",
+      "fingerprint": "279068c2fe3a677383144bd945d0ea23446eef3fca5c1cbce7f65ecb627c62a5",
+      "summary": {
+        "name": "用工类型默认全职",
+        "type": "default",
+        "target_fields": [
+          "employment_type"
+        ],
+        "source_type": "constant",
+        "source_value": "full_time",
+        "condition": "",
+        "apply_mode": "fill_if_empty",
+        "priority": 10
+      },
+      "consumers": [
+        "meta/core/rule_executor.py:DefaultExecutor"
+      ],
+      "tests": [
+        "meta/tests/service/default/test_default_rule_integration.py",
+        "meta/tests/service/items/test_items_default_rules.py"
+      ],
+      "last_change": {
+        "commit": "3cda8f9f",
+        "date": "2026-12-23",
+        "author": "Dev Agent (V061 staging)",
+        "subject": "feat(meta): org relation alignment contracts, metadata and gates (ORG-ALIGN P0-P2)"
+      }
+    },
+    {
+      "id": "recruiting_requisition:default:default_requisition_headcount_planned",
+      "object_id": "recruiting_requisition",
+      "kind": "default",
+      "schema": "recruiting_requisition.yaml",
+      "path": "rules[7]",
+      "enabled": true,
+      "status": "enforced",
+      "domain": "hcm",
+      "layer": "L1_platform_schema",
+      "fingerprint": "7839bf05d1533fd67273dab8af254e736fdfecc796874b1d757f34eb6279090d",
+      "summary": {
+        "name": "计划编制默认1",
+        "type": "default",
+        "target_fields": [
+          "headcount_planned"
+        ],
+        "source_type": "constant",
+        "source_value": 1,
+        "condition": "",
+        "apply_mode": "fill_if_empty",
+        "priority": 10
+      },
+      "consumers": [
+        "meta/core/rule_executor.py:DefaultExecutor"
+      ],
+      "tests": [
+        "meta/tests/service/default/test_default_rule_integration.py",
+        "meta/tests/service/items/test_items_default_rules.py"
+      ],
+      "last_change": {
+        "commit": "3cda8f9f",
+        "date": "2026-12-23",
+        "author": "Dev Agent (V061 staging)",
+        "subject": "feat(meta): org relation alignment contracts, metadata and gates (ORG-ALIGN P0-P2)"
+      }
+    },
+    {
+      "id": "recruiting_requisition:default:default_requisition_type_new",
+      "object_id": "recruiting_requisition",
+      "kind": "default",
+      "schema": "recruiting_requisition.yaml",
+      "path": "rules[8]",
+      "enabled": true,
+      "status": "enforced",
+      "domain": "hcm",
+      "layer": "L1_platform_schema",
+      "fingerprint": "c8b232c78341b47c1155aa0474c5028c694d2811fc1918f3e6bc4b3880c4dcec",
+      "summary": {
+        "name": "需求类型默认新增",
+        "type": "default",
+        "target_fields": [
+          "requisition_type"
+        ],
+        "source_type": "constant",
+        "source_value": "NEW",
+        "condition": "",
+        "apply_mode": "fill_if_empty",
+        "priority": 10
+      },
+      "consumers": [
+        "meta/core/rule_executor.py:DefaultExecutor"
+      ],
+      "tests": [
+        "meta/tests/service/default/test_default_rule_integration.py",
+        "meta/tests/service/items/test_items_default_rules.py"
+      ],
+      "last_change": {
+        "commit": "3cda8f9f",
+        "date": "2026-12-23",
+        "author": "Dev Agent (V061 staging)",
+        "subject": "feat(meta): org relation alignment contracts, metadata and gates (ORG-ALIGN P0-P2)"
+      }
+    },
+    {
       "id": "recruiting_requisition:deletion:restrict",
       "object_id": "recruiting_requisition",
       "kind": "deletion",
@@ -52376,10 +52487,10 @@
         "meta/tests/service/items/test_items_default_rules.py"
       ],
       "last_change": {
-        "commit": "47ec9e74",
-        "date": "2026-12-24",
+        "commit": "45a7ee0a",
+        "date": "2026-12-26",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(meta): 领域事务 BO 状态目录与状态常量单源 M1（DTBO-03/04）"
+        "subject": "feat(dtbo17): T5 batch2 —— SSC 目录项/质检计划默认值规则化（服务入口挂 apply_defaults）"
       }
     },
     {
@@ -52413,10 +52524,10 @@
         "meta/tests/service/items/test_items_default_rules.py"
       ],
       "last_change": {
-        "commit": "47ec9e74",
-        "date": "2026-12-24",
+        "commit": "45a7ee0a",
+        "date": "2026-12-26",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(meta): 领域事务 BO 状态目录与状态常量单源 M1（DTBO-03/04）"
+        "subject": "feat(dtbo17): T5 batch2 —— SSC 目录项/质检计划默认值规则化（服务入口挂 apply_defaults）"
       }
     },
     {
@@ -52441,10 +52552,10 @@
         "meta/tests/service/deletion/test_deletion_service.py"
       ],
       "last_change": {
-        "commit": "47ec9e74",
-        "date": "2026-12-24",
+        "commit": "45a7ee0a",
+        "date": "2026-12-26",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(meta): 领域事务 BO 状态目录与状态常量单源 M1（DTBO-03/04）"
+        "subject": "feat(dtbo17): T5 batch2 —— SSC 目录项/质检计划默认值规则化（服务入口挂 apply_defaults）"
       }
     },
     {
@@ -52474,10 +52585,10 @@
         "meta/tests/service/field/test_field_policy.py"
       ],
       "last_change": {
-        "commit": "47ec9e74",
-        "date": "2026-12-24",
+        "commit": "45a7ee0a",
+        "date": "2026-12-26",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(meta): 领域事务 BO 状态目录与状态常量单源 M1（DTBO-03/04）"
+        "subject": "feat(dtbo17): T5 batch2 —— SSC 目录项/质检计划默认值规则化（服务入口挂 apply_defaults）"
       }
     },
     {
@@ -52507,10 +52618,10 @@
         "meta/tests/service/field/test_field_policy.py"
       ],
       "last_change": {
-        "commit": "47ec9e74",
-        "date": "2026-12-24",
+        "commit": "45a7ee0a",
+        "date": "2026-12-26",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(meta): 领域事务 BO 状态目录与状态常量单源 M1（DTBO-03/04）"
+        "subject": "feat(dtbo17): T5 batch2 —— SSC 目录项/质检计划默认值规则化（服务入口挂 apply_defaults）"
       }
     },
     {
@@ -52548,10 +52659,10 @@
         "meta/tests/service/transition/test_transition_all.py"
       ],
       "last_change": {
-        "commit": "47ec9e74",
-        "date": "2026-12-24",
+        "commit": "45a7ee0a",
+        "date": "2026-12-26",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(meta): 领域事务 BO 状态目录与状态常量单源 M1（DTBO-03/04）"
+        "subject": "feat(dtbo17): T5 batch2 —— SSC 目录项/质检计划默认值规则化（服务入口挂 apply_defaults）"
       }
     },
     {
@@ -52588,10 +52699,10 @@
         "meta/tests/service/transition/test_transition_all.py"
       ],
       "last_change": {
-        "commit": "47ec9e74",
-        "date": "2026-12-24",
+        "commit": "45a7ee0a",
+        "date": "2026-12-26",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(meta): 领域事务 BO 状态目录与状态常量单源 M1（DTBO-03/04）"
+        "subject": "feat(dtbo17): T5 batch2 —— SSC 目录项/质检计划默认值规则化（服务入口挂 apply_defaults）"
       }
     },
     {
@@ -52891,10 +53002,10 @@
         "meta/tests/service/items/test_items_default_rules.py"
       ],
       "last_change": {
-        "commit": "063d2f29",
-        "date": "2026-12-24",
+        "commit": "45a7ee0a",
+        "date": "2026-12-26",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(meta): W6 identity convergence — canonical/alt migration + I3 unique index planner"
+        "subject": "feat(dtbo17): T5 batch2 —— SSC 目录项/质检计划默认值规则化（服务入口挂 apply_defaults）"
       }
     },
     {
@@ -52928,10 +53039,10 @@
         "meta/tests/service/items/test_items_default_rules.py"
       ],
       "last_change": {
-        "commit": "063d2f29",
-        "date": "2026-12-24",
+        "commit": "45a7ee0a",
+        "date": "2026-12-26",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(meta): W6 identity convergence — canonical/alt migration + I3 unique index planner"
+        "subject": "feat(dtbo17): T5 batch2 —— SSC 目录项/质检计划默认值规则化（服务入口挂 apply_defaults）"
       }
     },
     {
@@ -52956,10 +53067,10 @@
         "meta/tests/service/deletion/test_deletion_service.py"
       ],
       "last_change": {
-        "commit": "063d2f29",
-        "date": "2026-12-24",
+        "commit": "45a7ee0a",
+        "date": "2026-12-26",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(meta): W6 identity convergence — canonical/alt migration + I3 unique index planner"
+        "subject": "feat(dtbo17): T5 batch2 —— SSC 目录项/质检计划默认值规则化（服务入口挂 apply_defaults）"
       }
     },
     {

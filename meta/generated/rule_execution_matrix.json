@@ -10,9 +10,9 @@
     ]
   },
   "summary": {
-    "total": 2014,
+    "total": 2017,
     "status": {
-      "enforced": 1904,
+      "enforced": 1907,
       "declared_only": 7,
       "untested": 0,
       "bypassable": 103
@@ -258,9 +258,9 @@
       }
     },
     "default": {
-      "total": 7,
+      "total": 10,
       "status": {
-        "enforced": 7,
+        "enforced": 10,
         "declared_only": 0,
         "untested": 0,
         "bypassable": 0
@@ -14846,6 +14846,33 @@
       "kind": "approval",
       "schema": "recruiting_requisition.yaml",
       "path": "approval",
+      "enabled": true,
+      "status": "enforced"
+    },
+    {
+      "id": "recruiting_requisition:default:default_requisition_headcount_planned",
+      "object_id": "recruiting_requisition",
+      "kind": "default",
+      "schema": "recruiting_requisition.yaml",
+      "path": "rules[7]",
+      "enabled": true,
+      "status": "enforced"
+    },
+    {
+      "id": "recruiting_requisition:default:default_requisition_type_new",
+      "object_id": "recruiting_requisition",
+      "kind": "default",
+      "schema": "recruiting_requisition.yaml",
+      "path": "rules[8]",
+      "enabled": true,
+      "status": "enforced"
+    },
+    {
+      "id": "recruiting_requisition:default:default_requisition_employment_type",
+      "object_id": "recruiting_requisition",
+      "kind": "default",
+      "schema": "recruiting_requisition.yaml",
+      "path": "rules[9]",
       "enabled": true,
       "status": "enforced"
     },

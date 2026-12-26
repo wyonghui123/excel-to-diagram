@@ -7,7 +7,7 @@ from meta.tools import domain_tx_bo_gate as gate
 
 ROOT = Path(__file__).resolve().parents[3]
 # 棘轮历史下限：min_count 只增不减；上调须同 commit 附迁移证据（spec §13.13.1 D4）
-MIN_COUNT_FLOOR = 7
+MIN_COUNT_FLOOR = 10
 
 
 def _write_config(root: Path, min_count: int = 2, target: int = 10,

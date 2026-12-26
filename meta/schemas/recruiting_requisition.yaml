@@ -816,6 +816,39 @@ rules:
     triggers: [before_update]
     action_ref: "recruiting_requisition:cancel"
 
+  # [DTBO-17 T5 batch3 2026-12-26] 招聘需求默认值声明化：由
+  # recruiting_service.create_requisition 入口的 `_apply_requisition_defaults`
+  # （apply_defaults 挂载）执行，替代原 3 处 `payload.setdefault(...)`。
+  - id: default_requisition_headcount_planned
+    name: 计划编制默认1
+    type: default
+    target_fields: [headcount_planned]
+    source_type: constant
+    source_value: 1
+    condition: ""
+    apply_mode: fill_if_empty
+    priority: 10
+
+  - id: default_requisition_type_new
+    name: 需求类型默认新增
+    type: default
+    target_fields: [requisition_type]
+    source_type: constant
+    source_value: NEW
+    condition: ""
+    apply_mode: fill_if_empty
+    priority: 10
+
+  - id: default_requisition_employment_type
+    name: 用工类型默认全职
+    type: default
+    target_fields: [employment_type]
+    source_type: constant
+    source_value: full_time
+    condition: ""
+    apply_mode: fill_if_empty
+    priority: 10
+
 # [B8 2026-12-16] 状态目录（与 status 取值域对齐；loader S1 口径）
 states:
   - {code: DRAFT, label: "草稿", category: initial, seq: 1}

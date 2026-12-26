@@ -82,5 +82,5 @@ default_rules:
   # 方向差异：本段「只增不减」（min_count 随迁移批次上调），与 domain_tx_bo_baselines.yaml
   # 的「只减不增」相反，故写入 governance 而非 baselines。
   # 统计口径：meta/schemas/*.yaml 顶层 rules: 段内 type: default 条目数（排除 ui.actions 假阳性）。
-  min_count: 7
+  min_count: 10
   target: 10

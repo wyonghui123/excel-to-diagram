@@ -18,6 +18,7 @@
 
 import hashlib
 import json
+import logging
 import re
 from datetime import datetime, timedelta
 from statistics import median
@@ -30,6 +31,8 @@ from meta.core.parameter_reader import read_parameter
 from meta.core.state_action import apply_state
 from meta.core.tenant_sql_guard import tenant_scoped_query
 from meta.services.document_number_service import DocumentNumberService
+
+logger = logging.getLogger(__name__)
 
 REQUISITION_TABLE = 'recruiting_requisitions'
 CANDIDATE_TABLE = 'candidates'
@@ -182,6 +185,31 @@ def _allocate_number(ds, object_type: str, table: str, no_field: str, prefix: st
 # 1) 招聘需求（§2.1 / §3.1）
 # ---------------------------------------------------------------------------
 
+def _apply_requisition_defaults(payload: Dict[str, Any]) -> Dict[str, Any]:
+    """[DTBO-17 T5 batch3 2026-12-26] 服务入口补挂 apply_defaults（DEFAULT 规则）。
+
+    headcount_planned / requisition_type / employment_type 默认值由
+    `recruiting_requisition.yaml` 的 `default_requisition_headcount_planned` /
+    `default_requisition_type_new` / `default_requisition_employment_type`
+    规则声明，替代原 3 处 `payload.setdefault(...)`；解析失败时回退原默认值
+    （行为等价）。
+    """
+    try:
+        from meta.core.models import registry
+        from meta.core.rule_executor import RuleEngine
+        meta_obj = registry.get('recruiting_requisition')
+        if meta_obj is None:
+            raise RuntimeError('registry 未加载 recruiting_requisition')
+        data, _logs = RuleEngine().apply_defaults(meta_obj, payload)
+        return data
+    except Exception as exc:  # noqa: BLE001 - 默认值解析失败不阻断建单
+        logger.warning('[recruiting] apply_defaults 失败（回退默认值）: %s', exc)
+        payload.setdefault('headcount_planned', 1)
+        payload.setdefault('requisition_type', 'NEW')
+        payload.setdefault('employment_type', 'full_time')
+        return payload
+
+
 def create_requisition(ds, data: Dict[str, Any], *, actor_id: Optional[int] = None) -> Dict[str, Any]:
     """创建招聘需求（DRAFT）：事务外取号 + 软编制校验（超编告警，不阻断）。"""
     payload = dict(data or {})
@@ -198,9 +226,7 @@ def create_requisition(ds, data: Dict[str, Any], *, actor_id: Optional[int] = No
     payload['org_unit_id'] = int(payload['org_unit_id'])
     if payload.get('position_id') not in (None, ''):
         payload['position_id'] = int(payload['position_id'])
-    payload.setdefault('headcount_planned', 1)
-    payload.setdefault('requisition_type', 'NEW')
-    payload.setdefault('employment_type', 'full_time')
+    payload = _apply_requisition_defaults(payload)
     payload['status'] = 'DRAFT'
     payload['version'] = 1
     payload['created_at'] = now
