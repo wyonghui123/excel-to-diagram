@@ -2421,6 +2421,12 @@ TEST_READY_FILES: Mapping[str, Tuple[str, ...]] = MappingProxyType({
         'meta/tests/migrations/test_v694_alert_event_metadata.py',
         'meta/tests/migrations/test_v695_journey_template_and_alert_backfill.py',
         'meta/tests/service/alert/test_alert_event_service.py',
+        # P2 第一百零六批（2026-12-26）：双后端可跑的静态守卫/桥接套件整文件登记（3 文件）。
+        # 根因：纯静态扫描（AST/YAML/常量）或纯内存逻辑，不依赖 SQLite 方言；SQLite 基线 19P
+        # 且 PG 终验通过（非 SQLITE_ONLY）。
+        'meta/tests/architecture/test_task_derivation_guard.py',
+        'meta/tests/service/alert/test_alert_metadata_guard.py',
+        'meta/tests/service/journey/test_journey_bridge.py',
     ),
 
     BACKEND_SQLITE: (),
