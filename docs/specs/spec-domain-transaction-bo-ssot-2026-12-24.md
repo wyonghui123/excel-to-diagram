@@ -11,7 +11,9 @@
 
 > **v1.8（2026-12-26 同日）**：§13.15.11 门禁化方案（把 O1–O7 固化为 7 条静态检查 G-O1..G-O7，分三层落点：`domain_tx_bo_gate` 新增 DTBO-18 / 新工具 `model_health_check.py` / pytest 棘轮，存量走 baseline 只减不增，分 H1–H4 四批）+ §13.16 行业对标（Dataverse `EnforceStateTransitions`+`TransitionData`、SAP 状态参数文件与 BS22、Salesforce Health Check 基线打分与「遗留堆积」域、金蝶 BOS 字段锁定性、Odoo `_inherits`）。据对标给出 2 处修正：① `apply_state` 对未声明 `transitions` 的对象应**拒绝**而非放行；② `model_health_check` 输出格式参照 Solution Checker（规则号/严重级/位置/修复锚点 + `--write-baseline`）。
 
-> 状态：**§13.13 已实施完成（2026-12-26，v1.6）；§13.15 待评审（v1.7）；§13.15.11 + §13.16 待评审（v1.8）**（此前：已细化待评审，v2；审视基线 main `f517a9e0`，v2 增补基线 main `f784b272`）
+> **v1.9（2026-12-26 同日）**：§13.17 新增「单一事实（SSOT）审视」—— 按「同一业务事实是否有唯一声明真源」再盘一次，产出 S1–S8 多真源清单 + 收口方案 + D-S1..D-S3 待决策。关键实证：① **S1 状态真源三轨**（transitions → rules 派生 → 服务 SQL 直写）；② **S2 字段不可改有 4 种声明位置**（`field_policies` 164 条 readonly / `validation_guards` 123 条 guard_rule / `fields[].readonly` 10 处 / transition 级 `state_field_immutability` 6 个 schema）；③ **S3 默认值双真源**（schema 内无双写，但服务层 `or` 兜底仍在 4 处：catalog:146-147 / quality:165-166 / recruiting:253 / performance_admin:413）→ 新增门禁 G-O8；④ S8 的 55 个无出边初始态是 O4 下游表现，非新矛盾。S7（关系真源 vs 物理 FK）标为待取证。
+
+> 状态：**§13.13 已实施完成（2026-12-26，v1.6）；§13.15 待评审（v1.7）；§13.15.11 + §13.16 待评审（v1.8）；§13.17 待评审（v1.9）**（此前：已细化待评审，v2；审视基线 main `f517a9e0`，v2 增补基线 main `f784b272`）
 > 性质：把「领域事务/业务流程级 BO 层」的单一事实缺口（状态机、状态×字段策略、冲销/转单、审批编排、确认管线、业务不变量、校验内核）细化为可实施的分批规格。
 > v2 变更：新增漂移面 SS-DTBO-6/7/8 与规则 DTBO-10/11/12、工作包 M6、§11 单一事实×元数据模型驱动审视矩阵、§12 文件级实施契约。
 > 关联：
@@ -1464,6 +1466,70 @@ validation_guards:
 
 - **修正 1**：`apply_state` 对「目标 BO 未声明 `transitions`」应**拒绝并报错**（对应 Dataverse `EnforceStateTransitions`），而不是静默放行 —— 否则 O4 补声明永远可以被绕过。建议在 O3-C1 同批加该拒绝逻辑（配 1 条测试）。
 - **修正 2**：`model_health_check.py` 的输出格式参照 Solution Checker：每条 finding 带 `规则编号 / 严重级 / 位置 / 修复文档链接（spec 锚点）`，并支持 `--write-baseline` 生成只降不升基线，与 DTBO 基线同构（便于统一「基线只减不增」的团队认知）。
+
+---
+
+### 13.17 单一事实（SSOT）审视：多真源清单与收口方案（2026-12-26，v1.9）
+
+> 口径：本 spec 名为「**单一事实**收口规格」，§13.15 从「模型结构」视角盘点（表/关系/快照/状态），本节换「**同一业务事实是否有唯一声明真源**」的视角再盘一次：
+> 一个事实如果能在两处以上被独立声明或独立改写，就是多真源；多真源必然漂移。**只做只读取证 + 收口方案，未改代码**。
+> 编号 S1–S8（S = Single-truth 审视项）。取证脚本为只读解析（625 schema + 服务源码 grep）。
+
+#### 13.17.1 判定口径（四问 + 五类真源形态）
+
+对每个业务事实问四句：**① 谁定义它？② 谁派生它？③ 谁可以改写它？④ 不一致时以谁为准？** 四问答不齐即为多真源。
+按形态分五类，收口方向固定为「**声明真源唯一 + 派生只读 + 写路径唯一 + 物理事实可校验 + 隐式注入显式化**」：
+
+| 形态 | 含义 | 收口方向 |
+|---|---|---|
+| 声明真源 | YAML 元数据里定义事实的地方 | 只允许一处，其余必须是派生 |
+| 派生缓存 | 由声明生成、可重建的产物（`rules[state_transition]`、`rule_catalog.json`、`generated_schema.sql`） | 只读、由工具生成、禁止手改 |
+| 运行时写路径 | 服务代码直接写库（`UPDATE ... SET status`、`payload['x'] or 默认值`） | 必须经统一入口（`apply_state` / `apply_defaults`），不得绕过 |
+| 物理事实 | 物理表列、FK、实际数据 | 必须能被静态校验（表名唯一、系统列显式） |
+| 隐式注入 | 平台注入但未声明的列（`document_type_id` / `created_by`） | 显式声明为 `system_columns` |
+
+#### 13.17.2 多真源清单（S1–S8，实测取证）
+
+| 编号 | 业务事实 | 真源候选（几处） | 冲突形态 | 实测证据 | 收口方向 | 优先级 |
+|---|---|---|---|---|---|---|
+| **S1** | 单据状态与合法迁移 | **3**：`transitions`（声明）→ `rules[state_transition]`（派生）→ 服务 SQL 直写（写路径） | 声明了 transitions 却被服务绕过；无 transitions 的对象可任意改 | 146 BO 有 transitions；47 服务文件含 status 写，其中 **12 个完全未用 `apply_state`**（`change_control_service` 9 处 SQL 对应已声明 transitions 的 `change_request`） | 唯一真源 = `transitions`；`rules` 为派生缓存（DTBO-01 已管）；服务一律经 `apply_state` 且对无 transitions 对象**拒绝**（§13.16 修正 1） | P0 |
+| **S2** | 字段「不可改」 | **4**：`field_policies.effect=readonly`（164 条 / 170 条策略）· `validation_guards` guard_rule+Python handler（123 条）· `fields[].readonly: true`（10 处）· transition 级 `state_field_immutability`（**6 个 schema**：expense_advance:99 / expense_claim:151 / expense_payment:82 / expense_policy:84 / expense_request:101 / purchase_order:377） | 同一事实 4 种声明位置，审计/门禁要查 4 处；写的人各选一种 ⇒ 覆盖漏洞（22/24 快照就是漏的结果） | 见左 | 定分工：**恒定不可变** → `field_policies.effect=readonly`；**按状态不可变** → transition 级 `state_field_immutability`；`fields[].readonly` 仅作 UI 提示（或废弃）；`guard_rule` 只留给「需业务计算」的守卫（如编号生成后不可改）。DTBO-18 判定写清「4 处任一命中即算受保护」 | P0 |
+| **S3** | 字段默认值 | **2**：`rules[type: default]`（15 条，T3/T5 新迁）+ 服务层 `or '<默认>'` 兜底（仍在） | YAML 与 Python 各写一份默认值，改一处忘一处即漂移 | **schema 内无双写（实测字段级 `default:` 与 rules default 冲突 0）**，但服务层兜底仍在：`shared_service_catalog_service.py:146-147`（request_mode/request_kind）、`shared_service_quality_service.py:165-166`（sample_method/inspection_mode）、`recruiting_service.py:253`（requisition_type）、`performance_admin_service.py:413`（cycle_type） | 删除写路径的硬编码兜底（只留 YAML）；读路径兜底可留但须加一条「与 YAML 一致」断言测试 | P1 |
+| **S4** | 快照 = 成立时的历史事实 | **2**：当前值列 vs 快照列，但快照列可被通用 update 改写 | 历史事实与当前事实共用同一种写入权限 ⇒ 快照可漂移 | 24 个 `*_snapshot` 仅 2 个受保护（22 个无保护） | 快照字段进 S2 的「恒定不可变」通道（`field_policies.effect=readonly` 或 transition 级）；DTBO-18 扫存量 | P0 |
+| **S5** | `deliveries` / `delivery_lines` 的列定义 | **4 份**（4 个 BO 各一份，字段数 25/23/17/13） | 同表 4 份字段真源，写库校验取决于调用方 | `delivery` / `shipment_delivery` / `internal_transfer_delivery` / `purchase_receipt_delivery` 同表；4 个 `*_line` 同表 | D-O1 决策后一表一 BO（或显式委托声明），见 §13.15.2 | P0 |
+| **S6** | 系统列清单（`document_type_id` / `created_by`） | **2**：平台隐式注入 vs schema 未声明 | 字段清单不完整 ⇒ 静态校验只能白名单特判 | 10 处 `source_field` 不在 `fields`（9×`document_type_id` + 1×`created_by`） | 显式声明 `system_columns`（见 §13.15.8 O7） | P2 |
+| **S7** | 关系（外键语义） | **3 候选**：`relations` 声明 · 物理 FK（DDL）· 服务层手写 JOIN/WHERE | 关系只声明在 YAML，物理 FK 与服务手写 join 不受其约束 ⇒ 「声明了关系但库层无约束」 | **本轮未定量**（需扫 DDL 中 FOREIGN KEY 数与服务层 JOIN 数） | 先取证再定：若物理 FK 普遍缺失，明确「关系真源 = `relations` 声明，DDL 不建 FK」并写进规范；若有 FK 则建一致性校验 | P2（待取证） |
+| **S8** | 状态是否终态 | **2**：`states[].category` 声明 vs `transitions` 出边推导 | 同一事实两处表达，可能不一致 | 30 个无 transitions 的 BO 里 **55 个** `initial/normal` 态无出边（= O4 的下游表现，**不是新矛盾**）；另有 4 条 DTBO-03 WARN（`interview.NO_SHOW`、`inventory_count.posted`、`retail_transactions.draft/suspended`） | category 应视为**派生事实**（由出边推导）；O4 补 transitions 后自然消解；DTBO-03 可从 WARN 升 ERROR | P1（随 O4） |
+
+#### 13.17.3 与 §13.15.11 门禁的挂接关系
+
+| S 项 | 挂接的 G 项 | 是否需新增门禁 |
+|---|---|---|
+| S1 | G-O3（服务 status 直写棘轮）+ G-O4（states 无 transitions 棘轮） | 复用，另加 `apply_state` 拒绝逻辑（§13.16 修正 1） |
+| S2 | G-O2（= DTBO-18） | 复用；DTBO-18 判定需写清「4 处任一命中即受保护」 |
+| S3 | **新增 G-O8**：`rules[type: default]` 的 `field` 不得在服务源码里出现同值 `or '<default>'` 兜底（按文件计数棘轮，存量 4 处只降不升） | **新增 1 条** |
+| S4 | G-O2 | 复用 |
+| S5 | G-O1 | 复用 |
+| S6 | G-O7 | 复用 |
+| S7 | — | 待取证后再定 |
+| S8 | DTBO-03（现有 WARN） | 建议 O4 完成后升 ERROR |
+
+#### 13.17.4 收口顺序（并入 §13.15.9 排期）
+
+1. **S2 + S4**（不可变真源分工 + 22 个快照补保护）→ 同时落 DTBO-18（G-O2）：纯声明，最低风险。
+2. **S3**（删服务层 4 处默认值兜底 + 加一致性断言 + G-O8 棘轮）：纯代码小改，但要过对应域测试。
+3. **S1 + S8**（`apply_state` 拒绝无 transitions 对象 + O3-C1 改 `change_control_service` + O4 补 transitions）：中风险，按域推进。
+4. **S5**（D-O1 决策后四表合一）：中高，决策先行。
+5. **S6**（系统列显式化）：低。
+6. **S7**：先跑取证脚本再定，不排期。
+
+#### 13.17.5 待决策（新增）
+
+| 编号 | 决策 | 选项 |
+|---|---|---|
+| D-S1 | 字段「不可改」的 4 种表达如何分工 | (a) 按 §13.17.2 S2 收口方向（恒定→field_policies / 按状态→state_field_immutability / readonly 仅 UI / guard_rule 留给业务守卫，**推荐**）；(b) 统一收敛到 `field_policies` 一种 |
+| D-S2 | 服务层默认值兜底是否删除 | (a) 删除写路径兜底，只留 YAML（推荐）；(b) 保留兜底但加一致性断言测试 |
+| D-S3 | 物理 FK 是否作为关系真源 | (a) 明确「关系真源 = `relations` 声明，DDL 不建 FK」；(b) 建 DDL FK 并加一致性校验（需先取证） |
 
 
 
