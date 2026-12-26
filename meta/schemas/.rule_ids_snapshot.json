@@ -453,6 +453,7 @@
     "customer_credit_profile:deletion:restrict",
     "customer_credit_release_request:approval:approve",
     "customer_credit_release_request:deletion:restrict",
+    "customer_invoice:default:default_customer_invoice_date_today",
     "customer_invoice:deletion:restrict",
     "customer_invoice:doc_effect:posting",
     "customer_invoice:guard:customer_invoice",

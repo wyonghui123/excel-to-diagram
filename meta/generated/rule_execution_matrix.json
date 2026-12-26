@@ -10,9 +10,9 @@
     ]
   },
   "summary": {
-    "total": 2009,
+    "total": 2010,
     "status": {
-      "enforced": 1899,
+      "enforced": 1900,
       "declared_only": 7,
       "untested": 0,
       "bypassable": 103
@@ -258,9 +258,9 @@
       }
     },
     "default": {
-      "total": 2,
+      "total": 3,
       "status": {
-        "enforced": 2,
+        "enforced": 3,
         "declared_only": 0,
         "untested": 0,
         "bypassable": 0
@@ -6290,6 +6290,15 @@
       "kind": "deletion",
       "schema": "customer_credit_release_request.yaml",
       "path": "deletion_policy",
+      "enabled": true,
+      "status": "enforced"
+    },
+    {
+      "id": "customer_invoice:default:default_customer_invoice_date_today",
+      "object_id": "customer_invoice",
+      "kind": "default",
+      "schema": "customer_invoice.yaml",
+      "path": "rules[4]",
       "enabled": true,
       "status": "enforced"
     },

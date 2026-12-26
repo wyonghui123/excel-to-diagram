@@ -1188,16 +1188,17 @@ validation_guards:
 |---|---|---|---|
 | T1 | **DTBO-15 降级条文未落规范正文**（§13.11.1 裁决「规范条文，零代码」）：要求草稿态用 `category: draft` 声明 + 一行「draft 不进业务统计口径」口径约定 | **已落地**：`meta/schemas/README.md` 新增「状态机与草稿态声明规范（DTBO-15 降级条文，零代码）」节（4 条：草稿态声明 / 两套词表不混用 / 统计口径 / 既有守卫） | 已关闭（零代码，纯文档条文） |
 | T2 | DTBO-13 保留的 8 个 Python 块（auth 5 + profile 1 + crud 2）白名单到期 | **已落地**：续批 6A–6C 迁至 `platform_actions.yaml`（共 26 条），`bo_action_registrations.py` 80 行 / 0 次 register，白名单清空 | 已关闭（方案见 §13.14.1） |
-| T3 | D3 处置 (a)：域服务入口补挂 `apply_defaults` | 未立项；customer_invoice 7 处 `invoice_date` setdefault 仍留 handler | 细化方案见 **§13.14 T3**（需先立项验证，中风险） |
+| T3 | D3 处置 (a)：域服务入口补挂 `apply_defaults` | **已落地**：`customer_invoice_actions.py` 新增 `_apply_invoice_defaults`（handler 层挂 `apply_defaults`），7 处 `setdefault('invoice_date')` 删除；`customer_invoice.yaml` 新增 `default_customer_invoice_date_today`（pseudo `$today`）；`min_count`/`MIN_COUNT_FLOOR` 2→3 | 已关闭（方案见 §13.14.2） |
 | T4 | `$org.id` 伪变量 TBD | **已核查，维持 TBD**：token payload 无 `org_id`（`token_service.create_token` L98-108），`current_user()` 无可靠 org 来源，不硬造 | 已关闭（方案见 §13.14.3） |
-| T5 | DTBO-17 采用率目标 `target: 10` 未达（当前 2 条） | `domain_tx_bo_governance.yaml` `default_rules`；棘轮 `min_count: 2` 守底 | 细化方案见 **§13.14 T5**（三批迁移 + `min_count` 同步上调） |
+| T5 | DTBO-17 采用率目标 `target: 10` 未达（当前 3 条，T3 复用 1 条） | `domain_tx_bo_governance.yaml` `default_rules`；棘轮 `min_count: 3` 守底 | 细化方案见 **§13.14 T5**；batch 2 候选实证已记录（均走直连 `insert_row`，需先补挂载点，待立项） |
 | T6 | `platform_check --actions` 29 条 `expense_*` reason 报错 | **已落地**：`6780554b` 8 个 `expense_*.yaml` 29 条动作补 `reason`（均为业务副作用 handler，走 (b) 口径），`--actions` 0 ERROR | 已关闭（方案见 §13.14.5） |
 
 ### 13.14 遗留待办细化方案（T2–T6，2026-12-26，待排期实施）
 
 > 口径：T1 已关闭（`meta/schemas/README.md` 状态机与草稿态声明规范节）；
 > T2 已落地（续批 6A–6C 声明化，platform_actions.yaml 26 条 / 白名单清空）；T6 已落地（expense_* 29 条补 reason）；
-> T4 已核查（token payload 无 `org_id`，维持 TBD 不硬造）。
+> T4 已核查（token payload 无 `org_id`，维持 TBD 不硬造）；T3 已落地（customer_invoice 默认开票日期规则化，min_count 3）；
+> T5 进行中（batch 1 随 T3 达成 3/10，batch 2 候选待立项）。
 > 建议排期：**T6 → T2 → T5 → T4 → T3**
 > （先清存量 ERROR 与到期风险，再做采用率，最后立项中风险项）。
 > 每项遵循 §13.13 同一纪律：worktree 独立分支、逐批 commit、逐批验收/回滚、
@@ -1216,7 +1217,7 @@ validation_guards:
 | 到期兜底 | 若 2027-06-30 前不实施 6A–6C：在 `domain_tx_bo_baselines.yaml` 对 8 条续期（更新 `expires_on` + `reason` 写明原因 + `approved_by`/`decision_ref`），否则 gate 报 `expires_on` 过期（`domain_tx_bo_gate.py` L69/L146-164 `APPROVAL_FIELDS` 校验） |
 | 风险 | 低（字段与已迁 18 条同构）；注意 `test_action_registration_ratchet.py` 只统计 `register(` 字面量，`register_customer_consignment_actions` 与 availability 调用不计入 |
 
-#### 13.14.2 T3 —— D3 处置 (a)：域服务入口补挂 `apply_defaults`
+#### 13.14.2 T3 —— D3 处置 (a)：域服务入口补挂 `apply_defaults`（**已落地 2026-12-26**）
 
 | 项 | 内容 |
 |---|---|
@@ -1226,6 +1227,7 @@ validation_guards:
 | 验收 | `python d:/filework/test.py --file meta/tests/declaration/test_platform_actions.py`（invoice_date golden 保留）+ `--file meta/tests/declaration/test_default_rules_ratchet.py`（同 commit 上调 `min_count` 到 3 并附迁移证据）+ `python -m meta.tools.domain_tx_bo_gate --strict`（DTBO-17） |
 | 回滚 | revert commit（YAML 规则 + setdefault 恢复） |
 | 风险 | 中（涉及域服务入口；若 `create_from_shipment` 有非 action 调用方，需限定挂点或扩大评估） |
+| 落地记录（2026-12-26） | ① 调用方实证：`create_from_shipment` / `create_from_schedule` 生产调用方仅 `customer_invoice_actions.py` 两个 handler，其余均为测试 ⇒ 挂点放 handler 层；② `customer_invoice.yaml` `rules:` 新增 `default_customer_invoice_date_today`（`source_type: pseudo` / `source_value: "$today"` / `fill_if_empty` / priority 10）；③ `customer_invoice_actions.py` 新增 `_apply_invoice_defaults`（`RuleEngine().apply_defaults(meta_obj, payload)`，失败不阻断）替换 7 处 `setdefault('invoice_date', today_str())`，移除 `today_str` import；④ `domain_tx_bo_governance.yaml` `min_count` 2→3、`test_default_rules_ratchet.py` `MIN_COUNT_FLOOR` 2→3；⑤ `rule_catalog --write` 重生成（2010 条）；⑥ 验收：DTBO gate 15/15 PASS、`test_default_rules_ratchet.py` passed、`test_customer_invoice_actions_all.py` + `test_customer_invoice_declaration_all.py` 66 passed |
 
 #### 13.14.3 T4 —— `$org.id` 伪变量 TBD（**已核查 2026-12-26：维持 TBD**）
 
@@ -1247,6 +1249,7 @@ validation_guards:
 | 验收 | 每批 `python -m meta.tools.domain_tx_bo_gate --strict`（DTBO-17）+ `python d:/filework/test.py --file meta/tests/declaration/test_default_rules_ratchet.py` + `--file meta/tests/unit/test_default_rule_trigger_mount.py` |
 | 回滚 | 逐批 revert commit（YAML 规则 + setdefault 恢复 + `min_count` 回退需同 commit 内一致） |
 | 风险 | 中（只迁纯默认值，业务推导 setdefault 不迁；条件联动需 `condition` 校验通过；T3 的 customer_invoice 7 处不计入本项甜点区，归 T3） |
+| 实证结论（2026-12-26） | ① batch 1 = T3 复用（customer_invoice `invoice_date`），默认规则 2 → 3、`min_count` 3；② batch 2 候选盘点：`shared_service_catalog_service.create_catalog_item` 2 处（`request_mode` / `request_kind`）、`shared_service_quality_service.create_plan` 2 处（`sample_method` / `inspection_mode`）、`stock_segment_service.consume_consignment` 1 处（嵌套 dict）——**均位于直连 `insert_row` 的服务入口，不经 `apply_defaults` 挂载点**；`supplier_negotiation_service.py` L67-68 为异常 extra 合并（非 BO 默认）；其余 `*_actions.py` 仅 customer_invoice 有 payload setdefault（已随 T3 迁移）；③ 结论：batch 2 须按 T3 模式先在服务入口补 `apply_defaults` 挂载（中风险，逐域立项），或等 T3 模式推广后统一迁移；本批不硬迁以免改变非 action 调用方行为 |
 
 #### 13.14.5 T6 —— `platform_check --actions` 29 条 `expense_*` reason 报错
 

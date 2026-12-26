@@ -8,13 +8,13 @@
     "snapshot": "meta/schemas/.rule_ids_snapshot.json"
   },
   "summary": {
-    "total": 2009,
-    "catalog_digest": "6fa4430b8d3449db7c5c893f7b46952aad55b543b7f145cc85d357331778574e",
+    "total": 2010,
+    "catalog_digest": "90cdee023dfc891c60f8de83e15492b84976c68bff3bf7e1e17134c236354933",
     "by_kind": {
       "action": 280,
       "approval": 31,
       "constraint": 1,
-      "default": 2,
+      "default": 3,
       "deletion": 514,
       "doc_effect": 17,
       "guard": 123,
@@ -33,15 +33,15 @@
       "platform": 64,
       "procurement": 170,
       "retail": 57,
-      "sales": 150
+      "sales": 151
     },
     "by_status": {
       "bypassable": 103,
       "declared_only": 7,
-      "enforced": 1899
+      "enforced": 1900
     },
     "by_layer": {
-      "L1_platform_schema": 2009
+      "L1_platform_schema": 2010
     }
   },
   "rules": [
@@ -15058,6 +15058,43 @@
         "date": "2026-12-24",
         "author": "Dev Agent (V061 staging)",
         "subject": "feat(meta): W6 identity convergence — canonical/alt migration + I3 unique index planner"
+      }
+    },
+    {
+      "id": "customer_invoice:default:default_customer_invoice_date_today",
+      "object_id": "customer_invoice",
+      "kind": "default",
+      "schema": "customer_invoice.yaml",
+      "path": "rules[4]",
+      "enabled": true,
+      "status": "enforced",
+      "domain": "sales",
+      "layer": "L1_platform_schema",
+      "fingerprint": "4df4bc0a21f7476e4f790aa820502e411445fe7e3f33750aa4a3702e7d819905",
+      "summary": {
+        "name": "开票日期默认当天",
+        "type": "default",
+        "target_fields": [
+          "invoice_date"
+        ],
+        "source_type": "pseudo",
+        "source_value": "$today",
+        "condition": "",
+        "apply_mode": "fill_if_empty",
+        "priority": 10
+      },
+      "consumers": [
+        "meta/core/rule_executor.py:DefaultExecutor"
+      ],
+      "tests": [
+        "meta/tests/service/default/test_default_rule_integration.py",
+        "meta/tests/service/items/test_items_default_rules.py"
+      ],
+      "last_change": {
+        "commit": "ec5ae8be",
+        "date": "2026-12-25",
+        "author": "Dev Agent (V061 staging)",
+        "subject": "fix(dtbo): M7 存量台账清零（冲销/审批/字段策略/状态常量/守卫声明）"
       }
     },
     {
