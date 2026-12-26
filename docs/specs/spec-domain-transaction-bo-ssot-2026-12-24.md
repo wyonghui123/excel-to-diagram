@@ -5,7 +5,7 @@
 > **v1.3（2026-12-26 同日）**：§13.11 二次评审（过度设计批判）——**DTBO-16 撤销**（RuleType.DEFAULT 全链已存在，373 个 YAML 采用率为 0，缺的是采用率不是新词汇表）、**DTBO-15 降级**（`category: draft`/`is_initial` 声明与守卫已存在，并入声明规范零代码）；DTBO-13 保留（先非 auth 17 个）、DTBO-14 保留但缩批（首批 1 条守恒链注记，不做通用 DSL）。终版候选 = DTBO-13/14。新增方法论：新候选规则立项前必须先跑「已有机制检索」。
 > **v1.4（2026-12-26 同日）**：§13.12 三次复核修正 §13.11 两处误判——①「采用率为 0」实为 **2 条**（items 试点，脚本级复核排除 ui.actions 假阳性）；②「零新代码」不成立：实测**触发过滤陷阱**（DEFAULT 声明 triggers≠BEFORE_SAVE 时挂载点永不执行且无告警）与 **pseudo 取值缺口**（source_type 无 today/user/org，域 service 315 处 setdefault 无法迁移）两处机制实锤缺陷。新增 **DTBO-17 DEFAULT 规则复兴**（陷阱修复 + pseudo 取值 + customer_invoice/sales_order 首批迁移 + 采用棘轮）。方法论补全：三轮根因审查——存量机制采用率 ≈0 时必须查「机制本身是否挡路」，不能只归咎「没人用」。
 > **v1.5（2026-12-26 同日）**：§13.13 实现方案细化与任务分解——DTBO-17 D1–D4 逐步挂点/验收/回滚、DTBO-13 声明 schema + 18 项迁移批次表 + 棘轮、DTBO-14 注记 schema + 扫描器 + 首批主链实例、分批交接清单与实施顺序；**勘误 §13.2/§13.3「25 个」为 26 个**（实测 `registry.register` 调用数，分类和亦为 26），「非 auth 17 个」修正为 18 个；登记 D3-P0 阻塞项（customer_invoice 7 处 setdefault 不经 apply_defaults 挂载点，迁移前必须验证）。**仍为待评审实施，未改代码**。
-> **v1.6（2026-12-26 实施完成）**：§13.13 全部批次落地 —— DTBO-17 D1 `18e070ee` / D2 `11c1e87a` / D3 实证 `7e9f9b6e`（裁决「仅记录不迁移」）/ D4 `afffe84e`；DTBO-14 `88c7e377`；DTBO-13 批 A–D `bf196af9`·`23740ba0`·`24da35b1`·`336bd7ba` + 门禁 `f7231126`·`8708cca9`。DTBO 规则集 15 条（DTBO-01..14 + DTBO-17）`--strict` 全 PASS；§13.13.4/§13.13.5 回填状态与处置结果，§13.13.6 登记遗留待办。
+> **v1.6（2026-12-26 实施完成）**：§13.13 全部批次落地 —— DTBO-17 D1 `18e070ee` / D2 `11c1e87a` / D3 实证 `7e9f9b6e`（裁决「仅记录不迁移」）/ D4 `afffe84e`；DTBO-14 `88c7e377`；DTBO-13 批 A–D `bf196af9`·`23740ba0`·`24da35b1`·`336bd7ba` + 门禁 `f7231126`·`8708cca9`。DTBO 规则集 15 条（DTBO-01..14 + DTBO-17）`--strict` 全 PASS；§13.13.4/§13.13.5 回填状态与处置结果，§13.13.6 登记遗留待办，§13.14 为 T2–T6 细化方案（待排期）。
 
 > 状态：**§13.13 已实施完成（2026-12-26，v1.6）**（此前：已细化待评审，v2；审视基线 main `f517a9e0`，v2 增补基线 main `f784b272`）
 > 性质：把「领域事务/业务流程级 BO 层」的单一事实缺口（状态机、状态×字段策略、冲销/转单、审批编排、确认管线、业务不变量、校验内核）细化为可实施的分批规格。
@@ -1187,11 +1187,73 @@ validation_guards:
 | # | 待办 | 现状 / 入口 | 建议 |
 |---|---|---|---|
 | T1 | **DTBO-15 降级条文未落规范正文**（§13.11.1 裁决「规范条文，零代码」）：要求草稿态用 `category: draft` 声明 + 一行「draft 不进业务统计口径」口径约定 | **已落地**：`meta/schemas/README.md` 新增「状态机与草稿态声明规范（DTBO-15 降级条文，零代码）」节（4 条：草稿态声明 / 两套词表不混用 / 统计口径 / 既有守卫） | 已关闭（零代码，纯文档条文） |
-| T2 | DTBO-13 保留的 8 个 Python 块（auth 5 + profile 1 + crud 2）白名单到期 | `domain_tx_bo_baselines.yaml` `platform_action_python_blocks`，`expires_on: 2027-06-30` | 到期前评估是否声明化或带 owner 续期（gate 到期告警会拦） |
-| T3 | D3 处置 (a)：域服务入口补挂 `apply_defaults` | 未立项；customer_invoice 7 处 `invoice_date` setdefault 仍留 handler | 若未来要做动态默认值声明化，单独立项评估（涉及域服务入口改造） |
-| T4 | `$org.id` 伪变量 TBD | `meta/core/pseudo_variables.py` 注释登记；`PSEUDO_VARIABLES` 不含 | 待 `RuleContext` 可得 org 上下文后补白名单与测试 |
-| T5 | DTBO-17 采用率目标 `target: 10` 未达（当前 2 条） | `domain_tx_bo_governance.yaml` `default_rules`；棘轮 `min_count: 2` 守底 | 按域 owner 分批迁移条件字段联动（§13.12.2 甜点区）后再上调 `min_count` |
-| T6 | `platform_check --actions` 29 条 `expense_*` reason 报错 | 既有状态（本批未触碰 expense YAML/声明） | 独立跟进 expense 动作 reason 登记，不阻塞 DTBO 门禁 |
+| T2 | DTBO-13 保留的 8 个 Python 块（auth 5 + profile 1 + crud 2）白名单到期 | `domain_tx_bo_baselines.yaml` `platform_action_python_blocks`，`expires_on: 2027-06-30` | 细化方案见 **§13.14 T2**（续批 6A–6C 声明化，或带 owner 续期） |
+| T3 | D3 处置 (a)：域服务入口补挂 `apply_defaults` | 未立项；customer_invoice 7 处 `invoice_date` setdefault 仍留 handler | 细化方案见 **§13.14 T3**（需先立项验证，中风险） |
+| T4 | `$org.id` 伪变量 TBD | `meta/core/pseudo_variables.py` 注释登记；`PSEUDO_VARIABLES` 不含 | 细化方案见 **§13.14 T4** |
+| T5 | DTBO-17 采用率目标 `target: 10` 未达（当前 2 条） | `domain_tx_bo_governance.yaml` `default_rules`；棘轮 `min_count: 2` 守底 | 细化方案见 **§13.14 T5**（三批迁移 + `min_count` 同步上调） |
+| T6 | `platform_check --actions` 29 条 `expense_*` reason 报错 | 既有状态（本批未触碰 expense YAML/声明） | 细化方案见 **§13.14 T6**（(a) 删 handler 交通用执行器 / (b) 补 reason） |
+
+### 13.14 遗留待办细化方案（T2–T6，2026-12-26，待排期实施）
+
+> 口径：T1 已关闭（`meta/schemas/README.md` 状态机与草稿态声明规范节）；
+> 本节只做方案细化，不改代码。建议排期：**T6 → T2 → T5 → T4 → T3**
+> （先清存量 ERROR 与到期风险，再做采用率，最后立项中风险项）。
+> 每项遵循 §13.13 同一纪律：worktree 独立分支、逐批 commit、逐批验收/回滚、
+> 改测试须 `rule_catalog --write`、新增测试走 `python d:/filework/test.py`。
+
+#### 13.14.1 T2 —— DTBO-13 续批 6：剩余 8 个 Python 块声明化
+
+| 项 | 内容 |
+|---|---|
+| 实证事实 | `meta/services/bo_action_registrations.py` 现存 8 次 `registry.register`（L98/123/133/143/161/185/213/234）：`user.authenticate` / `user.logout` / `user.get_current` / `user.change_password` / `user.update_profile` / `batch_save` / `batch_delete` / `user.reset_password`；handler 位于 `meta/services/user_authenticate.py` 等 8 个模块（L59-66）；`ALLOWED_ITEM_KEYS`（`action_runtime_loader.py` L47-59）已覆盖这 8 条全部字段（`governance` / `category` / `requires_auth` / `requires_admin` / `idempotent` / `visibility` / `input_schema` / `output_schema`），与已迁 18 条同构 |
+| 分批 | **6A**：user.authenticate（`requires_auth: false`，登录前入口）+ user.logout + user.get_current + user.change_password；**6B**：user.update_profile + user.reset_password（`requires_admin: true`）；**6C**：batch_save + batch_delete（`object_type: '*'` 显式声明，补 `reason: 通用批量入口，跨对象复用`） |
+| 挂点 | ① `meta/config/platform_actions.yaml` 追加条目（handler 写 `meta.services.<module>:<handler>`）；② 删 `bo_action_registrations.py` 对应块与 8 个 import；③ `domain_tx_bo_baselines.yaml` 同步删 `platform_action_python_blocks` 条目（strict 下 stale 报 ERROR，必须同 commit 删）；④ `test_platform_actions.py`：`ALL_PLATFORM` 18→26、`PYTHON_BLOCKS_KEPT` 8→0，新增 golden 3 条（authenticate 缺参、batch_save 空 drafts、reset_password 非管理员拒绝）；⑤ `test_platform_action_gate.py` 白名单断言与 `test_action_registration_ratchet.py` 上限 373/8 → 0/0 |
+| 前置验证 | `user.authenticate` 注册时机：platform 声明与现 Python 块同在 `register_all_bo_actions` 内（platform 先于 schema），无顺序差；`requires_auth: false` 与 `permission` 缺省 None 已由批 D `doc_flow` 两条验证；`object_type: '*'` 需在 gate `migrated` 口径（`object_type != '*'`）确认不误报 |
+| 验收 | `python d:/filework/test.py --file meta/tests/declaration/test_platform_actions.py`（26 条精确集合 + golden）；`--file meta/tests/declaration/test_platform_action_gate.py`；`--file meta/tests/service/action/test_action_registration_ratchet.py`；`python -m meta.tools.domain_tx_bo_gate --strict`（15/15） |
+| 回滚 | 逐批 revert commit；恢复 Python 块 + 白名单条目即可 |
+| 到期兜底 | 若 2027-06-30 前不实施 6A–6C：在 `domain_tx_bo_baselines.yaml` 对 8 条续期（更新 `expires_on` + `reason` 写明原因 + `approved_by`/`decision_ref`），否则 gate 报 `expires_on` 过期（`domain_tx_bo_gate.py` L69/L146-164 `APPROVAL_FIELDS` 校验） |
+| 风险 | 低（字段与已迁 18 条同构）；注意 `test_action_registration_ratchet.py` 只统计 `register(` 字面量，`register_customer_consignment_actions` 与 availability 调用不计入 |
+
+#### 13.14.2 T3 —— D3 处置 (a)：域服务入口补挂 `apply_defaults`
+
+| 项 | 内容 |
+|---|---|
+| 实证事实 | `meta/services/customer_invoice_actions.py` 7 处 `payload.setdefault('invoice_date', today_str())`（L79/111/148/202/230/258/287）；handler 直接调 `_service().create_from_shipment(payload)`（L85 等），不经 `action_executor.apply_defaults` 挂载点 |
+| 方案 | 在 `customer_invoice_actions.py` 的统一 `_service()` 包装或 7 个 handler 入口先调 `apply_defaults(meta_object, payload, trigger='BEFORE_CREATE', user_context=current_user())` 再调 service（或由 `action_executor` 对 service 调用型动作统一挂 defaults）；随后把 7 处 setdefault 换成 1 条 `customer_invoice.yaml` default 规则（`source_type: pseudo`, `source_value: $now.today`），迁 1 条即达 D4 `min_count` 3 |
+| 前置验证（必须先做） | ① 确认 `customer_invoice_service.create_from_shipment` 是否被非 action 路径调用（若是，挂点改在 action handler 层，不动 service）；② dry-run 对比迁移前后 payload（无值时 today、有值保留、显式传入不被覆盖）；③ 确认事务边界仍由 `_atomic(self.ds)` 控制不变 |
+| 验收 | `python d:/filework/test.py --file meta/tests/declaration/test_platform_actions.py`（invoice_date golden 保留）+ `--file meta/tests/declaration/test_default_rules_ratchet.py`（同 commit 上调 `min_count` 到 3 并附迁移证据）+ `python -m meta.tools.domain_tx_bo_gate --strict`（DTBO-17） |
+| 回滚 | revert commit（YAML 规则 + setdefault 恢复） |
+| 风险 | 中（涉及域服务入口；若 `create_from_shipment` 有非 action 调用方，需限定挂点或扩大评估） |
+
+#### 13.14.3 T4 —— `$org.id` 伪变量 TBD
+
+| 项 | 内容 |
+|---|---|
+| 实证事实 | `RuleContext`（`rule_executor.py` L170-190）有 `user_context` 无 `org_id`；`current_user()`（`user_context.py` L26-44）返回 user dict（`g.current_user` / 线程局部），不含稳定 org 字段 |
+| 方案 | 先核查 user dict 是否携带 `org_id`（auth 登录会话写入点）；可取则在 `meta/core/pseudo_variables.py` 增加 `$org.id` 白名单与取值函数（消费 `RuleContext.user_context`，未传入回退 `current_user()` 同 `$user.*` 口径），并加 1 条单测；不可取则维持 TBD，不硬造 |
+| 验收 | `python d:/filework/test.py --file meta/tests/unit/test_default_rule_pseudo_source.py` 新增 `$org.id` 用例；`--check DTBO-17 --strict` |
+| 回滚 | revert commit |
+| 风险 | 低 |
+
+#### 13.14.4 T5 —— DTBO-17 采用率 `target: 10`（当前 2 条）
+
+| 项 | 内容 |
+|---|---|
+| 实证事实 | `meta/config/domain_tx_bo_governance.yaml` `default_rules: {min_count: 2, target: 10}`；当前 `rules:` 中 `type: default` 仅 2 条；候选源 `meta/services` 实测 56 处 `setdefault(`（25 文件），其中 handler 内对 payload 的 `setdefault` 为甜点区（如 `customer_invoice_actions.py` 7 处、`shipment_service.py` 2 处、`sales_quotation_conversion_service.py` 1 处） |
+| 分批（三批 7→4→3） | 每批：① AST 盘点候选（`setdefault` 首参为 payload 字段且走 BO create/update 路径；排除业务推导类）；② 在对应 `meta/schemas/*.yaml` `rules:` 新增 `type: default` 规则（`source_type: constant / pseudo / field`，条件联动加 `condition`）；③ 删 handler 内 setdefault；④ 同 commit 上调 `domain_tx_bo_governance.yaml` `default_rules.min_count` 到实际条数（`test_default_rules_ratchet.py` `MIN_COUNT_FLOOR` 同步）并附迁移证据；⑤ 回归该域测试 |
+| 验收 | 每批 `python -m meta.tools.domain_tx_bo_gate --strict`（DTBO-17）+ `python d:/filework/test.py --file meta/tests/declaration/test_default_rules_ratchet.py` + `--file meta/tests/unit/test_default_rule_trigger_mount.py` |
+| 回滚 | 逐批 revert commit（YAML 规则 + setdefault 恢复 + `min_count` 回退需同 commit 内一致） |
+| 风险 | 中（只迁纯默认值，业务推导 setdefault 不迁；条件联动需 `condition` 校验通过；T3 的 customer_invoice 7 处不计入本项甜点区，归 T3） |
+
+#### 13.14.5 T6 —— `platform_check --actions` 29 条 `expense_*` reason 报错
+
+| 项 | 内容 |
+|---|---|
+| 实证事实 | 29 条 ERROR 分布：`expense_claim` 8 / `expense_budget` 5 / `expense_advance` 4 / `expense_request` 4 / `expense_payment` 3 / `expense_card_transaction` 2 / `expense_policy` 2 / `expense_document_verification` 1；全部为 `meta/schemas/expense_*.yaml` 的 `action_runtime:` 带 `handler:` 但缺 `reason`（`platform_check.py` L469-472 规则「带 handler 的动作未说明为何不能通用执行」）；`platform_baseline.json` 无 expense 条目、`platform_domain_ratchet.json` 无 `actions` 段 → 当前仅 `--actions` 独立报错 |
+| 方案（逐动作二选一） | **(a) 删 handler 交通用执行器**：纯状态推进动作（submit / withdraw / approve / reject / pay 等，需确认 transitions 声明覆盖该动作且无额外业务副作用）；**(b) 补 `reason`**：有业务副作用必须 handler（如预算占用/余额校验/凭证生成），补 1 行说明为何不能通用执行。建议先 (a) 后 (b)，每文件一批 commit |
+| 验收 | `python -m meta.tools.platform_check --actions` 0 ERROR；`python -m meta.tools.domain_tx_bo_gate --strict`（DTBO-13 不受影响）；expense 域相关测试回归（`test.py --file meta/tests/service/.../test_expense_*.py` 按实际文件） |
+| 回滚 | 逐文件 revert commit |
+| 风险 | 低–中（删 handler 前必须确认 transitions 能承接，否则动作不可用；纯补 `reason` 零行为风险） |
 
 
 
