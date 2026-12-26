@@ -146,6 +146,7 @@ action_runtime:
   - action_ref: expense_request.submit
     handler: meta.services.expense_advance_service:submit_request_handler
     description: 提交事前申请（差标/预算前置校验→审批任务或免审）
+    reason: 需做差标/预算前置校验并创建审批任务或免审分支，非通用状态推进
     permission: expense_request:submit
     governance: audit
     idempotent: true
@@ -156,6 +157,7 @@ action_runtime:
   - action_ref: expense_request.withdraw
     handler: meta.services.expense_advance_service:withdraw_request_handler
     description: 撤回事前申请
+    reason: 需校验提交状态并清理关联审批任务，非通用状态推进
     permission: expense_request:withdraw
     governance: audit
     idempotent: true
@@ -166,6 +168,7 @@ action_runtime:
   - action_ref: expense_request.approve
     handler: meta.services.expense_advance_service:approve_request_handler
     description: 批准事前申请
+    reason: 需写审批任务结论并联动事前申请状态，非通用状态推进
     permission: expense_request:approve
     governance: audit
     idempotent: true
@@ -177,6 +180,7 @@ action_runtime:
   - action_ref: expense_request.reject
     handler: meta.services.expense_advance_service:reject_request_handler
     description: 拒绝事前申请
+    reason: 需写审批任务结论与拒绝原因并联动事前申请状态，非通用状态推进
     permission: expense_request:reject
     governance: audit
     idempotent: true

@@ -423,6 +423,7 @@ action_runtime:
   - action_ref: expense_policy.activate
     handler: meta.services.expense_policy_service:activate_policy_handler
     description: 启用费用政策（draft → active）
+    reason: 需校验政策规则完整并推进 draft→active，非通用状态推进
     permission: expense_policy:activate
     governance: audit
     idempotent: true
@@ -433,6 +434,7 @@ action_runtime:
   - action_ref: expense_policy.retire
     handler: meta.services.expense_policy_service:retire_policy_handler
     description: 停用费用政策（active → retired）
+    reason: 需校验在用引用并推进 active→retired，非通用状态推进
     permission: expense_policy:retire
     governance: audit
     idempotent: true

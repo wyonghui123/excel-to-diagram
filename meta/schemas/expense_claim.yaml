@@ -224,6 +224,7 @@ action_runtime:
   - action_ref: expense_claim.submit
     handler: meta.services.expense_service:submit_claim_handler
     description: 提交报销单（校验→政策快照→findings→汇总→审批任务/自动分支）
+    reason: 需跑政策快照/合规 findings/金额汇总并创建审批任务或自动分支，非通用状态推进
     permission: expense_claim:submit
     governance: audit
     idempotent: true
@@ -234,6 +235,7 @@ action_runtime:
   - action_ref: expense_claim.withdraw
     handler: meta.services.expense_service:withdraw_claim_handler
     description: 撤回报销单（submitted/pending_approval → withdrawn）
+    reason: 需按提交状态校验并清理关联审批任务，非通用状态推进
     permission: expense_claim:withdraw
     governance: audit
     idempotent: true
@@ -245,6 +247,7 @@ action_runtime:
   - action_ref: expense_claim.return
     handler: meta.services.expense_service:return_claim_handler
     description: 退回报销单（审批/审计退回 → returned）
+    reason: 需按审批/审计上下文写退回原因并联动状态，非通用状态推进
     permission: expense_claim:return
     governance: audit
     idempotent: true
@@ -256,6 +259,7 @@ action_runtime:
   - action_ref: expense_claim.reject
     handler: meta.services.expense_service:reject_claim_handler
     description: 拒绝报销单（pending_approval/audit_pending → rejected）
+    reason: 需写审批结论与拒绝原因并联动状态，非通用状态推进
     permission: expense_claim:reject
     governance: audit
     idempotent: true
@@ -267,6 +271,7 @@ action_runtime:
   - action_ref: expense_claim.approve
     handler: meta.services.expense_service:approval_decision_handler
     description: 审批通过（按 audit_required 分支 audit_pending / approved）
+    reason: 需按 audit_required 分支决定 audit_pending/approved，非通用状态推进
     permission: expense_claim:approve
     governance: audit
     idempotent: true
@@ -278,6 +283,7 @@ action_runtime:
   - action_ref: expense_claim.audit_actions
     handler: meta.services.expense_service:audit_actions_handler
     description: 审计动作（waive_receipt/adjust_amount/short_pay/return/reject/approve）
+    reason: 需按 waive_receipt/adjust_amount/short_pay/return/reject/approve 多分支处理，非通用状态推进
     permission: expense_claim:audit
     governance: audit
     idempotent: true
@@ -293,6 +299,7 @@ action_runtime:
   - action_ref: expense_claim.recheck
     handler: meta.services.expense_service:recheck_handler
     description: 重跑政策/合规校验（幂等）
+    reason: 需重跑政策/合规校验并写 findings 快照，非通用状态推进
     permission: expense_claim:recheck
     governance: audit
     idempotent: true
@@ -303,6 +310,7 @@ action_runtime:
   - action_ref: expense_claim.ai_review
     handler: meta.services.expense_service:ai_review_handler
     description: 运行 AI 审核建议（只写 source=ai finding，不改变状态）
+    reason: 需调用 AI 审核适配器并只写 source=ai finding，非通用状态推进
     permission: expense_claim:ai_review
     governance: audit
     idempotent: true

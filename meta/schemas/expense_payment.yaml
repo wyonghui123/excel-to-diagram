@@ -533,6 +533,7 @@ action_runtime:
   - action_ref: expense_payment.export
     handler: meta.services.expense_payment_service:export_payment_handler
     description: 导出付款指令（pending → exported，写批次号与导出时间）
+    reason: 需生成付款批次号/导出时间并落批次记录，非通用状态推进
     permission: expense_payment:export
     governance: audit
     idempotent: false
@@ -544,6 +545,7 @@ action_runtime:
   - action_ref: expense_payment.receipt
     handler: meta.services.expense_payment_service:record_payment_receipt_handler
     description: 登记付款回执（exported → paid，写回执流水/时间并推进报销单）
+    reason: 需写回执流水/付款时间并推进关联报销单状态，非通用状态推进
     permission: expense_payment:receipt
     governance: audit
     idempotent: true
@@ -556,6 +558,7 @@ action_runtime:
   - action_ref: expense_payment.cancel
     handler: meta.services.expense_payment_service:cancel_payment_handler
     description: 取消待付款指令（pending → cancelled）
+    reason: 需校验待付款状态并联动取消原因，非通用状态推进
     permission: expense_payment:update
     governance: audit
     idempotent: true
