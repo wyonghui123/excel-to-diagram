@@ -1023,6 +1023,18 @@ rules:
 
 **回滚**：逐条 revert（该条 YAML + 恢复 setdefault）。
 
+> **D3 实施期实证结论（2026-12-26，v1.5 批 2）**：按「不验证挂载点不迁移」纪律实测——
+> ① customer_invoice 7 处 `setdefault('invoice_date', …)` 链路 = handler → 域服务
+> `prepare_header`（invoice_date 为**必填校验**非补默认，input_mixin L76-81）→ 直接
+> INSERT，全链不经 apply_defaults 挂载点；② sales_order `payment_term_id` 已由
+> sales_order.yaml L2297 `defaults:` 段声明（DP-03 机制，guard 拦截器消费），无需迁移；
+> ③ 全量盘点 `meta/services` 141 个含 setdefault 函数，**0 个**走 BO 通用
+> create/update 路径（bo_api `bo.create()` → ActionExecutor 挂载点），处置 (b)
+> 「改选经通用路径字段」**无候选**；④ bo_api 通用路径消费的是 `defaults:` 段
+> （`_apply_create_defaults`）而非 `rules: type=default`，两套机制并存。
+> ⇒ 处置落在 (a)（域服务入口补挂，超出预估需单独评估）与「仅记录不迁移」之间，
+> **实施暂停待用户裁决**；D3 迁移未执行，D4 棘轮 min_count 基线取现存量 2 条。
+
 ##### D4 采用率棘轮（方向与既有基线相反，须显式标注）
 
 **设计**：
