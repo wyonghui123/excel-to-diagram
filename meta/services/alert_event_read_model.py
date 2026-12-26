@@ -23,7 +23,7 @@ PROFILE_TABLE = 'alert_type_profiles'
 
 FILTER_FIELDS = frozenset({
     'alert_type', 'severity', 'status', 'biz_type', 'biz_id', 'source',
-    'alert_key', 'legacy_task_id', 'last_seen_at', 'first_seen_at',
+    'alert_key', 'last_seen_at', 'first_seen_at',
 })
 ORDER_FIELDS = frozenset({
     'last_seen_at', 'first_seen_at', 'occurrences', 'reopen_count', 'id',
@@ -33,7 +33,7 @@ ORDER_FIELDS = frozenset({
 _OUTPUT_FIELDS = (
     'id', 'alert_key', 'alert_type', 'label', 'severity', 'status', 'biz_type',
     'biz_id', 'title', 'assignee_role', 'action_required', 'occurrences',
-    'reopen_count', 'first_seen_at', 'last_seen_at', 'legacy_task_id',
+    'reopen_count', 'first_seen_at', 'last_seen_at',
 )
 
 
@@ -95,7 +95,7 @@ def worklist(ds, filters: Optional[Dict[str, Any]] = None, *,
     sql = (
         'SELECT a.id, a.alert_key, a.alert_type, a.severity, a.status, '
         'a.biz_type, a.biz_id, a.title, a.occurrences, a.reopen_count, '
-        'a.first_seen_at, a.last_seen_at, a.legacy_task_id%s, '
+        'a.first_seen_at, a.last_seen_at%s, '
         'p.assignee_role, p.is_action_required AS action_required, '
         'p.severity AS profile_severity '
         'FROM alert_events a '

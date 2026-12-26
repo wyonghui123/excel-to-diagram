@@ -59839,10 +59839,10 @@
         "meta/tests/service/transition/test_transition_all.py"
       ],
       "last_change": {
-        "commit": "b03633e7",
-        "date": "2026-12-25",
+        "commit": "ef7a22d7",
+        "date": "2026-12-26",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(ptom): execute M3 migration batch for task_kind cleanup and legacy aux guard"
+        "subject": "feat(ptom): S5 task_kind 24 告警值退役 + alert_type 枚举真值门禁 + v696 [pm-authorized]"
       },
       "bypass": [
         "status_update@meta/services/customer_credit/release_service.py:376",
@@ -59886,10 +59886,10 @@
         "meta/tests/service/transition/test_transition_all.py"
       ],
       "last_change": {
-        "commit": "b03633e7",
-        "date": "2026-12-25",
+        "commit": "ef7a22d7",
+        "date": "2026-12-26",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(ptom): execute M3 migration batch for task_kind cleanup and legacy aux guard"
+        "subject": "feat(ptom): S5 task_kind 24 告警值退役 + alert_type 枚举真值门禁 + v696 [pm-authorized]"
       },
       "bypass": [
         "status_update@meta/services/customer_credit/release_service.py:376",
@@ -59932,10 +59932,10 @@
         "meta/tests/service/transition/test_transition_all.py"
       ],
       "last_change": {
-        "commit": "b03633e7",
-        "date": "2026-12-25",
+        "commit": "ef7a22d7",
+        "date": "2026-12-26",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(ptom): execute M3 migration batch for task_kind cleanup and legacy aux guard"
+        "subject": "feat(ptom): S5 task_kind 24 告警值退役 + alert_type 枚举真值门禁 + v696 [pm-authorized]"
       },
       "bypass": [
         "status_update@meta/services/customer_credit/release_service.py:376",
@@ -59979,10 +59979,10 @@
         "meta/tests/service/transition/test_transition_all.py"
       ],
       "last_change": {
-        "commit": "b03633e7",
-        "date": "2026-12-25",
+        "commit": "ef7a22d7",
+        "date": "2026-12-26",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(ptom): execute M3 migration batch for task_kind cleanup and legacy aux guard"
+        "subject": "feat(ptom): S5 task_kind 24 告警值退役 + alert_type 枚举真值门禁 + v696 [pm-authorized]"
       },
       "bypass": [
         "status_update@meta/services/customer_credit/release_service.py:376",
@@ -60029,10 +60029,10 @@
         "meta/tests/service/transition/test_transition_all.py"
       ],
       "last_change": {
-        "commit": "b03633e7",
-        "date": "2026-12-25",
+        "commit": "ef7a22d7",
+        "date": "2026-12-26",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(ptom): execute M3 migration batch for task_kind cleanup and legacy aux guard"
+        "subject": "feat(ptom): S5 task_kind 24 告警值退役 + alert_type 枚举真值门禁 + v696 [pm-authorized]"
       },
       "bypass": [
         "status_update@meta/services/customer_credit/release_service.py:376",
@@ -60076,10 +60076,10 @@
         "meta/tests/service/transition/test_transition_all.py"
       ],
       "last_change": {
-        "commit": "b03633e7",
-        "date": "2026-12-25",
+        "commit": "ef7a22d7",
+        "date": "2026-12-26",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(ptom): execute M3 migration batch for task_kind cleanup and legacy aux guard"
+        "subject": "feat(ptom): S5 task_kind 24 告警值退役 + alert_type 枚举真值门禁 + v696 [pm-authorized]"
       },
       "bypass": [
         "status_update@meta/services/customer_credit/release_service.py:376",
@@ -60123,10 +60123,10 @@
         "meta/tests/service/transition/test_transition_all.py"
       ],
       "last_change": {
-        "commit": "b03633e7",
-        "date": "2026-12-25",
+        "commit": "ef7a22d7",
+        "date": "2026-12-26",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(ptom): execute M3 migration batch for task_kind cleanup and legacy aux guard"
+        "subject": "feat(ptom): S5 task_kind 24 告警值退役 + alert_type 枚举真值门禁 + v696 [pm-authorized]"
       },
       "bypass": [
         "status_update@meta/services/customer_credit/release_service.py:376",
@@ -60173,10 +60173,10 @@
         "meta/tests/service/transition/test_transition_all.py"
       ],
       "last_change": {
-        "commit": "b03633e7",
-        "date": "2026-12-25",
+        "commit": "ef7a22d7",
+        "date": "2026-12-26",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(ptom): execute M3 migration batch for task_kind cleanup and legacy aux guard"
+        "subject": "feat(ptom): S5 task_kind 24 告警值退役 + alert_type 枚举真值门禁 + v696 [pm-authorized]"
       },
       "bypass": [
         "status_update@meta/services/customer_credit/release_service.py:376",
@@ -60223,10 +60223,10 @@
         "meta/tests/service/transition/test_transition_all.py"
       ],
       "last_change": {
-        "commit": "b03633e7",
-        "date": "2026-12-25",
+        "commit": "ef7a22d7",
+        "date": "2026-12-26",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(ptom): execute M3 migration batch for task_kind cleanup and legacy aux guard"
+        "subject": "feat(ptom): S5 task_kind 24 告警值退役 + alert_type 枚举真值门禁 + v696 [pm-authorized]"
       },
       "bypass": [
         "status_update@meta/services/customer_credit/release_service.py:376",
@@ -60270,10 +60270,10 @@
         "meta/tests/service/transition/test_transition_all.py"
       ],
       "last_change": {
-        "commit": "b03633e7",
-        "date": "2026-12-25",
+        "commit": "ef7a22d7",
+        "date": "2026-12-26",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(ptom): execute M3 migration batch for task_kind cleanup and legacy aux guard"
+        "subject": "feat(ptom): S5 task_kind 24 告警值退役 + alert_type 枚举真值门禁 + v696 [pm-authorized]"
       },
       "bypass": [
         "status_update@meta/services/customer_credit/release_service.py:376",
@@ -60317,10 +60317,10 @@
         "meta/tests/service/transition/test_transition_all.py"
       ],
       "last_change": {
-        "commit": "b03633e7",
-        "date": "2026-12-25",
+        "commit": "ef7a22d7",
+        "date": "2026-12-26",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(ptom): execute M3 migration batch for task_kind cleanup and legacy aux guard"
+        "subject": "feat(ptom): S5 task_kind 24 告警值退役 + alert_type 枚举真值门禁 + v696 [pm-authorized]"
       },
       "bypass": [
         "status_update@meta/services/customer_credit/release_service.py:376",
@@ -60367,10 +60367,10 @@
         "meta/tests/service/transition/test_transition_all.py"
       ],
       "last_change": {
-        "commit": "b03633e7",
-        "date": "2026-12-25",
+        "commit": "ef7a22d7",
+        "date": "2026-12-26",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(ptom): execute M3 migration batch for task_kind cleanup and legacy aux guard"
+        "subject": "feat(ptom): S5 task_kind 24 告警值退役 + alert_type 枚举真值门禁 + v696 [pm-authorized]"
       },
       "bypass": [
         "status_update@meta/services/customer_credit/release_service.py:376",
@@ -60414,10 +60414,10 @@
         "meta/tests/service/transition/test_transition_all.py"
       ],
       "last_change": {
-        "commit": "b03633e7",
-        "date": "2026-12-25",
+        "commit": "ef7a22d7",
+        "date": "2026-12-26",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(ptom): execute M3 migration batch for task_kind cleanup and legacy aux guard"
+        "subject": "feat(ptom): S5 task_kind 24 告警值退役 + alert_type 枚举真值门禁 + v696 [pm-authorized]"
       },
       "bypass": [
         "status_update@meta/services/customer_credit/release_service.py:376",
@@ -60464,10 +60464,10 @@
         "meta/tests/service/transition/test_transition_all.py"
       ],
       "last_change": {
-        "commit": "b03633e7",
-        "date": "2026-12-25",
+        "commit": "ef7a22d7",
+        "date": "2026-12-26",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(ptom): execute M3 migration batch for task_kind cleanup and legacy aux guard"
+        "subject": "feat(ptom): S5 task_kind 24 告警值退役 + alert_type 枚举真值门禁 + v696 [pm-authorized]"
       },
       "bypass": [
         "status_update@meta/services/customer_credit/release_service.py:376",
@@ -60511,10 +60511,10 @@
         "meta/tests/service/transition/test_transition_all.py"
       ],
       "last_change": {
-        "commit": "b03633e7",
-        "date": "2026-12-25",
+        "commit": "ef7a22d7",
+        "date": "2026-12-26",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(ptom): execute M3 migration batch for task_kind cleanup and legacy aux guard"
+        "subject": "feat(ptom): S5 task_kind 24 告警值退役 + alert_type 枚举真值门禁 + v696 [pm-authorized]"
       },
       "bypass": [
         "status_update@meta/services/customer_credit/release_service.py:376",
@@ -60561,10 +60561,10 @@
         "meta/tests/service/transition/test_transition_all.py"
       ],
       "last_change": {
-        "commit": "b03633e7",
-        "date": "2026-12-25",
+        "commit": "ef7a22d7",
+        "date": "2026-12-26",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(ptom): execute M3 migration batch for task_kind cleanup and legacy aux guard"
+        "subject": "feat(ptom): S5 task_kind 24 告警值退役 + alert_type 枚举真值门禁 + v696 [pm-authorized]"
       },
       "bypass": [
         "status_update@meta/services/customer_credit/release_service.py:376",
@@ -60608,10 +60608,10 @@
         "meta/tests/service/transition/test_transition_all.py"
       ],
       "last_change": {
-        "commit": "b03633e7",
-        "date": "2026-12-25",
+        "commit": "ef7a22d7",
+        "date": "2026-12-26",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(ptom): execute M3 migration batch for task_kind cleanup and legacy aux guard"
+        "subject": "feat(ptom): S5 task_kind 24 告警值退役 + alert_type 枚举真值门禁 + v696 [pm-authorized]"
       },
       "bypass": [
         "status_update@meta/services/customer_credit/release_service.py:376",
@@ -60658,10 +60658,10 @@
         "meta/tests/service/transition/test_transition_all.py"
       ],
       "last_change": {
-        "commit": "b03633e7",
-        "date": "2026-12-25",
+        "commit": "ef7a22d7",
+        "date": "2026-12-26",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(ptom): execute M3 migration batch for task_kind cleanup and legacy aux guard"
+        "subject": "feat(ptom): S5 task_kind 24 告警值退役 + alert_type 枚举真值门禁 + v696 [pm-authorized]"
       },
       "bypass": [
         "status_update@meta/services/customer_credit/release_service.py:376",
@@ -60704,10 +60704,10 @@
         "meta/tests/service/transition/test_transition_all.py"
       ],
       "last_change": {
-        "commit": "b03633e7",
-        "date": "2026-12-25",
+        "commit": "ef7a22d7",
+        "date": "2026-12-26",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(ptom): execute M3 migration batch for task_kind cleanup and legacy aux guard"
+        "subject": "feat(ptom): S5 task_kind 24 告警值退役 + alert_type 枚举真值门禁 + v696 [pm-authorized]"
       },
       "bypass": [
         "status_update@meta/services/customer_credit/release_service.py:376",
@@ -60754,10 +60754,10 @@
         "meta/tests/service/transition/test_transition_all.py"
       ],
       "last_change": {
-        "commit": "b03633e7",
-        "date": "2026-12-25",
+        "commit": "ef7a22d7",
+        "date": "2026-12-26",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(ptom): execute M3 migration batch for task_kind cleanup and legacy aux guard"
+        "subject": "feat(ptom): S5 task_kind 24 告警值退役 + alert_type 枚举真值门禁 + v696 [pm-authorized]"
       },
       "bypass": [
         "status_update@meta/services/customer_credit/release_service.py:376",
@@ -60801,10 +60801,10 @@
         "meta/tests/service/transition/test_transition_all.py"
       ],
       "last_change": {
-        "commit": "b03633e7",
-        "date": "2026-12-25",
+        "commit": "ef7a22d7",
+        "date": "2026-12-26",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(ptom): execute M3 migration batch for task_kind cleanup and legacy aux guard"
+        "subject": "feat(ptom): S5 task_kind 24 告警值退役 + alert_type 枚举真值门禁 + v696 [pm-authorized]"
       },
       "bypass": [
         "status_update@meta/services/customer_credit/release_service.py:376",
@@ -60851,10 +60851,10 @@
         "meta/tests/service/transition/test_transition_all.py"
       ],
       "last_change": {
-        "commit": "b03633e7",
-        "date": "2026-12-25",
+        "commit": "ef7a22d7",
+        "date": "2026-12-26",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(ptom): execute M3 migration batch for task_kind cleanup and legacy aux guard"
+        "subject": "feat(ptom): S5 task_kind 24 告警值退役 + alert_type 枚举真值门禁 + v696 [pm-authorized]"
       },
       "bypass": [
         "status_update@meta/services/customer_credit/release_service.py:376",
@@ -60901,10 +60901,10 @@
         "meta/tests/service/transition/test_transition_all.py"
       ],
       "last_change": {
-        "commit": "b03633e7",
-        "date": "2026-12-25",
+        "commit": "ef7a22d7",
+        "date": "2026-12-26",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(ptom): execute M3 migration batch for task_kind cleanup and legacy aux guard"
+        "subject": "feat(ptom): S5 task_kind 24 告警值退役 + alert_type 枚举真值门禁 + v696 [pm-authorized]"
       },
       "bypass": [
         "status_update@meta/services/customer_credit/release_service.py:376",
@@ -60951,10 +60951,10 @@
         "meta/tests/service/transition/test_transition_all.py"
       ],
       "last_change": {
-        "commit": "b03633e7",
-        "date": "2026-12-25",
+        "commit": "ef7a22d7",
+        "date": "2026-12-26",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(ptom): execute M3 migration batch for task_kind cleanup and legacy aux guard"
+        "subject": "feat(ptom): S5 task_kind 24 告警值退役 + alert_type 枚举真值门禁 + v696 [pm-authorized]"
       },
       "bypass": [
         "status_update@meta/services/customer_credit/release_service.py:376",

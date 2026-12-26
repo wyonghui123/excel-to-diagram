@@ -481,22 +481,6 @@ fields:
       fieldGroup: 处理
       fieldGroupPosition: 70
 
-  - id: legacy_task_id
-    name: 旧任务回链
-    type: string
-    db_column: legacy_task_id
-    nullable: true
-    max_length: 200
-    description: 迁移回链（旧 tasks.id；唯一投影依据，1 个版本后清理）
-    semantics:
-      meaning: 旧任务迁移回链
-      searchable: true
-      data_category: code
-    ui:
-      widget: input
-      fieldGroup: 关联
-      fieldGroupPosition: 40
-
   - id: created_by
     name: 创建人
     type: string

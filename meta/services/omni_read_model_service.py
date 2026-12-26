@@ -382,7 +382,7 @@ class OmniReadModelService:
                 continue
             title = event.get('title')
             description = payload.get('description') or title
-            task_id = event.get('legacy_task_id') or event.get('alert_key')
+            task_id = event.get('alert_key')
             result.append({
                 'source': 'alert_event', 'id': event.get('id'),
                 'alert_event_id': event.get('id'), 'task_id': task_id,

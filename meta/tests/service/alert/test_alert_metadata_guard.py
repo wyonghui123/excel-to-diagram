@@ -146,6 +146,9 @@ def test_read_model_whitelist_subset_of_schema_fields():
     from meta.core.schema_metadata import schema_field_names
     from meta.services import alert_event_read_model as rm
     fields = set(schema_field_names('alert_event'))
+    # v697 收尾：legacy_task_id 回链列已从 schema / 读模型全链路移除
+    assert 'legacy_task_id' not in fields
+    assert 'legacy_task_id' not in rm.FILTER_FIELDS
     assert set(rm.FILTER_FIELDS) <= fields, rm.FILTER_FIELDS - fields
     assert set(rm.ORDER_FIELDS) <= fields, rm.ORDER_FIELDS - fields
     # 输出字段 = schema 字段 + profile JOIN 派生字段

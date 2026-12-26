@@ -1,5 +1,5 @@
 -- 自动生成的 Schema
--- 生成时间: 2026-12-26 18:14:08.013553
+-- 生成时间: 2026-12-26 20:22:03.271904
 
 -- 应计规则: 假期应计规则（频率、授予量、基数、工龄分档、折算、年度上限）
 CREATE TABLE IF NOT EXISTS absence_accrual_rules (
@@ -288,7 +288,6 @@ CREATE TABLE IF NOT EXISTS alert_events (
     acknowledged_at DATETIME,
     resolved_by VARCHAR(100),
     resolved_at DATETIME,
-    legacy_task_id VARCHAR(200),
     created_by VARCHAR(100),
     updated_by VARCHAR(100),
     created_at DATETIME,

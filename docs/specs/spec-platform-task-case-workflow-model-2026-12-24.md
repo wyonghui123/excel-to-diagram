@@ -1,6 +1,6 @@
 # 平台流程/任务/案例/事件对象模型单一事实规格（PTOM，v1，2026-12-24）
 
-> 状态：**已完成**（基线 main `7f09f069`，2026-12-24；M0–M3 / J0–J5 / S1–S5 全部落地并提交，2026-12-26，终态核对见附录 T）
+> 状态：**已完成**（基线 main `7f09f069`，2026-12-24；M0–M3 / J0–J5 / S1–S5 全部落地并提交，2026-12-26，终态核对见附录 T，S5 投影清理收尾见附录 U）
 > 性质：把平台「流程 / 任务 / 步骤 / 派工包 / 案例 / 审批 / 事件」这一层的对象边界、命名、单一事实与入口收敛细化为可实施、可守卫的分批规格。
 > 边界：**不新增业务表、不新增 DDL、不改库存/财务过账、不改任务执行语义与审批决策语义**；只做对象归属收敛、术语统一、入口收口、注册表/守卫/测试补齐。涉及字段/枚举变更的批次单独立项并附 migration。
 > 关联：
@@ -1529,7 +1529,7 @@ python d:\filework\test.py --file meta/tests/architecture/test_ptom_gate.py,meta
 
 ### 15.7 风险与实施注意
 
-1. **存量 tasks 只读投影保留 1 个版本**：S5 只删枚举/CHECK/旧 profile 行，**不物理删 `tasks` 行**；下个版本评审清理（清理前导出审计快照）；`legacy_task_id`/`inputs` 临时键 S5 后不再作为查询维度（R11）。
+1. **存量 tasks 只读投影保留 1 个版本**：S5 只删枚举/CHECK/旧 profile 行，**不物理删 `tasks` 行**；下个版本评审清理（清理前导出审计快照）；`legacy_task_id`/`inputs` 临时键 S5 后不再作为查询维度（R11）。**（v697 收尾：dev 只读诊断 24 值行 = 0；`legacy_task_id` 回链列已归档并删除、读侧移除该字段，见附录 U）**
 2. **幂等键不变**：所有写者沿用原 `code`（= `tasks.id`）作 `alert_key`；回填以 `tasks.id` 为键；变更 `alert_key` 生成算法=破坏幂等，评审需单独决议。
 3. **无写者 8 值**（`atp_calibrate` 等）随 S1 入 `alert_type_profiles`（`action_required=false` 初值）与枚举，S5 从 `task_kind` 删除；无存量迁移风险。
 4. **通知不重复**：`AlertEventService.report` 写 `change_events` 走既有 `change_event_dispatcher/worker` 投递，不再另建通知表；若原写者已发通知/事件需在 S3 对照去重（逐写者检查 `change_events`/outbox 调用）。
@@ -2044,7 +2044,35 @@ python d:\filework\test.py --file meta/tests/architecture/test_ptom_gate.py,meta
 
 ### T.4 明确延后 / 不在本规格范围
 
-- 存量 `tasks` 24 值只读投影行清理（下一版本评审，不物理删行；§15.7.1）。
-- 明确延后项：flapping 抑制、告警→incident/SLA 升级、通知编排配置化、多级流程审批（§16.4）。
-- 需单独立项的 migration：`asset_tasks` 主键对齐（现为永久 `pk_exception`）、`project_tasks` 与 `tasks` 合并（须先推翻附录 Q 结论）。
+- ~~存量 `tasks` 24 值只读投影行清理~~ → **已完成（2026-12-26，见附录 U / v697）**：dev 库只读诊断 24 值 tasks 行 = 0，v696 收口 CHECK 后不可再生；收尾实际清理对象为 `alert_events.legacy_task_id` 回链列与读模型回链字段。
+- 明确延后项：flapping 抑制、告警→incident/SLA 升级、通知编排配置化、多级流程审批（§16.4；必要性分析结论：现有通知规则/SLA/审批链能力可复用，暂不新增表与字段）。
+- 需单独立项的 migration：`asset_tasks` 主键对齐（现为永久 `pk_exception`，`asset_task_id` 全仓零引用，维持例外）、`project_tasks` 与 `tasks` 合并（须先推翻附录 Q 结论）。
 - 仓内与本规格无关的既有失败/在途状态（如 `ssot_lint --fast` 其它域项）不属本规格收尾范围。
+
+## 附录 U：S5 投影清理收尾 —— v697（2026-12-26）
+
+### U.1 现状判定（只读诊断）
+
+- dev 库 `tasks.task_kind IN (24 值)` 行数 = **0**（`mode=ro` 只读查询，24 值取自 `v696.RETIRED_TASK_KIND_VALUES`）；v696 迁移完成后 `tasks.task_kind` CHECK 收口为 29 保留值，24 值行不可再生。
+- 读侧已全部切至 `AlertEventReadModel`；残留的兼容债是 `alert_events.legacy_task_id` 列及读模型/omni 列表对它的读取（§15.7.1「1 个版本后清理」）。
+
+### U.2 改动清单
+
+| # | 改动 | 说明 |
+|---|---|---|
+| U1 | `meta/schemas/alert_event.yaml` 删除 `legacy_task_id` 字段；重放 `generated_schema.sql` / `generated_schema_pg.sql` | DDL 仅少 `legacy_task_id VARCHAR(200)` 一行 |
+| U2 | `meta/services/alert_event_read_model.py`：`FILTER_FIELDS` / `_OUTPUT_FIELDS` / SELECT 移除 `legacy_task_id`；`meta/services/omni_read_model_service.py` 告警工作项 `task_id` 改取 `alert_key` | 不再以回链列作为查询维度/输出字段 |
+| U3 | 新增 `meta/migrations/v697__retire_alert_event_legacy_task_id.py` | `requires_tables=['alert_events']`、`prerequisites=['v696__task_kind_channel_alert_retire']`；先把 `(alert_key, legacy_task_id, tenant_id)` 回链映射导出到 DB 同目录 `legacy_alert_task_link_archive.json`（仅存在回链行时写入，`[ALLOW_DESTRUCTIVE]` 标注）→ `ALTER TABLE alert_events DROP COLUMN legacy_task_id`；幂等（列不存在 `[SKIP]`）；`rollback` 重新加列并按快照回填；`verify` 断言列不存在、archive 结构合法、tasks 无 24 值投影行；`migrate_pg` 走 PG shim（`DROP COLUMN IF EXISTS`） |
+| U4 | 测试 `meta/tests/migrations/test_v697_retire_alert_event_legacy_task_id.py`（9 用例）+ `meta/core/db_backends.py` `SQLITE_ONLY_TESTS` / `PG_SQLITE_ONLY_TEST_REASONS` 登记 + `test_alert_metadata_guard.py` 增 schema/读模型无 `legacy_task_id` 断言 | 覆盖归档/删除/幂等/无回链不写快照/回滚回填/内存 `migrate_conn`/verify 失败路径/损坏快照/缺库/常量一致 |
+
+### U.3 验收（2026-12-26）
+
+- 新增/迁移/告警套件：`test_v697` + `test_v694` + `test_v695` + `test_v696` + `test_alert_metadata_guard` + `test_alert_event_service` → **58 passed / 0 failed**。
+- omni/边界守卫：`test_omni_read_model_service` + `test_omni_read_model_views` + `test_omni_ssot_guard` + `test_ptom_object_boundary_guard` → **55 passed / 0 failed**。
+- 门禁：`sync_schema --check --against snapshot --tracked-only`、`declaration_gate`、`schema_lint`、`ptom_gate --strict`、`migration_lint`（0 FAIL / 27 WARN 存量）、`lint_tests --changed --sqlite-patterns --fail-on medium` 全部通过。
+
+### U.4 说明
+
+- 历史迁移 v694/v695 不改：v694 建表仍含 `legacy_task_id`，v695 回填并 verify 该列；v697 在其后执行归档并删列，全链 `v694 → v695 → v696 → v697` 顺序验证通过（各迁移 verify 在自身执行后立即调用）。
+- 既有环境若 `alert_events` 有回填行，回链映射会落入 DB 目录的 `legacy_alert_task_link_archive.json` 审计快照；dev 库当前尚未应用 v694+，首次应用后无历史投影行、不会生成快照文件。
+- 生成物联动：删除 schema 字段后已用 `python -m meta.tools.rule_catalog --write` 重放 `meta/generated/rule_catalog.json`（total=2017，digest=302c5561b18b）。
