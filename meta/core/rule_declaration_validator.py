@@ -15,6 +15,8 @@
           （WARNING 报告：RULE_OVERLAP_SUSPECT / RULE_OVERLAP_UNKNOWN）
   生命周期 RULE_EFFECTIVE_DATE_INVALID / RULE_EFFECTIVE_RANGE_INVALID /
           RULE_DRY_RUN_INVALID
+  默认值  RULE_DEFAULT_TRIGGER_INVALID（D1）/
+          RULE_DEFAULT_SOURCE_TYPE_INVALID / RULE_DEFAULT_PSEUDO_UNKNOWN（D2）
   聚合    RULE_COMBINE_MODE_INVALID / RULE_KEY_INVALID
   约束    RULE_HOLD_RELEASE_MISSING
   锚点    RULE_ANCHOR_INVALID / RULE_ANCHOR_FIELD_UNKNOWN
@@ -73,6 +75,7 @@ from meta.core.rule_overlap_check import (
     find_overlaps,
 )
 from meta.core.rule_keys import bo_yaml_key
+from meta.core.pseudo_variables import PSEUDO_VARIABLES
 from meta.core.rule_scenarios import SCENARIOS
 from meta.core.rule_type_registry import RULE_TYPE_SPECS, allowed_fields_for
 from meta.core.safe_expr_evaluator import validate_expression
@@ -602,6 +605,53 @@ def validate_default_rule_triggers(
                     '声明即不生效）'
                     % (rule_key, getattr(trig, 'value', trig),
                        getattr(trig, 'value', trig))))
+    return errors
+
+
+#: DTBO-17 D2：DEFAULT 规则 source_type 白名单（与 DefaultExecutor._resolve_source
+#: 实际分支一一对应；白名单外值运行期 warning + 返回 None，声明即不生效）。
+DEFAULT_ALLOWED_SOURCE_TYPES = frozenset({
+    'constant', 'field', 'expression', 'cross_object', 'pseudo',
+})
+
+
+def validate_default_rule_sources(
+        objects: Optional[Iterable[Any]] = None) -> List[DeclarationError]:
+    """DEFAULT 规则 source_type / pseudo 变量校验（DTBO-17 D2 / spec §13.13.1）。
+
+    1. ``source_type`` 必须在
+       ``{constant, field, expression, cross_object, pseudo}`` 内
+       （运行期未知值仅 warning + None，声明即「写了不生效」，加载期拦截）；
+    2. ``source_type: pseudo`` 的 ``source_value`` 必须以 ``$`` 开头且在
+       :data:`meta.core.pseudo_variables.PSEUDO_VARIABLES` 白名单内
+       （未知 ``$foo`` 运行期原样返回，声明期拦截避免静默错误值）。
+    """
+    errors: List[DeclarationError] = []
+    for meta_object in _objects(objects):
+        object_id = str(getattr(meta_object, 'id', '') or '')
+        for rule in (getattr(meta_object, 'rules', None) or []):
+            if getattr(rule, 'rule_type', None) != RuleType.DEFAULT:
+                continue
+            source_type = str(getattr(rule, 'source_type', '') or 'constant') \
+                .strip().lower()
+            source_value = getattr(rule, 'source_value', '')
+            if source_type not in DEFAULT_ALLOWED_SOURCE_TYPES:
+                rule_key = bo_yaml_key(object_id, getattr(rule, 'id', ''))
+                errors.append(DeclarationError(
+                    'RULE_DEFAULT_SOURCE_TYPE_INVALID', object_id,
+                    '%s：source_type=%r 不在白名单 [constant/field/expression/'
+                    'cross_object/pseudo] 内（运行期将解析为空值）'
+                    % (rule_key, source_type)))
+                continue
+            if source_type != 'pseudo':
+                continue
+            text = str(source_value or '').strip()
+            if text not in PSEUDO_VARIABLES:
+                rule_key = bo_yaml_key(object_id, getattr(rule, 'id', ''))
+                errors.append(DeclarationError(
+                    'RULE_DEFAULT_PSEUDO_UNKNOWN', object_id,
+                    '%s：pseudo source_value=%r 不在伪变量白名单 %s 内'
+                    % (rule_key, text, sorted(PSEUDO_VARIABLES))))
     return errors
 
 
@@ -1215,6 +1265,9 @@ def validate_all(
     # [DTBO-17 D1 2026-12-26] DEFAULT 规则 triggers 白名单：无挂载点的
     # 触发时机（如 after_save）加载期报错，不静默忽略（触发陷阱防线）。
     errors.extend(validate_default_rule_triggers(target))
+    # [DTBO-17 D2 2026-12-26] DEFAULT 规则 source_type 白名单 + pseudo
+    # 变量白名单：未知取值来源/伪变量加载期报错（防「写了不生效」）。
+    errors.extend(validate_default_rule_sources(target))
     # [Rule Model M6a-3 2026-11-10] 传入对象字段表：度量的 inputs 必须
     # 是「已声明度量」或「该对象字段」，加载期即可拦下拼写错误。
     known_fields = {
