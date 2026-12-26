@@ -1,5 +1,5 @@
 {
-  "generated_at": "2026-12-25T23:06:35",
+  "generated_at": "2026-12-26T09:35:07",
   "source": "scripts/update_duration_baseline.py 合并 test_temp\\test_durations.json（并集，保留未覆盖旧值）",
   "threshold_seconds": 20.0,
   "top_n": 0,
@@ -1187,7 +1187,7 @@
     "meta/tests/test_import_export_export_api.py": 33.45,
     "meta/tests/test_import_export_import_api.py": 26.39,
     "meta/tests/test_import_export_structure_api.py": 6.46,
-    "meta/tests/test_layering_contract.py": 16.48,
+    "meta/tests/test_layering_contract.py": 34.93,
     "meta/tests/test_masterdata_wms.py": 2.88,
     "meta/tests/test_mes_masterdata.py": 13.01,
     "meta/tests/test_page_type_contract.py": 0.16,

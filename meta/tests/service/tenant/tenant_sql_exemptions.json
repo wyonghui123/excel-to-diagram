@@ -397,6 +397,33 @@
    "owner": "tenant-guard-governance",
    "expires_at": "2027-06-30",
    "approval": "spec-platform-task-case-workflow-model-2026-12-24 J4"
+  },
+  {
+   "file": "meta/services/alert_event_service.py",
+   "table": "alert_events",
+   "kind": "read",
+   "reason": "按 alert_key / id 读告警事件（行归属由幂等键与租户上下文共同限定）；经 _tenant_scoped_query 走 apply_tenant_scope",
+   "owner": "tenant-guard-governance",
+   "expires_at": "2027-06-30",
+   "approval": "spec-platform-task-case-workflow-model-2026-12-24 S1"
+  },
+  {
+   "file": "meta/services/alert_event_service.py",
+   "table": "alert_events",
+   "kind": "write",
+   "reason": "告警上报/聚合/状态流转写 alert_events（新建/更新均经 tenant_sql_guard 注入租户谓词，状态迁移走 apply_state 单一真源）",
+   "owner": "tenant-guard-governance",
+   "expires_at": "2027-06-30",
+   "approval": "spec-platform-task-case-workflow-model-2026-12-24 S1"
+  },
+  {
+   "file": "meta/services/alert_event_read_model.py",
+   "table": "alert_events",
+   "kind": "read",
+   "reason": "告警读模型 worklist/find_by_biz/summary 白名单查询（均经 _tenant_scoped_query 走 apply_tenant_scope）",
+   "owner": "tenant-guard-governance",
+   "expires_at": "2027-06-30",
+   "approval": "spec-platform-task-case-workflow-model-2026-12-24 S1"
   }
  ],
  "legacy_scripts": [

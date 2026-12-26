@@ -1,0 +1,83 @@
+# -*- coding: utf-8 -*-
+"""告警类型配置（L0）：profile 读取 / 告警上报校验。
+
+真源：``alert_type_profiles``（声明式配置，见 meta/schemas/alert_type_profile.yaml，
+PTOM S1，spec §15.2.2）。
+
+口径（与 ``meta.core.task_kind_profile`` 同构，spec §15.2.2 L1387）:
+  · 缺配置表 / 空 ``alert_type`` 返回中性 profile（无法校验的不误杀）；
+  · 未知告警类型抛 ``ALERT_TYPE_UNKNOWN``；
+  · 已停用（``is_enabled`` 为假）抛 ``ALERT_TYPE_DISABLED``；
+  · ``severity`` 默认值由 ``report()`` 注入落库快照；``is_action_required`` /
+    ``task_priority`` / ``assignee_role`` 仅供通知与工作台策略消费。
+
+分层：本模块属 L0，只依赖 ``meta.core``，不得 import ``meta.services``。
+"""
+
+from typing import Any, Dict, Optional
+
+from meta.core.coercion import is_blank
+from meta.core.tenant_sql_guard import apply_tenant_scope
+
+TABLE = 'alert_type_profiles'
+
+#: 机器可读错误码（服务层转换 AlertEventError 用）
+ALERT_TYPE_UNKNOWN = 'ALERT_TYPE_UNKNOWN'
+ALERT_TYPE_DISABLED = 'ALERT_TYPE_DISABLED'
+
+_NEUTRAL_PROFILE = {
+    'severity': 'minor',
+    'is_action_required': 1,
+    'task_priority': 'P2',
+    'is_enabled': 1,
+}
+
+
+class AlertTypeProfileError(ValueError):
+    """告警类型配置错误；字段与 ``TaskKindProfileError`` 对齐，便于服务层无损转换。"""
+
+    def __init__(self, code: str, message: str,
+                 details: Optional[Dict[str, Any]] = None):
+        super().__init__('[%s] %s' % (code, message))
+        self.code = code
+        self.message = message
+        self.details = details or {}
+
+    def to_dict(self) -> Dict[str, Any]:
+        return {'code': self.code, 'message': self.message,
+                'details': self.details, 'success': False}
+
+
+def _table_exists(ds) -> bool:
+    try:
+        return bool(ds.execute('PRAGMA table_info("%s")' % TABLE).fetchall())
+    except Exception:  # noqa: BLE001 - 精简夹具无 PRAGMA 支持
+        return False
+
+
+def _fetch_all(ds, sql: str, params) -> list:
+    """兼容 DataSource(.query) 与 sqlite3.Connection(.execute) 两种连接。"""
+    query_fn = getattr(ds, 'query', None)
+    if callable(query_fn):
+        return list(query_fn(sql, params))
+    cursor = ds.execute(sql, params)
+    columns = [desc[0] for desc in cursor.description]
+    return [dict(zip(columns, row)) for row in cursor.fetchall()]
+
+
+def load_profile(ds, alert_type: Any) -> Dict[str, Any]:
+    """读告警类型配置；缺表 / 空 type 返回中性 profile，未知 / 停用抛错。"""
+    if is_blank(alert_type) or not _table_exists(ds):
+        return dict(_NEUTRAL_PROFILE)
+    sql, params = apply_tenant_scope(
+        'SELECT * FROM %s WHERE alert_type = ?' % TABLE, [alert_type], TABLE,
+        data_source=ds)
+    rows = _fetch_all(ds, sql, params)
+    if not rows:
+        raise AlertTypeProfileError(ALERT_TYPE_UNKNOWN, '未注册的告警类型',
+                                    {'alert_type': alert_type})
+    profile = rows[0]
+    if not profile.get('is_enabled'):
+        raise AlertTypeProfileError(ALERT_TYPE_DISABLED, '告警类型已停用',
+                                    {'alert_type': alert_type})
+    return profile

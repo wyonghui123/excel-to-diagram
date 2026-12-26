@@ -207,6 +207,19 @@ OVERTIME_RECORD_CONFIRMED = 'overtime.record_confirmed'
 #: 调休额度入账
 COMP_TIME_EARNED = 'comp_time.earned'
 
+# ── [PTOM S1 2026-12-26] 平台统一告警事件（spec-platform-task-case-workflow-model
+#    §15.4.1 / §16.3.1；发布方 = meta.services.alert_event_service）─────────────
+#: 告警新建（report 首次落库，status=open）
+ALERT_TRIGGERED = 'alert.triggered'
+#: 告警重开（终态命中 trigger 走 alert_reopen）
+ALERT_REOPENED = 'alert.reopened'
+#: 告警聚合（命中 open/acknowledged 只增 occurrences）
+ALERT_AGGREGATED = 'alert.aggregated'
+#: 告警自动/人工解决（event_action=resolve 或 transition alert_resolve）
+ALERT_RESOLVED = 'alert.resolved'
+#: 告警确认（event_action=acknowledge 或 transition alert_acknowledge）
+ALERT_ACKNOWLEDGED = 'alert.acknowledged'
+
 #: 全部已知事件名（平台保留 + 仓内现存），用于 lint / 文档 / 可观测
 ALL_EVENTS = frozenset({
     BO_STATUS_CHANGED,
@@ -285,6 +298,11 @@ ALL_EVENTS = frozenset({
     OVERTIME_REQUEST_APPROVED,
     OVERTIME_RECORD_CONFIRMED,
     COMP_TIME_EARNED,
+    ALERT_TRIGGERED,
+    ALERT_REOPENED,
+    ALERT_AGGREGATED,
+    ALERT_RESOLVED,
+    ALERT_ACKNOWLEDGED,
 })
 
 

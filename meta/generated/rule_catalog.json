@@ -8,19 +8,19 @@
     "snapshot": "meta/schemas/.rule_ids_snapshot.json"
   },
   "summary": {
-    "total": 2009,
-    "catalog_digest": "4b8c0b954b7eb428fecb593e1d870937b0d9e381951e8553ee92442705b6ffb3",
+    "total": 2017,
+    "catalog_digest": "302c5561b18bf62e62651dd8b7463c8cd8de36e2456ed2d764a4858b30db4646",
     "by_kind": {
       "action": 280,
       "approval": 31,
       "constraint": 1,
       "default": 2,
-      "deletion": 514,
+      "deletion": 516,
       "doc_effect": 17,
       "guard": 123,
       "numbering": 56,
       "state_field_policy": 456,
-      "state_transition": 504,
+      "state_transition": 510,
       "validation": 10,
       "validations": 15
     },
@@ -29,7 +29,7 @@
       "hcm": 262,
       "inventory": 278,
       "manufacturing": 79,
-      "other": 853,
+      "other": 861,
       "platform": 64,
       "procurement": 170,
       "retail": 57,
@@ -38,10 +38,10 @@
     "by_status": {
       "bypassable": 103,
       "declared_only": 7,
-      "enforced": 1899
+      "enforced": 1907
     },
     "by_layer": {
-      "L1_platform_schema": 2009
+      "L1_platform_schema": 2017
     }
   },
   "rules": [
@@ -1117,6 +1117,267 @@
         "author": "Dev Agent (V061 staging)",
         "subject": "feat(tenancy): M0 tenancy 策略/解释器单入口 + shared 口径修正"
       }
+    },
+    {
+      "id": "alert_event:deletion:restrict",
+      "object_id": "alert_event",
+      "kind": "deletion",
+      "schema": "alert_event.yaml",
+      "path": "deletion_policy",
+      "enabled": true,
+      "status": "enforced",
+      "domain": "other",
+      "layer": "L1_platform_schema",
+      "fingerprint": "58e63820d6dd88c72e35e2ca59a8c07888539e4faf1e61699e684c49e613390a",
+      "summary": {
+        "mode": "restrict"
+      },
+      "consumers": [
+        "meta/services/deletion_service.py:DeletionService",
+        "meta/core/reference_restrict_checker.py:ReferenceRestrictChecker"
+      ],
+      "tests": [
+        "meta/tests/service/deletion/test_deletion_service.py"
+      ],
+      "last_change": {}
+    },
+    {
+      "id": "alert_event:state_transition:alert_acknowledge_alert_event",
+      "object_id": "alert_event",
+      "kind": "state_transition",
+      "schema": "alert_event.yaml",
+      "path": "rules[0]",
+      "enabled": true,
+      "status": "enforced",
+      "domain": "other",
+      "layer": "L1_platform_schema",
+      "fingerprint": "9c79e59568b2befc693ca2460099576f3f2e45be4258a45820e4fe9f3e6005e2",
+      "summary": {
+        "name": "确认告警",
+        "type": "state_transition",
+        "action_ref": "alert_event:alert_acknowledge",
+        "state_field": "status",
+        "from_states": [
+          "open"
+        ],
+        "to_state": "acknowledged",
+        "triggers": [
+          "before_update"
+        ]
+      },
+      "consumers": [
+        "meta/core/state_action.py:apply_state",
+        "meta/core/transition_service.py:TransitionService",
+        "meta/core/rule_executor.py:StateTransitionExecutor"
+      ],
+      "tests": [
+        "meta/tests/service/state/test_state_transition_all.py",
+        "meta/tests/service/transition/test_transition_all.py"
+      ],
+      "last_change": {}
+    },
+    {
+      "id": "alert_event:state_transition:alert_escalate_alert_event",
+      "object_id": "alert_event",
+      "kind": "state_transition",
+      "schema": "alert_event.yaml",
+      "path": "rules[5]",
+      "enabled": true,
+      "status": "enforced",
+      "domain": "other",
+      "layer": "L1_platform_schema",
+      "fingerprint": "b741d47e775007e682f69034a04081bae0d758ca1fac8d31ed29237b294eca60",
+      "summary": {
+        "name": "升级告警",
+        "type": "state_transition",
+        "action_ref": "alert_event:alert_escalate",
+        "state_field": "status",
+        "from_states": [
+          "open"
+        ],
+        "to_state": "acknowledged",
+        "triggers": [
+          "before_update"
+        ]
+      },
+      "consumers": [
+        "meta/core/state_action.py:apply_state",
+        "meta/core/transition_service.py:TransitionService",
+        "meta/core/rule_executor.py:StateTransitionExecutor"
+      ],
+      "tests": [
+        "meta/tests/service/state/test_state_transition_all.py",
+        "meta/tests/service/transition/test_transition_all.py"
+      ],
+      "last_change": {}
+    },
+    {
+      "id": "alert_event:state_transition:alert_expire_alert_event",
+      "object_id": "alert_event",
+      "kind": "state_transition",
+      "schema": "alert_event.yaml",
+      "path": "rules[3]",
+      "enabled": true,
+      "status": "enforced",
+      "domain": "other",
+      "layer": "L1_platform_schema",
+      "fingerprint": "15d672b7390550f9f16441480bdb752b77954291c97a8b7dab2ef3185fdb0b8d",
+      "summary": {
+        "name": "告警过期",
+        "type": "state_transition",
+        "action_ref": "alert_event:alert_expire",
+        "state_field": "status",
+        "from_states": [
+          "open",
+          "acknowledged"
+        ],
+        "to_state": "expired",
+        "triggers": [
+          "before_update"
+        ]
+      },
+      "consumers": [
+        "meta/core/state_action.py:apply_state",
+        "meta/core/transition_service.py:TransitionService",
+        "meta/core/rule_executor.py:StateTransitionExecutor"
+      ],
+      "tests": [
+        "meta/tests/service/state/test_state_transition_all.py",
+        "meta/tests/service/transition/test_transition_all.py"
+      ],
+      "last_change": {}
+    },
+    {
+      "id": "alert_event:state_transition:alert_ignore_alert_event",
+      "object_id": "alert_event",
+      "kind": "state_transition",
+      "schema": "alert_event.yaml",
+      "path": "rules[2]",
+      "enabled": true,
+      "status": "enforced",
+      "domain": "other",
+      "layer": "L1_platform_schema",
+      "fingerprint": "b53b6cbb63bbb7970859a9490311cffc702079395adf8f6c03095ac7a44fbaba",
+      "summary": {
+        "name": "忽略告警",
+        "type": "state_transition",
+        "action_ref": "alert_event:alert_ignore",
+        "state_field": "status",
+        "from_states": [
+          "open",
+          "acknowledged"
+        ],
+        "to_state": "ignored",
+        "triggers": [
+          "before_update"
+        ]
+      },
+      "consumers": [
+        "meta/core/state_action.py:apply_state",
+        "meta/core/transition_service.py:TransitionService",
+        "meta/core/rule_executor.py:StateTransitionExecutor"
+      ],
+      "tests": [
+        "meta/tests/service/state/test_state_transition_all.py",
+        "meta/tests/service/transition/test_transition_all.py"
+      ],
+      "last_change": {}
+    },
+    {
+      "id": "alert_event:state_transition:alert_reopen_alert_event",
+      "object_id": "alert_event",
+      "kind": "state_transition",
+      "schema": "alert_event.yaml",
+      "path": "rules[4]",
+      "enabled": true,
+      "status": "enforced",
+      "domain": "other",
+      "layer": "L1_platform_schema",
+      "fingerprint": "960e45c4240b84461a1abd85fe7fe553340d1b0a6ce0096df066367f8d2b843e",
+      "summary": {
+        "name": "重开告警",
+        "type": "state_transition",
+        "action_ref": "alert_event:alert_reopen",
+        "state_field": "status",
+        "from_states": [
+          "resolved",
+          "ignored",
+          "expired"
+        ],
+        "to_state": "open",
+        "triggers": [
+          "before_update"
+        ]
+      },
+      "consumers": [
+        "meta/core/state_action.py:apply_state",
+        "meta/core/transition_service.py:TransitionService",
+        "meta/core/rule_executor.py:StateTransitionExecutor"
+      ],
+      "tests": [
+        "meta/tests/service/state/test_state_transition_all.py",
+        "meta/tests/service/transition/test_transition_all.py"
+      ],
+      "last_change": {}
+    },
+    {
+      "id": "alert_event:state_transition:alert_resolve_alert_event",
+      "object_id": "alert_event",
+      "kind": "state_transition",
+      "schema": "alert_event.yaml",
+      "path": "rules[1]",
+      "enabled": true,
+      "status": "enforced",
+      "domain": "other",
+      "layer": "L1_platform_schema",
+      "fingerprint": "5cd5a2455f732152f38c5ff9af6d0e715e44bfde284b2f79b4bdc9c797bd9349",
+      "summary": {
+        "name": "解决告警",
+        "type": "state_transition",
+        "action_ref": "alert_event:alert_resolve",
+        "state_field": "status",
+        "from_states": [
+          "open",
+          "acknowledged"
+        ],
+        "to_state": "resolved",
+        "triggers": [
+          "before_update"
+        ]
+      },
+      "consumers": [
+        "meta/core/state_action.py:apply_state",
+        "meta/core/transition_service.py:TransitionService",
+        "meta/core/rule_executor.py:StateTransitionExecutor"
+      ],
+      "tests": [
+        "meta/tests/service/state/test_state_transition_all.py",
+        "meta/tests/service/transition/test_transition_all.py"
+      ],
+      "last_change": {}
+    },
+    {
+      "id": "alert_type_profile:deletion:restrict",
+      "object_id": "alert_type_profile",
+      "kind": "deletion",
+      "schema": "alert_type_profile.yaml",
+      "path": "deletion_policy",
+      "enabled": true,
+      "status": "enforced",
+      "domain": "other",
+      "layer": "L1_platform_schema",
+      "fingerprint": "58e63820d6dd88c72e35e2ca59a8c07888539e4faf1e61699e684c49e613390a",
+      "summary": {
+        "mode": "restrict"
+      },
+      "consumers": [
+        "meta/services/deletion_service.py:DeletionService",
+        "meta/core/reference_restrict_checker.py:ReferenceRestrictChecker"
+      ],
+      "tests": [
+        "meta/tests/service/deletion/test_deletion_service.py"
+      ],
+      "last_change": {}
     },
     {
       "id": "allocation_result:deletion:cascade",

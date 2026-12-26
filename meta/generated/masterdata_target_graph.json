@@ -12172,6 +12172,24 @@
     {
       "category": "transactional",
       "classification": "unclassified",
+      "object": "alert_event",
+      "owner": "",
+      "readonly": false,
+      "role": "",
+      "write_owner": ""
+    },
+    {
+      "category": "configuration",
+      "classification": "master_data",
+      "object": "alert_type_profile",
+      "owner": "masterdata.platform",
+      "readonly": false,
+      "role": "",
+      "write_owner": ""
+    },
+    {
+      "category": "transactional",
+      "classification": "unclassified",
       "object": "allocation_result",
       "owner": "",
       "readonly": false,

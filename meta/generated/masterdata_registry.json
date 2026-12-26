@@ -1,7 +1,7 @@
 {
   "version": 1,
   "scope_version": 1,
-  "object_count": 121,
+  "object_count": 122,
   "objects": [
     {
       "id": "address",
@@ -10,6 +10,24 @@
       "bo_category": "master_data",
       "bo_type": "master_data",
       "kind": "reference",
+      "domain": "platform_reference",
+      "owner": "masterdata.platform",
+      "sharing": "tenant",
+      "temporal_semantics": "",
+      "tenancy": "tenant",
+      "ui_view_config": true,
+      "cde_fields": [],
+      "change_fields": [],
+      "mastered_by": [],
+      "dq_rules": []
+    },
+    {
+      "id": "alert_type_profile",
+      "file_name": "alert_type_profile.yaml",
+      "table_name": "alert_type_profiles",
+      "bo_category": "configuration",
+      "bo_type": "config",
+      "kind": "configuration",
       "domain": "platform_reference",
       "owner": "masterdata.platform",
       "sharing": "tenant",

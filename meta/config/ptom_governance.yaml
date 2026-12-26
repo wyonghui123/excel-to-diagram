@@ -31,7 +31,7 @@ rules:
 layers: [definition, orchestration, execution, closure, event]
 
 scope_patterns:
-  - '^(task|task_.*|warehouse_task|production_task.*|asset_task|workflow.*|task_template|task_kind_profile|work_definition.*|process_instance|journey.*|case.*|service_request.*|work_order.*|project_task.*|change_event|audit_log.*|service_event|task_event|task_worklog)$'
+  - '^(task|task_.*|warehouse_task|production_task.*|asset_task|workflow.*|task_template|task_kind_profile|alert_type_profile|work_definition.*|process_instance|journey.*|case.*|service_request.*|work_order.*|alert_event|project_task.*|change_event|audit_log.*|service_event|task_event|task_worklog)$'
 
 # 作用域内对象结构声明（§11.1 archetype + §11.2 OC-01/02）
 objects:
@@ -40,6 +40,7 @@ objects:
   task_template: {layer: definition, archetype: definition, id_strategy: string_uuid, extension_profile: definition}
   journey_template_item: {layer: definition, archetype: definition, id_strategy: auto_int, extension_profile: definition}
   task_kind_profile: {layer: definition, archetype: definition, id_strategy: string_uuid, extension_profile: definition}
+  alert_type_profile: {layer: definition, archetype: definition, id_strategy: auto_int, no_fsm: true, extension_profile: definition}
   work_definition: {layer: definition, archetype: definition, id_strategy: string_uuid, extension_profile: definition}
   work_definition_item_requirement: {layer: definition, archetype: definition, id_strategy: string_uuid, extension_profile: definition}
   work_definition_operation: {layer: definition, archetype: definition, id_strategy: string_uuid, extension_profile: definition}
@@ -72,6 +73,8 @@ objects:
   service_request_line: {layer: closure, archetype: closure_document, id_strategy: auto_int, no_fsm: true, extension_profile: closure}
   work_order: {layer: closure, archetype: closure_document, id_strategy: auto_int, extension_profile: closure}
   work_order_component: {layer: closure, archetype: closure_document, id_strategy: auto_int, no_fsm: true, extension_profile: closure}
+  # 平台统一告警事实（S1；终态语义由服务层 TERMINAL_STATES 承载，不标 terminal）
+  alert_event: {layer: closure, archetype: closure_document, id_strategy: auto_int, extension_profile: closure}
   work_order_cost: {layer: closure, archetype: closure_document, id_strategy: auto_int, no_fsm: true, extension_profile: closure}
   work_order_cost_snapshot: {layer: closure, archetype: closure_document, id_strategy: auto_int, no_fsm: true, extension_profile: closure}
   work_order_equipment: {layer: closure, archetype: closure_document, id_strategy: auto_int, no_fsm: true, extension_profile: closure}
@@ -281,7 +284,7 @@ object_contract:
       - {owner: case_evidence, pair: [submitted_by_type, submitted_by_id], canonical: subject}
       - {owner: work_order, pair: [order_type, order_id], canonical: subject}
     allowed_int_legacy: [change_event.object_id, audit_log.object_id, audit_log.parent_object_id, event_outbox.entity_id]
-    known_pair_prefixes: [doc_ref, subject, object, parent_object, source_object, source_doc, source_line, source_demand, related_source, liability_party, submitted_by, order]
+    known_pair_prefixes: [doc_ref, subject, object, parent_object, source_object, source_doc, source_line, source_demand, related_source, liability_party, submitted_by, order, biz]
     unpaired_allowed: [work_order_cost.order_type]
   extension_profiles:
     definition: {canonical_keys: [meta, config], forbidden_new: [detail, result, snapshot, extra_data, payload]}

@@ -10,9 +10,9 @@
     ]
   },
   "summary": {
-    "total": 2009,
+    "total": 2017,
     "status": {
-      "enforced": 1899,
+      "enforced": 1907,
       "declared_only": 7,
       "untested": 0,
       "bypassable": 103
@@ -267,9 +267,9 @@
       }
     },
     "deletion": {
-      "total": 514,
+      "total": 516,
       "status": {
-        "enforced": 489,
+        "enforced": 491,
         "declared_only": 0,
         "untested": 0,
         "bypassable": 25
@@ -312,9 +312,9 @@
       }
     },
     "state_transition": {
-      "total": 504,
+      "total": 510,
       "status": {
-        "enforced": 449,
+        "enforced": 455,
         "declared_only": 7,
         "untested": 0,
         "bypassable": 48
@@ -2459,6 +2459,78 @@
       "object_id": "agent_tool_invocations",
       "kind": "deletion",
       "schema": "agent_tool_invocations.yaml",
+      "path": "deletion_policy",
+      "enabled": true,
+      "status": "enforced"
+    },
+    {
+      "id": "alert_event:deletion:restrict",
+      "object_id": "alert_event",
+      "kind": "deletion",
+      "schema": "alert_event.yaml",
+      "path": "deletion_policy",
+      "enabled": true,
+      "status": "enforced"
+    },
+    {
+      "id": "alert_event:state_transition:alert_acknowledge_alert_event",
+      "object_id": "alert_event",
+      "kind": "state_transition",
+      "schema": "alert_event.yaml",
+      "path": "rules[0]",
+      "enabled": true,
+      "status": "enforced"
+    },
+    {
+      "id": "alert_event:state_transition:alert_resolve_alert_event",
+      "object_id": "alert_event",
+      "kind": "state_transition",
+      "schema": "alert_event.yaml",
+      "path": "rules[1]",
+      "enabled": true,
+      "status": "enforced"
+    },
+    {
+      "id": "alert_event:state_transition:alert_ignore_alert_event",
+      "object_id": "alert_event",
+      "kind": "state_transition",
+      "schema": "alert_event.yaml",
+      "path": "rules[2]",
+      "enabled": true,
+      "status": "enforced"
+    },
+    {
+      "id": "alert_event:state_transition:alert_expire_alert_event",
+      "object_id": "alert_event",
+      "kind": "state_transition",
+      "schema": "alert_event.yaml",
+      "path": "rules[3]",
+      "enabled": true,
+      "status": "enforced"
+    },
+    {
+      "id": "alert_event:state_transition:alert_reopen_alert_event",
+      "object_id": "alert_event",
+      "kind": "state_transition",
+      "schema": "alert_event.yaml",
+      "path": "rules[4]",
+      "enabled": true,
+      "status": "enforced"
+    },
+    {
+      "id": "alert_event:state_transition:alert_escalate_alert_event",
+      "object_id": "alert_event",
+      "kind": "state_transition",
+      "schema": "alert_event.yaml",
+      "path": "rules[5]",
+      "enabled": true,
+      "status": "enforced"
+    },
+    {
+      "id": "alert_type_profile:deletion:restrict",
+      "object_id": "alert_type_profile",
+      "kind": "deletion",
+      "schema": "alert_type_profile.yaml",
       "path": "deletion_policy",
       "enabled": true,
       "status": "enforced"

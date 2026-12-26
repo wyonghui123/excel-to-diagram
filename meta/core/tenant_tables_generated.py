@@ -18,6 +18,8 @@ SCHEMA_TENANT_TABLES = frozenset({  # tenancy: tenant
     'absence_types',
     'addresses',
     'adjustments',
+    'alert_events',
+    'alert_type_profiles',
     'allocation_results',
     'allocation_rules',
     'annotations',

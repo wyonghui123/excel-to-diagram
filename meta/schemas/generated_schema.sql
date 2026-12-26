@@ -1,5 +1,5 @@
 -- 自动生成的 Schema
--- 生成时间: 2026-12-25 20:54:11.404273
+-- 生成时间: 2026-12-26 10:26:35.315482
 
 -- 应计规则: 假期应计规则（频率、授予量、基数、工龄分档、折算、年度上限）
 CREATE TABLE IF NOT EXISTS absence_accrual_rules (
@@ -265,6 +265,51 @@ CREATE TABLE IF NOT EXISTS adjustments (
     tenant_id INTEGER NOT NULL DEFAULT 1,
     uid TEXT(40),
     FOREIGN KEY (original_result_id) REFERENCES calc_results(id)
+)
+
+-- 告警事件: 平台统一告警事实（告警类型/严重级别/处理状态与确认/解决闭环；幂等键去重）
+CREATE TABLE IF NOT EXISTS alert_events (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    alert_key VARCHAR(200) NOT NULL,
+    alert_type VARCHAR(60) NOT NULL CHECK (alert_type IN ('atp_calibrate', 'offline_conflict', 'channel_off_shelf', 'store_short_pick', 'promise_recalc', 'pickup_slot_release', 'channel_map_missing', 'channel_status_unmapped', 'channel_address_decrypt_failed', 'channel_order_exception', 'channel_stock_sync_failed', 'channel_waybill_failed', 'channel_ship_overdue', 'channel_collection_overdue', 'channel_false_shipment_risk', 'channel_invoice_upload', 'channel_privacy_number_expiry', 'channel_presale_due', 'channel_after_sale_deadline', 'channel_arbitration', 'channel_settlement_diff', 'channel_auth_expiry', 'after_sale_deadline', 'after_sale_arbitration')),
+    severity VARCHAR(16) NOT NULL DEFAULT 'minor' CHECK (severity IN ('critical', 'major', 'minor', 'info')),
+    status VARCHAR(16) NOT NULL DEFAULT 'open' CHECK (status IN ('open', 'acknowledged', 'resolved', 'ignored', 'expired')),
+    biz_type VARCHAR(60),
+    biz_id VARCHAR(64),
+    source VARCHAR(40) NOT NULL DEFAULT 'service',
+    title VARCHAR(200) NOT NULL,
+    summary TEXT,
+    payload TEXT,
+    occurrences INTEGER NOT NULL DEFAULT 1,
+    reopen_count INTEGER NOT NULL DEFAULT 0,
+    first_seen_at DATETIME,
+    last_seen_at DATETIME,
+    acknowledged_by VARCHAR(100),
+    acknowledged_at DATETIME,
+    resolved_by VARCHAR(100),
+    resolved_at DATETIME,
+    legacy_task_id VARCHAR(200),
+    created_by VARCHAR(100),
+    updated_by VARCHAR(100),
+    created_at DATETIME,
+    updated_at DATETIME,
+    tenant_id INTEGER NOT NULL DEFAULT 1,
+    uid TEXT(40),
+    UNIQUE (tenant_id, alert_key)
+)
+
+-- 告警类型配置: 告警类型声明式配置（默认严重级/需人工处理/受理角色/通知优先级/启停）
+CREATE TABLE IF NOT EXISTS alert_type_profiles (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    alert_type VARCHAR(60) NOT NULL,
+    severity VARCHAR(16) NOT NULL DEFAULT 'minor',
+    is_action_required INTEGER NOT NULL DEFAULT 1,
+    assignee_role VARCHAR(40),
+    task_priority VARCHAR(8) NOT NULL DEFAULT 'P2',
+    is_enabled INTEGER NOT NULL DEFAULT 1,
+    created_at DATETIME,
+    tenant_id INTEGER NOT NULL DEFAULT 1,
+    UNIQUE (tenant_id, alert_type)
 )
 
 -- 分摊结果: 分摊结果留痕——头记待摊总额、行记各行摊得额，含来源单据与分摊规则
@@ -15033,6 +15078,19 @@ CREATE INDEX IF NOT EXISTS idx_adjustments_created_at ON adjustments(created_at)
 CREATE UNIQUE INDEX IF NOT EXISTS uidx_adjustments_original_result_id_adjustment_type ON adjustments(tenant_id, original_result_id, adjustment_type)
 CREATE INDEX IF NOT EXISTS idx_adjustments_tenant ON adjustments(tenant_id)
 CREATE UNIQUE INDEX IF NOT EXISTS ux_adjustments_uid ON adjustments(uid)
+
+-- Indexes for 告警事件
+CREATE UNIQUE INDEX IF NOT EXISTS uq_alert_events_key ON alert_events(tenant_id, alert_key)
+CREATE INDEX IF NOT EXISTS idx_alert_events_type_status ON alert_events(alert_type, status)
+CREATE INDEX IF NOT EXISTS idx_alert_events_biz ON alert_events(biz_type, biz_id)
+CREATE INDEX IF NOT EXISTS idx_alert_events_severity ON alert_events(severity, status)
+CREATE INDEX IF NOT EXISTS idx_alert_events_tenant ON alert_events(tenant_id)
+CREATE UNIQUE INDEX IF NOT EXISTS ux_alert_events_uid ON alert_events(uid)
+
+-- Indexes for 告警类型配置
+CREATE UNIQUE INDEX IF NOT EXISTS uq_alert_type_profiles_type ON alert_type_profiles(tenant_id, alert_type)
+CREATE INDEX IF NOT EXISTS idx_alert_type_profiles_severity ON alert_type_profiles(severity, is_enabled)
+CREATE INDEX IF NOT EXISTS idx_alert_type_profiles_tenant ON alert_type_profiles(tenant_id)
 
 -- Indexes for 分摊结果
 CREATE UNIQUE INDEX IF NOT EXISTS idx_allocation_result_code ON allocation_results(tenant_id, code)

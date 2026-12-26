@@ -1,0 +1,660 @@
+# 告警事件（alert_event）— PTOM S1（2026-12-25）
+# 依据: docs/specs/spec-platform-task-case-workflow-model-2026-12-24.md
+#       §15.2.1（字段/唯一键/状态机/索引）/ §14.2.2（24 值类型表）/ §16.3（服务与测试口径）
+#
+# 定位: 平台统一告警事实（异常采集 → 联动任务/通知 → 处理闭环）。迁移来源 = 渠道/全域
+#   存量 24 类告警型 task_kind（v695 回填）；新增告警类型只加 profile 配置行。
+#
+# 实施口径:
+#   ① alert_type inline enum_values 24 值（码 = task.task_kind 24 值；label/color 迁自
+#      task.yaml；唯一展示真源，不建第二套 enum_types 行）。
+#   ② 唯一键 = alert_key 单列（业务签名幂等；迁移 DDL 落 (tenant_id, alert_key) 复合唯一）。
+#   ③ 5 态：open/acknowledged/resolved/ignored/expired；6 动作 transitions 单一真源；
+#      三态 resolved/ignored/expired 均有 alert_reopen 出边（§16.3.1），生成器禁止
+#      terminal 出边，故全部标 normal（同 purchase_contract.closed 先例）；
+#      「终态」判定由服务层 report(event_action) 规则承载（TERMINAL_STATES）。
+#   ④ rules[type=state_transition] 与 transitions 一一对应（journey 同款门禁）。
+# ============================================
+
+id: alert_event
+name: 告警事件
+table_name: alert_events
+description: 平台统一告警事实（告警类型/严重级别/处理状态与确认/解决闭环；幂等键去重）
+display_name_field: title
+aspects: [audit_aspect]
+
+semantics:
+  meaning: 告警事件
+  category: transactional
+  aliases:
+    - 告警事件
+    - 异常告警
+    - alert event
+
+deletion_policy:
+  id: restrict
+  mode: restrict
+  restrict_on: []
+  cascade_delete: []
+
+audit:
+  enabled: true
+  create:
+    enabled: true
+    fields: all
+  update:
+    enabled: true
+    fields: changed_only
+    exclude: [id, created_at, updated_at]
+  delete:
+    enabled: true
+    fields: business_only
+    exclude: [id, created_at, updated_at]
+  associate:
+    enabled: true
+  dissociate:
+    enabled: true
+
+fields:
+  - id: id
+    name: ID
+    type: integer
+    db_column: id
+    required: true
+    unique: true
+    description: 技术主键
+    semantics:
+      meaning: 自增主键
+      primary_key: true
+
+  - id: alert_key
+    name: 幂等键
+    type: string
+    db_column: alert_key
+    required: true
+    unique: true
+    max_length: 200
+    description: 幂等键（= 旧 tasks.id 业务键；同键重复上报只增 occurrences）
+    semantics:
+      meaning: 告警幂等业务键
+      searchable: true
+      data_category: code
+    ui:
+      widget: input
+      fieldGroup: 基本信息
+      fieldGroupPosition: 5
+
+  - id: alert_type
+    name: 告警类型
+    type: string
+    db_column: alert_type
+    required: true
+    max_length: 60
+    description: 告警类型编码（24 值；码 = task.task_kind，label/color 迁自 task.yaml）
+    enum_values:
+      - value: atp_calibrate
+        label: ATP 校准
+        color: info
+      - value: offline_conflict
+        label: 离线冲突处理
+        color: danger
+      - value: channel_off_shelf
+        label: 渠道下架
+        color: warning
+      - value: store_short_pick
+        label: 门店短拣
+        color: danger
+      - value: promise_recalc
+        label: 承诺重算
+        color: warning
+      - value: pickup_slot_release
+        label: 自提时段释放
+        color: info
+      - value: channel_map_missing
+        label: 渠道映射缺失
+        color: warning
+      - value: channel_status_unmapped
+        label: 渠道状态未映射
+        color: warning
+      - value: channel_address_decrypt_failed
+        label: 地址解密失败
+        color: danger
+      - value: channel_order_exception
+        label: 渠道订单异常
+        color: warning
+      - value: channel_stock_sync_failed
+        label: 渠道库存同步失败
+        color: danger
+      - value: channel_waybill_failed
+        label: 面单取号失败
+        color: danger
+      - value: channel_ship_overdue
+        label: 发货超时预警
+        color: warning
+      - value: channel_collection_overdue
+        label: 揽收超时
+        color: danger
+      - value: channel_false_shipment_risk
+        label: 虚假发货风险
+        color: danger
+      - value: channel_invoice_upload
+        label: 发票上传
+        color: info
+      - value: channel_privacy_number_expiry
+        label: 隐私号续期
+        color: warning
+      - value: channel_presale_due
+        label: 预售到期
+        color: info
+      - value: channel_after_sale_deadline
+        label: 售后时限
+        color: warning
+      - value: channel_arbitration
+        label: 平台仲裁
+        color: danger
+      - value: channel_settlement_diff
+        label: 结算对账差异
+        color: danger
+      - value: channel_auth_expiry
+        label: 渠道授权到期
+        color: warning
+      - value: after_sale_deadline
+        label: 售后时限（全渠道）
+        color: warning
+      - value: after_sale_arbitration
+        label: 售后仲裁（全渠道）
+        color: danger
+    value_help:
+      source:
+        type: enum
+        enum_type_id: alert_type
+        sort_by: sort_order
+      behavior:
+        validation: true
+        binding_strength: strict
+        multiple: false
+      presentation:
+        result_type: dropdown
+    semantics:
+      meaning: 告警类型编码
+      filterable: true
+      filter_type: enum
+      filter_label: 告警类型
+      filter_scope: local
+    ui:
+      widget: select
+      fieldGroup: 基本信息
+      fieldGroupPosition: 10
+
+  - id: severity
+    name: 严重级别
+    type: string
+    db_column: severity
+    required: true
+    default: minor
+    max_length: 16
+    description: critical / major / minor / info（默认值可由 profile 注入，落库快照）
+    enum_values:
+      - value: critical
+        label: 严重
+        color: danger
+      - value: major
+        label: 重要
+        color: danger
+      - value: minor
+        label: 一般
+        color: warning
+      - value: info
+        label: 提示
+        color: info
+    value_help:
+      source:
+        type: enum
+        enum_type_id: alert_severity
+        sort_by: sort_order
+      behavior:
+        validation: true
+        binding_strength: strict
+        multiple: false
+      presentation:
+        result_type: dropdown
+    semantics:
+      meaning: 告警严重级别
+      filterable: true
+      filter_type: enum
+      filter_label: 严重级别
+      filter_scope: local
+    ui:
+      widget: select
+      fieldGroup: 基本信息
+      fieldGroupPosition: 20
+
+  - id: status
+    name: 状态
+    type: string
+    db_column: status
+    required: true
+    max_length: 16
+    default: open
+    description: 告警处理状态（状态机唯一状态列）
+    enum_values:
+      - value: open
+        label: 待处理
+        color: danger
+        is_initial: true
+      - value: acknowledged
+        label: 已确认
+        color: warning
+      - value: resolved
+        label: 已解决
+        color: success
+      - value: ignored
+        label: 已忽略
+        color: info
+      - value: expired
+        label: 已过期
+        color: info
+    value_help:
+      source:
+        type: enum
+        enum_type_id: alert_status
+        sort_by: sort_order
+      behavior:
+        validation: true
+        binding_strength: strict
+        multiple: false
+      presentation:
+        result_type: dropdown
+    semantics:
+      meaning: 告警处理状态
+      filterable: true
+      filter_type: enum
+      filter_label: 状态
+      filter_scope: local
+    ui:
+      widget: select
+      fieldGroup: 处理
+      fieldGroupPosition: 10
+
+  - id: biz_type
+    name: 业务对象类型
+    type: string
+    db_column: biz_type
+    nullable: true
+    max_length: 60
+    description: 业务对象类型（如 channel_order / after_sale_case / pickup_order）
+    semantics:
+      meaning: 业务对象类型
+      searchable: true
+      data_category: code
+    ui:
+      widget: input
+      fieldGroup: 关联
+      fieldGroupPosition: 10
+
+  - id: biz_id
+    name: 业务对象 ID
+    type: string
+    db_column: biz_id
+    nullable: true
+    max_length: 64
+    description: 业务对象 id（字符串化，兼容 int/uuid）
+    semantics:
+      meaning: 业务对象引用
+      searchable: true
+      data_category: code
+    ui:
+      widget: input
+      fieldGroup: 关联
+      fieldGroupPosition: 20
+
+  - id: source
+    name: 来源
+    type: string
+    db_column: source
+    required: true
+    default: service
+    max_length: 40
+    description: 来源（原写者短域名，如 channel_inventory_sync）
+    semantics:
+      meaning: 告警来源
+      searchable: true
+      data_category: code
+    ui:
+      widget: input
+      fieldGroup: 基本信息
+      fieldGroupPosition: 30
+
+  - id: title
+    name: 告警标题
+    type: string
+    db_column: title
+    required: true
+    max_length: 200
+    description: 告警显示标题（列表/通知用）
+    semantics:
+      meaning: 告警标题
+      searchable: true
+    ui:
+      widget: input
+      fieldGroup: 基本信息
+      fieldGroupPosition: 40
+
+  - id: summary
+    name: 摘要
+    type: text
+    db_column: summary
+    nullable: true
+    description: 摘要/原因
+    semantics:
+      meaning: 告警摘要
+      searchable: true
+    ui:
+      widget: textarea
+      fieldGroup: 基本信息
+      fieldGroupPosition: 50
+
+  - id: payload
+    name: 上下文快照
+    type: json
+    db_column: payload
+    nullable: true
+    description: 上下文快照（旧 tasks.inputs 原样保留 + legacy_status/legacy_priority；只读快照，不作查询维度）
+    semantics:
+      meaning: 告警上下文快照
+    ui:
+      widget: textarea
+      fieldGroup: 关联
+      fieldGroupPosition: 30
+
+  - id: occurrences
+    name: 上报次数
+    type: integer
+    db_column: occurrences
+    required: true
+    default: 1
+    description: 聚合次数（同 alert_key 重复上报 +1）
+    semantics:
+      meaning: 聚合上报次数
+    ui:
+      widget: number
+      fieldGroup: 基本信息
+      fieldGroupPosition: 60
+
+  - id: reopen_count
+    name: 重开次数
+    type: integer
+    db_column: reopen_count
+    required: true
+    default: 0
+    description: 重开次数（每次 alert_reopen +1；终态命中 trigger 重开亦 +1）
+    semantics:
+      meaning: 重开次数
+    ui:
+      widget: number
+      fieldGroup: 基本信息
+      fieldGroupPosition: 65
+
+  - id: first_seen_at
+    name: 首次上报
+    type: datetime
+    db_column: first_seen_at
+    nullable: true
+    description: 首次上报时间
+    semantics:
+      meaning: 首次上报时刻
+    ui:
+      widget: datetime
+      clearable: true
+      fieldGroup: 处理
+      fieldGroupPosition: 20
+
+  - id: last_seen_at
+    name: 最近上报
+    type: datetime
+    db_column: last_seen_at
+    nullable: true
+    description: 最近上报时间
+    semantics:
+      meaning: 最近上报时刻
+    ui:
+      widget: datetime
+      clearable: true
+      fieldGroup: 处理
+      fieldGroupPosition: 30
+
+  - id: acknowledged_by
+    name: 确认人
+    type: string
+    db_column: acknowledged_by
+    nullable: true
+    max_length: 100
+    description: 确认人
+    semantics:
+      meaning: 确认人
+      searchable: true
+    ui:
+      widget: input
+      fieldGroup: 处理
+      fieldGroupPosition: 40
+
+  - id: acknowledged_at
+    name: 确认时间
+    type: datetime
+    db_column: acknowledged_at
+    nullable: true
+    description: 确认时间
+    semantics:
+      meaning: 确认时刻
+    ui:
+      widget: datetime
+      clearable: true
+      fieldGroup: 处理
+      fieldGroupPosition: 50
+
+  - id: resolved_by
+    name: 解决人
+    type: string
+    db_column: resolved_by
+    nullable: true
+    max_length: 100
+    description: 解决人
+    semantics:
+      meaning: 解决人
+      searchable: true
+    ui:
+      widget: input
+      fieldGroup: 处理
+      fieldGroupPosition: 60
+
+  - id: resolved_at
+    name: 解决时间
+    type: datetime
+    db_column: resolved_at
+    nullable: true
+    description: 解决时间
+    semantics:
+      meaning: 解决时刻
+    ui:
+      widget: datetime
+      clearable: true
+      fieldGroup: 处理
+      fieldGroupPosition: 70
+
+  - id: legacy_task_id
+    name: 旧任务回链
+    type: string
+    db_column: legacy_task_id
+    nullable: true
+    max_length: 200
+    description: 迁移回链（旧 tasks.id；唯一投影依据，1 个版本后清理）
+    semantics:
+      meaning: 旧任务迁移回链
+      searchable: true
+      data_category: code
+    ui:
+      widget: input
+      fieldGroup: 关联
+      fieldGroupPosition: 40
+
+  - id: created_by
+    name: 创建人
+    type: string
+    db_column: created_by
+    nullable: true
+    max_length: 100
+    description: 创建人
+    semantics:
+      meaning: 创建人
+      audit_field: true
+
+  - id: updated_by
+    name: 更新人
+    type: string
+    db_column: updated_by
+    nullable: true
+    max_length: 100
+    description: 更新人
+    semantics:
+      meaning: 更新人
+      audit_field: true
+
+  - id: created_at
+    name: 创建时间
+    type: datetime
+    db_column: created_at
+    description: 创建时间
+    semantics:
+      meaning: 记录创建时间
+      audit_field: true
+
+  - id: updated_at
+    name: 更新时间
+    type: datetime
+    db_column: updated_at
+    description: 更新时间
+    semantics:
+      meaning: 记录更新时间
+      audit_field: true
+
+indexes:
+  - fields: [alert_key]
+    unique: true
+    name: uq_alert_events_key
+  - fields: [alert_type, status]
+    name: idx_alert_events_type_status
+  - fields: [biz_type, biz_id]
+    name: idx_alert_events_biz
+  - fields: [severity, status]
+    name: idx_alert_events_severity
+
+relations: []
+
+states:
+  - {code: open, label: "待处理", category: initial, seq: 1}
+  - {code: acknowledged, label: "已确认", category: normal, seq: 2}
+  - {code: resolved, label: "已解决", category: normal, seq: 3}
+  # ignored/expired 均有 alert_reopen 出边（§16.3.1 定稿：三终态命中 trigger 都可重开），
+  # 生成器禁止 terminal 出边，故全部标 normal（同 purchase_contract.closed 先例）；
+  # 「终态」语义由服务层 report(event_action) 规则承载（ALREADY_TERMINAL 判定）。
+  - {code: ignored, label: "已忽略", category: normal, seq: 4}
+  - {code: expired, label: "已过期", category: normal, seq: 5}
+
+# 迁移边单一真源（PTOM S1，2026-12-25）：alert_event_service 经 meta.core.state_action.apply_state
+# 校验并落库；rules[type=state_transition] 与 transitions 一一对应（动作/源/目标一致，门禁校验）。
+transitions:
+  - action: alert_acknowledge
+    from: [open]
+    to: acknowledged
+    permission: "alert_event:acknowledge"
+  - action: alert_resolve
+    from: [open, acknowledged]
+    to: resolved
+    permission: "alert_event:resolve"
+  - action: alert_ignore
+    from: [open, acknowledged]
+    to: ignored
+    permission: "alert_event:ignore"
+  - action: alert_expire
+    from: [open, acknowledged]
+    to: expired
+    permission: "alert_event:expire"
+  - action: alert_reopen
+    from: [resolved, ignored, expired]
+    to: open
+    permission: "alert_event:reopen"
+  - action: alert_escalate
+    from: [open]
+    to: acknowledged
+    permission: "alert_event:escalate"
+
+rules:
+  - id: alert_acknowledge_alert_event
+    name: 确认告警
+    type: state_transition
+    action_ref: alert_event:alert_acknowledge
+    state_field: status
+    from_states: [open]
+    to_state: acknowledged
+    triggers: [before_update]
+    ui_hints:
+      label: 确认
+      icon: check
+  - id: alert_resolve_alert_event
+    name: 解决告警
+    type: state_transition
+    action_ref: alert_event:alert_resolve
+    state_field: status
+    from_states: [open, acknowledged]
+    to_state: resolved
+    triggers: [before_update]
+    ui_hints:
+      label: 解决
+      icon: success
+  - id: alert_ignore_alert_event
+    name: 忽略告警
+    type: state_transition
+    action_ref: alert_event:alert_ignore
+    state_field: status
+    from_states: [open, acknowledged]
+    to_state: ignored
+    triggers: [before_update]
+    ui_hints:
+      label: 忽略
+      icon: close
+  - id: alert_expire_alert_event
+    name: 告警过期
+    type: state_transition
+    action_ref: alert_event:alert_expire
+    state_field: status
+    from_states: [open, acknowledged]
+    to_state: expired
+    triggers: [before_update]
+    ui_hints:
+      label: 过期
+      icon: clock
+  - id: alert_reopen_alert_event
+    name: 重开告警
+    type: state_transition
+    action_ref: alert_event:alert_reopen
+    state_field: status
+    from_states: [resolved, ignored, expired]
+    to_state: open
+    triggers: [before_update]
+    ui_hints:
+      label: 重开
+      icon: refresh
+  - id: alert_escalate_alert_event
+    name: 升级告警
+    type: state_transition
+    action_ref: alert_event:alert_escalate
+    state_field: status
+    from_states: [open]
+    to_state: acknowledged
+    triggers: [before_update]
+    ui_hints:
+      label: 升级
+      icon: top
+
+ui_view_config:
+  skip_auto_menu: true

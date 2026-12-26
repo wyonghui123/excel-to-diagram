@@ -1,0 +1,243 @@
+# -*- coding: utf-8 -*-
+"""AlertEventService 单测（PTOM S1；spec §15.4.1 + §16.3.1 report 三动作规则）。
+
+fixture 精简库：v694.migrate_conn 建两表 + alert_type_profiles 24 种子 +
+event_outbox / audit_logs 最小 DDL（hcm_p1_flow_fixture 同构）。
+"""
+import sqlite3
+
+import pytest
+
+from meta.services import alert_event_service as svc
+from meta.services.alert_event_read_model import worklist
+from meta.tests.factories import alert_event_fixture as fixture
+
+pytestmark = pytest.mark.unit
+
+
+@pytest.fixture()
+def ds(tmp_path):
+    conn = sqlite3.connect(str(tmp_path / 'alert_svc.db'))
+    conn.row_factory = sqlite3.Row
+    fixture.create_alert_schema(conn)
+    yield conn
+    conn.close()
+
+
+def _seed_profile(ds, alert_type='channel_order_exception', severity='major',
+                  is_enabled=1, action_required=1):
+    fixture.seed_alert_profile(
+        ds, alert_type, severity=severity, is_enabled=is_enabled,
+        action_required=action_required)
+
+
+def _get(ds, alert_key):
+    row = ds.execute(
+        'SELECT * FROM alert_events WHERE alert_key = ?',
+        [alert_key]).fetchone()
+    return dict(row) if row else None
+
+
+# ── report(trigger)：新建 ────────────────────────────────────────────────
+
+def test_report_trigger_creates_open_event(ds):
+    out = svc.report(ds, 'channel_order_exception', 'TK-001',
+                     biz_type='sales_order', biz_id='SO-9',
+                     title='超卖风险', summary='可用 0 需求 3')
+    assert out['created'] is True
+    assert out['status'] == 'open'
+    assert out['occurrences'] == 1
+    row = _get(ds, 'TK-001')
+    assert row['alert_type'] == 'channel_order_exception'
+    assert row['severity'] == 'major'  # profile 种子建议值兜底
+    assert row['source'] == 'service'
+
+
+def test_report_trigger_unknown_alert_type_rejected(ds):
+    with pytest.raises(svc.AlertEventError) as exc_info:
+        svc.report(ds, 'no_such_type', 'TK-X', title='x')
+    assert exc_info.value.code == 'ALERT_TYPE_UNKNOWN'
+
+
+def test_report_trigger_disabled_alert_type_rejected(ds):
+    _seed_profile(ds, 'channel_waybill_failed', is_enabled=0)
+    with pytest.raises(svc.AlertEventError) as exc_info:
+        svc.report(ds, 'channel_waybill_failed', 'TK-D', title='x')
+    assert exc_info.value.code == 'ALERT_TYPE_DISABLED'
+
+
+# ── report(trigger)：聚合（幂等命中 open 只增 occurrences）────────────────
+
+def test_report_trigger_aggregates_on_open(ds):
+    svc.report(ds, 'channel_order_exception', 'TK-001', title='超卖风险')
+    out = svc.report(ds, 'channel_order_exception', 'TK-001', title='超卖风险',
+                     payload={'note': 'second'})
+    assert out['created'] is False
+    assert out['dropped'] is False
+    assert out['occurrences'] == 2
+    row = _get(ds, 'TK-001')
+    assert row['status'] == 'open'
+    assert 'second' in (row['payload'] or '')
+
+
+def test_report_trigger_aggregate_keeps_last_seen_fresh(ds):
+    svc.report(ds, 'channel_order_exception', 'TK-001', title='a')
+    first = _get(ds, 'TK-001')['last_seen_at']
+    svc.report(ds, 'channel_order_exception', 'TK-001', title='a')
+    second = _get(ds, 'TK-001')['last_seen_at']
+    assert second >= first
+
+
+# ── report(trigger)：终态重开（§16.3.1 reopen 语义）───────────────────────
+
+def test_report_trigger_reopens_terminal_event(ds):
+    svc.report(ds, 'channel_order_exception', 'TK-001', title='a')
+    svc.report(ds, 'channel_order_exception', 'TK-001', event_action='resolve')
+    assert _get(ds, 'TK-001')['status'] == 'resolved'
+
+    out = svc.report(ds, 'channel_order_exception', 'TK-001', title='a')
+    assert out['reopened'] is True
+    assert out['status'] == 'open'
+    assert out['occurrences'] == 2
+    assert out['reopen_count'] == 1
+    row = _get(ds, 'TK-001')
+    assert row['acknowledged_by'] is None
+    assert row['resolved_by'] is None
+
+
+def test_report_trigger_reopen_from_ignored_and_expired(ds):
+    for key, action in (('TK-IG', 'ignore'), ('TK-EX', 'expire')):
+        created = svc.report(ds, 'channel_order_exception', key, title='a')
+        svc.transition(ds, created['alert_event_id'], action)
+        out = svc.report(ds, 'channel_order_exception', key, title='a')
+        assert out['reopened'] is True, key
+        assert out['reopen_count'] == 1, key
+
+
+def test_report_trigger_disabled_type_on_terminal_dropped(ds):
+    """停用类型幂等命中终态行：dropped（不重开，§15.2.2 is_enabled 口径）。"""
+    _seed_profile(ds, 'channel_waybill_failed')
+    svc.report(ds, 'channel_waybill_failed', 'TK-D', title='a')
+    svc.report(ds, 'channel_waybill_failed', 'TK-D', event_action='resolve')
+    fixture.set_profile_enabled(ds, 'channel_waybill_failed', 0)
+    out = svc.report(ds, 'channel_waybill_failed', 'TK-D', title='a')
+    assert out['dropped'] is True
+    assert out['dropped_reason'] == 'ALERT_TYPE_DISABLED'
+
+
+# ── report(resolve / acknowledge)：三路语义 ──────────────────────────────
+
+def test_report_resolve_transitions_to_resolved(ds):
+    svc.report(ds, 'channel_order_exception', 'TK-001', title='a')
+    out = svc.report(ds, 'channel_order_exception', 'TK-001', event_action='resolve',
+                     actor='alice')
+    assert out['status'] == 'resolved'
+    row = _get(ds, 'TK-001')
+    assert row['resolved_by'] == 'alice'
+    assert row['resolved_at']
+
+
+def test_report_resolve_without_open_alert_dropped(ds):
+    out = svc.report(ds, 'channel_order_exception', 'TK-404', event_action='resolve')
+    assert out['dropped'] is True
+    assert out['dropped_reason'] == 'NO_OPEN_ALERT'
+
+
+def test_report_resolve_on_terminal_dropped(ds):
+    svc.report(ds, 'channel_order_exception', 'TK-001', title='a')
+    svc.report(ds, 'channel_order_exception', 'TK-001', event_action='resolve')
+    out = svc.report(ds, 'channel_order_exception', 'TK-001', event_action='resolve')
+    assert out['dropped'] is True
+    assert out['dropped_reason'] == 'ALREADY_TERMINAL'
+
+
+def test_report_acknowledge_sets_snapshot(ds):
+    svc.report(ds, 'channel_order_exception', 'TK-001', title='a')
+    out = svc.report(ds, 'channel_order_exception', 'TK-001', event_action='acknowledge',
+                     actor='bob')
+    assert out['changed'] is True
+    row = _get(ds, 'TK-001')
+    assert row['status'] == 'acknowledged'
+    assert row['acknowledged_by'] == 'bob'
+
+
+def test_report_acknowledge_twice_noop(ds):
+    svc.report(ds, 'channel_order_exception', 'TK-001', title='a')
+    svc.report(ds, 'channel_order_exception', 'TK-001', event_action='acknowledge')
+    out = svc.report(ds, 'channel_order_exception', 'TK-001',
+                     event_action='acknowledge')
+    assert out['changed'] is False
+    assert out['status'] == 'acknowledged'
+
+
+def test_report_acknowledge_no_open_alert_dropped(ds):
+    out = svc.report(ds, 'channel_order_exception', 'TK-404',
+                     event_action='acknowledge')
+    assert out['dropped'] is True
+
+
+# ── transition：人工流转入口 + 状态机声明边 ──────────────────────────────
+
+def test_transition_alias_map_and_terminal_guard(ds):
+    svc.report(ds, 'channel_order_exception', 'TK-001', title='a')
+    out = svc.transition(ds, _get(ds, 'TK-001')['id'], 'ignore', actor='op1')
+    assert out['status'] == 'ignored'
+    with pytest.raises(svc.AlertEventError) as exc_info:
+        svc.transition(ds, _get(ds, 'TK-001')['id'], 'resolve')
+    assert exc_info.value.code == 'INVALID_TRANSITION'
+    # reopen 放行
+    out2 = svc.transition(ds, _get(ds, 'TK-001')['id'], 'reopen')
+    assert out2['status'] == 'open'
+
+
+def test_transition_unknown_action_rejected(ds):
+    svc.report(ds, 'channel_order_exception', 'TK-001', title='a')
+    with pytest.raises(svc.AlertEventError) as exc_info:
+        svc.transition(ds, _get(ds, 'TK-001')['id'], 'explode')
+    assert exc_info.value.code == 'INVALID_TRANSITION'
+
+
+def test_transition_not_found(ds):
+    with pytest.raises(svc.AlertEventError) as exc_info:
+        svc.transition(ds, 99999, 'resolve')
+    assert exc_info.value.code == 'ALERT_EVENT_NOT_FOUND'
+
+
+# ── 事件 outbox：五事件落 outbox ─────────────────────────────────────────
+
+def test_outbox_events_emitted(ds):
+    svc.report(ds, 'channel_order_exception', 'TK-001', title='a')
+    svc.report(ds, 'channel_order_exception', 'TK-001', title='a')  # aggregated
+    svc.report(ds, 'channel_order_exception', 'TK-001',
+               event_action='acknowledge')  # acknowledged
+    svc.report(ds, 'channel_order_exception', 'TK-001',
+               event_action='resolve')  # resolved
+    svc.report(ds, 'channel_order_exception', 'TK-001', title='a')  # reopened
+    names = [row[0] for row in ds.execute(
+        'SELECT event_name FROM event_outbox ORDER BY id')]
+    assert names == ['alert.triggered', 'alert.aggregated',
+                     'alert.acknowledged', 'alert.resolved',
+                     'alert.reopened']
+
+
+# ── 读模型白名单 ─────────────────────────────────────────────────────────
+
+def test_worklist_whitelist_filter_rejected(ds):
+    svc.report(ds, 'channel_order_exception', 'TK-001', title='a')
+    out = worklist(ds, {'alert_type': 'channel_order_exception'})
+    assert out['total'] == 1
+    assert out['items'][0]['label'] == 'channel_order_exception'
+    with pytest.raises(svc.AlertEventError) as exc_info:
+        worklist(ds, {'password': 'x'})
+    assert exc_info.value.code == 'INVALID_FILTER'
+    with pytest.raises(svc.AlertEventError):
+        worklist(ds, {}, order_by='password')
+
+
+def test_worklist_join_profile_fields(ds):
+    svc.report(ds, 'channel_order_exception', 'TK-001', title='a')
+    out = worklist(ds, {'status': 'open'})
+    item = out['items'][0]
+    assert item['assignee_role'] == 'channel_ops'
+    assert item['action_required'] == 1
+    assert item['severity'] == 'major'

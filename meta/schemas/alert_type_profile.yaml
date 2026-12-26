@@ -1,0 +1,230 @@
+# 告警类型配置（alert_type_profile）— PTOM S1（2026-12-25）
+# 依据: docs/specs/spec-platform-task-case-workflow-model-2026-12-24.md
+#       §15.2.2（profile 字段与默认值，同构 task_kind_profile.yaml）
+#
+# 定位: 告警类型声明式配置（默认严重级 / 是否需人工处理 / 受理角色 / 通知优先级 /
+#   启停）。alert_event_service.report() 按本表注入 severity 默认值并校验 is_enabled；
+#   新增告警类型只加配置行（v694 从 ALERT_TYPE_SEEDS 播种 24 行），不改服务分支。
+#   alert_type ⊆ alert_event.alert_type 24 值；不设 legacy_task_kind（恒等）。
+# ============================================
+
+id: alert_type_profile
+name: 告警类型配置
+table_name: alert_type_profiles
+description: 告警类型声明式配置（默认严重级/需人工处理/受理角色/通知优先级/启停）
+display_name_field: alert_type
+aspects: []
+
+semantics:
+  meaning: 告警类型配置
+  category: configuration
+  business_key: [alert_type]
+  display_name_field: alert_type
+  aliases:
+    - 告警类型配置
+    - Alert Type Profile
+
+deletion_policy:
+  id: restrict
+  mode: restrict
+  restrict_on: []
+  cascade_delete: []
+
+audit:
+  enabled: true
+  create:
+    enabled: true
+    fields: all
+  update:
+    enabled: true
+    fields: changed_only
+    exclude: [id, created_at]
+  delete:
+    enabled: true
+    fields: business_only
+    exclude: [id, created_at]
+  associate:
+    enabled: true
+  dissociate:
+    enabled: true
+
+fields:
+  - id: id
+    name: ID
+    type: integer
+    db_column: id
+    required: true
+    unique: true
+    description: 技术主键
+    semantics:
+      meaning: 自增主键
+      primary_key: true
+
+  - id: alert_type
+    name: 告警类型
+    type: string
+    db_column: alert_type
+    required: true
+    unique: true
+    max_length: 60
+    description: 对应 alert_event.alert_type（24 值；不设 legacy_task_kind，恒等）
+    value_help:
+      source:
+        type: enum
+        enum_type_id: alert_type
+        sort_by: sort_order
+      behavior:
+        validation: true
+        binding_strength: strict
+        multiple: false
+      presentation:
+        result_type: dropdown
+    semantics:
+      meaning: 告警类型编码
+      filterable: true
+      filter_type: enum
+      filter_label: 告警类型
+      filter_scope: local
+    ui:
+      widget: select
+      fieldGroup: 基本信息
+      fieldGroupPosition: 10
+
+  - id: severity
+    name: 默认严重级别
+    type: string
+    db_column: severity
+    required: true
+    default: minor
+    max_length: 16
+    description: critical / major / minor / info（report 未带 severity 时注入此默认，落库快照）
+    value_help:
+      source:
+        type: enum
+        enum_type_id: alert_severity
+        sort_by: sort_order
+      behavior:
+        validation: true
+        binding_strength: strict
+        multiple: false
+      presentation:
+        result_type: dropdown
+    semantics:
+      meaning: 默认严重级别
+      filterable: true
+      filter_type: enum
+      filter_label: 默认严重级别
+      filter_scope: local
+    ui:
+      widget: select
+      fieldGroup: 基本信息
+      fieldGroupPosition: 20
+
+  - id: is_action_required
+    name: 需人工处理
+    type: boolean
+    db_column: is_action_required
+    required: true
+    default: true
+    description: 是否需人工处理（仅影响通知/工作台策略，不派生 tasks；LINT-6 布尔字段 is_ 前缀）
+    semantics:
+      meaning: 是否需人工处理
+      filterable: true
+      filter_type: boolean
+      filter_label: 需人工处理
+      filter_scope: local
+    ui:
+      widget: switch
+      fieldGroup: 行为
+      fieldGroupPosition: 10
+
+  - id: assignee_role
+    name: 受理角色
+    type: string
+    db_column: assignee_role
+    nullable: true
+    max_length: 40
+    description: 默认受理角色（如 channel_ops / store_staff / after_sale）
+    semantics:
+      meaning: 默认受理角色
+      searchable: true
+      data_category: code
+    ui:
+      widget: input
+      fieldGroup: 行为
+      fieldGroupPosition: 20
+
+  - id: task_priority
+    name: 通知优先级
+    type: string
+    db_column: task_priority
+    required: true
+    default: P2
+    max_length: 8
+    description: P0 / P1 / P2 / P3（通知优先级/订阅策略输入）
+    value_help:
+      source:
+        type: enum
+        enum_type_id: task_priority
+        sort_by: sort_order
+      behavior:
+        validation: true
+        binding_strength: strict
+        multiple: false
+      presentation:
+        result_type: dropdown
+    semantics:
+      meaning: 通知优先级
+      filterable: true
+      filter_type: enum
+      filter_label: 通知优先级
+      filter_scope: local
+    ui:
+      widget: select
+      fieldGroup: 行为
+      fieldGroupPosition: 30
+
+  - id: is_enabled
+    name: 启用
+    type: boolean
+    db_column: is_enabled
+    required: true
+    default: true
+    description: 停用后 report() 拒绝新告警（幂等命中可只增 occurrences）
+    semantics:
+      meaning: 是否启用
+      filterable: true
+      filter_type: boolean
+      filter_label: 启用
+      filter_scope: local
+    ui:
+      widget: switch
+      fieldGroup: 其他
+      fieldGroupPosition: 10
+
+  - id: created_at
+    name: 播种时间
+    type: datetime
+    db_column: created_at
+    description: 播种时间
+    semantics:
+      meaning: 记录创建时间
+      audit_field: true
+
+indexes:
+  - fields: [alert_type]
+    unique: true
+    name: uq_alert_type_profiles_type
+  - fields: [severity, is_enabled]
+    name: idx_alert_type_profiles_severity
+
+relations: []
+
+ui_view_config:
+  skip_auto_menu: true
+
+master_data_profile:
+  kind: configuration
+  domain: platform_reference
+  owner: masterdata.platform
+  sharing: tenant
