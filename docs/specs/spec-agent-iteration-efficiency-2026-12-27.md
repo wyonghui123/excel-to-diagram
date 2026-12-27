@@ -1,6 +1,6 @@
 # 智能体迭代效率治理规格（AIE-01..AIE-08，2026-12-27）
 
-> 状态：**已细化，待评审实施（v1.0，2026-12-27）**。
+> 状态：**AIE-01..07 已实施落地，AIE-08 已产出度量与试点方案（v1.1，2026-12-27）**。
 > 性质：把 2026-12-27 的效率排查（实测阶段耗时 + 近 5 天 git 提交间隔 + pre-commit 钩子日志）细化为可实施、可验收、可回滚的性能优化规格。
 > 关联：
 > - `scripts/test_entry.py`（快照指纹 / 预热 / 阶段计时）
@@ -378,5 +378,43 @@
 | 2026-12-27 | 单文件总 Duration（重建场景） | 498.89s（prepare 342.89s + child 155.96s，预热 300s 超时） | 132.92s（prepare 87.87s + child 45.00s，预热上限 60s 超时降级）[AIE-01/02] | `TEST_PHASE_TIMING=1 python d:/filework/test.py --file meta/tests/core/test_schema_projection.py`（6 passed，见 bce46fd1） |
 | 2026-12-27 | 单文件（快照命中） | 155.96s；prepare 约 0s | 40.98s（prepare 6.33s + child 34.59s）[AIE-01/02] | 同上二次运行（快照复用 + 投影 hash 6.33s） |
 | 2026-12-27 | 生成物一键同步 | 逐钩子冷启动，失败 9 项 | 18/18 PASS，256.9s；回补 6 个漂移文件 [AIE-04] | `python scripts/sync_all_generated.py`（38513bb4，漂移 1026cd08） |
-| 2026-12-27 | 提交钩子链（13 项触发） | 10~15min，9 失败 | 待填（AIE-05 已将 2 个 test.py 钩子移 pre-push；余量待 AIE-03 收敛） | `pre-commit run --all-files` |
-| 2026-12-27 | 工作日中位提交间隔 | 11.1min（12-27） | 待填 | git log 间隔统计 |
+| 2026-12-27 | consistency_gate 对照（AIE-03） | 34 个独立钩子进程；13 项触发时 10~15min | 配置 0 不一致（entry/参数/files/always_run 逐项一致）；输出 25/25 一致（8 项 FAIL 为 main 既有基线漂移，旧 CLI 与 gate 完全同集）；gate `--all` 382.80s vs 旧 CLI 逐项 415.43s；25 个旧钩子已从 pre-commit 配置移除，CI 保留 | `python scripts/compare_gate_parity.py --json-out D:/filework/.tmp/gate_parity_20261227.json`（ad447b83 / 54df4488） |
+| 2026-12-27 | 提交钩子链（AIE-03/05 后） | 10~15min（34 钩子，13 项触发 9 失败） | `python -m pre_commit run --all-files` 517.03s（其中 consistency-gate 358.71s；pre-commit 阶段只剩 scan-ai-content / ruff-syntax / ruff-advisory / consistency-gate / migration-policy-gate / test-asset-lint-changed，tenant 两钩子与 strict 钩子在 pre-push）。注：`--all-files` 会全量扫描存量文件，暴露 49 个存量 scan-ai-content 违规 + 8 项 main 既有漂移（与本次改动无关）；单次提交 `--changed-only` 只跑匹配 step | `python -m pre_commit run --all-files` 实测 elapsed=517.03s（本机无 pre-commit 命令，须 `python -m pre_commit`） |
+| 2026-12-27 | 单文件 8 用例 child（AIE-06 后） | 155.96s（sessionstart 42.63 / 用例 44.38 / sessionfinish 77.53 / unconfigure 87.60 / atexit 90.30 → 结束 155.96） | 40.75s child / 47.25s Duration（configure 0.32→11.16、sessionstart 11.27、sessionfinish 21.22、persist_durations 0.17s、unconfigure 23.32→23.48、cleanup_worker_dbs 0.16s、atexit 25.47s；8 passed，`_report_leaked_threads` 默认跳过） | `TEST_PHASE_TIMING=1 python d:/filework/test.py --file meta/tests/service/test_activity_service.py`（快照命中，prepare 6.50s）（AIE-06 提交） |
+| 2026-12-27 | 4 文件 28 用例回归 | 491.37s（25 用例，pytest 自报 62.63s） | 53.61s Duration（child 48.72s）；28 passed / 28 collected，0 failed；连续两轮（先单文件 8 passed 后 4 文件）均全绿无残留 | `TEST_PHASE_TIMING=1 python d:/filework/test.py --file meta/tests/service/test_activity_service.py,meta/tests/service/test_crm_lead_service.py,meta/tests/service/test_crm_opportunity_service.py,meta/tests/core/test_schema_projection.py` |
+| 2026-12-27 | 工作日中位提交间隔 | 11.1min（12-27 全天基线） | 待下一工作日采样（AIE 工具已就位；本会话为实施期不具代表性） | git log 间隔统计 |
+
+---
+
+## 8. AIE-08 规则注入度量与拆分试点方案（P2，2026-12-27）
+
+### 8.1 静态度量（`d:/filework/excel-to-diagram/.trae/rules`，2026-12-27 实测）
+
+| 范围 | 文件数 | 字节 | 行数 | 说明 |
+|---|---|---|---|---|
+| 合计 | 90 | 620,577 | — | 含 core / scenarios / archive |
+| core | 7 | 24,055 | 508 | 常驻规则 |
+| scenarios | 41 | 245,447 | 5,115 | 占 39.5%，平均 5,987B / 125 行 |
+| archive | 2 | 10,005 | 265 | 归档 |
+| `d:/filework/.trae/rules` | 4 | 7,744 | — | workspace 级（铁律等） |
+
+最大单文件（整篇注入风险最高）：
+- `scenarios/5-development/meta-ui-view-config.md` 14,018B
+- `scenarios/7-ai-collaboration/multi-agent-coordination.md` 14,005B
+- `scenarios/5-development/agent-bootstrap.md` 10,973B
+- `scenarios/5-development/responsive-adaptive-infra.md` 10,608B
+- `scenarios/5-development/development-workflow.md` 9,868B
+- `scenarios/6-test-debug/test-case-design.md` 9,681B
+
+> 运行期口径（单任务注入字节 / 压缩次数）需 Trae 客户端侧会话数据，仓库侧只能给出以上静态基线；
+> 试点时按「单任务被 Read/注入的 rules 文件字节和 + 会话压缩次数」采样对比。
+
+### 8.2 拆分试点方案（不改 Trae 注入机制）
+
+1. 新增 `scenarios/INDEX.md`（≤120 行）：关键词/任务类型 → 场景文件路由表；常驻规则只指向 INDEX，
+   不再整篇注入 41 个场景文件。
+2. 超过 120 行的场景文件拆为「主文件（决策树/步骤，≤120 行）+ `<name>-details.md`（背景/示例，按需 Read）」。
+3. 先试点 6 个最大文件（合计 ~70KB，占 scenarios 28.5%）；预计 scenarios 侧注入体积从 245.4KB
+   降到 ≤147KB（-40%），单任务通常只读取 1 个场景（~6KB）。
+4. 验收：静态口径 scenarios 字节 -40%、单文件 ≤120 行；运行期以采样数据复核。
+
