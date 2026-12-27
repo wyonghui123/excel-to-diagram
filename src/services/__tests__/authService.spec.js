@@ -9,7 +9,7 @@
  *  - updateProfile (成功/失败)
  *  - changePassword (成功/失败)
  *
- * 策略：mock @/utils/httpClient 的 apiV1 + @/composables/useBOAction
+ * 策略：mock @/utils/httpClient 的 apiV1 + @/composables/useBoAction
  * 使用 vi.hoisted 避免 isolate:true 下 mock 链断裂
  */
 
@@ -31,7 +31,7 @@ vi.mock('@/utils/httpClient', () => ({
   },
 }))
 
-vi.mock('@/composables/useBOAction', () => ({
+vi.mock('@/composables/useBoAction', () => ({
   useBoAction: () => ({
     callPost: mocks.callPost,
   }),

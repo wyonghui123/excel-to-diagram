@@ -10,7 +10,7 @@
  */
 
 import { apiV1 } from '@/utils/httpClient'
-import { useBoAction } from '@/composables/useBOAction'
+import { useBoAction } from '@/composables/useBoAction'
 
 // ============================================================================
 // v2 Action 端点（登录/登出）
