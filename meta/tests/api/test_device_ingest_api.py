@@ -196,6 +196,8 @@ def _ago(minutes=30):
 @pytest.fixture()
 def client(tmp_path, monkeypatch):
     monkeypatch.setenv('DEVICE_INGEST_TEST_SECRET', SECRET)
+    # uid 盖章每次读 INSTANCE_CODE（缺失即 UidError），与 recruiting 等用例一致
+    monkeypatch.setenv('INSTANCE_CODE', 'SZ01')
 
     ds = get_data_source('sqlite', database=str(tmp_path / 'ingest_api.db'))
     for ddl in DDL:
@@ -400,7 +402,8 @@ def test_create_task_is_idempotent_by_external_ref(client):
     assert first.status_code == 200
     task = first.get_json()['data']
     assert task['task_no'].startswith('AT-')
-    assert task['status'] == 'CREATED'
+    # 状态机 to_state 为小写（created/accepted/...）
+    assert task['status'] == 'created'
     assert task['duplicate'] is False
 
     again = _post(test_client, body, url='/api/v2/device/tasks')
@@ -424,7 +427,7 @@ def test_task_report_advances_and_dedupes_event(client):
     accepted = _post(test_client, {'status': 'accepted', 'event_id': 'task-e1'},
                      url=url)
     assert accepted.status_code == 200
-    assert accepted.get_json()['data']['task']['status'] == 'ACCEPTED'
+    assert accepted.get_json()['data']['task']['status'] == 'accepted'
 
     duplicate = _post(test_client, {'status': 'accepted', 'event_id': 'task-e1'},
                       url=url)

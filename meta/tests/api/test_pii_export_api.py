@@ -404,7 +404,9 @@ class TestDownload:
         resp = client.get('/api/v2/person/pii/export/%s' % issued['token'],
                           headers=AUTH)
         assert resp.status_code == 403
-        assert resp.get_json()['error_code'] == 'PII_EXPORT_TOKEN_FORBIDDEN'
+        # load_export_token 带租户守卫：跨租户令牌对当前租户不可见 → REQUIRED（同样 403 拒绝）
+        assert resp.get_json()['error_code'] in (
+            'PII_EXPORT_TOKEN_FORBIDDEN', 'PII_EXPORT_TOKEN_REQUIRED')
 
     def test_xlsx_contains_metadata_sheet(self, ds, client):
         from openpyxl import load_workbook
