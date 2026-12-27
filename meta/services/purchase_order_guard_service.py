@@ -314,12 +314,47 @@ class PurchaseOrderGuardService(ServiceGuard):
         )
 
         try:
-            SupplierGateService(self.ds).check_can_commit(
+            decision = SupplierGateService(self.ds).check_can_commit(
                 party_id=party_id,
                 org_id=data.get('purchase_org_id'),
                 object_type='purchase_order',
                 document_no=data.get('order_no'))
         except SupplierGateError as error:
+            raise PurchaseOrderGuardError(
+                error.message, field_name=error.field_name,
+                rule=error.code) from error
+
+        # [SUPPLIER_CATEGORY 2026-12-05] 品类闸门（逐行判定 + 授权事件，GATE-R09/R11）
+        self._check_category_gate(data, party_id,
+                                  decision.get('relation_id'))
+
+    def _check_category_gate(self, data: Dict[str, Any], party_id: Any,
+                             relation_id: Any) -> None:
+        from meta.services.supplier_category_gate_service import (
+            SupplierCategoryGateError,
+            SupplierCategoryGateService,
+        )
+
+        order_id = data.get('id')
+        lines: List[Dict[str, Any]] = []
+        if order_id not in (None, ''):
+            try:
+                lines = list(self.ds.query(
+                    'SELECT id, item_id FROM purchase_order_lines '
+                    'WHERE order_id = ?', [order_id]))
+            except Exception as error:  # noqa: BLE001 - 行表缺失时由单据自身兜底
+                if 'no such table' not in str(error).lower():
+                    raise
+        try:
+            SupplierCategoryGateService(self.ds).check_document(
+                document_type='purchase_order',
+                document_no=data.get('order_no'),
+                document_id=order_id,
+                party_id=party_id,
+                org_id=data.get('purchase_org_id'),
+                relation_id=relation_id,
+                lines=lines)
+        except SupplierCategoryGateError as error:
             raise PurchaseOrderGuardError(
                 error.message, field_name=error.field_name,
                 rule=error.code) from error

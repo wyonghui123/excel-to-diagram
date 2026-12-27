@@ -128,7 +128,8 @@ class SupplierGateService:
         level = self._enforcement_level(object_type)
         if object_type in EXEMPT_OBJECT_TYPES:
             return {'allowed': True, 'exempt': True, 'level': level,
-                    'stage': None, 'party_id': party_id}
+                    'stage': None, 'party_id': party_id,
+                    'relation_id': None, 'le_org_id': None}
 
         try:
             supplier_party = party_id or self._party_of_account(account_id)
@@ -141,7 +142,8 @@ class SupplierGateService:
                         party_id=party_id, object_type=object_type)
                 # 未提供供应商主体：不属生命周期范围，由各守卫的必填校验兜底
                 return {'allowed': True, 'skipped': True, 'level': level,
-                        'stage': None, 'party_id': None}
+                        'stage': None, 'party_id': None,
+                        'relation_id': None, 'le_org_id': None}
 
             rows = self._vendor_rows(supplier_party)
             stage, stage_row = self._resolve_stage(rows, org_id)
@@ -154,7 +156,9 @@ class SupplierGateService:
                     self._guard_temporary(
                         stage_row, object_type, supplier_party, document_no)
                 return {'allowed': True, 'level': level, 'stage': stage,
-                        'party_id': supplier_party}
+                        'party_id': supplier_party,
+                        'relation_id': (stage_row or {}).get('id'),
+                        'le_org_id': (stage_row or {}).get('le_org_id')}
 
             code = STAGE_ERROR_CODES.get(stage, DEFAULT_STAGE_ERROR_CODE)
             message = self._message(stage, supplier_party, document_no)
@@ -164,7 +168,8 @@ class SupplierGateService:
             logger.warning('[supplier_gate] 生命周期校验读取失败，按放行处理: %s',
                            error)
             return {'allowed': True, 'fail_open': True, 'level': level,
-                    'stage': None, 'party_id': party_id}
+                    'stage': None, 'party_id': party_id,
+                    'relation_id': None, 'le_org_id': None}
 
         if level == ENFORCEMENT_ENFORCE:
             raise SupplierGateError(code, message, party_id=supplier_party,
@@ -173,7 +178,37 @@ class SupplierGateService:
         self._emit_warn(supplier_party, object_type, stage, code, message)
         return {'allowed': True, 'level': level, 'stage': stage,
                 'party_id': supplier_party, 'warning': message,
-                'warning_code': code}
+                'warning_code': code,
+                'relation_id': (stage_row or {}).get('id'),
+                'le_org_id': (stage_row or {}).get('le_org_id')}
+
+    def resolve_vendor_relation(self, *, party_id: Any = None,
+                                account_id: Any = None,
+                                org_id: Any = None) -> Optional[Dict[str, Any]]:
+        """解析单据供应商对应的 ``party_relation``（与承诺闸门同一选择口径）。
+
+        供供应商品类闸门复用，避免另写一套「供应商 → 关系」解析。
+        读侧异常 / 无关系 / 黑名单 → 返回 ``None``（由调用方决定跳过或兜底）。
+        """
+        try:
+            supplier_party = party_id or self._party_of_account(account_id)
+            if supplier_party in (None, ''):
+                return None
+            rows = self._vendor_rows(supplier_party)
+            stage, row = self._resolve_stage(rows, org_id)
+            if row is None:
+                return None
+            return {
+                'relation_id': row.get('id'),
+                'party_id': supplier_party,
+                'le_org_id': row.get('le_org_id'),
+                'stage': stage,
+                'temporary_valid_to': row.get('temporary_valid_to'),
+            }
+        except Exception as error:  # noqa: BLE001 - 读侧 fail-open
+            logger.warning('[supplier_gate] 解析供应商关系失败，按跳过处理: %s',
+                           error)
+            return None
 
     # ------------------------------------------------------------------
     # 解析

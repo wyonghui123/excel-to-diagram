@@ -143,6 +143,10 @@ DEFAULT_JOBS: List[Dict] = [
     {'code': 'supplier_temporary_expiry',
      'handler': 'supplier_temporary_expiry',
      'schedule': '30 5 * * *', 'trigger_mode': 'cron', 'enabled': True},
+    # ── 供应商品类授权到期（Spec 2026-12-05 JOB-R01/R02）──
+    {'code': 'supplier_category_expiry',
+     'handler': 'supplier_category_expiry',
+     'schedule': '40 5 * * *', 'trigger_mode': 'cron', 'enabled': True},
 ]
 
 #: 任务域专属作业 —— **不由本调度器管辖**。

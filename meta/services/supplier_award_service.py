@@ -227,7 +227,11 @@ def _existing_awarded_on_rows(ds, response_line_ids: List[int]) -> Dict[int, flo
 
 def _ensure_suppliers_can_contract(ds, negotiation: Dict[str, Any],
                                    awarded_rows: List[Dict[str, Any]]) -> None:
-    """授标转合同闸门：按供应商逐个校验生命周期（对象 supplier_award）。"""
+    """授标转合同闸门：按供应商逐个校验生命周期 + 供应商品类。"""
+    from meta.services.supplier_category_gate_service import (
+        SupplierCategoryGateError,
+        SupplierCategoryGateService,
+    )
     from meta.services.supplier_gate_service import (
         SupplierGateError,
         SupplierGateService,
@@ -239,14 +243,34 @@ def _ensure_suppliers_can_contract(ds, negotiation: Dict[str, Any],
     if not party_ids:
         return
     gate = SupplierGateService(ds)
+    category_gate = SupplierCategoryGateService(ds)
     org_id = negotiation.get('purchase_org_id')
     document_no = negotiation.get('negotiation_no')
     for party_id in party_ids:
         try:
-            gate.check_can_commit(
+            decision = gate.check_can_commit(
                 party_id=party_id, org_id=org_id,
                 object_type='supplier_award', document_no=document_no)
         except SupplierGateError as error:
+            raise SupplierSourcingError(error.code, error.message) from error
+
+        # [SUPPLIER_CATEGORY 2026-12-05] 品类闸门（逐行判定 + 授权事件）
+        lines = [
+            {'line_id': row.get('response_line_id'),
+             'item_id': row.get('item_id')}
+            for row in awarded_rows
+            if str(row.get('supplier_party_id')) == str(party_id)
+        ]
+        try:
+            category_gate.check_document(
+                document_type='supplier_award',
+                document_no=document_no,
+                document_id=negotiation.get('id'),
+                party_id=party_id,
+                org_id=org_id,
+                relation_id=decision.get('relation_id'),
+                lines=lines)
+        except SupplierCategoryGateError as error:
             raise SupplierSourcingError(error.code, error.message) from error
 
 

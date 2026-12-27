@@ -20,7 +20,7 @@
 import logging
 import uuid
 from decimal import Decimal
-from typing import Any, Dict, Optional
+from typing import Any, Dict, List, Optional
 
 from meta.core.approval_status import (
     APPROVAL_ACTIVE_ALLOWED,
@@ -265,7 +265,7 @@ class PurchaseContractGuardService(ContractGuardBase, ServiceGuard):
         )
 
         try:
-            SupplierGateService(self.ds).check_can_commit(
+            decision = SupplierGateService(self.ds).check_can_commit(
                 party_id=data.get('supplier_party_id',
                                  old.get('supplier_party_id')),
                 account_id=data.get('supplier_account_id',
@@ -279,10 +279,47 @@ class PurchaseContractGuardService(ContractGuardBase, ServiceGuard):
                 error.message, field_name=error.field_name,
                 rule=error.code) from error
 
+        # [SUPPLIER_CATEGORY 2026-12-05] 品类闸门（逐行判定 + 授权事件，GATE-R09/R11）
+        self._check_category_gate(
+            data, old,
+            data.get('supplier_party_id', old.get('supplier_party_id')),
+            decision.get('relation_id'))
+
         # 快照 over_release_mode（G-PC-1/11 读快照）
         if _is_blank(data.get('over_release_mode')) and _is_blank(old.get('over_release_mode')):
             data['over_release_mode'] = self._resolve_over_release_mode(
                 data.get('purchase_org_id') or old.get('purchase_org_id'))
+
+    def _check_category_gate(self, data: Dict[str, Any], old: Dict[str, Any],
+                             party_id: Any, relation_id: Any) -> None:
+        from meta.services.supplier_category_gate_service import (
+            SupplierCategoryGateError,
+            SupplierCategoryGateService,
+        )
+
+        contract_id = data.get('id') or old.get('id')
+        lines: List[Dict[str, Any]] = []
+        if contract_id not in (None, ''):
+            try:
+                lines = list(self.ds.query(
+                    'SELECT id, item_id FROM %s WHERE contract_id = ?'
+                    % CONTRACT_LINE_TABLE, [contract_id]))
+            except Exception as error:  # noqa: BLE001 - 行表缺失时由单据自身兜底
+                if 'no such table' not in str(error).lower():
+                    raise
+        try:
+            SupplierCategoryGateService(self.ds).check_document(
+                document_type='purchase_contract',
+                document_no=data.get('contract_no', old.get('contract_no')),
+                document_id=contract_id,
+                party_id=party_id,
+                org_id=data.get('purchase_org_id', old.get('purchase_org_id')),
+                relation_id=relation_id,
+                lines=lines)
+        except SupplierCategoryGateError as error:
+            raise PurchaseContractGuardError(
+                error.message, field_name=error.field_name,
+                rule=error.code) from error
 
     def _validate_amount_limit(self, data: Dict[str, Any], old: Dict[str, Any],
                                is_create: bool) -> None:

@@ -700,12 +700,13 @@ class VendorCategoryService:
         return counts
 
     def expire_due(self, on_date: Any = None) -> List[int]:
-        """到期作业：扫描 approved 且 valid_to 已过的 ASL 并置 expired。"""
+        """到期作业：扫描 approved / suspended 且 valid_to 已过的 ASL 并置 expired。"""
         if not self._table_available():
             return []
         as_of = _as_date(on_date) or _today()
         rows = self.ds.query(
-            "SELECT id, valid_to FROM %s WHERE status = 'approved' "
+            "SELECT id, valid_to FROM %s "
+            "WHERE status IN ('approved', 'suspended') "
             'AND valid_to IS NOT NULL' % TABLE)
         expired: List[int] = []
         for row in rows:
