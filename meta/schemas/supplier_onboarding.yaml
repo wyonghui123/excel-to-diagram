@@ -1,0 +1,435 @@
+# 供应商准入单（单据）
+# 依据: docs/superpowers/specs/2026-12-05-supplier-lifecycle-spec.md §3.4 / §3.6 / FR-P1-01 / FR-P1-08
+#
+# 定位:
+#   准入/再准入的审批单据。审批通过后由 SupplierOnboardingService 编排驱动
+#   party_relation.lifecycle_stage：registered → prospective → qualified。
+#   准入过程只在 supplier_onboarding；阶段真源仍是 party_relation.lifecycle_stage。
+#
+# 状态机:
+#   draft --submit--> submitted --approve--> approved
+#   submitted --reject--> rejected
+#
+# 编号: SUPONB-{DATE:yyyymm}-{SEQ:6}
+
+id: supplier_onboarding
+name: 供应商准入单
+table_name: supplier_onboardings
+display_name_field: onboarding_no
+object_type: entity
+bo_category: transactional
+bo_sub_category: document
+description: 供应商准入/再准入审批单
+tenancy: tenant
+aspects: [audit_aspect]
+
+document:
+  number_field: onboarding_no
+  business_date_field: apply_date
+  state_field: status
+
+numbering:
+  no_field: onboarding_no
+  date_field: apply_date
+  code: SUPONB
+  pattern: 'SUPONB-{DATE:yyyymm}-{SEQ:6}'
+
+authorization:
+  check: true
+  permissions:
+    read: supplier_onboarding:read
+    list: supplier_onboarding:read
+    create: supplier_onboarding:create
+    update: supplier_onboarding:update
+    delete: supplier_onboarding:cancel
+    submit: supplier_onboarding:submit
+    approve: supplier_onboarding:approve
+    reject: supplier_onboarding:reject
+
+semantics:
+  category: business_object
+  sub_category: document
+  meaning: 供应商准入审批单
+  business_key: [onboarding_no]
+
+deletion_policy:
+  mode: restrict
+  cascade_delete: []
+
+audit:
+  enabled: true
+  create:
+    enabled: true
+    fields: all
+  update:
+    enabled: true
+    fields: changed_only
+    exclude: [id, created_at, updated_at]
+  delete:
+    enabled: true
+    fields: business_only
+    exclude: [id, created_at, updated_at]
+
+states:
+  - {code: draft,     label: 草稿,   category: initial, seq: 1}
+  - {code: submitted, label: 已提交, category: normal, seq: 2}
+  - {code: approved,  label: 已通过, category: normal, seq: 3}
+  - {code: rejected,  label: 已驳回, category: terminal, seq: 4}
+
+transitions:
+  - {action: submit,  from: [draft],     to: submitted, permission: "supplier_onboarding:submit"}
+  - {action: approve, from: [submitted], to: approved,  permission: "supplier_onboarding:approve"}
+  - {action: reject,  from: [submitted], to: rejected,  permission: "supplier_onboarding:reject"}
+
+indexes:
+  - {fields: [onboarding_no], unique: true, name: uq_supplier_onboarding_no}
+  - {fields: [party_relation_id, status], name: idx_supplier_onboarding_relation_status}
+  - {fields: [party_id, status], name: idx_supplier_onboarding_party_status}
+
+relations:
+  - id: supplier_onboarding_to_relation
+    name: 供应商关系
+    type: reference
+    target: party_relation
+    source_field: party_relation_id
+    target_field: id
+    cardinality: N:1
+    description: 准入对应的供应商关系（role='vendor'）
+  - id: supplier_onboarding_to_party
+    name: 供应商对手
+    type: reference
+    target: party
+    source_field: party_id
+    target_field: id
+    cardinality: N:1
+    description: 供应商对手（party 身份锚，便于按 party 查询准入历史）
+
+fields:
+  - id: id
+    name: ID
+    type: integer
+    db_column: id
+    required: true
+    unique: true
+    description: 技术主键
+    semantics:
+      meaning: 自增主键
+      primary_key: true
+      readonly_always: true
+    ui:
+      visible: false
+      editable: false
+
+  - id: onboarding_no
+    name: 准入单号
+    type: string
+    db_column: onboarding_no
+    required: true
+    unique: true
+    max_length: 40
+    description: 准入单号（SUPONB-{YYYYMM}-{序号}）
+    semantics:
+      meaning: 准入单号
+      business_key: true
+      immutable: true
+      data_category: code
+      searchable: true
+    ui:
+      widget: input
+      readonly: true
+
+  - id: apply_date
+    name: 申请日期
+    type: date
+    db_column: apply_date
+    nullable: true
+    description: 准入申请日期（取号日期依据）
+    semantics:
+      meaning: 申请日期
+    ui:
+      widget: date
+
+  - id: party_relation_id
+    name: 供应商关系
+    type: integer
+    db_column: party_relation_id
+    required: true
+    description: 准入对应的供应商关系 ID
+    semantics:
+      meaning: 供应商关系
+      display:
+        type: association
+        target_type: party_relation
+        display_field: relation_no
+    ui:
+      widget: number
+
+  - id: party_id
+    name: 供应商对手
+    type: integer
+    db_column: party_id
+    required: true
+    description: 供应商对手 party ID（由关系快照）
+    semantics:
+      meaning: 供应商对手
+      filterable: true
+      filter_type: select
+      filter_label: 对手
+    ui:
+      widget: number
+
+  - id: onboarding_type
+    name: 准入类型
+    type: string
+    db_column: onboarding_type
+    required: true
+    max_length: 20
+    default: initial
+    description: 准入类型（initial=首次 / change=变更 / readmit=再准入）
+    enum_values:
+      - {value: initial, label: 首次准入, color: info, category: normal, is_initial: true}
+      - {value: change,  label: 变更准入, color: default, category: normal}
+      - {value: readmit, label: 再准入,   color: warning, category: normal}
+    value_help:
+      source:
+        type: enum
+        enum_type_id: supplier_onboarding_type
+        sort_by: sort_order
+    semantics:
+      meaning: 准入类型
+      filterable: true
+      filter_type: enum
+      filter_label: 准入类型
+    ui:
+      widget: select
+
+  - id: status
+    name: 状态
+    type: string
+    db_column: status
+    required: true
+    max_length: 20
+    default: draft
+    description: 状态（draft / submitted / approved / rejected）
+    enum_values:
+      - {value: draft,     label: 草稿,   color: default, category: initial, is_initial: true}
+      - {value: submitted, label: 已提交, color: info,    category: normal}
+      - {value: approved,  label: 已通过, color: success, category: normal}
+      - {value: rejected,  label: 已驳回, color: danger,  category: terminal}
+    value_help:
+      source:
+        type: enum
+        enum_type_id: supplier_onboarding_status
+        sort_by: sort_order
+    semantics:
+      meaning: 准入单状态
+      filterable: true
+      filter_type: enum
+      filter_label: 状态
+    ui:
+      widget: select
+
+  - id: submitted_at
+    name: 提交时间
+    type: datetime
+    db_column: submitted_at
+    nullable: true
+    description: 提交时间
+    semantics:
+      meaning: 提交时间
+    ui:
+      widget: datetime
+      readonly: true
+
+  - id: submitted_by
+    name: 提交人
+    type: string
+    db_column: submitted_by
+    nullable: true
+    max_length: 64
+    description: 提交人
+    semantics:
+      meaning: 提交人
+    ui:
+      widget: input
+      readonly: true
+
+  - id: approved_at
+    name: 审批时间
+    type: datetime
+    db_column: approved_at
+    nullable: true
+    description: 审批通过时间
+    semantics:
+      meaning: 审批时间
+    ui:
+      widget: datetime
+      readonly: true
+
+  - id: approved_by
+    name: 审批人
+    type: string
+    db_column: approved_by
+    nullable: true
+    max_length: 64
+    description: 审批通过人
+    semantics:
+      meaning: 审批人
+    ui:
+      widget: input
+      readonly: true
+
+  - id: rejected_at
+    name: 驳回时间
+    type: datetime
+    db_column: rejected_at
+    nullable: true
+    description: 驳回时间
+    semantics:
+      meaning: 驳回时间
+    ui:
+      widget: datetime
+      readonly: true
+
+  - id: rejected_by
+    name: 驳回人
+    type: string
+    db_column: rejected_by
+    nullable: true
+    max_length: 64
+    description: 驳回人
+    semantics:
+      meaning: 驳回人
+    ui:
+      widget: input
+      readonly: true
+
+  - id: reject_reason
+    name: 驳回原因
+    type: text
+    db_column: reject_reason
+    nullable: true
+    description: 驳回原因
+    semantics:
+      meaning: 驳回原因
+    ui:
+      widget: textarea
+
+  - id: remark
+    name: 备注
+    type: text
+    db_column: remark
+    nullable: true
+    description: 备注
+    semantics:
+      meaning: 备注
+    ui:
+      widget: textarea
+
+ui_view_config:
+  list:
+    title: 供应商准入单
+    columns:
+      - {field: onboarding_no, width: 170}
+      - {field: party_id, width: 150}
+      - {field: onboarding_type, width: 110}
+      - {field: apply_date, width: 110}
+      - {field: status, width: 100}
+      - {field: submitted_at, width: 150}
+      - {field: approved_at, width: 150}
+  form:
+    title: 供应商准入单
+    layout: vertical
+    sections:
+      - title: 基本信息
+        columns:
+          - {fields: [onboarding_no, apply_date]}
+          - {fields: [party_relation_id, party_id]}
+          - {fields: [onboarding_type, status]}
+      - title: 其他
+        columns:
+          - {fields: [remark]}
+  detail:
+    showChangeHistory: true
+    showRelations: true
+    actions:
+      - id: submit
+        label: 提交准入
+        icon: send
+        variant: primary
+        permission: supplier_onboarding:submit
+        action: supplier_onboarding.submit
+        visible_when: "status == 'draft'"
+        confirm_message: "提交后进入准入审批，确定提交吗？"
+      - id: approve
+        label: 审批通过
+        icon: check_circle
+        variant: primary
+        permission: supplier_onboarding:approve
+        action: supplier_onboarding.approve
+        visible_when: "status == 'submitted'"
+        confirm_message: "审批通过将驱动供应商阶段迁移（需满足强制资质），确定通过吗？"
+      - id: reject
+        label: 驳回
+        icon: x_circle
+        variant: danger
+        permission: supplier_onboarding:reject
+        action: supplier_onboarding.reject
+        visible_when: "status == 'submitted'"
+        input_fields:
+          - field: reject_reason
+            label: 驳回原因
+            type: textarea
+            required: true
+
+action_runtime:
+  - action_ref: supplier_onboarding.submit
+    service: "meta.services.supplier_onboarding_service:SupplierOnboardingService"
+    method: submit
+    arg_map:
+      onboarding_id: "{id}"
+      actor: "{actor}"
+    success_message: "准入单已提交"
+    description: "提交准入（draft → submitted）"
+    permission: supplier_onboarding:submit
+    governance: audit
+    idempotent: true
+    input_schema:
+      type: object
+      required: [id]
+      properties:
+        id: {type: integer}
+  - action_ref: supplier_onboarding.approve
+    service: "meta.services.supplier_onboarding_service:SupplierOnboardingService"
+    method: approve
+    arg_map:
+      onboarding_id: "{id}"
+      actor: "{actor}"
+    success_message: "准入单已通过，供应商阶段已更新"
+    description: "审批通过（submitted → approved）+ 驱动阶段到 qualified"
+    permission: supplier_onboarding:approve
+    governance: audit
+    idempotent: true
+    input_schema:
+      type: object
+      required: [id]
+      properties:
+        id: {type: integer}
+  - action_ref: supplier_onboarding.reject
+    service: "meta.services.supplier_onboarding_service:SupplierOnboardingService"
+    method: reject
+    arg_map:
+      onboarding_id: "{id}"
+      actor: "{actor}"
+      reject_reason: "{params.reject_reason}"
+    success_message: "准入单已驳回"
+    description: "驳回（submitted → rejected）"
+    permission: supplier_onboarding:reject
+    governance: audit
+    idempotent: true
+    input_schema:
+      type: object
+      required: [id, reject_reason]
+      properties:
+        id: {type: integer}
+        reject_reason: {type: string}

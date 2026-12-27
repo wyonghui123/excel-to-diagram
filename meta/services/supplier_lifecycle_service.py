@@ -43,6 +43,9 @@ ERROR_VENDOR_ONLY = 'SUPPLIER_LIFECYCLE_VENDOR_ONLY'
 ERROR_REASON_REQUIRED = 'SUPPLIER_LIFECYCLE_REASON_REQUIRED'
 ERROR_TRANSITION_INVALID = 'SUPPLIER_LIFECYCLE_TRANSITION_INVALID'
 ERROR_HAS_OPEN_COMMITMENTS = 'SUPPLIER_HAS_OPEN_COMMITMENTS'
+ERROR_HAS_UNSETTLED = 'SUPPLIER_HAS_UNSETTLED_DOCUMENTS'
+ERROR_ONBOARDING_REQUIRED = 'SUPPLIER_ONBOARDING_REQUIRED'
+ERROR_BLACKLISTED = 'SUPPLIER_BLACKLISTED'
 
 #: 视为「已关闭、不构成在途承诺」的单据状态（FR-P0-08）
 CLOSED_PO_STATUSES = ('draft', 'closed', 'cancelled')
@@ -100,9 +103,10 @@ class SupplierLifecycleService:
         return self._apply('blacklist', relation_id, actor=actor,
                            reason=reason, reason_code=reason_code)
 
-    def exit(self, relation_id, actor=None, reason=None, reason_code=None):
+    def exit(self, relation_id, actor=None, reason=None, reason_code=None,
+             force=None):
         return self._apply('exit', relation_id, actor=actor,
-                           reason=reason, reason_code=reason_code)
+                           reason=reason, reason_code=reason_code, force=force)
 
     def reapply(self, relation_id, actor=None, reason=None, reason_code=None):
         return self._apply('reapply', relation_id, actor=actor,
@@ -140,6 +144,16 @@ class SupplierLifecycleService:
         to_stage = transition.to_state
 
         forced = _truthy(force)
+        reason_code_text = (reason_code or '').strip()
+
+        # P1：合格前置（强制资质 + 已审批准入单）
+        if action == 'qualify' and reason_code_text != 'onboarding':
+            self._guard_qualify(row)
+
+        # P1：再准入前置（无 active 黑名单）+ 自动建 readmit 草稿单
+        if action == 'reapply':
+            self._guard_reapply(row, actor)
+
         commitments = {}
         if action == 'suspend' and not forced:
             commitments = self._open_commitments(row.get('party2_id'))
@@ -150,6 +164,19 @@ class SupplierLifecycleService:
                     '如需强制暂停请勾选「强制暂停」并填写原因'
                     % (commitments['total'], commitments['purchase_orders'],
                        commitments['purchase_contracts']),
+                    field_name=STAGE_COLUMN)
+
+        # P1：退出前置（未结清承诺 + 发票/收货），force 例外
+        if action == 'exit' and not forced:
+            commitments = self._open_commitments(row.get('party2_id'))
+            settlements = self._open_settlements(row.get('id'))
+            if commitments['total'] or settlements['total']:
+                raise SupplierLifecycleError(
+                    ERROR_HAS_UNSETTLED,
+                    '供应商存在在途承诺 %d 张、未结清结算单据 %d 张'
+                    '（发票 %d / 收货 %d），如需强制退出请勾选「强制退出」并填写原因'
+                    % (commitments['total'], settlements['total'],
+                       settlements['invoices'], settlements['receipts']),
                     field_name=STAGE_COLUMN)
 
         projected_status = STAGE_TO_STATUS.get(to_stage, 'inactive')
@@ -178,6 +205,8 @@ class SupplierLifecycleService:
 
         affected = 1
         if action == 'blacklist' and row.get('party2_id') is not None:
+            self._ensure_blacklist_record(row, changed_at, changed_by,
+                                          reason_text, reason_code)
             affected += self._cascade_blacklist(row, changed_at, changed_by,
                                                 reason_text, reason_code)
 
@@ -215,6 +244,117 @@ class SupplierLifecycleService:
             return result
         result['total'] = result['purchase_orders'] + result['purchase_contracts']
         return result
+
+    def _open_settlements(self, relation_id) -> Dict[str, int]:
+        """统计未结清结算类单据（发票 / 收货），缺表按 0 处理。"""
+        result = {'invoices': 0, 'receipts': 0, 'total': 0}
+        if relation_id in (None, ''):
+            return result
+        account_id = None
+        try:
+            rows = self.ds.query(
+                'SELECT id FROM vendor_accounts WHERE relation_id = ? LIMIT 1',
+                [relation_id])
+            account_id = rows[0].get('id') if rows else None
+        except Exception as error:  # noqa: BLE001
+            logger.debug('[supplier_lifecycle] 供应商账户查询失败: %s', error)
+            return result
+        if account_id is None:
+            return result
+        try:
+            rows = self.ds.query(
+                'SELECT COUNT(*) AS cnt FROM vendor_invoices '
+                'WHERE supplier_account_id = ? '
+                "  AND status NOT IN ('draft', 'paid', 'closed', 'cancelled')",
+                [account_id])
+            result['invoices'] = int(rows[0].get('cnt') or 0) if rows else 0
+        except Exception as error:  # noqa: BLE001
+            logger.debug('[supplier_lifecycle] 未结清发票查询失败: %s', error)
+        try:
+            rows = self.ds.query(
+                'SELECT COUNT(*) AS cnt FROM receipts '
+                'WHERE supplier_account_id = ? '
+                "  AND status NOT IN ('draft', 'closed', 'cancelled')",
+                [account_id])
+            result['receipts'] = int(rows[0].get('cnt') or 0) if rows else 0
+        except Exception as error:  # noqa: BLE001
+            logger.debug('[supplier_lifecycle] 未结清收货查询失败: %s', error)
+        result['total'] = result['invoices'] + result['receipts']
+        return result
+
+    def _guard_qualify(self, row) -> None:
+        """合格前置：已审批准入单 + 强制资质有效。"""
+        relation_id = row.get('id')
+        try:
+            from meta.services.supplier_onboarding_service import (
+                SupplierOnboardingService)
+
+            SupplierOnboardingService(self.ds).require_approved_for_qualify(
+                relation_id)
+        except SupplierLifecycleError:
+            raise
+        except Exception as error:  # noqa: BLE001 - 缺表 / 内部错误不阻断
+            code = getattr(error, 'code', None)
+            if code == ERROR_ONBOARDING_REQUIRED:
+                raise SupplierLifecycleError(
+                    ERROR_ONBOARDING_REQUIRED,
+                    getattr(error, 'message', str(error)),
+                    field_name=STAGE_COLUMN)
+            logger.debug('[supplier_lifecycle] 准入单校验跳过: %s', error)
+
+        try:
+            from meta.services.supplier_qualification_service import (
+                SupplierQualificationService)
+
+            SupplierQualificationService(self.ds).verify_for_qualify(
+                relation_id)
+        except Exception as error:  # noqa: BLE001
+            code = getattr(error, 'code', None)
+            if code:
+                raise SupplierLifecycleError(
+                    code, getattr(error, 'message', str(error)),
+                    field_name=STAGE_COLUMN)
+            logger.debug('[supplier_lifecycle] 资质校验跳过: %s', error)
+
+    def _guard_reapply(self, row, actor) -> None:
+        """再准入前置：无 active 黑名单；并确保存在 readmit 准入单。"""
+        try:
+            from meta.services.supplier_blacklist_service import (
+                SupplierBlacklistService)
+
+            if SupplierBlacklistService(self.ds).is_blacklisted(
+                    row.get('party2_id')):
+                raise SupplierLifecycleError(
+                    ERROR_BLACKLISTED,
+                    '供应商存在有效黑名单，不能直接再准入；请先解除黑名单',
+                    field_name=STAGE_COLUMN)
+        except SupplierLifecycleError:
+            raise
+        except Exception as error:  # noqa: BLE001
+            logger.debug('[supplier_lifecycle] 黑名单校验跳过: %s', error)
+
+        try:
+            from meta.services.supplier_onboarding_service import (
+                SupplierOnboardingService)
+
+            SupplierOnboardingService(self.ds).ensure_draft_for_reapply(
+                row.get('id'), actor=actor)
+        except Exception as error:  # noqa: BLE001 - 缺表不阻断 reapply
+            logger.debug('[supplier_lifecycle] 再准入准入单处理跳过: %s', error)
+
+    def _ensure_blacklist_record(self, row, changed_at, changed_by, reason,
+                                 reason_code) -> None:
+        """拉黑动作同步登记 party 级黑名单事实（缺表不阻断）。"""
+        try:
+            from meta.services.supplier_blacklist_service import (
+                SupplierBlacklistService)
+
+            SupplierBlacklistService(self.ds).ensure_active(
+                row.get('party2_id'), relation_id=row.get('id'),
+                scope='group', reason=reason, reason_code=reason_code,
+                actor=changed_by)
+        except Exception as error:  # noqa: BLE001
+            logger.warning('[supplier_lifecycle] 黑名单登记失败: %s', error)
 
     def _load_relation(self, relation_id) -> Dict[str, Any]:
         if relation_id in (None, ''):

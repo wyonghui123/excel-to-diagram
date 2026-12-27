@@ -1,0 +1,330 @@
+# 供应商黑名单（party 级主数据事实）
+# 依据: docs/superpowers/specs/2026-12-05-supplier-lifecycle-spec.md §3.4 / §3.6 / FR-P1-06 / FR-P1-07
+#
+# 定位:
+#   黑名单是 party 级事实：同一对手（party）在指定范围内禁止新承诺与再准入，
+#   防止换法人/换档案重进。到期只解除黑名单记录（status=released/expired），
+#   对应 party_relations.lifecycle_stage 由服务置为 exited，不自动回 qualified。
+#
+# 单一事实（SSOT）:
+#   黑名单事实只在 supplier_blacklist(status='active')；
+#   party_relations.lifecycle_stage='blacklisted' 是投影，不得反向推断。
+
+id: supplier_blacklist
+name: 供应商黑名单
+table_name: supplier_blacklists
+display_name_field: party_id
+object_type: entity
+bo_category: master_data
+description: 供应商黑名单（party 级，支持集团/法人范围与到期释放）。
+tenancy: tenant
+aspects: [audit_aspect]
+
+semantics:
+  category: auxiliary
+  sub_category: master_data
+  meaning: 供应商黑名单事实
+  business_key: [party_id, scope]
+
+deletion_policy:
+  mode: restrict
+  cascade_delete: []
+
+audit:
+  enabled: true
+  create:
+    enabled: true
+    fields: all
+  update:
+    enabled: true
+    fields: changed_only
+    exclude: [id, created_at, updated_at]
+  delete:
+    enabled: true
+    fields: business_only
+    exclude: [id, created_at, updated_at]
+
+states:
+  - {code: active,   label: 生效中, category: initial, seq: 1}
+  - {code: released, label: 已解除, category: terminal, seq: 2}
+  - {code: expired,  label: 已到期, category: terminal, seq: 3}
+
+transitions:
+  - {action: release, from: [active], to: released, permission: "supplier_blacklist:release"}
+  - {action: expire,  from: [active], to: expired,  permission: "supplier_blacklist:expire"}
+
+indexes:
+  - name: idx_supplier_blacklist_party_status
+    fields: [party_id, status]
+  - name: idx_supplier_blacklist_status_effective_to
+    fields: [status, effective_to]
+  - name: idx_supplier_blacklist_scope_org
+    fields: [scope, le_org_id]
+
+relations:
+  - id: supplier_blacklist_to_party
+    name: 被拉黑对手
+    type: reference
+    target: party
+    source_field: party_id
+    target_field: id
+    cardinality: N:1
+    description: 被拉黑的业务伙伴（party 身份锚）
+  - id: supplier_blacklist_to_le_org
+    name: 适用范围法人
+    type: reference
+    target: org
+    source_field: le_org_id
+    target_field: id
+    cardinality: N:1
+    description: scope=legal_entity 时的适用法人
+
+fields:
+  - id: id
+    name: ID
+    type: integer
+    db_column: id
+    required: true
+    unique: true
+    description: 技术主键
+    semantics:
+      meaning: 自增主键
+      primary_key: true
+      readonly_always: true
+    ui:
+      visible: false
+      editable: false
+
+  - id: party_id
+    name: 被拉黑对手
+    type: integer
+    db_column: party_id
+    required: true
+    description: 被拉黑的 party ID（身份锚，跨法人唯一）
+    semantics:
+      meaning: 被拉黑对手
+      filterable: true
+      filter_type: select
+      filter_label: 对手
+    ui:
+      widget: number
+
+  - id: scope
+    name: 适用范围
+    type: string
+    db_column: scope
+    required: true
+    max_length: 20
+    default: group
+    description: 适用范围（group=集团全部法人 / legal_entity=指定法人）
+    enum_values:
+      - {value: group,        label: 集团, color: danger, category: normal, is_initial: true}
+      - {value: legal_entity, label: 法人, color: warning, category: normal}
+    value_help:
+      source:
+        type: enum
+        enum_type_id: supplier_blacklist_scope
+        sort_by: sort_order
+    semantics:
+      meaning: 黑名单适用范围
+      filterable: true
+      filter_type: enum
+      filter_label: 适用范围
+    ui:
+      widget: select
+
+  - id: le_org_id
+    name: 适用法人
+    type: integer
+    db_column: le_org_id
+    nullable: true
+    description: scope=legal_entity 时必填，限定到该法人
+    semantics:
+      meaning: 适用法人
+      display:
+        type: association
+        target_type: org
+        display_field: name
+    ui:
+      widget: number
+      clearable: true
+
+  - id: reason_code
+    name: 拉黑原因码
+    type: string
+    db_column: reason_code
+    nullable: true
+    max_length: 40
+    description: 原因码（质量 / 交付 / 合规 / 财务 / 其他）
+    semantics:
+      meaning: 拉黑原因码
+      filterable: true
+      filter_type: enum
+      filter_label: 原因码
+    ui:
+      widget: input
+
+  - id: reason
+    name: 拉黑原因
+    type: text
+    db_column: reason
+    required: true
+    description: 拉黑原因说明
+    semantics:
+      meaning: 拉黑原因
+    ui:
+      widget: textarea
+
+  - id: effective_from
+    name: 生效日期
+    type: date
+    db_column: effective_from
+    nullable: true
+    description: 黑名单生效日期（空=立即生效）
+    semantics:
+      meaning: 生效日期
+    ui:
+      widget: date
+
+  - id: effective_to
+    name: 到期日期
+    type: date
+    db_column: effective_to
+    nullable: true
+    description: 黑名单到期日期（空=永久，直到人工解除）
+    semantics:
+      meaning: 到期日期
+      filterable: true
+      filter_type: date_range
+      filter_label: 到期日期
+    ui:
+      widget: date
+      clearable: true
+
+  - id: status
+    name: 状态
+    type: string
+    db_column: status
+    required: true
+    max_length: 20
+    default: active
+    description: 状态（active / released / expired）
+    enum_values:
+      - {value: active,   label: 生效中, color: danger,  category: active, is_initial: true}
+      - {value: released, label: 已解除, color: success, category: terminal}
+      - {value: expired,  label: 已到期, color: default, category: terminal}
+    value_help:
+      source:
+        type: enum
+        enum_type_id: supplier_blacklist_status
+        sort_by: sort_order
+    semantics:
+      meaning: 黑名单状态
+      filterable: true
+      filter_type: enum
+      filter_label: 状态
+    ui:
+      widget: select
+
+  - id: blacklisted_by
+    name: 拉黑人
+    type: string
+    db_column: blacklisted_by
+    nullable: true
+    max_length: 64
+    description: 发起拉黑的操作人
+    semantics:
+      meaning: 拉黑人
+    ui:
+      widget: input
+      readonly: true
+
+  - id: blacklisted_at
+    name: 拉黑时间
+    type: datetime
+    db_column: blacklisted_at
+    nullable: true
+    description: 拉黑时间
+    semantics:
+      meaning: 拉黑时间
+    ui:
+      widget: datetime
+      readonly: true
+
+  - id: released_by
+    name: 解除人
+    type: string
+    db_column: released_by
+    nullable: true
+    max_length: 64
+    description: 解除黑名单的操作人
+    semantics:
+      meaning: 解除人
+    ui:
+      widget: input
+      readonly: true
+
+  - id: released_at
+    name: 解除时间
+    type: datetime
+    db_column: released_at
+    nullable: true
+    description: 解除时间（含到期自动解除）
+    semantics:
+      meaning: 解除时间
+    ui:
+      widget: datetime
+      readonly: true
+
+  - id: release_reason
+    name: 解除原因
+    type: text
+    db_column: release_reason
+    nullable: true
+    description: 解除原因
+    semantics:
+      meaning: 解除原因
+    ui:
+      widget: textarea
+
+  - id: origin_relation_id
+    name: 触发关系
+    type: integer
+    db_column: origin_relation_id
+    nullable: true
+    description: 发起拉黑的供应商关系 ID（仅溯源，不构成范围限制）
+    semantics:
+      meaning: 触发关系
+    ui:
+      widget: number
+      readonly: true
+
+ui_view_config:
+  list:
+    title: 供应商黑名单
+    columns:
+      - {field: party_id, width: 160}
+      - {field: scope, width: 100}
+      - {field: le_org_id, width: 130}
+      - {field: reason_code, width: 110}
+      - {field: effective_from, width: 110}
+      - {field: effective_to, width: 110}
+      - {field: status, width: 100}
+  form:
+    title: 供应商黑名单
+    layout: vertical
+    sections:
+      - title: 范围
+        columns:
+          - {fields: [party_id, scope]}
+          - {fields: [le_org_id]}
+      - title: 原因与期限
+        columns:
+          - {fields: [reason_code, reason]}
+          - {fields: [effective_from, effective_to]}
+      - title: 解除
+        columns:
+          - {fields: [release_reason]}
+  detail:
+    showChangeHistory: true
+    showRelations: true

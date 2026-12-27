@@ -1065,6 +1065,10 @@ ui_view_config:
             label: 退出原因
             type: textarea
             required: true
+          - field: force
+            label: 强制退出（存在未结清发票/收货/承诺时仍退出）
+            type: switch
+            required: false
       - id: reapply
         label: 重新登记
         icon: refresh
@@ -1198,9 +1202,10 @@ action_runtime:
       relation_id: "{id}"
       actor: "{actor}"
       reason: "{params.reason}"
+      force: "{params.force}"
       reason_code: "manual_exit"
     success_message: "供应商已退出合作"
-    description: "退出（任意非退出态 → exited）"
+    description: "退出（任意非退出态 → exited；有未结清单据需 force）"
     permission: party_relation:exit
     governance: audit
     idempotent: true
@@ -1210,6 +1215,7 @@ action_runtime:
       properties:
         id: {type: integer}
         reason: {type: string}
+        force: {type: boolean}
   - action_ref: party_relation.reapply
     service: "meta.services.supplier_lifecycle_service:SupplierLifecycleService"
     method: reapply

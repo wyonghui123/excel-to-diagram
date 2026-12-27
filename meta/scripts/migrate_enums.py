@@ -468,6 +468,49 @@ def seed_party_lifecycle_stage(ds) -> tuple:
     return type_created, value_created
 
 
+# ── [2026-12-05] 供应商生命周期 P1 内联枚举（资质类型/资质/黑名单/准入单）──
+# 值来源: 各自 schema YAML 字段内联 enum_values；集合由业务状态机定义 ⇒ locked。
+SUPPLIER_P1_ENUMS = [
+    ('supplier_qualification_type_status', '供应商资质类型状态',
+     'supplier_qualification_type.yaml',
+     [('active', '启用', 0), ('inactive', '停用', 1)]),
+    ('supplier_certificate_status', '供应商资质有效状态',
+     'supplier_certificate.yaml',
+     [('valid', '有效', 0), ('expiring', '即将到期', 1), ('expired', '已过期', 2)]),
+    ('supplier_blacklist_scope', '供应商黑名单适用范围',
+     'supplier_blacklist.yaml',
+     [('group', '集团', 0), ('legal_entity', '法人', 1)]),
+    ('supplier_blacklist_status', '供应商黑名单状态',
+     'supplier_blacklist.yaml',
+     [('active', '生效中', 0), ('released', '已解除', 1), ('expired', '已到期', 2)]),
+    ('supplier_onboarding_type', '供应商准入类型',
+     'supplier_onboarding.yaml',
+     [('initial', '首次准入', 0), ('change', '变更准入', 1), ('readmit', '再准入', 2)]),
+    ('supplier_onboarding_status', '供应商准入单状态',
+     'supplier_onboarding.yaml',
+     [('draft', '草稿', 0), ('submitted', '已提交', 1),
+      ('approved', '已通过', 2), ('rejected', '已驳回', 3)]),
+]
+
+
+def seed_supplier_p1_enum(ds, enum_id: str, name: str, source: str,
+                          values: list) -> tuple:
+    """注册单个 P1 供应商内联枚举类型及其值（幂等）。"""
+    type_created = 0
+    value_created = 0
+    if not check_enum_type_exists(ds, enum_id):
+        create_enum_type(ds, enum_id,
+                         name=name,
+                         description='{0}（来自 {1} 内联定义）'.format(name, source),
+                         category='system', mutability='locked')
+        type_created = 1
+    for code, value_name, sort_order in values:
+        if not check_enum_value_exists(ds, enum_id, code):
+            create_enum_value(ds, enum_id, code, value_name, sort_order=sort_order)
+            value_created += 1
+    return type_created, value_created
+
+
 def _resolve_category_mutability(enum_class: type, dim_config: dict) -> tuple:
     """推导枚举类型的 (category, mutability)。
 
@@ -701,6 +744,12 @@ def _enum_declaration_fingerprint() -> tuple:
                  for code, name, _ in values]
         _add(enum_type_id, '', '', '', pairs)
 
+    # [2026-12-05] 供应商生命周期 P1 内联枚举（资质/黑名单/准入单）
+    for enum_type_id, _name, _src, values in SUPPLIER_P1_ENUMS:
+        pairs = [(code, get_enum_value_name(enum_type_id, code, name))
+                 for code, name, _ in values]
+        _add(enum_type_id, '', '', '', pairs)
+
     return hasher.hexdigest(), expected_types, expected_values
 
 
@@ -808,6 +857,14 @@ def _run_migration(ds, db_path: str) -> dict:
         print(f"\n处理枚举: {_enum_id}（来自 {_src} 内联定义）")
         print("-" * 40)
         _t, _v = _seed(ds)
+        total_types_created += _t
+        total_values_created += _v
+
+    # [E] [2026-12-05] 供应商生命周期 P1 内联枚举落库
+    for _enum_id, _name, _src, _values in SUPPLIER_P1_ENUMS:
+        print(f"\n处理枚举: {_enum_id}（来自 {_src} 内联定义）")
+        print("-" * 40)
+        _t, _v = seed_supplier_p1_enum(ds, _enum_id, _name, _src, _values)
         total_types_created += _t
         total_values_created += _v
 

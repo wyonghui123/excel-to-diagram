@@ -133,6 +133,9 @@ class SupplierGateService:
 
             rows = self._vendor_rows(supplier_party)
             stage = self._resolve_stage(rows, org_id)
+            if stage in ALLOWED_STAGES and self._party_blacklisted(
+                    supplier_party, org_id):
+                stage = 'blacklisted'
 
             if stage in ALLOWED_STAGES:
                 return {'allowed': True, 'level': level, 'stage': stage,
@@ -200,6 +203,18 @@ class SupplierGateService:
             TransferOrderGuardService)
 
         return TransferOrderGuardService(self.ds)._resolve_org_legal_entity(org_id)
+
+    def _party_blacklisted(self, party_id: Any, org_id: Any) -> bool:
+        """party 级黑名单校验（读失败 fail-open，不阻断承诺）。"""
+        try:
+            from meta.services.supplier_blacklist_service import (
+                SupplierBlacklistService)
+
+            return SupplierBlacklistService(self.ds).is_blacklisted(
+                party_id, le_org_id=self._legal_entity(org_id))
+        except Exception as error:  # noqa: BLE001 - 读侧 fail-open
+            logger.debug('[supplier_gate] 黑名单校验失败，按放行处理: %s', error)
+            return False
 
     def _enforcement_level(self, object_type: str) -> str:
         return enforcement_level(self.ds, object_type)

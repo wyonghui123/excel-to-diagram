@@ -1,5 +1,5 @@
 -- 自动生成的 Schema
--- 生成时间: 2026-12-27 22:06:32.091488
+-- 生成时间: 2026-12-27 22:22:46.829368
 
 -- 应计规则: 假期应计规则（频率、授予量、基数、工龄分档、折算、年度上限）
 CREATE TABLE IF NOT EXISTS absence_accrual_rules (
@@ -13079,6 +13079,52 @@ CREATE TABLE IF NOT EXISTS store_stock_clearance_lines (
     FOREIGN KEY (batch_id) REFERENCES batches(id)
 )
 
+-- 供应商黑名单: 供应商黑名单（party 级，支持集团/法人范围与到期释放）。
+CREATE TABLE IF NOT EXISTS supplier_blacklists (
+    created_at DATETIME,
+    created_by VARCHAR(200),
+    updated_by VARCHAR(200),
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    party_id INTEGER NOT NULL,
+    scope VARCHAR(20) NOT NULL DEFAULT 'group' CHECK (scope IN ('group', 'legal_entity')),
+    le_org_id INTEGER,
+    reason_code VARCHAR(40),
+    reason TEXT NOT NULL,
+    effective_from DATETIME,
+    effective_to DATETIME,
+    status VARCHAR(20) NOT NULL DEFAULT 'active' CHECK (status IN ('active', 'released', 'expired')),
+    blacklisted_by VARCHAR(64),
+    blacklisted_at DATETIME,
+    released_by VARCHAR(64),
+    released_at DATETIME,
+    release_reason TEXT,
+    origin_relation_id INTEGER,
+    tenant_id INTEGER NOT NULL DEFAULT 1,
+    FOREIGN KEY (party_id) REFERENCES parties(id),
+    FOREIGN KEY (le_org_id) REFERENCES orgs(id)
+)
+
+-- 供应商资质证书: 供应商资质证书：类型、证书号、有效期与有效状态。
+CREATE TABLE IF NOT EXISTS supplier_qualifications (
+    created_at DATETIME,
+    created_by VARCHAR(200),
+    updated_by VARCHAR(200),
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    party_relation_id INTEGER NOT NULL,
+    qualification_type_id INTEGER NOT NULL,
+    cert_no VARCHAR(100),
+    valid_from DATETIME,
+    valid_to DATETIME,
+    attachment_id INTEGER,
+    status VARCHAR(20) NOT NULL DEFAULT 'valid' CHECK (status IN ('valid', 'expiring', 'expired')),
+    verified_by VARCHAR(64),
+    verified_at DATETIME,
+    remark TEXT,
+    tenant_id INTEGER NOT NULL DEFAULT 1,
+    FOREIGN KEY (party_relation_id) REFERENCES party_relations(id),
+    FOREIGN KEY (qualification_type_id) REFERENCES supplier_qualification_types(id)
+)
+
 -- 供应商问卷答案: 供应商问卷单题答案
 CREATE TABLE IF NOT EXISTS supplier_form_answer (
     created_by VARCHAR(200),
@@ -13311,6 +13357,33 @@ CREATE TABLE IF NOT EXISTS supplier_negotiation_suppliers (
     FOREIGN KEY (sourcing_rule_line_id) REFERENCES sourcing_rule_lines(id)
 )
 
+-- 供应商准入单: 供应商准入/再准入审批单
+CREATE TABLE IF NOT EXISTS supplier_onboardings (
+    created_at DATETIME,
+    created_by VARCHAR(200),
+    updated_by VARCHAR(200),
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    onboarding_no VARCHAR(40) NOT NULL,
+    apply_date DATETIME,
+    party_relation_id INTEGER NOT NULL,
+    party_id INTEGER NOT NULL,
+    onboarding_type VARCHAR(20) NOT NULL DEFAULT 'initial' CHECK (onboarding_type IN ('initial', 'change', 'readmit')),
+    status VARCHAR(20) NOT NULL DEFAULT 'draft' CHECK (status IN ('draft', 'submitted', 'approved', 'rejected')),
+    submitted_at DATETIME,
+    submitted_by VARCHAR(64),
+    approved_at DATETIME,
+    approved_by VARCHAR(64),
+    rejected_at DATETIME,
+    rejected_by VARCHAR(64),
+    reject_reason TEXT,
+    remark TEXT,
+    tenant_id INTEGER NOT NULL DEFAULT 1,
+    uid TEXT(40),
+    UNIQUE (tenant_id, onboarding_no),
+    FOREIGN KEY (party_relation_id) REFERENCES party_relations(id),
+    FOREIGN KEY (party_id) REFERENCES parties(id)
+)
+
 -- 供应商流程参与人: 供应商生命周期流程参与人（联系人 / 评审 / 负责人 / 观察者）
 CREATE TABLE IF NOT EXISTS supplier_process_participant (
     created_by VARCHAR(200),
@@ -13363,6 +13436,24 @@ CREATE TABLE IF NOT EXISTS supplier_qualification (
     FOREIGN KEY (relation_id) REFERENCES party_relations(id),
     FOREIGN KEY (vendor_account_id) REFERENCES vendor_accounts(id),
     FOREIGN KEY (org_id) REFERENCES orgs(id)
+)
+
+-- 供应商资质类型: 供应商资质类型配置：准入强制标记、有效期月数、到期提醒天数、附件要求。
+CREATE TABLE IF NOT EXISTS supplier_qualification_types (
+    created_at DATETIME,
+    created_by VARCHAR(200),
+    updated_by VARCHAR(200),
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    code VARCHAR(40) NOT NULL,
+    name VARCHAR(120) NOT NULL,
+    is_required_for_qualify INTEGER NOT NULL DEFAULT 1,
+    validity_months INTEGER,
+    reminder_days INTEGER NOT NULL DEFAULT 30,
+    is_attachment_required INTEGER NOT NULL DEFAULT 0,
+    status VARCHAR(20) NOT NULL DEFAULT 'active' CHECK (status IN ('active', 'inactive')),
+    tenant_id INTEGER NOT NULL DEFAULT 1,
+    uid TEXT(40),
+    UNIQUE (tenant_id, code)
 )
 
 -- 供应商报价: 供应商报价（按轮次修订；授标真源在报价行）
@@ -19169,6 +19260,21 @@ CREATE INDEX IF NOT EXISTS ix_store_stock_clearance_lines_item ON store_stock_cl
 CREATE INDEX IF NOT EXISTS idx_store_stock_clearance_lines_tenant ON store_stock_clearance_lines(tenant_id)
 CREATE UNIQUE INDEX IF NOT EXISTS ux_store_stock_clearance_lines_uid ON store_stock_clearance_lines(uid)
 
+-- Indexes for 供应商黑名单
+CREATE INDEX IF NOT EXISTS idx_supplier_blacklists_party_id ON supplier_blacklists(party_id)
+CREATE INDEX IF NOT EXISTS idx_supplier_blacklist_party_status ON supplier_blacklists(party_id, status)
+CREATE INDEX IF NOT EXISTS idx_supplier_blacklist_status_effective_to ON supplier_blacklists(status, effective_to)
+CREATE INDEX IF NOT EXISTS idx_supplier_blacklist_scope_org ON supplier_blacklists(scope, le_org_id)
+CREATE UNIQUE INDEX IF NOT EXISTS uidx_supplier_blacklists_party_id_scope ON supplier_blacklists(tenant_id, party_id, scope)
+CREATE INDEX IF NOT EXISTS idx_supplier_blacklists_tenant ON supplier_blacklists(tenant_id)
+
+-- Indexes for 供应商资质证书
+CREATE INDEX IF NOT EXISTS idx_supplier_qualifications_party_relation_id ON supplier_qualifications(party_relation_id)
+CREATE INDEX IF NOT EXISTS idx_supplier_qualification_relation_type ON supplier_qualifications(party_relation_id, qualification_type_id)
+CREATE INDEX IF NOT EXISTS idx_supplier_qualification_status_valid_to ON supplier_qualifications(status, valid_to)
+CREATE UNIQUE INDEX IF NOT EXISTS uidx_supplier_qualifications_party_relation_id_qualification_type_id ON supplier_qualifications(tenant_id, party_relation_id, qualification_type_id)
+CREATE INDEX IF NOT EXISTS idx_supplier_qualifications_tenant ON supplier_qualifications(tenant_id)
+
 -- Indexes for 供应商问卷答案
 CREATE INDEX IF NOT EXISTS idx_supplier_form_answer_attachment_id ON supplier_form_answer(attachment_id)
 CREATE UNIQUE INDEX IF NOT EXISTS uq_supplier_form_answer_question ON supplier_form_answer(response_id, question_code)
@@ -19241,6 +19347,15 @@ CREATE INDEX IF NOT EXISTS idx_sns_supplier ON supplier_negotiation_suppliers(su
 CREATE INDEX IF NOT EXISTS idx_supplier_negotiation_suppliers_invited_at ON supplier_negotiation_suppliers(invited_at)
 CREATE INDEX IF NOT EXISTS idx_supplier_negotiation_suppliers_tenant ON supplier_negotiation_suppliers(tenant_id)
 
+-- Indexes for 供应商准入单
+CREATE INDEX IF NOT EXISTS idx_supplier_onboardings_party_relation_id ON supplier_onboardings(party_relation_id)
+CREATE INDEX IF NOT EXISTS idx_supplier_onboardings_party_id ON supplier_onboardings(party_id)
+CREATE UNIQUE INDEX IF NOT EXISTS uq_supplier_onboarding_no ON supplier_onboardings(tenant_id, onboarding_no)
+CREATE INDEX IF NOT EXISTS idx_supplier_onboarding_relation_status ON supplier_onboardings(party_relation_id, status)
+CREATE INDEX IF NOT EXISTS idx_supplier_onboarding_party_status ON supplier_onboardings(party_id, status)
+CREATE INDEX IF NOT EXISTS idx_supplier_onboardings_tenant ON supplier_onboardings(tenant_id)
+CREATE UNIQUE INDEX IF NOT EXISTS ux_supplier_onboardings_uid ON supplier_onboardings(uid)
+
 -- Indexes for 供应商流程参与人
 CREATE INDEX IF NOT EXISTS idx_supplier_process_participant_user_id ON supplier_process_participant(user_id)
 CREATE UNIQUE INDEX IF NOT EXISTS uq_supplier_process_participant ON supplier_process_participant(tenant_id, process_id, party_id, role)
@@ -19258,6 +19373,12 @@ CREATE INDEX IF NOT EXISTS idx_supplier_qualification_scope ON supplier_qualific
 CREATE INDEX IF NOT EXISTS idx_supplier_qualification_review ON supplier_qualification(status, next_review_at)
 CREATE INDEX IF NOT EXISTS idx_supplier_qualification_tenant ON supplier_qualification(tenant_id)
 CREATE UNIQUE INDEX IF NOT EXISTS ux_supplier_qualification_uid ON supplier_qualification(uid)
+
+-- Indexes for 供应商资质类型
+CREATE INDEX IF NOT EXISTS idx_supplier_qualification_type_status ON supplier_qualification_types(status)
+CREATE UNIQUE INDEX IF NOT EXISTS uidx_supplier_qualification_types_code ON supplier_qualification_types(tenant_id, code)
+CREATE INDEX IF NOT EXISTS idx_supplier_qualification_types_tenant ON supplier_qualification_types(tenant_id)
+CREATE UNIQUE INDEX IF NOT EXISTS ux_supplier_qualification_types_uid ON supplier_qualification_types(uid)
 
 -- Indexes for 供应商报价
 CREATE INDEX IF NOT EXISTS idx_supplier_responses_currency_id ON supplier_responses(currency_id)
