@@ -2460,6 +2460,20 @@ TEST_READY_FILES: Mapping[str, Tuple[str, ...]] = MappingProxyType({
         'meta/tests/service/recruiting/test_recruiting_headcount_integration.py',
         'meta/tests/service/recruiting/test_recruiting_ui_contracts.py',
         'meta/tests/service/vendor/test_vendor_invoice_freight_match_p2e.py',
+        # [P2 批 112] 未归池小文件筛查（SQLite 基线全绿 + PG 终验全绿）10 文件；
+        # menu_reachability 直连 SQLite meta/architecture.db（sqlite3），PG 下显式 skip
+        # （见 SQLITE_ONLY_TESTS）。
+        'meta/tests/declaration/test_field_policy_container_equivalence.py',
+        'meta/tests/declaration/test_guard_containers_report.py',
+        'meta/tests/declaration/test_status_write_ratchet.py',
+        'meta/tests/declaration/test_default_rules_ratchet.py',
+        'meta/tests/declaration/test_conservation_chain_annotation.py',
+        'meta/tests/declaration/test_platform_action_gate.py',
+        'meta/tests/declaration/test_platform_actions.py',
+        'meta/tests/unit/test_status_write_guard.py',
+        'meta/tests/unit/test_default_rule_pseudo_source.py',
+        'meta/tests/unit/test_default_rule_trigger_mount.py',
+        'meta/tests/service/menu/test_menu_reachability.py',
     ),
 
     BACKEND_SQLITE: (),
@@ -15391,6 +15405,12 @@ SQLITE_ONLY_TESTS: Tuple[Dict[str, str], ...] = (
         'test': 'meta/tests/omni/test_member_growth_wiring.py',
         'reason': '整文件以 sqlite3.connect(":memory:") 手写零售/会员表结构校验 POS 成交与退货冲正积分接线（SQLite 专有夹具）',
         'removal_phase': 'P2/M3：改走 db fixture / make_ds 后移除',
+    },
+    # ---- P2 第一百一十二批（2026-12-27，PG 适配）：未归池小文件筛查，SQLite 基线全绿但整文件直连 SQLite meta 库（1 条）----
+    {
+        'test': 'meta/tests/service/menu/test_menu_reachability.py',
+        'reason': '整文件以 sqlite3.connect(get_meta_db_path()) 直连 SQLite meta/architecture.db 读取 menus 表校验菜单分层/可达性（SQLite 专有库文件；PG 终验 3F：读到的本地库为陈旧快照，与当前 schema/菜单声明不一致）',
+        'removal_phase': 'P2/M3：菜单守卫改为经 db fixture / 数据源读取 menus 后移除',
     },
 )
 
