@@ -444,13 +444,16 @@ rules:
     action_ref: "task_exception:task_exception_cancel"
 
 # [B8 2026-12-16] 状态×字段策略：非初始态锁定关键身份字段（编号/业务日期/主体/金额）
-state_field_policies:
-  escalated:
-    id: escalated
-    readonly: [expected_qty, actual_qty]
-  resolved:
-    id: resolved
-    readonly: [expected_qty, actual_qty]
-  cancelled:
-    id: cancelled
-    readonly: [expected_qty, actual_qty]
+field_policies:
+- id: escalated
+  fields: [expected_qty, actual_qty]
+  when: {state: [escalated]}
+  effect: readonly
+- id: resolved
+  fields: [expected_qty, actual_qty]
+  when: {state: [resolved]}
+  effect: readonly
+- id: cancelled
+  fields: [expected_qty, actual_qty]
+  when: {state: [cancelled]}
+  effect: readonly

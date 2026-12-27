@@ -26,10 +26,12 @@ states:
     label: 关箱
     category: terminal
     seq: 2
-state_field_policies:
-  closed:
-    id: closed
-    readonly: [store_id, shift_id, opened_by_employee_id, opened_at, opening_float]
+field_policies:
+- id: closed
+  fields: [store_id, shift_id, opened_by_employee_id, opened_at, opening_float]
+  when: {state: [closed]}
+  effect: readonly
+
 
 semantics:
   meaning: 钱箱会话

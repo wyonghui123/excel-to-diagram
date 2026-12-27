@@ -866,16 +866,20 @@ states:
   - {code: cancelled, label: "已取消", category: terminal, seq: 5}
 
 # [B8 2026-12-16] 状态×字段策略：非初始态锁定关键身份字段（编号/业务日期/主体/金额）
-state_field_policies:
-  submitted:
-    id: submitted
-    readonly: [employee_id, work_date, requested_punch_time]
-  approved:
-    id: approved
-    readonly: [employee_id, work_date, requested_punch_time]
-  rejected:
-    id: rejected
-    readonly: [employee_id, work_date, requested_punch_time]
-  cancelled:
-    id: cancelled
-    readonly: [employee_id, work_date, requested_punch_time]
+field_policies:
+- id: submitted
+  fields: [employee_id, work_date, requested_punch_time]
+  when: {state: [submitted]}
+  effect: readonly
+- id: approved
+  fields: [employee_id, work_date, requested_punch_time]
+  when: {state: [approved]}
+  effect: readonly
+- id: rejected
+  fields: [employee_id, work_date, requested_punch_time]
+  when: {state: [rejected]}
+  effect: readonly
+- id: cancelled
+  fields: [employee_id, work_date, requested_punch_time]
+  when: {state: [cancelled]}
+  effect: readonly

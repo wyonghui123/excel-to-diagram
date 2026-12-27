@@ -2,11 +2,12 @@
 # 独立于 domain_tx_bo_baselines.yaml（该文件段名受 domain_tx_bo_gate 严格白名单校验）。
 version: 1
 
-# 字段策略旧容器冻结基线：state_field_policies / field_freezes 不再新增；
-# 新声明一律用 field_policies 列表形态（消费方：meta/tools/lint_metamodel.py --field-policies）。
+# 字段策略旧容器冻结基线：state_field_policies 已全量迁移到 field_policies（列表形态），
+# 残留基线清空、不再新增（消费方：meta/tools/lint_metamodel.py --field-policies）。
+# [DTBO §13.20.7 v1.14 2026-12-27] `field_freezes` 判定为长期独立机制（变更感知冻结 +
+# 错误码注入），非待迁旧容器，不再列入冻结基线（详见 spec-domain-transaction-bo-ssot §13.20.7）。
 meta_legacy_containers:
-  state_field_policies: [absence_certification.yaml, absence_request.yaml, attendance_exception_appeal.yaml, attendance_makeup_request.yaml, attendance_payroll_input.yaml, attendance_period_summary.yaml, attendance_schedule.yaml, attendance_shift_swap.yaml, attribute_definition.yaml, automation_task.yaml, background_check.yaml, benefit_enrollment.yaml, benefit_enrollment_window.yaml, case.yaml, cash_drawer_sessions.yaml, configuration.yaml, contract_clause.yaml, contract_obligation.yaml, contract_revision.yaml, contract_version.yaml, delivery.yaml, demand_allocation.yaml, freight_order.yaml, fulfillment_pickup.yaml, global_assignment.yaml, handling_unit.yaml, interview.yaml, inventory_reservation.yaml, items.yaml, mobility_document.yaml, offer.yaml, overtime_request.yaml, payroll_period.yaml, payroll_result_batch.yaml, payslip.yaml, person_document.yaml, person_identification.yaml, piece_rate_record.yaml, process_instance.yaml, project.yaml, project_task.yaml, promotions.yaml, purchase_contract.yaml, rebate_contract_type.yaml, recruiting_requisition.yaml, requisition.yaml, retail_returns.yaml, retail_transactions.yaml, sales_contract.yaml, service_catalog_item.yaml, service_request.yaml, signature_request.yaml, store_day_closes.yaml, store_receipt_notes.yaml, store_shifts.yaml, store_stock_clearances.yaml, supplier_form_response.yaml, supplier_form_template.yaml, supplier_form_template_version.yaml, supplier_lifecycle_process.yaml, supplier_negotiation.yaml, supplier_response.yaml, task_exception.yaml, task_group.yaml, transport_appointment.yaml, wave.yaml, work_plan_forecast.yaml]
-  field_freezes: [customer_invoice_line.yaml, purchase_order_line.yaml, receipt.yaml, sales_contract.yaml, sales_order.yaml, sales_order_schedule.yaml, sales_quotation.yaml, transfer_order.yaml]
+  state_field_policies: []
 
 # 状态列直写静态棘轮基线（G-O3）：命中「UPDATE <表> SET ... status =」且表对应 BO
 # 已声明 transitions 的 (文件|表)；消费方：meta/tests/declaration/test_status_write_ratchet.py。

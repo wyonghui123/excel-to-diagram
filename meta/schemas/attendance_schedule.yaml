@@ -33,16 +33,20 @@ states:
     label: 已完成
     category: terminal
     seq: 4
-state_field_policies:
-  PUBLISHED:
-    id: published
-    readonly: [employee_id, work_date, shift_id, planned_start, planned_end]
-  CANCELLED:
-    id: cancelled
-    readonly: [employee_id, work_date, shift_id, planned_start, planned_end]
-  COMPLETED:
-    id: completed
-    readonly: [employee_id, work_date, shift_id, planned_start, planned_end]
+field_policies:
+- id: published
+  fields: [employee_id, work_date, shift_id, planned_start, planned_end]
+  when: {state: [PUBLISHED]}
+  effect: readonly
+- id: cancelled
+  fields: [employee_id, work_date, shift_id, planned_start, planned_end]
+  when: {state: [CANCELLED]}
+  effect: readonly
+- id: completed
+  fields: [employee_id, work_date, shift_id, planned_start, planned_end]
+  when: {state: [COMPLETED]}
+  effect: readonly
+
 
 semantics:
   business_key: [work_date, seq]

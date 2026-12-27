@@ -599,21 +599,23 @@ document:
   state_field: status
 
 # [p2 B9.3 2026-12-16] 业务对象状态×字段策略：非初始态锁定身份/包装/来源字段
-state_field_policies:
-  sealed:
-    id: sealed
-    readonly: [hu_no, hu_type, container_type_id, packaging_item_id, source_doc_type, source_doc_id]
-  in_transit:
-    id: in_transit
-    readonly: [hu_no, hu_type, container_type_id, packaging_item_id, source_doc_type, source_doc_id]
-  shipped:
-    id: shipped
-    readonly: [hu_no, hu_type, container_type_id, packaging_item_id, source_doc_type, source_doc_id]
-  void:
-    id: void
-    readonly: [hu_no, hu_type, container_type_id, packaging_item_id, source_doc_type, source_doc_id]
-
-# 冲销发运后回到 sealed。本对象原无状态规则，声明即为唯一真源。
+field_policies:
+- id: sealed
+  fields: [hu_no, hu_type, container_type_id, packaging_item_id, source_doc_type, source_doc_id]
+  when: {state: [sealed]}
+  effect: readonly
+- id: in_transit
+  fields: [hu_no, hu_type, container_type_id, packaging_item_id, source_doc_type, source_doc_id]
+  when: {state: [in_transit]}
+  effect: readonly
+- id: shipped
+  fields: [hu_no, hu_type, container_type_id, packaging_item_id, source_doc_type, source_doc_id]
+  when: {state: [shipped]}
+  effect: readonly
+- id: void
+  fields: [hu_no, hu_type, container_type_id, packaging_item_id, source_doc_type, source_doc_id]
+  when: {state: [void]}
+  effect: readonly
 states:
   - code: planned
     label: "已计划"

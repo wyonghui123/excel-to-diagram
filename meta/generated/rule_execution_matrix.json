@@ -2176,20 +2176,20 @@
       "status": "enforced"
     },
     {
-      "id": "absence_certification:state_field_policy:overdue",
-      "object_id": "absence_certification",
-      "kind": "state_field_policy",
-      "schema": "absence_certification.yaml",
-      "path": "state_field_policies[OVERDUE]",
-      "enabled": true,
-      "status": "enforced"
-    },
-    {
       "id": "absence_certification:state_field_policy:submitted",
       "object_id": "absence_certification",
       "kind": "state_field_policy",
       "schema": "absence_certification.yaml",
-      "path": "state_field_policies[SUBMITTED]",
+      "path": "field_policies[0]",
+      "enabled": true,
+      "status": "enforced"
+    },
+    {
+      "id": "absence_certification:state_field_policy:overdue",
+      "object_id": "absence_certification",
+      "kind": "state_field_policy",
+      "schema": "absence_certification.yaml",
+      "path": "field_policies[1]",
       "enabled": true,
       "status": "enforced"
     },
@@ -2198,7 +2198,7 @@
       "object_id": "absence_certification",
       "kind": "state_field_policy",
       "schema": "absence_certification.yaml",
-      "path": "state_field_policies[WAIVED]",
+      "path": "field_policies[2]",
       "enabled": true,
       "status": "enforced"
     },
@@ -2302,20 +2302,20 @@
       "status": "enforced"
     },
     {
-      "id": "absence_request:state_field_policy:approved",
+      "id": "absence_request:state_field_policy:submitted",
       "object_id": "absence_request",
       "kind": "state_field_policy",
       "schema": "absence_request.yaml",
-      "path": "state_field_policies[approved]",
+      "path": "field_policies[0]",
       "enabled": true,
       "status": "enforced"
     },
     {
-      "id": "absence_request:state_field_policy:cancelled",
+      "id": "absence_request:state_field_policy:approved",
       "object_id": "absence_request",
       "kind": "state_field_policy",
       "schema": "absence_request.yaml",
-      "path": "state_field_policies[cancelled]",
+      "path": "field_policies[1]",
       "enabled": true,
       "status": "enforced"
     },
@@ -2324,16 +2324,16 @@
       "object_id": "absence_request",
       "kind": "state_field_policy",
       "schema": "absence_request.yaml",
-      "path": "state_field_policies[rejected]",
+      "path": "field_policies[2]",
       "enabled": true,
       "status": "enforced"
     },
     {
-      "id": "absence_request:state_field_policy:submitted",
+      "id": "absence_request:state_field_policy:cancelled",
       "object_id": "absence_request",
       "kind": "state_field_policy",
       "schema": "absence_request.yaml",
-      "path": "state_field_policies[submitted]",
+      "path": "field_policies[3]",
       "enabled": true,
       "status": "enforced"
     },
@@ -2770,20 +2770,20 @@
       "status": "enforced"
     },
     {
-      "id": "attendance_exception_appeal:state_field_policy:approved",
+      "id": "attendance_exception_appeal:state_field_policy:submitted",
       "object_id": "attendance_exception_appeal",
       "kind": "state_field_policy",
       "schema": "attendance_exception_appeal.yaml",
-      "path": "state_field_policies[approved]",
+      "path": "field_policies[0]",
       "enabled": true,
       "status": "enforced"
     },
     {
-      "id": "attendance_exception_appeal:state_field_policy:cancelled",
+      "id": "attendance_exception_appeal:state_field_policy:approved",
       "object_id": "attendance_exception_appeal",
       "kind": "state_field_policy",
       "schema": "attendance_exception_appeal.yaml",
-      "path": "state_field_policies[cancelled]",
+      "path": "field_policies[1]",
       "enabled": true,
       "status": "enforced"
     },
@@ -2792,16 +2792,16 @@
       "object_id": "attendance_exception_appeal",
       "kind": "state_field_policy",
       "schema": "attendance_exception_appeal.yaml",
-      "path": "state_field_policies[rejected]",
+      "path": "field_policies[2]",
       "enabled": true,
       "status": "enforced"
     },
     {
-      "id": "attendance_exception_appeal:state_field_policy:submitted",
+      "id": "attendance_exception_appeal:state_field_policy:cancelled",
       "object_id": "attendance_exception_appeal",
       "kind": "state_field_policy",
       "schema": "attendance_exception_appeal.yaml",
-      "path": "state_field_policies[submitted]",
+      "path": "field_policies[3]",
       "enabled": true,
       "status": "enforced"
     },
@@ -2887,20 +2887,20 @@
       "status": "enforced"
     },
     {
-      "id": "attendance_makeup_request:state_field_policy:approved",
+      "id": "attendance_makeup_request:state_field_policy:submitted",
       "object_id": "attendance_makeup_request",
       "kind": "state_field_policy",
       "schema": "attendance_makeup_request.yaml",
-      "path": "state_field_policies[approved]",
+      "path": "field_policies[0]",
       "enabled": true,
       "status": "enforced"
     },
     {
-      "id": "attendance_makeup_request:state_field_policy:cancelled",
+      "id": "attendance_makeup_request:state_field_policy:approved",
       "object_id": "attendance_makeup_request",
       "kind": "state_field_policy",
       "schema": "attendance_makeup_request.yaml",
-      "path": "state_field_policies[cancelled]",
+      "path": "field_policies[1]",
       "enabled": true,
       "status": "enforced"
     },
@@ -2909,16 +2909,16 @@
       "object_id": "attendance_makeup_request",
       "kind": "state_field_policy",
       "schema": "attendance_makeup_request.yaml",
-      "path": "state_field_policies[rejected]",
+      "path": "field_policies[2]",
       "enabled": true,
       "status": "enforced"
     },
     {
-      "id": "attendance_makeup_request:state_field_policy:submitted",
+      "id": "attendance_makeup_request:state_field_policy:cancelled",
       "object_id": "attendance_makeup_request",
       "kind": "state_field_policy",
       "schema": "attendance_makeup_request.yaml",
-      "path": "state_field_policies[submitted]",
+      "path": "field_policies[3]",
       "enabled": true,
       "status": "enforced"
     },
@@ -2968,11 +2968,11 @@
       "status": "enforced"
     },
     {
-      "id": "attendance_payroll_input:state_field_policy:exported",
+      "id": "attendance_payroll_input:state_field_policy:ready",
       "object_id": "attendance_payroll_input",
       "kind": "state_field_policy",
       "schema": "attendance_payroll_input.yaml",
-      "path": "state_field_policies[EXPORTED]",
+      "path": "field_policies[0]",
       "enabled": true,
       "status": "bypassable",
       "bypass": [
@@ -2980,11 +2980,11 @@
       ]
     },
     {
-      "id": "attendance_payroll_input:state_field_policy:ready",
+      "id": "attendance_payroll_input:state_field_policy:exported",
       "object_id": "attendance_payroll_input",
       "kind": "state_field_policy",
       "schema": "attendance_payroll_input.yaml",
-      "path": "state_field_policies[READY]",
+      "path": "field_policies[1]",
       "enabled": true,
       "status": "bypassable",
       "bypass": [
@@ -3053,7 +3053,7 @@
       "object_id": "attendance_period_summary",
       "kind": "state_field_policy",
       "schema": "attendance_period_summary.yaml",
-      "path": "state_field_policies[CLOSED]",
+      "path": "field_policies[0]",
       "enabled": true,
       "status": "bypassable",
       "bypass": [
@@ -3066,7 +3066,7 @@
       "object_id": "attendance_period_summary",
       "kind": "state_field_policy",
       "schema": "attendance_period_summary.yaml",
-      "path": "state_field_policies[EXPORTED]",
+      "path": "field_policies[1]",
       "enabled": true,
       "status": "bypassable",
       "bypass": [
@@ -3111,11 +3111,23 @@
       "status": "enforced"
     },
     {
+      "id": "attendance_schedule:state_field_policy:published",
+      "object_id": "attendance_schedule",
+      "kind": "state_field_policy",
+      "schema": "attendance_schedule.yaml",
+      "path": "field_policies[0]",
+      "enabled": true,
+      "status": "bypassable",
+      "bypass": [
+        "status_update@meta/services/attendance_schedule_generator.py:477"
+      ]
+    },
+    {
       "id": "attendance_schedule:state_field_policy:cancelled",
       "object_id": "attendance_schedule",
       "kind": "state_field_policy",
       "schema": "attendance_schedule.yaml",
-      "path": "state_field_policies[CANCELLED]",
+      "path": "field_policies[1]",
       "enabled": true,
       "status": "bypassable",
       "bypass": [
@@ -3127,19 +3139,7 @@
       "object_id": "attendance_schedule",
       "kind": "state_field_policy",
       "schema": "attendance_schedule.yaml",
-      "path": "state_field_policies[COMPLETED]",
-      "enabled": true,
-      "status": "bypassable",
-      "bypass": [
-        "status_update@meta/services/attendance_schedule_generator.py:477"
-      ]
-    },
-    {
-      "id": "attendance_schedule:state_field_policy:published",
-      "object_id": "attendance_schedule",
-      "kind": "state_field_policy",
-      "schema": "attendance_schedule.yaml",
-      "path": "state_field_policies[PUBLISHED]",
+      "path": "field_policies[2]",
       "enabled": true,
       "status": "bypassable",
       "bypass": [
@@ -3174,20 +3174,11 @@
       "status": "enforced"
     },
     {
-      "id": "attendance_shift_swap:state_field_policy:applied",
+      "id": "attendance_shift_swap:state_field_policy:pending_peer",
       "object_id": "attendance_shift_swap",
       "kind": "state_field_policy",
       "schema": "attendance_shift_swap.yaml",
-      "path": "state_field_policies[applied]",
-      "enabled": true,
-      "status": "enforced"
-    },
-    {
-      "id": "attendance_shift_swap:state_field_policy:cancelled",
-      "object_id": "attendance_shift_swap",
-      "kind": "state_field_policy",
-      "schema": "attendance_shift_swap.yaml",
-      "path": "state_field_policies[cancelled]",
+      "path": "field_policies[0]",
       "enabled": true,
       "status": "enforced"
     },
@@ -3196,16 +3187,16 @@
       "object_id": "attendance_shift_swap",
       "kind": "state_field_policy",
       "schema": "attendance_shift_swap.yaml",
-      "path": "state_field_policies[pending_approval]",
+      "path": "field_policies[1]",
       "enabled": true,
       "status": "enforced"
     },
     {
-      "id": "attendance_shift_swap:state_field_policy:pending_peer",
+      "id": "attendance_shift_swap:state_field_policy:applied",
       "object_id": "attendance_shift_swap",
       "kind": "state_field_policy",
       "schema": "attendance_shift_swap.yaml",
-      "path": "state_field_policies[pending_peer]",
+      "path": "field_policies[2]",
       "enabled": true,
       "status": "enforced"
     },
@@ -3214,7 +3205,16 @@
       "object_id": "attendance_shift_swap",
       "kind": "state_field_policy",
       "schema": "attendance_shift_swap.yaml",
-      "path": "state_field_policies[rejected]",
+      "path": "field_policies[3]",
+      "enabled": true,
+      "status": "enforced"
+    },
+    {
+      "id": "attendance_shift_swap:state_field_policy:cancelled",
+      "object_id": "attendance_shift_swap",
+      "kind": "state_field_policy",
+      "schema": "attendance_shift_swap.yaml",
+      "path": "field_policies[4]",
       "enabled": true,
       "status": "enforced"
     },
@@ -3304,16 +3304,7 @@
       "object_id": "attribute_definition",
       "kind": "state_field_policy",
       "schema": "attribute_definition.yaml",
-      "path": "state_field_policies[active]",
-      "enabled": true,
-      "status": "enforced"
-    },
-    {
-      "id": "attribute_definition:state_field_policy:deprecated",
-      "object_id": "attribute_definition",
-      "kind": "state_field_policy",
-      "schema": "attribute_definition.yaml",
-      "path": "state_field_policies[deprecated]",
+      "path": "field_policies[0]",
       "enabled": true,
       "status": "enforced"
     },
@@ -3322,7 +3313,16 @@
       "object_id": "attribute_definition",
       "kind": "state_field_policy",
       "schema": "attribute_definition.yaml",
-      "path": "state_field_policies[inactive]",
+      "path": "field_policies[1]",
+      "enabled": true,
+      "status": "enforced"
+    },
+    {
+      "id": "attribute_definition:state_field_policy:deprecated",
+      "object_id": "attribute_definition",
+      "kind": "state_field_policy",
+      "schema": "attribute_definition.yaml",
+      "path": "field_policies[2]",
       "enabled": true,
       "status": "enforced"
     },
@@ -3474,47 +3474,20 @@
       "status": "enforced"
     },
     {
-      "id": "automation_task:state_field_policy:accepted",
-      "object_id": "automation_task",
-      "kind": "state_field_policy",
-      "schema": "automation_task.yaml",
-      "path": "state_field_policies[accepted]",
-      "enabled": true,
-      "status": "enforced"
-    },
-    {
-      "id": "automation_task:state_field_policy:cancelled",
-      "object_id": "automation_task",
-      "kind": "state_field_policy",
-      "schema": "automation_task.yaml",
-      "path": "state_field_policies[cancelled]",
-      "enabled": true,
-      "status": "enforced"
-    },
-    {
-      "id": "automation_task:state_field_policy:completed",
-      "object_id": "automation_task",
-      "kind": "state_field_policy",
-      "schema": "automation_task.yaml",
-      "path": "state_field_policies[completed]",
-      "enabled": true,
-      "status": "enforced"
-    },
-    {
       "id": "automation_task:state_field_policy:dispatched",
       "object_id": "automation_task",
       "kind": "state_field_policy",
       "schema": "automation_task.yaml",
-      "path": "state_field_policies[dispatched]",
+      "path": "field_policies[0]",
       "enabled": true,
       "status": "enforced"
     },
     {
-      "id": "automation_task:state_field_policy:failed",
+      "id": "automation_task:state_field_policy:accepted",
       "object_id": "automation_task",
       "kind": "state_field_policy",
       "schema": "automation_task.yaml",
-      "path": "state_field_policies[failed]",
+      "path": "field_policies[1]",
       "enabled": true,
       "status": "enforced"
     },
@@ -3523,7 +3496,34 @@
       "object_id": "automation_task",
       "kind": "state_field_policy",
       "schema": "automation_task.yaml",
-      "path": "state_field_policies[in_progress]",
+      "path": "field_policies[2]",
+      "enabled": true,
+      "status": "enforced"
+    },
+    {
+      "id": "automation_task:state_field_policy:completed",
+      "object_id": "automation_task",
+      "kind": "state_field_policy",
+      "schema": "automation_task.yaml",
+      "path": "field_policies[3]",
+      "enabled": true,
+      "status": "enforced"
+    },
+    {
+      "id": "automation_task:state_field_policy:failed",
+      "object_id": "automation_task",
+      "kind": "state_field_policy",
+      "schema": "automation_task.yaml",
+      "path": "field_policies[4]",
+      "enabled": true,
+      "status": "enforced"
+    },
+    {
+      "id": "automation_task:state_field_policy:cancelled",
+      "object_id": "automation_task",
+      "kind": "state_field_policy",
+      "schema": "automation_task.yaml",
+      "path": "field_policies[5]",
       "enabled": true,
       "status": "enforced"
     },
@@ -3600,11 +3600,11 @@
       "status": "enforced"
     },
     {
-      "id": "background_check:state_field_policy:cancelled",
+      "id": "background_check:state_field_policy:in_progress",
       "object_id": "background_check",
       "kind": "state_field_policy",
       "schema": "background_check.yaml",
-      "path": "state_field_policies[cancelled]",
+      "path": "field_policies[0]",
       "enabled": true,
       "status": "bypassable",
       "bypass": [
@@ -3616,7 +3616,7 @@
       "object_id": "background_check",
       "kind": "state_field_policy",
       "schema": "background_check.yaml",
-      "path": "state_field_policies[completed]",
+      "path": "field_policies[1]",
       "enabled": true,
       "status": "bypassable",
       "bypass": [
@@ -3624,11 +3624,11 @@
       ]
     },
     {
-      "id": "background_check:state_field_policy:in_progress",
+      "id": "background_check:state_field_policy:cancelled",
       "object_id": "background_check",
       "kind": "state_field_policy",
       "schema": "background_check.yaml",
-      "path": "state_field_policies[in_progress]",
+      "path": "field_policies[2]",
       "enabled": true,
       "status": "bypassable",
       "bypass": [
@@ -3726,11 +3726,11 @@
       "status": "enforced"
     },
     {
-      "id": "benefit_enrollment:state_field_policy:active",
+      "id": "benefit_enrollment:state_field_policy:submitted",
       "object_id": "benefit_enrollment",
       "kind": "state_field_policy",
       "schema": "benefit_enrollment.yaml",
-      "path": "state_field_policies[ACTIVE]",
+      "path": "field_policies[0]",
       "enabled": true,
       "status": "enforced"
     },
@@ -3739,16 +3739,16 @@
       "object_id": "benefit_enrollment",
       "kind": "state_field_policy",
       "schema": "benefit_enrollment.yaml",
-      "path": "state_field_policies[APPROVED]",
+      "path": "field_policies[1]",
       "enabled": true,
       "status": "enforced"
     },
     {
-      "id": "benefit_enrollment:state_field_policy:cancelled",
+      "id": "benefit_enrollment:state_field_policy:active",
       "object_id": "benefit_enrollment",
       "kind": "state_field_policy",
       "schema": "benefit_enrollment.yaml",
-      "path": "state_field_policies[CANCELLED]",
+      "path": "field_policies[2]",
       "enabled": true,
       "status": "enforced"
     },
@@ -3757,7 +3757,7 @@
       "object_id": "benefit_enrollment",
       "kind": "state_field_policy",
       "schema": "benefit_enrollment.yaml",
-      "path": "state_field_policies[ENDED]",
+      "path": "field_policies[3]",
       "enabled": true,
       "status": "enforced"
     },
@@ -3766,16 +3766,16 @@
       "object_id": "benefit_enrollment",
       "kind": "state_field_policy",
       "schema": "benefit_enrollment.yaml",
-      "path": "state_field_policies[REJECTED]",
+      "path": "field_policies[4]",
       "enabled": true,
       "status": "enforced"
     },
     {
-      "id": "benefit_enrollment:state_field_policy:submitted",
+      "id": "benefit_enrollment:state_field_policy:cancelled",
       "object_id": "benefit_enrollment",
       "kind": "state_field_policy",
       "schema": "benefit_enrollment.yaml",
-      "path": "state_field_policies[SUBMITTED]",
+      "path": "field_policies[5]",
       "enabled": true,
       "status": "enforced"
     },
@@ -3784,7 +3784,7 @@
       "object_id": "benefit_enrollment",
       "kind": "state_field_policy",
       "schema": "benefit_enrollment.yaml",
-      "path": "state_field_policies[WAIVED]",
+      "path": "field_policies[6]",
       "enabled": true,
       "status": "enforced"
     },
@@ -3870,20 +3870,20 @@
       "status": "enforced"
     },
     {
-      "id": "benefit_enrollment_window:state_field_policy:closed",
-      "object_id": "benefit_enrollment_window",
-      "kind": "state_field_policy",
-      "schema": "benefit_enrollment_window.yaml",
-      "path": "state_field_policies[CLOSED]",
-      "enabled": true,
-      "status": "enforced"
-    },
-    {
       "id": "benefit_enrollment_window:state_field_policy:open",
       "object_id": "benefit_enrollment_window",
       "kind": "state_field_policy",
       "schema": "benefit_enrollment_window.yaml",
-      "path": "state_field_policies[OPEN]",
+      "path": "field_policies[0]",
+      "enabled": true,
+      "status": "enforced"
+    },
+    {
+      "id": "benefit_enrollment_window:state_field_policy:closed",
+      "object_id": "benefit_enrollment_window",
+      "kind": "state_field_policy",
+      "schema": "benefit_enrollment_window.yaml",
+      "path": "field_policies[1]",
       "enabled": true,
       "status": "enforced"
     },
@@ -4239,38 +4239,11 @@
       "status": "enforced"
     },
     {
-      "id": "case:state_field_policy:cancelled",
-      "object_id": "case",
-      "kind": "state_field_policy",
-      "schema": "case.yaml",
-      "path": "state_field_policies[cancelled]",
-      "enabled": true,
-      "status": "enforced"
-    },
-    {
-      "id": "case:state_field_policy:closed",
-      "object_id": "case",
-      "kind": "state_field_policy",
-      "schema": "case.yaml",
-      "path": "state_field_policies[closed]",
-      "enabled": true,
-      "status": "enforced"
-    },
-    {
       "id": "case:state_field_policy:draft",
       "object_id": "case",
       "kind": "state_field_policy",
       "schema": "case.yaml",
-      "path": "state_field_policies[draft]",
-      "enabled": true,
-      "status": "enforced"
-    },
-    {
-      "id": "case:state_field_policy:in_progress",
-      "object_id": "case",
-      "kind": "state_field_policy",
-      "schema": "case.yaml",
-      "path": "state_field_policies[in_progress]",
+      "path": "field_policies[0]",
       "enabled": true,
       "status": "enforced"
     },
@@ -4279,7 +4252,16 @@
       "object_id": "case",
       "kind": "state_field_policy",
       "schema": "case.yaml",
-      "path": "state_field_policies[open]",
+      "path": "field_policies[1]",
+      "enabled": true,
+      "status": "enforced"
+    },
+    {
+      "id": "case:state_field_policy:in_progress",
+      "object_id": "case",
+      "kind": "state_field_policy",
+      "schema": "case.yaml",
+      "path": "field_policies[2]",
       "enabled": true,
       "status": "enforced"
     },
@@ -4288,7 +4270,25 @@
       "object_id": "case",
       "kind": "state_field_policy",
       "schema": "case.yaml",
-      "path": "state_field_policies[resolved]",
+      "path": "field_policies[3]",
+      "enabled": true,
+      "status": "enforced"
+    },
+    {
+      "id": "case:state_field_policy:closed",
+      "object_id": "case",
+      "kind": "state_field_policy",
+      "schema": "case.yaml",
+      "path": "field_policies[4]",
+      "enabled": true,
+      "status": "enforced"
+    },
+    {
+      "id": "case:state_field_policy:cancelled",
+      "object_id": "case",
+      "kind": "state_field_policy",
+      "schema": "case.yaml",
+      "path": "field_policies[5]",
       "enabled": true,
       "status": "enforced"
     },
@@ -4384,7 +4384,7 @@
       "object_id": "cash_drawer_session",
       "kind": "state_field_policy",
       "schema": "cash_drawer_sessions.yaml",
-      "path": "state_field_policies[closed]",
+      "path": "field_policies[0]",
       "enabled": true,
       "status": "enforced"
     },
@@ -4992,20 +4992,20 @@
       "status": "enforced"
     },
     {
-      "id": "configuration:state_field_policy:frozen",
-      "object_id": "configuration",
-      "kind": "state_field_policy",
-      "schema": "configuration.yaml",
-      "path": "state_field_policies[frozen]",
-      "enabled": true,
-      "status": "enforced"
-    },
-    {
       "id": "configuration:state_field_policy:solved",
       "object_id": "configuration",
       "kind": "state_field_policy",
       "schema": "configuration.yaml",
-      "path": "state_field_policies[solved]",
+      "path": "field_policies[0]",
+      "enabled": true,
+      "status": "enforced"
+    },
+    {
+      "id": "configuration:state_field_policy:frozen",
+      "object_id": "configuration",
+      "kind": "state_field_policy",
+      "schema": "configuration.yaml",
+      "path": "field_policies[1]",
       "enabled": true,
       "status": "enforced"
     },
@@ -5014,7 +5014,7 @@
       "object_id": "configuration",
       "kind": "state_field_policy",
       "schema": "configuration.yaml",
-      "path": "state_field_policies[superseded]",
+      "path": "field_policies[2]",
       "enabled": true,
       "status": "enforced"
     },
@@ -5548,7 +5548,7 @@
       "object_id": "contract_clause",
       "kind": "state_field_policy",
       "schema": "contract_clause.yaml",
-      "path": "state_field_policies[active]",
+      "path": "field_policies[0]",
       "enabled": true,
       "status": "enforced"
     },
@@ -5557,7 +5557,7 @@
       "object_id": "contract_clause",
       "kind": "state_field_policy",
       "schema": "contract_clause.yaml",
-      "path": "state_field_policies[retired]",
+      "path": "field_policies[1]",
       "enabled": true,
       "status": "enforced"
     },
@@ -5616,20 +5616,20 @@
       "status": "enforced"
     },
     {
-      "id": "contract_obligation:state_field_policy:done",
-      "object_id": "contract_obligation",
-      "kind": "state_field_policy",
-      "schema": "contract_obligation.yaml",
-      "path": "state_field_policies[done]",
-      "enabled": true,
-      "status": "enforced"
-    },
-    {
       "id": "contract_obligation:state_field_policy:overdue",
       "object_id": "contract_obligation",
       "kind": "state_field_policy",
       "schema": "contract_obligation.yaml",
-      "path": "state_field_policies[overdue]",
+      "path": "field_policies[0]",
+      "enabled": true,
+      "status": "enforced"
+    },
+    {
+      "id": "contract_obligation:state_field_policy:done",
+      "object_id": "contract_obligation",
+      "kind": "state_field_policy",
+      "schema": "contract_obligation.yaml",
+      "path": "field_policies[1]",
       "enabled": true,
       "status": "enforced"
     },
@@ -5638,7 +5638,7 @@
       "object_id": "contract_obligation",
       "kind": "state_field_policy",
       "schema": "contract_obligation.yaml",
-      "path": "state_field_policies[waived]",
+      "path": "field_policies[2]",
       "enabled": true,
       "status": "enforced"
     },
@@ -5679,11 +5679,11 @@
       "status": "enforced"
     },
     {
-      "id": "contract_revision:state_field_policy:applied",
+      "id": "contract_revision:state_field_policy:submitted",
       "object_id": "contract_revision",
       "kind": "state_field_policy",
       "schema": "contract_revision.yaml",
-      "path": "state_field_policies[applied]",
+      "path": "field_policies[0]",
       "enabled": true,
       "status": "enforced"
     },
@@ -5692,16 +5692,16 @@
       "object_id": "contract_revision",
       "kind": "state_field_policy",
       "schema": "contract_revision.yaml",
-      "path": "state_field_policies[approved]",
+      "path": "field_policies[1]",
       "enabled": true,
       "status": "enforced"
     },
     {
-      "id": "contract_revision:state_field_policy:cancelled",
+      "id": "contract_revision:state_field_policy:applied",
       "object_id": "contract_revision",
       "kind": "state_field_policy",
       "schema": "contract_revision.yaml",
-      "path": "state_field_policies[cancelled]",
+      "path": "field_policies[2]",
       "enabled": true,
       "status": "enforced"
     },
@@ -5710,16 +5710,16 @@
       "object_id": "contract_revision",
       "kind": "state_field_policy",
       "schema": "contract_revision.yaml",
-      "path": "state_field_policies[rejected]",
+      "path": "field_policies[3]",
       "enabled": true,
       "status": "enforced"
     },
     {
-      "id": "contract_revision:state_field_policy:submitted",
+      "id": "contract_revision:state_field_policy:cancelled",
       "object_id": "contract_revision",
       "kind": "state_field_policy",
       "schema": "contract_revision.yaml",
-      "path": "state_field_policies[submitted]",
+      "path": "field_policies[4]",
       "enabled": true,
       "status": "enforced"
     },
@@ -5791,7 +5791,7 @@
       "object_id": "contract_template",
       "kind": "state_field_policy",
       "schema": "contract_template.yaml",
-      "path": "state_field_policies[active]",
+      "path": "field_policies[0]",
       "enabled": true,
       "status": "enforced"
     },
@@ -5800,7 +5800,7 @@
       "object_id": "contract_template",
       "kind": "state_field_policy",
       "schema": "contract_template.yaml",
-      "path": "state_field_policies[retired]",
+      "path": "field_policies[1]",
       "enabled": true,
       "status": "enforced"
     },
@@ -5845,7 +5845,7 @@
       "object_id": "contract_template_version",
       "kind": "state_field_policy",
       "schema": "contract_template_version.yaml",
-      "path": "state_field_policies[published]",
+      "path": "field_policies[0]",
       "enabled": true,
       "status": "enforced"
     },
@@ -5854,7 +5854,7 @@
       "object_id": "contract_template_version",
       "kind": "state_field_policy",
       "schema": "contract_template_version.yaml",
-      "path": "state_field_policies[retired]",
+      "path": "field_policies[1]",
       "enabled": true,
       "status": "enforced"
     },
@@ -5935,7 +5935,7 @@
       "object_id": "contract_version",
       "kind": "state_field_policy",
       "schema": "contract_version.yaml",
-      "path": "state_field_policies[pending]",
+      "path": "field_policies[0]",
       "enabled": true,
       "status": "enforced"
     },
@@ -5944,7 +5944,7 @@
       "object_id": "contract_version",
       "kind": "state_field_policy",
       "schema": "contract_version.yaml",
-      "path": "state_field_policies[published]",
+      "path": "field_policies[1]",
       "enabled": true,
       "status": "enforced"
     },
@@ -5953,7 +5953,7 @@
       "object_id": "contract_version",
       "kind": "state_field_policy",
       "schema": "contract_version.yaml",
-      "path": "state_field_policies[superseded]",
+      "path": "field_policies[2]",
       "enabled": true,
       "status": "enforced"
     },
@@ -5962,7 +5962,7 @@
       "object_id": "contract_version",
       "kind": "state_field_policy",
       "schema": "contract_version.yaml",
-      "path": "state_field_policies[terminated]",
+      "path": "field_policies[3]",
       "enabled": true,
       "status": "enforced"
     },
@@ -6609,56 +6609,11 @@
       "status": "enforced"
     },
     {
-      "id": "delivery:state_field_policy:arrived",
-      "object_id": "delivery",
-      "kind": "state_field_policy",
-      "schema": "delivery.yaml",
-      "path": "state_field_policies[arrived]",
-      "enabled": true,
-      "status": "enforced"
-    },
-    {
-      "id": "delivery:state_field_policy:cancelled",
-      "object_id": "delivery",
-      "kind": "state_field_policy",
-      "schema": "delivery.yaml",
-      "path": "state_field_policies[cancelled]",
-      "enabled": true,
-      "status": "enforced"
-    },
-    {
-      "id": "delivery:state_field_policy:closed",
-      "object_id": "delivery",
-      "kind": "state_field_policy",
-      "schema": "delivery.yaml",
-      "path": "state_field_policies[closed]",
-      "enabled": true,
-      "status": "enforced"
-    },
-    {
-      "id": "delivery:state_field_policy:posted",
-      "object_id": "delivery",
-      "kind": "state_field_policy",
-      "schema": "delivery.yaml",
-      "path": "state_field_policies[posted]",
-      "enabled": true,
-      "status": "enforced"
-    },
-    {
       "id": "delivery:state_field_policy:released",
       "object_id": "delivery",
       "kind": "state_field_policy",
       "schema": "delivery.yaml",
-      "path": "state_field_policies[released]",
-      "enabled": true,
-      "status": "enforced"
-    },
-    {
-      "id": "delivery:state_field_policy:reversed",
-      "object_id": "delivery",
-      "kind": "state_field_policy",
-      "schema": "delivery.yaml",
-      "path": "state_field_policies[reversed]",
+      "path": "field_policies[0]",
       "enabled": true,
       "status": "enforced"
     },
@@ -6667,7 +6622,52 @@
       "object_id": "delivery",
       "kind": "state_field_policy",
       "schema": "delivery.yaml",
-      "path": "state_field_policies[shipped]",
+      "path": "field_policies[1]",
+      "enabled": true,
+      "status": "enforced"
+    },
+    {
+      "id": "delivery:state_field_policy:arrived",
+      "object_id": "delivery",
+      "kind": "state_field_policy",
+      "schema": "delivery.yaml",
+      "path": "field_policies[2]",
+      "enabled": true,
+      "status": "enforced"
+    },
+    {
+      "id": "delivery:state_field_policy:posted",
+      "object_id": "delivery",
+      "kind": "state_field_policy",
+      "schema": "delivery.yaml",
+      "path": "field_policies[3]",
+      "enabled": true,
+      "status": "enforced"
+    },
+    {
+      "id": "delivery:state_field_policy:closed",
+      "object_id": "delivery",
+      "kind": "state_field_policy",
+      "schema": "delivery.yaml",
+      "path": "field_policies[4]",
+      "enabled": true,
+      "status": "enforced"
+    },
+    {
+      "id": "delivery:state_field_policy:reversed",
+      "object_id": "delivery",
+      "kind": "state_field_policy",
+      "schema": "delivery.yaml",
+      "path": "field_policies[5]",
+      "enabled": true,
+      "status": "enforced"
+    },
+    {
+      "id": "delivery:state_field_policy:cancelled",
+      "object_id": "delivery",
+      "kind": "state_field_policy",
+      "schema": "delivery.yaml",
+      "path": "field_policies[6]",
       "enabled": true,
       "status": "enforced"
     },
@@ -6811,7 +6811,7 @@
       "object_id": "demand_allocation",
       "kind": "state_field_policy",
       "schema": "demand_allocation.yaml",
-      "path": "state_field_policies[reversed]",
+      "path": "field_policies[0]",
       "enabled": true,
       "status": "bypassable",
       "bypass": [
@@ -7868,29 +7868,11 @@
       "status": "enforced"
     },
     {
-      "id": "freight_order:state_field_policy:closed",
-      "object_id": "freight_order",
-      "kind": "state_field_policy",
-      "schema": "freight_order.yaml",
-      "path": "state_field_policies[closed]",
-      "enabled": true,
-      "status": "enforced"
-    },
-    {
       "id": "freight_order:state_field_policy:draft",
       "object_id": "freight_order",
       "kind": "state_field_policy",
       "schema": "freight_order.yaml",
-      "path": "state_field_policies[draft]",
-      "enabled": true,
-      "status": "enforced"
-    },
-    {
-      "id": "freight_order:state_field_policy:invoiced",
-      "object_id": "freight_order",
-      "kind": "state_field_policy",
-      "schema": "freight_order.yaml",
-      "path": "state_field_policies[invoiced]",
+      "path": "field_policies[0]",
       "enabled": true,
       "status": "enforced"
     },
@@ -7899,7 +7881,25 @@
       "object_id": "freight_order",
       "kind": "state_field_policy",
       "schema": "freight_order.yaml",
-      "path": "state_field_policies[rated]",
+      "path": "field_policies[1]",
+      "enabled": true,
+      "status": "enforced"
+    },
+    {
+      "id": "freight_order:state_field_policy:invoiced",
+      "object_id": "freight_order",
+      "kind": "state_field_policy",
+      "schema": "freight_order.yaml",
+      "path": "field_policies[2]",
+      "enabled": true,
+      "status": "enforced"
+    },
+    {
+      "id": "freight_order:state_field_policy:closed",
+      "object_id": "freight_order",
+      "kind": "state_field_policy",
+      "schema": "freight_order.yaml",
+      "path": "field_policies[3]",
       "enabled": true,
       "status": "enforced"
     },
@@ -8075,38 +8075,11 @@
       "status": "enforced"
     },
     {
-      "id": "fulfillment_pickup:state_field_policy:cancelled",
-      "object_id": "fulfillment_pickup",
-      "kind": "state_field_policy",
-      "schema": "fulfillment_pickup.yaml",
-      "path": "state_field_policies[cancelled]",
-      "enabled": true,
-      "status": "enforced"
-    },
-    {
-      "id": "fulfillment_pickup:state_field_policy:completed",
-      "object_id": "fulfillment_pickup",
-      "kind": "state_field_policy",
-      "schema": "fulfillment_pickup.yaml",
-      "path": "state_field_policies[completed]",
-      "enabled": true,
-      "status": "enforced"
-    },
-    {
-      "id": "fulfillment_pickup:state_field_policy:expired",
-      "object_id": "fulfillment_pickup",
-      "kind": "state_field_policy",
-      "schema": "fulfillment_pickup.yaml",
-      "path": "state_field_policies[expired]",
-      "enabled": true,
-      "status": "enforced"
-    },
-    {
       "id": "fulfillment_pickup:state_field_policy:pending",
       "object_id": "fulfillment_pickup",
       "kind": "state_field_policy",
       "schema": "fulfillment_pickup.yaml",
-      "path": "state_field_policies[pending]",
+      "path": "field_policies[0]",
       "enabled": true,
       "status": "enforced"
     },
@@ -8115,7 +8088,34 @@
       "object_id": "fulfillment_pickup",
       "kind": "state_field_policy",
       "schema": "fulfillment_pickup.yaml",
-      "path": "state_field_policies[ready]",
+      "path": "field_policies[1]",
+      "enabled": true,
+      "status": "enforced"
+    },
+    {
+      "id": "fulfillment_pickup:state_field_policy:completed",
+      "object_id": "fulfillment_pickup",
+      "kind": "state_field_policy",
+      "schema": "fulfillment_pickup.yaml",
+      "path": "field_policies[2]",
+      "enabled": true,
+      "status": "enforced"
+    },
+    {
+      "id": "fulfillment_pickup:state_field_policy:expired",
+      "object_id": "fulfillment_pickup",
+      "kind": "state_field_policy",
+      "schema": "fulfillment_pickup.yaml",
+      "path": "field_policies[3]",
+      "enabled": true,
+      "status": "enforced"
+    },
+    {
+      "id": "fulfillment_pickup:state_field_policy:cancelled",
+      "object_id": "fulfillment_pickup",
+      "kind": "state_field_policy",
+      "schema": "fulfillment_pickup.yaml",
+      "path": "field_policies[4]",
       "enabled": true,
       "status": "enforced"
     },
@@ -8201,11 +8201,11 @@
       "status": "enforced"
     },
     {
-      "id": "global_assignment:state_field_policy:active",
+      "id": "global_assignment:state_field_policy:pending_approval",
       "object_id": "global_assignment",
       "kind": "state_field_policy",
       "schema": "global_assignment.yaml",
-      "path": "state_field_policies[active]",
+      "path": "field_policies[0]",
       "enabled": true,
       "status": "bypassable",
       "bypass": [
@@ -8218,85 +8218,7 @@
       "object_id": "global_assignment",
       "kind": "state_field_policy",
       "schema": "global_assignment.yaml",
-      "path": "state_field_policies[approved]",
-      "enabled": true,
-      "status": "bypassable",
-      "bypass": [
-        "status_update@meta/services/employee_mobility_service.py:138",
-        "status_update@meta/services/employee_mobility_service.py:223"
-      ]
-    },
-    {
-      "id": "global_assignment:state_field_policy:cancelled",
-      "object_id": "global_assignment",
-      "kind": "state_field_policy",
-      "schema": "global_assignment.yaml",
-      "path": "state_field_policies[cancelled]",
-      "enabled": true,
-      "status": "bypassable",
-      "bypass": [
-        "status_update@meta/services/employee_mobility_service.py:138",
-        "status_update@meta/services/employee_mobility_service.py:223"
-      ]
-    },
-    {
-      "id": "global_assignment:state_field_policy:completed",
-      "object_id": "global_assignment",
-      "kind": "state_field_policy",
-      "schema": "global_assignment.yaml",
-      "path": "state_field_policies[completed]",
-      "enabled": true,
-      "status": "bypassable",
-      "bypass": [
-        "status_update@meta/services/employee_mobility_service.py:138",
-        "status_update@meta/services/employee_mobility_service.py:223"
-      ]
-    },
-    {
-      "id": "global_assignment:state_field_policy:extended",
-      "object_id": "global_assignment",
-      "kind": "state_field_policy",
-      "schema": "global_assignment.yaml",
-      "path": "state_field_policies[extended]",
-      "enabled": true,
-      "status": "bypassable",
-      "bypass": [
-        "status_update@meta/services/employee_mobility_service.py:138",
-        "status_update@meta/services/employee_mobility_service.py:223"
-      ]
-    },
-    {
-      "id": "global_assignment:state_field_policy:failed",
-      "object_id": "global_assignment",
-      "kind": "state_field_policy",
-      "schema": "global_assignment.yaml",
-      "path": "state_field_policies[failed]",
-      "enabled": true,
-      "status": "bypassable",
-      "bypass": [
-        "status_update@meta/services/employee_mobility_service.py:138",
-        "status_update@meta/services/employee_mobility_service.py:223"
-      ]
-    },
-    {
-      "id": "global_assignment:state_field_policy:pending_approval",
-      "object_id": "global_assignment",
-      "kind": "state_field_policy",
-      "schema": "global_assignment.yaml",
-      "path": "state_field_policies[pending_approval]",
-      "enabled": true,
-      "status": "bypassable",
-      "bypass": [
-        "status_update@meta/services/employee_mobility_service.py:138",
-        "status_update@meta/services/employee_mobility_service.py:223"
-      ]
-    },
-    {
-      "id": "global_assignment:state_field_policy:pending_return",
-      "object_id": "global_assignment",
-      "kind": "state_field_policy",
-      "schema": "global_assignment.yaml",
-      "path": "state_field_policies[pending_return]",
+      "path": "field_policies[1]",
       "enabled": true,
       "status": "bypassable",
       "bypass": [
@@ -8309,7 +8231,46 @@
       "object_id": "global_assignment",
       "kind": "state_field_policy",
       "schema": "global_assignment.yaml",
-      "path": "state_field_policies[pending_start]",
+      "path": "field_policies[2]",
+      "enabled": true,
+      "status": "bypassable",
+      "bypass": [
+        "status_update@meta/services/employee_mobility_service.py:138",
+        "status_update@meta/services/employee_mobility_service.py:223"
+      ]
+    },
+    {
+      "id": "global_assignment:state_field_policy:active",
+      "object_id": "global_assignment",
+      "kind": "state_field_policy",
+      "schema": "global_assignment.yaml",
+      "path": "field_policies[3]",
+      "enabled": true,
+      "status": "bypassable",
+      "bypass": [
+        "status_update@meta/services/employee_mobility_service.py:138",
+        "status_update@meta/services/employee_mobility_service.py:223"
+      ]
+    },
+    {
+      "id": "global_assignment:state_field_policy:pending_return",
+      "object_id": "global_assignment",
+      "kind": "state_field_policy",
+      "schema": "global_assignment.yaml",
+      "path": "field_policies[4]",
+      "enabled": true,
+      "status": "bypassable",
+      "bypass": [
+        "status_update@meta/services/employee_mobility_service.py:138",
+        "status_update@meta/services/employee_mobility_service.py:223"
+      ]
+    },
+    {
+      "id": "global_assignment:state_field_policy:completed",
+      "object_id": "global_assignment",
+      "kind": "state_field_policy",
+      "schema": "global_assignment.yaml",
+      "path": "field_policies[5]",
       "enabled": true,
       "status": "bypassable",
       "bypass": [
@@ -8322,7 +8283,46 @@
       "object_id": "global_assignment",
       "kind": "state_field_policy",
       "schema": "global_assignment.yaml",
-      "path": "state_field_policies[rejected]",
+      "path": "field_policies[6]",
+      "enabled": true,
+      "status": "bypassable",
+      "bypass": [
+        "status_update@meta/services/employee_mobility_service.py:138",
+        "status_update@meta/services/employee_mobility_service.py:223"
+      ]
+    },
+    {
+      "id": "global_assignment:state_field_policy:cancelled",
+      "object_id": "global_assignment",
+      "kind": "state_field_policy",
+      "schema": "global_assignment.yaml",
+      "path": "field_policies[7]",
+      "enabled": true,
+      "status": "bypassable",
+      "bypass": [
+        "status_update@meta/services/employee_mobility_service.py:138",
+        "status_update@meta/services/employee_mobility_service.py:223"
+      ]
+    },
+    {
+      "id": "global_assignment:state_field_policy:failed",
+      "object_id": "global_assignment",
+      "kind": "state_field_policy",
+      "schema": "global_assignment.yaml",
+      "path": "field_policies[8]",
+      "enabled": true,
+      "status": "bypassable",
+      "bypass": [
+        "status_update@meta/services/employee_mobility_service.py:138",
+        "status_update@meta/services/employee_mobility_service.py:223"
+      ]
+    },
+    {
+      "id": "global_assignment:state_field_policy:extended",
+      "object_id": "global_assignment",
+      "kind": "state_field_policy",
+      "schema": "global_assignment.yaml",
+      "path": "field_policies[9]",
       "enabled": true,
       "status": "bypassable",
       "bypass": [
@@ -8457,20 +8457,20 @@
       "status": "enforced"
     },
     {
-      "id": "handling_unit:state_field_policy:in_transit",
-      "object_id": "handling_unit",
-      "kind": "state_field_policy",
-      "schema": "handling_unit.yaml",
-      "path": "state_field_policies[in_transit]",
-      "enabled": true,
-      "status": "enforced"
-    },
-    {
       "id": "handling_unit:state_field_policy:sealed",
       "object_id": "handling_unit",
       "kind": "state_field_policy",
       "schema": "handling_unit.yaml",
-      "path": "state_field_policies[sealed]",
+      "path": "field_policies[0]",
+      "enabled": true,
+      "status": "enforced"
+    },
+    {
+      "id": "handling_unit:state_field_policy:in_transit",
+      "object_id": "handling_unit",
+      "kind": "state_field_policy",
+      "schema": "handling_unit.yaml",
+      "path": "field_policies[1]",
       "enabled": true,
       "status": "enforced"
     },
@@ -8479,7 +8479,7 @@
       "object_id": "handling_unit",
       "kind": "state_field_policy",
       "schema": "handling_unit.yaml",
-      "path": "state_field_policies[shipped]",
+      "path": "field_policies[2]",
       "enabled": true,
       "status": "enforced"
     },
@@ -8488,7 +8488,7 @@
       "object_id": "handling_unit",
       "kind": "state_field_policy",
       "schema": "handling_unit.yaml",
-      "path": "state_field_policies[void]",
+      "path": "field_policies[3]",
       "enabled": true,
       "status": "enforced"
     },
@@ -8916,20 +8916,20 @@
       "status": "enforced"
     },
     {
-      "id": "interview:state_field_policy:cancelled",
-      "object_id": "interview",
-      "kind": "state_field_policy",
-      "schema": "interview.yaml",
-      "path": "state_field_policies[CANCELLED]",
-      "enabled": true,
-      "status": "enforced"
-    },
-    {
       "id": "interview:state_field_policy:completed",
       "object_id": "interview",
       "kind": "state_field_policy",
       "schema": "interview.yaml",
-      "path": "state_field_policies[COMPLETED]",
+      "path": "field_policies[0]",
+      "enabled": true,
+      "status": "enforced"
+    },
+    {
+      "id": "interview:state_field_policy:cancelled",
+      "object_id": "interview",
+      "kind": "state_field_policy",
+      "schema": "interview.yaml",
+      "path": "field_policies[1]",
       "enabled": true,
       "status": "enforced"
     },
@@ -8938,7 +8938,7 @@
       "object_id": "interview",
       "kind": "state_field_policy",
       "schema": "interview.yaml",
-      "path": "state_field_policies[NO_SHOW]",
+      "path": "field_policies[2]",
       "enabled": true,
       "status": "enforced"
     },
@@ -9843,29 +9843,11 @@
       "status": "enforced"
     },
     {
-      "id": "inventory_reservation:state_field_policy:cancelled",
+      "id": "inventory_reservation:state_field_policy:partially_fulfilled",
       "object_id": "inventory_reservation",
       "kind": "state_field_policy",
       "schema": "inventory_reservation.yaml",
-      "path": "state_field_policies[cancelled]",
-      "enabled": true,
-      "status": "enforced"
-    },
-    {
-      "id": "inventory_reservation:state_field_policy:closed",
-      "object_id": "inventory_reservation",
-      "kind": "state_field_policy",
-      "schema": "inventory_reservation.yaml",
-      "path": "state_field_policies[closed]",
-      "enabled": true,
-      "status": "enforced"
-    },
-    {
-      "id": "inventory_reservation:state_field_policy:expired",
-      "object_id": "inventory_reservation",
-      "kind": "state_field_policy",
-      "schema": "inventory_reservation.yaml",
-      "path": "state_field_policies[expired]",
+      "path": "field_policies[0]",
       "enabled": true,
       "status": "enforced"
     },
@@ -9874,16 +9856,34 @@
       "object_id": "inventory_reservation",
       "kind": "state_field_policy",
       "schema": "inventory_reservation.yaml",
-      "path": "state_field_policies[fulfilled]",
+      "path": "field_policies[1]",
       "enabled": true,
       "status": "enforced"
     },
     {
-      "id": "inventory_reservation:state_field_policy:partially_fulfilled",
+      "id": "inventory_reservation:state_field_policy:closed",
       "object_id": "inventory_reservation",
       "kind": "state_field_policy",
       "schema": "inventory_reservation.yaml",
-      "path": "state_field_policies[partially_fulfilled]",
+      "path": "field_policies[2]",
+      "enabled": true,
+      "status": "enforced"
+    },
+    {
+      "id": "inventory_reservation:state_field_policy:cancelled",
+      "object_id": "inventory_reservation",
+      "kind": "state_field_policy",
+      "schema": "inventory_reservation.yaml",
+      "path": "field_policies[3]",
+      "enabled": true,
+      "status": "enforced"
+    },
+    {
+      "id": "inventory_reservation:state_field_policy:expired",
+      "object_id": "inventory_reservation",
+      "kind": "state_field_policy",
+      "schema": "inventory_reservation.yaml",
+      "path": "field_policies[4]",
       "enabled": true,
       "status": "enforced"
     },
@@ -9946,7 +9946,7 @@
       "object_id": "item",
       "kind": "state_field_policy",
       "schema": "items.yaml",
-      "path": "state_field_policies[active]",
+      "path": "field_policies[0]",
       "enabled": true,
       "status": "enforced"
     },
@@ -9955,7 +9955,7 @@
       "object_id": "item",
       "kind": "state_field_policy",
       "schema": "items.yaml",
-      "path": "state_field_policies[frozen]",
+      "path": "field_policies[1]",
       "enabled": true,
       "status": "enforced"
     },
@@ -9964,7 +9964,7 @@
       "object_id": "item",
       "kind": "state_field_policy",
       "schema": "items.yaml",
-      "path": "state_field_policies[inactive]",
+      "path": "field_policies[2]",
       "enabled": true,
       "status": "enforced"
     },
@@ -10833,11 +10833,11 @@
       "status": "enforced"
     },
     {
-      "id": "mobility_document:state_field_policy:expired",
+      "id": "mobility_document:state_field_policy:valid",
       "object_id": "mobility_document",
       "kind": "state_field_policy",
       "schema": "mobility_document.yaml",
-      "path": "state_field_policies[expired]",
+      "path": "field_policies[0]",
       "enabled": true,
       "status": "enforced"
     },
@@ -10846,7 +10846,16 @@
       "object_id": "mobility_document",
       "kind": "state_field_policy",
       "schema": "mobility_document.yaml",
-      "path": "state_field_policies[expiring]",
+      "path": "field_policies[1]",
+      "enabled": true,
+      "status": "enforced"
+    },
+    {
+      "id": "mobility_document:state_field_policy:expired",
+      "object_id": "mobility_document",
+      "kind": "state_field_policy",
+      "schema": "mobility_document.yaml",
+      "path": "field_policies[2]",
       "enabled": true,
       "status": "enforced"
     },
@@ -10855,16 +10864,7 @@
       "object_id": "mobility_document",
       "kind": "state_field_policy",
       "schema": "mobility_document.yaml",
-      "path": "state_field_policies[rejected]",
-      "enabled": true,
-      "status": "enforced"
-    },
-    {
-      "id": "mobility_document:state_field_policy:valid",
-      "object_id": "mobility_document",
-      "kind": "state_field_policy",
-      "schema": "mobility_document.yaml",
-      "path": "state_field_policies[valid]",
+      "path": "field_policies[3]",
       "enabled": true,
       "status": "enforced"
     },
@@ -10941,29 +10941,11 @@
       "status": "enforced"
     },
     {
-      "id": "offer:state_field_policy:accepted",
+      "id": "offer:state_field_policy:pending_approval",
       "object_id": "offer",
       "kind": "state_field_policy",
       "schema": "offer.yaml",
-      "path": "state_field_policies[ACCEPTED]",
-      "enabled": true,
-      "status": "enforced"
-    },
-    {
-      "id": "offer:state_field_policy:declined",
-      "object_id": "offer",
-      "kind": "state_field_policy",
-      "schema": "offer.yaml",
-      "path": "state_field_policies[DECLINED]",
-      "enabled": true,
-      "status": "enforced"
-    },
-    {
-      "id": "offer:state_field_policy:expired",
-      "object_id": "offer",
-      "kind": "state_field_policy",
-      "schema": "offer.yaml",
-      "path": "state_field_policies[EXPIRED]",
+      "path": "field_policies[0]",
       "enabled": true,
       "status": "enforced"
     },
@@ -10972,16 +10954,34 @@
       "object_id": "offer",
       "kind": "state_field_policy",
       "schema": "offer.yaml",
-      "path": "state_field_policies[ISSUED]",
+      "path": "field_policies[1]",
       "enabled": true,
       "status": "enforced"
     },
     {
-      "id": "offer:state_field_policy:pending_approval",
+      "id": "offer:state_field_policy:accepted",
       "object_id": "offer",
       "kind": "state_field_policy",
       "schema": "offer.yaml",
-      "path": "state_field_policies[PENDING_APPROVAL]",
+      "path": "field_policies[2]",
+      "enabled": true,
+      "status": "enforced"
+    },
+    {
+      "id": "offer:state_field_policy:declined",
+      "object_id": "offer",
+      "kind": "state_field_policy",
+      "schema": "offer.yaml",
+      "path": "field_policies[3]",
+      "enabled": true,
+      "status": "enforced"
+    },
+    {
+      "id": "offer:state_field_policy:expired",
+      "object_id": "offer",
+      "kind": "state_field_policy",
+      "schema": "offer.yaml",
+      "path": "field_policies[4]",
       "enabled": true,
       "status": "enforced"
     },
@@ -10990,7 +10990,7 @@
       "object_id": "offer",
       "kind": "state_field_policy",
       "schema": "offer.yaml",
-      "path": "state_field_policies[WITHDRAWN]",
+      "path": "field_policies[5]",
       "enabled": true,
       "status": "enforced"
     },
@@ -11653,20 +11653,20 @@
       "status": "enforced"
     },
     {
-      "id": "overtime_request:state_field_policy:approved",
+      "id": "overtime_request:state_field_policy:submitted",
       "object_id": "overtime_request",
       "kind": "state_field_policy",
       "schema": "overtime_request.yaml",
-      "path": "state_field_policies[approved]",
+      "path": "field_policies[0]",
       "enabled": true,
       "status": "enforced"
     },
     {
-      "id": "overtime_request:state_field_policy:cancelled",
+      "id": "overtime_request:state_field_policy:approved",
       "object_id": "overtime_request",
       "kind": "state_field_policy",
       "schema": "overtime_request.yaml",
-      "path": "state_field_policies[cancelled]",
+      "path": "field_policies[1]",
       "enabled": true,
       "status": "enforced"
     },
@@ -11675,16 +11675,16 @@
       "object_id": "overtime_request",
       "kind": "state_field_policy",
       "schema": "overtime_request.yaml",
-      "path": "state_field_policies[rejected]",
+      "path": "field_policies[2]",
       "enabled": true,
       "status": "enforced"
     },
     {
-      "id": "overtime_request:state_field_policy:submitted",
+      "id": "overtime_request:state_field_policy:cancelled",
       "object_id": "overtime_request",
       "kind": "state_field_policy",
       "schema": "overtime_request.yaml",
-      "path": "state_field_policies[submitted]",
+      "path": "field_policies[3]",
       "enabled": true,
       "status": "enforced"
     },
@@ -12055,11 +12055,11 @@
       "status": "enforced"
     },
     {
-      "id": "payroll_period:state_field_policy:closed",
+      "id": "payroll_period:state_field_policy:locked",
       "object_id": "payroll_period",
       "kind": "state_field_policy",
       "schema": "payroll_period.yaml",
-      "path": "state_field_policies[CLOSED]",
+      "path": "field_policies[0]",
       "enabled": true,
       "status": "enforced"
     },
@@ -12068,16 +12068,16 @@
       "object_id": "payroll_period",
       "kind": "state_field_policy",
       "schema": "payroll_period.yaml",
-      "path": "state_field_policies[EXPORTED]",
+      "path": "field_policies[1]",
       "enabled": true,
       "status": "enforced"
     },
     {
-      "id": "payroll_period:state_field_policy:locked",
+      "id": "payroll_period:state_field_policy:closed",
       "object_id": "payroll_period",
       "kind": "state_field_policy",
       "schema": "payroll_period.yaml",
-      "path": "state_field_policies[LOCKED]",
+      "path": "field_policies[2]",
       "enabled": true,
       "status": "enforced"
     },
@@ -12118,20 +12118,20 @@
       "status": "enforced"
     },
     {
-      "id": "payroll_result_batch:state_field_policy:published",
-      "object_id": "payroll_result_batch",
-      "kind": "state_field_policy",
-      "schema": "payroll_result_batch.yaml",
-      "path": "state_field_policies[PUBLISHED]",
-      "enabled": true,
-      "status": "enforced"
-    },
-    {
       "id": "payroll_result_batch:state_field_policy:reconciled",
       "object_id": "payroll_result_batch",
       "kind": "state_field_policy",
       "schema": "payroll_result_batch.yaml",
-      "path": "state_field_policies[RECONCILED]",
+      "path": "field_policies[0]",
+      "enabled": true,
+      "status": "enforced"
+    },
+    {
+      "id": "payroll_result_batch:state_field_policy:published",
+      "object_id": "payroll_result_batch",
+      "kind": "state_field_policy",
+      "schema": "payroll_result_batch.yaml",
+      "path": "field_policies[1]",
       "enabled": true,
       "status": "enforced"
     },
@@ -12140,7 +12140,7 @@
       "object_id": "payroll_result_batch",
       "kind": "state_field_policy",
       "schema": "payroll_result_batch.yaml",
-      "path": "state_field_policies[REVOKED]",
+      "path": "field_policies[2]",
       "enabled": true,
       "status": "enforced"
     },
@@ -12212,7 +12212,7 @@
       "object_id": "payslip",
       "kind": "state_field_policy",
       "schema": "payslip.yaml",
-      "path": "state_field_policies[PUBLISHED]",
+      "path": "field_policies[0]",
       "enabled": true,
       "status": "enforced"
     },
@@ -12221,7 +12221,7 @@
       "object_id": "payslip",
       "kind": "state_field_policy",
       "schema": "payslip.yaml",
-      "path": "state_field_policies[REVOKED]",
+      "path": "field_policies[1]",
       "enabled": true,
       "status": "enforced"
     },
@@ -12458,7 +12458,7 @@
       "object_id": "person_document",
       "kind": "state_field_policy",
       "schema": "person_document.yaml",
-      "path": "state_field_policies[active]",
+      "path": "field_policies[0]",
       "enabled": true,
       "status": "enforced"
     },
@@ -12467,7 +12467,7 @@
       "object_id": "person_document",
       "kind": "state_field_policy",
       "schema": "person_document.yaml",
-      "path": "state_field_policies[expired]",
+      "path": "field_policies[1]",
       "enabled": true,
       "status": "enforced"
     },
@@ -12476,7 +12476,7 @@
       "object_id": "person_document",
       "kind": "state_field_policy",
       "schema": "person_document.yaml",
-      "path": "state_field_policies[revoked]",
+      "path": "field_policies[2]",
       "enabled": true,
       "status": "enforced"
     },
@@ -12503,16 +12503,7 @@
       "object_id": "person_identification",
       "kind": "state_field_policy",
       "schema": "person_identification.yaml",
-      "path": "state_field_policies[expired]",
-      "enabled": true,
-      "status": "enforced"
-    },
-    {
-      "id": "person_identification:state_field_policy:lost",
-      "object_id": "person_identification",
-      "kind": "state_field_policy",
-      "schema": "person_identification.yaml",
-      "path": "state_field_policies[lost]",
+      "path": "field_policies[0]",
       "enabled": true,
       "status": "enforced"
     },
@@ -12521,7 +12512,16 @@
       "object_id": "person_identification",
       "kind": "state_field_policy",
       "schema": "person_identification.yaml",
-      "path": "state_field_policies[revoked]",
+      "path": "field_policies[1]",
+      "enabled": true,
+      "status": "enforced"
+    },
+    {
+      "id": "person_identification:state_field_policy:lost",
+      "object_id": "person_identification",
+      "kind": "state_field_policy",
+      "schema": "person_identification.yaml",
+      "path": "field_policies[2]",
       "enabled": true,
       "status": "enforced"
     },
@@ -12614,7 +12614,7 @@
       "object_id": "piece_rate_record",
       "kind": "state_field_policy",
       "schema": "piece_rate_record.yaml",
-      "path": "state_field_policies[CONFIRMED]",
+      "path": "field_policies[0]",
       "enabled": true,
       "status": "enforced"
     },
@@ -12623,7 +12623,7 @@
       "object_id": "piece_rate_record",
       "kind": "state_field_policy",
       "schema": "piece_rate_record.yaml",
-      "path": "state_field_policies[REVERSED]",
+      "path": "field_policies[1]",
       "enabled": true,
       "status": "enforced"
     },
@@ -12784,29 +12784,11 @@
       "status": "enforced"
     },
     {
-      "id": "process_instance:state_field_policy:approved",
+      "id": "process_instance:state_field_policy:in_progress",
       "object_id": "process_instance",
       "kind": "state_field_policy",
       "schema": "process_instance.yaml",
-      "path": "state_field_policies[approved]",
-      "enabled": true,
-      "status": "enforced"
-    },
-    {
-      "id": "process_instance:state_field_policy:approved_waiting",
-      "object_id": "process_instance",
-      "kind": "state_field_policy",
-      "schema": "process_instance.yaml",
-      "path": "state_field_policies[approved_waiting]",
-      "enabled": true,
-      "status": "enforced"
-    },
-    {
-      "id": "process_instance:state_field_policy:completed",
-      "object_id": "process_instance",
-      "kind": "state_field_policy",
-      "schema": "process_instance.yaml",
-      "path": "state_field_policies[completed]",
+      "path": "field_policies[0]",
       "enabled": true,
       "status": "enforced"
     },
@@ -12815,61 +12797,7 @@
       "object_id": "process_instance",
       "kind": "state_field_policy",
       "schema": "process_instance.yaml",
-      "path": "state_field_policies[corrected]",
-      "enabled": true,
-      "status": "enforced"
-    },
-    {
-      "id": "process_instance:state_field_policy:failed",
-      "object_id": "process_instance",
-      "kind": "state_field_policy",
-      "schema": "process_instance.yaml",
-      "path": "state_field_policies[failed]",
-      "enabled": true,
-      "status": "enforced"
-    },
-    {
-      "id": "process_instance:state_field_policy:in_progress",
-      "object_id": "process_instance",
-      "kind": "state_field_policy",
-      "schema": "process_instance.yaml",
-      "path": "state_field_policies[in_progress]",
-      "enabled": true,
-      "status": "enforced"
-    },
-    {
-      "id": "process_instance:state_field_policy:pending_approval",
-      "object_id": "process_instance",
-      "kind": "state_field_policy",
-      "schema": "process_instance.yaml",
-      "path": "state_field_policies[pending_approval]",
-      "enabled": true,
-      "status": "enforced"
-    },
-    {
-      "id": "process_instance:state_field_policy:processing",
-      "object_id": "process_instance",
-      "kind": "state_field_policy",
-      "schema": "process_instance.yaml",
-      "path": "state_field_policies[processing]",
-      "enabled": true,
-      "status": "enforced"
-    },
-    {
-      "id": "process_instance:state_field_policy:reactivated",
-      "object_id": "process_instance",
-      "kind": "state_field_policy",
-      "schema": "process_instance.yaml",
-      "path": "state_field_policies[reactivated]",
-      "enabled": true,
-      "status": "enforced"
-    },
-    {
-      "id": "process_instance:state_field_policy:rejected",
-      "object_id": "process_instance",
-      "kind": "state_field_policy",
-      "schema": "process_instance.yaml",
-      "path": "state_field_policies[rejected]",
+      "path": "field_policies[10]",
       "enabled": true,
       "status": "enforced"
     },
@@ -12878,7 +12806,70 @@
       "object_id": "process_instance",
       "kind": "state_field_policy",
       "schema": "process_instance.yaml",
-      "path": "state_field_policies[reversed]",
+      "path": "field_policies[11]",
+      "enabled": true,
+      "status": "enforced"
+    },
+    {
+      "id": "process_instance:state_field_policy:pending_approval",
+      "object_id": "process_instance",
+      "kind": "state_field_policy",
+      "schema": "process_instance.yaml",
+      "path": "field_policies[1]",
+      "enabled": true,
+      "status": "enforced"
+    },
+    {
+      "id": "process_instance:state_field_policy:approved",
+      "object_id": "process_instance",
+      "kind": "state_field_policy",
+      "schema": "process_instance.yaml",
+      "path": "field_policies[2]",
+      "enabled": true,
+      "status": "enforced"
+    },
+    {
+      "id": "process_instance:state_field_policy:approved_waiting",
+      "object_id": "process_instance",
+      "kind": "state_field_policy",
+      "schema": "process_instance.yaml",
+      "path": "field_policies[3]",
+      "enabled": true,
+      "status": "enforced"
+    },
+    {
+      "id": "process_instance:state_field_policy:processing",
+      "object_id": "process_instance",
+      "kind": "state_field_policy",
+      "schema": "process_instance.yaml",
+      "path": "field_policies[4]",
+      "enabled": true,
+      "status": "enforced"
+    },
+    {
+      "id": "process_instance:state_field_policy:failed",
+      "object_id": "process_instance",
+      "kind": "state_field_policy",
+      "schema": "process_instance.yaml",
+      "path": "field_policies[5]",
+      "enabled": true,
+      "status": "enforced"
+    },
+    {
+      "id": "process_instance:state_field_policy:completed",
+      "object_id": "process_instance",
+      "kind": "state_field_policy",
+      "schema": "process_instance.yaml",
+      "path": "field_policies[6]",
+      "enabled": true,
+      "status": "enforced"
+    },
+    {
+      "id": "process_instance:state_field_policy:rejected",
+      "object_id": "process_instance",
+      "kind": "state_field_policy",
+      "schema": "process_instance.yaml",
+      "path": "field_policies[7]",
       "enabled": true,
       "status": "enforced"
     },
@@ -12887,7 +12878,16 @@
       "object_id": "process_instance",
       "kind": "state_field_policy",
       "schema": "process_instance.yaml",
-      "path": "state_field_policies[withdrawn]",
+      "path": "field_policies[8]",
+      "enabled": true,
+      "status": "enforced"
+    },
+    {
+      "id": "process_instance:state_field_policy:reactivated",
+      "object_id": "process_instance",
+      "kind": "state_field_policy",
+      "schema": "process_instance.yaml",
+      "path": "field_policies[9]",
       "enabled": true,
       "status": "enforced"
     },
@@ -13148,25 +13148,7 @@
       "object_id": "project",
       "kind": "state_field_policy",
       "schema": "project.yaml",
-      "path": "state_field_policies[active]",
-      "enabled": true,
-      "status": "enforced"
-    },
-    {
-      "id": "project:state_field_policy:cancelled",
-      "object_id": "project",
-      "kind": "state_field_policy",
-      "schema": "project.yaml",
-      "path": "state_field_policies[cancelled]",
-      "enabled": true,
-      "status": "enforced"
-    },
-    {
-      "id": "project:state_field_policy:closed",
-      "object_id": "project",
-      "kind": "state_field_policy",
-      "schema": "project.yaml",
-      "path": "state_field_policies[closed]",
+      "path": "field_policies[0]",
       "enabled": true,
       "status": "enforced"
     },
@@ -13175,7 +13157,7 @@
       "object_id": "project",
       "kind": "state_field_policy",
       "schema": "project.yaml",
-      "path": "state_field_policies[inactive]",
+      "path": "field_policies[1]",
       "enabled": true,
       "status": "enforced"
     },
@@ -13184,7 +13166,25 @@
       "object_id": "project",
       "kind": "state_field_policy",
       "schema": "project.yaml",
-      "path": "state_field_policies[pending_close]",
+      "path": "field_policies[2]",
+      "enabled": true,
+      "status": "enforced"
+    },
+    {
+      "id": "project:state_field_policy:closed",
+      "object_id": "project",
+      "kind": "state_field_policy",
+      "schema": "project.yaml",
+      "path": "field_policies[3]",
+      "enabled": true,
+      "status": "enforced"
+    },
+    {
+      "id": "project:state_field_policy:cancelled",
+      "object_id": "project",
+      "kind": "state_field_policy",
+      "schema": "project.yaml",
+      "path": "field_policies[4]",
       "enabled": true,
       "status": "enforced"
     },
@@ -13333,20 +13333,11 @@
       "status": "enforced"
     },
     {
-      "id": "project_task:state_field_policy:cancelled",
+      "id": "project_task:state_field_policy:planned",
       "object_id": "project_task",
       "kind": "state_field_policy",
       "schema": "project_task.yaml",
-      "path": "state_field_policies[cancelled]",
-      "enabled": true,
-      "status": "enforced"
-    },
-    {
-      "id": "project_task:state_field_policy:done",
-      "object_id": "project_task",
-      "kind": "state_field_policy",
-      "schema": "project_task.yaml",
-      "path": "state_field_policies[done]",
+      "path": "field_policies[0]",
       "enabled": true,
       "status": "enforced"
     },
@@ -13355,16 +13346,25 @@
       "object_id": "project_task",
       "kind": "state_field_policy",
       "schema": "project_task.yaml",
-      "path": "state_field_policies[in_progress]",
+      "path": "field_policies[1]",
       "enabled": true,
       "status": "enforced"
     },
     {
-      "id": "project_task:state_field_policy:planned",
+      "id": "project_task:state_field_policy:done",
       "object_id": "project_task",
       "kind": "state_field_policy",
       "schema": "project_task.yaml",
-      "path": "state_field_policies[planned]",
+      "path": "field_policies[2]",
+      "enabled": true,
+      "status": "enforced"
+    },
+    {
+      "id": "project_task:state_field_policy:cancelled",
+      "object_id": "project_task",
+      "kind": "state_field_policy",
+      "schema": "project_task.yaml",
+      "path": "field_policies[3]",
       "enabled": true,
       "status": "enforced"
     },
@@ -13477,20 +13477,20 @@
       "status": "enforced"
     },
     {
-      "id": "promotion:state_field_policy:active",
-      "object_id": "promotion",
-      "kind": "state_field_policy",
-      "schema": "promotions.yaml",
-      "path": "state_field_policies[active]",
-      "enabled": true,
-      "status": "enforced"
-    },
-    {
       "id": "promotion:state_field_policy:approved",
       "object_id": "promotion",
       "kind": "state_field_policy",
       "schema": "promotions.yaml",
-      "path": "state_field_policies[approved]",
+      "path": "field_policies[0]",
+      "enabled": true,
+      "status": "enforced"
+    },
+    {
+      "id": "promotion:state_field_policy:active",
+      "object_id": "promotion",
+      "kind": "state_field_policy",
+      "schema": "promotions.yaml",
+      "path": "field_policies[1]",
       "enabled": true,
       "status": "enforced"
     },
@@ -13499,7 +13499,7 @@
       "object_id": "promotion",
       "kind": "state_field_policy",
       "schema": "promotions.yaml",
-      "path": "state_field_policies[revoked]",
+      "path": "field_policies[2]",
       "enabled": true,
       "status": "enforced"
     },
@@ -13576,11 +13576,23 @@
       "status": "enforced"
     },
     {
+      "id": "purchase_contract:state_field_policy:draft",
+      "object_id": "purchase_contract",
+      "kind": "state_field_policy",
+      "schema": "purchase_contract.yaml",
+      "path": "field_policies[0]",
+      "enabled": true,
+      "status": "bypassable",
+      "bypass": [
+        "status_update@meta/services/supplier_award_service.py:659"
+      ]
+    },
+    {
       "id": "purchase_contract:state_field_policy:active",
       "object_id": "purchase_contract",
       "kind": "state_field_policy",
       "schema": "purchase_contract.yaml",
-      "path": "state_field_policies[active]",
+      "path": "field_policies[1]",
       "enabled": true,
       "status": "bypassable",
       "bypass": [
@@ -13592,19 +13604,7 @@
       "object_id": "purchase_contract",
       "kind": "state_field_policy",
       "schema": "purchase_contract.yaml",
-      "path": "state_field_policies[closed]",
-      "enabled": true,
-      "status": "bypassable",
-      "bypass": [
-        "status_update@meta/services/supplier_award_service.py:659"
-      ]
-    },
-    {
-      "id": "purchase_contract:state_field_policy:draft",
-      "object_id": "purchase_contract",
-      "kind": "state_field_policy",
-      "schema": "purchase_contract.yaml",
-      "path": "state_field_policies[draft]",
+      "path": "field_policies[2]",
       "enabled": true,
       "status": "bypassable",
       "bypass": [
@@ -13616,7 +13616,7 @@
       "object_id": "purchase_contract",
       "kind": "state_field_policy",
       "schema": "purchase_contract.yaml",
-      "path": "state_field_policies[terminated]",
+      "path": "field_policies[3]",
       "enabled": true,
       "status": "bypassable",
       "bypass": [
@@ -14431,7 +14431,7 @@
       "object_id": "rebate_contract_type",
       "kind": "state_field_policy",
       "schema": "rebate_contract_type.yaml",
-      "path": "state_field_policies[active]",
+      "path": "field_policies[0]",
       "enabled": true,
       "status": "enforced"
     },
@@ -14440,7 +14440,7 @@
       "object_id": "rebate_contract_type",
       "kind": "state_field_policy",
       "schema": "rebate_contract_type.yaml",
-      "path": "state_field_policies[inactive]",
+      "path": "field_policies[1]",
       "enabled": true,
       "status": "enforced"
     },
@@ -14940,29 +14940,11 @@
       "status": "enforced"
     },
     {
-      "id": "recruiting_requisition:state_field_policy:cancelled",
+      "id": "recruiting_requisition:state_field_policy:pending_approval",
       "object_id": "recruiting_requisition",
       "kind": "state_field_policy",
       "schema": "recruiting_requisition.yaml",
-      "path": "state_field_policies[CANCELLED]",
-      "enabled": true,
-      "status": "enforced"
-    },
-    {
-      "id": "recruiting_requisition:state_field_policy:closed",
-      "object_id": "recruiting_requisition",
-      "kind": "state_field_policy",
-      "schema": "recruiting_requisition.yaml",
-      "path": "state_field_policies[CLOSED]",
-      "enabled": true,
-      "status": "enforced"
-    },
-    {
-      "id": "recruiting_requisition:state_field_policy:on_hold",
-      "object_id": "recruiting_requisition",
-      "kind": "state_field_policy",
-      "schema": "recruiting_requisition.yaml",
-      "path": "state_field_policies[ON_HOLD]",
+      "path": "field_policies[0]",
       "enabled": true,
       "status": "enforced"
     },
@@ -14971,16 +14953,34 @@
       "object_id": "recruiting_requisition",
       "kind": "state_field_policy",
       "schema": "recruiting_requisition.yaml",
-      "path": "state_field_policies[OPEN]",
+      "path": "field_policies[1]",
       "enabled": true,
       "status": "enforced"
     },
     {
-      "id": "recruiting_requisition:state_field_policy:pending_approval",
+      "id": "recruiting_requisition:state_field_policy:on_hold",
       "object_id": "recruiting_requisition",
       "kind": "state_field_policy",
       "schema": "recruiting_requisition.yaml",
-      "path": "state_field_policies[PENDING_APPROVAL]",
+      "path": "field_policies[2]",
+      "enabled": true,
+      "status": "enforced"
+    },
+    {
+      "id": "recruiting_requisition:state_field_policy:closed",
+      "object_id": "recruiting_requisition",
+      "kind": "state_field_policy",
+      "schema": "recruiting_requisition.yaml",
+      "path": "field_policies[3]",
+      "enabled": true,
+      "status": "enforced"
+    },
+    {
+      "id": "recruiting_requisition:state_field_policy:cancelled",
+      "object_id": "recruiting_requisition",
+      "kind": "state_field_policy",
+      "schema": "recruiting_requisition.yaml",
+      "path": "field_policies[4]",
       "enabled": true,
       "status": "enforced"
     },
@@ -15183,47 +15183,11 @@
       "status": "enforced"
     },
     {
-      "id": "requisition:state_field_policy:approved",
-      "object_id": "requisition",
-      "kind": "state_field_policy",
-      "schema": "requisition.yaml",
-      "path": "state_field_policies[approved]",
-      "enabled": true,
-      "status": "enforced"
-    },
-    {
-      "id": "requisition:state_field_policy:cancelled",
-      "object_id": "requisition",
-      "kind": "state_field_policy",
-      "schema": "requisition.yaml",
-      "path": "state_field_policies[cancelled]",
-      "enabled": true,
-      "status": "enforced"
-    },
-    {
-      "id": "requisition:state_field_policy:closed",
-      "object_id": "requisition",
-      "kind": "state_field_policy",
-      "schema": "requisition.yaml",
-      "path": "state_field_policies[closed]",
-      "enabled": true,
-      "status": "enforced"
-    },
-    {
       "id": "requisition:state_field_policy:draft",
       "object_id": "requisition",
       "kind": "state_field_policy",
       "schema": "requisition.yaml",
-      "path": "state_field_policies[draft]",
-      "enabled": true,
-      "status": "enforced"
-    },
-    {
-      "id": "requisition:state_field_policy:rejected",
-      "object_id": "requisition",
-      "kind": "state_field_policy",
-      "schema": "requisition.yaml",
-      "path": "state_field_policies[rejected]",
+      "path": "field_policies[0]",
       "enabled": true,
       "status": "enforced"
     },
@@ -15232,7 +15196,43 @@
       "object_id": "requisition",
       "kind": "state_field_policy",
       "schema": "requisition.yaml",
-      "path": "state_field_policies[submitted]",
+      "path": "field_policies[1]",
+      "enabled": true,
+      "status": "enforced"
+    },
+    {
+      "id": "requisition:state_field_policy:approved",
+      "object_id": "requisition",
+      "kind": "state_field_policy",
+      "schema": "requisition.yaml",
+      "path": "field_policies[2]",
+      "enabled": true,
+      "status": "enforced"
+    },
+    {
+      "id": "requisition:state_field_policy:rejected",
+      "object_id": "requisition",
+      "kind": "state_field_policy",
+      "schema": "requisition.yaml",
+      "path": "field_policies[3]",
+      "enabled": true,
+      "status": "enforced"
+    },
+    {
+      "id": "requisition:state_field_policy:closed",
+      "object_id": "requisition",
+      "kind": "state_field_policy",
+      "schema": "requisition.yaml",
+      "path": "field_policies[4]",
+      "enabled": true,
+      "status": "enforced"
+    },
+    {
+      "id": "requisition:state_field_policy:cancelled",
+      "object_id": "requisition",
+      "kind": "state_field_policy",
+      "schema": "requisition.yaml",
+      "path": "field_policies[5]",
       "enabled": true,
       "status": "enforced"
     },
@@ -15480,20 +15480,20 @@
       "status": "enforced"
     },
     {
-      "id": "retail_return:state_field_policy:approved",
-      "object_id": "retail_return",
-      "kind": "state_field_policy",
-      "schema": "retail_returns.yaml",
-      "path": "state_field_policies[approved]",
-      "enabled": true,
-      "status": "enforced"
-    },
-    {
       "id": "retail_return:state_field_policy:pending_approval",
       "object_id": "retail_return",
       "kind": "state_field_policy",
       "schema": "retail_returns.yaml",
-      "path": "state_field_policies[pending_approval]",
+      "path": "field_policies[0]",
+      "enabled": true,
+      "status": "enforced"
+    },
+    {
+      "id": "retail_return:state_field_policy:approved",
+      "object_id": "retail_return",
+      "kind": "state_field_policy",
+      "schema": "retail_returns.yaml",
+      "path": "field_policies[1]",
       "enabled": true,
       "status": "enforced"
     },
@@ -15502,7 +15502,7 @@
       "object_id": "retail_return",
       "kind": "state_field_policy",
       "schema": "retail_returns.yaml",
-      "path": "state_field_policies[posted]",
+      "path": "field_policies[2]",
       "enabled": true,
       "status": "enforced"
     },
@@ -15511,7 +15511,7 @@
       "object_id": "retail_return",
       "kind": "state_field_policy",
       "schema": "retail_returns.yaml",
-      "path": "state_field_policies[rejected]",
+      "path": "field_policies[3]",
       "enabled": true,
       "status": "enforced"
     },
@@ -15520,7 +15520,7 @@
       "object_id": "retail_return",
       "kind": "state_field_policy",
       "schema": "retail_returns.yaml",
-      "path": "state_field_policies[reversed]",
+      "path": "field_policies[4]",
       "enabled": true,
       "status": "enforced"
     },
@@ -15570,20 +15570,20 @@
       "status": "enforced"
     },
     {
-      "id": "retail_transaction:state_field_policy:posted",
-      "object_id": "retail_transaction",
-      "kind": "state_field_policy",
-      "schema": "retail_transactions.yaml",
-      "path": "state_field_policies[posted]",
-      "enabled": true,
-      "status": "enforced"
-    },
-    {
       "id": "retail_transaction:state_field_policy:suspended",
       "object_id": "retail_transaction",
       "kind": "state_field_policy",
       "schema": "retail_transactions.yaml",
-      "path": "state_field_policies[suspended]",
+      "path": "field_policies[0]",
+      "enabled": true,
+      "status": "enforced"
+    },
+    {
+      "id": "retail_transaction:state_field_policy:posted",
+      "object_id": "retail_transaction",
+      "kind": "state_field_policy",
+      "schema": "retail_transactions.yaml",
+      "path": "field_policies[1]",
       "enabled": true,
       "status": "enforced"
     },
@@ -15592,7 +15592,7 @@
       "object_id": "retail_transaction",
       "kind": "state_field_policy",
       "schema": "retail_transactions.yaml",
-      "path": "state_field_policies[voided]",
+      "path": "field_policies[2]",
       "enabled": true,
       "status": "enforced"
     },
@@ -15696,11 +15696,20 @@
       "status": "enforced"
     },
     {
+      "id": "sales_contract:state_field_policy:draft",
+      "object_id": "sales_contract",
+      "kind": "state_field_policy",
+      "schema": "sales_contract.yaml",
+      "path": "field_policies[0]",
+      "enabled": true,
+      "status": "enforced"
+    },
+    {
       "id": "sales_contract:state_field_policy:active",
       "object_id": "sales_contract",
       "kind": "state_field_policy",
       "schema": "sales_contract.yaml",
-      "path": "state_field_policies[active]",
+      "path": "field_policies[1]",
       "enabled": true,
       "status": "enforced"
     },
@@ -15709,16 +15718,7 @@
       "object_id": "sales_contract",
       "kind": "state_field_policy",
       "schema": "sales_contract.yaml",
-      "path": "state_field_policies[closed]",
-      "enabled": true,
-      "status": "enforced"
-    },
-    {
-      "id": "sales_contract:state_field_policy:draft",
-      "object_id": "sales_contract",
-      "kind": "state_field_policy",
-      "schema": "sales_contract.yaml",
-      "path": "state_field_policies[draft]",
+      "path": "field_policies[2]",
       "enabled": true,
       "status": "enforced"
     },
@@ -15727,7 +15727,7 @@
       "object_id": "sales_contract",
       "kind": "state_field_policy",
       "schema": "sales_contract.yaml",
-      "path": "state_field_policies[terminated]",
+      "path": "field_policies[3]",
       "enabled": true,
       "status": "enforced"
     },
@@ -16590,7 +16590,7 @@
       "object_id": "service_catalog_item",
       "kind": "state_field_policy",
       "schema": "service_catalog_item.yaml",
-      "path": "state_field_policies[active]",
+      "path": "field_policies[0]",
       "enabled": true,
       "status": "enforced"
     },
@@ -16599,7 +16599,7 @@
       "object_id": "service_catalog_item",
       "kind": "state_field_policy",
       "schema": "service_catalog_item.yaml",
-      "path": "state_field_policies[inactive]",
+      "path": "field_policies[1]",
       "enabled": true,
       "status": "enforced"
     },
@@ -16766,56 +16766,11 @@
       "status": "enforced"
     },
     {
-      "id": "service_request:state_field_policy:approved",
-      "object_id": "service_request",
-      "kind": "state_field_policy",
-      "schema": "service_request.yaml",
-      "path": "state_field_policies[approved]",
-      "enabled": true,
-      "status": "enforced"
-    },
-    {
-      "id": "service_request:state_field_policy:cancelled",
-      "object_id": "service_request",
-      "kind": "state_field_policy",
-      "schema": "service_request.yaml",
-      "path": "state_field_policies[cancelled]",
-      "enabled": true,
-      "status": "enforced"
-    },
-    {
-      "id": "service_request:state_field_policy:closed",
-      "object_id": "service_request",
-      "kind": "state_field_policy",
-      "schema": "service_request.yaml",
-      "path": "state_field_policies[closed]",
-      "enabled": true,
-      "status": "enforced"
-    },
-    {
-      "id": "service_request:state_field_policy:completed",
-      "object_id": "service_request",
-      "kind": "state_field_policy",
-      "schema": "service_request.yaml",
-      "path": "state_field_policies[completed]",
-      "enabled": true,
-      "status": "enforced"
-    },
-    {
       "id": "service_request:state_field_policy:draft",
       "object_id": "service_request",
       "kind": "state_field_policy",
       "schema": "service_request.yaml",
-      "path": "state_field_policies[draft]",
-      "enabled": true,
-      "status": "enforced"
-    },
-    {
-      "id": "service_request:state_field_policy:rejected",
-      "object_id": "service_request",
-      "kind": "state_field_policy",
-      "schema": "service_request.yaml",
-      "path": "state_field_policies[rejected]",
+      "path": "field_policies[0]",
       "enabled": true,
       "status": "enforced"
     },
@@ -16824,7 +16779,52 @@
       "object_id": "service_request",
       "kind": "state_field_policy",
       "schema": "service_request.yaml",
-      "path": "state_field_policies[submitted]",
+      "path": "field_policies[1]",
+      "enabled": true,
+      "status": "enforced"
+    },
+    {
+      "id": "service_request:state_field_policy:approved",
+      "object_id": "service_request",
+      "kind": "state_field_policy",
+      "schema": "service_request.yaml",
+      "path": "field_policies[2]",
+      "enabled": true,
+      "status": "enforced"
+    },
+    {
+      "id": "service_request:state_field_policy:rejected",
+      "object_id": "service_request",
+      "kind": "state_field_policy",
+      "schema": "service_request.yaml",
+      "path": "field_policies[3]",
+      "enabled": true,
+      "status": "enforced"
+    },
+    {
+      "id": "service_request:state_field_policy:completed",
+      "object_id": "service_request",
+      "kind": "state_field_policy",
+      "schema": "service_request.yaml",
+      "path": "field_policies[4]",
+      "enabled": true,
+      "status": "enforced"
+    },
+    {
+      "id": "service_request:state_field_policy:closed",
+      "object_id": "service_request",
+      "kind": "state_field_policy",
+      "schema": "service_request.yaml",
+      "path": "field_policies[5]",
+      "enabled": true,
+      "status": "enforced"
+    },
+    {
+      "id": "service_request:state_field_policy:cancelled",
+      "object_id": "service_request",
+      "kind": "state_field_policy",
+      "schema": "service_request.yaml",
+      "path": "field_policies[6]",
       "enabled": true,
       "status": "enforced"
     },
@@ -17243,47 +17243,11 @@
       "status": "enforced"
     },
     {
-      "id": "signature_request:state_field_policy:cancelled",
+      "id": "signature_request:state_field_policy:pending",
       "object_id": "signature_request",
       "kind": "state_field_policy",
       "schema": "signature_request.yaml",
-      "path": "state_field_policies[cancelled]",
-      "enabled": true,
-      "status": "enforced"
-    },
-    {
-      "id": "signature_request:state_field_policy:completed",
-      "object_id": "signature_request",
-      "kind": "state_field_policy",
-      "schema": "signature_request.yaml",
-      "path": "state_field_policies[completed]",
-      "enabled": true,
-      "status": "enforced"
-    },
-    {
-      "id": "signature_request:state_field_policy:declined",
-      "object_id": "signature_request",
-      "kind": "state_field_policy",
-      "schema": "signature_request.yaml",
-      "path": "state_field_policies[declined]",
-      "enabled": true,
-      "status": "enforced"
-    },
-    {
-      "id": "signature_request:state_field_policy:expired",
-      "object_id": "signature_request",
-      "kind": "state_field_policy",
-      "schema": "signature_request.yaml",
-      "path": "state_field_policies[expired]",
-      "enabled": true,
-      "status": "enforced"
-    },
-    {
-      "id": "signature_request:state_field_policy:failed",
-      "object_id": "signature_request",
-      "kind": "state_field_policy",
-      "schema": "signature_request.yaml",
-      "path": "state_field_policies[failed]",
+      "path": "field_policies[0]",
       "enabled": true,
       "status": "enforced"
     },
@@ -17292,16 +17256,52 @@
       "object_id": "signature_request",
       "kind": "state_field_policy",
       "schema": "signature_request.yaml",
-      "path": "state_field_policies[in_progress]",
+      "path": "field_policies[1]",
       "enabled": true,
       "status": "enforced"
     },
     {
-      "id": "signature_request:state_field_policy:pending",
+      "id": "signature_request:state_field_policy:completed",
       "object_id": "signature_request",
       "kind": "state_field_policy",
       "schema": "signature_request.yaml",
-      "path": "state_field_policies[pending]",
+      "path": "field_policies[2]",
+      "enabled": true,
+      "status": "enforced"
+    },
+    {
+      "id": "signature_request:state_field_policy:declined",
+      "object_id": "signature_request",
+      "kind": "state_field_policy",
+      "schema": "signature_request.yaml",
+      "path": "field_policies[3]",
+      "enabled": true,
+      "status": "enforced"
+    },
+    {
+      "id": "signature_request:state_field_policy:expired",
+      "object_id": "signature_request",
+      "kind": "state_field_policy",
+      "schema": "signature_request.yaml",
+      "path": "field_policies[4]",
+      "enabled": true,
+      "status": "enforced"
+    },
+    {
+      "id": "signature_request:state_field_policy:cancelled",
+      "object_id": "signature_request",
+      "kind": "state_field_policy",
+      "schema": "signature_request.yaml",
+      "path": "field_policies[5]",
+      "enabled": true,
+      "status": "enforced"
+    },
+    {
+      "id": "signature_request:state_field_policy:failed",
+      "object_id": "signature_request",
+      "kind": "state_field_policy",
+      "schema": "signature_request.yaml",
+      "path": "field_policies[6]",
       "enabled": true,
       "status": "enforced"
     },
@@ -17541,29 +17541,20 @@
       "status": "enforced"
     },
     {
-      "id": "store_day_close:state_field_policy:balanced",
-      "object_id": "store_day_close",
-      "kind": "state_field_policy",
-      "schema": "store_day_closes.yaml",
-      "path": "state_field_policies[balanced]",
-      "enabled": true,
-      "status": "enforced"
-    },
-    {
-      "id": "store_day_close:state_field_policy:closed",
-      "object_id": "store_day_close",
-      "kind": "state_field_policy",
-      "schema": "store_day_closes.yaml",
-      "path": "state_field_policies[closed]",
-      "enabled": true,
-      "status": "enforced"
-    },
-    {
       "id": "store_day_close:state_field_policy:counting",
       "object_id": "store_day_close",
       "kind": "state_field_policy",
       "schema": "store_day_closes.yaml",
-      "path": "state_field_policies[counting]",
+      "path": "field_policies[0]",
+      "enabled": true,
+      "status": "enforced"
+    },
+    {
+      "id": "store_day_close:state_field_policy:balanced",
+      "object_id": "store_day_close",
+      "kind": "state_field_policy",
+      "schema": "store_day_closes.yaml",
+      "path": "field_policies[1]",
       "enabled": true,
       "status": "enforced"
     },
@@ -17572,7 +17563,16 @@
       "object_id": "store_day_close",
       "kind": "state_field_policy",
       "schema": "store_day_closes.yaml",
-      "path": "state_field_policies[diff_pending]",
+      "path": "field_policies[2]",
+      "enabled": true,
+      "status": "enforced"
+    },
+    {
+      "id": "store_day_close:state_field_policy:closed",
+      "object_id": "store_day_close",
+      "kind": "state_field_policy",
+      "schema": "store_day_closes.yaml",
+      "path": "field_policies[3]",
       "enabled": true,
       "status": "enforced"
     },
@@ -17644,7 +17644,7 @@
       "object_id": "store_receipt_note",
       "kind": "state_field_policy",
       "schema": "store_receipt_notes.yaml",
-      "path": "state_field_policies[confirmed]",
+      "path": "field_policies[0]",
       "enabled": true,
       "status": "enforced"
     },
@@ -17653,7 +17653,7 @@
       "object_id": "store_receipt_note",
       "kind": "state_field_policy",
       "schema": "store_receipt_notes.yaml",
-      "path": "state_field_policies[disputed]",
+      "path": "field_policies[1]",
       "enabled": true,
       "status": "enforced"
     },
@@ -17721,11 +17721,20 @@
       "status": "enforced"
     },
     {
+      "id": "store_shift:state_field_policy:suspended",
+      "object_id": "store_shift",
+      "kind": "state_field_policy",
+      "schema": "store_shifts.yaml",
+      "path": "field_policies[0]",
+      "enabled": true,
+      "status": "enforced"
+    },
+    {
       "id": "store_shift:state_field_policy:blind_closed",
       "object_id": "store_shift",
       "kind": "state_field_policy",
       "schema": "store_shifts.yaml",
-      "path": "state_field_policies[blind_closed]",
+      "path": "field_policies[1]",
       "enabled": true,
       "status": "enforced"
     },
@@ -17734,16 +17743,7 @@
       "object_id": "store_shift",
       "kind": "state_field_policy",
       "schema": "store_shifts.yaml",
-      "path": "state_field_policies[closed]",
-      "enabled": true,
-      "status": "enforced"
-    },
-    {
-      "id": "store_shift:state_field_policy:suspended",
-      "object_id": "store_shift",
-      "kind": "state_field_policy",
-      "schema": "store_shifts.yaml",
-      "path": "state_field_policies[suspended]",
+      "path": "field_policies[2]",
       "enabled": true,
       "status": "enforced"
     },
@@ -17752,7 +17752,7 @@
       "object_id": "store_shift",
       "kind": "state_field_policy",
       "schema": "store_shifts.yaml",
-      "path": "state_field_policies[voided]",
+      "path": "field_policies[3]",
       "enabled": true,
       "status": "enforced"
     },
@@ -17788,16 +17788,7 @@
       "object_id": "store_stock_clearance",
       "kind": "state_field_policy",
       "schema": "store_stock_clearances.yaml",
-      "path": "state_field_policies[approved]",
-      "enabled": true,
-      "status": "enforced"
-    },
-    {
-      "id": "store_stock_clearance:state_field_policy:cancelled",
-      "object_id": "store_stock_clearance",
-      "kind": "state_field_policy",
-      "schema": "store_stock_clearances.yaml",
-      "path": "state_field_policies[cancelled]",
+      "path": "field_policies[0]",
       "enabled": true,
       "status": "enforced"
     },
@@ -17806,7 +17797,16 @@
       "object_id": "store_stock_clearance",
       "kind": "state_field_policy",
       "schema": "store_stock_clearances.yaml",
-      "path": "state_field_policies[executed]",
+      "path": "field_policies[1]",
+      "enabled": true,
+      "status": "enforced"
+    },
+    {
+      "id": "store_stock_clearance:state_field_policy:cancelled",
+      "object_id": "store_stock_clearance",
+      "kind": "state_field_policy",
+      "schema": "store_stock_clearances.yaml",
+      "path": "field_policies[2]",
       "enabled": true,
       "status": "enforced"
     },
@@ -17901,38 +17901,11 @@
       "status": "enforced"
     },
     {
-      "id": "supplier_form_response:state_field_policy:accepted",
-      "object_id": "supplier_form_response",
-      "kind": "state_field_policy",
-      "schema": "supplier_form_response.yaml",
-      "path": "state_field_policies[accepted]",
-      "enabled": true,
-      "status": "enforced"
-    },
-    {
       "id": "supplier_form_response:state_field_policy:draft",
       "object_id": "supplier_form_response",
       "kind": "state_field_policy",
       "schema": "supplier_form_response.yaml",
-      "path": "state_field_policies[draft]",
-      "enabled": true,
-      "status": "enforced"
-    },
-    {
-      "id": "supplier_form_response:state_field_policy:rejected",
-      "object_id": "supplier_form_response",
-      "kind": "state_field_policy",
-      "schema": "supplier_form_response.yaml",
-      "path": "state_field_policies[rejected]",
-      "enabled": true,
-      "status": "enforced"
-    },
-    {
-      "id": "supplier_form_response:state_field_policy:returned",
-      "object_id": "supplier_form_response",
-      "kind": "state_field_policy",
-      "schema": "supplier_form_response.yaml",
-      "path": "state_field_policies[returned]",
+      "path": "field_policies[0]",
       "enabled": true,
       "status": "enforced"
     },
@@ -17941,7 +17914,34 @@
       "object_id": "supplier_form_response",
       "kind": "state_field_policy",
       "schema": "supplier_form_response.yaml",
-      "path": "state_field_policies[submitted]",
+      "path": "field_policies[1]",
+      "enabled": true,
+      "status": "enforced"
+    },
+    {
+      "id": "supplier_form_response:state_field_policy:returned",
+      "object_id": "supplier_form_response",
+      "kind": "state_field_policy",
+      "schema": "supplier_form_response.yaml",
+      "path": "field_policies[2]",
+      "enabled": true,
+      "status": "enforced"
+    },
+    {
+      "id": "supplier_form_response:state_field_policy:accepted",
+      "object_id": "supplier_form_response",
+      "kind": "state_field_policy",
+      "schema": "supplier_form_response.yaml",
+      "path": "field_policies[3]",
+      "enabled": true,
+      "status": "enforced"
+    },
+    {
+      "id": "supplier_form_response:state_field_policy:rejected",
+      "object_id": "supplier_form_response",
+      "kind": "state_field_policy",
+      "schema": "supplier_form_response.yaml",
+      "path": "field_policies[4]",
       "enabled": true,
       "status": "enforced"
     },
@@ -18004,7 +18004,7 @@
       "object_id": "supplier_form_template",
       "kind": "state_field_policy",
       "schema": "supplier_form_template.yaml",
-      "path": "state_field_policies[published]",
+      "path": "field_policies[0]",
       "enabled": true,
       "status": "enforced"
     },
@@ -18013,7 +18013,7 @@
       "object_id": "supplier_form_template",
       "kind": "state_field_policy",
       "schema": "supplier_form_template.yaml",
-      "path": "state_field_policies[retired]",
+      "path": "field_policies[1]",
       "enabled": true,
       "status": "enforced"
     },
@@ -18049,7 +18049,7 @@
       "object_id": "supplier_form_template_version",
       "kind": "state_field_policy",
       "schema": "supplier_form_template_version.yaml",
-      "path": "state_field_policies[published]",
+      "path": "field_policies[0]",
       "enabled": true,
       "status": "enforced"
     },
@@ -18058,7 +18058,7 @@
       "object_id": "supplier_form_template_version",
       "kind": "state_field_policy",
       "schema": "supplier_form_template_version.yaml",
-      "path": "state_field_policies[retired]",
+      "path": "field_policies[1]",
       "enabled": true,
       "status": "enforced"
     },
@@ -18144,65 +18144,11 @@
       "status": "enforced"
     },
     {
-      "id": "supplier_lifecycle_process:state_field_policy:approved",
-      "object_id": "supplier_lifecycle_process",
-      "kind": "state_field_policy",
-      "schema": "supplier_lifecycle_process.yaml",
-      "path": "state_field_policies[approved]",
-      "enabled": true,
-      "status": "enforced"
-    },
-    {
-      "id": "supplier_lifecycle_process:state_field_policy:cancelled",
-      "object_id": "supplier_lifecycle_process",
-      "kind": "state_field_policy",
-      "schema": "supplier_lifecycle_process.yaml",
-      "path": "state_field_policies[cancelled]",
-      "enabled": true,
-      "status": "enforced"
-    },
-    {
-      "id": "supplier_lifecycle_process:state_field_policy:completed",
-      "object_id": "supplier_lifecycle_process",
-      "kind": "state_field_policy",
-      "schema": "supplier_lifecycle_process.yaml",
-      "path": "state_field_policies[completed]",
-      "enabled": true,
-      "status": "enforced"
-    },
-    {
       "id": "supplier_lifecycle_process:state_field_policy:draft",
       "object_id": "supplier_lifecycle_process",
       "kind": "state_field_policy",
       "schema": "supplier_lifecycle_process.yaml",
-      "path": "state_field_policies[draft]",
-      "enabled": true,
-      "status": "enforced"
-    },
-    {
-      "id": "supplier_lifecycle_process:state_field_policy:expired",
-      "object_id": "supplier_lifecycle_process",
-      "kind": "state_field_policy",
-      "schema": "supplier_lifecycle_process.yaml",
-      "path": "state_field_policies[expired]",
-      "enabled": true,
-      "status": "enforced"
-    },
-    {
-      "id": "supplier_lifecycle_process:state_field_policy:in_progress",
-      "object_id": "supplier_lifecycle_process",
-      "kind": "state_field_policy",
-      "schema": "supplier_lifecycle_process.yaml",
-      "path": "state_field_policies[in_progress]",
-      "enabled": true,
-      "status": "enforced"
-    },
-    {
-      "id": "supplier_lifecycle_process:state_field_policy:in_review",
-      "object_id": "supplier_lifecycle_process",
-      "kind": "state_field_policy",
-      "schema": "supplier_lifecycle_process.yaml",
-      "path": "state_field_policies[in_review]",
+      "path": "field_policies[0]",
       "enabled": true,
       "status": "enforced"
     },
@@ -18211,16 +18157,16 @@
       "object_id": "supplier_lifecycle_process",
       "kind": "state_field_policy",
       "schema": "supplier_lifecycle_process.yaml",
-      "path": "state_field_policies[invited]",
+      "path": "field_policies[1]",
       "enabled": true,
       "status": "enforced"
     },
     {
-      "id": "supplier_lifecycle_process:state_field_policy:rejected",
+      "id": "supplier_lifecycle_process:state_field_policy:in_progress",
       "object_id": "supplier_lifecycle_process",
       "kind": "state_field_policy",
       "schema": "supplier_lifecycle_process.yaml",
-      "path": "state_field_policies[rejected]",
+      "path": "field_policies[2]",
       "enabled": true,
       "status": "enforced"
     },
@@ -18229,7 +18175,61 @@
       "object_id": "supplier_lifecycle_process",
       "kind": "state_field_policy",
       "schema": "supplier_lifecycle_process.yaml",
-      "path": "state_field_policies[submitted]",
+      "path": "field_policies[3]",
+      "enabled": true,
+      "status": "enforced"
+    },
+    {
+      "id": "supplier_lifecycle_process:state_field_policy:in_review",
+      "object_id": "supplier_lifecycle_process",
+      "kind": "state_field_policy",
+      "schema": "supplier_lifecycle_process.yaml",
+      "path": "field_policies[4]",
+      "enabled": true,
+      "status": "enforced"
+    },
+    {
+      "id": "supplier_lifecycle_process:state_field_policy:approved",
+      "object_id": "supplier_lifecycle_process",
+      "kind": "state_field_policy",
+      "schema": "supplier_lifecycle_process.yaml",
+      "path": "field_policies[5]",
+      "enabled": true,
+      "status": "enforced"
+    },
+    {
+      "id": "supplier_lifecycle_process:state_field_policy:rejected",
+      "object_id": "supplier_lifecycle_process",
+      "kind": "state_field_policy",
+      "schema": "supplier_lifecycle_process.yaml",
+      "path": "field_policies[6]",
+      "enabled": true,
+      "status": "enforced"
+    },
+    {
+      "id": "supplier_lifecycle_process:state_field_policy:completed",
+      "object_id": "supplier_lifecycle_process",
+      "kind": "state_field_policy",
+      "schema": "supplier_lifecycle_process.yaml",
+      "path": "field_policies[7]",
+      "enabled": true,
+      "status": "enforced"
+    },
+    {
+      "id": "supplier_lifecycle_process:state_field_policy:cancelled",
+      "object_id": "supplier_lifecycle_process",
+      "kind": "state_field_policy",
+      "schema": "supplier_lifecycle_process.yaml",
+      "path": "field_policies[8]",
+      "enabled": true,
+      "status": "enforced"
+    },
+    {
+      "id": "supplier_lifecycle_process:state_field_policy:expired",
+      "object_id": "supplier_lifecycle_process",
+      "kind": "state_field_policy",
+      "schema": "supplier_lifecycle_process.yaml",
+      "path": "field_policies[9]",
       "enabled": true,
       "status": "enforced"
     },
@@ -18360,11 +18360,11 @@
       "status": "enforced"
     },
     {
-      "id": "supplier_negotiation:state_field_policy:awarded",
+      "id": "supplier_negotiation:state_field_policy:published",
       "object_id": "supplier_negotiation",
       "kind": "state_field_policy",
       "schema": "supplier_negotiation.yaml",
-      "path": "state_field_policies[awarded]",
+      "path": "field_policies[0]",
       "enabled": true,
       "status": "bypassable",
       "bypass": [
@@ -18376,19 +18376,7 @@
       "object_id": "supplier_negotiation",
       "kind": "state_field_policy",
       "schema": "supplier_negotiation.yaml",
-      "path": "state_field_policies[bidding_closed]",
-      "enabled": true,
-      "status": "bypassable",
-      "bypass": [
-        "status_update@meta/services/supplier_award_service.py:709"
-      ]
-    },
-    {
-      "id": "supplier_negotiation:state_field_policy:cancelled",
-      "object_id": "supplier_negotiation",
-      "kind": "state_field_policy",
-      "schema": "supplier_negotiation.yaml",
-      "path": "state_field_policies[cancelled]",
+      "path": "field_policies[1]",
       "enabled": true,
       "status": "bypassable",
       "bypass": [
@@ -18400,7 +18388,7 @@
       "object_id": "supplier_negotiation",
       "kind": "state_field_policy",
       "schema": "supplier_negotiation.yaml",
-      "path": "state_field_policies[evaluating]",
+      "path": "field_policies[2]",
       "enabled": true,
       "status": "bypassable",
       "bypass": [
@@ -18408,11 +18396,23 @@
       ]
     },
     {
-      "id": "supplier_negotiation:state_field_policy:published",
+      "id": "supplier_negotiation:state_field_policy:awarded",
       "object_id": "supplier_negotiation",
       "kind": "state_field_policy",
       "schema": "supplier_negotiation.yaml",
-      "path": "state_field_policies[published]",
+      "path": "field_policies[3]",
+      "enabled": true,
+      "status": "bypassable",
+      "bypass": [
+        "status_update@meta/services/supplier_award_service.py:709"
+      ]
+    },
+    {
+      "id": "supplier_negotiation:state_field_policy:cancelled",
+      "object_id": "supplier_negotiation",
+      "kind": "state_field_policy",
+      "schema": "supplier_negotiation.yaml",
+      "path": "field_policies[4]",
       "enabled": true,
       "status": "bypassable",
       "bypass": [
@@ -18529,7 +18529,7 @@
       "object_id": "supplier_response",
       "kind": "state_field_policy",
       "schema": "supplier_response.yaml",
-      "path": "state_field_policies[shortlisted]",
+      "path": "field_policies[0]",
       "enabled": true,
       "status": "enforced"
     },
@@ -18538,7 +18538,7 @@
       "object_id": "supplier_response",
       "kind": "state_field_policy",
       "schema": "supplier_response.yaml",
-      "path": "state_field_policies[withdrawn]",
+      "path": "field_policies[1]",
       "enabled": true,
       "status": "enforced"
     },
@@ -18948,20 +18948,11 @@
       "status": "enforced"
     },
     {
-      "id": "task_exception:state_field_policy:cancelled",
-      "object_id": "task_exception",
-      "kind": "state_field_policy",
-      "schema": "task_exception.yaml",
-      "path": "state_field_policies[cancelled]",
-      "enabled": true,
-      "status": "enforced"
-    },
-    {
       "id": "task_exception:state_field_policy:escalated",
       "object_id": "task_exception",
       "kind": "state_field_policy",
       "schema": "task_exception.yaml",
-      "path": "state_field_policies[escalated]",
+      "path": "field_policies[0]",
       "enabled": true,
       "status": "enforced"
     },
@@ -18970,7 +18961,16 @@
       "object_id": "task_exception",
       "kind": "state_field_policy",
       "schema": "task_exception.yaml",
-      "path": "state_field_policies[resolved]",
+      "path": "field_policies[1]",
+      "enabled": true,
+      "status": "enforced"
+    },
+    {
+      "id": "task_exception:state_field_policy:cancelled",
+      "object_id": "task_exception",
+      "kind": "state_field_policy",
+      "schema": "task_exception.yaml",
+      "path": "field_policies[2]",
       "enabled": true,
       "status": "enforced"
     },
@@ -19011,29 +19011,20 @@
       "status": "enforced"
     },
     {
+      "id": "task_group:state_field_policy:released",
+      "object_id": "task_group",
+      "kind": "state_field_policy",
+      "schema": "task_group.yaml",
+      "path": "field_policies[0]",
+      "enabled": true,
+      "status": "enforced"
+    },
+    {
       "id": "task_group:state_field_policy:assigned",
       "object_id": "task_group",
       "kind": "state_field_policy",
       "schema": "task_group.yaml",
-      "path": "state_field_policies[assigned]",
-      "enabled": true,
-      "status": "enforced"
-    },
-    {
-      "id": "task_group:state_field_policy:cancelled",
-      "object_id": "task_group",
-      "kind": "state_field_policy",
-      "schema": "task_group.yaml",
-      "path": "state_field_policies[cancelled]",
-      "enabled": true,
-      "status": "enforced"
-    },
-    {
-      "id": "task_group:state_field_policy:closed",
-      "object_id": "task_group",
-      "kind": "state_field_policy",
-      "schema": "task_group.yaml",
-      "path": "state_field_policies[closed]",
+      "path": "field_policies[1]",
       "enabled": true,
       "status": "enforced"
     },
@@ -19042,16 +19033,25 @@
       "object_id": "task_group",
       "kind": "state_field_policy",
       "schema": "task_group.yaml",
-      "path": "state_field_policies[in_progress]",
+      "path": "field_policies[2]",
       "enabled": true,
       "status": "enforced"
     },
     {
-      "id": "task_group:state_field_policy:released",
+      "id": "task_group:state_field_policy:closed",
       "object_id": "task_group",
       "kind": "state_field_policy",
       "schema": "task_group.yaml",
-      "path": "state_field_policies[released]",
+      "path": "field_policies[3]",
+      "enabled": true,
+      "status": "enforced"
+    },
+    {
+      "id": "task_group:state_field_policy:cancelled",
+      "object_id": "task_group",
+      "kind": "state_field_policy",
+      "schema": "task_group.yaml",
+      "path": "field_policies[4]",
       "enabled": true,
       "status": "enforced"
     },
@@ -19533,11 +19533,11 @@
       "status": "enforced"
     },
     {
-      "id": "transport_appointment:state_field_policy:cancelled",
+      "id": "transport_appointment:state_field_policy:confirmed",
       "object_id": "transport_appointment",
       "kind": "state_field_policy",
       "schema": "transport_appointment.yaml",
-      "path": "state_field_policies[cancelled]",
+      "path": "field_policies[0]",
       "enabled": true,
       "status": "enforced"
     },
@@ -19546,7 +19546,7 @@
       "object_id": "transport_appointment",
       "kind": "state_field_policy",
       "schema": "transport_appointment.yaml",
-      "path": "state_field_policies[checked_in]",
+      "path": "field_policies[1]",
       "enabled": true,
       "status": "enforced"
     },
@@ -19555,16 +19555,16 @@
       "object_id": "transport_appointment",
       "kind": "state_field_policy",
       "schema": "transport_appointment.yaml",
-      "path": "state_field_policies[completed]",
+      "path": "field_policies[2]",
       "enabled": true,
       "status": "enforced"
     },
     {
-      "id": "transport_appointment:state_field_policy:confirmed",
+      "id": "transport_appointment:state_field_policy:cancelled",
       "object_id": "transport_appointment",
       "kind": "state_field_policy",
       "schema": "transport_appointment.yaml",
-      "path": "state_field_policies[confirmed]",
+      "path": "field_policies[3]",
       "enabled": true,
       "status": "enforced"
     },
@@ -20283,20 +20283,11 @@
       "status": "enforced"
     },
     {
-      "id": "wave:state_field_policy:cancelled",
+      "id": "wave:state_field_policy:released",
       "object_id": "wave",
       "kind": "state_field_policy",
       "schema": "wave.yaml",
-      "path": "state_field_policies[cancelled]",
-      "enabled": true,
-      "status": "enforced"
-    },
-    {
-      "id": "wave:state_field_policy:closed",
-      "object_id": "wave",
-      "kind": "state_field_policy",
-      "schema": "wave.yaml",
-      "path": "state_field_policies[closed]",
+      "path": "field_policies[0]",
       "enabled": true,
       "status": "enforced"
     },
@@ -20305,16 +20296,25 @@
       "object_id": "wave",
       "kind": "state_field_policy",
       "schema": "wave.yaml",
-      "path": "state_field_policies[in_progress]",
+      "path": "field_policies[1]",
       "enabled": true,
       "status": "enforced"
     },
     {
-      "id": "wave:state_field_policy:released",
+      "id": "wave:state_field_policy:closed",
       "object_id": "wave",
       "kind": "state_field_policy",
       "schema": "wave.yaml",
-      "path": "state_field_policies[released]",
+      "path": "field_policies[2]",
+      "enabled": true,
+      "status": "enforced"
+    },
+    {
+      "id": "wave:state_field_policy:cancelled",
+      "object_id": "wave",
+      "kind": "state_field_policy",
+      "schema": "wave.yaml",
+      "path": "field_policies[3]",
       "enabled": true,
       "status": "enforced"
     },
@@ -20742,20 +20742,11 @@
       "status": "enforced"
     },
     {
-      "id": "work_plan_forecast:state_field_policy:cancelled",
-      "object_id": "work_plan_forecast",
-      "kind": "state_field_policy",
-      "schema": "work_plan_forecast.yaml",
-      "path": "state_field_policies[CANCELLED]",
-      "enabled": true,
-      "status": "enforced"
-    },
-    {
       "id": "work_plan_forecast:state_field_policy:converted",
       "object_id": "work_plan_forecast",
       "kind": "state_field_policy",
       "schema": "work_plan_forecast.yaml",
-      "path": "state_field_policies[CONVERTED]",
+      "path": "field_policies[0]",
       "enabled": true,
       "status": "enforced"
     },
@@ -20764,7 +20755,16 @@
       "object_id": "work_plan_forecast",
       "kind": "state_field_policy",
       "schema": "work_plan_forecast.yaml",
-      "path": "state_field_policies[SKIPPED]",
+      "path": "field_policies[1]",
+      "enabled": true,
+      "status": "enforced"
+    },
+    {
+      "id": "work_plan_forecast:state_field_policy:cancelled",
+      "object_id": "work_plan_forecast",
+      "kind": "state_field_policy",
+      "schema": "work_plan_forecast.yaml",
+      "path": "field_policies[2]",
       "enabled": true,
       "status": "enforced"
     },

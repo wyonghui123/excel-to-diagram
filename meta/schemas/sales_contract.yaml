@@ -27,19 +27,24 @@ id: sales_contract
 name: 销售合同
 
 # 字段状态策略（B4）：生效/关闭/终止后锁定编号/往来方/币种/金额等关键字段。
-state_field_policies:
-  draft:
-    id: draft
-    readonly: [contract_no]
-  active:
-    id: active
-    readonly: [contract_no, contract_date, effective_from, effective_to, customer_account_id, sales_org_id, org_id, currency_id, exchange_rate, payment_term_id, net_amount, tax_amount, gross_amount]
-  closed:
-    id: closed
-    readonly: [contract_no, contract_date, effective_from, effective_to, customer_account_id, sales_org_id, org_id, currency_id, exchange_rate, payment_term_id, net_amount, tax_amount, gross_amount]
-  terminated:
-    id: terminated
-    readonly: [contract_no, contract_date, effective_from, effective_to, customer_account_id, sales_org_id, org_id, currency_id, exchange_rate, payment_term_id, net_amount, tax_amount, gross_amount]
+field_policies:
+- id: draft
+  fields: [contract_no]
+  when: {state: [draft]}
+  effect: readonly
+- id: active
+  fields: [contract_no, contract_date, effective_from, effective_to, customer_account_id, sales_org_id, org_id, currency_id, exchange_rate, payment_term_id, net_amount, tax_amount, gross_amount]
+  when: {state: [active]}
+  effect: readonly
+- id: closed
+  fields: [contract_no, contract_date, effective_from, effective_to, customer_account_id, sales_org_id, org_id, currency_id, exchange_rate, payment_term_id, net_amount, tax_amount, gross_amount]
+  when: {state: [closed]}
+  effect: readonly
+- id: terminated
+  fields: [contract_no, contract_date, effective_from, effective_to, customer_account_id, sales_org_id, org_id, currency_id, exchange_rate, payment_term_id, net_amount, tax_amount, gross_amount]
+  when: {state: [terminated]}
+  effect: readonly
+
 
 document:
   number_field: contract_no

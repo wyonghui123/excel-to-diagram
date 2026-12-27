@@ -563,16 +563,20 @@ states:
   - {code: frozen, label: "已冻结", category: normal, seq: 4}
   - {code: superseded, label: "已替代", category: terminal, seq: 5}
 
-state_field_policies:
-  solved:
-    id: solved
-    readonly: [model_item_id, structure_id, config_hash]
-  frozen:
-    id: frozen
-    readonly: [model_item_id, structure_id, config_hash]
-  superseded:
-    id: superseded
-    readonly: [model_item_id, structure_id, config_hash]
+field_policies:
+- id: solved
+  fields: [model_item_id, structure_id, config_hash]
+  when: {state: [solved]}
+  effect: readonly
+- id: frozen
+  fields: [model_item_id, structure_id, config_hash]
+  when: {state: [frozen]}
+  effect: readonly
+- id: superseded
+  fields: [model_item_id, structure_id, config_hash]
+  when: {state: [superseded]}
+  effect: readonly
+
 
 validation_guards:
   - {id: "configuration", type: "guard_rule", handler: "meta.services.configuration_guard_interceptor:ConfigurationGuardInterceptor.before_action", trigger: [before_create, before_update], severity: "error", message: "configuration 存量守卫不变量（DTBO-M7 元数据登记，执行语义不变）"}

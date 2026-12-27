@@ -404,10 +404,12 @@ states:
   - {code: CLOSED, label: "已关闭", category: terminal, seq: 3}
 
 # [B8 2026-12-16] 状态×字段策略：非初始态锁定关键身份字段（编号/业务日期/主体/金额）
-state_field_policies:
-  OPEN:
-    id: open
-    readonly: [starts_at, ends_at]
-  CLOSED:
-    id: closed
-    readonly: [starts_at, ends_at]
+field_policies:
+- id: open
+  fields: [starts_at, ends_at]
+  when: {state: [OPEN]}
+  effect: readonly
+- id: closed
+  fields: [starts_at, ends_at]
+  when: {state: [CLOSED]}
+  effect: readonly

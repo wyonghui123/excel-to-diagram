@@ -1,9 +1,10 @@
 # -*- coding: utf-8 -*-
-"""[DTBO §13.20.2 / P5 2026-12-27] `state_field_policies` → `field_policies` 迁移等价性。
+"""[DTBO §13.20.2 / P5 2026-12-27] `state_field_policies` → `field_policies` 迁移收口。
 
-对全部旧容器 schema 做「迁移前 vs 迁移后」归一模型对比：
-同一 (state, effect, field) 投影、同一 allow_override / tighten 语义必须完全一致，
-且 state_keys 不收缩（`field_policy_engine._state_policy` 依赖 state_keys 做兜底判定）。
+全量迁移完成后，本文件守卫两件事：
+1. 旧容器 `state_field_policies` 不再出现在任何 schema，且基线为空（防回流）；
+2. 迁移映射 `convert_state_field_policies` 保持「同一 (state, effect, field) 投影 +
+   state_keys 不收缩」（`field_policy_engine._state_policy` 依赖 state_keys 兜底判定）。
 """
 from __future__ import annotations
 
@@ -45,24 +46,34 @@ def _migrate_doc(raw):
     return migrated
 
 
-def test_migration_is_semantically_equivalent_for_all_legacy_schemas():
-    files = _legacy_files()
-    assert files, "基线 meta_legacy_containers.state_field_policies 不可为空"
-    checked = 0
-    for name in files:
-        path = SCHEMAS_DIR / name
-        if not path.exists():
+def test_no_legacy_state_field_policies_container_remains():
+    """全量迁移收口：基线清空 + 任何 schema 不得再出现旧容器。"""
+    assert _legacy_files() == [], "迁移完成后 meta_legacy_containers.state_field_policies 应为空"
+    offenders = []
+    for path in sorted(SCHEMAS_DIR.glob("*.yaml")):
+        if path.name.startswith("_"):
             continue
         raw = yaml.safe_load(path.read_text(encoding="utf-8")) or {}
-        # 已迁移的 schema 不再有旧块，跳过（其等价性由迁移时本测试保证）
-        if not isinstance(raw.get("state_field_policies"), dict):
-            continue
-        before = normalize_field_policies(raw)
-        after = normalize_field_policies(_migrate_doc(raw))
-        assert _projects(before) == _projects(after), name
-        assert set(before.state_keys) <= set(after.state_keys), name
-        checked += 1
-    assert checked > 0, "未找到可校验的旧容器 schema（基线可能已全部迁移）"
+        if isinstance(raw, dict) and "state_field_policies" in raw:
+            offenders.append(path.name)
+    assert offenders == [], "旧容器 state_field_policies 残留：%s" % offenders
+
+
+def test_converter_preserves_state_effect_projection():
+    """迁移映射等价性（夹具覆盖单/多 effect、显式 id、state_keys 不收缩）。"""
+    fixture = {
+        "id": "sample_order",
+        "states": [{"code": "draft"}, {"code": "posted"}],
+        "fields": [{"id": "code"}, {"id": "remark"}, {"id": "amount"}],
+        "state_field_policies": {
+            "draft": {"id": "sample_draft", "readonly": ["code"], "hidden": ["amount"]},
+            "posted": {"id": "sample_posted", "readonly": ["code", "remark"]},
+        },
+    }
+    before = normalize_field_policies(fixture)
+    after = normalize_field_policies(_migrate_doc(fixture))
+    assert _projects(before) == _projects(after)
+    assert set(before.state_keys) <= set(after.state_keys)
 
 
 #: P5 首批试点迁移的 schema（已从 meta_legacy_containers 基线移除）

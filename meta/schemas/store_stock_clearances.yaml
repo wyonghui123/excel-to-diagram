@@ -32,16 +32,20 @@ states:
     label: 已取消
     category: terminal
     seq: 4
-state_field_policies:
-  approved:
-    id: approved
-    readonly: [store_id, business_date, cutoff_time]
-  executed:
-    id: executed
-    readonly: [store_id, business_date, cutoff_time]
-  cancelled:
-    id: cancelled
-    readonly: [store_id, business_date, cutoff_time]
+field_policies:
+- id: approved
+  fields: [store_id, business_date, cutoff_time]
+  when: {state: [approved]}
+  effect: readonly
+- id: executed
+  fields: [store_id, business_date, cutoff_time]
+  when: {state: [executed]}
+  effect: readonly
+- id: cancelled
+  fields: [store_id, business_date, cutoff_time]
+  when: {state: [cancelled]}
+  effect: readonly
+
 
 semantics:
   meaning: 门店日清单

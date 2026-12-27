@@ -21,30 +21,35 @@ id: service_request
 name: 服务请求
 
 # 字段状态策略（B4）：提交后锁定编号/申请方/提供方/需求日期，终态锁定关闭时间。
-state_field_policies:
-  draft:
-    id: draft
-    readonly: [request_no]
-  submitted:
-    id: submitted
-    readonly: [request_no, title, requester_org_id, provider_org_id, requester_party_id, need_date, created_at]
-  approved:
-    id: approved
-    readonly: [request_no, title, requester_org_id, provider_org_id, requester_party_id, need_date, closed_at, created_at]
-  rejected:
-    id: rejected
-    readonly: [request_no, title, requester_org_id, provider_org_id, requester_party_id, need_date, closed_at, created_at]
-  completed:
-    id: completed
-    readonly: [request_no, title, requester_org_id, provider_org_id, requester_party_id, need_date, closed_at, created_at]
-  closed:
-    id: closed
-    readonly: [request_no, title, requester_org_id, provider_org_id, requester_party_id, need_date, closed_at, created_at]
-  cancelled:
-    id: cancelled
-    readonly: [request_no, title, requester_org_id, provider_org_id, requester_party_id, need_date, closed_at, created_at]
-
-# [S7.1 2026-11-06] 事实单据六件套声明（G13）。
+field_policies:
+- id: draft
+  fields: [request_no]
+  when: {state: [draft]}
+  effect: readonly
+- id: submitted
+  fields: [request_no, title, requester_org_id, provider_org_id, requester_party_id, need_date, created_at]
+  when: {state: [submitted]}
+  effect: readonly
+- id: approved
+  fields: [request_no, title, requester_org_id, provider_org_id, requester_party_id, need_date, closed_at, created_at]
+  when: {state: [approved]}
+  effect: readonly
+- id: rejected
+  fields: [request_no, title, requester_org_id, provider_org_id, requester_party_id, need_date, closed_at, created_at]
+  when: {state: [rejected]}
+  effect: readonly
+- id: completed
+  fields: [request_no, title, requester_org_id, provider_org_id, requester_party_id, need_date, closed_at, created_at]
+  when: {state: [completed]}
+  effect: readonly
+- id: closed
+  fields: [request_no, title, requester_org_id, provider_org_id, requester_party_id, need_date, closed_at, created_at]
+  when: {state: [closed]}
+  effect: readonly
+- id: cancelled
+  fields: [request_no, title, requester_org_id, provider_org_id, requester_party_id, need_date, closed_at, created_at]
+  when: {state: [cancelled]}
+  effect: readonly
 document:
   number_field: request_no
   business_date_field: created_at

@@ -291,25 +291,32 @@ states:
   - {code: failed, label: "失败", category: terminal, seq: 8}
 
 # [B8 2026-12-16] 状态×字段策略：非初始态锁定关键身份字段（编号/业务日期/主体/金额）
-state_field_policies:
-  pending:
-    id: pending
-    readonly: [request_no]
-  in_progress:
-    id: in_progress
-    readonly: [request_no]
-  completed:
-    id: completed
-    readonly: [request_no]
-  declined:
-    id: declined
-    readonly: [request_no]
-  expired:
-    id: expired
-    readonly: [request_no]
-  cancelled:
-    id: cancelled
-    readonly: [request_no]
-  failed:
-    id: failed
-    readonly: [request_no]
+field_policies:
+- id: pending
+  fields: [request_no]
+  when: {state: [pending]}
+  effect: readonly
+- id: in_progress
+  fields: [request_no]
+  when: {state: [in_progress]}
+  effect: readonly
+- id: completed
+  fields: [request_no]
+  when: {state: [completed]}
+  effect: readonly
+- id: declined
+  fields: [request_no]
+  when: {state: [declined]}
+  effect: readonly
+- id: expired
+  fields: [request_no]
+  when: {state: [expired]}
+  effect: readonly
+- id: cancelled
+  fields: [request_no]
+  when: {state: [cancelled]}
+  effect: readonly
+- id: failed
+  fields: [request_no]
+  when: {state: [failed]}
+  effect: readonly

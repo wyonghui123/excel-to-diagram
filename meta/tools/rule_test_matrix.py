@@ -423,14 +423,29 @@ def _pick_editable_field(raw: Dict[str, Any], readonly: List[str]) -> Optional[s
     return sorted(candidates)[0]
 
 
+def _state_policy_matrix(raw: Dict[str, Any]) -> Dict[str, Dict[str, List[str]]]:
+    """归一模型 → {state: {effect: [fields]}}（旧矩阵 + field_policies 列表形态统一口径）。"""
+    from meta.core.field_policy_model import normalize_field_policies
+
+    matrix: Dict[str, Dict[str, List[str]]] = {}
+    for entry in normalize_field_policies(raw).entries:
+        if not entry.tighten or not entry.when_states:
+            continue
+        for state in entry.when_states:
+            bucket = matrix.setdefault(str(state), {})
+            values = bucket.setdefault(entry.effect, [])
+            for field_id in entry.fields:
+                if field_id not in values:
+                    values.append(field_id)
+    return matrix
+
+
 def _state_field_policy_cases(object_id: str, raw: Dict[str, Any]
                               ) -> List[Dict[str, Any]]:
-    matrix = raw.get("state_field_policies")
-    if not isinstance(matrix, dict):
-        return []
+    matrix = _state_policy_matrix(raw)
     cases: List[Dict[str, Any]] = []
     for state in sorted(matrix.keys(), key=str):
-        effects = _read_effects(matrix[state])
+        effects = matrix[state]
         readonly = effects.get("readonly") or []
         editable = _pick_editable_field(raw, readonly)
         cases.append({
@@ -645,7 +660,7 @@ def build_matrix(root: Path = ROOT) -> Dict[str, Any]:
             "has_transitions": bool(raw.get("transitions")),
             "has_line_transitions": bool(raw.get("line_transitions")),
             "state_field_policy_states": sorted(
-                (raw.get("state_field_policies") or {}).keys(), key=str),
+                _state_policy_matrix(raw).keys(), key=str),
             "has_deletion_policy": isinstance(raw.get("deletion_policy"), dict),
             "has_numbering": numbering is not None,
             "has_approval": bool(

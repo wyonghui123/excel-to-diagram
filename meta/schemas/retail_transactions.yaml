@@ -41,16 +41,20 @@ states:
     label: 已作废
     category: terminal
     seq: 4
-state_field_policies:
-  suspended:
-    id: suspended
-    readonly: [store_id, register_id, shift_id, business_date, receipt_no, occurred_at]
-  posted:
-    id: posted
-    readonly: [store_id, register_id, shift_id, business_date, receipt_no, occurred_at]
-  voided:
-    id: voided
-    readonly: [store_id, register_id, shift_id, business_date, receipt_no, occurred_at]
+field_policies:
+- id: suspended
+  fields: [store_id, register_id, shift_id, business_date, receipt_no, occurred_at]
+  when: {state: [suspended]}
+  effect: readonly
+- id: posted
+  fields: [store_id, register_id, shift_id, business_date, receipt_no, occurred_at]
+  when: {state: [posted]}
+  effect: readonly
+- id: voided
+  fields: [store_id, register_id, shift_id, business_date, receipt_no, occurred_at]
+  when: {state: [voided]}
+  effect: readonly
+
 
 semantics:
   meaning: POS 交易

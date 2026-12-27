@@ -465,13 +465,16 @@ states:
   - {code: CANCELLED, label: "已取消", category: terminal, seq: 4}
 
 # [B8 2026-12-16] 状态×字段策略：非初始态锁定关键身份字段（编号/业务日期/主体/金额）
-state_field_policies:
-  CONVERTED:
-    id: converted
-    readonly: [due_at, org_id]
-  SKIPPED:
-    id: skipped
-    readonly: [due_at, org_id]
-  CANCELLED:
-    id: cancelled
-    readonly: [due_at, org_id]
+field_policies:
+- id: converted
+  fields: [due_at, org_id]
+  when: {state: [CONVERTED]}
+  effect: readonly
+- id: skipped
+  fields: [due_at, org_id]
+  when: {state: [SKIPPED]}
+  effect: readonly
+- id: cancelled
+  fields: [due_at, org_id]
+  when: {state: [CANCELLED]}
+  effect: readonly

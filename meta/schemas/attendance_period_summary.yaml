@@ -29,13 +29,16 @@ states:
     label: 已导出
     category: terminal
     seq: 3
-state_field_policies:
-  CLOSED:
-    id: closed
-    readonly: [employee_id, period_start, period_end, period_type]
-  EXPORTED:
-    id: exported
-    readonly: [employee_id, period_start, period_end, period_type]
+field_policies:
+- id: closed
+  fields: [employee_id, period_start, period_end, period_type]
+  when: {state: [CLOSED]}
+  effect: readonly
+- id: exported
+  fields: [employee_id, period_start, period_end, period_type]
+  when: {state: [EXPORTED]}
+  effect: readonly
+
 
 semantics:
   meaning: 考勤周期汇总快照

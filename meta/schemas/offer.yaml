@@ -1095,22 +1095,28 @@ states:
   - {code: WITHDRAWN, label: "已撤回", category: terminal, seq: 7}
 
 # [B8 2026-12-16] 状态×字段策略：非初始态锁定关键身份字段（编号/业务日期/主体/金额）
-state_field_policies:
-  PENDING_APPROVAL:
-    id: pending_approval
-    readonly: [offer_no, candidate_id, position_id, org_unit_id, base_salary]
-  ISSUED:
-    id: issued
-    readonly: [offer_no, candidate_id, position_id, org_unit_id, base_salary]
-  ACCEPTED:
-    id: accepted
-    readonly: [offer_no, candidate_id, position_id, org_unit_id, base_salary]
-  DECLINED:
-    id: declined
-    readonly: [offer_no, candidate_id, position_id, org_unit_id, base_salary]
-  EXPIRED:
-    id: expired
-    readonly: [offer_no, candidate_id, position_id, org_unit_id, base_salary]
-  WITHDRAWN:
-    id: withdrawn
-    readonly: [offer_no, candidate_id, position_id, org_unit_id, base_salary]
+field_policies:
+- id: pending_approval
+  fields: [offer_no, candidate_id, position_id, org_unit_id, base_salary]
+  when: {state: [PENDING_APPROVAL]}
+  effect: readonly
+- id: issued
+  fields: [offer_no, candidate_id, position_id, org_unit_id, base_salary]
+  when: {state: [ISSUED]}
+  effect: readonly
+- id: accepted
+  fields: [offer_no, candidate_id, position_id, org_unit_id, base_salary]
+  when: {state: [ACCEPTED]}
+  effect: readonly
+- id: declined
+  fields: [offer_no, candidate_id, position_id, org_unit_id, base_salary]
+  when: {state: [DECLINED]}
+  effect: readonly
+- id: expired
+  fields: [offer_no, candidate_id, position_id, org_unit_id, base_salary]
+  when: {state: [EXPIRED]}
+  effect: readonly
+- id: withdrawn
+  fields: [offer_no, candidate_id, position_id, org_unit_id, base_salary]
+  when: {state: [WITHDRAWN]}
+  effect: readonly

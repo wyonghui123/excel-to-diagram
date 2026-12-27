@@ -928,13 +928,16 @@ states:
   - {code: REVOKED, label: "已撤销", category: terminal, seq: 4}
 
 # [B8 2026-12-16] 状态×字段策略：非初始态锁定关键身份字段（编号/业务日期/主体/金额）
-state_field_policies:
-  RECONCILED:
-    id: reconciled
-    readonly: [source_batch_no, payroll_period_id, gross_total, deduction_total, net_total]
-  PUBLISHED:
-    id: published
-    readonly: [source_batch_no, payroll_period_id, gross_total, deduction_total, net_total]
-  REVOKED:
-    id: revoked
-    readonly: [source_batch_no, payroll_period_id, gross_total, deduction_total, net_total]
+field_policies:
+- id: reconciled
+  fields: [source_batch_no, payroll_period_id, gross_total, deduction_total, net_total]
+  when: {state: [RECONCILED]}
+  effect: readonly
+- id: published
+  fields: [source_batch_no, payroll_period_id, gross_total, deduction_total, net_total]
+  when: {state: [PUBLISHED]}
+  effect: readonly
+- id: revoked
+  fields: [source_batch_no, payroll_period_id, gross_total, deduction_total, net_total]
+  when: {state: [REVOKED]}
+  effect: readonly

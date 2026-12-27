@@ -37,19 +37,24 @@ states:
     label: 已驳回
     category: terminal
     seq: 5
-state_field_policies:
-  valid:
-    id: valid
-    readonly: [global_assignment_id, doc_type, country_code, doc_no]
-  expiring:
-    id: expiring
-    readonly: [global_assignment_id, doc_type, country_code, doc_no]
-  expired:
-    id: expired
-    readonly: [global_assignment_id, doc_type, country_code, doc_no]
-  rejected:
-    id: rejected
-    readonly: [global_assignment_id, doc_type, country_code, doc_no]
+field_policies:
+- id: valid
+  fields: [global_assignment_id, doc_type, country_code, doc_no]
+  when: {state: [valid]}
+  effect: readonly
+- id: expiring
+  fields: [global_assignment_id, doc_type, country_code, doc_no]
+  when: {state: [expiring]}
+  effect: readonly
+- id: expired
+  fields: [global_assignment_id, doc_type, country_code, doc_no]
+  when: {state: [expired]}
+  effect: readonly
+- id: rejected
+  fields: [global_assignment_id, doc_type, country_code, doc_no]
+  when: {state: [rejected]}
+  effect: readonly
+
 
 semantics:
   meaning: 外派文书

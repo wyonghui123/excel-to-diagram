@@ -353,24 +353,27 @@ ui_view_config:
     showRelations: true
 
 # [B8 2026-12-16] 状态×字段策略：非初始态锁定关键身份字段（编号/业务日期/主体/金额）
-state_field_policies:
-  submitted:
-    id: submitted
-    readonly: [contract_id, revision_type, effective_date]
-  approved:
-    id: approved
-    readonly: [contract_id, revision_type, effective_date]
-  applied:
-    id: applied
-    readonly: [contract_id, revision_type, effective_date]
-  rejected:
-    id: rejected
-    readonly: [contract_id, revision_type, effective_date]
-  cancelled:
-    id: cancelled
-    readonly: [contract_id, revision_type, effective_date]
-
-# [DTBO-M7 2026-12-25] 审批候选决策豁免迁入对象声明（原 governance approval.decision_exemptions）
+field_policies:
+- id: submitted
+  fields: [contract_id, revision_type, effective_date]
+  when: {state: [submitted]}
+  effect: readonly
+- id: approved
+  fields: [contract_id, revision_type, effective_date]
+  when: {state: [approved]}
+  effect: readonly
+- id: applied
+  fields: [contract_id, revision_type, effective_date]
+  when: {state: [applied]}
+  effect: readonly
+- id: rejected
+  fields: [contract_id, revision_type, effective_date]
+  when: {state: [rejected]}
+  effect: readonly
+- id: cancelled
+  fields: [contract_id, revision_type, effective_date]
+  when: {state: [cancelled]}
+  effect: readonly
 approval:
   exemption:
     decision: "custom_domain_approval"

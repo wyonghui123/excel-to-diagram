@@ -30,16 +30,20 @@ states:
     label: 已取消
     category: terminal
     seq: 4
-state_field_policies:
-  in_progress:
-    id: in_progress
-    readonly: [holder_party_id, compliance_code, provider, requested_at]
-  completed:
-    id: completed
-    readonly: [holder_party_id, compliance_code, provider, requested_at]
-  cancelled:
-    id: cancelled
-    readonly: [holder_party_id, compliance_code, provider, requested_at]
+field_policies:
+- id: in_progress
+  fields: [holder_party_id, compliance_code, provider, requested_at]
+  when: {state: [in_progress]}
+  effect: readonly
+- id: completed
+  fields: [holder_party_id, compliance_code, provider, requested_at]
+  when: {state: [completed]}
+  effect: readonly
+- id: cancelled
+  fields: [holder_party_id, compliance_code, provider, requested_at]
+  when: {state: [cancelled]}
+  effect: readonly
+
 
 semantics:
   meaning: 背景调查记录

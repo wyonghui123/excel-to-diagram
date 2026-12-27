@@ -68,37 +68,48 @@ states:
   - code: extended
     label: 已延期
     seq: 11
-state_field_policies:
-  pending_approval:
-    id: pending_approval
-    readonly: [person_id, home_employment_id, host_employment_id, assignment_type, host_legal_entity_id, start_date]
-  approved:
-    id: approved
-    readonly: [person_id, home_employment_id, host_employment_id, assignment_type, host_legal_entity_id, start_date]
-  pending_start:
-    id: pending_start
-    readonly: [person_id, home_employment_id, host_employment_id, assignment_type, host_legal_entity_id, start_date]
-  active:
-    id: active
-    readonly: [person_id, home_employment_id, host_employment_id, assignment_type, host_legal_entity_id, start_date]
-  pending_return:
-    id: pending_return
-    readonly: [person_id, home_employment_id, host_employment_id, assignment_type, host_legal_entity_id, start_date]
-  completed:
-    id: completed
-    readonly: [person_id, home_employment_id, host_employment_id, assignment_type, host_legal_entity_id, start_date]
-  rejected:
-    id: rejected
-    readonly: [person_id, home_employment_id, host_employment_id, assignment_type, host_legal_entity_id, start_date]
-  cancelled:
-    id: cancelled
-    readonly: [person_id, home_employment_id, host_employment_id, assignment_type, host_legal_entity_id, start_date]
-  failed:
-    id: failed
-    readonly: [person_id, home_employment_id, host_employment_id, assignment_type, host_legal_entity_id, start_date]
-  extended:
-    id: extended
-    readonly: [person_id, home_employment_id, host_employment_id, assignment_type, host_legal_entity_id, start_date]
+field_policies:
+- id: pending_approval
+  fields: [person_id, home_employment_id, host_employment_id, assignment_type, host_legal_entity_id, start_date]
+  when: {state: [pending_approval]}
+  effect: readonly
+- id: approved
+  fields: [person_id, home_employment_id, host_employment_id, assignment_type, host_legal_entity_id, start_date]
+  when: {state: [approved]}
+  effect: readonly
+- id: pending_start
+  fields: [person_id, home_employment_id, host_employment_id, assignment_type, host_legal_entity_id, start_date]
+  when: {state: [pending_start]}
+  effect: readonly
+- id: active
+  fields: [person_id, home_employment_id, host_employment_id, assignment_type, host_legal_entity_id, start_date]
+  when: {state: [active]}
+  effect: readonly
+- id: pending_return
+  fields: [person_id, home_employment_id, host_employment_id, assignment_type, host_legal_entity_id, start_date]
+  when: {state: [pending_return]}
+  effect: readonly
+- id: completed
+  fields: [person_id, home_employment_id, host_employment_id, assignment_type, host_legal_entity_id, start_date]
+  when: {state: [completed]}
+  effect: readonly
+- id: rejected
+  fields: [person_id, home_employment_id, host_employment_id, assignment_type, host_legal_entity_id, start_date]
+  when: {state: [rejected]}
+  effect: readonly
+- id: cancelled
+  fields: [person_id, home_employment_id, host_employment_id, assignment_type, host_legal_entity_id, start_date]
+  when: {state: [cancelled]}
+  effect: readonly
+- id: failed
+  fields: [person_id, home_employment_id, host_employment_id, assignment_type, host_legal_entity_id, start_date]
+  when: {state: [failed]}
+  effect: readonly
+- id: extended
+  fields: [person_id, home_employment_id, host_employment_id, assignment_type, host_legal_entity_id, start_date]
+  when: {state: [extended]}
+  effect: readonly
+
 
 semantics:
   meaning: 全球外派主记录

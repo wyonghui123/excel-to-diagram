@@ -483,13 +483,16 @@ states:
   - {code: CLOSED, label: "已归档", category: terminal, seq: 4}
 
 # [B8 2026-12-16] 状态×字段策略：非初始态锁定关键身份字段（编号/业务日期/主体/金额）
-state_field_policies:
-  LOCKED:
-    id: locked
-    readonly: [period_code]
-  EXPORTED:
-    id: exported
-    readonly: [period_code]
-  CLOSED:
-    id: closed
-    readonly: [period_code]
+field_policies:
+- id: locked
+  fields: [period_code]
+  when: {state: [LOCKED]}
+  effect: readonly
+- id: exported
+  fields: [period_code]
+  when: {state: [EXPORTED]}
+  effect: readonly
+- id: closed
+  fields: [period_code]
+  when: {state: [CLOSED]}
+  effect: readonly

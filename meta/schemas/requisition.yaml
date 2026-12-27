@@ -25,27 +25,31 @@ id: requisition
 name: 采购申请
 
 # 字段状态策略（B4）：提交后锁定编号/申请方/交付方/需求日期等关键字段。
-state_field_policies:
-  draft:
-    id: draft
-    readonly: [requisition_no]
-  submitted:
-    id: submitted
-    readonly: [requisition_no, requester_org_id, deliver_to_org_id, deliver_to_location_id, need_date, requested_by_party_id, created_at]
-  approved:
-    id: approved
-    readonly: [requisition_no, requester_org_id, deliver_to_org_id, deliver_to_location_id, need_date, requested_by_party_id, closed_at, created_at]
-  rejected:
-    id: rejected
-    readonly: [requisition_no, requester_org_id, deliver_to_org_id, deliver_to_location_id, need_date, requested_by_party_id, closed_at, created_at]
-  closed:
-    id: closed
-    readonly: [requisition_no, requester_org_id, deliver_to_org_id, deliver_to_location_id, need_date, requested_by_party_id, closed_at, created_at]
-  cancelled:
-    id: cancelled
-    readonly: [requisition_no, requester_org_id, deliver_to_org_id, deliver_to_location_id, need_date, requested_by_party_id, closed_at, created_at]
-
-# [S7.1 2026-11-06] 事实单据六件套声明（G13）。
+field_policies:
+- id: draft
+  fields: [requisition_no]
+  when: {state: [draft]}
+  effect: readonly
+- id: submitted
+  fields: [requisition_no, requester_org_id, deliver_to_org_id, deliver_to_location_id, need_date, requested_by_party_id, created_at]
+  when: {state: [submitted]}
+  effect: readonly
+- id: approved
+  fields: [requisition_no, requester_org_id, deliver_to_org_id, deliver_to_location_id, need_date, requested_by_party_id, closed_at, created_at]
+  when: {state: [approved]}
+  effect: readonly
+- id: rejected
+  fields: [requisition_no, requester_org_id, deliver_to_org_id, deliver_to_location_id, need_date, requested_by_party_id, closed_at, created_at]
+  when: {state: [rejected]}
+  effect: readonly
+- id: closed
+  fields: [requisition_no, requester_org_id, deliver_to_org_id, deliver_to_location_id, need_date, requested_by_party_id, closed_at, created_at]
+  when: {state: [closed]}
+  effect: readonly
+- id: cancelled
+  fields: [requisition_no, requester_org_id, deliver_to_org_id, deliver_to_location_id, need_date, requested_by_party_id, closed_at, created_at]
+  when: {state: [cancelled]}
+  effect: readonly
 document:
   number_field: requisition_no
   business_date_field: created_at

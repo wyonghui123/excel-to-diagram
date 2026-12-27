@@ -540,13 +540,16 @@ rules:
     action_ref: "rebate_contract_type:deactivate"
 
 # [B8 2026-12-16] 状态×字段策略：非初始态锁定关键身份字段（编号/业务日期/主体/金额）
-state_field_policies:
-  active:
-    id: active
-    readonly: [code]
-  inactive:
-    id: inactive
-    readonly: [code]
+field_policies:
+- id: active
+  fields: [code]
+  when: {state: [active]}
+  effect: readonly
+- id: inactive
+  fields: [code]
+  when: {state: [inactive]}
+  effect: readonly
+
 
 master_data_profile:
   kind: configuration

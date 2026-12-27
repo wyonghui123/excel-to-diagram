@@ -33,16 +33,20 @@ states:
     label: 已撤销
     category: terminal
     seq: 4
-state_field_policies:
-  active:
-    id: active
-    readonly: [person_id, document_type_code, document_no, issue_date]
-  expired:
-    id: expired
-    readonly: [person_id, document_type_code, document_no, issue_date]
-  revoked:
-    id: revoked
-    readonly: [person_id, document_type_code, document_no, issue_date]
+field_policies:
+- id: active
+  fields: [person_id, document_type_code, document_no, issue_date]
+  when: {state: [active]}
+  effect: readonly
+- id: expired
+  fields: [person_id, document_type_code, document_no, issue_date]
+  when: {state: [expired]}
+  effect: readonly
+- id: revoked
+  fields: [person_id, document_type_code, document_no, issue_date]
+  when: {state: [revoked]}
+  effect: readonly
+
 
 semantics:
   meaning: 人员文档

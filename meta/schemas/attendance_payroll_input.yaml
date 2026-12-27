@@ -595,10 +595,12 @@ states:
   - {code: EXPORTED, label: "已导出", category: terminal, seq: 3}
 
 # [B8 2026-12-16] 状态×字段策略：非初始态锁定关键身份字段（编号/业务日期/主体/金额）
-state_field_policies:
-  READY:
-    id: ready
-    readonly: [org_id]
-  EXPORTED:
-    id: exported
-    readonly: [org_id]
+field_policies:
+- id: ready
+  fields: [org_id]
+  when: {state: [READY]}
+  effect: readonly
+- id: exported
+  fields: [org_id]
+  when: {state: [EXPORTED]}
+  effect: readonly

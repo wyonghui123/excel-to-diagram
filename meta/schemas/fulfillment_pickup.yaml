@@ -20,22 +20,28 @@ display_name_field: pickup_code
 aspects: [audit_aspect]
 
 # 字段状态策略（B4）：待取/完成/过期/取消后锁定编号/履约单/提货方式/取件人等关键字段。
-state_field_policies:
-  pending:
-    id: pending
-    readonly: [pickup_code, fulfillment_order_id, pickup_mode, pickup_location_id, pickup_expires_at]
-  ready:
-    id: ready
-    readonly: [pickup_code, fulfillment_order_id, pickup_mode, pickup_location_id, authorized_pickup_name, authorized_pickup_phone, ready_at, pickup_expires_at, picked_up_at, pickup_operator_id, created_at]
-  completed:
-    id: completed
-    readonly: [pickup_code, fulfillment_order_id, pickup_mode, pickup_location_id, authorized_pickup_name, authorized_pickup_phone, ready_at, pickup_expires_at, picked_up_at, pickup_operator_id, created_at]
-  expired:
-    id: expired
-    readonly: [pickup_code, fulfillment_order_id, pickup_mode, pickup_location_id, authorized_pickup_name, authorized_pickup_phone, ready_at, pickup_expires_at, picked_up_at, pickup_operator_id, created_at]
-  cancelled:
-    id: cancelled
-    readonly: [pickup_code, fulfillment_order_id, pickup_mode, pickup_location_id, authorized_pickup_name, authorized_pickup_phone, ready_at, pickup_expires_at, picked_up_at, pickup_operator_id, created_at]
+field_policies:
+- id: pending
+  fields: [pickup_code, fulfillment_order_id, pickup_mode, pickup_location_id, pickup_expires_at]
+  when: {state: [pending]}
+  effect: readonly
+- id: ready
+  fields: [pickup_code, fulfillment_order_id, pickup_mode, pickup_location_id, authorized_pickup_name, authorized_pickup_phone, ready_at, pickup_expires_at, picked_up_at, pickup_operator_id, created_at]
+  when: {state: [ready]}
+  effect: readonly
+- id: completed
+  fields: [pickup_code, fulfillment_order_id, pickup_mode, pickup_location_id, authorized_pickup_name, authorized_pickup_phone, ready_at, pickup_expires_at, picked_up_at, pickup_operator_id, created_at]
+  when: {state: [completed]}
+  effect: readonly
+- id: expired
+  fields: [pickup_code, fulfillment_order_id, pickup_mode, pickup_location_id, authorized_pickup_name, authorized_pickup_phone, ready_at, pickup_expires_at, picked_up_at, pickup_operator_id, created_at]
+  when: {state: [expired]}
+  effect: readonly
+- id: cancelled
+  fields: [pickup_code, fulfillment_order_id, pickup_mode, pickup_location_id, authorized_pickup_name, authorized_pickup_phone, ready_at, pickup_expires_at, picked_up_at, pickup_operator_id, created_at]
+  when: {state: [cancelled]}
+  effect: readonly
+
 
 document:
   number_field: pickup_code

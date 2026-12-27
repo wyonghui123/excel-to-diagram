@@ -725,22 +725,28 @@ states:
   - {code: cancelled, label: "已取消", category: terminal, seq: 7}
 
 # [B8 2026-12-16] 状态×字段策略：非初始态锁定关键身份字段（编号/业务日期/主体/金额）
-state_field_policies:
-  dispatched:
-    id: dispatched
-    readonly: [task_no]
-  accepted:
-    id: accepted
-    readonly: [task_no]
-  in_progress:
-    id: in_progress
-    readonly: [task_no]
-  completed:
-    id: completed
-    readonly: [task_no]
-  failed:
-    id: failed
-    readonly: [task_no]
-  cancelled:
-    id: cancelled
-    readonly: [task_no]
+field_policies:
+- id: dispatched
+  fields: [task_no]
+  when: {state: [dispatched]}
+  effect: readonly
+- id: accepted
+  fields: [task_no]
+  when: {state: [accepted]}
+  effect: readonly
+- id: in_progress
+  fields: [task_no]
+  when: {state: [in_progress]}
+  effect: readonly
+- id: completed
+  fields: [task_no]
+  when: {state: [completed]}
+  effect: readonly
+- id: failed
+  fields: [task_no]
+  when: {state: [failed]}
+  effect: readonly
+- id: cancelled
+  fields: [task_no]
+  when: {state: [cancelled]}
+  effect: readonly

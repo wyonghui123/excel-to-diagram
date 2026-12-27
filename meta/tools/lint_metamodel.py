@@ -978,10 +978,11 @@ def _legacy_container_baseline():
     """[DTBO §13.20.2 / M-A 2026-12-27] 旧字段策略容器冻结基线（只减不增）。
 
     读取 `meta/config/meta_model_baselines.yaml` 的 `meta_legacy_containers` 段，
-    返回 {"state_field_policies": set(), "field_freezes": set()}（文件级）。
+    返回 {"state_field_policies": set()}（文件级）。
+    `field_freezes` 为长期独立机制（§13.20.7 v1.14），不参与冻结基线。
     """
     path = ROOT / "meta" / "config" / "meta_model_baselines.yaml"
-    empty = {"state_field_policies": set(), "field_freezes": set()}
+    empty = {"state_field_policies": set()}
     try:
         raw = yaml.safe_load(path.read_text(encoding="utf-8")) or {}
     except Exception:  # noqa: BLE001 - 基线不可读视作空（全部命中报违规）
@@ -1044,13 +1045,11 @@ def lint_field_policies(role_codes=None):
             continue
         object_id = str(raw.get("id") or path.stem)
         # [DTBO §13.20.2 / M-A 2026-12-27] 旧策略容器冻结：基线外出现即违规
+        # [DTBO §13.20.7 v1.14 2026-12-27] state_field_policies 全量迁移后基线为空；
+        # field_freezes 判定为长期独立机制，不再冻结。
         if (enforce_freeze and raw.get("state_field_policies")
                 and path.name not in legacy_baseline["state_field_policies"]):
             violations.append((path.name, "state_field_policies",
-                               "旧容器已冻结（DTBO §13.20.2）：新声明一律改用 field_policies 列表形态"))
-        if (enforce_freeze and raw.get("field_freezes")
-                and path.name not in legacy_baseline["field_freezes"]):
-            violations.append((path.name, "field_freezes",
                                "旧容器已冻结（DTBO §13.20.2）：新声明一律改用 field_policies 列表形态"))
         document = raw.get("document") if isinstance(raw.get("document"), dict) else {}
         declared_states = raw.get("state_field_policies") if isinstance(
