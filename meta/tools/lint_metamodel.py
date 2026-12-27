@@ -1029,6 +1029,8 @@ def lint_field_policies(role_codes=None):
     covered = 0
     uncovered = []
     legacy_baseline = _legacy_container_baseline()
+    # 冻结校验只针对仓库真实 schema 目录；测试 monkeypatch 的临时目录不适用基线
+    enforce_freeze = Path(SCHEMAS_DIR).resolve() == (ROOT / "meta" / "schemas").resolve()
 
     for path in sorted(SCHEMAS_DIR.glob("*.yaml")):
         if path.name.startswith("_"):
@@ -1042,10 +1044,12 @@ def lint_field_policies(role_codes=None):
             continue
         object_id = str(raw.get("id") or path.stem)
         # [DTBO §13.20.2 / M-A 2026-12-27] 旧策略容器冻结：基线外出现即违规
-        if raw.get("state_field_policies") and path.name not in legacy_baseline["state_field_policies"]:
+        if (enforce_freeze and raw.get("state_field_policies")
+                and path.name not in legacy_baseline["state_field_policies"]):
             violations.append((path.name, "state_field_policies",
                                "旧容器已冻结（DTBO §13.20.2）：新声明一律改用 field_policies 列表形态"))
-        if raw.get("field_freezes") and path.name not in legacy_baseline["field_freezes"]:
+        if (enforce_freeze and raw.get("field_freezes")
+                and path.name not in legacy_baseline["field_freezes"]):
             violations.append((path.name, "field_freezes",
                                "旧容器已冻结（DTBO §13.20.2）：新声明一律改用 field_policies 列表形态"))
         document = raw.get("document") if isinstance(raw.get("document"), dict) else {}

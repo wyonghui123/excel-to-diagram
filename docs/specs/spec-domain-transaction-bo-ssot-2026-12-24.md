@@ -19,7 +19,7 @@
 
 > **v1.12（2026-12-26 同日）**：§13.20 元数据模型驱动审视实现方案 —— 用户拍板 **D-M1 / D-M2 / D-M3 采纳推荐项**，**D-M4 先做治本评估**：取证确认 `write_owners` 仅 9 schema + 仅静态契约消费（`org_relation_contract` / `masterdata_target_contract` / `declaration_consumers`），**运行时零强制**；O3 存量按表与 schema 交叉后真实面为 **16 个（文件,表）命中（业务 10 / 工具种子 6）**，另有 9 处属「有 states 无 transitions」（O4 下游）、5 处无 schema 系统表；附带发现 `TransitionService.apply` 仍 **fail-open**（§13.16 修正 1 的真实落点是它而非 `apply_state`）。**D-M4 结论：取「静态棘轮 + 状态列写入口单轨化」组合，不推广 `write_owners`**（避免与 `transitions` 构成第二真源）。给出 M-A..M-D 的 P1–P5 分批实施表（文件/验收/回滚/风险）。
 
-> 状态：**§13.13 已实施完成（2026-12-26，v1.6）；§13.15 待评审（v1.7）；§13.15.11 + §13.16 待评审（v1.8）；§13.17 待评审（v1.9）；§13.18 待拍板（v1.10）；§13.19 待评审（v1.11）；§13.20 实现方案（D-M1/M2/M3 已采纳，D-M4 评估完成，待实施，v1.12）**（此前：已细化待评审，v2；审视基线 main `f517a9e0`，v2 增补基线 main `f784b272`）
+> 状态：**§13.13 已实施完成（2026-12-26，v1.6）；§13.15 待评审（v1.7）；§13.15.11 + §13.16 待评审（v1.8）；§13.17 待评审（v1.9）；§13.18 待拍板（v1.10）；§13.19 待评审（v1.11）；§13.20 实现方案（D-M1/M2/M3 已采纳，D-M4 评估完成；P1–P4 已实施，P5 批 1 试点已迁移，v1.13）**（此前：已细化待评审，v2；审视基线 main `f517a9e0`，v2 增补基线 main `f784b272`）
 > 性质：把「领域事务/业务流程级 BO 层」的单一事实缺口（状态机、状态×字段策略、冲销/转单、审批编排、确认管线、业务不变量、校验内核）细化为可实施的分批规格。
 > v2 变更：新增漂移面 SS-DTBO-6/7/8 与规则 DTBO-10/11/12、工作包 M6、§11 单一事实×元数据模型驱动审视矩阵、§12 文件级实施契约。
 > 关联：
@@ -1748,6 +1748,22 @@ validation_guards:
 
 依赖与顺序：P1 可立即做（无依赖）；P2 与 P1 并行；P3 先于 P4；P4 的 M-E4 对 B 类 9 处依赖 O4/D-O5 补 `transitions`；P5 独立可随时推进（建议 P1 后先做批 1 试点）。
 与 H 批（§13.15.11）的关系：P2 的 G-O3 = H3 的 G-O3（同一测试，不重复建）；P1 的 M-B lint 建议并入 H2 `model_health_check` 输出；P4 的运行时守卫是 H 批之外的新增层（H 批只做静态检查）。
+
+#### 13.20.7 实施状态（2026-12-27，v1.13）
+
+| 批 | 状态 | commit | 实施偏差/说明 |
+|---|---|---|---|
+| P1 | 已实施 | `1ff8a7d6` | M-B 并存报告落在 `lint_metamodel --guard-containers`（`metadata_model_lint` 仅扫 org 域，不复用）；实测 9 个 schema WARN，不阻断 |
+| P2 | 已实施 | `fa9c4a66` | 基线放独立文件 `meta/config/meta_model_baselines.yaml`（原计划写 `domain_tx_bo_baselines.yaml`，但其段名受 gate 白名单校验导致 exit 2）；记忆条目只保留文件名（诚实：后续不再自由增补） |
+| P3 | 已实施 | `39f5ddc5` | 引入治理白名单 `state_machine.allow_undeclared_transitions`（当前仅 `attribute_promotion`，无 YAML schema，`expires_on` 2027-06-30），避免直接去 fail-open 破坏该服务 |
+| P4 | 已实施 | `ae0aff3e` | 首个运行模式为 `warn`（观察期），15 张表豁免登记 `status_write.exemptions`；hook 落在 3 个 SQL 适配器 `execute` 入口，`TransitionService.apply` 用 contextvar 包裹唯一 UPDATE |
+| P5 | **批 1 试点已迁移，批 2–4 待做** | 本批随 v1.13 | 迁移工具 `meta/tools/migrate_field_policy_containers.py` + 等价性测试 `meta/tests/declaration/test_field_policy_container_equivalence.py`；试点 `contract_template` / `contract_template_version`（4 条 inline 条目，旧 `id` 保留为 inline id 保持规则 slug 稳定）；`meta_legacy_containers.state_field_policies` 基线移除 2 个已迁文件（69→67）；`rule_catalog --write` 已重生成 |
+
+P5 关键发现与剩余工作：
+- `field_policy_model.normalize_field_policies` 的 dict 路径未把列表形态 `when.state` 并入 `state_keys`（仅 MetaObject 路径并入），与 `FieldPolicyEngine._state_policy` 的兜底判定相关 → 本批已补齐 dict 路径合并（`field_policy_model.py`），等价性测试断言 `state_keys` 不收缩。
+- `field_freezes`（8 个 schema）**暂不迁移**：`gen_state_field_matrix._state_policies_from_model` 依赖 `source_mechanism == SOURCE_FIELD_FREEZES` 跳过冻结条目，迁入 `field_policies` 会把冻结项投影进状态矩阵 ⇒ 语义不等价；需先决定冻结条目的独立机制标识（或保留旧容器并标注长期例外）后再迁。
+- 剩余 67 个 `state_field_policies`：工具已支持整批（`--all --write`），等价性测试对全部剩余 schema 逐条验证（当前 PASS）；迁移每批后需：从基线移除对应文件 → `python -m meta.tools.rule_catalog --write` → 跑 `lint_metamodel --field-policies`、`test_state_field_policy_all.py`、`test_field_policy_consistency.py`、`test_field_policy_engine_parity.py`、`domain_tx_bo_gate --strict`。
+- `lint_field_policies` 旧容器冻结校验只在仓库真实 `meta/schemas` 目录生效（测试 monkeypatch 的临时目录不套用基线）。
 
 
 

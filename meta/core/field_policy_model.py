@@ -345,12 +345,19 @@ def normalize_field_policies(
 
     if isinstance(declared, list):
         # [R2b 2026-11-21] 列表形态（统一语法）：直接复用加载期同一解析/校验实现。
-        entries.extend(parse_inline_field_policies(
+        inline_entries = parse_inline_field_policies(
             declared,
             object_id,
             known_fields,
             source_mechanism=SOURCE_FIELD_POLICIES,
-        ))
+        )
+        entries.extend(inline_entries)
+        # [DTBO §13.20.2 / P5 2026-12-27] 与 MetaObject 路径对齐：列表形态的
+        # `when.state` 并入 state_keys，保证状态维度兜底判定不丢失。
+        for entry in inline_entries:
+            if entry.when_states:
+                state_keys = state_keys + tuple(
+                    state for state in entry.when_states if state not in state_keys)
     elif isinstance(declared, dict):
         for field_id, spec in declared.items():
             if not isinstance(spec, dict):
