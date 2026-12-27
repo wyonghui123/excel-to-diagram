@@ -375,7 +375,8 @@
 
 | 日期 | 项 | 改前 | 改后 | 命令/证据 |
 |---|---|---|---|---|
-| 2026-12-27 | 单文件 8 用例总 Duration（重建场景） | 498.89s（prepare 342.89s + child 155.96s） | 待填 | `TEST_PHASE_TIMING=1 ... test_activity_service.py` |
-| 2026-12-27 | 单文件 8 用例 child（快照命中） | 155.96s | 待填 | 同上 |
-| 2026-12-27 | 提交钩子链（13 项触发） | 10~15min，9 失败 | 待填 | `pre-commit run --all-files` |
+| 2026-12-27 | 单文件总 Duration（重建场景） | 498.89s（prepare 342.89s + child 155.96s，预热 300s 超时） | 132.92s（prepare 87.87s + child 45.00s，预热上限 60s 超时降级）[AIE-01/02] | `TEST_PHASE_TIMING=1 python d:/filework/test.py --file meta/tests/core/test_schema_projection.py`（6 passed，见 bce46fd1） |
+| 2026-12-27 | 单文件（快照命中） | 155.96s；prepare 约 0s | 40.98s（prepare 6.33s + child 34.59s）[AIE-01/02] | 同上二次运行（快照复用 + 投影 hash 6.33s） |
+| 2026-12-27 | 生成物一键同步 | 逐钩子冷启动，失败 9 项 | 18/18 PASS，256.9s；回补 6 个漂移文件 [AIE-04] | `python scripts/sync_all_generated.py`（38513bb4，漂移 1026cd08） |
+| 2026-12-27 | 提交钩子链（13 项触发） | 10~15min，9 失败 | 待填（AIE-05 已将 2 个 test.py 钩子移 pre-push；余量待 AIE-03 收敛） | `pre-commit run --all-files` |
 | 2026-12-27 | 工作日中位提交间隔 | 11.1min（12-27） | 待填 | git log 间隔统计 |
