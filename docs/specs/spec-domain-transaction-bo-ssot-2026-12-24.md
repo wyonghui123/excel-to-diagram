@@ -13,7 +13,9 @@
 
 > **v1.9（2026-12-26 同日）**：§13.17 新增「单一事实（SSOT）审视」—— 按「同一业务事实是否有唯一声明真源」再盘一次，产出 S1–S8 多真源清单 + 收口方案 + D-S1..D-S3 待决策。关键实证：① **S1 状态真源三轨**（transitions → rules 派生 → 服务 SQL 直写）；② **S2 字段不可改有 4 种声明位置**（`field_policies` 164 条 readonly / `validation_guards` 123 条 guard_rule / `fields[].readonly` 10 处 / transition 级 `state_field_immutability` 6 个 schema）；③ **S3 默认值双真源**（schema 内无双写，但服务层 `or` 兜底仍在 4 处：catalog:146-147 / quality:165-166 / recruiting:253 / performance_admin:413）→ 新增门禁 G-O8；④ S8 的 55 个无出边初始态是 O4 下游表现，非新矛盾。S7（关系真源 vs 物理 FK）标为待取证。
 
-> 状态：**§13.13 已实施完成（2026-12-26，v1.6）；§13.15 待评审（v1.7）；§13.15.11 + §13.16 待评审（v1.8）；§13.17 待评审（v1.9）**（此前：已细化待评审，v2；审视基线 main `f517a9e0`，v2 增补基线 main `f784b272`）
+> **v1.10（2026-12-26 同日）**：§13.18 待确认项分析与建议 —— 对 D-O1..D-O5 / D-S1..D-S3 共 8 项做证据化分析并给推荐（6 项采纳且低风险、D-S3 修正原选项表述、D-O5 改为「全量分 2 批 + 可显式豁免」）；含 **数字更正**（快照字段实测 26 个 / 2 受保护 / 24 无保护，DTBO-18 baseline 取 24）与关键证据（`delivery` 代码引用 369 vs 其余 3 个 0；真孤岛 180 而非 221；`created_by` 33 个字段仅 1 条关系；DDL 已有 1047 条 FK 由 relations 派生）。
+
+> 状态：**§13.13 已实施完成（2026-12-26，v1.6）；§13.15 待评审（v1.7）；§13.15.11 + §13.16 待评审（v1.8）；§13.17 待评审（v1.9）；§13.18 待拍板（v1.10）**（此前：已细化待评审，v2；审视基线 main `f517a9e0`，v2 增补基线 main `f784b272`）
 > 性质：把「领域事务/业务流程级 BO 层」的单一事实缺口（状态机、状态×字段策略、冲销/转单、审批编排、确认管线、业务不变量、校验内核）细化为可实施的分批规格。
 > v2 变更：新增漂移面 SS-DTBO-6/7/8 与规则 DTBO-10/11/12、工作包 M6、§11 单一事实×元数据模型驱动审视矩阵、§12 文件级实施契约。
 > 关联：
@@ -1530,6 +1532,44 @@ validation_guards:
 | D-S1 | 字段「不可改」的 4 种表达如何分工 | (a) 按 §13.17.2 S2 收口方向（恒定→field_policies / 按状态→state_field_immutability / readonly 仅 UI / guard_rule 留给业务守卫，**推荐**）；(b) 统一收敛到 `field_policies` 一种 |
 | D-S2 | 服务层默认值兜底是否删除 | (a) 删除写路径兜底，只留 YAML（推荐）；(b) 保留兜底但加一致性断言测试 |
 | D-S3 | 物理 FK 是否作为关系真源 | (a) 明确「关系真源 = `relations` 声明，DDL 不建 FK」；(b) 建 DDL FK 并加一致性校验（需先取证） |
+
+---
+
+### 13.18 待确认项分析与建议（2026-12-26，v1.10，仍待拍板未执行）
+
+> 对 §13.15.10（D-O1..D-O5）与 §13.17.5（D-S1..D-S3）共 **8 项**待决策做证据化分析，每项给出「证据 → 推荐 → 影响面 → 不决策的代价」。**本节只做分析与建议，未改任何代码/schema。**
+> 取证方式：只读脚本（625 schema 反向引用统计 + `meta/services|api|core` 字面引用计数 + transition/`field_policies` 保护面扫描 + `generated_schema.sql` FK 统计）。
+
+**数字更正（以本节为准）**：§13.15.3 写「24 个 `*_snapshot`，22 个无保护」→ 本轮重测为 **26 个快照字段、2 个受保护、24 个无保护**，分布在 15 个 BO（受保护者：`expense_claim.policy_snapshot`、`expense_request.policy_snapshot`）。DTBO-18 的存量 baseline 应取 **24**。
+
+#### 13.18.1 决策建议总表
+
+| 编号 | 议题 | 关键证据（本轮实测） | **推荐** | 影响面 | 不决策的代价 |
+|---|---|---|---|---|---|
+| **D-O1** | `deliveries`/`delivery_lines` 四 BO 共表 | `delivery`：64 字段 / 代码引用 **369** / 入边 2 / 8 态 13 迁移；`delivery_line`：38 字段 / 23 引用。其余 6 个 BO：**入边 0、代码引用 0**（`shipment_delivery` 仅 1 次字面命中）、0 态 0 迁移 | **(a) 合并**：保留 `delivery` + `delivery_line` 为唯一真源；其余 6 个 BO 标 `deprecated` 后删除（不是改表名、不 drop 表） | 删除前需核 view_config / 权限 / 菜单 / 迁移脚本是否引用 6 个 BO id；`sync_schema` 不 drop 表，风险低 | 同表 4 份字段声明持续分叉，任何字段变更都要改 4 处且必然漏 |
+| **D-O2** | 快照不可变是否加 DTBO-18 | 26 个快照字段，仅 2 个受保护（24 无保护，15 BO） | **加**（baseline 24，只减不增） | 新增 1 条规则 + 1 个测试 + baseline；不改业务 | 「只补声明不加门禁」⇒ 下一个人新增快照字段时继续漏（本轮 24 个就是没有门禁的产物） |
+| **D-O3** | `created_by` 是否统一建「创建人」关系 | `created_by` 字段出现在 **33** 个 BO，其中建了关系的仅 **1** 个（`org_hierarchy_def`） | **不统一建，写进规范**：审计列（`created_by`/`updated_by`/`tenant_id`）不建业务关系，追溯走 `audit_logs` + `current_user()` | 若统一建 = 33 条 N:1 到 user 的噪音关系，对单据流/权限/联动无增益 | 每轮审视都要重复讨论同一问题（本轮已第二次） |
+| **D-O4** | 关系孤岛是否加登记门禁 | 无出边 BO **221**；其中「无出边且无入边」的真孤岛 **180**（= 221 减去 41 个有入边者）；180 里配置型 49 / 业务型 131 | **加**，但 allowlist 分批：49 配置型直接入白名单（带 reason）；131 业务型由域 owner 分 3 批确认，**禁止一次性全洗白** | 一次性生成 180 条 allowlist 文件；新增零关系 BO 未登记即 ERROR | 新 BO 继续零关系落地，模型关系图长期不完整 |
+| **D-O5** | 30 个「有 states 无 transitions」BO 补不补、补多少 | 按代码引用热度：`case` 716、`payslip` 55、`timesheet` 30、`transfer_shipment` 30、`case_action` 28、`sales_order_schedule` 22、`engagement` 16、`serial_number` 13；其余 22 个 ≤ 10 | **全量但分 2 批**：batch1 = 热度 top8 + 含不可逆终态者（closed/cancelled/void）；batch2 = 其余 22 个由域 owner 逐个确认，纯 CRUD 可显式标 `state_machine: none` 豁免 | 需跑 `sync_transition_rules` 重新派生 `rules`；每批改完跑 DTBO 门禁 | 「只推主链」会漏掉热度最高的 `case`/`payslip`（都不属库存/履约主链）；不补则任意状态可互跳 |
+| **D-S1** | 字段「不可改」4 种表达如何分工 | `field_policies` readonly 164 / `validation_guards` guard_rule 123 / `fields[].readonly` 10 / transition 级 `state_field_immutability` 6 | **(a) 分工**（恒定不可变→`field_policies.effect=readonly`；按状态→`state_field_immutability`；`fields[].readonly` 仅 UI 提示；`guard_rule` 留给需业务计算的守卫） | 仅规范 + DTBO-18 判定认「4 处任一命中」；不改存量 | 选 (b) 单一化需改 123 条 guard_rule 的 Python handler，成本高且行为风险大，不建议 |
+| **D-S2** | 服务层默认值 `or` 兜底是否删 | 写路径兜底 4 处：`shared_service_catalog_service.py:146-147`、`shared_service_quality_service.py:165-166`、`recruiting_service.py:253`、`performance_admin_service.py:413` | **(a) 删除写路径兜底，只留 YAML**；读路径兜底保留但加「与 YAML 一致」断言测试；配 G-O8 棘轮 | 4 个文件小改 + 4 个域测试；前提是 `apply_defaults` 必执行（异常时记录日志但不静默降级） | YAML 与 Python 各写一份默认值，改一处必漂移 |
+| **D-S3** | 关系真源 vs 物理 FK | `generated_schema.sql` 有 **1047 条 FOREIGN KEY**（由 `schema_generator.py:863/1512` 从 `relations` 生成）vs `relations` 1204 条 | **明确：关系真源 = `relations` 声明，DDL FK 是派生**（已有，不需新建机制）；**修正原选项 (a) 的表述**（原写「DDL 不建 FK」与事实不符）；差值 157 条需补一份「不生成 FK 的原因清单」 | 只需文档 + 一条「FK 数 = 可建 FK 关系数」的核对测试（可选） | 无法回答「为什么 1204 条关系只有 1047 条 FK」，审计时被追问 |
+
+#### 13.18.2 推荐组合（若全部采纳推荐项）
+
+- **纯声明/文档（低风险，可立即开工）**：D-O2（DTBO-18，baseline 24）+ D-O3（规范条文）+ D-S1（规范条文）+ D-S3（文档 + 可选核对测试）
+- **小改代码（中低风险）**：D-S2（删 4 处兜底 + G-O8 棘轮）
+- **需要域 owner 确认**：D-O4（allowlist 分 3 批）、D-O5（batch2 的 22 个逐个确认）
+- **需要一次性清理动作**：D-O1（6 个死 BO 标 deprecated 后删除，需先核引用）
+
+#### 13.18.3 建议的拍板顺序
+
+1. 先拍 **D-O2 + D-O3 + D-S1 + D-S3**（4 项均为规范/门禁，无业务行为变更）→ 直接开 H1 批（DTBO-18 + 系统列）。
+2. 再拍 **D-S2**（删兜底 + G-O8）→ 开 H3 批。
+3. 再拍 **D-O1**（合并 4 表为 1）→ 开清理批。
+4. 最后 **D-O4 / D-O5**（都要域 owner 参与，排后面）。
+
+> 一句话结论：8 项里 **6 项推荐「采纳且低风险」**，1 项（D-S3）需**修正原选项表述**，1 项（D-O5）建议**把「全量/只主链」改为「全量分 2 批 + 可显式豁免」**。
 
 
 
