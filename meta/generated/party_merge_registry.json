@@ -1,6 +1,6 @@
 {
   "schema_version": 1,
-  "entry_count": 54,
+  "entry_count": 56,
   "entries": [
     {
       "object_id": "carrier",
@@ -34,6 +34,28 @@
       "policy": "preserve_history",
       "exempt_reason": "",
       "relation_id": "consignment_settlement_to_supplier"
+    },
+    {
+      "object_id": "contact",
+      "table": "contacts",
+      "source_field": "party_id",
+      "target": "party",
+      "target_field": "id",
+      "enforcement": "database",
+      "policy": "",
+      "exempt_reason": "",
+      "relation_id": "contact_to_party"
+    },
+    {
+      "object_id": "contact",
+      "table": "contacts",
+      "source_field": "party_relation_id",
+      "target": "party_relation",
+      "target_field": "id",
+      "enforcement": "database",
+      "policy": "",
+      "exempt_reason": "",
+      "relation_id": "contact_to_party_relation"
     },
     {
       "object_id": "contract",

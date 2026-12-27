@@ -10,9 +10,9 @@
     ]
   },
   "summary": {
-    "total": 2030,
+    "total": 2043,
     "status": {
-      "enforced": 1920,
+      "enforced": 1933,
       "declared_only": 7,
       "untested": 0,
       "bypassable": 103
@@ -267,9 +267,9 @@
       }
     },
     "deletion": {
-      "total": 516,
+      "total": 521,
       "status": {
-        "enforced": 491,
+        "enforced": 496,
         "declared_only": 0,
         "untested": 0,
         "bypassable": 25
@@ -294,18 +294,18 @@
       }
     },
     "numbering": {
-      "total": 56,
+      "total": 60,
       "status": {
-        "enforced": 56,
+        "enforced": 60,
         "declared_only": 0,
         "untested": 0,
         "bypassable": 0
       }
     },
     "state_field_policy": {
-      "total": 456,
+      "total": 460,
       "status": {
-        "enforced": 426,
+        "enforced": 430,
         "declared_only": 0,
         "untested": 0,
         "bypassable": 30
@@ -2397,6 +2397,42 @@
       "kind": "validations",
       "schema": "absence_type.yaml",
       "path": "validations[0]",
+      "enabled": true,
+      "status": "enforced"
+    },
+    {
+      "id": "",
+      "object_id": "activity",
+      "kind": "deletion",
+      "schema": "activity.yaml",
+      "path": "deletion_policy",
+      "enabled": true,
+      "status": "enforced"
+    },
+    {
+      "id": "",
+      "object_id": "activity",
+      "kind": "numbering",
+      "schema": "activity.yaml",
+      "path": "document.numbering",
+      "enabled": true,
+      "status": "enforced"
+    },
+    {
+      "id": "activity:state_field_policy:activity_completed_readonly",
+      "object_id": "activity",
+      "kind": "state_field_policy",
+      "schema": "activity.yaml",
+      "path": "field_policies[0]",
+      "enabled": true,
+      "status": "enforced"
+    },
+    {
+      "id": "activity:state_field_policy:activity_cancelled_readonly",
+      "object_id": "activity",
+      "kind": "state_field_policy",
+      "schema": "activity.yaml",
+      "path": "field_policies[1]",
       "enabled": true,
       "status": "enforced"
     },
@@ -5319,6 +5355,24 @@
       ]
     },
     {
+      "id": "",
+      "object_id": "contact",
+      "kind": "deletion",
+      "schema": "contact.yaml",
+      "path": "deletion_policy",
+      "enabled": true,
+      "status": "enforced"
+    },
+    {
+      "id": "",
+      "object_id": "contact",
+      "kind": "numbering",
+      "schema": "contact.yaml",
+      "path": "document.numbering",
+      "enabled": true,
+      "status": "enforced"
+    },
+    {
       "id": "container_type:deletion:restrict",
       "object_id": "container_type",
       "kind": "deletion",
@@ -6130,6 +6184,69 @@
       "bypass": [
         "delete_from@meta/services/assignment_package_service.py:311"
       ]
+    },
+    {
+      "id": "",
+      "object_id": "crm_lead",
+      "kind": "deletion",
+      "schema": "crm_lead.yaml",
+      "path": "deletion_policy",
+      "enabled": true,
+      "status": "enforced"
+    },
+    {
+      "id": "",
+      "object_id": "crm_lead",
+      "kind": "numbering",
+      "schema": "crm_lead.yaml",
+      "path": "document.numbering",
+      "enabled": true,
+      "status": "enforced"
+    },
+    {
+      "id": "crm_lead:state_field_policy:crm_lead_converted_readonly",
+      "object_id": "crm_lead",
+      "kind": "state_field_policy",
+      "schema": "crm_lead.yaml",
+      "path": "field_policies[0]",
+      "enabled": true,
+      "status": "enforced"
+    },
+    {
+      "id": "",
+      "object_id": "crm_opportunity",
+      "kind": "deletion",
+      "schema": "crm_opportunity.yaml",
+      "path": "deletion_policy",
+      "enabled": true,
+      "status": "enforced"
+    },
+    {
+      "id": "",
+      "object_id": "crm_opportunity",
+      "kind": "numbering",
+      "schema": "crm_opportunity.yaml",
+      "path": "document.numbering",
+      "enabled": true,
+      "status": "enforced"
+    },
+    {
+      "id": "crm_opportunity:state_field_policy:crm_opportunity_closed_readonly",
+      "object_id": "crm_opportunity",
+      "kind": "state_field_policy",
+      "schema": "crm_opportunity.yaml",
+      "path": "field_policies[0]",
+      "enabled": true,
+      "status": "enforced"
+    },
+    {
+      "id": "",
+      "object_id": "crm_opportunity_line",
+      "kind": "deletion",
+      "schema": "crm_opportunity_line.yaml",
+      "path": "deletion_policy",
+      "enabled": true,
+      "status": "enforced"
     },
     {
       "id": "cs_case_view:deletion:restrict",

@@ -1,12 +1,12 @@
 # 由 meta/tools/gen_state_field_matrix.py 生成，请勿手工编辑（Spec §5 R10）。
 # 只读派生：判定源是 state_field_policies / field_policies；本文件仅用于覆盖度 diff
 # 与前端版本失效。重新生成：python -m meta.tools.gen_state_field_matrix
-version: 1d8ae4533322
+version: aded1ad7c8c5
 generated_by: meta/tools/gen_state_field_matrix.py
 note: 派生只读产物：不是判定源，判定走 state_field_policies + FieldPolicyEngine
 coverage:
-  total: 116
-  covered: 114
+  total: 119
+  covered: 117
   uncovered:
   - customer_credit_release_request
   - expense_card_transaction
@@ -80,6 +80,50 @@ objects:
         - end_at
         - start_at
         - total_quantity
+        hidden: []
+        required: []
+        writable_fields: []
+  activity:
+    schema: activity.yaml
+    state_field: status
+    posting_state: ''
+    source: declared
+    states:
+      cancelled:
+        readonly:
+        - account_id
+        - activity_type
+        - case_id
+        - contact_id
+        - content
+        - direction
+        - duration_min
+        - lead_id
+        - next_step
+        - occurred_at
+        - opportunity_id
+        - owner_user_id
+        - result
+        - scheduled_at
+        - subject
+        hidden: []
+        required: []
+        writable_fields: []
+      completed:
+        readonly:
+        - account_id
+        - activity_type
+        - case_id
+        - contact_id
+        - content
+        - direction
+        - duration_min
+        - lead_id
+        - occurred_at
+        - opportunity_id
+        - owner_user_id
+        - scheduled_at
+        - subject
         hidden: []
         required: []
         writable_fields: []
@@ -1539,6 +1583,58 @@ objects:
       terminated:
         readonly:
         - version_no
+        hidden: []
+        required: []
+        writable_fields: []
+  crm_lead:
+    schema: crm_lead.yaml
+    state_field: status
+    posting_state: ''
+    source: declared
+    states:
+      converted:
+        readonly:
+        - contact_name
+        - currency_id
+        - email
+        - estimated_amount
+        - industry
+        - mobile
+        - name
+        - owner_user_id
+        - pool_status
+        - region
+        - source
+        hidden: []
+        required: []
+        writable_fields: []
+  crm_opportunity:
+    schema: crm_opportunity.yaml
+    state_field: status
+    posting_state: ''
+    source: declared
+    states:
+      lost:
+        readonly:
+        - account_id
+        - amount
+        - expected_close_date
+        - forecast_category
+        - primary_contact_id
+        - probability
+        - stage
+        hidden: []
+        required: []
+        writable_fields: []
+      won:
+        readonly:
+        - account_id
+        - amount
+        - expected_close_date
+        - forecast_category
+        - primary_contact_id
+        - probability
+        - stage
         hidden: []
         required: []
         writable_fields: []

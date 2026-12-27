@@ -1,12 +1,12 @@
 # 由 meta/tools/gen_capability_matrix.py 生成，请勿手工编辑（Spec §12.4 R27）。
 # 只读生成物，不是运行期判定源；重新生成请执行 --check 之外的默认模式。
 # 能力基线：meta/config/bo_capability_baseline.yaml；gaps 仅列 required/expected 未豁免缺口。
-version: a85d2187259c
-generated_at: '2026-12-26T02:29:06Z'
+version: 0b2805ee6661
+generated_at: '2026-12-27T09:07:16Z'
 scan:
   schemas_dir: meta/schemas
-  yaml_scanned: 628
-  classified: 628
+  yaml_scanned: 629
+  classified: 629
   unclassified: 0
   errors: 0
   basis: 装载后对象属性 + 原始声明位置；不读 category_config 模板（避免隐式能力扩散）
@@ -24,12 +24,12 @@ capability_rules:
 baseline_config: meta/config/bo_capability_baseline.yaml
 baseline_summary:
   required:
-    total: 557
-    met: 557
+    total: 558
+    met: 558
     service_managed: 0
     waived: 0
     missing: 0
-    coverage: 557/557
+    coverage: 558/558
   expected:
     total: 223
     met: 198
@@ -768,13 +768,14 @@ archetypes:
   business_document_line:
     bo_category: transactional
     bo_category_breakdown:
-      transactional: 73
+      transactional: 74
     objects:
     - case_action
     - case_line
     - change_request_line
     - consignment_consumption_line
     - consignment_settlement_line
+    - crm_opportunity_line
     - customer_consignment_consumption_line
     - customer_invoice_line
     - customer_invoice_schedule
@@ -845,40 +846,40 @@ archetypes:
     - work_order_permit
     capabilities:
       audit:
-        enabled: 73
+        enabled: 74
         declared: 65
-        total: 73
-        coverage: 73/73
+        total: 74
+        coverage: 74/74
       numbering:
         enabled: 1
         declared: 1
-        total: 73
-        coverage: 1/73
+        total: 74
+        coverage: 1/74
       state_machine:
-        enabled: 4
-        declared: 4
-        total: 73
-        coverage: 4/73
+        enabled: 3
+        declared: 3
+        total: 74
+        coverage: 3/74
       posting:
         enabled: 1
         declared: 1
-        total: 73
-        coverage: 1/73
+        total: 74
+        coverage: 1/74
       reversible:
         enabled: 0
         declared: 0
-        total: 73
-        coverage: 0/73
+        total: 74
+        coverage: 0/74
       soft_delete:
         enabled: 0
         declared: 0
-        total: 73
-        coverage: 0/73
+        total: 74
+        coverage: 0/74
       revision:
         enabled: 0
         declared: 0
-        total: 73
-        coverage: 0/73
+        total: 74
+        coverage: 0/74
     baseline:
       audit: required
       numbering: not_applicable
@@ -904,18 +905,18 @@ archetypes:
         revision: not_applicable
       required:
         audit:
-          total: 73
-          met: 73
+          total: 74
+          met: 74
           service_managed: 0
           waived: 0
-          coverage: 73/73
+          coverage: 74/74
       required_summary:
-        total: 73
-        met: 73
+        total: 74
+        met: 74
         service_managed: 0
         waived: 0
         missing: 0
-        coverage: 73/73
+        coverage: 74/74
       expected: {}
       expected_summary:
         total: 0
