@@ -186,7 +186,7 @@ def check_status_write(command: Optional[str]) -> None:
     if table in cfg['exempt_tables']:
         return
     message = (
-        '绕过 apply_state 直接写状态列被拒：UPDATE %s SET ... %s（须经 apply_state / '
+        '绕过 apply_state 直接写状态列被拒：表 %s 的状态字段 %s（须经 apply_state / '
         'TransitionService.apply；如需保留请在 meta/config/domain_tx_bo_governance.yaml '
         'status_write.exemptions 登记，带 owner/reason/expires_on）' % (table, state_field))
     if mode == 'warn':
