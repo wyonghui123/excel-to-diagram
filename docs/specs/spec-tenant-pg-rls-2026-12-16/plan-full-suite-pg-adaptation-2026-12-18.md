@@ -10,7 +10,7 @@
 
 ## 1. 实测基线（2026-12-18 扫描）
 
-扫描范围：`meta/tests/**/test_*.py` 共 **1809** 个文件（2026-12-26 复核）；PG 就绪白名单已扩至 **1689** 个文件（按目录分批追加，见 §11；2026-12-23 批 80 清理 2 条重复登记、批 83 新增 2 个租户守卫文件、批 84 新增 2 个 omni/租户守卫文件、批 85 新增 16 个小文件、批 86 新增 4 个核心/契约文件、批 87 新增 6 个小文件、批 88 新增 2 个 inventory doubles 候选、批 89 新增 13 个 schema 类型修复后候选、批 90 新增 11 个小文件候选、批 91 新增 4 个候选、批 92 新增 2 个候选、批 93 新增 8 个候选、批 94 新增 11 个候选、批 95 新增 11 个候选、批 96 新增 11 个候选、批 97 新增 11 个候选、批 98 新增 12 个候选、批 99 新增 11 个候选、批 100 新增 12 个候选、批 101 新增 13 个候选、批 102 新增 4 个候选、批 103 新增 11 个候选、批 104 新增 7 个候选、批 105 新增 3 个候选、批 106 新增 3 个双后端守卫/桥接候选、批 107 新增 1 个 sqlite-pattern 池候选、批 108 新增 1 个 plain 超时专项候选；初始基线为 5 个文件 247 passed / 1 既有无关失败 / 11 skipped）。
+扫描范围：`meta/tests/**/test_*.py` 共 **1809** 个文件（2026-12-26 复核）；PG 就绪白名单已扩至 **1694** 个文件（按目录分批追加，见 §11；2026-12-23 批 80 清理 2 条重复登记、批 83 新增 2 个租户守卫文件、批 84 新增 2 个 omni/租户守卫文件、批 85 新增 16 个小文件、批 86 新增 4 个核心/契约文件、批 87 新增 6 个小文件、批 88 新增 2 个 inventory doubles 候选、批 89 新增 13 个 schema 类型修复后候选、批 90 新增 11 个小文件候选、批 91 新增 4 个候选、批 92 新增 2 个候选、批 93 新增 8 个候选、批 94 新增 11 个候选、批 95 新增 11 个候选、批 96 新增 11 个候选、批 97 新增 11 个候选、批 98 新增 12 个候选、批 99 新增 11 个候选、批 100 新增 12 个候选、批 101 新增 13 个候选、批 102 新增 4 个候选、批 103 新增 11 个候选、批 104 新增 7 个候选、批 105 新增 3 个候选、批 106 新增 3 个双后端守卫/桥接候选、批 107 新增 1 个 sqlite-pattern 池候选、批 108 新增 1 个 plain 超时专项候选、批 109 新增 4 个 PG 侧基础设施修复后双绿候选；初始基线为 5 个文件 247 passed / 1 既有无关失败 / 11 skipped）。
 
 ### 1.1 目录分布（文件数 / 含 SQLite 依赖数）
 
@@ -1556,6 +1556,26 @@
   - `service/print/test_payslip_print.py`：0P/5E（`operator does not exist: integer = boolean`）。
 - **未纳入**：12 个 SQLite 基线红文件维持原池（未登记）。
 
+### P2 第一百零九批（2026-12-27）：批 108 遗留 4 文件 PG 侧基础设施修复 + SQLite 基线红归因 + 双绿纳入
+
+- **背景**：批 108 遗留 4 个 SQLite 全绿文件 PG 终验失败（共 29 用例：governance_authorization 7 / package_registry_service 7 / extension_package_install_runtime 10 / payslip_print 5）。本批逐根因修复 PG 侧基础设施缺口，并同批归因 4 个 SQLite 基线红文件（recruiting 3 + vendor 1，共 26 用例）。
+- **PG 侧修复（5 处，均基础设施/仓储层，不改测试业务断言）**：
+  - **测试 PG 运行表 schema 补齐**（`meta/tests/pg_test_provider.py::_ensure_pg_runtime_tables`）：`audit_logs` 补链列 `cascade_root_id / cascade_root_action / prev_hash / row_hash`；`object_id / parent_object_id / user_id` 由 INTEGER 放宽为 TEXT（对齐 SQLite 用例契约；DROP/CREATE `v_audit_all` 视图包裹）。修 governance 2F + extension 1F 的审计写入失败。
+  - **布尔比较改写正则补左边界**（`meta/core/sql_adapters.py::_rewrite_pg_bool_compare`）：原正则无左断言，209 个布尔列名中含 `is_active` 后缀子串 `active`，会把 INTEGER 列 `is_active = 1` 误改写为 `is_active = TRUE` → `operator does not exist: integer = boolean`（payslip 5E 根因）。修复为正则加 `(?<![\w"])`；同时修 `_load_schema_meta` 早退条件（只含 `_bool_col_names` 的过渡缓存必须继续完整加载）与 DDL 后 `_schema_meta_cache` 失效。
+  - **JSONB 回读归一**（`meta/services/print_repository.py` 新增 `_normalize_row/_rows`）：`variables_json`（PG JSONB psycopg2 回读 dict）统一序列化回 JSON 文本，对齐 SQLite TEXT 契约（修 `TypeError` 与 `PrintError: 模板变量快照不是合法 JSON`，payslip 4F）。
+  - **JSONB metadata 归一**（`meta/services/package_registry_service.py::_decode`）：Mapping 形态 metadata 转 dict。
+  - **克隆窗口放开 statement_timeout**（`meta/tests/pg_test_provider.py::_clone_admin_cursor`）：模板克隆临时 `SET statement_timeout = 0`（退出恢复原值，恢复失败丢弃连接重建）。默认 `PG_TEST_STATEMENT_TIMEOUT_MS=15000` 在并发负载下会误杀单条 `CREATE TABLE ... LIKE ... INCLUDING ALL`（r3 2E：`clone_seed` → `QueryCanceled: canceling statement due to statement timeout`）。探针实测模板 605 表逐表克隆合计 56.85s、单表 DDL 最长 1481ms（无固定慢表）→ 属负载抖动，非固定慢表。
+- **SQLite 基线红归因（4 文件，均为夹具/测试侧漂移）**：
+  - recruiting conftest 缺 `INSTANCE_CODE`（写路径 `ds.insert` → `_stamp_uid` → `new_uid` 要求 `^[A-Z0-9]{2,8}$`）：新增 autouse fixture `monkeypatch.setenv('INSTANCE_CODE', 'SZ01')`（r1 8×UidError）。
+  - recruiting conftest `org_unit` 种子 `legal_entity_id` 硬编码 1 而 `orgs` 仅存在 9101（`hire()` OD-P1 投影写 `employees.org_id = legal`，FK→`orgs(id)`）：改 `legal_entity_id = ORG_ID`（r2 3×FK IntegrityError）。
+  - `service/recruiting/test_recruiting_ui_contracts.py`：close/cancel 的 `visible_when` 断言期望 dict → 按架构守卫 [D14-03]（detail 动作 `visible_when` 只允许字符串表达式）改断言字符串。
+  - `meta/tests/factories/_vendor_invoice_helpers.py`：玩具 schema 补 3 张最小 FK 父表 `carriers / parties / rate_records`（SQLite 连接池强制 `PRAGMA foreign_keys = ON`，INSERT 校验 FK 父表存在性；r1 `parties` → r2 `rate_records` → 全绿）。
+- **验证**：
+  - SQLite r3（4 文件合跑，槽 15/端口 3073）：**26 passed / 0 failed / 0 error / 0 skipped**（trusted，exit 0）。逐轮：recruiting 8×UidError → 3×FK IntegrityError → 全绿；vendor 4×`no such table: main.parties` → 4×`main.rate_records` → 全绿；UI 契约 1F → 全绿。
+  - PG r4（4 文件，槽 15/端口 3070，`--timeout 2400`，`--port 3070`）：**29 passed / 0 failed / 0 error / 0 skipped**（1009.97s，exit 0，trusted）。逐轮：r1 payslip 5E（integer=boolean）→ r2 payslip 4F（JSONB dict）→ r3 2E（clone statement timeout，其余 27P）→ r4 全绿。
+  - 白名单登记：4 文件整文件登记 `TEST_READY_FILES[BACKEND_PG]`（`meta/core/db_backends.py`），唯一数 **1690 → 1694**（无重复、路径 0 缺失）。注：§1 原记 1689 为批 108 文档口径，实际 HEAD 基线统计 1690（差 1 条为批次外 feat(ptom) 提交登记的 `migrations/test_v696_task_kind_channel_alert_retire.py`）。
+  - lint：`scripts/lint_tests.py --changed --baseline meta/tests/lint_baseline.json --fail-on medium --sqlite-patterns` exit 0。
+
 ## 12. 变更记录
 
 | 日期 | 变更 | 说明 |
@@ -1671,3 +1691,4 @@
 | 2026-12-26 | P2 第一百零六批 | e2e 27 + performance 6（+根目录 test_export_e2e）共 34 文件正式定性「口径外（豁免）不再计待办」；plain 38 候选 SQLite 基线筛查：3 文件双后端全绿纳入白名单（1684 → 1687，PG-runnable 1590），17 文件基线红（他会话守卫未收敛）不处理，17 文件 >300s 超时未判定留专项；`test-case-standards.md` 步骤 6 补 `--sqlite-patterns` / 新门禁说明，PG 19P / SQLite 19P，见 §11 |
 | 2026-12-26 | P2 第一百零七批 | sqlite_pattern 候选池 53 文件（扫描 54 排除 helper 1）SQLite 基线筛绿：1 文件全绿纳入（`omni/test_omni_after_sale_service.py`，登记 `PG_READY_TEST_FILES` + `SQLITE_ONLY_TESTS`，1687 → 1688，2397 → 2398）；未纳入 52（基线红 43 / 开发库 skip 2 / 超时 6 / 收集错误 1）；PG 0P9S / 0F0E（59.5s trusted），SQLite 9P，见 §11 |
 | 2026-12-26 | P2 第一百零八批 | plain 超时专项 17 文件（timeout 1800 + TEST_STALL_TIMEOUT 2400）；定位冷 seed 缓存（`.platform_seed_cache`）触发 600s 卡死守卫（6 文件 exit -4）；SQLite 全绿 5，PG 终验双绿仅 1（`architecture/test_journey_metadata_guard.py` 13P）→ 登记 `PG_READY_TEST_FILES`（1688 → 1689）；另 4 文件 PG 侧失败（audit_logs.cascade_root_id / integer=boolean / 语句超时）留待 PG 适配专项；SQLite 红 12 未纳入，见 §11 |
+| 2026-12-27 | P2 第一百零九批 | 批 108 遗留 4 文件 PG 侧基础设施修复（audit_logs 补链列 + 整型列放宽 TEXT / 布尔比较改写正则补左边界 `(?<![\w"])` / print_repository JSONB `variables_json` 归一文本 / package_registry JSONB metadata 转 dict / 克隆窗口放开 statement_timeout）+ SQLite 基线红归因（recruiting conftest `INSTANCE_CODE` 与 `legal_entity_id`、UI 契约 `visible_when` 字符串断言、vendor 夹具补 `carriers/parties/rate_records` 父表）；4 文件双绿纳入白名单（1690 → **1694**）；SQLite 26P / PG 29P 均 trusted，见 §11 |

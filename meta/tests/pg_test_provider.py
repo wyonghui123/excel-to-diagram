@@ -26,6 +26,7 @@ import os
 import re
 import time
 import uuid
+from contextlib import contextmanager
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -808,6 +809,42 @@ def _copy_views(adapter, template: str, schema: str) -> None:
         cur.close()
 
 
+@contextmanager
+def _clone_admin_cursor():
+    """[批 109] 克隆窗口内临时放开管理连接的 statement_timeout，退出恢复原值。
+
+    克隆模板是批量基础设施操作（探针实测 605 表逐表克隆约 55s，单表
+    CREATE TABLE ... LIKE 最长 1.5s）；默认 PG_TEST_STATEMENT_TIMEOUT_MS=15000
+    在并发负载下会误杀单条 DDL（批 109 PG 复跑 2 error：clone_seed →
+    QueryCanceled: canceling statement due to statement timeout）。
+    序列回填 / 视图复制复用同一管理连接，自带 cursor 也在此窗口内。
+    """
+    global _ADMIN
+    conn = _admin()
+    cur = conn.cursor()
+    saved = None
+    try:
+        cur.execute('SHOW statement_timeout')
+        row = cur.fetchone()
+        saved = row[0] if row else None
+        cur.execute('SET statement_timeout = 0')
+        yield cur
+    finally:
+        if saved is not None:
+            try:
+                cur.execute('SET statement_timeout = %s', (saved,))
+            except Exception as e:  # noqa: BLE001 - 恢复失败则丢弃该连接，下次重建
+                logger.warning('恢复管理连接 statement_timeout 失败: %s', e)
+                try:
+                    conn.close()
+                finally:
+                    _ADMIN = None
+        try:
+            cur.close()
+        except Exception:  # noqa: BLE001 - 连接已关闭时 cursor 不可用
+            pass
+
+
 def _clone_template_into(adapter, template, schema, ensure_runtime=True):
     """把模板 schema 的表/序列/视图克隆到已创建的用例 schema。
 
@@ -815,12 +852,12 @@ def _clone_template_into(adapter, template, schema, ensure_runtime=True):
     SQLite→PG 方言翻译 + 租户改写，1124 条克隆语句实测被放大到 70-190s；
     直连后回到原生耗时（约 15s）。仍保持逐句自动提交（不用单个大事务）：
     562 张表 + 索引一次事务会超出 max_locks_per_transaction。
+    [批 109] 克隆窗口内放开 statement_timeout（见 _clone_admin_cursor）。
     """
     tables = _template_tables(template)
     qtpl = _quote_ident(template)
     qsch = _quote_ident(schema)
-    cur = _admin().cursor()
-    try:
+    with _clone_admin_cursor() as cur:
         batch_size = 50
         for start in range(0, len(tables), batch_size):
             batch = tables[start:start + batch_size]
@@ -840,10 +877,8 @@ def _clone_template_into(adapter, template, schema, ensure_runtime=True):
                 cur.execute('ROLLBACK')
                 raise
             cur.execute('COMMIT')
-    finally:
-        cur.close()
-    _reset_identity_sequences(adapter, schema, tables)
-    _copy_views(adapter, template, schema)
+        _reset_identity_sequences(adapter, schema, tables)
+        _copy_views(adapter, template, schema)
     if ensure_runtime:
         _ensure_pg_runtime_tables(adapter)
 
@@ -927,6 +962,37 @@ def _ensure_pg_runtime_tables(adapter) -> None:
                 'ALTER TABLE audit_logs ADD COLUMN IF NOT EXISTS %s %s'
                 % (_col, _typ)
             )
+        # [P2 批 109] v318 审计链列（PG 迁移未覆盖，种子模板为 32 列旧基线）：
+        # 缺列时 audit_hash.supports_chain 判定降级为不串链，且 audit_service
+        # 主路径写 cascade_root_id 直接 UndefinedColumn。补列类型取 TEXT 口径：
+        # audit_service 统一 str() 写入（SQLite 动态类型在整型列上侥幸兼容，
+        # PG 强类型必须显式对齐），prev_hash/row_hash 为 64 位 hex 串。
+        for _col, _typ in (
+                ('cascade_root_id', 'TEXT'),
+                ('cascade_root_action', 'TEXT'),
+                ('prev_hash', 'CHAR(64)'),
+                ('row_hash', 'CHAR(64)')):
+            adapter.execute(
+                'ALTER TABLE audit_logs ADD COLUMN IF NOT EXISTS %s %s'
+                % (_col, _typ)
+            )
+        # [P2 批 109] 审计字符串列放宽：object_id/user_id 等由 audit_service 统一
+        # str() 写入，测试夹具（如 change-control 的 'ENABLE_CHANGE_CONTROL_PLANE'）
+        # 是非数字字符串，PG integer 列必炸；SQLite 靠动态类型兼容。仅当列仍为整型
+        # 时改写（幂等，二轮克隆零代价）；v_audit_all 为 SELECT * 视图会阻塞
+        # ALTER COLUMN TYPE，先删（下方既有语句会统一重建）。
+        _cur = adapter.execute(
+            "SELECT column_name FROM information_schema.columns "
+            "WHERE table_schema = current_schema() AND table_name = 'audit_logs' "
+            "AND data_type IN ('smallint', 'integer', 'bigint')")
+        _int_cols = {row[0] for row in (_cur.fetchall() if _cur is not None else [])}
+        _widened = _int_cols & {'object_id', 'parent_object_id', 'user_id',
+                                'cascade_root_id'}
+        if _widened:
+            adapter.execute('DROP VIEW IF EXISTS v_audit_all')
+            for _col in sorted(_widened):
+                adapter.execute(
+                    'ALTER TABLE audit_logs ALTER COLUMN %s TYPE TEXT' % _col)
         adapter.execute(
             'CREATE OR REPLACE VIEW v_audit_all AS SELECT * FROM audit_logs'
         )

@@ -32,6 +32,16 @@ POSITION_ID = 9101
 CURRENCY_ID = 9101
 
 
+@pytest.fixture(autouse=True)
+def _instance_code(monkeypatch):
+    """招聘域写路径走 ds.insert → _stamp_uid → new_uid，需要实例代码盖章。
+
+    uid 盖章每次读 INSTANCE_CODE env（uid._instance_code，缺失即 UidError），
+    本套件此前未设置导致 8 例 UidError；与其他套件惯例一致（SZ01）。
+    """
+    monkeypatch.setenv('INSTANCE_CODE', 'SZ01')
+
+
 @pytest.fixture
 def recruiting_seed(db):
     conn = db.conn
@@ -51,12 +61,15 @@ def recruiting_seed(db):
         "INSERT OR IGNORE INTO users (id, username, email, display_name, status, tenant_id) "
         "VALUES (?, 'b2.rec.panel', 'b2.rec.panel@example.com', 'B2 面试委员', 'active', 1)",
         (PANEL_ID,))
-    # hire() 走 org_unit 表（与 orgs 并存），security_org_id 必须非空
+    # hire() 走 org_unit 表（与 orgs 并存），security_org_id 必须非空。
+    # [P2 批 109] legal_entity_id 必须指向 orgs 中真实存在的行：hire() 的
+    # OD-P1 兼容投影写 employees.org_id = legal（FK → orgs.id），此前硬编码 1
+    # 而本库 orgs 只有 ORG_ID → INSERT 报 FOREIGN KEY constraint failed。
     conn.execute(
         "INSERT OR IGNORE INTO org_unit (id, code, name, org_type, parent_id, "
         "legal_entity_id, security_org_id, status, tenant_id) "
-        "VALUES (?, 'ORG-B2-REC', 'B2 招聘测试组织', 'department', NULL, 1, ?, 'active', 1)",
-        (ORG_ID, ORG_ID))
+        "VALUES (?, 'ORG-B2-REC', 'B2 招聘测试组织', 'department', NULL, ?, ?, 'active', 1)",
+        (ORG_ID, ORG_ID, ORG_ID))
     conn.execute(
         "INSERT OR IGNORE INTO position (id, code, title, org_unit_id, fte_capacity, "
         "headcount_limit, hiring_status, status, tenant_id) "

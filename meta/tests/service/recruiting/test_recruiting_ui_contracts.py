@@ -64,11 +64,13 @@ def test_requisition_detail_actions_follow_status_machine():
     actions = {item['id']: item for item in detail.get('actions') or []}
     assert set(actions) == {'submit', 'hold', 'resume', 'close', 'cancel'}
     assert actions['submit']['action'] == 'recruiting_requisition.submit'
+    # detail 动作 visible_when 只允许字符串表达式（[D14-03] 架构守卫：
+    # 对象形态会被前端 evaluateCondition 判恒真，等于显隐失效）。
     assert actions['submit']['visible_when'] == "status == 'DRAFT'"
     assert actions['resume']['visible_when'] == "status == 'ON_HOLD'"
-    assert actions['close']['visible_when'] == {'field': 'status', 'in': ['OPEN', 'ON_HOLD']}
-    assert actions['cancel']['visible_when'] == {
-        'field': 'status', 'in': ['DRAFT', 'PENDING_APPROVAL']}
+    assert actions['close']['visible_when'] == "status in ['OPEN', 'ON_HOLD']"
+    assert actions['cancel']['visible_when'] == \
+        "status in ['DRAFT', 'PENDING_APPROVAL']"
 
 
 def test_all_objects_have_three_state_ui_config():
