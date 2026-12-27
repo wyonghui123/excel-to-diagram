@@ -78,6 +78,10 @@ class PackageRegistryService:
                 item['metadata'] = json.loads(raw or '{}')
             except Exception:  # noqa: BLE001 - 读取坏 JSON 不抛，按空
                 item['metadata'] = {}
+        elif isinstance(raw, Mapping):
+            # [P2 批 109] PG 的 metadata_json 列为 JSONB，psycopg2 回读即 dict；
+            # SQLite 文本列回读 str。两后端统一投喂 item['metadata']。
+            item['metadata'] = dict(raw)
         elif raw is None:
             item['metadata'] = {}
         return item

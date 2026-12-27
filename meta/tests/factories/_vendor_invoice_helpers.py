@@ -494,6 +494,22 @@ def _create_schema_and_seed(ds):
     ds.execute('CREATE TABLE IF NOT EXISTS orgs '
                '(id INTEGER PRIMARY KEY, name VARCHAR(100), code VARCHAR(30))')
     ds.execute("INSERT OR IGNORE INTO orgs (id, name) VALUES (1, '总部')")
+    # v650 承运商身份收敛：freight_orders 声明 carrier_id → carriers(id)、
+    # carrier_party_id → parties(id) 两条 database 级 FK；连接池强制
+    # PRAGMA foreign_keys=ON，父表缺任一都会让 freight INSERT 报
+    # "no such table: main.parties"。按 orgs 同款惯例补最小父表
+    # （测试只填 carrier_name 快照，不引用这两表数据，空表即可满足 FK）。
+    ds.execute('CREATE TABLE IF NOT EXISTS carriers ('
+               'id INTEGER PRIMARY KEY, code VARCHAR(40), name VARCHAR(120), '
+               'party_id INTEGER, status VARCHAR(20))')
+    ds.execute('CREATE TABLE IF NOT EXISTS parties ('
+               'id INTEGER PRIMARY KEY, code VARCHAR(40), name VARCHAR(120))')
+    # freight_order_line.rate_record_id 声明了 FK → rate_records(id)（取价命中，
+    # 可空）；INSERT 时 SQLite 仍会校验 FK 目标表存在性，缺表即报
+    # "no such table: main.rate_records"。测试建行不传 rate_record_id（NULL），
+    # 空父表即可满足约束。
+    ds.execute('CREATE TABLE IF NOT EXISTS rate_records ('
+               'id INTEGER PRIMARY KEY, rate_table_id INTEGER, rate REAL)')
     # v408 例外处置 / 供应商级容差覆盖（M3）
     header_columns = ds.get_table_columns(HEADER_TABLE)
     if 'exception_owner_id' not in header_columns:

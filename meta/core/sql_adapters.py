@@ -2640,7 +2640,10 @@ class PostgreSQLAdapter(SQLDataSource):
         DDL 执行后自动失效。
         """
         cache = self._schema_meta_cache
-        if cache is not None:
+        # [P2 批 109] 只含 '_bool_col_names' 的过渡 dict（_pg_bool_column_names
+        # 在元数据尚未加载时写入）不是合法缓存，必须继续走完整加载并整体重建，
+        # 否则 tables/columns 消费方会拿到残缺元数据（静默退化为空类型表）。
+        if cache is not None and 'tables' in cache:
             return cache
         tables_cur = self.execute(
             "SELECT c.relname FROM pg_class c "
@@ -2830,9 +2833,18 @@ class PostgreSQLAdapter(SQLDataSource):
         return cached
 
     def _pg_bool_column_names(self) -> set:
-        """当前 PG schema 中「确定为 boolean」的列名集合（全库同名非布尔则剔除）。"""
-        if self._bool_col_names is not None:
-            return self._bool_col_names
+        """当前 PG schema 中「确定为 boolean」的列名集合（全库同名非布尔则剔除）。
+
+        [P2 批 109] 缓存挂到 ``_schema_meta_cache``（同生同灭）：独立缓存只在
+        DDL 经 adapter.execute 时失效，而测试种子链的表克隆走管理连接直连
+        （``_clone_template_into``），建表后独立缓存仍持有「空 schema 期」的
+        过期判定 → 已知误伤：print_bindings.is_active 是 INTEGER 却被改写
+        ``= 1 → = TRUE`` 报 integer = boolean。随 schema 元数据一起失效即可
+        覆盖直连 DDL（元数据查询自身递归走 execute，DDL 后必然重查）。
+        """
+        schema_cache = self._schema_meta_cache
+        if schema_cache is not None and schema_cache.get('_bool_col_names') is not None:
+            return schema_cache['_bool_col_names']
         if self._bool_meta_loading:
             return set()
         self._bool_meta_loading = True
@@ -2892,7 +2904,8 @@ class PostgreSQLAdapter(SQLDataSource):
         if queried and not bools and not others:
             # 空 schema（建连初期/兼容对象安装期）：不缓存，待表克隆后再探测
             return result
-        self._bool_col_names = result
+        self._schema_meta_cache = dict(self._schema_meta_cache or {})
+        self._schema_meta_cache['_bool_col_names'] = result
         return result
 
     @classmethod
@@ -3019,7 +3032,11 @@ class PostgreSQLAdapter(SQLDataSource):
         if not names:
             return sql
         pattern = re.compile(
-            r'("?(?:%s)"?)\s*=\s*([01])(?![\w.])'
+            # [P2 批 109] 左侧断言 (?<![\w"])：布尔集合按「列名」收集且允许后缀
+            # 子串共存（print_bindings.is_active 是 INTEGER，同名集合剔除后仍可能有
+            # 别表的 active/is_active 等超集名），无边界的正则会从标识符中间命中
+            # （is_active 被当作 active 改写 = 1 → TRUE，PG 报 integer = boolean）。
+            r'(?<![\w"])("?(?:%s)"?)\s*=\s*([01])(?![\w.])'
             % '|'.join(re.escape(n) for n in sorted(names, key=len, reverse=True)),
             re.I)
         return pattern.sub(
@@ -3065,6 +3082,8 @@ class PostgreSQLAdapter(SQLDataSource):
         sql = translate_sql_to_postgres(command, has_params=params is not None)
         args = tuple(params) if params is not None else None
         if sql and re.match(r'\s*(?:CREATE|ALTER|DROP|TRUNCATE)\b', sql, re.I):
+            # [P2 批 109] _bool_col_names 随 _schema_meta_cache 同生同灭
+            # （缓存已迁入该 dict，无需单独清理；保留属性本身兼容旧引用）。
             self._schema_meta_cache = None
             self._pg_col_types_cache.clear()
             self._bool_col_names = None

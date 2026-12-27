@@ -2434,10 +2434,18 @@ TEST_READY_FILES: Mapping[str, Tuple[str, ...]] = MappingProxyType({
         'meta/tests/omni/test_omni_after_sale_service.py',
         # P2 第一百零八批（2026-12-26）：plain 超时专项（17 文件）提高 TEST_STALL_TIMEOUT 单跑复判，
         # SQLite 基线 + PG 终验双绿候选整文件登记（1 文件；plain 静态守卫，无 DB 依赖）。
-        # 另 4 个 SQLite 全绿文件（governance_authorization / package_registry_service /
-        # extension_package_install_runtime / payslip_print）PG 终验失败，受阻于 PG 侧
-        # audit_logs.cascade_root_id 缺列 / integer=boolean / 语句超时，暂不登记（明细见 §11 批 108）。
+        # 另 4 个 SQLite 全绿文件当时 PG 终验失败（audit_logs.cascade_root_id 缺列 /
+        # integer=boolean / 语句超时），已在批 109 修复并登记（见下）。
         'meta/tests/architecture/test_journey_metadata_guard.py',
+        # P2 第一百零九批（2026-12-27）：批 108 遗留 4 文件 PG 侧基础设施修复后双绿登记。
+        # PG 侧修复：测试 PG 运行表补 audit_logs 链列 + object_id/parent_object_id/user_id
+        # 放宽 TEXT（pg_test_provider._ensure_pg_runtime_tables）；布尔比较改写正则补左边界
+        # （sql_adapters._rewrite_pg_bool_compare）；print_repository JSONB variables_json
+        # 归一 JSON 文本；clone_seed 克隆窗口放开 statement_timeout（_clone_admin_cursor）。
+        'meta/tests/service/governance/test_governance_authorization.py',
+        'meta/tests/service/governance/test_package_registry_service.py',
+        'meta/tests/service/package/test_extension_package_install_runtime.py',
+        'meta/tests/service/print/test_payslip_print.py',
     ),
 
     BACKEND_SQLITE: (),

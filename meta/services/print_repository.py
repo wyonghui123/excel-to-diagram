@@ -12,6 +12,7 @@
   · 重打复用归档字节（D-PR-08），因此本层不提供「重新渲染并覆盖」的写路径。
 """
 
+import json
 from datetime import datetime
 from typing import Any, Dict, List, Optional, Tuple
 
@@ -55,12 +56,25 @@ def _now() -> str:
     return datetime.now().isoformat()
 
 
+def _normalize_row(row: Dict[str, Any]) -> Dict[str, Any]:
+    """[P2 批 109] 仓库契约：``variables_json`` 恒为 JSON 文本（与 SQLite TEXT 对齐）。
+
+    PG 把 print_templates.variables_json 建成 JSONB，psycopg2 回读时已自动解析为
+    dict；上层（print_service / 模板服务 / 测试）一律按文本 json.loads，这里统一
+    序列化回文本，避免 TypeError 与「模板变量快照不是合法 JSON」。
+    """
+    raw = row.get('variables_json')
+    if isinstance(raw, (dict, list)):
+        row['variables_json'] = json.dumps(raw, ensure_ascii=False)
+    return row
+
+
 def _rows(cursor) -> List[Dict[str, Any]]:
     if cursor is None:
         return []
     rows = cursor.fetchall()
     cols = [d[0] for d in (cursor.description or [])]
-    return [dict(zip(cols, row)) for row in rows]
+    return [_normalize_row(dict(zip(cols, row))) for row in rows]
 
 
 def _one(cursor) -> Optional[Dict[str, Any]]:
