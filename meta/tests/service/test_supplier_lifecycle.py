@@ -14,6 +14,7 @@ import os
 
 os.environ.setdefault('ALLOW_RAW_SQL', '1')
 
+from datetime import date, timedelta  # noqa: E402
 from types import SimpleNamespace  # noqa: E402
 
 import pytest
@@ -30,6 +31,7 @@ from meta.services.supplier_lifecycle_service import (
     ERROR_HAS_OPEN_COMMITMENTS,
     ERROR_REASON_REQUIRED,
     ERROR_RELATION_NOT_FOUND,
+    ERROR_TEMPORARY_VALIDITY_INVALID,
     ERROR_TRANSITION_INVALID,
     ERROR_VENDOR_ONLY,
     SupplierLifecycleError,
@@ -201,13 +203,21 @@ def _insert_party(conn, name):
 
 
 def _insert_relation(conn, party2_id, stage='registered', role='vendor',
-                     status='inactive', party1_id=1):
+                     status='inactive', party1_id=1,
+                     valid_from=None, valid_to=None):
     cursor = conn.execute(
         "INSERT INTO party_relations "
-        "(party1_id, party2_id, role, internal_mark, status, lifecycle_stage) "
-        "VALUES (?, ?, ?, 'external', ?, ?)",
-        (party1_id, party2_id, role, status, stage))
+        "(party1_id, party2_id, role, internal_mark, status, lifecycle_stage, "
+        "temporary_valid_from, temporary_valid_to) "
+        "VALUES (?, ?, ?, 'external', ?, ?, ?, ?)",
+        (party1_id, party2_id, role, status, stage, valid_from, valid_to))
     return cursor.lastrowid
+
+
+def _validity_of(ds, relation_id):
+    return ds.query(
+        'SELECT temporary_valid_from, temporary_valid_to '
+        'FROM party_relations WHERE id = ?', [relation_id])[0]
 
 
 def _stage_of(ds, relation_id):
@@ -426,6 +436,186 @@ def test_blacklist_cascades_to_same_party(env):
     assert _stage_of(ds, exited_sibling)['lifecycle_stage'] == 'exited'
     assert _stage_of(ds, unrelated)['lifecycle_stage'] == 'qualified'
     assert _stage_of(ds, customer)['lifecycle_stage'] is None
+
+
+# ── ②b 临时供应商有效期（FR-P2-03）──
+
+def _future(days):
+    return (date.today() + timedelta(days=days)).strftime('%Y-%m-%d')
+
+
+def test_grant_temporary_projects_active_and_stores_validity(env):
+    conn, ds = env
+    party = _insert_party(conn, '临甲')
+    relation = _insert_relation(conn, party, stage='prospective')
+    result = SupplierLifecycleService(ds).grant_temporary(
+        relation, valid_from=_future(0), valid_to=_future(30),
+        actor='tester', reason='小批量试单',
+        reason_code='manual_grant_temporary')
+    assert result['to_stage'] == 'temporary'
+    assert result['status'] == 'active'
+    row = _stage_of(ds, relation)
+    assert row['lifecycle_stage'] == 'temporary'
+    assert row['status'] == 'active'
+    validity = _validity_of(ds, relation)
+    assert validity['temporary_valid_from'] == _future(0)
+    assert validity['temporary_valid_to'] == _future(30)
+
+
+def test_grant_temporary_requires_valid_to(env):
+    conn, ds = env
+    party = _insert_party(conn, '临乙')
+    relation = _insert_relation(conn, party, stage='prospective')
+    with pytest.raises(SupplierLifecycleError) as error:
+        SupplierLifecycleService(ds).grant_temporary(
+            relation, actor='tester', reason='试单')
+    assert error.value.code == ERROR_TEMPORARY_VALIDITY_INVALID
+    assert _stage_of(ds, relation)['lifecycle_stage'] == 'prospective'
+
+
+def test_grant_temporary_rejects_past_valid_to(env):
+    conn, ds = env
+    party = _insert_party(conn, '临丙')
+    relation = _insert_relation(conn, party, stage='prospective')
+    with pytest.raises(SupplierLifecycleError) as error:
+        SupplierLifecycleService(ds).grant_temporary(
+            relation, valid_to=_future(-1), actor='tester', reason='试单')
+    assert error.value.code == ERROR_TEMPORARY_VALIDITY_INVALID
+
+
+def test_grant_temporary_rejects_from_after_to(env):
+    conn, ds = env
+    party = _insert_party(conn, '临丁')
+    relation = _insert_relation(conn, party, stage='prospective')
+    with pytest.raises(SupplierLifecycleError) as error:
+        SupplierLifecycleService(ds).grant_temporary(
+            relation, valid_from=_future(10), valid_to=_future(5),
+            actor='tester', reason='试单')
+    assert error.value.code == ERROR_TEMPORARY_VALIDITY_INVALID
+
+
+def test_renew_temporary_extends_expiry(env):
+    conn, ds = env
+    party = _insert_party(conn, '临戊')
+    relation = _insert_relation(conn, party, stage='temporary', status='active',
+                                valid_from=_future(0), valid_to=_future(10))
+    result = SupplierLifecycleService(ds).renew_temporary(
+        relation, valid_to=_future(40), actor='tester', reason='延长试单期')
+    assert result['to_stage'] == 'temporary'
+    validity = _validity_of(ds, relation)
+    assert validity['temporary_valid_to'] == _future(40)
+    assert validity['temporary_valid_from'] == _future(0)
+
+
+def test_renew_temporary_rejects_non_extension(env):
+    conn, ds = env
+    party = _insert_party(conn, '临己')
+    relation = _insert_relation(conn, party, stage='temporary', status='active',
+                                valid_from=_future(0), valid_to=_future(30))
+    with pytest.raises(SupplierLifecycleError) as error:
+        SupplierLifecycleService(ds).renew_temporary(
+            relation, valid_to=_future(10), actor='tester', reason='续期')
+    assert error.value.code == ERROR_TEMPORARY_VALIDITY_INVALID
+    assert _validity_of(ds, relation)['temporary_valid_to'] == _future(30)
+
+
+def test_revoke_temporary_clears_validity(env):
+    conn, ds = env
+    party = _insert_party(conn, '临庚')
+    relation = _insert_relation(conn, party, stage='temporary', status='active',
+                                valid_from=_future(0), valid_to=_future(10))
+    result = SupplierLifecycleService(ds).revoke_temporary(
+        relation, actor='tester', reason='提前结束试单',
+        reason_code='manual_revoke_temporary')
+    assert result['to_stage'] == 'prospective'
+    row = _stage_of(ds, relation)
+    assert row['lifecycle_stage'] == 'prospective'
+    assert row['status'] == 'inactive'
+    validity = _validity_of(ds, relation)
+    assert validity['temporary_valid_from'] is None
+    assert validity['temporary_valid_to'] is None
+
+
+def test_expire_temporary_rolls_back_to_prospective(env):
+    conn, ds = env
+    party = _insert_party(conn, '临辛')
+    relation = _insert_relation(conn, party, stage='temporary', status='active',
+                                valid_from=_future(-10), valid_to=_future(-1))
+    service = SupplierLifecycleService(ds)
+    assert service.expire_temporary_relations() == 1
+    row = _stage_of(ds, relation)
+    assert row['lifecycle_stage'] == 'prospective'
+    assert row['status'] == 'inactive'
+    assert row['lifecycle_reason_code'] == 'temporary_expired'
+    validity = _validity_of(ds, relation)
+    assert validity['temporary_valid_to'] is None
+    # 幂等：再跑一次无待处理行
+    assert service.expire_temporary_relations() == 0
+
+
+def test_expiring_temporary_lists_upcoming(env):
+    conn, ds = env
+    party = _insert_party(conn, '临壬')
+    _insert_relation(conn, party, stage='temporary', status='active',
+                     valid_from=_future(0), valid_to=_future(3))
+    rows = SupplierLifecycleService(ds).expiring_temporary_relations(
+        warn_days=7)
+    assert [row['temporary_valid_to'] for row in rows] == [_future(3)]
+
+
+def test_resume_temporary_keeps_stage_when_valid(env):
+    conn, ds = env
+    party = _insert_party(conn, '临癸')
+    relation = _insert_relation(conn, party, stage='suspended',
+                                valid_from=_future(0), valid_to=_future(20))
+    SupplierLifecycleService(ds).resume(relation, actor='tester')
+    row = _stage_of(ds, relation)
+    assert row['lifecycle_stage'] == 'temporary'
+    assert row['status'] == 'active'
+
+
+def test_resume_temporary_goes_prospective_when_expired(env):
+    conn, ds = env
+    party = _insert_party(conn, '临子')
+    relation = _insert_relation(conn, party, stage='suspended',
+                                valid_from=_future(-30), valid_to=_future(-1))
+    SupplierLifecycleService(ds).resume(relation, actor='tester')
+    row = _stage_of(ds, relation)
+    assert row['lifecycle_stage'] == 'prospective'
+    assert row['status'] == 'inactive'
+
+
+def test_suspend_temporary_keeps_validity(env):
+    conn, ds = env
+    party = _insert_party(conn, '临丑')
+    relation = _insert_relation(conn, party, stage='temporary', status='active',
+                                valid_from=_future(0), valid_to=_future(20))
+    SupplierLifecycleService(ds).suspend(
+        relation, actor='tester', reason='临时暂停')
+    validity = _validity_of(ds, relation)
+    assert validity['temporary_valid_to'] == _future(20)
+
+
+def test_qualify_from_temporary_clears_validity(env):
+    conn, ds = env
+    party = _insert_party(conn, '临寅')
+    relation = _insert_relation(conn, party, stage='temporary', status='active',
+                                valid_from=_future(0), valid_to=_future(20))
+    result = SupplierLifecycleService(ds).qualify(relation, actor='tester')
+    assert result['to_stage'] == 'qualified'
+    validity = _validity_of(ds, relation)
+    assert validity['temporary_valid_from'] is None
+    assert validity['temporary_valid_to'] is None
+
+
+def test_guard_rejects_direct_validity_update():
+    context = _context('party_relation', 'crud_update',
+                       {'id': 1, 'temporary_valid_to': '2027-01-01'},
+                       old_data={'role': 'vendor',
+                                 'lifecycle_stage': 'temporary'})
+    detail = _guard_error(context)
+    assert detail['rule'] == ERROR_WRITE_FORBIDDEN
+    assert detail['field_name'] == 'temporary_valid_to'
 
 
 # ── ③ 双状态轴隔离 ──

@@ -11,10 +11,14 @@ import os
 
 os.environ.setdefault('ALLOW_RAW_SQL', '1')
 
+from datetime import date, timedelta  # noqa: E402
+
 import pytest
 
 from meta.services.supplier_gate_service import (
     ERROR_RELATION_INVALID,
+    ERROR_TEMPORARY_CONTRACT_FORBIDDEN,
+    ERROR_TEMPORARY_EXPIRED,
     SupplierGateError,
     SupplierGateService,
 )
@@ -34,14 +38,19 @@ def env():
 
 
 def _relation(conn, party2_id=PARTY_SUPPLIER, stage='qualified',
-              status='active', le_org_id=None, party1_id=ORG_SELF):
+              status='active', le_org_id=None, party1_id=ORG_SELF,
+              valid_to=None):
     cursor = conn.execute(
         'INSERT INTO party_relations '
         '(party1_id, party2_id, role, internal_mark, status, '
-        ' lifecycle_stage, le_org_id) '
-        "VALUES (?, ?, 'vendor', 'external', ?, ?, ?)",
-        (party1_id, party2_id, status, stage, le_org_id))
+        ' lifecycle_stage, le_org_id, temporary_valid_to) '
+        "VALUES (?, ?, 'vendor', 'external', ?, ?, ?, ?)",
+        (party1_id, party2_id, status, stage, le_org_id, valid_to))
     return cursor.lastrowid
+
+
+def _future(days=30):
+    return (date.today() + timedelta(days=days)).isoformat()
 
 
 class _EnforceResolver:
@@ -119,6 +128,79 @@ def test_blacklisted_is_party_level(env, monkeypatch):
     with pytest.raises(SupplierGateError) as exc:
         _gate(ds).check_can_commit(party_id=PARTY_SUPPLIER)
     assert exc.value.code == 'SUPPLIER_BLACKLISTED'
+
+
+# ---------------------------------------------------------------------------
+# 临时供应商（FR-P2-03）
+# ---------------------------------------------------------------------------
+
+def test_temporary_in_validity_allowed(env):
+    conn, ds = env
+    _relation(conn, stage='temporary', valid_to=_future())
+    result = _gate(ds).check_can_commit(party_id=PARTY_SUPPLIER,
+                                        object_type='purchase_order')
+    assert result['allowed'] is True
+    assert result['stage'] == 'temporary'
+
+
+def test_temporary_expired_rejected_even_in_warn(env):
+    """到期/缺有效期属数据完整性问题，不受灰度级别影响（硬失败）。"""
+    conn, ds = env
+    _relation(conn, stage='temporary', valid_to='2026-01-01')
+    with pytest.raises(SupplierGateError) as exc:
+        _gate(ds).check_can_commit(party_id=PARTY_SUPPLIER,
+                                   object_type='purchase_order')
+    assert exc.value.code == ERROR_TEMPORARY_EXPIRED
+    assert exc.value.stage == 'temporary'
+
+
+def test_temporary_missing_validity_rejected(env):
+    conn, ds = env
+    _relation(conn, stage='temporary', valid_to=None)
+    with pytest.raises(SupplierGateError) as exc:
+        _gate(ds).check_can_commit(party_id=PARTY_SUPPLIER,
+                                   object_type='purchase_order')
+    assert exc.value.code == ERROR_TEMPORARY_EXPIRED
+
+
+def test_temporary_contract_forbidden_by_default(env):
+    conn, ds = env
+    _relation(conn, stage='temporary', valid_to=_future())
+    with pytest.raises(SupplierGateError) as exc:
+        _gate(ds).check_can_commit(party_id=PARTY_SUPPLIER,
+                                   object_type='purchase_contract')
+    assert exc.value.code == ERROR_TEMPORARY_CONTRACT_FORBIDDEN
+
+
+def test_temporary_award_to_contract_forbidden(env):
+    conn, ds = env
+    _relation(conn, stage='temporary', valid_to=_future())
+    with pytest.raises(SupplierGateError) as exc:
+        _gate(ds).check_can_commit(party_id=PARTY_SUPPLIER,
+                                   object_type='supplier_award')
+    assert exc.value.code == ERROR_TEMPORARY_CONTRACT_FORBIDDEN
+
+
+def test_temporary_contract_allowed_by_parameter(env, monkeypatch):
+    """控制参数 supplier.temporary.allow_contract=true 时放开合同类。"""
+    conn, ds = env
+    _relation(conn, stage='temporary', valid_to=_future())
+
+    import meta.core.control_parameter_service as cps
+
+    class Stub:
+        def __init__(self, ds=None):
+            pass
+
+        def resolve(self, code, dims):
+            return ('true' if code == 'supplier.temporary.allow_contract'
+                    else None)
+
+    monkeypatch.setattr(cps, 'ControlParameterResolver', Stub)
+    result = _gate(ds).check_can_commit(party_id=PARTY_SUPPLIER,
+                                        object_type='purchase_contract')
+    assert result['allowed'] is True
+    assert result['stage'] == 'temporary'
 
 
 # ---------------------------------------------------------------------------

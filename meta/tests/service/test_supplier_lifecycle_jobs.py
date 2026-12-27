@@ -49,13 +49,21 @@ def _party(conn, name):
     return cursor.lastrowid
 
 
-def _relation(conn, party2_id, stage='qualified'):
+def _relation(conn, party2_id, stage='qualified', valid_from=None,
+              valid_to=None):
     cursor = conn.execute(
         'INSERT INTO party_relations '
-        '(party1_id, party2_id, role, internal_mark, status, lifecycle_stage) '
-        "VALUES (1, ?, 'vendor', 'external', 'active', ?)",
-        (party2_id, stage))
+        '(party1_id, party2_id, role, internal_mark, status, lifecycle_stage, '
+        ' temporary_valid_from, temporary_valid_to) '
+        "VALUES (1, ?, 'vendor', 'external', 'active', ?, ?, ?)",
+        (party2_id, stage, valid_from, valid_to))
     return cursor.lastrowid
+
+
+def _stage_and_validity(ds, relation_id):
+    return ds.query(
+        'SELECT lifecycle_stage, temporary_valid_from, temporary_valid_to '
+        'FROM party_relations WHERE id = ?', [relation_id])[0]
 
 
 def _type(conn, code):
@@ -142,6 +150,50 @@ def test_blacklist_expiry_releases_and_cascades_exit(env):
     assert stage == 'exited'
 
 
+# ── ②' 临时供应商到期作业（FR-P2-03）──
+
+def _temporary(conn, name, valid_to, valid_from='2026-11-01'):
+    return _relation(conn, _party(conn, name), stage='temporary',
+                     valid_from=valid_from, valid_to=valid_to)
+
+
+def test_temporary_expiry_falls_back_and_clears_validity(env):
+    conn, ds = env
+    relation = _temporary(conn, '戊', '2026-12-01')
+
+    result = jobs.run_temporary_expiry(TODAY, data_source=ds)
+
+    assert result['expired'] == 1
+    row = _stage_and_validity(ds, relation)
+    assert row['lifecycle_stage'] == 'prospective'
+    assert row['temporary_valid_from'] is None
+    assert row['temporary_valid_to'] is None
+
+
+def test_temporary_expiry_emits_reminders_within_window(env):
+    conn, ds = env
+    expiring = _temporary(conn, '己', '2026-12-10')
+    later = _temporary(conn, '庚', '2027-06-01')
+
+    result = jobs.run_temporary_expiry(TODAY, data_source=ds)
+
+    assert result['expired'] == 0 and result['expiring'] == 1
+    assert [item['id'] for item in result['reminders']] == [expiring]
+    assert _stage_and_validity(ds, expiring)['lifecycle_stage'] == 'temporary'
+    assert _stage_and_validity(ds, later)['lifecycle_stage'] == 'temporary'
+
+
+def test_temporary_expiry_is_idempotent(env):
+    conn, ds = env
+    relation = _temporary(conn, '辛', '2026-12-01')
+
+    jobs.run_temporary_expiry(TODAY, data_source=ds)
+    second = jobs.run_temporary_expiry(TODAY, data_source=ds)
+
+    assert second['expired'] == 0
+    assert _stage_and_validity(ds, relation)['lifecycle_stage'] == 'prospective'
+
+
 # ── ③ 调度器注册 ──
 
 @pytest.mark.unit
@@ -152,6 +204,7 @@ def test_supplier_jobs_registered_in_maintenance_scheduler():
     expected = {
         'supplier_qualification_expiry': '10 5 * * *',
         'supplier_blacklist_expiry': '20 5 * * *',
+        'supplier_temporary_expiry': '30 5 * * *',
     }
     for code, cron in expected.items():
         job = by_code[code]
