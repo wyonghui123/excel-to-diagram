@@ -56,12 +56,16 @@ def migrate(db_path: Path, skip_backup: bool = False) -> bool:
     print('[v704] 开始: 回填 person_profiles → contacts')
     conn = _connect(db_path)
     inserted = 0
+    skipped_no_relation = 0
+    skipped_exists = 0
     try:
         rows = conn.execute(_SELECT_SOURCE).fetchall()
         for (profile_id, party_id, mobile, email, tenant_id, party_name) in rows:
             relation = conn.execute(
                 _SELECT_RELATION, (party_id, party_id, party_id)).fetchone()
             if not relation:
+                # 无客商关系可归属：原值保留在 person_profiles，不落 contacts
+                skipped_no_relation += 1
                 continue
             relation_id = relation[0]
             exists = conn.execute(
@@ -69,6 +73,7 @@ def migrate(db_path: Path, skip_backup: bool = False) -> bool:
                 "WHERE tenant_id = ? AND party_relation_id = ? AND party_id = ?",
                 (tenant_id, relation_id, party_id)).fetchone()
             if exists:
+                skipped_exists += 1
                 continue
             conn.execute(
                 "INSERT INTO contacts (contact_no, party_relation_id, party_id, "
@@ -78,8 +83,9 @@ def migrate(db_path: Path, skip_backup: bool = False) -> bool:
                  party_id, party_name, mobile, email, tenant_id))
             inserted += 1
         conn.commit()
-        print('[v704] 完成: 新增联系人 %d 条（来源 %d 条人员档案）'
-              % (inserted, len(rows)))
+        print('[v704] 完成: 新增联系人 %d 条（来源 %d 条人员档案；'
+              '无关系跳过 %d 条，已存在跳过 %d 条）'
+              % (inserted, len(rows), skipped_no_relation, skipped_exists))
         return True
     except Exception:
         conn.rollback()
