@@ -17,7 +17,9 @@
 
 > **v1.11（2026-12-26 同日）**：§13.19 元数据模型驱动审视（625 schema / 106 个顶层键的键位使用矩阵）—— M1 多容器 4 组（**字段只读实为 6 种**、守卫 2 容器、默认值 3 容器 + 服务兜底、校验 2 种）；M2 声明不生效 1 例（`engineering_change_line` 声明 `requires_state_machine: true` 却 0 态 0 迁移）+ 已核实 `state_field_policies` 键与 `states[].code` 无违规（大小写混用非缺陷）；M3 死键 3 个（`context_levels`/`filter_dependencies`/`conditional_required_examples`）+ 长尾键 30 个分「平台能力/实验遗留」；发现 `write_owners`（9 schema）是 S1 写路径的元数据表达但闲置。**同步更正 §13.17 S2（4→6 种、`state_field_immutability` 在顶层 `guards` 而非 transition 级）与 S3（2→3 容器）**。
 
-> 状态：**§13.13 已实施完成（2026-12-26，v1.6）；§13.15 待评审（v1.7）；§13.15.11 + §13.16 待评审（v1.8）；§13.17 待评审（v1.9）；§13.18 待拍板（v1.10）；§13.19 待评审（v1.11）**（此前：已细化待评审，v2；审视基线 main `f517a9e0`，v2 增补基线 main `f784b272`）
+> **v1.12（2026-12-26 同日）**：§13.20 元数据模型驱动审视实现方案 —— 用户拍板 **D-M1 / D-M2 / D-M3 采纳推荐项**，**D-M4 先做治本评估**：取证确认 `write_owners` 仅 9 schema + 仅静态契约消费（`org_relation_contract` / `masterdata_target_contract` / `declaration_consumers`），**运行时零强制**；O3 存量按表与 schema 交叉后真实面为 **16 个（文件,表）命中（业务 10 / 工具种子 6）**，另有 9 处属「有 states 无 transitions」（O4 下游）、5 处无 schema 系统表；附带发现 `TransitionService.apply` 仍 **fail-open**（§13.16 修正 1 的真实落点是它而非 `apply_state`）。**D-M4 结论：取「静态棘轮 + 状态列写入口单轨化」组合，不推广 `write_owners`**（避免与 `transitions` 构成第二真源）。给出 M-A..M-D 的 P1–P5 分批实施表（文件/验收/回滚/风险）。
+
+> 状态：**§13.13 已实施完成（2026-12-26，v1.6）；§13.15 待评审（v1.7）；§13.15.11 + §13.16 待评审（v1.8）；§13.17 待评审（v1.9）；§13.18 待拍板（v1.10）；§13.19 待评审（v1.11）；§13.20 实现方案（D-M1/M2/M3 已采纳，D-M4 评估完成，待实施，v1.12）**（此前：已细化待评审，v2；审视基线 main `f517a9e0`，v2 增补基线 main `f784b272`）
 > 性质：把「领域事务/业务流程级 BO 层」的单一事实缺口（状态机、状态×字段策略、冲销/转单、审批编排、确认管线、业务不变量、校验内核）细化为可实施的分批规格。
 > v2 变更：新增漂移面 SS-DTBO-6/7/8 与规则 DTBO-10/11/12、工作包 M6、§11 单一事实×元数据模型驱动审视矩阵、§12 文件级实施契约。
 > 关联：
@@ -1639,7 +1641,114 @@ validation_guards:
 | D-M1 | `state_field_policies`/`field_freezes` 如何收口 | (a) 冻结新增 + 分批迁到 `field_policies`（**推荐**）；(b) 保持双形态并存，仅加 lint 说明 |
 | D-M2 | 守卫两容器如何处理 | (a) 明确分工 + lint 报并存（**推荐**）；(b) 合并为单一容器（需迁 123 条 `guard_rule`） |
 | D-M3 | 3 个死键 | (a) 删除（**推荐**，均仅 1 个 schema）；(b) 保留并标注「平台预留」 |
-| D-M4 | O3 用 pytest 棘轮还是 `write_owners` 元数据 | (a) 先用棘轮止损，再推广 `write_owners`（**推荐**）；(b) 直接推广 `write_owners` |
+| D-M4 | O3 用 pytest 棘轮还是 `write_owners` 元数据 | (a) 先用棘轮止损，再推广 `write_owners`；(b) 直接推广 `write_owners`；**(c) 棘轮 + 状态列写入口单轨化，不推广 `write_owners`（§13.20.1 评估后推荐，取代 (a)/(b)）** |
+
+---
+
+### 13.20 元数据模型驱动审视实现方案（2026-12-26，v1.12；D-M1/M2/M3 采纳 + D-M4 治本评估）
+
+> 输入：§13.19 的 M-A..M-E 与 D-M1..D-M4。用户拍板（2026-12-26）：**D-M1 / D-M2 / D-M3 采纳推荐项**；**D-M4 先做治本评估再定路线**（13.20.1 即该评估）。本节全部为「方案待实施」，未改代码。
+
+#### 13.20.1 D-M4 治本评估：`write_owners` 推广 vs 静态棘轮 vs 状态列写入口单轨化
+
+**一、`write_owners` 现状（全库取证）**
+
+| 面 | 实测 |
+|---|---|
+| 声明形态 | `[{table, owner, entrypoints, allowed_entrypoints, readonly, reason, fields, group}]`（`declaration_schema.py:307-309` KNOWN_KEYS；`readonly` 必须 bool，`:1488-1532`） |
+| 加载 | `yaml_loader.py:4563` → `MetaObject.write_owners`（`models.py:1439 List[Dict]`） |
+| 使用面 | **9 schema**：`assignment` / `employment` / `org` / `org_entity_version` / `org_hierarchy_node` / `org_member` / `org_role_assignment` / `org_unit` / `position_hierarchy_edge` |
+| 消费方 | 全部是**静态契约**：① `org_relation_contract.py:163` / `:475-487`（canonical 对象必须声明 `entrypoints`，且 `projection_source.writer` ∈ entrypoints）；② `masterdata_target_contract.py:278/287/526-529`（`readonly` 由 `write_owners.readonly` 派生，不一致报 READONLY）；③ `declaration_consumers.py:257/270` 登记为元数据消费方 |
+| **运行时强制** | **无**。全库 grep `entrypoints`：除 `declaration_schema` 键白名单、`org_relation_contract` 契约校验、mto 迁移/测试外，**没有任何写路径（`bo_framework` / `action_executor` / `datasource.execute` / 中间件）读 `write_owners`** |
+
+结论：`write_owners` 目前 = 「声明 + lint 契约」，不是运行时门禁；把它当 O3 治本方案，前提是**先新建一套运行时 writer 身份机制**（当前平台没有「谁在写」的概念：服务直接 `ds.execute` / `ds.update`，只有 `apply_state` / `TransitionService` 是带语义的唯一写入口）。
+
+**二、O3 存量面交叉取证（本轮新增）**
+
+对 47 个含 `UPDATE <表> SET … status =` 字面量的文件（`meta/core|services|api`，排除 tests；其中 42 个不调用 `apply_state`、5 个调用），按表名与 schema 交叉（56 个 (文件,表) 命中）：
+
+| 分类 | 命中数 | 明细 | 处置含义 |
+|---|---:|---|---|
+| **A. 目标 BO 已声明 `transitions`** | **16** | 业务 10：`org_hierarchy_service`(defs/versions) · `member_account_service` + `member_identity_service`(member_identities) · `external_worker_account_service`(users) · `org_party_mirror_service`(parties) · `purchase_order_guard_service`(demand_allocations) · `sales_quotation_actions` / `task_stage` / `customer_credit/release_service`(tasks)；工具/种子 6：`bo_completeness`(3 表) · `audit_retry_worker`(audit_logs) · `seed_declaration`(number_sequences) · `seed_generator`(type_definitions) | **O3 真正的存量面**：`apply_state` 可承接，逐域迁移或登记豁免 |
+| **B. 只有 `states` 无 `transitions`** | 9 | `case_actions` · `global_assignments` · `timesheets` · `attendance_period_summaries` · `attendance_schedules` · `background_checks` · `gig_assignments` · `internal_opportunities`（9 文件各 1） | 属 O4 下游：先补 `transitions`（D-O5）才能迁 `apply_state`；当前调 `apply_state` 会被拒（`state_action.py:261-265`） |
+| **C. 无 schema 对应表** | 5 | `schema_migrations` · `task_executions` · `attachment_links` · `hu_exceptions` 等系统/队列表 | 不属 BO 状态机范畴，写守卫按表名豁免 |
+
+**三、附带发现：`TransitionService.apply` 仍是 fail-open**（`transition_service.py:78-95` `resolve()` 未声明时返回 None；`:116-126` 用调用方 `to_state` 放行）
+- `apply_state` 已在 `state_action.py:261-265` 拒绝未声明 transitions 的对象 ⇒ **§13.16 修正 1 的落点是 `TransitionService.apply`，不是 `apply_state`**。
+- 直调 `TransitionService(...).apply` 的生产调用点约 **20 处**（`handling_unit_service` ×9 · `inventory_adjustment_service` ×3 · `engineering_change_service` ×2 · `attribute_promotion_service` ×2 · `shared_service_catalog_service` · `shared_service_task_service` · `vendor_invoice_match/lifecycle` · `transport_execution_service` · `supplier_award_service` · `customer_consignment_service` · `consignment_consumption_service` · `case_remediation_task` · `document_lifecycle`）⇒ 去 fail-open 前必须逐个确认对象已声明 `transitions`（handling_unit / task / engineering_change / attribute_promotion / inventory_adjustment 等已声明）。
+
+**四、三条路线对比**
+
+| 路线 | 做法 | 改动面 | 风险 | 治本度 |
+|---|---|---|---|---|
+| A 静态棘轮（G-O3） | 扫 47 文件，按文件计数设上限（只降不升） | 1 测试 + baseline | 低 | 只止损：新增能被挡，运行时仍可绕过 |
+| B 推广 `write_owners` | 47+ schema 补 `write_owners.entrypoints` + 新建运行时写入口校验 | schema 批量声明 + **新建 writer 身份机制** + 存量 16 处改 | 中高 | 名义治本，实为**第二真源**（`transitions` 管合法迁移、`write_owners` 管合法写手）；且 `entrypoints` 是「模块名」粒度，而合法写手是 `apply_state`（函数级），**语义错配** |
+| **C 状态列写入口单轨化**（推荐） | ① `TransitionService.apply` 去 fail-open；② 在 `datasource.execute` 收口点加「状态列写入守卫」：命中 `UPDATE <表> SET <state_field>=` 且该表 BO 已声明 `transitions` 且**不在** `apply_state` / `TransitionService` 上下文内 → 抛 `E_STATUS_WRITE_BYPASS`（上下文用 `contextvars` 标记；豁免进 `meta/config/domain_tx_bo_governance.yaml` 的 `status_write.exemptions`，带 owner/reason/expires_on）；③ 存量 16 处按域迁 `apply_state` 或进豁免 | 1 守卫模块 + 2 处钩子（`transition_service` 设上下文、`datasource.execute` 校验）+ 16 处迁移 | 中（每次 `UPDATE` 多一次廉价判定；白名单要覆盖种子/迁移/队列/工具） | **是**：直接堵「绕过 `apply_state` 改状态」，与 O3 同语义；与 `transitions` 同一真源，不新增概念 |
+
+**五、D-M4 结论（取代 §13.19.7 原选项表述）**
+- 取 **「A + C」组合**，**不取 B**：`write_owners` 维持现状 9 schema（org/masterdata 契约用途），不推广到 status。
+- 分期（并入 H 批）：
+  - **M-E1**（H3 内）= G-O3 静态棘轮（止损，低风险）；
+  - **M-E2** = `TransitionService.apply` 去 fail-open（补测试锁住；先核对 ~20 个直调点对象均有 `transitions`）；
+  - **M-E3** = `datasource.execute` 状态列写守卫（运行时治本，带开关 `status_write.enabled` 默认 true）；
+  - **M-E4** = 存量 16 处按域迁移/豁免（B 类 9 处依赖 O4 补 `transitions`，随 D-O5 批推进）。
+- 验收：
+  - M-E1：`python -m meta.tools.domain_tx_bo_gate --strict` 全绿 + 新棘轮测试（基线 47 文件 / 16 表，只降不升）；
+  - M-E2：单测——构造无 `transitions` 对象调 `TransitionService.apply(to_state=...)` 必须抛 `E_TRANSITION_NOT_ALLOWED`；`apply_state` 行为不变（既有测试全绿）；
+  - M-E3：单测——上下文外 `ds.execute("UPDATE members SET status='x' WHERE id=1")` 抛 `E_STATUS_WRITE_BYPASS`；`apply_state` 内正常；豁免表（`schema_migrations` / `task_executions` / `attachment_links` / `audit_logs` 等）放行；`--strict` 下过期豁免 = ERROR；
+  - M-E4：每域迁移后 `status_write.exemptions` 条目减少；域测试全绿。
+- 回滚：每期独立 commit；M-E2 若触发现有直调失败，用迁移期开关 `allow_undeclared_transitions`（带 expires_on，`--strict` 下过期即 ERROR）；M-E3 紧急可置 `status_write.enabled: false`。
+- 风险：M-E3 需注意性能（仅在 SQL 首词为 `UPDATE` 且 `SET` 后含 `<state_field>` 时解析表名，表名→BO 映射做缓存）；不要误伤通用 CRUD（CRUD 更新不写 `status` 时不受影响；写 status 且该 BO 声明了 `transitions` 的，本来就该走 `apply_state`——若 CRUD 路径存在合法直写场景，须进豁免并写 reason）。
+
+#### 13.20.2 M-A：`state_field_policies` / `field_freezes` 冻结新增 + 分批迁移（采纳 D-M1(a)）
+
+- 现状与可行性：`field_policy_model.py` 已将 `state_field_policies`（`SOURCE_STATE_MATRIX`）与 `field_policies`（列表形态）**归一到同一 `NormalizedFieldPolicy`**（`:108-117` 读 `{state: {readonly/hidden/required}}`；`:249-253` 校验 `effect ∈ {hidden, readonly, required}`）⇒ 两种形态语义等价、迁移是 **schema 文本重写**，不改运行时内核。
+- 实施：
+  1. **冻结新增**：`lint_metamodel.py --field-policies` 新增判定——`state_field_policies` / `field_freezes` 出现在**不在基线**的 schema → ERROR。基线进 `meta/config/domain_tx_bo_baselines.yaml` 新段 `meta_legacy_containers`（69 + 8 条，带 owner/expires_on，只减不增）。规则归属独立 lint（不塞进 DTBO 规则集，避免 `RULES` 常量扩面）。
+  2. **迁移批次**（每批：schema 文本重写 → 等价性测试 → `lint_metamodel --field-policies` + `domain_tx_bo_gate --strict` + `test_state_field_policy_all.py`）：
+     - 批 1（试点 1–2 个）：验证映射规则 `state_field_policies: {state: {readonly: [a,b], hidden: [c], required: [d]}}` → `field_policies: [{id, fields: [...], when: {state: [state]}, effect: readonly}]`（hidden/required 同理；`allow_override` 缺省）；
+     - 批 2–4：按域（财务费控 → 销售/采购/库存 → HR/组织/其余），每批 ≤20 schema；
+     - `field_freezes`（8 schema）：`{fields, when, effect, rule}` → `field_policies`（`id` 用原 `rule` 值保留可追溯）。
+  3. **等价性测试**（新增 `meta/tests/declaration/test_field_policy_container_equivalence.py`）：对每个迁移对象取 `states × fields` 笛卡尔积，迁移前后 `FieldPolicyEngine` 求值结果必须完全一致；迁移完成的 schema 不得再出现旧容器键。
+- 验收：`python -m meta.tools.lint_metamodel --field-policies`、`python d:/filework/test.py --file meta/tests/declaration/test_field_policy_consistency.py`、`--file meta/tests/service/state/test_state_field_policy_all.py`、`python -m meta.tools.domain_tx_bo_gate --strict`。
+- 回滚：逐批 revert schema；冻结规则误伤则补基线条目（需审批字段）。
+- 风险：低。注意 `state_field_policies` 的大写状态码（如 `SUBMITTED`）必须原样保留到 `when.state` 列表，不得改写大小写。
+
+#### 13.20.3 M-B：守卫两容器分工 + lint 报并存（采纳 D-M2(a)）
+
+- 规范（写入 `meta/schemas/README.md` / 声明规范）：`guards`（`{name, actions, params}`，89 schema / 167 条）= **具名可复用守卫**（跨对象复用、分发器按 `name` 执行）；`validation_guards`（`{type: guard_rule, ...}`，51 schema / 123 条）= **对象内校验规则**。新增守卫：跨对象复用 → `guards`；对象内一次性规则 → `validation_guards`。
+- lint：`metadata_model_lint.py`（CLI `--json`，退出码 0/1）新增规则（L-M 系列下一号）：同一 BO 同时声明 `guards` 与 `validation_guards` → WARN 级报告（不阻断；清单作为后续评估输入，不自动迁移）。需要基线时进 `meta/config/model_health_baseline.json`（H2 工具产物）。
+- 验收：`python -m meta.tools.metadata_model_lint --json` 退出码 0；`python d:/filework/test.py --file meta/tests/declaration/test_metadata_model_lint.py`。
+- 回滚：revert；WARN 不影响退出码。
+- 风险：低（纯规范 + 报告）。
+
+#### 13.20.4 M-C：删 3 个死键（采纳 D-M3(a)）
+
+- 目标键：`context_levels`（`hierarchies`）· `filter_dependencies`（`hierarchies`）· `conditional_required_examples`（`business_object`）。
+- 改动：① 删除 schema 中 3 键；② 删除 `declaration_schema.py` KNOWN_KEYS 对应项（若有）；③ 检查 `lint_metamodel.py` / `platform_check.py` 是否引用；④ schema 变动后 `python -m meta.tools.rule_catalog --write` 重生 `rule_catalog.json`。
+- 验收：`python -m meta.tools.domain_tx_bo_gate --strict`、`python -m meta.tools.metadata_gate --steps domain_tx_bo_gate`、`python d:/filework/test.py --file meta/tests/declaration/test_declaration_loader.py`。
+- 回滚：revert commit。风险：低。
+
+#### 13.20.5 M-D：`engineering_change_line` 处置（推荐：删 `requires_state_machine`）
+
+- 事实：`engineering_change_line` 声明 `requires_state_machine: true` 但 0 态 0 迁移（`engineering_change` 6 态 5 迁移、`task` 11 态 24 迁移，均正常）。
+- 处置：删 `engineering_change_line.yaml` 的 `requires_state_machine: true`（明细行对象状态由头对象 `engineering_change` 承载）；`state_machine_guard.py` 是消费者，删除后该对象不再被要求状态机。备选：补 `states`/`transitions`（成本高、业务语义不明，需域 owner）。
+- 验收：`python d:/filework/test.py --file meta/tests/declaration/test_state_machine_contract.py`、`python -m meta.tools.domain_tx_bo_gate --strict`。
+- 回滚：revert。风险：低。
+
+#### 13.20.6 实施批次与交接（M 系列）
+
+| 批 | 内容 | 主要文件 | 验收命令 | 回滚 | 风险 |
+|---|---|---|---|---|---|
+| **P1**（规范/清理） | M-C 删 3 死键 + M-D 删 `requires_state_machine` + M-B lint 规则 | 3 schema（`hierarchies` / `business_object` / `engineering_change_line`）+ `declaration_schema.py` + `metadata_model_lint.py` + 声明规范文档 | `domain_tx_bo_gate --strict`；`metadata_model_lint --json`；`test.py --file meta/tests/declaration/test_metadata_model_lint.py` | revert | 低 |
+| **P2**（冻结 + 棘轮） | M-A 冻结新增（`state_field_policies`/`field_freezes` 基线 69+8）+ M-E1 G-O3 棘轮（47 文件 / 16 表） | `lint_metamodel.py` + `domain_tx_bo_baselines.yaml` 新段 + 新棘轮测试 `meta/tests/service/.../test_status_write_ratchet.py` | `lint_metamodel --field-policies`；`domain_tx_bo_gate --strict`；新棘轮测试 | revert | 低 |
+| **P3**（去 fail-open） | M-E2 `TransitionService.apply` 未声明 transitions 即拒 + 测试；核对 ~20 个直调点对象 | `meta/core/transition_service.py` + 相关域测试 | `test.py --file meta/tests/unit/test_transition_engine.py`；`--file meta/tests/service/transition/test_transition_all.py`；`--file meta/tests/service/state/test_state_transition_all.py` | revert 或迁移期开关 `allow_undeclared_transitions`（带 expires_on） | 中 |
+| **P4**（运行时守卫 + 迁移） | M-E3 `datasource.execute` 状态列写守卫 + `status_write.exemptions`；M-E4 存量 16 处按域迁 `apply_state` / 豁免 | 新 `meta/core/status_write_guard.py` + `meta/core/datasource.py` 钩子 + `meta/core/transition_service.py`（设上下文）+ `domain_tx_bo_governance.yaml` 新段（需同步 `_ALLOWED_CONFIG_KEYS`）+ 10 个业务文件 | 守卫单测；`domain_tx_bo_gate --strict`；受影响域测试 | 开关 `status_write.enabled: false`；revert | 中 |
+| **P5**（容器迁移） | M-A 迁移 `state_field_policies`（69）+ `field_freezes`（8）→ `field_policies`（按域 4 批）+ 等价性测试 | 77 schema + 新测试 `test_field_policy_container_equivalence.py` | `lint_metamodel --field-policies`；`test_state_field_policy_all.py`；`test_field_policy_consistency.py`；`domain_tx_bo_gate --strict` | 逐批 revert | 低 |
+
+依赖与顺序：P1 可立即做（无依赖）；P2 与 P1 并行；P3 先于 P4；P4 的 M-E4 对 B 类 9 处依赖 O4/D-O5 补 `transitions`；P5 独立可随时推进（建议 P1 后先做批 1 试点）。
+与 H 批（§13.15.11）的关系：P2 的 G-O3 = H3 的 G-O3（同一测试，不重复建）；P1 的 M-B lint 建议并入 H2 `model_health_check` 输出；P4 的运行时守卫是 H 批之外的新增层（H 批只做静态检查）。
+
 
 
 
