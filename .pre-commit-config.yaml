@@ -309,7 +309,9 @@ repos:
         language: system
         pass_filenames: false
         files: ^(meta/.*\.py|meta/tests/service/tenant/.*\.json)$
-        stages: [pre-commit, pre-push]
+        # [AIE-05 2026-12-27] 移出 pre-commit：两钩子内部调 test.py，每次提交各耗
+        # 2.6~8.3 分钟（见 docs/specs/spec-agent-iteration-efficiency-2026-12-27.md）。
+        stages: [pre-push]
 
       # 11b. 租户静态盲区护栏（动态表名 / JOIN 租户表 / 直连 sqlite3；WP2 补盲）。
       - id: tenant-blindspot-guard
@@ -318,7 +320,7 @@ repos:
         language: system
         pass_filenames: false
         files: ^(meta/.*\.py|meta/tests/service/tenant/.*\.json)$
-        stages: [pre-commit, pre-push]
+        stages: [pre-push]
 
       # 12. 测试资产增量门禁：只看本次改动文件，历史问题由 baseline 冻结；
       #     比 CI 全量（--fail-on high）更严：medium 也拦（skip 无 reason / 弱断言等
