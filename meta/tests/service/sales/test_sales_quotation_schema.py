@@ -115,7 +115,10 @@ def test_header_policies_and_cascade():
     assert schema['deletion_policy']['mode'] == 'cascade'
     assert 'sales_quotation_lines' in schema['deletion_policy']['cascade_delete']
     assert schema['org_scope']['field'] == 'sales_org_id'
-    assert schema['numbering']['no_field'] == 'quote_no'
+    # [B11 2026-12-25] 取号单源迁入 document.numbering（编号规则在 seeds.numbering）
+    assert schema['document']['numbering']['id'] == 'sq'
+    assert schema['document']['number_field'] == 'quote_no'
+    assert schema['seeds']['numbering']['pattern']
     # valid_to 不能进 readonly：renew 需要写
     # [R2 2026-11-21] 矩阵走单一归一模型（旧 state_field_policies 已并入列表语法）。
     from meta.core.field_policy_model import (
