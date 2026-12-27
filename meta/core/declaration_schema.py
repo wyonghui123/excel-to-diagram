@@ -53,9 +53,9 @@ _BO_KEYS = frozenset({
     "semantics", "ui_badge", "ui_view_config", "ui_view_configs",
     # 关联 / 层级 / 维度
     "associations", "hierarchy", "hierarchies", "hierarchy_paths",
-    "hierarchy_scopes", "context", "context_levels", "cascade_select",
+    "hierarchy_scopes", "context", "cascade_select",
     "dimensions", "dimension_bindings", "dimension_object_mappings",
-    "dimension_priority", "filter_dependencies", "api_mappings",
+    "dimension_priority", "api_mappings",
     "combination_policy", "category_config", "analytical_model",
     # 删除 / 审计 / 权限 / 导入导出
     "deletability", "addability", "deletion_policy", "audit", "audit_levels",
@@ -73,7 +73,7 @@ _BO_KEYS = frozenset({
     # [B1 2026-12-15] 行对象状态迁移由抬头持有（business_document_line 禁止 transitions）
     "line_transitions",
     "revision_policy", "document", "doc_effect",
-    "field_policies", "conditional_required_examples", "metrics",
+    "field_policies", "metrics",
     # [CAP-32 2026-12-01] 状态×字段冻结声明（field_freeze 消费）
     "field_freezes",
     # 组织口径 / 取号 / 审批 / 来源策略 / 任务运行

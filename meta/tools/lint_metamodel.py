@@ -1161,6 +1161,30 @@ def lint_field_policies(role_codes=None):
     return violations, scanned, report
 
 
+def lint_guard_containers(docs=None):
+    """[D-M2/M-B 2026-12-27] 守卫两容器并存报告（WARN，不阻断，DTBO §13.20.3）。
+
+    规范：`guards`（{name, actions, params}）= 具名可复用守卫（跨对象复用，按 name 分发）；
+    `validation_guards`（{type: guard_rule, ...}）= 对象内校验规则。
+    同一 BO 同时声明两者只报 WARN，作为后续评估输入，不自动迁移。
+    返回 (warnings, scanned)。
+    """
+    warnings = []
+    scanned = 0
+    for label, raw in _iter_raw_docs(docs):
+        if not isinstance(raw, dict) or not raw.get("id"):
+            continue
+        scanned += 1
+        guards = raw.get("guards") or []
+        vguards = raw.get("validation_guards") or []
+        if guards and vguards:
+            warnings.append((label, "guards+validation_guards",
+                             "同时声明 guards(%d) 与 validation_guards(%d)：具名可复用"
+                             "守卫用 guards，对象内一次性规则用 validation_guards"
+                             % (len(guards), len(vguards))))
+    return warnings, scanned
+
+
 def _iter_raw_docs(docs=None):
     """产出 (label, raw)：缺省扫描 meta/schemas（跳过 _ 前缀与无效文档）。"""
     if docs is not None:
@@ -2274,10 +2298,13 @@ def main() -> int:
                         help="B17 规则 ID 入 YAML lint（格式/唯一性/previous_ids/action_ref/快照）")
     parser.add_argument("--org-domain", action="store_true",
                         help="组织域策略/枚举/schema 引用门禁（OD-P0）")
+    parser.add_argument("--guard-containers", action="store_true",
+                        help="守卫两容器并存报告（WARN，不阻断；guards vs validation_guards）")
     parser.add_argument("--all", action="store_true",
                         help="全部已实现 lint（relations + actions + permissions + "
                              "doc-flow + field-policies + capabilities + ui-config + "
-                             "keys + field-sets + master-data + numbering + rule-ids + org-domain）")
+                             "keys + field-sets + master-data + numbering + rule-ids + "
+                             "org-domain + guard-containers）")
     args = parser.parse_args()
 
     # 无参数时默认执行全部已实现项，便于直接 `python meta/tools/lint_metamodel.py`
@@ -2285,7 +2312,7 @@ def main() -> int:
         args.relations or args.actions or args.permissions or args.doc_flow
         or args.field_policies or args.capabilities or args.ui_config or args.keys
         or args.field_sets or args.master_data or args.numbering or args.rule_ids
-        or args.org_domain
+        or args.org_domain or args.guard_containers
     )
 
     failed = False
@@ -2411,6 +2438,14 @@ def main() -> int:
         print("[rule-ids] %d rule id(s) scanned, %d violation(s)"
               % (scanned, len(violations)))
         failed = failed or bool(violations)
+
+    if run_all or args.guard_containers:
+        warnings, gscanned = lint_guard_containers()
+        for file_label, where, reason in warnings:
+            print("[guard-containers] WARN %s :: %s — %s"
+                  % (file_label, where, reason))
+        print("[guard-containers] %d schema(s) scanned, %d warning(s)"
+              % (gscanned, len(warnings)))
 
     return 1 if failed else 0
 
