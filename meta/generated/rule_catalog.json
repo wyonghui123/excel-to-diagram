@@ -8,8 +8,8 @@
     "snapshot": "meta/schemas/.rule_ids_snapshot.json"
   },
   "summary": {
-    "total": 2041,
-    "catalog_digest": "7d0e2879509833f0fe1810c672767f0efa3966a81120ae2f6d2db149dcfaa831",
+    "total": 2046,
+    "catalog_digest": "86a815f224bbf70109ebf687f9a7e42eaa5d6196a787047de35ee10e5d4d4ff1",
     "by_kind": {
       "action": 280,
       "approval": 31,
@@ -20,7 +20,7 @@
       "guard": 123,
       "numbering": 56,
       "state_field_policy": 460,
-      "state_transition": 517,
+      "state_transition": 522,
       "validation": 10,
       "validations": 15
     },
@@ -29,7 +29,7 @@
       "hcm": 267,
       "inventory": 278,
       "manufacturing": 81,
-      "other": 876,
+      "other": 881,
       "platform": 64,
       "procurement": 170,
       "retail": 57,
@@ -38,10 +38,10 @@
     "by_status": {
       "bypassable": 103,
       "declared_only": 7,
-      "enforced": 1931
+      "enforced": 1936
     },
     "by_layer": {
-      "L1_platform_schema": 2041
+      "L1_platform_schema": 2046
     }
   },
   "rules": [
@@ -17442,7 +17442,7 @@
         "subject": "feat(dtbo): P5 批2 全量迁移 state_field_policies→field_policies + field_freezes 裁定保留"
       },
       "bypass": [
-        "status_update@meta/services/purchase_order_guard_service.py:1008"
+        "status_update@meta/services/purchase_order_guard_service.py:1043"
       ]
     },
     {
@@ -17485,7 +17485,7 @@
         "subject": "feat(dtbo): P5 批2 全量迁移 state_field_policies→field_policies + field_freezes 裁定保留"
       },
       "bypass": [
-        "status_update@meta/services/purchase_order_guard_service.py:1008"
+        "status_update@meta/services/purchase_order_guard_service.py:1043"
       ]
     },
     {
@@ -28948,10 +28948,10 @@
         "meta/tests/service/deletion/test_deletion_service.py"
       ],
       "last_change": {
-        "commit": "47ec9e74",
-        "date": "2026-12-24",
+        "commit": "d5e6ffc1",
+        "date": "2026-12-27",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(meta): 领域事务 BO 状态目录与状态常量单源 M1（DTBO-03/04）"
+        "subject": "feat(meta): 供应商品类与授权元数据及迁移 (W0)"
       }
     },
     {
@@ -28988,10 +28988,10 @@
         "meta/tests/service/transition/test_transition_all.py"
       ],
       "last_change": {
-        "commit": "47ec9e74",
-        "date": "2026-12-24",
+        "commit": "d5e6ffc1",
+        "date": "2026-12-27",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(meta): 领域事务 BO 状态目录与状态常量单源 M1（DTBO-03/04）"
+        "subject": "feat(meta): 供应商品类与授权元数据及迁移 (W0)"
       }
     },
     {
@@ -29028,10 +29028,10 @@
         "meta/tests/service/transition/test_transition_all.py"
       ],
       "last_change": {
-        "commit": "47ec9e74",
-        "date": "2026-12-24",
+        "commit": "d5e6ffc1",
+        "date": "2026-12-27",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(meta): 领域事务 BO 状态目录与状态常量单源 M1（DTBO-03/04）"
+        "subject": "feat(meta): 供应商品类与授权元数据及迁移 (W0)"
       }
     },
     {
@@ -36087,10 +36087,10 @@
         "meta/tests/service/deletion/test_deletion_service.py"
       ],
       "last_change": {
-        "commit": "ec5ae8be",
-        "date": "2026-12-25",
+        "commit": "a9f285d5",
+        "date": "2026-12-27",
         "author": "Dev Agent (V061 staging)",
-        "subject": "fix(dtbo): M7 存量台账清零（冲销/审批/字段策略/状态常量/守卫声明）"
+        "subject": "feat(supplier): 临时供应商有效期元数据与迁移"
       }
     },
     {
@@ -36124,10 +36124,10 @@
         "meta/tests/architecture/test_domain_rule_id_guards.py"
       ],
       "last_change": {
-        "commit": "ec5ae8be",
-        "date": "2026-12-25",
+        "commit": "a9f285d5",
+        "date": "2026-12-27",
         "author": "Dev Agent (V061 staging)",
-        "subject": "fix(dtbo): M7 存量台账清零（冲销/审批/字段策略/状态常量/守卫声明）"
+        "subject": "feat(supplier): 临时供应商有效期元数据与迁移"
       }
     },
     {
@@ -36161,10 +36161,10 @@
         "meta/tests/architecture/test_domain_rule_id_guards.py"
       ],
       "last_change": {
-        "commit": "ec5ae8be",
-        "date": "2026-12-25",
+        "commit": "a9f285d5",
+        "date": "2026-12-27",
         "author": "Dev Agent (V061 staging)",
-        "subject": "fix(dtbo): M7 存量台账清零（冲销/审批/字段策略/状态常量/守卫声明）"
+        "subject": "feat(supplier): 临时供应商有效期元数据与迁移"
       }
     },
     {
@@ -36201,10 +36201,10 @@
         "meta/tests/service/transition/test_transition_all.py"
       ],
       "last_change": {
-        "commit": "ec5ae8be",
-        "date": "2026-12-25",
+        "commit": "a9f285d5",
+        "date": "2026-12-27",
         "author": "Dev Agent (V061 staging)",
-        "subject": "fix(dtbo): M7 存量台账清零（冲销/审批/字段策略/状态常量/守卫声明）"
+        "subject": "feat(supplier): 临时供应商有效期元数据与迁移"
       }
     },
     {
@@ -36217,11 +36217,11 @@
       "status": "enforced",
       "domain": "other",
       "layer": "L1_platform_schema",
-      "fingerprint": "0de106bee09ccd2e44891fe3510fdbbb40f954309c35e68655dd0be38d967648",
+      "fingerprint": "9c15eb93402d64366851867f1edfbceb2d54a3f3746967643062e6beea1aff82",
       "summary": {
         "name": "提交供应商准入",
         "type": "state_transition",
-        "action_ref": "approve_registration",
+        "action_ref": "party_relation:approve_registration",
         "state_field": "lifecycle_stage",
         "from_states": [
           "registered"
@@ -36241,10 +36241,10 @@
         "meta/tests/service/transition/test_transition_all.py"
       ],
       "last_change": {
-        "commit": "ec5ae8be",
-        "date": "2026-12-25",
+        "commit": "a9f285d5",
+        "date": "2026-12-27",
         "author": "Dev Agent (V061 staging)",
-        "subject": "fix(dtbo): M7 存量台账清零（冲销/审批/字段策略/状态常量/守卫声明）"
+        "subject": "feat(supplier): 临时供应商有效期元数据与迁移"
       }
     },
     {
@@ -36252,20 +36252,21 @@
       "object_id": "party_relation",
       "kind": "state_transition",
       "schema": "party_relation.yaml",
-      "path": "rules[6]",
+      "path": "rules[11]",
       "enabled": true,
       "status": "enforced",
       "domain": "other",
       "layer": "L1_platform_schema",
-      "fingerprint": "0a124fe162eb6b528849012e06c01e581210ed41d4e67e21bd2e3880cf69e98a",
+      "fingerprint": "467ce05fb98d7b36082a6a90bc285483b6bc72cce1024ede759a4f7e852bdce6",
       "summary": {
         "name": "供应商拉黑",
         "type": "state_transition",
-        "action_ref": "blacklist",
+        "action_ref": "party_relation:blacklist",
         "state_field": "lifecycle_stage",
         "from_states": [
           "registered",
           "prospective",
+          "temporary",
           "qualified",
           "suspended"
         ],
@@ -36284,10 +36285,10 @@
         "meta/tests/service/transition/test_transition_all.py"
       ],
       "last_change": {
-        "commit": "ec5ae8be",
-        "date": "2026-12-25",
+        "commit": "a9f285d5",
+        "date": "2026-12-27",
         "author": "Dev Agent (V061 staging)",
-        "subject": "fix(dtbo): M7 存量台账清零（冲销/审批/字段策略/状态常量/守卫声明）"
+        "subject": "feat(supplier): 临时供应商有效期元数据与迁移"
       }
     },
     {
@@ -36324,10 +36325,10 @@
         "meta/tests/service/transition/test_transition_all.py"
       ],
       "last_change": {
-        "commit": "ec5ae8be",
-        "date": "2026-12-25",
+        "commit": "a9f285d5",
+        "date": "2026-12-27",
         "author": "Dev Agent (V061 staging)",
-        "subject": "fix(dtbo): M7 存量台账清零（冲销/审批/字段策略/状态常量/守卫声明）"
+        "subject": "feat(supplier): 临时供应商有效期元数据与迁移"
       }
     },
     {
@@ -36335,20 +36336,21 @@
       "object_id": "party_relation",
       "kind": "state_transition",
       "schema": "party_relation.yaml",
-      "path": "rules[7]",
+      "path": "rules[12]",
       "enabled": true,
       "status": "enforced",
       "domain": "other",
       "layer": "L1_platform_schema",
-      "fingerprint": "11ae5ed2647b7a13d4b29d09e7f3c8ec51aa5b6d3a9da80b4cd999a03456d677",
+      "fingerprint": "011236d636cd583f5cf7896ccf91bdf49f13601c7f7e12936874307c7cfc69b7",
       "summary": {
         "name": "供应商退出",
         "type": "state_transition",
-        "action_ref": "exit",
+        "action_ref": "party_relation:exit",
         "state_field": "lifecycle_stage",
         "from_states": [
           "registered",
           "prospective",
+          "temporary",
           "qualified",
           "suspended",
           "blacklisted"
@@ -36368,10 +36370,50 @@
         "meta/tests/service/transition/test_transition_all.py"
       ],
       "last_change": {
-        "commit": "ec5ae8be",
-        "date": "2026-12-25",
+        "commit": "a9f285d5",
+        "date": "2026-12-27",
         "author": "Dev Agent (V061 staging)",
-        "subject": "fix(dtbo): M7 存量台账清零（冲销/审批/字段策略/状态常量/守卫声明）"
+        "subject": "feat(supplier): 临时供应商有效期元数据与迁移"
+      }
+    },
+    {
+      "id": "party_relation:state_transition:grant_vendor_temporary",
+      "object_id": "party_relation",
+      "kind": "state_transition",
+      "schema": "party_relation.yaml",
+      "path": "rules[4]",
+      "enabled": true,
+      "status": "enforced",
+      "domain": "other",
+      "layer": "L1_platform_schema",
+      "fingerprint": "186e7c449f3a94b15442f6d4b69fc0d22892f3fdd17bc314bdab23a0e33b8ccc",
+      "summary": {
+        "name": "授予临时供应商资格",
+        "type": "state_transition",
+        "action_ref": "party_relation:grant_temporary",
+        "state_field": "lifecycle_stage",
+        "from_states": [
+          "prospective"
+        ],
+        "to_state": "temporary",
+        "triggers": [
+          "before_update"
+        ]
+      },
+      "consumers": [
+        "meta/core/state_action.py:apply_state",
+        "meta/core/transition_service.py:TransitionService",
+        "meta/core/rule_executor.py:StateTransitionExecutor"
+      ],
+      "tests": [
+        "meta/tests/service/state/test_state_transition_all.py",
+        "meta/tests/service/transition/test_transition_all.py"
+      ],
+      "last_change": {
+        "commit": "a9f285d5",
+        "date": "2026-12-27",
+        "author": "Dev Agent (V061 staging)",
+        "subject": "feat(supplier): 临时供应商有效期元数据与迁移"
       }
     },
     {
@@ -36384,14 +36426,15 @@
       "status": "enforced",
       "domain": "other",
       "layer": "L1_platform_schema",
-      "fingerprint": "8309a6a36a0f8f6e621ba1e907d58e200e956f0f2d863c9445cf979fef9584e2",
+      "fingerprint": "fc58c148f9cc4ea495c33456f77347574af95b44b3b4eb9bfdccaadf43eb1f7c",
       "summary": {
         "name": "供应商准入通过",
         "type": "state_transition",
-        "action_ref": "qualify",
+        "action_ref": "party_relation:qualify",
         "state_field": "lifecycle_stage",
         "from_states": [
-          "prospective"
+          "prospective",
+          "temporary"
         ],
         "to_state": "qualified",
         "triggers": [
@@ -36408,10 +36451,10 @@
         "meta/tests/service/transition/test_transition_all.py"
       ],
       "last_change": {
-        "commit": "ec5ae8be",
-        "date": "2026-12-25",
+        "commit": "a9f285d5",
+        "date": "2026-12-27",
         "author": "Dev Agent (V061 staging)",
-        "subject": "fix(dtbo): M7 存量台账清零（冲销/审批/字段策略/状态常量/守卫声明）"
+        "subject": "feat(supplier): 临时供应商有效期元数据与迁移"
       }
     },
     {
@@ -36419,16 +36462,16 @@
       "object_id": "party_relation",
       "kind": "state_transition",
       "schema": "party_relation.yaml",
-      "path": "rules[8]",
+      "path": "rules[13]",
       "enabled": true,
       "status": "enforced",
       "domain": "other",
       "layer": "L1_platform_schema",
-      "fingerprint": "5cfffd6c7961c2c781f3eb296fa88b91fee044409fb03be6b3aaf72b6561b807",
+      "fingerprint": "3e9f90a44d52351fb3f26e106b73821566937009bc4a81a8af1b3b91fcadf667",
       "summary": {
         "name": "供应商再准入",
         "type": "state_transition",
-        "action_ref": "reapply",
+        "action_ref": "party_relation:reapply",
         "state_field": "lifecycle_stage",
         "from_states": [
           "exited"
@@ -36448,14 +36491,14 @@
         "meta/tests/service/transition/test_transition_all.py"
       ],
       "last_change": {
-        "commit": "ec5ae8be",
-        "date": "2026-12-25",
+        "commit": "a9f285d5",
+        "date": "2026-12-27",
         "author": "Dev Agent (V061 staging)",
-        "subject": "fix(dtbo): M7 存量台账清零（冲销/审批/字段策略/状态常量/守卫声明）"
+        "subject": "feat(supplier): 临时供应商有效期元数据与迁移"
       }
     },
     {
-      "id": "party_relation:state_transition:resume_vendor",
+      "id": "party_relation:state_transition:renew_vendor_temporary",
       "object_id": "party_relation",
       "kind": "state_transition",
       "schema": "party_relation.yaml",
@@ -36464,11 +36507,51 @@
       "status": "enforced",
       "domain": "other",
       "layer": "L1_platform_schema",
-      "fingerprint": "5cd4073ac0af772623f16df776980a1adc5125a7d2d4b39267c3ee43c73b7297",
+      "fingerprint": "601da448fe7c20e0bb680b3bc2956ceeed05e4041739b62ebc5903675958f8be",
+      "summary": {
+        "name": "续期临时供应商资格",
+        "type": "state_transition",
+        "action_ref": "party_relation:renew_temporary",
+        "state_field": "lifecycle_stage",
+        "from_states": [
+          "temporary"
+        ],
+        "to_state": "temporary",
+        "triggers": [
+          "before_update"
+        ]
+      },
+      "consumers": [
+        "meta/core/state_action.py:apply_state",
+        "meta/core/transition_service.py:TransitionService",
+        "meta/core/rule_executor.py:StateTransitionExecutor"
+      ],
+      "tests": [
+        "meta/tests/service/state/test_state_transition_all.py",
+        "meta/tests/service/transition/test_transition_all.py"
+      ],
+      "last_change": {
+        "commit": "a9f285d5",
+        "date": "2026-12-27",
+        "author": "Dev Agent (V061 staging)",
+        "subject": "feat(supplier): 临时供应商有效期元数据与迁移"
+      }
+    },
+    {
+      "id": "party_relation:state_transition:resume_vendor",
+      "object_id": "party_relation",
+      "kind": "state_transition",
+      "schema": "party_relation.yaml",
+      "path": "rules[8]",
+      "enabled": true,
+      "status": "enforced",
+      "domain": "other",
+      "layer": "L1_platform_schema",
+      "fingerprint": "e1683eca09598d9eb3907398d37149c8a9babd77566f899d11797f54c16005af",
       "summary": {
         "name": "恢复供应商合作",
         "type": "state_transition",
-        "action_ref": "resume",
+        "action_ref": "party_relation:resume",
         "state_field": "lifecycle_stage",
         "from_states": [
           "suspended"
@@ -36488,10 +36571,130 @@
         "meta/tests/service/transition/test_transition_all.py"
       ],
       "last_change": {
-        "commit": "ec5ae8be",
-        "date": "2026-12-25",
+        "commit": "a9f285d5",
+        "date": "2026-12-27",
         "author": "Dev Agent (V061 staging)",
-        "subject": "fix(dtbo): M7 存量台账清零（冲销/审批/字段策略/状态常量/守卫声明）"
+        "subject": "feat(supplier): 临时供应商有效期元数据与迁移"
+      }
+    },
+    {
+      "id": "party_relation:state_transition:resume_vendor_expired",
+      "object_id": "party_relation",
+      "kind": "state_transition",
+      "schema": "party_relation.yaml",
+      "path": "rules[10]",
+      "enabled": true,
+      "status": "enforced",
+      "domain": "other",
+      "layer": "L1_platform_schema",
+      "fingerprint": "871058faa9cc9014353386557576ebb64628e050fda22e828729d39b7e0b0d07",
+      "summary": {
+        "name": "恢复已到期临时供应商",
+        "type": "state_transition",
+        "action_ref": "party_relation:resume_expired",
+        "state_field": "lifecycle_stage",
+        "from_states": [
+          "suspended"
+        ],
+        "to_state": "prospective",
+        "triggers": [
+          "before_update"
+        ]
+      },
+      "consumers": [
+        "meta/core/state_action.py:apply_state",
+        "meta/core/transition_service.py:TransitionService",
+        "meta/core/rule_executor.py:StateTransitionExecutor"
+      ],
+      "tests": [
+        "meta/tests/service/state/test_state_transition_all.py",
+        "meta/tests/service/transition/test_transition_all.py"
+      ],
+      "last_change": {
+        "commit": "a9f285d5",
+        "date": "2026-12-27",
+        "author": "Dev Agent (V061 staging)",
+        "subject": "feat(supplier): 临时供应商有效期元数据与迁移"
+      }
+    },
+    {
+      "id": "party_relation:state_transition:resume_vendor_temporary",
+      "object_id": "party_relation",
+      "kind": "state_transition",
+      "schema": "party_relation.yaml",
+      "path": "rules[9]",
+      "enabled": true,
+      "status": "enforced",
+      "domain": "other",
+      "layer": "L1_platform_schema",
+      "fingerprint": "a7269b704a88d0481162039923a5009b75b6dec928eab5960e357dc93f80d23d",
+      "summary": {
+        "name": "恢复临时供应商合作",
+        "type": "state_transition",
+        "action_ref": "party_relation:resume_temporary",
+        "state_field": "lifecycle_stage",
+        "from_states": [
+          "suspended"
+        ],
+        "to_state": "temporary",
+        "triggers": [
+          "before_update"
+        ]
+      },
+      "consumers": [
+        "meta/core/state_action.py:apply_state",
+        "meta/core/transition_service.py:TransitionService",
+        "meta/core/rule_executor.py:StateTransitionExecutor"
+      ],
+      "tests": [
+        "meta/tests/service/state/test_state_transition_all.py",
+        "meta/tests/service/transition/test_transition_all.py"
+      ],
+      "last_change": {
+        "commit": "a9f285d5",
+        "date": "2026-12-27",
+        "author": "Dev Agent (V061 staging)",
+        "subject": "feat(supplier): 临时供应商有效期元数据与迁移"
+      }
+    },
+    {
+      "id": "party_relation:state_transition:revoke_vendor_temporary",
+      "object_id": "party_relation",
+      "kind": "state_transition",
+      "schema": "party_relation.yaml",
+      "path": "rules[6]",
+      "enabled": true,
+      "status": "enforced",
+      "domain": "other",
+      "layer": "L1_platform_schema",
+      "fingerprint": "ea3fa2f98615facd96019555610b2c55a5cfc3d55ad89339cb4086e1d11987bb",
+      "summary": {
+        "name": "撤销临时供应商资格",
+        "type": "state_transition",
+        "action_ref": "party_relation:revoke_temporary",
+        "state_field": "lifecycle_stage",
+        "from_states": [
+          "temporary"
+        ],
+        "to_state": "prospective",
+        "triggers": [
+          "before_update"
+        ]
+      },
+      "consumers": [
+        "meta/core/state_action.py:apply_state",
+        "meta/core/transition_service.py:TransitionService",
+        "meta/core/rule_executor.py:StateTransitionExecutor"
+      ],
+      "tests": [
+        "meta/tests/service/state/test_state_transition_all.py",
+        "meta/tests/service/transition/test_transition_all.py"
+      ],
+      "last_change": {
+        "commit": "a9f285d5",
+        "date": "2026-12-27",
+        "author": "Dev Agent (V061 staging)",
+        "subject": "feat(supplier): 临时供应商有效期元数据与迁移"
       }
     },
     {
@@ -36499,19 +36702,20 @@
       "object_id": "party_relation",
       "kind": "state_transition",
       "schema": "party_relation.yaml",
-      "path": "rules[4]",
+      "path": "rules[7]",
       "enabled": true,
       "status": "enforced",
       "domain": "other",
       "layer": "L1_platform_schema",
-      "fingerprint": "c8d0a3da2e1d0c03cd5d1fe23b8b56b670536ee97a371f157638db38c8f60d0d",
+      "fingerprint": "45982ad1a6fbb7646b356baf67e45d3185a53e9961593dc28dd096252cedabc7",
       "summary": {
         "name": "暂停供应商合作",
         "type": "state_transition",
-        "action_ref": "suspend",
+        "action_ref": "party_relation:suspend",
         "state_field": "lifecycle_stage",
         "from_states": [
-          "qualified"
+          "qualified",
+          "temporary"
         ],
         "to_state": "suspended",
         "triggers": [
@@ -36528,10 +36732,10 @@
         "meta/tests/service/transition/test_transition_all.py"
       ],
       "last_change": {
-        "commit": "ec5ae8be",
-        "date": "2026-12-25",
+        "commit": "a9f285d5",
+        "date": "2026-12-27",
         "author": "Dev Agent (V061 staging)",
-        "subject": "fix(dtbo): M7 存量台账清零（冲销/审批/字段策略/状态常量/守卫声明）"
+        "subject": "feat(supplier): 临时供应商有效期元数据与迁移"
       }
     },
     {
@@ -42496,10 +42700,10 @@
         "meta/tests/service/approval/test_approval_flow_all.py"
       ],
       "last_change": {
-        "commit": "519956d0",
+        "commit": "01858502",
         "date": "2026-12-27",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(dtbo): P5 批2 全量迁移 state_field_policies→field_policies + field_freezes 裁定保留"
+        "subject": "feat(supplier): 落地供应商生命周期 P0（六态状态机、七动作、守卫闸门与回填）"
       }
     },
     {
@@ -42527,10 +42731,10 @@
         "meta/tests/service/deletion/test_deletion_service.py"
       ],
       "last_change": {
-        "commit": "519956d0",
+        "commit": "01858502",
         "date": "2026-12-27",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(dtbo): P5 批2 全量迁移 state_field_policies→field_policies + field_freezes 裁定保留"
+        "subject": "feat(supplier): 落地供应商生命周期 P0（六态状态机、七动作、守卫闸门与回填）"
       }
     },
     {
@@ -42564,10 +42768,10 @@
         "meta/tests/architecture/test_domain_rule_id_guards.py"
       ],
       "last_change": {
-        "commit": "519956d0",
+        "commit": "01858502",
         "date": "2026-12-27",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(dtbo): P5 批2 全量迁移 state_field_policies→field_policies + field_freezes 裁定保留"
+        "subject": "feat(supplier): 落地供应商生命周期 P0（六态状态机、七动作、守卫闸门与回填）"
       }
     },
     {
@@ -42601,10 +42805,10 @@
         "meta/tests/architecture/test_domain_rule_id_guards.py"
       ],
       "last_change": {
-        "commit": "519956d0",
+        "commit": "01858502",
         "date": "2026-12-27",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(dtbo): P5 批2 全量迁移 state_field_policies→field_policies + field_freezes 裁定保留"
+        "subject": "feat(supplier): 落地供应商生命周期 P0（六态状态机、七动作、守卫闸门与回填）"
       }
     },
     {
@@ -42629,10 +42833,10 @@
         "meta/tests/architecture/test_numbering_declarations.py"
       ],
       "last_change": {
-        "commit": "519956d0",
+        "commit": "01858502",
         "date": "2026-12-27",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(dtbo): P5 批2 全量迁移 state_field_policies→field_policies + field_freezes 裁定保留"
+        "subject": "feat(supplier): 落地供应商生命周期 P0（六态状态机、七动作、守卫闸门与回填）"
       }
     },
     {
@@ -42657,13 +42861,13 @@
         "meta/tests/service/field/test_field_policy.py"
       ],
       "last_change": {
-        "commit": "519956d0",
+        "commit": "01858502",
         "date": "2026-12-27",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(dtbo): P5 批2 全量迁移 state_field_policies→field_policies + field_freezes 裁定保留"
+        "subject": "feat(supplier): 落地供应商生命周期 P0（六态状态机、七动作、守卫闸门与回填）"
       },
       "bypass": [
-        "status_update@meta/services/supplier_award_service.py:688"
+        "status_update@meta/services/supplier_award_service.py:712"
       ]
     },
     {
@@ -42688,13 +42892,13 @@
         "meta/tests/service/field/test_field_policy.py"
       ],
       "last_change": {
-        "commit": "519956d0",
+        "commit": "01858502",
         "date": "2026-12-27",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(dtbo): P5 批2 全量迁移 state_field_policies→field_policies + field_freezes 裁定保留"
+        "subject": "feat(supplier): 落地供应商生命周期 P0（六态状态机、七动作、守卫闸门与回填）"
       },
       "bypass": [
-        "status_update@meta/services/supplier_award_service.py:688"
+        "status_update@meta/services/supplier_award_service.py:712"
       ]
     },
     {
@@ -42722,13 +42926,13 @@
         "meta/tests/service/field/test_field_policy.py"
       ],
       "last_change": {
-        "commit": "519956d0",
+        "commit": "01858502",
         "date": "2026-12-27",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(dtbo): P5 批2 全量迁移 state_field_policies→field_policies + field_freezes 裁定保留"
+        "subject": "feat(supplier): 落地供应商生命周期 P0（六态状态机、七动作、守卫闸门与回填）"
       },
       "bypass": [
-        "status_update@meta/services/supplier_award_service.py:688"
+        "status_update@meta/services/supplier_award_service.py:712"
       ]
     },
     {
@@ -42753,13 +42957,13 @@
         "meta/tests/service/field/test_field_policy.py"
       ],
       "last_change": {
-        "commit": "519956d0",
+        "commit": "01858502",
         "date": "2026-12-27",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(dtbo): P5 批2 全量迁移 state_field_policies→field_policies + field_freezes 裁定保留"
+        "subject": "feat(supplier): 落地供应商生命周期 P0（六态状态机、七动作、守卫闸门与回填）"
       },
       "bypass": [
-        "status_update@meta/services/supplier_award_service.py:688"
+        "status_update@meta/services/supplier_award_service.py:712"
       ]
     },
     {
@@ -42796,13 +43000,13 @@
         "meta/tests/service/transition/test_transition_all.py"
       ],
       "last_change": {
-        "commit": "519956d0",
+        "commit": "01858502",
         "date": "2026-12-27",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(dtbo): P5 批2 全量迁移 state_field_policies→field_policies + field_freezes 裁定保留"
+        "subject": "feat(supplier): 落地供应商生命周期 P0（六态状态机、七动作、守卫闸门与回填）"
       },
       "bypass": [
-        "status_update@meta/services/supplier_award_service.py:688"
+        "status_update@meta/services/supplier_award_service.py:712"
       ]
     },
     {
@@ -42839,13 +43043,13 @@
         "meta/tests/service/transition/test_transition_all.py"
       ],
       "last_change": {
-        "commit": "519956d0",
+        "commit": "01858502",
         "date": "2026-12-27",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(dtbo): P5 批2 全量迁移 state_field_policies→field_policies + field_freezes 裁定保留"
+        "subject": "feat(supplier): 落地供应商生命周期 P0（六态状态机、七动作、守卫闸门与回填）"
       },
       "bypass": [
-        "status_update@meta/services/supplier_award_service.py:688"
+        "status_update@meta/services/supplier_award_service.py:712"
       ]
     },
     {
@@ -42882,13 +43086,13 @@
         "meta/tests/service/transition/test_transition_all.py"
       ],
       "last_change": {
-        "commit": "519956d0",
+        "commit": "01858502",
         "date": "2026-12-27",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(dtbo): P5 批2 全量迁移 state_field_policies→field_policies + field_freezes 裁定保留"
+        "subject": "feat(supplier): 落地供应商生命周期 P0（六态状态机、七动作、守卫闸门与回填）"
       },
       "bypass": [
-        "status_update@meta/services/supplier_award_service.py:688"
+        "status_update@meta/services/supplier_award_service.py:712"
       ]
     },
     {
@@ -42925,13 +43129,13 @@
         "meta/tests/service/transition/test_transition_all.py"
       ],
       "last_change": {
-        "commit": "519956d0",
+        "commit": "01858502",
         "date": "2026-12-27",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(dtbo): P5 批2 全量迁移 state_field_policies→field_policies + field_freezes 裁定保留"
+        "subject": "feat(supplier): 落地供应商生命周期 P0（六态状态机、七动作、守卫闸门与回填）"
       },
       "bypass": [
-        "status_update@meta/services/supplier_award_service.py:688"
+        "status_update@meta/services/supplier_award_service.py:712"
       ]
     },
     {
@@ -44606,9 +44810,9 @@
         "subject": "feat(identity): M3 删除 36 处 conflict_key 双声明 + conflict_duplicate 入 error_tokens"
       },
       "bypass": [
-        "delete_from@meta/services/supplier_award_service.py:724",
-        "delete_from@meta/services/supplier_award_service.py:728",
-        "delete_from@meta/services/supplier_award_service.py:835"
+        "delete_from@meta/services/supplier_award_service.py:748",
+        "delete_from@meta/services/supplier_award_service.py:752",
+        "delete_from@meta/services/supplier_award_service.py:859"
       ]
     },
     {
@@ -44669,7 +44873,7 @@
         "subject": "fix(dtbo): M7 存量台账清零（冲销/审批/字段策略/状态常量/守卫声明）"
       },
       "bypass": [
-        "delete_from@meta/services/supplier_award_service.py:733"
+        "delete_from@meta/services/supplier_award_service.py:757"
       ]
     },
     {
@@ -60273,7 +60477,7 @@
         "subject": "feat(dtbo): P5 批2 全量迁移 state_field_policies→field_policies + field_freezes 裁定保留"
       },
       "bypass": [
-        "status_update@meta/services/supplier_award_service.py:738"
+        "status_update@meta/services/supplier_award_service.py:762"
       ]
     },
     {
@@ -60312,7 +60516,7 @@
         "subject": "feat(dtbo): P5 批2 全量迁移 state_field_policies→field_policies + field_freezes 裁定保留"
       },
       "bypass": [
-        "status_update@meta/services/supplier_award_service.py:738"
+        "status_update@meta/services/supplier_award_service.py:762"
       ]
     },
     {
@@ -60351,7 +60555,7 @@
         "subject": "feat(dtbo): P5 批2 全量迁移 state_field_policies→field_policies + field_freezes 裁定保留"
       },
       "bypass": [
-        "status_update@meta/services/supplier_award_service.py:738"
+        "status_update@meta/services/supplier_award_service.py:762"
       ]
     },
     {
@@ -60390,7 +60594,7 @@
         "subject": "feat(dtbo): P5 批2 全量迁移 state_field_policies→field_policies + field_freezes 裁定保留"
       },
       "bypass": [
-        "status_update@meta/services/supplier_award_service.py:738"
+        "status_update@meta/services/supplier_award_service.py:762"
       ]
     },
     {
@@ -60429,7 +60633,7 @@
         "subject": "feat(dtbo): P5 批2 全量迁移 state_field_policies→field_policies + field_freezes 裁定保留"
       },
       "bypass": [
-        "status_update@meta/services/supplier_award_service.py:738"
+        "status_update@meta/services/supplier_award_service.py:762"
       ]
     },
     {
@@ -60473,7 +60677,7 @@
         "subject": "feat(dtbo): P5 批2 全量迁移 state_field_policies→field_policies + field_freezes 裁定保留"
       },
       "bypass": [
-        "status_update@meta/services/supplier_award_service.py:738"
+        "status_update@meta/services/supplier_award_service.py:762"
       ]
     },
     {
@@ -60519,7 +60723,7 @@
         "subject": "feat(dtbo): P5 批2 全量迁移 state_field_policies→field_policies + field_freezes 裁定保留"
       },
       "bypass": [
-        "status_update@meta/services/supplier_award_service.py:738"
+        "status_update@meta/services/supplier_award_service.py:762"
       ]
     },
     {
@@ -60562,7 +60766,7 @@
         "subject": "feat(dtbo): P5 批2 全量迁移 state_field_policies→field_policies + field_freezes 裁定保留"
       },
       "bypass": [
-        "status_update@meta/services/supplier_award_service.py:738"
+        "status_update@meta/services/supplier_award_service.py:762"
       ]
     },
     {
@@ -60605,7 +60809,7 @@
         "subject": "feat(dtbo): P5 批2 全量迁移 state_field_policies→field_policies + field_freezes 裁定保留"
       },
       "bypass": [
-        "status_update@meta/services/supplier_award_service.py:738"
+        "status_update@meta/services/supplier_award_service.py:762"
       ]
     },
     {
@@ -60648,7 +60852,7 @@
         "subject": "feat(dtbo): P5 批2 全量迁移 state_field_policies→field_policies + field_freezes 裁定保留"
       },
       "bypass": [
-        "status_update@meta/services/supplier_award_service.py:738"
+        "status_update@meta/services/supplier_award_service.py:762"
       ]
     },
     {
@@ -65853,10 +66057,10 @@
         "meta/tests/unit/test_action_executor.py"
       ],
       "last_change": {
-        "commit": "bbd9eb69",
-        "date": "2026-12-23",
+        "commit": "a3b7d975",
+        "date": "2026-12-27",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(masterdata): P2-1 快照字段补齐 invalidation 标注并新增统一快照刷新/审计服务"
+        "subject": "feat(ui): 供应商档案品类子表按 parent_value_field 过滤 (T2-3)"
       }
     },
     {
@@ -65887,10 +66091,10 @@
         "meta/tests/unit/test_action_executor.py"
       ],
       "last_change": {
-        "commit": "bbd9eb69",
-        "date": "2026-12-23",
+        "commit": "a3b7d975",
+        "date": "2026-12-27",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(masterdata): P2-1 快照字段补齐 invalidation 标注并新增统一快照刷新/审计服务"
+        "subject": "feat(ui): 供应商档案品类子表按 parent_value_field 过滤 (T2-3)"
       }
     },
     {
@@ -65921,10 +66125,10 @@
         "meta/tests/unit/test_action_executor.py"
       ],
       "last_change": {
-        "commit": "bbd9eb69",
-        "date": "2026-12-23",
+        "commit": "a3b7d975",
+        "date": "2026-12-27",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(masterdata): P2-1 快照字段补齐 invalidation 标注并新增统一快照刷新/审计服务"
+        "subject": "feat(ui): 供应商档案品类子表按 parent_value_field 过滤 (T2-3)"
       }
     },
     {
@@ -65955,10 +66159,10 @@
         "meta/tests/unit/test_action_executor.py"
       ],
       "last_change": {
-        "commit": "bbd9eb69",
-        "date": "2026-12-23",
+        "commit": "a3b7d975",
+        "date": "2026-12-27",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(masterdata): P2-1 快照字段补齐 invalidation 标注并新增统一快照刷新/审计服务"
+        "subject": "feat(ui): 供应商档案品类子表按 parent_value_field 过滤 (T2-3)"
       }
     },
     {
@@ -65989,10 +66193,10 @@
         "meta/tests/unit/test_action_executor.py"
       ],
       "last_change": {
-        "commit": "bbd9eb69",
-        "date": "2026-12-23",
+        "commit": "a3b7d975",
+        "date": "2026-12-27",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(masterdata): P2-1 快照字段补齐 invalidation 标注并新增统一快照刷新/审计服务"
+        "subject": "feat(ui): 供应商档案品类子表按 parent_value_field 过滤 (T2-3)"
       }
     },
     {
@@ -66017,10 +66221,10 @@
         "meta/tests/service/deletion/test_deletion_service.py"
       ],
       "last_change": {
-        "commit": "bbd9eb69",
-        "date": "2026-12-23",
+        "commit": "a3b7d975",
+        "date": "2026-12-27",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(masterdata): P2-1 快照字段补齐 invalidation 标注并新增统一快照刷新/审计服务"
+        "subject": "feat(ui): 供应商档案品类子表按 parent_value_field 过滤 (T2-3)"
       }
     },
     {

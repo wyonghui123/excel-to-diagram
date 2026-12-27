@@ -1,6 +1,6 @@
 {
   "schema_version": 1,
-  "entry_count": 56,
+  "entry_count": 61,
   "entries": [
     {
       "object_id": "carrier",
@@ -513,6 +513,17 @@
       "relation_id": "sourcing_rule_line_to_supplier"
     },
     {
+      "object_id": "supplier_blacklist",
+      "table": "supplier_blacklists",
+      "source_field": "party_id",
+      "target": "party",
+      "target_field": "id",
+      "enforcement": "database",
+      "policy": "",
+      "exempt_reason": "",
+      "relation_id": "supplier_blacklist_to_party"
+    },
+    {
       "object_id": "supplier_negotiation_supplier",
       "table": "supplier_negotiation_suppliers",
       "source_field": "supplier_party_id",
@@ -522,6 +533,28 @@
       "policy": "preserve_history",
       "exempt_reason": "",
       "relation_id": "supplier_negotiation_supplier_to_party"
+    },
+    {
+      "object_id": "supplier_onboarding",
+      "table": "supplier_onboardings",
+      "source_field": "party_id",
+      "target": "party",
+      "target_field": "id",
+      "enforcement": "database",
+      "policy": "",
+      "exempt_reason": "",
+      "relation_id": "supplier_onboarding_to_party"
+    },
+    {
+      "object_id": "supplier_onboarding",
+      "table": "supplier_onboardings",
+      "source_field": "party_relation_id",
+      "target": "party_relation",
+      "target_field": "id",
+      "enforcement": "database",
+      "policy": "",
+      "exempt_reason": "",
+      "relation_id": "supplier_onboarding_to_relation"
     },
     {
       "object_id": "supplier_process_participant",
@@ -542,6 +575,17 @@
       "target_field": "id",
       "enforcement": "database",
       "policy": "account_relation",
+      "exempt_reason": "",
+      "relation_id": "supplier_qualification_to_relation"
+    },
+    {
+      "object_id": "supplier_certificate",
+      "table": "supplier_qualifications",
+      "source_field": "party_relation_id",
+      "target": "party_relation",
+      "target_field": "id",
+      "enforcement": "database",
+      "policy": "",
       "exempt_reason": "",
       "relation_id": "supplier_qualification_to_relation"
     },
@@ -592,6 +636,17 @@
         "field": "role",
         "value": "vendor"
       }
+    },
+    {
+      "object_id": "vendor_category",
+      "table": "vendor_categories",
+      "source_field": "vendor_relation_id",
+      "target": "party_relation",
+      "target_field": "id",
+      "enforcement": "database",
+      "policy": "",
+      "exempt_reason": "",
+      "relation_id": "vendor_category_to_relation"
     },
     {
       "object_id": "vendor_invoice",

@@ -164,6 +164,13 @@ def validate_state_machines(
             str(getattr(item, 'code', '') or ''): item
             for item in (getattr(meta_object, 'states', None) or [])
         }
+        document = getattr(meta_object, 'document', None)
+        main_state_field = (str(getattr(document, 'state_field', '') or '')
+                            or 'status').strip() or 'status'
+        field_defs = {
+            str(getattr(field, 'id', '') or ''): field
+            for field in (getattr(meta_object, 'fields', None) or [])
+        }
 
         by_field: Dict[str, List[Any]] = {}
         for rule in rules:
@@ -171,10 +178,34 @@ def validate_state_machines(
                                 []).append(rule)
 
         for state_field, field_rules in by_field.items():
-            if state_field not in names:
+            axis_field = state_field or main_state_field
+            if axis_field not in names:
                 errors.append(DeclarationError(
                     'STATE_FIELD_MISSING', object_id,
                     '状态字段 %r 不在对象字段' % state_field))
+                continue
+
+            # 辅助状态轴（如 party_relation.lifecycle_stage）：目录从字段 inline
+            # enum_values 派生，只做成员校验（不沿用枚举终态/孤儿语义）
+            if axis_field != main_state_field:
+                field_def = field_defs.get(axis_field)
+                aux_codes = set()
+                for entry in (getattr(field_def, 'enum_values', None) or []):
+                    value = entry.get('value') if isinstance(entry, dict) else entry
+                    if value not in (None, ''):
+                        aux_codes.add(str(value))
+                if not aux_codes:
+                    continue
+                for rule in field_rules:
+                    codes = [str(item) for item in
+                             (getattr(rule, 'from_states', None) or [])]
+                    codes.append(str(getattr(rule, 'to_state', '') or ''))
+                    for code in codes:
+                        if code and code not in aux_codes:
+                            errors.append(DeclarationError(
+                                'STATE_UNDECLARED', object_id,
+                                '状态 %s 未在 %s 枚举目录声明'
+                                % (code, axis_field)))
                 continue
 
             edges = set()
