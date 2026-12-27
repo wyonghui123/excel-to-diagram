@@ -71,6 +71,7 @@ PLACEHOLDERS = ('', 'tbd', 'todo', 'pending', 'pending-human-review', '待定', 
 _ALLOWED_CONFIG_KEYS = frozenset({
     'version', 'spec', 'state_machine', 'reversal', 'doc_flow', 'approval',
     'pipeline', 'guards', 'field_policies', 'confirmation', 'default_rules',
+    'status_write',
 })
 _CONFIG_FATAL_RULE_IDS = frozenset({
     'DTBO-CONFIG', 'BASELINE-MISSING', 'BASELINE-INVALID', 'BASELINE-META',
@@ -148,7 +149,8 @@ def _load_config(root: Path, today: _dt.date) -> Tuple[Dict[str, Any], List[Dict
                         problems.append('expires_on 缺失或非 ISO 日期')
                 elif not isinstance(value, str) or value.strip().lower() in PLACEHOLDERS:
                     problems.append('%s 缺失或为占位值' % key)
-            object_id = entry.get('object') or entry.get('key') or entry.get('file')
+            object_id = (entry.get('object') or entry.get('key')
+                         or entry.get('file') or entry.get('table'))
             if not object_id:
                 problems.append('缺 object/key')
             expires = _parse_date(entry.get('expires_on'))
@@ -173,7 +175,8 @@ def _load_config(root: Path, today: _dt.date) -> Tuple[Dict[str, Any], List[Dict
             ('confirmation', 'legacy_services'),
             ('guards', 'modules_baseline'),
             ('field_policies', 'legacy_mapping_objects'),
-            ('field_policies', 'overrides')):
+            ('field_policies', 'overrides'),
+            ('status_write', 'exemptions')):
         block = data.get(section)
         if block is None:
             continue
@@ -201,7 +204,8 @@ def _load_config(root: Path, today: _dt.date) -> Tuple[Dict[str, Any], List[Dict
                         problems.append('expires_on 缺失或非 ISO 日期')
                 elif not isinstance(value, str) or value.strip().lower() in PLACEHOLDERS:
                     problems.append('%s 缺失或为占位值' % key)
-            object_id = entry.get('object') or entry.get('key') or entry.get('file')
+            object_id = (entry.get('object') or entry.get('key')
+                         or entry.get('file') or entry.get('table'))
             if not object_id:
                 problems.append('缺 object/key')
             if section == 'field_policies' and list_key == 'overrides':

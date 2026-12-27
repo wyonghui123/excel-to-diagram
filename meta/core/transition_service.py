@@ -202,10 +202,13 @@ class TransitionService:
             where += ' AND {0} = ?'.format(version_column)
             params.append(expected_version)
 
-        cursor = self.data_source.execute(
-            'UPDATE {0} SET {1} WHERE {2}'.format(
-                self.table, ', '.join(sets), where),
-            params)
+        # [DTBO §13.20.1 M-E3 2026-12-27] 状态列写入守卫上下文：唯一放行的状态列写路径
+        from meta.core.status_write_guard import transition_write_scope
+        with transition_write_scope():
+            cursor = self.data_source.execute(
+                'UPDATE {0} SET {1} WHERE {2}'.format(
+                    self.table, ', '.join(sets), where),
+                params)
         if int(getattr(cursor, 'rowcount', 0) or 0) == 0:
             if version_cas:
                 raise TransitionConflict(

@@ -1562,6 +1562,9 @@ class SQLiteAdapter(SQLDataSource):
         return [row[0] for row in cursor.fetchall()]
 
     def execute(self, command: str, params: Optional[tuple] = None) -> Any:
+        # [DTBO §13.20.1 M-E3 2026-12-27] 状态列写入守卫：绕过 apply_state 的直写拦截
+        from meta.core.status_write_guard import check_status_write
+        check_status_write(command)
         # [TEST-EFF P1-5] 缓存淘汰后惰性重连，并刷新 LRU 访问时间
         self._ensure_pool()
         self._last_used = time.time()
@@ -1999,6 +2002,9 @@ class MySQLAdapter(SQLDataSource):
         return [row[0] for row in cursor.fetchall()]
     
     def execute(self, command: str, params: Optional[tuple] = None) -> Any:
+        # [DTBO §13.20.1 M-E3 2026-12-27] 状态列写入守卫：绕过 apply_state 的直写拦截
+        from meta.core.status_write_guard import check_status_write
+        check_status_write(command)
         # [T7.5] 与 SQLiteAdapter 同一改写入口（fail-closed + system_scope 白名单）
         command, params = self._tenant_rewrite_sql(command, params)
         if params:
@@ -3027,6 +3033,9 @@ class PostgreSQLAdapter(SQLDataSource):
             sql)
 
     def execute(self, command: str, params: Optional[tuple] = None) -> Any:
+        # [DTBO §13.20.1 M-E3 2026-12-27] 状态列写入守卫：绕过 apply_state 的直写拦截
+        from meta.core.status_write_guard import check_status_write
+        check_status_write(command)
         violation = pgbouncer_transaction_pooling_violation(command)
         if violation is not None:
             raise ValueError(
