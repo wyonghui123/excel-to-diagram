@@ -2475,6 +2475,8 @@ TEST_READY_FILES: Mapping[str, Tuple[str, ...]] = MappingProxyType({
         'meta/tests/unit/test_default_rule_trigger_mount.py',
         'meta/tests/service/menu/test_menu_reachability.py',
         'meta/tests/core/test_schema_projection.py',
+        # [AIE-03 2026-12-27] consistency_gate 纯函数单测（无 DB 依赖）。
+        'meta/tests/tools/test_consistency_gate.py',
     ),
 
     BACKEND_SQLITE: (),

@@ -49,6 +49,18 @@ repos:
         exclude: ^meta/(api/API_TEMPLATE\.py|tests/_tools/SUGGESTED_TEST_CASES\.py)$
         stages: [pre-commit]
 
+      # [AIE-03 2026-12-27] 一致性门禁（单进程合并 25 个漂移/守卫钩子）
+      # 依据 docs/specs/spec-agent-iteration-efficiency-2026-12-27.md §3 AIE-03。
+      # 并行对照期：旧钩子保留，脚本 scripts/compare_gate_parity.py 逐项比对一致后下线旧钩子。
+      # --changed-only: 按 git diff --cached --name-only 匹配各 step 的 files 正则（staged 为空时按全量）。
+      - id: consistency-gate
+        name: Consistency gate (single-process)
+        entry: python -m meta.tools.consistency_gate --changed-only
+        language: system
+        pass_filenames: false
+        always_run: true
+        stages: [pre-commit]
+
       # 5. 元模型 YAML 与生成物漂移检查
       - id: schema-drift
         name: Schema drift (YAML -> generated_schema.sql)
