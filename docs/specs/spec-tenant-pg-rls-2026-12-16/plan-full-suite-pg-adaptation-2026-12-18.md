@@ -1658,6 +1658,21 @@
   - 白名单不变（仍 **1711**）；`lint_tests.py --changed` 门禁通过。
 - **环境备注**：本机 `pg17-meta` 服务当前会话无权限 `Start-Service`（Access denied），改用 `pg_ctl -D D:\pg\data start` 拉起（首次经历约 2 分钟崩溃恢复），沿用同一 `meta_test` 库与种子模板。
 
+### P2 第一百一十五批（2026-12-27，PG 侧基础设施专项·第三批）：PG 适配器布尔列改写按表级类型判定（menu_permission_api 4F 修复）
+
+- **环境隔离**：worktree `d:/filework/p2b115-worktree`（分支 `p2b115`，基于 main `2d430b2e`）、槽 15/端口 3070；PG 复用既有种子模板（`P2_SESSION_SEED=1`，无重建）。
+- **根因**：`meta/tests/api/test_menu_permission_api.py` PG **4 failed**（修前 7P/4F/1S），500 响应体统一为 `operator does not exist: boolean = integer`（`SELECT * FROM menu_permissions WHERE is_active = 1` / `SELECT * FROM menus WHERE is_active = 1 AND show_in_sidebar ...`）。`PostgreSQLAdapter._pg_bool_column_names()` 按「全库同名」收集布尔列：任一表把 `is_active` 声明为 INTEGER（如 `print_bindings.is_active`）就把 `is_active` 从全局集合剔除，导致 boolean 表上的 `is_active = 1` 字面量改写（`_rewrite_pg_bool_compare`）与绑定参数归一（`_coerce_pg_params`）都不生效，PG 报类型不匹配。
+- **修复**（生产代码 `meta/core/sql_adapters.py`）：
+  - 新增 `_PGAD_TABLE_REF_RE` + `_pg_sql_tables(sql)`：提取 SQL 引用的表名（FROM/JOIN/UPDATE/INTO）。
+  - 新增 `_pg_bool_columns_for_sql(sql)`：在全局集合基础上，按 SQL 引用表读取 `_pg_table_types(table)` 真实列类型；仅当该列在所有被引用表中均为 boolean 才补入（表级判定优先）；全局集合为空（纯逻辑单测/探针禁用）时直接返回空集，不做二次探测（避免破坏既有 dialect 单测执行序列）。
+  - `_coerce_pg_params` 与 `_rewrite_pg_bool_compare` 改用 `_pg_bool_columns_for_sql(sql)`。
+  - 回归单测：`meta/tests/service/sql/test_pg_adapter_dialect.py` 新增 `test_pg_bool_rewrite_uses_table_level_column_types`（`menus.is_active` BOOLEAN 改写 / `print_bindings.is_active` INTEGER 保持原样）。
+- **验证**：
+  - PG 终验（修后）：**11 passed / 1 skipped / 0 failed**（exit 0；修前 7P/4F/1S）。
+  - 回归单测（SQLite 跑 dialect 文件）：**28 passed / 2 failed**（2F 为 main 既有基线红 `test_pg_execute_buffers_result_and_translates_placeholder`、`test_pg_tenant_transaction_sets_guc_and_reuses_clean_conn`，stash 生产改动前后一致，非本批引入）。
+  - SQLite 跑 `test_menu_permission_api.py`：12F，`create_app()` 失败于 `evaluation_plan.yaml 声明了菜单 evaluation-plans，但本脚本无对应条目`（main 既有漂移：`meta/schemas/evaluation_plan.yaml` 有 `evaluation-plans`，`meta/scripts/init_menu_permissions.py` 无对应条目；本批改动仅 PG 适配器，不影响 SQLite）。
+  - 白名单不变（仍 **1711**）；`lint_tests.py --changed` 门禁通过。
+
 ## 12. 变更记录
 
 | 日期 | 变更 | 说明 |
@@ -1779,3 +1794,4 @@
 | 2026-12-27 | P2 第一百一十二批 | 未归池小文件筛查（3 组 26 文件 SQLite 基线 + 1 组复判）：11 文件 SQLite 全绿 → PG 终验 10 文件全绿（declaration 7 + unit 3），`service/menu/test_menu_reachability.py` 因整文件直连 SQLite `meta/architecture.db` 登记 `SQLITE_ONLY_TESTS`（PG 7S）；11 文件纳入白名单（1700 → **1711**），PG 104P6S / SQLite 104P13S 均 trusted，见 §11 |
 | 2026-12-27 | P2 第一百一十三批（PG 侧基础设施专项·第一批） | PG 参考种子漂移治理：重生成 `pg_reference_seed.json`（`permissions` +9、`permission_set_permissions` +8、`menus` 2 行 id 重排）；`scripts/gen_pg_reference_seed.py` 新增 `--check` 漂移自检（不一致 exit 1）；PG 验证 `test_permission_coverage.py` 3P，4 文件观察 15F 均为他会话租户硬化既有基线红；白名单不变（1711），见 §11 |
 | 2026-12-27 | P2 第一百一十四批（PG 侧基础设施专项·第二批） | `test_permission_grant_resolver.py` PG 9F 修复：精简玩具表缺 `tenant_id` 列触发 PG 严格租户守卫 `TenantScopeMisuseError`，对齐批 82 先例加 autouse fixture 清理 `TENANT_GUARD_STRICT`（仅本文件，不放宽生产守卫）；SQLite 9P / PG 9P 双绿（修前 9F），白名单不变（1711），见 §11 |
+| 2026-12-27 | P2 第一百一十五批（PG 侧基础设施专项·第三批） | `test_menu_permission_api.py` PG 4F 修复：`PostgreSQLAdapter` 布尔列集合全局同名剔除导致 boolean 表 `is_active = 1` 不改写（`operator does not exist: boolean = integer`）；新增 `_pg_bool_columns_for_sql` 按 SQL 引用表真实列类型判定，`_coerce_pg_params` / `_rewrite_pg_bool_compare` 切换；PG 11P/1S（修前 7P/4F/1S），回归单测新增，白名单不变（1711），见 §11 |
