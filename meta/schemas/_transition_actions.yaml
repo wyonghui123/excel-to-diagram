@@ -151,6 +151,22 @@ transition_verbs:
   - execute
   - reset_override
 
+  # ── 供应商生命周期（party_relation，spec 2026-12-05）──
+  - approve_registration
+  - grant_temporary
+  - renew_temporary
+  - revoke_temporary
+  - resume_temporary
+  - resume_expired
+  - blacklist
+  - exit
+  - reapply
+
+  # ── 供应商品类授权（vendor_category，spec 2026-12-05）──
+  #   approve / reject / suspend / resume / reapply / create 已在上面登记；
+  #   activate / deactivate 用标准动作 id，不在此重复。
+  - revoke
+
 # 对象 id 与权限命名空间不一致的存量登记（action_ref 前缀允许取别名）：
 #   inspection / inspection_plan 的权限码沿用 quality_inspection:* / quality_plan:*，
 #   由各自 schema 的 authorization.permissions 声明；此处登记别名以便 lint 校验。

@@ -1,5 +1,5 @@
 -- 自动生成的 Schema
--- 生成时间: 2026-12-27 22:22:46.829368
+-- 生成时间: 2026-12-27 22:53:20.983995
 
 -- 应计规则: 假期应计规则（频率、授予量、基数、工龄分档、折算、年度上限）
 CREATE TABLE IF NOT EXISTS absence_accrual_rules (
@@ -7073,6 +7073,7 @@ CREATE TABLE IF NOT EXISTS item_groups (
     default_charge_basis VARCHAR(200) NOT NULL DEFAULT 'INVENTORY' CHECK (default_charge_basis IN ('INVENTORY', 'ASSET', 'EXPENSE')),
     default_asset_category_code VARCHAR(40),
     parent_id INTEGER,
+    supplier_category_id INTEGER,
     description TEXT,
     created_at DATETIME,
     tenant_id INTEGER NOT NULL DEFAULT 1,
@@ -13104,6 +13105,28 @@ CREATE TABLE IF NOT EXISTS supplier_blacklists (
     FOREIGN KEY (le_org_id) REFERENCES orgs(id)
 )
 
+-- 采购品类: 采购品类树（独立主数据，被 ASL / 物料组映射 / 品类策略引用）
+CREATE TABLE IF NOT EXISTS supplier_categories (
+    created_by VARCHAR(200),
+    updated_by VARCHAR(200),
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    code VARCHAR(50) NOT NULL,
+    name VARCHAR(100) NOT NULL,
+    parent_id INTEGER,
+    path VARCHAR(500) NOT NULL,
+    status VARCHAR(200) NOT NULL DEFAULT 'active' CHECK (status IN ('active', 'inactive')),
+    category_type VARCHAR(200) NOT NULL CHECK (category_type IN ('direct', 'indirect', 'service', 'capex')),
+    is_contract_required INTEGER NOT NULL DEFAULT 0,
+    is_temporary_vendor_allowed INTEGER NOT NULL DEFAULT 1,
+    category_manager_employee_id INTEGER,
+    description TEXT,
+    created_at DATETIME,
+    tenant_id INTEGER NOT NULL DEFAULT 1,
+    uid TEXT(40),
+    UNIQUE (tenant_id, code),
+    FOREIGN KEY (parent_id) REFERENCES supplier_categories(id)
+)
+
 -- 供应商资质证书: 供应商资质证书：类型、证书号、有效期与有效状态。
 CREATE TABLE IF NOT EXISTS supplier_qualifications (
     created_at DATETIME,
@@ -14518,6 +14541,48 @@ CREATE TABLE IF NOT EXISTS vendor_accounts (
     FOREIGN KEY (tax_classification_id) REFERENCES tax_classifications(id),
     FOREIGN KEY (default_payment_term_id) REFERENCES payment_terms(id),
     FOREIGN KEY (default_outsourcing_location_id) REFERENCES locations(id)
+)
+
+-- 供应商品类授权: 供应商 × 采购品类的带状态授权关系（ASL，唯一授权真源）
+CREATE TABLE IF NOT EXISTS vendor_categories (
+    created_by VARCHAR(200),
+    updated_by VARCHAR(200),
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    vendor_relation_id INTEGER NOT NULL,
+    supplier_category_id INTEGER NOT NULL,
+    status VARCHAR(200) NOT NULL DEFAULT 'pending' CHECK (status IN ('pending', 'approved', 'suspended', 'expired', 'revoked', 'rejected')),
+    valid_from DATETIME NOT NULL,
+    valid_to DATETIME,
+    source VARCHAR(200) NOT NULL DEFAULT 'manual' CHECK (source IN ('manual', 'sourcing', 'qualification', 'temporary_grant', 'import')),
+    is_preferred INTEGER NOT NULL DEFAULT 0,
+    status_reason VARCHAR(500),
+    approved_by INTEGER,
+    approved_at DATETIME,
+    remark VARCHAR(500),
+    created_at DATETIME,
+    tenant_id INTEGER NOT NULL DEFAULT 1,
+    FOREIGN KEY (vendor_relation_id) REFERENCES party_relations(id),
+    FOREIGN KEY (supplier_category_id) REFERENCES supplier_categories(id)
+)
+
+-- 供应商品类授权事件: 单据提交时的供应商品类授权结论（append-only 历史真源）
+CREATE TABLE IF NOT EXISTS vendor_category_authorization_events (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    vendor_relation_id INTEGER NOT NULL,
+    supplier_category_id INTEGER,
+    asl_id INTEGER,
+    decision VARCHAR(200) NOT NULL CHECK (decision IN ('allow', 'deny')),
+    reason_code VARCHAR(64),
+    gate_mode VARCHAR(200) NOT NULL CHECK (gate_mode IN ('off', 'warn', 'enforce')),
+    as_of DATETIME NOT NULL,
+    document_type VARCHAR(40) NOT NULL,
+    document_id INTEGER,
+    document_no VARCHAR(64),
+    document_line_id INTEGER,
+    item_id INTEGER,
+    org_id INTEGER,
+    created_at DATETIME,
+    tenant_id INTEGER NOT NULL DEFAULT 1
 )
 
 -- 采购发票: 采购发票头（供应商来票 / 贷项 / 借项 / 取消单）
@@ -17443,6 +17508,7 @@ CREATE UNIQUE INDEX IF NOT EXISTS ux_item_barcodes_uid ON item_barcodes(uid)
 CREATE UNIQUE INDEX IF NOT EXISTS idx_item_group_code ON item_groups(tenant_id, code)
 CREATE INDEX IF NOT EXISTS idx_item_group_parent ON item_groups(parent_id)
 CREATE INDEX IF NOT EXISTS idx_item_group_status ON item_groups(status)
+CREATE INDEX IF NOT EXISTS idx_item_group_supplier_category ON item_groups(supplier_category_id)
 CREATE INDEX IF NOT EXISTS idx_item_groups_name ON item_groups(name)
 CREATE INDEX IF NOT EXISTS idx_item_groups_tenant ON item_groups(tenant_id)
 CREATE UNIQUE INDEX IF NOT EXISTS ux_item_groups_uid ON item_groups(uid)
@@ -19268,6 +19334,15 @@ CREATE INDEX IF NOT EXISTS idx_supplier_blacklist_scope_org ON supplier_blacklis
 CREATE UNIQUE INDEX IF NOT EXISTS uidx_supplier_blacklists_party_id_scope ON supplier_blacklists(tenant_id, party_id, scope)
 CREATE INDEX IF NOT EXISTS idx_supplier_blacklists_tenant ON supplier_blacklists(tenant_id)
 
+-- Indexes for 采购品类
+CREATE UNIQUE INDEX IF NOT EXISTS uq_supplier_category_code ON supplier_categories(tenant_id, code)
+CREATE INDEX IF NOT EXISTS idx_supplier_category_parent ON supplier_categories(parent_id)
+CREATE INDEX IF NOT EXISTS idx_supplier_category_status_type ON supplier_categories(status, category_type)
+CREATE INDEX IF NOT EXISTS idx_supplier_category_path ON supplier_categories(path)
+CREATE INDEX IF NOT EXISTS idx_supplier_categories_name ON supplier_categories(name)
+CREATE INDEX IF NOT EXISTS idx_supplier_categories_tenant ON supplier_categories(tenant_id)
+CREATE UNIQUE INDEX IF NOT EXISTS ux_supplier_categories_uid ON supplier_categories(uid)
+
 -- Indexes for 供应商资质证书
 CREATE INDEX IF NOT EXISTS idx_supplier_qualifications_party_relation_id ON supplier_qualifications(party_relation_id)
 CREATE INDEX IF NOT EXISTS idx_supplier_qualification_relation_type ON supplier_qualifications(party_relation_id, qualification_type_id)
@@ -19683,6 +19758,21 @@ CREATE UNIQUE INDEX IF NOT EXISTS idx_vendor_account_relation_unique ON vendor_a
 CREATE INDEX IF NOT EXISTS idx_vendor_accounts_name ON vendor_accounts(name)
 CREATE INDEX IF NOT EXISTS idx_vendor_accounts_tenant ON vendor_accounts(tenant_id)
 CREATE UNIQUE INDEX IF NOT EXISTS ux_vendor_accounts_uid ON vendor_accounts(uid)
+
+-- Indexes for 供应商品类授权
+CREATE INDEX IF NOT EXISTS idx_vendor_categories_supplier_category_id ON vendor_categories(supplier_category_id)
+CREATE UNIQUE INDEX IF NOT EXISTS uq_vendor_category_relation_category ON vendor_categories(tenant_id, vendor_relation_id, supplier_category_id)
+CREATE INDEX IF NOT EXISTS idx_vendor_category_category_status ON vendor_categories(supplier_category_id, status)
+CREATE INDEX IF NOT EXISTS idx_vendor_category_relation_status ON vendor_categories(vendor_relation_id, status)
+CREATE INDEX IF NOT EXISTS idx_vendor_category_status_valid_to ON vendor_categories(status, valid_to)
+CREATE INDEX IF NOT EXISTS idx_vendor_category_status_preferred ON vendor_categories(status, is_preferred)
+CREATE INDEX IF NOT EXISTS idx_vendor_categories_tenant ON vendor_categories(tenant_id)
+
+-- Indexes for 供应商品类授权事件
+CREATE INDEX IF NOT EXISTS idx_vc_auth_event_vendor_category_asof ON vendor_category_authorization_events(vendor_relation_id, supplier_category_id, as_of)
+CREATE INDEX IF NOT EXISTS idx_vc_auth_event_document ON vendor_category_authorization_events(document_type, document_no)
+CREATE INDEX IF NOT EXISTS idx_vc_auth_event_created_at ON vendor_category_authorization_events(created_at)
+CREATE INDEX IF NOT EXISTS idx_vendor_category_authorization_events_tenant ON vendor_category_authorization_events(tenant_id)
 
 -- Indexes for 采购发票
 CREATE INDEX IF NOT EXISTS idx_vendor_invoices_currency_id ON vendor_invoices(currency_id)

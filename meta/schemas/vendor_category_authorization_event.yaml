@@ -1,0 +1,212 @@
+# 供应商品类授权事件 (Vendor Category Authorization Event) — spec 2026-12-05 §3.3
+# 定位：单据提交时的授权结论日志（append-only），是「当时是否已授权」的唯一历史真源。
+#   - 只允许 INSERT：无 transitions、无通用 CRUD（skip_generic_api）、audit 关闭。
+#   - 单据不加快照列；历史复现只查本表。
+#   - warn 模式写事件并放行；enforce 模式写事件后抛错（事务回滚，事件不落库）。
+id: vendor_category_authorization_event
+tenancy: tenant
+name: 供应商品类授权事件
+table_name: vendor_category_authorization_events
+description: 单据提交时的供应商品类授权结论（append-only 历史真源）
+display_name_field: document_no
+skip_auto_menu: true
+skip_generic_api: true
+
+semantics:
+  meaning: 供应商品类授权事件
+  category: auxiliary
+  aliases:
+    - 品授权事件
+    - VendorCategoryAuthorizationEvent
+
+org_scope:
+  mode: none
+
+deletion_policy:
+  mode: restrict
+  restrict_on: []
+  cascade_delete: []
+
+audit:
+  enabled: false
+
+fields:
+  - id: id
+    name: ID
+    type: integer
+    db_column: id
+    required: true
+    unique: true
+    description: 技术主键
+    semantics:
+      meaning: 自增主键
+      primary_key: true
+
+  - id: vendor_relation_id
+    name: 供应商关系
+    type: integer
+    db_column: vendor_relation_id
+    required: true
+    description: 提交时命中的供应商关系（party_relations.id）
+    semantics:
+      meaning: 供应商关系引用
+
+  - id: supplier_category_id
+    name: 采购品类
+    type: integer
+    db_column: supplier_category_id
+    nullable: true
+    description: 行级解析出的采购品类；无法解析时为空
+    semantics:
+      meaning: 采购品类引用
+
+  - id: asl_id
+    name: 授权记录
+    type: integer
+    db_column: asl_id
+    nullable: true
+    description: 命中的 vendor_categories.id；未命中时为空
+    semantics:
+      meaning: 供应商品类授权引用
+
+  - id: decision
+    name: 判定结果
+    type: string
+    db_column: decision
+    required: true
+    description: allow / deny
+    enum_values:
+      - value: allow
+        label: 允许
+        color: success
+        category: allow
+      - value: deny
+        label: 拒绝
+        color: danger
+        category: deny
+    value_help:
+      source:
+        type: enum
+        enum_type_id: vendor_category_decision
+        sort_by: sort_order
+    semantics:
+      meaning: 授权判定结果
+
+  - id: reason_code
+    name: 拒绝原因码
+    type: string
+    db_column: reason_code
+    nullable: true
+    max_length: 64
+    description: deny 时的原因码（如 VENDOR_CATEGORY_NOT_APPROVED）
+    semantics:
+      meaning: 授权拒绝原因码
+
+  - id: gate_mode
+    name: 闸门模式
+    type: string
+    db_column: gate_mode
+    required: true
+    description: 判定时的闸门模式 off / warn / enforce
+    enum_values:
+      - value: 'off'
+        label: 关闭
+        color: info
+        category: off
+      - value: warn
+        label: 告警
+        color: warning
+        category: warn
+      - value: enforce
+        label: 强制
+        color: success
+        category: enforce
+    value_help:
+      source:
+        type: enum
+        enum_type_id: vendor_category_gate_mode
+        sort_by: sort_order
+    semantics:
+      meaning: 闸门模式
+
+  - id: as_of
+    name: 判定日期
+    type: date
+    db_column: as_of
+    required: true
+    description: 判定所依据的日期（有效期比对基准）
+    semantics:
+      meaning: 判定基准日期
+
+  - id: document_type
+    name: 单据类型
+    type: string
+    db_column: document_type
+    required: true
+    max_length: 40
+    description: purchase_order / purchase_contract / supplier_award
+    semantics:
+      meaning: 触发闸门的单据类型
+
+  - id: document_id
+    name: 单据 ID
+    type: integer
+    db_column: document_id
+    nullable: true
+    description: 单据技术主键
+    semantics:
+      meaning: 单据引用
+
+  - id: document_no
+    name: 单据编号
+    type: string
+    db_column: document_no
+    nullable: true
+    max_length: 64
+    description: 单据业务编号
+    semantics:
+      meaning: 单据编号
+
+  - id: document_line_id
+    name: 单据行 ID
+    type: integer
+    db_column: document_line_id
+    nullable: true
+    description: 触发行主键
+    semantics:
+      meaning: 单据行引用
+
+  - id: item_id
+    name: 物料
+    type: integer
+    db_column: item_id
+    nullable: true
+    description: 行上的物料 ID
+    semantics:
+      meaning: 物料引用
+
+  - id: org_id
+    name: 法人组织
+    type: integer
+    db_column: org_id
+    nullable: true
+    description: 判定时的法人组织
+    semantics:
+      meaning: 法人组织引用
+
+  - id: created_at
+    name: 创建时间
+    type: datetime
+    db_column: created_at
+    description: 事件写入时间
+    semantics:
+      meaning: 记录创建时间
+      audit_field: true
+
+indexes:
+  - fields: [vendor_relation_id, supplier_category_id, as_of]
+    name: idx_vc_auth_event_vendor_category_asof
+  - fields: [document_type, document_no]
+    name: idx_vc_auth_event_document
+  - fields: [created_at]
+    name: idx_vc_auth_event_created_at

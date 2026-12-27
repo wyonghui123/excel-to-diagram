@@ -1,0 +1,510 @@
+# 供应商品类授权 (Vendor Category / ASL) — 供应商分类与品类 P0（spec 2026-12-05 §3.2）
+# 定位：供应商（party_relation，role=vendor）× 采购品类的带状态授权关系。
+#   ASL 是「供应商能否在某品类供货」的唯一授权真源；任何调用方只能经
+#   VendorCategoryService.is_authorized() 判定，禁止自行拼 status/有效期条件。
+# 组织范围：随 vendor_relation_id 的 party_relation.le_org_id，不单独设 org_scope。
+# 删除：无下游外键 ⇒ restrict_on 为空；仅 pending/rejected/revoked 可物理删除，
+#       生效态必须走 revoke 动作（VC-R14）。
+id: vendor_category
+tenancy: tenant
+name: 供应商品类授权
+table_name: vendor_categories
+description: 供应商 × 采购品类的带状态授权关系（ASL，唯一授权真源）
+display_name_field: supplier_category_id
+aspects: [audit_aspect]
+
+semantics:
+  meaning: 供应商品类授权
+  category: relationship
+  business_key: [vendor_relation_id, supplier_category_id]
+  aliases:
+    - 供应商品类授权
+    - ASL
+    - VendorCategory
+
+deletion_policy:
+  mode: restrict
+  restrict_on: []
+  cascade_delete: []
+
+audit:
+  enabled: true
+  create:
+    enabled: true
+    fields: all
+  update:
+    enabled: true
+    fields: changed_only
+    exclude:
+      - id
+      - created_at
+      - updated_at
+  delete:
+    enabled: true
+    fields: business_only
+    exclude:
+      - id
+      - created_at
+      - updated_at
+  associate:
+    enabled: true
+  dissociate:
+    enabled: true
+
+fields:
+  - id: id
+    name: ID
+    type: integer
+    db_column: id
+    required: true
+    unique: true
+    description: 技术主键
+    semantics:
+      meaning: 自增主键
+      primary_key: true
+
+  - id: vendor_relation_id
+    name: 供应商关系
+    type: integer
+    db_column: vendor_relation_id
+    required: true
+    description: 指向 party_relations.id（且 role='vendor'）
+    semantics:
+      meaning: 供应商关系引用
+      display:
+        type: association
+        target_type: party_relation
+        display_field: party2_id
+        display_format: "{party2_id}"
+    value_help:
+      type: bo
+      target_bo: party_relation
+      filter:
+        role: vendor
+      value_field: id
+      display_field: party2_id
+      apply_target_permissions: true
+    ui:
+      widget: select
+      relation: party_relation
+      multiple: false
+      clearable: false
+
+  - id: supplier_category_id
+    name: 采购品类
+    type: integer
+    db_column: supplier_category_id
+    required: true
+    description: 指向 supplier_categories.id
+    semantics:
+      meaning: 采购品类引用
+      display:
+        type: association
+        target_type: supplier_category
+        display_field: name
+        display_format: "{name}"
+    value_help:
+      type: bo
+      target_bo: supplier_category
+      value_field: id
+      display_field: name
+      code_field: code
+      apply_target_permissions: true
+    ui:
+      widget: select
+      relation: supplier_category
+      multiple: false
+      clearable: false
+
+  - id: status
+    name: 状态
+    type: string
+    db_column: status
+    required: true
+    default: pending
+    description: 六态授权状态（pending/approved/suspended/expired/revoked/rejected）
+    enum_values:
+      - value: pending
+        label: 待审批
+        color: warning
+        category: pending
+        is_initial: true
+        description: 已申请，等待审批
+      - value: approved
+        label: 已批准
+        color: success
+        category: active
+        description: 授权生效（仍受有效期约束）
+      - value: suspended
+        label: 已挂起
+        color: info
+        category: suspended
+        description: 临时不可用，可恢复
+      - value: expired
+        label: 已到期
+        color: info
+        category: expired
+        description: 有效期届满（作业写入）
+      - value: revoked
+        label: 已撤销
+        color: danger
+        category: revoked
+        description: 被撤销（供应商黑名单/退出或人工）
+      - value: rejected
+        label: 已拒绝
+        color: danger
+        category: rejected
+        description: 审批被拒绝
+    semantics:
+      meaning: 授权状态
+      filterable: true
+      filter_type: enum
+      filter_label: 状态
+      filter_scope: local
+    value_help:
+      source:
+        type: enum
+        enum_type_id: vendor_category_status
+        sort_by: sort_order
+    ui:
+      widget: select
+      disabled: true
+
+  - id: valid_from
+    name: 生效日
+    type: date
+    db_column: valid_from
+    required: true
+    description: 授权生效日（服务默认当日）
+    semantics:
+      meaning: 授权生效日
+    ui:
+      widget: date
+
+  - id: valid_to
+    name: 失效日
+    type: date
+    db_column: valid_to
+    nullable: true
+    description: 授权失效日；空 = 长期。临时供应商阶段不得晚于 party_relation.temporary_valid_to
+    semantics:
+      meaning: 授权失效日
+    ui:
+      widget: date
+
+  - id: source
+    name: 授权来源
+    type: string
+    db_column: source
+    required: true
+    default: manual
+    description: 授权来源（manual/sourcing/qualification/temporary_grant/import），只记录来源不参与资格判定
+    enum_values:
+      - value: manual
+        label: 人工录入
+        color: info
+        category: manual
+        is_initial: true
+      - value: sourcing
+        label: 寻源结果
+        color: primary
+        category: sourcing
+      - value: qualification
+        label: 资质准入
+        color: success
+        category: qualification
+      - value: temporary_grant
+        label: 临时授权
+        color: warning
+        category: temporary_grant
+      - value: import
+        label: 导入
+        color: info
+        category: import
+    semantics:
+      meaning: 授权来源
+      filterable: true
+      filter_type: enum
+      filter_label: 来源
+      filter_scope: local
+    value_help:
+      source:
+        type: enum
+        enum_type_id: vendor_category_source
+        sort_by: sort_order
+    ui:
+      widget: select
+
+  - id: is_preferred
+    name: 首选供应商
+    type: boolean
+    db_column: is_preferred
+    required: true
+    default: false
+    description: 首选供应商标记（P1 参与分配；唯一性由服务按品类+法人校验）
+    semantics:
+      meaning: 是否首选供应商
+      filterable: true
+      filter_type: enum
+      filter_label: 首选
+      filter_scope: local
+    ui:
+      widget: switch
+
+  - id: status_reason
+    name: 状态原因
+    type: string
+    db_column: status_reason
+    nullable: true
+    max_length: 500
+    description: 最近一次状态变更原因（挂起/拒绝/撤销必填）
+    semantics:
+      meaning: 状态变更原因
+    ui:
+      widget: textarea
+
+  - id: approved_by
+    name: 审批人
+    type: integer
+    db_column: approved_by
+    nullable: true
+    description: 审批人员工 ID
+    semantics:
+      meaning: 审批人员工引用
+    ui:
+      widget: input
+      disabled: true
+
+  - id: approved_at
+    name: 审批时间
+    type: datetime
+    db_column: approved_at
+    nullable: true
+    description: 审批时间
+    semantics:
+      meaning: 审批时间
+    ui:
+      widget: datetime
+      disabled: true
+
+  - id: remark
+    name: 备注
+    type: string
+    db_column: remark
+    nullable: true
+    max_length: 500
+    description: 备注
+    semantics:
+      meaning: 备注
+    ui:
+      widget: textarea
+
+  - id: created_at
+    name: 创建时间
+    type: datetime
+    db_column: created_at
+    description: 创建时间
+    semantics:
+      meaning: 记录创建时间
+      audit_field: true
+
+indexes:
+  - fields: [vendor_relation_id, supplier_category_id]
+    unique: true
+    name: uq_vendor_category_relation_category
+  - fields: [supplier_category_id, status]
+    name: idx_vendor_category_category_status
+  - fields: [vendor_relation_id, status]
+    name: idx_vendor_category_relation_status
+  - fields: [status, valid_to]
+    name: idx_vendor_category_status_valid_to
+  - fields: [status, is_preferred]
+    name: idx_vendor_category_status_preferred
+
+relations:
+  - id: vendor_category_to_relation
+    name: 供应商关系
+    type: reference
+    target: party_relation
+    source_field: vendor_relation_id
+    target_field: id
+    cardinality: N:1
+    description: 供应商关系引用（role=vendor）
+  - id: vendor_category_to_supplier_category
+    name: 采购品类
+    type: reference
+    target: supplier_category
+    source_field: supplier_category_id
+    target_field: id
+    cardinality: N:1
+    description: 采购品类引用（ASL 授权对象）
+
+# 六态 13 条迁移边（spec §3.2）；permission 为运行时权限码
+#   pending   --approve--> approved
+#   pending   --reject-->  rejected
+#   approved  --suspend--> suspended
+#   suspended --resume-->  approved
+#   approved  --expire-->  expired
+#   suspended --expire-->  expired
+#   *         --revoke-->  revoked   (pending/approved/suspended/expired)
+#   rejected  --reapply--> pending
+#   expired   --reapply--> pending
+#   revoked   --reapply--> pending
+transitions:
+  - action: approve
+    from: [pending]
+    to: approved
+    permission: vendor_category:approve
+  - action: reject
+    from: [pending]
+    to: rejected
+    permission: vendor_category:reject
+    reason_required: true
+  - action: suspend
+    from: [approved]
+    to: suspended
+    permission: vendor_category:suspend
+    reason_required: true
+  - action: resume
+    from: [suspended]
+    to: approved
+    permission: vendor_category:resume
+  - action: expire
+    from: [approved]
+    to: expired
+    permission: vendor_category:expire
+  - action: expire
+    from: [suspended]
+    to: expired
+    permission: vendor_category:expire
+  - action: revoke
+    from: [pending]
+    to: revoked
+    permission: vendor_category:revoke
+    reason_required: true
+  - action: revoke
+    from: [approved]
+    to: revoked
+    permission: vendor_category:revoke
+    reason_required: true
+  - action: revoke
+    from: [suspended]
+    to: revoked
+    permission: vendor_category:revoke
+    reason_required: true
+  - action: revoke
+    from: [expired]
+    to: revoked
+    permission: vendor_category:revoke
+    reason_required: true
+  - action: reapply
+    from: [rejected]
+    to: pending
+    permission: vendor_category:create
+  - action: reapply
+    from: [expired]
+    to: pending
+    permission: vendor_category:create
+  - action: reapply
+    from: [revoked]
+    to: pending
+    permission: vendor_category:create
+
+ui_view_config:
+  showChangeHistory: true
+  skip_auto_menu: true
+  list:
+    detail_mode: drawer
+    title: 供应商品类授权
+    description: 供应商 × 采购品类授权（ASL）
+    columns:
+      - field: vendor_relation_id
+        width: 180
+        render_as: association
+        target_type: party_relation
+        display_field: party2_id
+      - field: supplier_category_id
+        width: 180
+        render_as: association
+        target_type: supplier_category
+        display_field: name
+      - field: status
+        width: 100
+        filterable: true
+        filter_type: select
+      - field: valid_from
+        width: 120
+        format: date
+      - field: valid_to
+        width: 120
+        format: date
+      - field: source
+        width: 120
+        filterable: true
+        filter_type: select
+      - field: is_preferred
+        width: 90
+        type: boolean
+      - field: status_reason
+        width: 200
+        type: ellipsis
+      - field: updated_at
+        width: 160
+        format: datetime
+    selection:
+      enabled: true
+      mode: multiple
+    searchFields:
+      - status_reason
+    actions:
+      - id: create
+        label: 新建授权
+        icon: plus
+        type: primary
+        permission: vendor_category:create
+      - id: export
+        label: 导出
+        icon: download
+        type: default
+    defaultSort:
+      field: updated_at
+      order: desc
+
+  form:
+    title: 供应商品类授权信息
+    layout: vertical
+    sections:
+      - title: 基本信息
+        columns:
+          - fields: [vendor_relation_id, supplier_category_id]
+          - fields: [valid_from, valid_to]
+          - fields: [source, is_preferred]
+      - title: 其他信息
+        columns:
+          - fields: [status_reason, remark]
+
+  detail:
+    layout: tabs
+    title: 供应商品类授权详情
+    tabs:
+      - id: basic
+        label: 基本信息
+        type: fields
+        fields:
+          - vendor_relation_id
+          - supplier_category_id
+          - status
+          - valid_from
+          - valid_to
+          - source
+          - is_preferred
+          - status_reason
+          - approved_by
+          - approved_at
+          - remark
+
+category_config:
+  create_permission: vendor_category:create
+  update_permission: vendor_category:update
+  delete_permission: vendor_category:delete
+  owner_auto_permission: false

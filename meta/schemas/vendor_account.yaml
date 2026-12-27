@@ -517,6 +517,56 @@ fields:
       widget: number
       clearable: true
 
+  # [供应商分类与品类 P0 2026-12-05] 供应商类型 = 分类轴（存储），不是分级。
+  #   无默认值：旧行 NULL = 未分类；不得用默认值掩盖「尚未分类」事实。
+  - id: supplier_type
+    name: 供应商类型
+    type: string
+    db_column: supplier_type
+    nullable: true
+    max_length: 32
+    description: 供应商主体性质（制造商/贸易商/代理商/服务商/个人）；空 = 未分类
+    enum_values:
+      - value: manufacturer
+        label: 制造商
+        color: primary
+        category: manufacturer
+        description: 生产制造型企业
+      - value: trader
+        label: 贸易商
+        color: info
+        category: trader
+        description: 贸易/分销型企业
+      - value: agent
+        label: 代理商
+        color: info
+        category: agent
+        description: 代理/经纪型企业
+      - value: service_provider
+        label: 服务商
+        color: warning
+        category: service_provider
+        description: 服务提供型企业
+      - value: individual
+        label: 个人
+        color: info
+        category: individual
+        description: 个人供应商
+    value_help:
+      source:
+        type: enum
+        enum_type_id: supplier_type
+        sort_by: sort_order
+    semantics:
+      meaning: 供应商类型（分类轴）
+      filterable: true
+      filter_type: enum
+      filter_label: 供应商类型
+      filter_scope: local
+    ui:
+      widget: select
+      clearable: true
+
   - id: created_at
     name: 创建时间
     type: datetime
@@ -650,6 +700,18 @@ guards:
 # ============================================
 ui_view_config:
   skip_auto_menu: true
+  # [供应商分类与品类 P0 2026-12-05] 供应商档案详情页的 ASL 子表。
+  #   vendor_category 的 FK 是 vendor_relation_id（指向 party_relation），
+  #   而父对象 id 是 vendor_account.id；W2 由 AssociationSection 按 parent_key_field 过滤。
+  child_sections:
+    - child_object: vendor_category
+      title: 品类授权
+      display: tab
+      useMetaList: true
+      enableDetail: false
+      enableAutoCrud: false
+      pageSize: 20
+      parent_key_field: vendor_relation_id
   list:
     detail_mode: drawer
     title: 供应商档案
@@ -678,7 +740,7 @@ ui_view_config:
     sections:
       - title: 基本信息
         columns:
-          - fields: [name]
+          - fields: [name, supplier_type]
       - title: 税务
         columns:
           - fields: [tax_classification_id, default_payment_term_id]
@@ -691,6 +753,7 @@ ui_view_config:
         type: fieldGroup
         fields:
           - name
+          - supplier_type
           - tax_classification_id
           - default_payment_term_id
           - description
