@@ -123,7 +123,7 @@ def _load_config(root: Path, today: _dt.date) -> Tuple[Dict[str, Any], List[Dict
             'legacy_edge_exemptions', 'legacy_rules_only_exemptions',
             'enum_only_exemptions', 'no_declaration_exemptions',
             'states_missing_exemptions', 'code_const_allowlist',
-            'state_constant_exemptions'):
+            'state_constant_exemptions', 'allow_undeclared_transitions'):
         entries = state_machine.get(list_key)
         if entries is None:
             if list_key in ('legacy_edge_exemptions', 'legacy_rules_only_exemptions'):

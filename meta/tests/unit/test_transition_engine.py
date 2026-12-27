@@ -297,12 +297,24 @@ def test_service_cas_conflict_does_not_run_effects():
     assert ran == []
 
 
-def test_service_fail_open_without_declaration():
+def test_service_fail_closed_without_declaration():
+    """[DTBO §13.20.1 M-E2 2026-12-27] 未声明 transitions 的对象默认拒绝（原 fail-open 取消）。"""
+    from meta.core.transition_service import TransitionConflict, TransitionService
+    ds = _FakeDataSource()
+    with pytest.raises(TransitionConflict) as captured:
+        TransitionService(ds, 'demo', 'demo_table', transitions=[]).apply(
+            'submit', 3, from_state='draft', to_state='submitted')
+    assert captured.value.code == 'E_TRANSITION_NOT_ALLOWED'
+    assert ds.calls == []
+
+
+def test_service_fail_open_only_for_governance_allowlisted_object():
+    """迁移期白名单对象（无 schema 代码内状态机）保留 fail-open，仅做 CAS。"""
     from meta.core.transition_service import TransitionService
     ds = _FakeDataSource()
-    TransitionService(ds, 'demo', 'demo_table', transitions=[]).apply(
-        'submit', 3, from_state='draft', to_state='submitted')
-    assert ds.calls[0][1][0] == 'submitted'
+    TransitionService(ds, 'attribute_promotion', 'attribute_promotions').apply(
+        'to_status', 3, from_state='draft', to_state='column_created')
+    assert ds.calls[0][1][0] == 'column_created'
 
 
 def test_service_extra_sets_are_written_with_status():

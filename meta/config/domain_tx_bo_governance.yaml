@@ -32,6 +32,11 @@ state_machine:
   code_const_allowlist: []
   # 历史别名（M0 占位，保持空）
   state_constant_exemptions: []
+  # [DTBO §13.20.1 M-E2 2026-12-27] TransitionService.resolve 去 fail-open 迁移期白名单：
+  # 未声明 transitions 的对象默认 fail-closed（抛 E_TRANSITION_NOT_ALLOWED）；
+  # 仅本清单登记（带审批字段，过期=ERROR）的无 schema 代码内状态机保留 fail-open（仅 CAS）。
+  allow_undeclared_transitions:
+    - {object: "attribute_promotion", owner: platform-governance, reason: "无 YAML schema 的代码内状态机（attribute_promotion_service.TRANSITIONS 自持），迁 YAML 前保留 fail-open 仅做 CAS", expires_on: "2027-06-30", approved_by: platform-governance, decision_ref: DTBO-M-E2-2026-12-27}
 
 reversal:
   # 仅编排器路径（不参与档位分派）的 doc_effect.reversal 对象（DTBO-05；带审批字段）
