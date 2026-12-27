@@ -5,6 +5,8 @@
 """
 from datetime import date
 
+import pytest
+
 from meta.core.permission_grant_resolver import (
     resolve_permission_codes,
     resolve_permission_set_ids,
@@ -12,6 +14,16 @@ from meta.core.permission_grant_resolver import (
 )
 from meta.core.tenant_context import tenant_scope
 from meta.tests.factories import _permission_grant_helpers as h
+
+
+@pytest.fixture(autouse=True)
+def _compat_tenant_guard(monkeypatch):
+    """精简玩具表（org_permission_sets 等无 tenant_id 列）聚焦 4 来源解析语义。
+
+    PG profile 默认 TENANT_GUARD_STRICT=1 会让缺失租户列的玩具表直接抛
+    TenantScopeMisuseError；严格守卫契约由 test_tenant_guard_strict.py 独立覆盖。
+    """
+    monkeypatch.delenv('TENANT_GUARD_STRICT', raising=False)
 
 
 def _make_ds(*, with_position: bool = False, with_assignment: bool = False,

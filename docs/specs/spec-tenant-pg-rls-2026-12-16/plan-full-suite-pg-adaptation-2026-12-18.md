@@ -1647,6 +1647,17 @@
   - 原 sqlite-only 用例级条目 `test_menu_permission_api.py::TestMenuPermissionAPI::test_create_then_update_then_delete_menu` 保留：取消跳过在 PG 实测仍 500（`创建菜单权限失败`，同属租户上下文基线红），不满足收口条件。
 - **白名单**：不变（仍 1711 文件 / SQLITE_ONLY 2405 条）。
 
+### P2 第一百一十四批（2026-12-27，PG 侧基础设施专项·第二批）：permission_grant_resolver 精简夹具隔离 PG 严格租户守卫
+
+- **环境隔离**：worktree `d:/filework/p2b114-worktree`（分支 `p2b114`，基于 main `2bfcb404`）、槽 15/端口 3070；PG 复用既有种子模板（`P2_SESSION_SEED=1`，无重建）。
+- **根因**：批 113 观察 `meta/tests/core/test_permission_grant_resolver.py` PG **9 failed**，全部为 `TenantScopeMisuseError`（`table 'org_members' / 'org_permission_sets' has no tenant_id column`）。该单测经 `meta/tests/factories/_permission_grant_helpers.py::create_grant_schema` 建精简玩具表，`org_permission_sets` / `user_permission_sets` / `permission_set_permissions` 无 `tenant_id` 列（其余表仅 `with_tenant=True` 才有租户列）；PG profile 默认 `TENANT_GUARD_STRICT=1`，生产 `permission_grant_resolver` 的 `tenant_condition` 严格模式对缺列租户表 fail-closed 抛错。SQLite profile 默认兼容模式故基线 9 passed。
+- **修复**（对齐批 82 `meta/tests/unit/test_org_context_resolver.py` 先例）：`meta/tests/core/test_permission_grant_resolver.py` 增加 autouse fixture 清理 `TENANT_GUARD_STRICT`。本文件为玩具表单测，聚焦 4 来源 × 生效/过期 × 祖先链解析语义，不放宽生产守卫；严格守卫契约由 `test_tenant_guard_strict.py` 独立覆盖。`test_tenant_isolation` 在兼容模式下仍凭 `with_tenant=True` 的 `tenant_id` 列 + `tenant_scope` 验证租户隔离语义。
+- **验证**：
+  - SQLite 基线（修前/修后）：**9 passed / 0 failed**（exit 0）。
+  - PG 终验（修后）：**9 passed / 0 failed**（exit 0，89s 用例 + 模板 setup 约 168s；修前 9F）。
+  - 白名单不变（仍 **1711**）；`lint_tests.py --changed` 门禁通过。
+- **环境备注**：本机 `pg17-meta` 服务当前会话无权限 `Start-Service`（Access denied），改用 `pg_ctl -D D:\pg\data start` 拉起（首次经历约 2 分钟崩溃恢复），沿用同一 `meta_test` 库与种子模板。
+
 ## 12. 变更记录
 
 | 日期 | 变更 | 说明 |
@@ -1767,3 +1778,4 @@
 | 2026-12-27 | P2 第一百一十一批 | 批 109 遗留 4 文件（recruiting 3 + vendor 1）PG 终验：PG 参考种子补 `control_parameter_defs`（`gen_pg_reference_seed.py` TABLES + `pg_reference_seed.json` 232 行 + `_seed_pg_reference_data` 按 code 补缺，修 v558 历史迁移参数定义 PG 不重放导致的 headcount 参数测试失败）+ chain_e2e 日期断言 `[:10]` 归一 + vendor 按 SQLite 文件级迁移函数契约登记 `SQLITE_ONLY_TESTS`；4 文件纳入白名单（1696 → **1700**），PG 21P5S / SQLite 26P 均 trusted，见 §11 |
 | 2026-12-27 | P2 第一百一十二批 | 未归池小文件筛查（3 组 26 文件 SQLite 基线 + 1 组复判）：11 文件 SQLite 全绿 → PG 终验 10 文件全绿（declaration 7 + unit 3），`service/menu/test_menu_reachability.py` 因整文件直连 SQLite `meta/architecture.db` 登记 `SQLITE_ONLY_TESTS`（PG 7S）；11 文件纳入白名单（1700 → **1711**），PG 104P6S / SQLite 104P13S 均 trusted，见 §11 |
 | 2026-12-27 | P2 第一百一十三批（PG 侧基础设施专项·第一批） | PG 参考种子漂移治理：重生成 `pg_reference_seed.json`（`permissions` +9、`permission_set_permissions` +8、`menus` 2 行 id 重排）；`scripts/gen_pg_reference_seed.py` 新增 `--check` 漂移自检（不一致 exit 1）；PG 验证 `test_permission_coverage.py` 3P，4 文件观察 15F 均为他会话租户硬化既有基线红；白名单不变（1711），见 §11 |
+| 2026-12-27 | P2 第一百一十四批（PG 侧基础设施专项·第二批） | `test_permission_grant_resolver.py` PG 9F 修复：精简玩具表缺 `tenant_id` 列触发 PG 严格租户守卫 `TenantScopeMisuseError`，对齐批 82 先例加 autouse fixture 清理 `TENANT_GUARD_STRICT`（仅本文件，不放宽生产守卫）；SQLite 9P / PG 9P 双绿（修前 9F），白名单不变（1711），见 §11 |
