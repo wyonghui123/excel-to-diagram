@@ -974,6 +974,24 @@ def _field_policy_stamp(valid_roles, matrix_path):
         return None
 
 
+def _legacy_container_baseline():
+    """[DTBO §13.20.2 / M-A 2026-12-27] 旧字段策略容器冻结基线（只减不增）。
+
+    读取 `meta/config/meta_model_baselines.yaml` 的 `meta_legacy_containers` 段，
+    返回 {"state_field_policies": set(), "field_freezes": set()}（文件级）。
+    """
+    path = ROOT / "meta" / "config" / "meta_model_baselines.yaml"
+    empty = {"state_field_policies": set(), "field_freezes": set()}
+    try:
+        raw = yaml.safe_load(path.read_text(encoding="utf-8")) or {}
+    except Exception:  # noqa: BLE001 - 基线不可读视作空（全部命中报违规）
+        return empty
+    block = raw.get("meta_legacy_containers") if isinstance(raw, dict) else None
+    if not isinstance(block, dict):
+        return empty
+    return {key: set(block.get(key) or ()) for key in empty}
+
+
 def lint_field_policies(role_codes=None):
     """R-MM-03：字段策略声明 lint + 覆盖度披露。
 
@@ -1010,6 +1028,7 @@ def lint_field_policies(role_codes=None):
     fact_total = 0
     covered = 0
     uncovered = []
+    legacy_baseline = _legacy_container_baseline()
 
     for path in sorted(SCHEMAS_DIR.glob("*.yaml")):
         if path.name.startswith("_"):
@@ -1022,6 +1041,13 @@ def lint_field_policies(role_codes=None):
         if not isinstance(raw, dict):
             continue
         object_id = str(raw.get("id") or path.stem)
+        # [DTBO §13.20.2 / M-A 2026-12-27] 旧策略容器冻结：基线外出现即违规
+        if raw.get("state_field_policies") and path.name not in legacy_baseline["state_field_policies"]:
+            violations.append((path.name, "state_field_policies",
+                               "旧容器已冻结（DTBO §13.20.2）：新声明一律改用 field_policies 列表形态"))
+        if raw.get("field_freezes") and path.name not in legacy_baseline["field_freezes"]:
+            violations.append((path.name, "field_freezes",
+                               "旧容器已冻结（DTBO §13.20.2）：新声明一律改用 field_policies 列表形态"))
         document = raw.get("document") if isinstance(raw.get("document"), dict) else {}
         declared_states = raw.get("state_field_policies") if isinstance(
             raw.get("state_field_policies"), dict) else {}
