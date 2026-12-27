@@ -434,16 +434,17 @@ def seed_party_group_role_scope(ds) -> tuple:
 
 # ── [2026-12-05] 供应商生命周期阶段字典（party_relation.lifecycle_stage）──
 # 值来源: meta/schemas/party_relation.yaml 的 lifecycle_stage 字段内联 enum_values。
-# 六态由状态机七条动作迁移（rules/transitions）定义，取值集合不可自助扩张；
+# 七态由状态机迁移（rules/transitions）定义，取值集合不可自助扩张；
 # 新增阶段必须同批补迁移规则 ⇒ mutability=locked。
 PARTY_LIFECYCLE_STAGE_ENUM_ID = 'party_lifecycle_stage'
 PARTY_LIFECYCLE_STAGE_VALUES = [
     ('registered', '已登记', 0),
     ('prospective', '潜在', 1),
-    ('qualified', '合格', 2),
-    ('suspended', '已暂停', 3),
-    ('blacklisted', '黑名单', 4),
-    ('exited', '已退出', 5),
+    ('temporary', '临时', 2),
+    ('qualified', '合格', 3),
+    ('suspended', '已暂停', 4),
+    ('blacklisted', '黑名单', 5),
+    ('exited', '已退出', 6),
 ]
 
 
@@ -452,6 +453,7 @@ def seed_party_lifecycle_stage(ds) -> tuple:
 
     值来源: meta/schemas/party_relation.yaml 的 lifecycle_stage 字段内联 enum_values。
     category=system + mutability=locked（阶段集合由状态机定义，不可自助扩张）。
+    存量行同步 sort_order，保证插入 temporary 后显示顺序仍为生命周期顺序。
     """
     type_created = 0
     value_created = 0
@@ -465,6 +467,12 @@ def seed_party_lifecycle_stage(ds) -> tuple:
         if not check_enum_value_exists(ds, PARTY_LIFECYCLE_STAGE_ENUM_ID, code):
             create_enum_value(ds, PARTY_LIFECYCLE_STAGE_ENUM_ID, code, name, sort_order=sort_order)
             value_created += 1
+        else:
+            ds.execute(
+                'UPDATE enum_values SET sort_order = ? '
+                'WHERE enum_type_id = ? AND code = ?',
+                [sort_order, PARTY_LIFECYCLE_STAGE_ENUM_ID, code])
+    ds.commit()
     return type_created, value_created
 
 

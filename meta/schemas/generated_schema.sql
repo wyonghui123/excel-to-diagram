@@ -1,5 +1,5 @@
 -- 自动生成的 Schema
--- 生成时间: 2026-12-27 22:53:20.983995
+-- 生成时间: 2026-12-27 23:00:45.678632
 
 -- 应计规则: 假期应计规则（频率、授予量、基数、工龄分档、折算、年度上限）
 CREATE TABLE IF NOT EXISTS absence_accrual_rules (
@@ -8626,11 +8626,13 @@ CREATE TABLE IF NOT EXISTS party_relations (
     le_org_id INTEGER,
     group_id INTEGER,
     status VARCHAR(200) NOT NULL DEFAULT 'active' CHECK (status IN ('active', 'inactive')),
-    lifecycle_stage VARCHAR(20) CHECK (lifecycle_stage IN ('registered', 'prospective', 'qualified', 'suspended', 'blacklisted', 'exited')),
+    lifecycle_stage VARCHAR(20) CHECK (lifecycle_stage IN ('registered', 'prospective', 'temporary', 'qualified', 'suspended', 'blacklisted', 'exited')),
     lifecycle_changed_at DATETIME,
     lifecycle_changed_by VARCHAR(64),
     lifecycle_reason TEXT,
     lifecycle_reason_code VARCHAR(40),
+    temporary_valid_from DATETIME,
+    temporary_valid_to DATETIME,
     tenant_id INTEGER NOT NULL DEFAULT 1,
     uid TEXT(40),
     FOREIGN KEY (party1_id) REFERENCES parties(id),
@@ -18011,6 +18013,7 @@ CREATE INDEX IF NOT EXISTS idx_party_relation_le_org_id ON party_relations(le_or
 CREATE INDEX IF NOT EXISTS idx_party_relation_group_id ON party_relations(group_id)
 CREATE INDEX IF NOT EXISTS idx_party_relation_status ON party_relations(status)
 CREATE INDEX IF NOT EXISTS idx_party_relation_role_lifecycle ON party_relations(role, lifecycle_stage)
+CREATE INDEX IF NOT EXISTS idx_party_relation_stage_temporary_to ON party_relations(lifecycle_stage, temporary_valid_to)
 CREATE INDEX IF NOT EXISTS idx_party_relations_tenant ON party_relations(tenant_id)
 CREATE UNIQUE INDEX IF NOT EXISTS ux_party_relations_uid ON party_relations(uid)
 

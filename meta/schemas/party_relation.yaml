@@ -407,7 +407,7 @@ fields:
     db_column: lifecycle_stage
     nullable: true
     max_length: 20
-    description: 供应商生命周期阶段（仅 role=vendor 有值；registered/prospective/qualified/suspended/blacklisted/exited）
+    description: 供应商生命周期阶段（仅 role=vendor 有值；registered/prospective/temporary/qualified/suspended/blacklisted/exited）
     enum_values:
       - value: registered
         label: 已登记
@@ -420,6 +420,11 @@ fields:
         color: info
         category: normal
         description: 准入审核中 / 待资质核验
+      - value: temporary
+        label: 临时
+        color: warning
+        category: active
+        description: 限时授权交易（须有到期日；禁止新签采购合同与授标转合同）
       - value: qualified
         label: 合格
         color: success
@@ -454,6 +459,7 @@ fields:
         color_mapping:
           registered: default
           prospective: info
+          temporary: warning
           qualified: success
           suspended: warning
           blacklisted: danger
@@ -505,7 +511,7 @@ fields:
     type: text
     db_column: lifecycle_reason
     nullable: true
-    description: 阶段变更原因（suspend / blacklist / exit 必填）
+    description: 阶段变更原因（suspend / blacklist / exit / grant_temporary / renew_temporary / revoke_temporary 必填）
     semantics:
       meaning: 阶段变更原因
       import_visible: false
@@ -529,6 +535,38 @@ fields:
       widget: input
       readonly: true
 
+# ── 临时供应商有效期（[2026-12-05] Spec §4.7；仅 stage='temporary' 有语义，其余阶段必须为空）──
+  - id: temporary_valid_from
+    name: 临时有效期起
+    type: date
+    db_column: temporary_valid_from
+    nullable: true
+    description: 临时授权起始日（含当日）；仅 lifecycle_stage='temporary' 时有值，其余阶段由服务清空
+    semantics:
+      meaning: 临时授权的生效日期（含当日）
+      import_visible: false
+      readonly_always: true
+    ui:
+      widget: date
+      readonly: true
+
+  - id: temporary_valid_to
+    name: 临时有效期止
+    type: date
+    db_column: temporary_valid_to
+    nullable: true
+    description: 临时授权截止日（含当日）；仅 lifecycle_stage='temporary' 时有值，到期只能回 prospective
+    semantics:
+      meaning: 临时授权的截止日期（含当日）
+      filterable: true
+      filter_type: date
+      filter_label: 临时到期日
+      import_visible: false
+      readonly_always: true
+    ui:
+      widget: date
+      readonly: true
+
 indexes:
   # [F2 §10 D5] 四元组部分唯一索引：le_org_id 非空参与唯一（未填 le_org_id 的行不入键）
   - fields: [party1_id, party2_id, role, le_org_id]
@@ -550,6 +588,9 @@ indexes:
   # [生命周期 2026-12-05] 阶段筛选索引（准入与下游闸门按 role + lifecycle_stage 查询）
   - fields: [role, lifecycle_stage]
     name: idx_party_relation_role_lifecycle
+  # [临时供应商 2026-12-05] 到期扫描索引（日任务按 stage + 到期日筛选）
+  - fields: [lifecycle_stage, temporary_valid_to]
+    name: idx_party_relation_stage_temporary_to
 
 relations:
   - id: party_relation_to_party1
@@ -630,7 +671,7 @@ transitions:
   - action: deactivate
     from: [active]
     to: inactive
-  # ── 供应商生命周期七条动作迁移（[2026-12-05] Spec §3.2/§4.1；state_field=lifecycle_stage）──
+  # ── 供应商生命周期动作迁移（[2026-12-05] Spec §3.2/§4.1/§4.7；state_field=lifecycle_stage）──
   #   权限码规范 {object}:{verb}（§6.3）。
   - action: approve_registration
     state_field: lifecycle_stage
@@ -639,12 +680,30 @@ transitions:
     permission: "party_relation:approve_registration"
   - action: qualify
     state_field: lifecycle_stage
-    from: [prospective]
+    from: [prospective, temporary]
     to: qualified
     permission: "party_relation:qualify"
+  # [临时供应商 §4.7] 潜在 → 限时授权；日期由服务 extra_fields 写入并校验
+  - action: grant_temporary
+    state_field: lifecycle_stage
+    from: [prospective]
+    to: temporary
+    permission: "party_relation:grant_temporary"
+  # [临时供应商 §4.7] 续期 = 自环，只改到期日（平台允许自环边，保证 rules 可派生）
+  - action: renew_temporary
+    state_field: lifecycle_stage
+    from: [temporary]
+    to: temporary
+    permission: "party_relation:renew_temporary"
+  # [临时供应商 §4.7] 撤销 / 到期共用同一条边（到期任务 reason_code=temporary_expired）
+  - action: revoke_temporary
+    state_field: lifecycle_stage
+    from: [temporary]
+    to: prospective
+    permission: "party_relation:revoke_temporary"
   - action: suspend
     state_field: lifecycle_stage
-    from: [qualified]
+    from: [qualified, temporary]
     to: suspended
     permission: "party_relation:suspend"
   - action: resume
@@ -652,14 +711,25 @@ transitions:
     from: [suspended]
     to: qualified
     permission: "party_relation:resume"
+  # [临时供应商 §4.7] resume 动态目标：未到期回 temporary、已到期回 prospective（服务选择，按钮隐藏）
+  - action: resume_temporary
+    state_field: lifecycle_stage
+    from: [suspended]
+    to: temporary
+    permission: "party_relation:resume"
+  - action: resume_expired
+    state_field: lifecycle_stage
+    from: [suspended]
+    to: prospective
+    permission: "party_relation:resume"
   - action: blacklist
     state_field: lifecycle_stage
-    from: [registered, prospective, qualified, suspended]
+    from: [registered, prospective, temporary, qualified, suspended]
     to: blacklisted
     permission: "party_relation:blacklist"
   - action: exit
     state_field: lifecycle_stage
-    from: [registered, prospective, qualified, suspended, blacklisted]
+    from: [registered, prospective, temporary, qualified, suspended, blacklisted]
     to: exited
     permission: "party_relation:exit"
   - action: reapply
@@ -696,13 +766,14 @@ rules:
       icon: pause_circle
       confirm_message: "确定要停用此关系吗？停用后该法人范围内冻结与新单据建立；其他法人行与历史单据不受影响。"
 
-  # ── 供应商生命周期七条迁移规则（[2026-12-05] Spec §4.1；动作级迁移单一真源）──
-  #   rules 为迁移真源，transitions 由其实例化（与 crm_opportunity 同口径）。
+  # ── 供应商生命周期迁移规则（[2026-12-05] Spec §4.1）──
+  #   单一真源：顶层 transitions 为运行时迁移来源（transition_engine.load_transitions），
+  #   rules 为派生产物供按钮/权限/审计使用；两者必须同步（platform_check 校验可派生）。
   #   state_field 指向 lifecycle_stage（与上方 status 两态规则并存，互不干扰）。
   - id: approve_vendor_registration
     name: 提交供应商准入
     type: state_transition
-    action_ref: approve_registration
+    action_ref: party_relation:approve_registration
     state_field: lifecycle_stage
     from_states: [registered]
     to_state: prospective
@@ -716,23 +787,81 @@ rules:
   - id: qualify_vendor
     name: 供应商准入通过
     type: state_transition
-    action_ref: qualify
+    action_ref: party_relation:qualify
     state_field: lifecycle_stage
-    from_states: [prospective]
+    from_states: [prospective, temporary]
     to_state: qualified
     triggers: [before_update]
     ui_hints:
       label: 准入通过
       icon: verified
-      confirm_message: "确认该供应商资质齐全并准予合格？合格后可承接新采购承诺。"
+      confirm_message: "确认该供应商资质齐全并准予合格？临时供应商提前准入后临时期将清空，合格后可承接新采购承诺。"
       highlight: true
+
+  # ── 临时供应商（[2026-12-05] Spec §4.7）──
+  - id: grant_vendor_temporary
+    name: 授予临时供应商资格
+    type: state_transition
+    action_ref: party_relation:grant_temporary
+    state_field: lifecycle_stage
+    from_states: [prospective]
+    to_state: temporary
+    triggers: [before_update]
+    ui_hints:
+      label: 临时授权
+      icon: schedule
+      confirm_message: "确定授予临时供应商资格吗？有效期内可下采购订单，但不得新签采购合同或授标转合同。"
+      require_reason: true
+      input_fields:
+        - field: valid_from
+          label: 生效日期
+          type: date
+          required: true
+        - field: valid_to
+          label: 到期日期
+          type: date
+          required: true
+
+  - id: renew_vendor_temporary
+    name: 续期临时供应商资格
+    type: state_transition
+    action_ref: party_relation:renew_temporary
+    state_field: lifecycle_stage
+    from_states: [temporary]
+    to_state: temporary
+    triggers: [before_update]
+    ui_hints:
+      label: 续期
+      icon: event_repeat
+      confirm_message: "确定延长临时供应商有效期吗？新到期日必须晚于原到期日且不早于当日。"
+      require_reason: true
+      input_fields:
+        - field: valid_to
+          label: 新到期日期
+          type: date
+          required: true
+
+  - id: revoke_vendor_temporary
+    name: 撤销临时供应商资格
+    type: state_transition
+    action_ref: party_relation:revoke_temporary
+    state_field: lifecycle_stage
+    from_states: [temporary]
+    to_state: prospective
+    triggers: [before_update]
+    ui_hints:
+      label: 撤销临时授权
+      icon: undo
+      confirm_message: "确定撤销临时授权吗？撤销后立即按潜在供应商处理，新承诺将被拒绝。"
+      require_reason: true
+      variant: danger
 
   - id: suspend_vendor
     name: 暂停供应商合作
     type: state_transition
-    action_ref: suspend
+    action_ref: party_relation:suspend
     state_field: lifecycle_stage
-    from_states: [qualified]
+    from_states: [qualified, temporary]
     to_state: suspended
     triggers: [before_update]
     ui_hints:
@@ -744,7 +873,7 @@ rules:
   - id: resume_vendor
     name: 恢复供应商合作
     type: state_transition
-    action_ref: resume
+    action_ref: party_relation:resume
     state_field: lifecycle_stage
     from_states: [suspended]
     to_state: qualified
@@ -752,15 +881,42 @@ rules:
     ui_hints:
       label: 恢复
       icon: play_circle
-      confirm_message: "确定恢复该供应商为「合格」吗？"
+      confirm_message: "确定恢复该供应商吗？有临时期且未到期回「临时」，已到期回「潜在」，否则回「合格」。"
       highlight: true
+
+  # [临时供应商 §4.7] resume 动态目标的隐藏变体（服务按日期选择，页面只留「恢复」）
+  - id: resume_vendor_temporary
+    name: 恢复临时供应商合作
+    type: state_transition
+    action_ref: party_relation:resume_temporary
+    state_field: lifecycle_stage
+    from_states: [suspended]
+    to_state: temporary
+    triggers: [before_update]
+    ui_hints:
+      label: 恢复（临时未到期）
+      icon: play_circle
+      hidden: true
+
+  - id: resume_vendor_expired
+    name: 恢复已到期临时供应商
+    type: state_transition
+    action_ref: party_relation:resume_expired
+    state_field: lifecycle_stage
+    from_states: [suspended]
+    to_state: prospective
+    triggers: [before_update]
+    ui_hints:
+      label: 恢复（临时已到期）
+      icon: play_circle
+      hidden: true
 
   - id: blacklist_vendor
     name: 供应商拉黑
     type: state_transition
-    action_ref: blacklist
+    action_ref: party_relation:blacklist
     state_field: lifecycle_stage
-    from_states: [registered, prospective, qualified, suspended]
+    from_states: [registered, prospective, temporary, qualified, suspended]
     to_state: blacklisted
     triggers: [before_update]
     ui_hints:
@@ -773,9 +929,9 @@ rules:
   - id: exit_vendor
     name: 供应商退出
     type: state_transition
-    action_ref: exit
+    action_ref: party_relation:exit
     state_field: lifecycle_stage
-    from_states: [registered, prospective, qualified, suspended, blacklisted]
+    from_states: [registered, prospective, temporary, qualified, suspended, blacklisted]
     to_state: exited
     triggers: [before_update]
     ui_hints:
@@ -788,7 +944,7 @@ rules:
   - id: reapply_vendor
     name: 供应商再准入
     type: state_transition
-    action_ref: reapply
+    action_ref: party_relation:reapply
     state_field: lifecycle_stage
     from_states: [exited]
     to_state: registered
@@ -1101,8 +1257,8 @@ validation_guards:
   - {id: "party_relation", type: "guard_rule", handler: "meta.services.party_relation_guard_interceptor:PartyRelationGuardInterceptor._guard", trigger: [before_create, before_update], severity: "error", message: "party_relation 存量守卫不变量（DTBO-M7 元数据登记，执行语义不变）"}
   - {id: "party_relation_2", type: "guard_rule", handler: "meta.services.party_relation_guard_service:PartyRelationGuardService.assert_no_mirror", trigger: [before_create, before_update], severity: "error", message: "party_relation 存量守卫不变量（DTBO-M7 元数据登记，执行语义不变）"}
 # ── [供应商生命周期 2026-12-05] 动作运行期（Spec §3.2/§4.1/§6.3）──
-#   阶段真源 = lifecycle_stage；status 由服务按 qualified→active 投影。
-#   原因在服务层校验（suspend / blacklist / exit / reapply 必填）。
+#   阶段真源 = lifecycle_stage；status 由服务按 qualified/temporary→active 投影。
+#   原因在服务层校验（suspend / blacklist / exit / reapply / grant_temporary / renew_temporary / revoke_temporary 必填）。
 action_runtime:
   - action_ref: party_relation.approve_registration
     service: "meta.services.supplier_lifecycle_service:SupplierLifecycleService"
@@ -1138,6 +1294,69 @@ action_runtime:
       required: [id]
       properties:
         id: {type: integer}
+  - action_ref: party_relation.grant_temporary
+    service: "meta.services.supplier_lifecycle_service:SupplierLifecycleService"
+    method: grant_temporary
+    arg_map:
+      relation_id: "{id}"
+      actor: "{actor}"
+      reason: "{params.reason}"
+      valid_from: "{params.valid_from}"
+      valid_to: "{params.valid_to}"
+      reason_code: "manual_grant_temporary"
+    success_message: "已授予临时供应商资格"
+    description: "临时授权（prospective → temporary；到期日必填且不早于当日）"
+    permission: party_relation:grant_temporary
+    governance: audit
+    idempotent: true
+    input_schema:
+      type: object
+      required: [id, reason, valid_to]
+      properties:
+        id: {type: integer}
+        reason: {type: string}
+        valid_from: {type: string, format: date}
+        valid_to: {type: string, format: date}
+  - action_ref: party_relation.renew_temporary
+    service: "meta.services.supplier_lifecycle_service:SupplierLifecycleService"
+    method: renew_temporary
+    arg_map:
+      relation_id: "{id}"
+      actor: "{actor}"
+      reason: "{params.reason}"
+      valid_to: "{params.valid_to}"
+      reason_code: "manual_renew_temporary"
+    success_message: "临时供应商有效期已延长"
+    description: "续期（temporary 自环；新到期日必须晚于原值且不早于当日）"
+    permission: party_relation:renew_temporary
+    governance: audit
+    idempotent: true
+    input_schema:
+      type: object
+      required: [id, reason, valid_to]
+      properties:
+        id: {type: integer}
+        reason: {type: string}
+        valid_to: {type: string, format: date}
+  - action_ref: party_relation.revoke_temporary
+    service: "meta.services.supplier_lifecycle_service:SupplierLifecycleService"
+    method: revoke_temporary
+    arg_map:
+      relation_id: "{id}"
+      actor: "{actor}"
+      reason: "{params.reason}"
+      reason_code: "manual_revoke_temporary"
+    success_message: "临时供应商资格已撤销"
+    description: "撤销临时授权（temporary → prospective）"
+    permission: party_relation:revoke_temporary
+    governance: audit
+    idempotent: true
+    input_schema:
+      type: object
+      required: [id, reason]
+      properties:
+        id: {type: integer}
+        reason: {type: string}
   - action_ref: party_relation.suspend
     service: "meta.services.supplier_lifecycle_service:SupplierLifecycleService"
     method: suspend
@@ -1167,7 +1386,7 @@ action_runtime:
       actor: "{actor}"
       reason_code: "manual_resume"
     success_message: "供应商已恢复合作"
-    description: "恢复合作（suspended → qualified）"
+    description: "恢复合作（suspended → qualified / temporary / prospective，按临时期判定）"
     permission: party_relation:resume
     governance: audit
     idempotent: true
