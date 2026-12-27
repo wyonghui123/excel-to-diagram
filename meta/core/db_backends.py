@@ -2447,6 +2447,12 @@ TEST_READY_FILES: Mapping[str, Tuple[str, ...]] = MappingProxyType({
         'meta/tests/service/governance/test_package_registry_service.py',
         'meta/tests/service/package/test_extension_package_install_runtime.py',
         'meta/tests/service/print/test_payslip_print.py',
+        # P2 第一百一十批（2026-12-27）：sqlite_pattern 池超时 6 文件长超时复判。
+        # 仅 health_apps_visibility 的 SQLite 基线全绿（6P）；该文件属 SQLite 文件路径契约
+        # （sqlite3 backup + create_app(db_path=SQLite 文件) + runtime_apps.json 落盘），
+        # PG 下显式 skip（明细见 SQLITE_ONLY_TESTS）。其余 5 文件 SQLite 基线红，未登记
+        # （归因见 §11 批 110）。
+        'meta/tests/service/health/test_health_apps_visibility_20260925.py',
     ),
 
     BACKEND_SQLITE: (),
@@ -15354,6 +15360,12 @@ SQLITE_ONLY_TESTS: Tuple[Dict[str, str], ...] = (
         'test': 'meta/tests/omni/test_omni_after_sale_service.py',
         'reason': '整文件以 omni_fixtures.build_omni_conn 手写 SQLite DDL（AUTOINCREMENT 建表）验证售后服务流程（SQLite 专有夹具）',
         'removal_phase': 'P2/M3：改走 db fixture / make_ds 后移除',
+    },
+    # ---- P2 第一百一十批（2026-12-27）：sqlite_pattern 池超时 6 文件复判，SQLite 基线全绿 + SQLite 文件路径契约（1 条）----
+    {
+        'test': 'meta/tests/service/health/test_health_apps_visibility_20260925.py',
+        'reason': '整文件以 sqlite3 backup 复制平台库为 SQLite 文件 + create_app(db_path=SQLite 文件) 验证 runtime_apps.json 落盘与启用应用可见性；PG 无文件库路径（PG 终验 4E：Path(platform_migrated_seed) 为 dict）',
+        'removal_phase': 'P4：文件路径类用例改写为后端无关（create_app 走数据源句柄）后移除',
     },
 )
 
