@@ -1,11 +1,12 @@
 # docs/specs 索引
 
 > **由 `scripts/gen_specs_index.py` 生成，请勿手工编辑。**
-> 共 649 篇 / 45 个分组；日期取自最近一次提交（不可用时退回文件 mtime），行数取自当前文件，状态取自正文「状态：」行。
+> 共 650 篇 / 45 个分组；日期取自最近一次提交（不可用时退回文件 mtime），行数取自当前文件，状态取自正文「状态：」行。
 > 校验：`python scripts/gen_specs_index.py --check`（不一致时重新生成即可）。
 
-## （根目录） (514)
+## （根目录） (515)
 
+- [主数据业务单一事实与运营治理实施规格（MDM-Biz P0 / P1）](spec-masterdata-business-ssot-2026-12-24.md) · 940 行 · 2026-12-27
 - [领域事务/业务流程级 BO 层单一事实收口规格（DTBO，v1，2026-12-24）](spec-domain-transaction-bo-ssot-2026-12-24.md) · 1785 行 · 2026-12-27
 - [平台流程/任务/案例/事件对象模型单一事实规格（PTOM，v1，2026-12-24）](spec-platform-task-case-workflow-model-2026-12-24.md) · 2109 行 · 2026-12-26
 - [平台分层与业务域轴细化 Spec（域清单补全 + 前端分层）](spec-platform-layering-domain-axis-refinement-2026-12-04.md) · 1016 行 · 2026-12-26
