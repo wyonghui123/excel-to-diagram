@@ -1630,6 +1630,23 @@
   - 白名单登记：11 文件整文件登记 `TEST_READY_FILES[BACKEND_PG]`，唯一数 **1700 → 1711**；`SQLITE_ONLY_TESTS` +1（menu_reachability 整文件条目）。
   - lint：`scripts/lint_tests.py --changed --baseline meta/tests/lint_baseline.json --fail-on medium --sqlite-patterns` exit 0。
 
+### P2 第一百一十三批（2026-12-27，PG 侧基础设施专项·第一批）：PG 参考种子漂移治理
+
+- **背景**：白名单外剩余未登记文件绝大多数为他会话守卫/契约漂移导致的 SQLite 基线红；本批转向 PG 侧基础设施，先治理「PG 参考种子快照漂移」（批 111 曾因 `control_parameter_defs` 缺失做过同类手工补齐）。
+- **漂移发现**：`meta/schemas/pg_reference_seed.json` 与当前开发库 `meta/architecture.db` 的参考表不一致：
+  - `permissions` **+9**：新 BO `qualification_category` / `promotion_rule_binding` 的 `list/create/read/update/delete` 权限（id 4999–5007）；
+  - `permission_set_permissions` **+8**：上述权限到 permission_set 2/3 的授予映射；
+  - `menus` **+2/-2**：`retail-operations` / `task-runs` 两条 menu 仅 id 变化（同 code，开发库重灌菜单导致）。
+- **修复**：
+  - 重新生成 `meta/schemas/pg_reference_seed.json`（`python scripts/gen_pg_reference_seed.py --sqlite meta/architecture.db`），单行 JSON 最小 diff；
+  - `scripts/gen_pg_reference_seed.py` 新增 `--check` 漂移自检模式（只读比对，不写盘；不一致时打印漂移表与 `+新增/-删除` 行数并返回 1，一致返回 0），把该类漂移变成可检测项。
+- **验证**：
+  - `--check` 正例：新快照对当前开发库 → `[OK]`，exit 0；反例：对旧快照 → `[DRIFT]` 并列出 `permissions +9 / permission_set_permissions +8 / menus +2/-2`，exit 1。
+  - PG r1（新快照触发模板按内容哈希重建）：`meta/tests/service/permission/test_permission_coverage.py` **3 passed / 0 failed**（exit 0）。
+  - 同批 PG 观察 4 文件（menu_permission_api / permission_coverage / permission_single_source / permission_grant_resolver）**11P / 15F**：15F 均为他会话租户硬化后的既有基线红（`TenantContextMissingError`、`PostgreSQLAdapter is not connected`、`approval_service.py` 直连授权表未登记），与本次快照变更无关，不涉及白名单回归。
+  - 原 sqlite-only 用例级条目 `test_menu_permission_api.py::TestMenuPermissionAPI::test_create_then_update_then_delete_menu` 保留：取消跳过在 PG 实测仍 500（`创建菜单权限失败`，同属租户上下文基线红），不满足收口条件。
+- **白名单**：不变（仍 1711 文件 / SQLITE_ONLY 2405 条）。
+
 ## 12. 变更记录
 
 | 日期 | 变更 | 说明 |
@@ -1749,3 +1766,4 @@
 | 2026-12-27 | P2 第一百一十批 | sqlite_pattern 池超时 6 文件长超时复判（单文件独跑全部 ≤160s，不复现超时）：仅 `service/health/test_health_apps_visibility_20260925.py` SQLite 6P 全绿并按 SQLite 文件路径契约登记 `TEST_READY_FILES[BACKEND_PG]` + `SQLITE_ONLY_TESTS`（PG 6S trusted，白名单 1695 → **1696**）；其余 5 文件 SQLite 基线红（手写 SQL schema 漂移 / 硬编码读 `meta/architecture.db` / 依赖开发库种子 / API 401 认证契约漂移）未登记，见 §11 |
 | 2026-12-27 | P2 第一百一十一批 | 批 109 遗留 4 文件（recruiting 3 + vendor 1）PG 终验：PG 参考种子补 `control_parameter_defs`（`gen_pg_reference_seed.py` TABLES + `pg_reference_seed.json` 232 行 + `_seed_pg_reference_data` 按 code 补缺，修 v558 历史迁移参数定义 PG 不重放导致的 headcount 参数测试失败）+ chain_e2e 日期断言 `[:10]` 归一 + vendor 按 SQLite 文件级迁移函数契约登记 `SQLITE_ONLY_TESTS`；4 文件纳入白名单（1696 → **1700**），PG 21P5S / SQLite 26P 均 trusted，见 §11 |
 | 2026-12-27 | P2 第一百一十二批 | 未归池小文件筛查（3 组 26 文件 SQLite 基线 + 1 组复判）：11 文件 SQLite 全绿 → PG 终验 10 文件全绿（declaration 7 + unit 3），`service/menu/test_menu_reachability.py` 因整文件直连 SQLite `meta/architecture.db` 登记 `SQLITE_ONLY_TESTS`（PG 7S）；11 文件纳入白名单（1700 → **1711**），PG 104P6S / SQLite 104P13S 均 trusted，见 §11 |
+| 2026-12-27 | P2 第一百一十三批（PG 侧基础设施专项·第一批） | PG 参考种子漂移治理：重生成 `pg_reference_seed.json`（`permissions` +9、`permission_set_permissions` +8、`menus` 2 行 id 重排）；`scripts/gen_pg_reference_seed.py` 新增 `--check` 漂移自检（不一致 exit 1）；PG 验证 `test_permission_coverage.py` 3P，4 文件观察 15F 均为他会话租户硬化既有基线红；白名单不变（1711），见 §11 |
