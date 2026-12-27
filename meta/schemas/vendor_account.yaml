@@ -703,6 +703,8 @@ ui_view_config:
   # [供应商分类与品类 P0 2026-12-05] 供应商档案详情页的 ASL 子表。
   #   vendor_category 的 FK 是 vendor_relation_id（指向 party_relation），
   #   而父对象 id 是 vendor_account.id；W2 由 AssociationSection 按 parent_key_field 过滤。
+  #   vendor_account.id ≠ party_relation.id ⇒ 过滤值必须取父记录的 relation_id
+  #   （parent_value_field），不能用父对象 id。
   child_sections:
     - child_object: vendor_category
       title: 品类授权
@@ -712,6 +714,7 @@ ui_view_config:
       enableAutoCrud: false
       pageSize: 20
       parent_key_field: vendor_relation_id
+      parent_value_field: relation_id
   list:
     detail_mode: drawer
     title: 供应商档案

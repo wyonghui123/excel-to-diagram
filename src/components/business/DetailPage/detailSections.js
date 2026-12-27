@@ -586,7 +586,12 @@ export function buildDetailSections({ entityMeta, effectiveMode, id, internalEdi
         enableDetail: cs.enableDetail !== undefined ? cs.enableDetail : true,
         enableAutoCrud: cs.enableAutoCrud !== undefined ? cs.enableAutoCrud : false,
         rowMutability: cs.rowMutability || 'fullEditable',
-        extraRowActions: cs.extraRowActions || null
+        extraRowActions: cs.extraRowActions || null,
+        parentKeyField: cs.parent_key_field || '',
+        parentValueField: cs.parent_value_field || '',
+        parentFilterValue: cs.parent_value_field
+          ? (data?.[cs.parent_value_field] ?? null)
+          : null
       })
     } else if (cs.child_object) {
       sections.push({
@@ -607,7 +612,12 @@ export function buildDetailSections({ entityMeta, effectiveMode, id, internalEdi
         rowMutability: cs.rowMutability || 'fullEditable',
         inlineEdit: cs.inlineEdit || null,
         columns: cs.columns || null,
-        extraRowActions: cs.extraRowActions || null
+        extraRowActions: cs.extraRowActions || null,
+        parentKeyField: cs.parent_key_field || '',
+        parentValueField: cs.parent_value_field || '',
+        parentFilterValue: cs.parent_value_field
+          ? (data?.[cs.parent_value_field] ?? null)
+          : null
       })
     }
   }

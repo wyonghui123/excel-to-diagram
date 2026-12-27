@@ -122,7 +122,7 @@
  * [拆分 2026-12-05] 关联分区父组件：只保留分支判定与分发、共享 props/emit/expose，
  * 以及「普通关联」与空态。各业务分支已拆到同目录子组件 + composable，行为不变。
  */
-import { ref, computed, shallowRef, inject, onMounted } from 'vue'
+import { ref, computed, shallowRef, inject, onMounted, watch } from 'vue'
 import MetaListPage from '../MetaListPage/MetaListPage.vue'
 import AppIcon from '@/components/ui/AppIcon/AppIcon.vue'
 import boService from '@/services/meta/boService'
@@ -277,13 +277,34 @@ function setMetaListRef(el) {
 //   子对象可在 schema 里用 hierarchy.parent_field 声明非常规父键
 //   （如 sales_order_line.order_id）。写死约定时后端会静默忽略该过滤条件，
 //   子表退化为全量行（订单详情里能看到别的订单的行）。
-const declaredParentField = ref('')
+// [供应商分类 P0 2026-12-05] 子分区可在 child_sections 直接声明 parent_key_field
+//   （如 vendor_account → vendor_category.vendor_relation_id），优先于 schema 推导。
+//   parent_value_field 指定过滤值取父记录的哪个字段（默认父对象 id）；
+//   如 vendor_account.id ≠ party_relation.id，必须取父记录 relation_id。
+const declaredParentField = ref(props.section?.parentKeyField || '')
+
+const declaredFilterValue = computed(() => {
+  if (!props.section?.parentValueField) return null
+  const value = props.section?.parentFilterValue
+  return value === undefined || value === null || value === '' ? null : value
+})
+
 // 父键解析完成前不渲染子表，避免先按错误键拉一次全量数据（视觉闪一下无关行）
-const parentFieldReady = ref(props.section?.assocType !== 'parent_child')
+const parentFieldReady = ref(
+  (!props.section?.parentValueField || declaredFilterValue.value !== null)
+  && (!!props.section?.parentKeyField || props.section?.assocType !== 'parent_child'))
+
+// 父记录异步加载完成后 parentFilterValue 才就绪，就绪后再挂载子表
+watch(declaredFilterValue, (value) => {
+  if (value !== null) parentFieldReady.value = true
+})
 
 async function resolveParentField() {
-  if (props.section?.assocType !== 'parent_child') {
-    parentFieldReady.value = true
+  if (declaredParentField.value || props.section?.assocType !== 'parent_child') {
+    // 声明了 parent_value_field 时等父记录加载就绪（由 watch(declaredFilterValue) 放行）
+    if (!props.section?.parentValueField || declaredFilterValue.value !== null) {
+      parentFieldReady.value = true
+    }
     return
   }
   const childType = props.section?.assocName || props.section?.association
@@ -303,7 +324,10 @@ const associationFilters = computed(() => {
     return {}
   }
   const parentKey = declaredParentField.value || `${props.objectType}_id`
-  return { [parentKey]: props.objectId }
+  const filterValue = declaredFilterValue.value !== null
+    ? declaredFilterValue.value
+    : props.objectId
+  return { [parentKey]: filterValue }
 })
 
 const associationFetcher = computed(() => {
