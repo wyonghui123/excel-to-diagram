@@ -1,5 +1,6 @@
 # -*- coding: utf-8 -*-
 """供应商品类上线导入脚本（T4-2）：幂等、dry-run、回滚。"""
+# ALLOW_SQLITE_SYNTAX: 导入脚本以 sqlite3 临时库验证（已登记 SQLITE_ONLY_TESTS）
 # ALLOW_RAW_SQL: 直接断言导入脚本的落库副作用（品类/物料组最小列桩）。
 
 import csv

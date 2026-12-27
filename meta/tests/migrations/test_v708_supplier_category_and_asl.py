@@ -1,6 +1,7 @@
 # -*- coding: utf-8 -*-
 """v708：采购品类树 + ASL + 授权事件 + 两项既有表扩展（供应商分类与品类 P0）."""
 
+# ALLOW_SQLITE_SYNTAX: 迁移函数仅接受 sqlite 文件路径，测试在 tmp_path 临时库直连验证（已登记 SQLITE_ONLY_TESTS）
 # ALLOW_RAW_SQL: 迁移测试只在 tmp_path 临时库上直接建表。
 
 import sqlite3

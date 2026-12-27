@@ -15444,6 +15444,92 @@ SQLITE_ONLY_TESTS: Tuple[Dict[str, str], ...] = (
         'reason': '整文件复制 SQLite schema 快照并以 sqlite3.connect 直连 + SQLiteAdapter 验证评估域六类服务（SQLite 专有夹具）',
         'removal_phase': 'P2/M3：改走 db fixture / PG 适配后移除',
     },
+    # ---- 供应商品类授权移植（2026-12-27）：整文件 SQLite 临时库（16 条）----
+    {
+        'test': 'meta/tests/migrations/test_v708_supplier_category_and_asl.py',
+        'reason': '整文件以 sqlite3 直连临时库验证 v708 品类/授权表迁移 migrate/verify/rollback（迁移函数仅接受 sqlite 文件路径）',
+        'removal_phase': 'P2/M3：迁移测试改走 db fixture / PG 后移除',
+    },
+    {
+        'test': 'meta/tests/migrations/test_v709_party_relation_temporary_validity.py',
+        'reason': '整文件以 sqlite3 直连临时库验证 v709 临时有效期迁移 migrate/verify/rollback（迁移函数仅接受 sqlite 文件路径）',
+        'removal_phase': 'P2/M3：迁移测试改走 db fixture / PG 后移除',
+    },
+    {
+        'test': 'meta/tests/service/test_supplier_blacklist.py',
+        'reason': '整文件以 sqlite3.connect 临时库自建表验证供应商黑名单服务（SQLite 专有夹具）',
+        'removal_phase': 'P2/M3：改走 db fixture / make_ds 后移除',
+    },
+    {
+        'test': 'meta/tests/service/test_supplier_category.py',
+        'reason': '整文件以 sqlite3.connect 临时库自建表验证采购品类树服务（SQLite 专有夹具）',
+        'removal_phase': 'P2/M3：改走 db fixture / make_ds 后移除',
+    },
+    {
+        'test': 'meta/tests/service/test_supplier_category_gate.py',
+        'reason': '整文件以 sqlite3.connect 临时库自建表验证品类提交闸门（SQLite 专有夹具）',
+        'removal_phase': 'P2/M3：改走 db fixture / make_ds 后移除',
+    },
+    {
+        'test': 'meta/tests/service/test_supplier_category_gate_rollout.py',
+        'reason': '整文件以 sqlite3.connect 临时库验证闸门灰度工具（SQLite 专有夹具）',
+        'removal_phase': 'P2/M3：改走 db fixture / make_ds 后移除',
+    },
+    {
+        'test': 'meta/tests/service/test_supplier_category_jobs.py',
+        'reason': '整文件以 sqlite3.connect 临时库自建表验证品类到期作业（SQLite 专有夹具）',
+        'removal_phase': 'P2/M3：改走 db fixture / make_ds 后移除',
+    },
+    {
+        'test': 'meta/tests/service/test_supplier_category_launch_import.py',
+        'reason': '整文件以 sqlite3.connect 临时库验证品类上线导入脚本（SQLite 专有夹具）',
+        'removal_phase': 'P2/M3：改走 db fixture / make_ds 后移除',
+    },
+    {
+        'test': 'meta/tests/service/test_supplier_exit.py',
+        'reason': '整文件以 sqlite3.connect 临时库自建表验证供应商退出服务（SQLite 专有夹具）',
+        'removal_phase': 'P2/M3：改走 db fixture / make_ds 后移除',
+    },
+    {
+        'test': 'meta/tests/service/test_supplier_gate.py',
+        'reason': '整文件以 sqlite3.connect 临时库自建表验证供应商承诺闸门（SQLite 专有夹具）',
+        'removal_phase': 'P2/M3：改走 db fixture / make_ds 后移除',
+    },
+    {
+        'test': 'meta/tests/service/test_supplier_lifecycle.py',
+        'reason': '整文件以 sqlite3.connect 临时库自建表验证供应商生命周期状态机（SQLite 专有夹具）',
+        'removal_phase': 'P2/M3：改走 db fixture / make_ds 后移除',
+    },
+    {
+        'test': 'meta/tests/service/test_supplier_lifecycle_backfill.py',
+        'reason': '整文件以 sqlite3.connect 临时库验证 v707 生命周期回填迁移（SQLite 专有夹具）',
+        'removal_phase': 'P2/M3：改走 db fixture / make_ds 后移除',
+    },
+    {
+        'test': 'meta/tests/service/test_supplier_lifecycle_jobs.py',
+        'reason': '整文件以 sqlite3.connect 临时库自建表验证供应商生命周期到期作业（SQLite 专有夹具）',
+        'removal_phase': 'P2/M3：改走 db fixture / make_ds 后移除',
+    },
+    {
+        'test': 'meta/tests/service/test_supplier_onboarding.py',
+        'reason': '整文件以 sqlite3.connect 临时库自建表验证供应商准入单服务（SQLite 专有夹具）',
+        'removal_phase': 'P2/M3：改走 db fixture / make_ds 后移除',
+    },
+    {
+        'test': 'meta/tests/service/test_supplier_qualification.py',
+        'reason': '整文件以 sqlite3.connect 临时库自建表验证供应商资质证书服务（SQLite 专有夹具）',
+        'removal_phase': 'P2/M3：改走 db fixture / make_ds 后移除',
+    },
+    {
+        'test': 'meta/tests/service/test_supplier_segmentation.py',
+        'reason': '整文件以 sqlite3.connect 临时库验证供应商分级只读投影（SQLite 专有夹具）',
+        'removal_phase': 'P2/M3：改走 db fixture / make_ds 后移除',
+    },
+    {
+        'test': 'meta/tests/service/test_vendor_category.py',
+        'reason': '整文件以 sqlite3.connect 临时库自建表验证供应商品类授权服务与生命周期联动（SQLite 专有夹具）',
+        'removal_phase': 'P2/M3：改走 db fixture / make_ds 后移除',
+    },
 )
 
 

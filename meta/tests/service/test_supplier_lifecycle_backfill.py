@@ -1,4 +1,5 @@
 # -*- coding: utf-8 -*-
+# ALLOW_SQLITE_SYNTAX: 测试以 sqlite3 临时库验证 v707 回填迁移与闸门（已登记 SQLITE_ONLY_TESTS）
 """[2026-12-05] v707 供应商生命周期回填 + 灰度参数种子测试（m9）。
 
 覆盖：

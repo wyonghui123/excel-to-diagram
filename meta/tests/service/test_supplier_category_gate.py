@@ -1,4 +1,5 @@
 # -*- coding: utf-8 -*-
+# ALLOW_SQLITE_SYNTAX: 测试以 sqlite3 临时库自建表验证品类提交闸门（已登记 SQLITE_ONLY_TESTS）
 """供应商品类提交闸门（GATE-R01~R11）。
 
 覆盖：
