@@ -2474,6 +2474,7 @@ TEST_READY_FILES: Mapping[str, Tuple[str, ...]] = MappingProxyType({
         'meta/tests/unit/test_default_rule_pseudo_source.py',
         'meta/tests/unit/test_default_rule_trigger_mount.py',
         'meta/tests/service/menu/test_menu_reachability.py',
+        'meta/tests/core/test_schema_projection.py',
     ),
 
     BACKEND_SQLITE: (),

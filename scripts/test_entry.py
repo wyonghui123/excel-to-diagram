@@ -689,13 +689,35 @@ def _base_db_stamp_path() -> Path:
     return RESULTS_DIR / 'base_test.db.stamp.json'
 
 
+def _schema_projection_hash(schema_dir: Path) -> str:
+    """[AIE-01] 通过 meta.core.schema_projection 计算 schema 声明 DDL 投影 hash。"""
+    root = str(PROJECT_ROOT)
+    added = root not in sys.path
+    if added:
+        sys.path.insert(0, root)
+    try:
+        from meta.core.schema_projection import schema_projection_hash
+        return schema_projection_hash(schema_dir)
+    except Exception:
+        return ''
+    finally:
+        if added:
+            try:
+                sys.path.remove(root)
+            except ValueError:
+                pass
+
+
 def _src_schema_fingerprint(src: Path) -> str:
-    """源库 DDL + YAML 声明指纹；任一步失败返回空串（视为不可复用）。
+    """源库 DDL + schema 声明 DDL 投影指纹；任一步失败返回空串（视为不可复用）。
 
     [TEST-EFF P1-2] 旧实现对比源库 mtime_ns：开发服务只要提交一条业务数据，
     快照就失效，每轮重做 205MB 备份 + ~2.6s schema 预热。测试依赖的是表结构
     与用例自建数据，不是开发库里的业务行，所以指纹只覆盖 DDL 与 YAML 声明
     （YAML 变更会改变期望结构，需重建模板并重新预热）。
+
+    [AIE-01 2026-12-27] YAML 部分由「逐文件 size+mtime_ns」改为「DDL 结构投影
+    hash」：label/description/ui 等文案改动不再触发 ~6 分钟的快照重建。
     """
     import hashlib
     import sqlite3
@@ -709,10 +731,10 @@ def _src_schema_fingerprint(src: Path) -> str:
                 parts.append('|'.join('' if c is None else str(c) for c in row))
         finally:
             conn.close()
-        schema_dir = PROJECT_ROOT / 'meta' / 'schemas'
-        for p in sorted(schema_dir.rglob('*.yaml')):
-            st = p.stat()
-            parts.append(f'{p.relative_to(schema_dir).as_posix()}:{st.st_size}:{st.st_mtime_ns}')
+        projection = _schema_projection_hash(PROJECT_ROOT / 'meta' / 'schemas')
+        if not projection:
+            return ''
+        parts.append('schema_projection:' + projection)
     except (OSError, sqlite3.Error):
         return ''
     return hashlib.sha256('\n'.join(parts).encode('utf-8')).hexdigest()
@@ -828,16 +850,29 @@ def _warm_schema_guard(base_db: str) -> None:
 
     每个 worker 复制出的库都会继承这条守卫记录，create_app 的 schema 同步
     从 ~2.9s 降到 ~0.03s。失败只降级为"无加速"，不影响测试正确性。
+
+    [AIE-02 2026-12-27] 超时默认 60s（TEST_WARM_GUARD_TIMEOUT 可配，上限 120s）：
+    旧实现等 300s 后才回退，实测纯浪费 ~5 分钟；超时即跳过，让 worker 按需同步。
     """
+    try:
+        timeout = int(os.environ.get('TEST_WARM_GUARD_TIMEOUT', '60'))
+    except ValueError:
+        timeout = 60
+    timeout = max(5, min(120, timeout))
+    t0 = time.time()
     try:
         r = subprocess.run(
             [sys.executable, '-m', 'meta.core.schema_sync_guard', '--db', base_db],
-            cwd=str(PROJECT_ROOT), capture_output=True, text=True, timeout=300)
+            cwd=str(PROJECT_ROOT), capture_output=True, text=True, timeout=timeout)
+        elapsed = time.time() - t0
         if r.returncode != 0:
-            print(f'[TEST-DB] schema 守卫预热失败 (exit {r.returncode})，'
+            print(f'[TEST-DB] schema 守卫预热失败 (exit {r.returncode}, {elapsed:.1f}s)，'
                   f'回退逐进程全量同步')
+        elif os.environ.get('TEST_PHASE_TIMING') == '1':
+            print(f'[TEST-PHASE] warm_schema_guard: {elapsed:.2f}s')
     except Exception as e:
-        print(f'[TEST-DB] schema 守卫预热失败 ({e})，回退逐进程全量同步')
+        elapsed = time.time() - t0
+        print(f'[TEST-DB] schema 守卫预热失败 ({e}, {elapsed:.1f}s)，回退逐进程全量同步')
 
 
 def _check_source_db_schema(src: Path) -> None:
