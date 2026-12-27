@@ -6,7 +6,7 @@
 """
 from datetime import date, datetime
 from decimal import Decimal
-from typing import Any, Dict, List
+from typing import Any, Dict, List, Optional
 
 from meta.core.bo_error import BoDomainError
 from meta.core.coercion import (  # noqa: F401  (_now/_today 供同包子模块再导出)

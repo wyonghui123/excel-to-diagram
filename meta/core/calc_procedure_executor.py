@@ -32,7 +32,7 @@
         FR-006 / NFR-001
 """
 from dataclasses import dataclass, field
-from typing import Any, Callable, Dict, List, Optional
+from typing import Any, Callable, Dict, List, Optional, Tuple
 
 from meta.core.rounding import ROUNDING_MODES, is_valid_rounding_mode
 
