@@ -15380,6 +15380,18 @@ SQLITE_ONLY_TESTS: Tuple[Dict[str, str], ...] = (
         'reason': '用例直接调用 SQLite 文件级迁移函数 v524.migrate/v529.migrate/verify(str(db_file))（sqlite3 连接 + sqlite_master/PRAGMA），PG 无文件库路径（PG 终验 5E：v524.migrate 返回 False）',
         'removal_phase': 'P4：v524/v529 迁移函数改为数据源无关（接受 SQLDataSource）后移除',
     },
+    # ---- P2 第一百一十二批（2026-12-27）：MP-T9 积分过期任务整文件登记（1 条）----
+    {
+        'test': 'meta/tests/omni/test_member_expire_job.py',
+        'reason': '整文件以 omni_fixtures.build_omni_conn 手写 SQLite DDL + sqlite3 直连/PRAGMA 校验过期账本与审计副作用（SQLite 专有夹具）',
+        'removal_phase': 'P2/M3：改走 db fixture / make_ds 后移除',
+    },
+    # ---- P2 第一百一十三批（2026-12-27）：MP-T1/T2 POS 会员积分接线整文件登记（1 条）----
+    {
+        'test': 'meta/tests/omni/test_member_growth_wiring.py',
+        'reason': '整文件以 sqlite3.connect(":memory:") 手写零售/会员表结构校验 POS 成交与退货冲正积分接线（SQLite 专有夹具）',
+        'removal_phase': 'P2/M3：改走 db fixture / make_ds 后移除',
+    },
 )
 
 

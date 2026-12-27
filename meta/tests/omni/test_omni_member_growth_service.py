@@ -211,13 +211,14 @@ def test_reverse_for_return_full_partial_and_idempotent(env):
     assert growth._compute_balances(mid2) == {
         'points_balance': 0.0, 'growth_total': 0.0}
 
-    with pytest.raises(OmniError) as exc:
-        growth.reverse_for_return({
-            'original_source_doc_type': 'sales_order',
-            'original_source_doc_id': 999999,
-            'return_type': 'sales_return', 'return_id': 7003,
-        })
-    assert exc.value.code == 'MEMBER_REVERSE_SOURCE_NOT_FOUND'
+    skipped = growth.reverse_for_return({
+        'original_source_doc_type': 'sales_order',
+        'original_source_doc_id': 999999,
+        'return_type': 'sales_return', 'return_id': 7003,
+    })
+    assert skipped['skipped'] is True
+    assert skipped['reason'] == 'no_original_earn'
+    assert skipped['posted'] is False
 
 
 def test_expire_points_job_and_idempotency(env):
