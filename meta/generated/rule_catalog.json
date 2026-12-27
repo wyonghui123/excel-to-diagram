@@ -8,8 +8,8 @@
     "snapshot": "meta/schemas/.rule_ids_snapshot.json"
   },
   "summary": {
-    "total": 2034,
-    "catalog_digest": "be364ae796ab7740574ac28b92aa11d6c3ac10cdee4d6a3dd2690076ae345cd3",
+    "total": 2041,
+    "catalog_digest": "7d0e2879509833f0fe1810c672767f0efa3966a81120ae2f6d2db149dcfaa831",
     "by_kind": {
       "action": 280,
       "approval": 31,
@@ -20,7 +20,7 @@
       "guard": 123,
       "numbering": 56,
       "state_field_policy": 460,
-      "state_transition": 510,
+      "state_transition": 517,
       "validation": 10,
       "validations": 15
     },
@@ -29,7 +29,7 @@
       "hcm": 267,
       "inventory": 278,
       "manufacturing": 81,
-      "other": 869,
+      "other": 876,
       "platform": 64,
       "procurement": 170,
       "retail": 57,
@@ -38,10 +38,10 @@
     "by_status": {
       "bypassable": 103,
       "declared_only": 7,
-      "enforced": 1924
+      "enforced": 1931
     },
     "by_layer": {
-      "L1_platform_schema": 2034
+      "L1_platform_schema": 2041
     }
   },
   "rules": [
@@ -17442,7 +17442,7 @@
         "subject": "feat(dtbo): P5 批2 全量迁移 state_field_policies→field_policies + field_freezes 裁定保留"
       },
       "bypass": [
-        "status_update@meta/services/purchase_order_guard_service.py:992"
+        "status_update@meta/services/purchase_order_guard_service.py:1008"
       ]
     },
     {
@@ -17485,7 +17485,7 @@
         "subject": "feat(dtbo): P5 批2 全量迁移 state_field_policies→field_policies + field_freezes 裁定保留"
       },
       "bypass": [
-        "status_update@meta/services/purchase_order_guard_service.py:992"
+        "status_update@meta/services/purchase_order_guard_service.py:1008"
       ]
     },
     {
@@ -36208,6 +36208,89 @@
       }
     },
     {
+      "id": "party_relation:state_transition:approve_vendor_registration",
+      "object_id": "party_relation",
+      "kind": "state_transition",
+      "schema": "party_relation.yaml",
+      "path": "rules[2]",
+      "enabled": true,
+      "status": "enforced",
+      "domain": "other",
+      "layer": "L1_platform_schema",
+      "fingerprint": "0de106bee09ccd2e44891fe3510fdbbb40f954309c35e68655dd0be38d967648",
+      "summary": {
+        "name": "提交供应商准入",
+        "type": "state_transition",
+        "action_ref": "approve_registration",
+        "state_field": "lifecycle_stage",
+        "from_states": [
+          "registered"
+        ],
+        "to_state": "prospective",
+        "triggers": [
+          "before_update"
+        ]
+      },
+      "consumers": [
+        "meta/core/state_action.py:apply_state",
+        "meta/core/transition_service.py:TransitionService",
+        "meta/core/rule_executor.py:StateTransitionExecutor"
+      ],
+      "tests": [
+        "meta/tests/service/state/test_state_transition_all.py",
+        "meta/tests/service/transition/test_transition_all.py"
+      ],
+      "last_change": {
+        "commit": "ec5ae8be",
+        "date": "2026-12-25",
+        "author": "Dev Agent (V061 staging)",
+        "subject": "fix(dtbo): M7 存量台账清零（冲销/审批/字段策略/状态常量/守卫声明）"
+      }
+    },
+    {
+      "id": "party_relation:state_transition:blacklist_vendor",
+      "object_id": "party_relation",
+      "kind": "state_transition",
+      "schema": "party_relation.yaml",
+      "path": "rules[6]",
+      "enabled": true,
+      "status": "enforced",
+      "domain": "other",
+      "layer": "L1_platform_schema",
+      "fingerprint": "0a124fe162eb6b528849012e06c01e581210ed41d4e67e21bd2e3880cf69e98a",
+      "summary": {
+        "name": "供应商拉黑",
+        "type": "state_transition",
+        "action_ref": "blacklist",
+        "state_field": "lifecycle_stage",
+        "from_states": [
+          "registered",
+          "prospective",
+          "qualified",
+          "suspended"
+        ],
+        "to_state": "blacklisted",
+        "triggers": [
+          "before_update"
+        ]
+      },
+      "consumers": [
+        "meta/core/state_action.py:apply_state",
+        "meta/core/transition_service.py:TransitionService",
+        "meta/core/rule_executor.py:StateTransitionExecutor"
+      ],
+      "tests": [
+        "meta/tests/service/state/test_state_transition_all.py",
+        "meta/tests/service/transition/test_transition_all.py"
+      ],
+      "last_change": {
+        "commit": "ec5ae8be",
+        "date": "2026-12-25",
+        "author": "Dev Agent (V061 staging)",
+        "subject": "fix(dtbo): M7 存量台账清零（冲销/审批/字段策略/状态常量/守卫声明）"
+      }
+    },
+    {
       "id": "party_relation:state_transition:deactivate_party_relation",
       "object_id": "party_relation",
       "kind": "state_transition",
@@ -36227,6 +36310,210 @@
           "active"
         ],
         "to_state": "inactive",
+        "triggers": [
+          "before_update"
+        ]
+      },
+      "consumers": [
+        "meta/core/state_action.py:apply_state",
+        "meta/core/transition_service.py:TransitionService",
+        "meta/core/rule_executor.py:StateTransitionExecutor"
+      ],
+      "tests": [
+        "meta/tests/service/state/test_state_transition_all.py",
+        "meta/tests/service/transition/test_transition_all.py"
+      ],
+      "last_change": {
+        "commit": "ec5ae8be",
+        "date": "2026-12-25",
+        "author": "Dev Agent (V061 staging)",
+        "subject": "fix(dtbo): M7 存量台账清零（冲销/审批/字段策略/状态常量/守卫声明）"
+      }
+    },
+    {
+      "id": "party_relation:state_transition:exit_vendor",
+      "object_id": "party_relation",
+      "kind": "state_transition",
+      "schema": "party_relation.yaml",
+      "path": "rules[7]",
+      "enabled": true,
+      "status": "enforced",
+      "domain": "other",
+      "layer": "L1_platform_schema",
+      "fingerprint": "11ae5ed2647b7a13d4b29d09e7f3c8ec51aa5b6d3a9da80b4cd999a03456d677",
+      "summary": {
+        "name": "供应商退出",
+        "type": "state_transition",
+        "action_ref": "exit",
+        "state_field": "lifecycle_stage",
+        "from_states": [
+          "registered",
+          "prospective",
+          "qualified",
+          "suspended",
+          "blacklisted"
+        ],
+        "to_state": "exited",
+        "triggers": [
+          "before_update"
+        ]
+      },
+      "consumers": [
+        "meta/core/state_action.py:apply_state",
+        "meta/core/transition_service.py:TransitionService",
+        "meta/core/rule_executor.py:StateTransitionExecutor"
+      ],
+      "tests": [
+        "meta/tests/service/state/test_state_transition_all.py",
+        "meta/tests/service/transition/test_transition_all.py"
+      ],
+      "last_change": {
+        "commit": "ec5ae8be",
+        "date": "2026-12-25",
+        "author": "Dev Agent (V061 staging)",
+        "subject": "fix(dtbo): M7 存量台账清零（冲销/审批/字段策略/状态常量/守卫声明）"
+      }
+    },
+    {
+      "id": "party_relation:state_transition:qualify_vendor",
+      "object_id": "party_relation",
+      "kind": "state_transition",
+      "schema": "party_relation.yaml",
+      "path": "rules[3]",
+      "enabled": true,
+      "status": "enforced",
+      "domain": "other",
+      "layer": "L1_platform_schema",
+      "fingerprint": "8309a6a36a0f8f6e621ba1e907d58e200e956f0f2d863c9445cf979fef9584e2",
+      "summary": {
+        "name": "供应商准入通过",
+        "type": "state_transition",
+        "action_ref": "qualify",
+        "state_field": "lifecycle_stage",
+        "from_states": [
+          "prospective"
+        ],
+        "to_state": "qualified",
+        "triggers": [
+          "before_update"
+        ]
+      },
+      "consumers": [
+        "meta/core/state_action.py:apply_state",
+        "meta/core/transition_service.py:TransitionService",
+        "meta/core/rule_executor.py:StateTransitionExecutor"
+      ],
+      "tests": [
+        "meta/tests/service/state/test_state_transition_all.py",
+        "meta/tests/service/transition/test_transition_all.py"
+      ],
+      "last_change": {
+        "commit": "ec5ae8be",
+        "date": "2026-12-25",
+        "author": "Dev Agent (V061 staging)",
+        "subject": "fix(dtbo): M7 存量台账清零（冲销/审批/字段策略/状态常量/守卫声明）"
+      }
+    },
+    {
+      "id": "party_relation:state_transition:reapply_vendor",
+      "object_id": "party_relation",
+      "kind": "state_transition",
+      "schema": "party_relation.yaml",
+      "path": "rules[8]",
+      "enabled": true,
+      "status": "enforced",
+      "domain": "other",
+      "layer": "L1_platform_schema",
+      "fingerprint": "5cfffd6c7961c2c781f3eb296fa88b91fee044409fb03be6b3aaf72b6561b807",
+      "summary": {
+        "name": "供应商再准入",
+        "type": "state_transition",
+        "action_ref": "reapply",
+        "state_field": "lifecycle_stage",
+        "from_states": [
+          "exited"
+        ],
+        "to_state": "registered",
+        "triggers": [
+          "before_update"
+        ]
+      },
+      "consumers": [
+        "meta/core/state_action.py:apply_state",
+        "meta/core/transition_service.py:TransitionService",
+        "meta/core/rule_executor.py:StateTransitionExecutor"
+      ],
+      "tests": [
+        "meta/tests/service/state/test_state_transition_all.py",
+        "meta/tests/service/transition/test_transition_all.py"
+      ],
+      "last_change": {
+        "commit": "ec5ae8be",
+        "date": "2026-12-25",
+        "author": "Dev Agent (V061 staging)",
+        "subject": "fix(dtbo): M7 存量台账清零（冲销/审批/字段策略/状态常量/守卫声明）"
+      }
+    },
+    {
+      "id": "party_relation:state_transition:resume_vendor",
+      "object_id": "party_relation",
+      "kind": "state_transition",
+      "schema": "party_relation.yaml",
+      "path": "rules[5]",
+      "enabled": true,
+      "status": "enforced",
+      "domain": "other",
+      "layer": "L1_platform_schema",
+      "fingerprint": "5cd4073ac0af772623f16df776980a1adc5125a7d2d4b39267c3ee43c73b7297",
+      "summary": {
+        "name": "恢复供应商合作",
+        "type": "state_transition",
+        "action_ref": "resume",
+        "state_field": "lifecycle_stage",
+        "from_states": [
+          "suspended"
+        ],
+        "to_state": "qualified",
+        "triggers": [
+          "before_update"
+        ]
+      },
+      "consumers": [
+        "meta/core/state_action.py:apply_state",
+        "meta/core/transition_service.py:TransitionService",
+        "meta/core/rule_executor.py:StateTransitionExecutor"
+      ],
+      "tests": [
+        "meta/tests/service/state/test_state_transition_all.py",
+        "meta/tests/service/transition/test_transition_all.py"
+      ],
+      "last_change": {
+        "commit": "ec5ae8be",
+        "date": "2026-12-25",
+        "author": "Dev Agent (V061 staging)",
+        "subject": "fix(dtbo): M7 存量台账清零（冲销/审批/字段策略/状态常量/守卫声明）"
+      }
+    },
+    {
+      "id": "party_relation:state_transition:suspend_vendor",
+      "object_id": "party_relation",
+      "kind": "state_transition",
+      "schema": "party_relation.yaml",
+      "path": "rules[4]",
+      "enabled": true,
+      "status": "enforced",
+      "domain": "other",
+      "layer": "L1_platform_schema",
+      "fingerprint": "c8d0a3da2e1d0c03cd5d1fe23b8b56b670536ee97a371f157638db38c8f60d0d",
+      "summary": {
+        "name": "暂停供应商合作",
+        "type": "state_transition",
+        "action_ref": "suspend",
+        "state_field": "lifecycle_stage",
+        "from_states": [
+          "qualified"
+        ],
+        "to_state": "suspended",
         "triggers": [
           "before_update"
         ]
@@ -42376,7 +42663,7 @@
         "subject": "feat(dtbo): P5 批2 全量迁移 state_field_policies→field_policies + field_freezes 裁定保留"
       },
       "bypass": [
-        "status_update@meta/services/supplier_award_service.py:659"
+        "status_update@meta/services/supplier_award_service.py:688"
       ]
     },
     {
@@ -42407,7 +42694,7 @@
         "subject": "feat(dtbo): P5 批2 全量迁移 state_field_policies→field_policies + field_freezes 裁定保留"
       },
       "bypass": [
-        "status_update@meta/services/supplier_award_service.py:659"
+        "status_update@meta/services/supplier_award_service.py:688"
       ]
     },
     {
@@ -42441,7 +42728,7 @@
         "subject": "feat(dtbo): P5 批2 全量迁移 state_field_policies→field_policies + field_freezes 裁定保留"
       },
       "bypass": [
-        "status_update@meta/services/supplier_award_service.py:659"
+        "status_update@meta/services/supplier_award_service.py:688"
       ]
     },
     {
@@ -42472,7 +42759,7 @@
         "subject": "feat(dtbo): P5 批2 全量迁移 state_field_policies→field_policies + field_freezes 裁定保留"
       },
       "bypass": [
-        "status_update@meta/services/supplier_award_service.py:659"
+        "status_update@meta/services/supplier_award_service.py:688"
       ]
     },
     {
@@ -42515,7 +42802,7 @@
         "subject": "feat(dtbo): P5 批2 全量迁移 state_field_policies→field_policies + field_freezes 裁定保留"
       },
       "bypass": [
-        "status_update@meta/services/supplier_award_service.py:659"
+        "status_update@meta/services/supplier_award_service.py:688"
       ]
     },
     {
@@ -42558,7 +42845,7 @@
         "subject": "feat(dtbo): P5 批2 全量迁移 state_field_policies→field_policies + field_freezes 裁定保留"
       },
       "bypass": [
-        "status_update@meta/services/supplier_award_service.py:659"
+        "status_update@meta/services/supplier_award_service.py:688"
       ]
     },
     {
@@ -42601,7 +42888,7 @@
         "subject": "feat(dtbo): P5 批2 全量迁移 state_field_policies→field_policies + field_freezes 裁定保留"
       },
       "bypass": [
-        "status_update@meta/services/supplier_award_service.py:659"
+        "status_update@meta/services/supplier_award_service.py:688"
       ]
     },
     {
@@ -42644,7 +42931,7 @@
         "subject": "feat(dtbo): P5 批2 全量迁移 state_field_policies→field_policies + field_freezes 裁定保留"
       },
       "bypass": [
-        "status_update@meta/services/supplier_award_service.py:659"
+        "status_update@meta/services/supplier_award_service.py:688"
       ]
     },
     {
@@ -44319,9 +44606,9 @@
         "subject": "feat(identity): M3 删除 36 处 conflict_key 双声明 + conflict_duplicate 入 error_tokens"
       },
       "bypass": [
-        "delete_from@meta/services/supplier_award_service.py:695",
-        "delete_from@meta/services/supplier_award_service.py:699",
-        "delete_from@meta/services/supplier_award_service.py:806"
+        "delete_from@meta/services/supplier_award_service.py:724",
+        "delete_from@meta/services/supplier_award_service.py:728",
+        "delete_from@meta/services/supplier_award_service.py:835"
       ]
     },
     {
@@ -44382,7 +44669,7 @@
         "subject": "fix(dtbo): M7 存量台账清零（冲销/审批/字段策略/状态常量/守卫声明）"
       },
       "bypass": [
-        "delete_from@meta/services/supplier_award_service.py:704"
+        "delete_from@meta/services/supplier_award_service.py:733"
       ]
     },
     {
@@ -59986,7 +60273,7 @@
         "subject": "feat(dtbo): P5 批2 全量迁移 state_field_policies→field_policies + field_freezes 裁定保留"
       },
       "bypass": [
-        "status_update@meta/services/supplier_award_service.py:709"
+        "status_update@meta/services/supplier_award_service.py:738"
       ]
     },
     {
@@ -60025,7 +60312,7 @@
         "subject": "feat(dtbo): P5 批2 全量迁移 state_field_policies→field_policies + field_freezes 裁定保留"
       },
       "bypass": [
-        "status_update@meta/services/supplier_award_service.py:709"
+        "status_update@meta/services/supplier_award_service.py:738"
       ]
     },
     {
@@ -60064,7 +60351,7 @@
         "subject": "feat(dtbo): P5 批2 全量迁移 state_field_policies→field_policies + field_freezes 裁定保留"
       },
       "bypass": [
-        "status_update@meta/services/supplier_award_service.py:709"
+        "status_update@meta/services/supplier_award_service.py:738"
       ]
     },
     {
@@ -60103,7 +60390,7 @@
         "subject": "feat(dtbo): P5 批2 全量迁移 state_field_policies→field_policies + field_freezes 裁定保留"
       },
       "bypass": [
-        "status_update@meta/services/supplier_award_service.py:709"
+        "status_update@meta/services/supplier_award_service.py:738"
       ]
     },
     {
@@ -60142,7 +60429,7 @@
         "subject": "feat(dtbo): P5 批2 全量迁移 state_field_policies→field_policies + field_freezes 裁定保留"
       },
       "bypass": [
-        "status_update@meta/services/supplier_award_service.py:709"
+        "status_update@meta/services/supplier_award_service.py:738"
       ]
     },
     {
@@ -60186,7 +60473,7 @@
         "subject": "feat(dtbo): P5 批2 全量迁移 state_field_policies→field_policies + field_freezes 裁定保留"
       },
       "bypass": [
-        "status_update@meta/services/supplier_award_service.py:709"
+        "status_update@meta/services/supplier_award_service.py:738"
       ]
     },
     {
@@ -60232,7 +60519,7 @@
         "subject": "feat(dtbo): P5 批2 全量迁移 state_field_policies→field_policies + field_freezes 裁定保留"
       },
       "bypass": [
-        "status_update@meta/services/supplier_award_service.py:709"
+        "status_update@meta/services/supplier_award_service.py:738"
       ]
     },
     {
@@ -60275,7 +60562,7 @@
         "subject": "feat(dtbo): P5 批2 全量迁移 state_field_policies→field_policies + field_freezes 裁定保留"
       },
       "bypass": [
-        "status_update@meta/services/supplier_award_service.py:709"
+        "status_update@meta/services/supplier_award_service.py:738"
       ]
     },
     {
@@ -60318,7 +60605,7 @@
         "subject": "feat(dtbo): P5 批2 全量迁移 state_field_policies→field_policies + field_freezes 裁定保留"
       },
       "bypass": [
-        "status_update@meta/services/supplier_award_service.py:709"
+        "status_update@meta/services/supplier_award_service.py:738"
       ]
     },
     {
@@ -60361,7 +60648,7 @@
         "subject": "feat(dtbo): P5 批2 全量迁移 state_field_policies→field_policies + field_freezes 裁定保留"
       },
       "bypass": [
-        "status_update@meta/services/supplier_award_service.py:709"
+        "status_update@meta/services/supplier_award_service.py:738"
       ]
     },
     {
@@ -65718,7 +66005,7 @@
       "status": "enforced",
       "domain": "other",
       "layer": "L1_platform_schema",
-      "fingerprint": "58e63820d6dd88c72e35e2ca59a8c07888539e4faf1e61699e684c49e613390a",
+      "fingerprint": "81580faa86c2328f705f4751c963014568c78812fe4cb2ee47ce83b33404b50f",
       "summary": {
         "mode": "restrict"
       },

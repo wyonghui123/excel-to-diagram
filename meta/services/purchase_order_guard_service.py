@@ -307,6 +307,22 @@ class PurchaseOrderGuardService(ServiceGuard):
             raise PurchaseOrderGuardError(
                 '供应商 {0} 无有效的 vendor 关系（role=vendor，外部）'.format(party_id),
                 field_name='supplier_party_id', rule='PO_SUPPLIER_VENDOR_RELATION_MISSING')
+        # [SUPPLIER_LIFECYCLE 2026-12-05] 承诺闸门：合格阶段 + 法人匹配（FR-P0-04）
+        from meta.services.supplier_gate_service import (
+            SupplierGateError,
+            SupplierGateService,
+        )
+
+        try:
+            SupplierGateService(self.ds).check_can_commit(
+                party_id=party_id,
+                org_id=data.get('purchase_org_id'),
+                object_type='purchase_order',
+                document_no=data.get('order_no'))
+        except SupplierGateError as error:
+            raise PurchaseOrderGuardError(
+                error.message, field_name=error.field_name,
+                rule=error.code) from error
 
     def _require_purchasing_org(self, data: Dict[str, Any]) -> None:
         org_id = data.get('purchase_org_id')

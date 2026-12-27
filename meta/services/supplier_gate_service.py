@@ -1,0 +1,236 @@
+# -*- coding: utf-8 -*-
+"""下游承诺闸门（Spec 2026-12-05-supplier-lifecycle-spec §6.4 / FR-P0-04~06、11）。
+
+口径：
+  · 承诺类单据（采购订单提交/确认、合同激活、寻源授标转合同）必须落在
+    `party_relation.lifecycle_stage = 'qualified'` 的供应商关系上，且法人匹配
+    （`party_relation.le_org_id` = 单据组织的法人）；
+  · 结算类（发票、收货、付款）**豁免**，不受生命周期影响（红线 3：只卡新承诺）；
+  · 灰度开关 `supplier.lifecycle.enforcement`：`warn` 只告警并写事件，
+    `enforce` 直接拒绝；支持按对象覆盖 `supplier.lifecycle.enforcement.<object_type>`；
+  · 黑名单是 party 级：同一对手任一法人被拉黑，任一法人下都不允许新承诺。
+"""
+import logging
+from typing import Any, Dict, List, Optional
+
+logger = logging.getLogger(__name__)
+
+ENFORCEMENT_PARAM = 'supplier.lifecycle.enforcement'
+ENFORCEMENT_OVERRIDE_PARAM = 'supplier.lifecycle.enforcement.%s'
+ENFORCEMENT_WARN = 'warn'
+ENFORCEMENT_ENFORCE = 'enforce'
+DEFAULT_ENFORCEMENT = ENFORCEMENT_WARN
+
+#: 结算类对象：豁免，不做生命周期校验。
+EXEMPT_OBJECT_TYPES = (
+    'vendor_invoice',
+    'customer_invoice',
+    'receipt',
+    'goods_receipt',
+    'payment',
+    'vendor_payment',
+)
+
+#: 承诺类对象允许提交的阶段（P0：合格供应商）。
+COMMIT_OBJECT_TYPES = ('purchase_order', 'purchase_contract', 'supplier_award')
+ALLOWED_STAGES = ('qualified',)
+
+#: 阶段 → 错误码（§9 验收口径）
+STAGE_ERROR_CODES = {
+    'suspended': 'SUPPLIER_SUSPENDED',
+    'blacklisted': 'SUPPLIER_BLACKLISTED',
+    'exited': 'SUPPLIER_EXITED',
+}
+DEFAULT_STAGE_ERROR_CODE = 'SUPPLIER_NOT_QUALIFIED'
+ERROR_RELATION_INVALID = 'VENDOR_ACCOUNT_RELATION_INVALID'
+ERROR_EVENT_WARN = 'supplier_lifecycle_warn'
+
+_STAGE_PRIORITY = {
+    'qualified': 0,
+    'suspended': 1,
+    'prospective': 2,
+    'registered': 3,
+    'exited': 4,
+    'blacklisted': 5,
+}
+
+
+def enforcement_level(ds, object_type: Optional[str] = None) -> str:
+    """读取灰度级别：对象覆盖优先于全局，异常 / 非法值回默认 warn。"""
+    try:
+        from meta.core.control_parameter_service import ControlParameterResolver
+
+        resolver = ControlParameterResolver(ds)
+        override = None
+        if object_type:
+            override = resolver.resolve(
+                ENFORCEMENT_OVERRIDE_PARAM % object_type, {})
+        value = override or resolver.resolve(ENFORCEMENT_PARAM, {})
+    except Exception as error:  # noqa: BLE001 - 参数读取失败按默认灰度
+        logger.debug('[supplier_gate] 读取灰度开关失败，使用默认值: %s', error)
+        value = None
+    level = str(value or DEFAULT_ENFORCEMENT).strip().lower()
+    return level if level in (ENFORCEMENT_WARN, ENFORCEMENT_ENFORCE) \
+        else DEFAULT_ENFORCEMENT
+
+
+class SupplierGateError(Exception):
+    """承诺闸门拒绝（携带 error code 供上层映射）。"""
+
+    def __init__(self, code: str, message: str, *, party_id: Any = None,
+                 stage: Optional[str] = None, object_type: Optional[str] = None,
+                 field_name: str = 'supplier_party_id'):
+        super().__init__(message)
+        self.code = code
+        self.message = message
+        self.party_id = party_id
+        self.stage = stage
+        self.object_type = object_type
+        self.field_name = field_name
+        self.details = [{
+            'field_name': field_name,
+            'rule': code,
+            'message': message,
+            'params': {'party_id': party_id, 'stage': stage,
+                       'object_type': object_type},
+        }]
+
+
+class SupplierGateService:
+    """按供应商生命周期阶段校验下游承诺类单据。"""
+
+    def __init__(self, data_source):
+        self.ds = data_source
+
+    # ------------------------------------------------------------------
+    # 对外入口
+    # ------------------------------------------------------------------
+    def check_can_commit(self, *, party_id: Any = None, account_id: Any = None,
+                         org_id: Any = None,
+                         object_type: str = 'purchase_order',
+                         document_no: Any = None) -> Dict[str, Any]:
+        """校验承诺类写入；通过返回结果，拒绝抛 :class:`SupplierGateError`。
+
+        读侧异常 fail-open（与采购守卫既有口径一致），仅生命周期拒绝为硬失败。
+        """
+        level = self._enforcement_level(object_type)
+        if object_type in EXEMPT_OBJECT_TYPES:
+            return {'allowed': True, 'exempt': True, 'level': level,
+                    'stage': None, 'party_id': party_id}
+
+        try:
+            supplier_party = party_id or self._party_of_account(account_id)
+            if supplier_party in (None, ''):
+                if account_id not in (None, ''):
+                    # 指定了供应商账户却取不到关系：关系链损坏（FR-P0-07）
+                    raise SupplierGateError(
+                        ERROR_RELATION_INVALID,
+                        '供应商账户未关联有效的供应商关系',
+                        party_id=party_id, object_type=object_type)
+                # 未提供供应商主体：不属生命周期范围，由各守卫的必填校验兜底
+                return {'allowed': True, 'skipped': True, 'level': level,
+                        'stage': None, 'party_id': None}
+
+            rows = self._vendor_rows(supplier_party)
+            stage = self._resolve_stage(rows, org_id)
+
+            if stage in ALLOWED_STAGES:
+                return {'allowed': True, 'level': level, 'stage': stage,
+                        'party_id': supplier_party}
+
+            code = STAGE_ERROR_CODES.get(stage, DEFAULT_STAGE_ERROR_CODE)
+            message = self._message(stage, supplier_party, document_no)
+        except SupplierGateError:
+            raise
+        except Exception as error:  # noqa: BLE001 - 读侧 fail-open
+            logger.warning('[supplier_gate] 生命周期校验读取失败，按放行处理: %s',
+                           error)
+            return {'allowed': True, 'fail_open': True, 'level': level,
+                    'stage': None, 'party_id': party_id}
+
+        if level == ENFORCEMENT_ENFORCE:
+            raise SupplierGateError(code, message, party_id=supplier_party,
+                                    stage=stage, object_type=object_type)
+
+        self._emit_warn(supplier_party, object_type, stage, code, message)
+        return {'allowed': True, 'level': level, 'stage': stage,
+                'party_id': supplier_party, 'warning': message,
+                'warning_code': code}
+
+    # ------------------------------------------------------------------
+    # 解析
+    # ------------------------------------------------------------------
+    def _party_of_account(self, account_id: Any) -> Optional[Any]:
+        if account_id in (None, ''):
+            return None
+        rows = self.ds.query(
+            'SELECT party2_id FROM party_relations WHERE id = ('
+            '  SELECT relation_id FROM vendor_accounts WHERE id = ?) LIMIT 1',
+            [account_id])
+        return rows[0].get('party2_id') if rows else None
+
+    def _vendor_rows(self, party_id: Any) -> List[Dict[str, Any]]:
+        return list(self.ds.query(
+            "SELECT id, party1_id, party2_id, le_org_id, lifecycle_stage "
+            "FROM party_relations "
+            "WHERE role = 'vendor' AND (party1_id = ? OR party2_id = ?)",
+            [party_id, party_id]) or [])
+
+    def _resolve_stage(self, rows: List[Dict[str, Any]],
+                       org_id: Any) -> Optional[str]:
+        """返回该法人下的阶段；任一法人为黑名单时按 party 级黑名单处理。"""
+        if any(row.get('lifecycle_stage') == 'blacklisted' for row in rows):
+            return 'blacklisted'
+
+        legal_entity = self._legal_entity(org_id)
+        candidates = rows
+        if legal_entity is not None:
+            candidates = [row for row in rows
+                          if row.get('le_org_id') == legal_entity]
+        stages = [row.get('lifecycle_stage') for row in candidates]
+        if not stages:
+            return None
+        stages.sort(key=lambda item: _STAGE_PRIORITY.get(item, 9))
+        return stages[0]
+
+    def _legal_entity(self, org_id: Any) -> Optional[Any]:
+        if org_id in (None, ''):
+            return None
+        from meta.services.transfer_order_guard_service import (
+            TransferOrderGuardService)
+
+        return TransferOrderGuardService(self.ds)._resolve_org_legal_entity(org_id)
+
+    def _enforcement_level(self, object_type: str) -> str:
+        return enforcement_level(self.ds, object_type)
+
+    # ------------------------------------------------------------------
+    # 告警 / 事件
+    # ------------------------------------------------------------------
+    @staticmethod
+    def _message(stage: Optional[str], party_id: Any,
+                 document_no: Any) -> str:
+        label = {
+            'suspended': '已暂停',
+            'blacklisted': '已列入黑名单',
+            'exited': '已退出',
+            'prospective': '尚为潜在供应商',
+            'registered': '仅完成注册、未完成准入',
+        }.get(stage, '未建立有效的供应商关系')
+        prefix = '单据 %s：' % document_no if document_no else ''
+        return ('%s供应商 %s %s，不允许新建承诺类单据（请先完成供应商准入）'
+                % (prefix, party_id, label))
+
+    def _emit_warn(self, party_id: Any, object_type: str, stage: Optional[str],
+                   code: str, message: str) -> None:
+        logger.warning('[supplier_lifecycle_warn] object=%s party=%s stage=%s '
+                       'code=%s %s', object_type, party_id, stage, code, message)
+        try:
+            from meta.core.audit_service import write_business_audit
+
+            write_business_audit(
+                self.ds, 'party_relation', party_id, ERROR_EVENT_WARN,
+                extra={'object_type': object_type, 'stage': stage,
+                       'code': code, 'message': message})
+        except Exception as error:  # noqa: BLE001 - 事件写入失败不阻断业务
+            logger.debug('[supplier_gate] 告警事件写入失败: %s', error)

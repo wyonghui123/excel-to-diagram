@@ -225,6 +225,31 @@ def _existing_awarded_on_rows(ds, response_line_ids: List[int]) -> Dict[int, flo
     return {int(row['id']): float(row.get('awarded_qty') or 0) for row in rows}
 
 
+def _ensure_suppliers_can_contract(ds, negotiation: Dict[str, Any],
+                                   awarded_rows: List[Dict[str, Any]]) -> None:
+    """授标转合同闸门：按供应商逐个校验生命周期（对象 supplier_award）。"""
+    from meta.services.supplier_gate_service import (
+        SupplierGateError,
+        SupplierGateService,
+    )
+
+    party_ids = sorted({
+        int(row['supplier_party_id']) for row in awarded_rows
+        if row.get('supplier_party_id') not in (None, '')})
+    if not party_ids:
+        return
+    gate = SupplierGateService(ds)
+    org_id = negotiation.get('purchase_org_id')
+    document_no = negotiation.get('negotiation_no')
+    for party_id in party_ids:
+        try:
+            gate.check_can_commit(
+                party_id=party_id, org_id=org_id,
+                object_type='supplier_award', document_no=document_no)
+        except SupplierGateError as error:
+            raise SupplierSourcingError(error.code, error.message) from error
+
+
 def award(ds, negotiation_id: Any, awards: List[Dict[str, Any]], *,
           user_id: Any = None, award_outcome: Optional[str] = None,
           reason: str = '', approval_task_id: Any = None,
@@ -378,6 +403,10 @@ def award(ds, negotiation_id: Any, awards: List[Dict[str, Any]], *,
             'award_reason': item['award_reason'],
         })
         awarded_rows.append(merged)
+
+    # 授标转合同属承诺类：起草前校验供应商生命周期（warn / enforce 走控制参数）
+    if outcome == 'contract':
+        _ensure_suppliers_can_contract(ds, negotiation, awarded_rows)
 
     # 取号必须在事务外（NumberSequenceEngine 硬约束）
     order_nos: Dict[int, str] = {}

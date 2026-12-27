@@ -1,12 +1,12 @@
 # 由 meta/tools/gen_capability_matrix.py 生成，请勿手工编辑（Spec §12.4 R27）。
 # 只读生成物，不是运行期判定源；重新生成请执行 --check 之外的默认模式。
 # 能力基线：meta/config/bo_capability_baseline.yaml；gaps 仅列 required/expected 未豁免缺口。
-version: 39228587c5d3
-generated_at: '2026-12-27T11:00:59Z'
+version: 049c5a84e0d0
+generated_at: '2026-12-27T14:09:08Z'
 scan:
   schemas_dir: meta/schemas
-  yaml_scanned: 638
-  classified: 638
+  yaml_scanned: 635
+  classified: 635
   unclassified: 0
   errors: 0
   basis: 装载后对象属性 + 原始声明位置；不读 category_config 模板（避免隐式能力扩散）
@@ -24,12 +24,12 @@ capability_rules:
 baseline_config: meta/config/bo_capability_baseline.yaml
 baseline_summary:
   required:
-    total: 567
-    met: 567
+    total: 564
+    met: 564
     service_managed: 0
     waived: 0
     missing: 0
-    coverage: 567/567
+    coverage: 564/564
   expected:
     total: 223
     met: 198
@@ -1137,7 +1137,7 @@ archetypes:
   core_entity:
     bo_category: master_data
     bo_category_breakdown:
-      master_data: 141
+      master_data: 139
     objects:
     - absence_accrual_rule
     - absence_eligibility_profile
@@ -1217,7 +1217,6 @@ archetypes:
     - person_document_type
     - person_profile
     - position
-    - product
     - promotion_rule
     - promotion_scope
     - qualification_category
@@ -1278,44 +1277,43 @@ archetypes:
     - uom_conversion
     - uom_group
     - vendor_account
-    - version
     - work_area
     capabilities:
       audit:
-        enabled: 141
-        declared: 134
-        total: 141
-        coverage: 141/141
+        enabled: 139
+        declared: 132
+        total: 139
+        coverage: 139/139
       numbering:
         enabled: 2
         declared: 2
-        total: 141
-        coverage: 2/141
+        total: 139
+        coverage: 2/139
       state_machine:
         enabled: 32
         declared: 32
-        total: 141
-        coverage: 32/141
+        total: 139
+        coverage: 32/139
       posting:
         enabled: 0
         declared: 0
-        total: 141
-        coverage: 0/141
+        total: 139
+        coverage: 0/139
       reversible:
         enabled: 0
         declared: 0
-        total: 141
-        coverage: 0/141
+        total: 139
+        coverage: 0/139
       soft_delete:
         enabled: 0
         declared: 0
-        total: 141
-        coverage: 0/141
+        total: 139
+        coverage: 0/139
       revision:
         enabled: 0
         declared: 0
-        total: 141
-        coverage: 0/141
+        total: 139
+        coverage: 0/139
     baseline:
       audit: required
       numbering: optional
@@ -1339,18 +1337,18 @@ archetypes:
         revision: optional
       required:
         audit:
-          total: 141
-          met: 141
+          total: 139
+          met: 139
           service_managed: 0
           waived: 0
-          coverage: 141/141
+          coverage: 139/139
       required_summary:
-        total: 141
-        met: 141
+        total: 139
+        met: 139
         service_managed: 0
         waived: 0
         missing: 0
-        coverage: 141/141
+        coverage: 139/139
       expected: {}
       expected_summary:
         total: 0
@@ -2047,7 +2045,7 @@ archetypes:
   system_entity:
     bo_category: configuration
     bo_category_breakdown:
-      configuration: 31
+      configuration: 30
     objects:
     - allocation_rule
     - audit_log
@@ -2065,7 +2063,6 @@ archetypes:
     - lookup_sequence
     - new_object
     - object_change_log
-    - permission_set
     - permission_set_permission
     - pricing_determination
     - pricing_period
@@ -2082,40 +2079,40 @@ archetypes:
     - user
     capabilities:
       audit:
-        enabled: 31
-        declared: 26
-        total: 31
-        coverage: 31/31
+        enabled: 30
+        declared: 25
+        total: 30
+        coverage: 30/30
       numbering:
         enabled: 0
         declared: 0
-        total: 31
-        coverage: 0/31
+        total: 30
+        coverage: 0/30
       state_machine:
         enabled: 4
         declared: 4
-        total: 31
-        coverage: 4/31
+        total: 30
+        coverage: 4/30
       posting:
         enabled: 0
         declared: 0
-        total: 31
-        coverage: 0/31
+        total: 30
+        coverage: 0/30
       reversible:
         enabled: 0
         declared: 0
-        total: 31
-        coverage: 0/31
+        total: 30
+        coverage: 0/30
       soft_delete:
         enabled: 0
         declared: 0
-        total: 31
-        coverage: 0/31
+        total: 30
+        coverage: 0/30
       revision:
         enabled: 0
         declared: 0
-        total: 31
-        coverage: 0/31
+        total: 30
+        coverage: 0/30
     baseline:
       audit: required
       numbering: optional
@@ -2139,18 +2136,18 @@ archetypes:
         revision: optional
       required:
         audit:
-          total: 31
-          met: 31
+          total: 30
+          met: 30
           service_managed: 0
           waived: 0
-          coverage: 31/31
+          coverage: 30/30
       required_summary:
-        total: 31
-        met: 31
+        total: 30
+        met: 30
         service_managed: 0
         waived: 0
         missing: 0
-        coverage: 31/31
+        coverage: 30/30
       expected: {}
       expected_summary:
         total: 0

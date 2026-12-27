@@ -319,6 +319,11 @@ def register_domain_interceptors(bo_framework=None) -> None:
         # [MD-IDR 2026-12-22] 账户 relation_id 守卫改由 customer_account/vendor_account
         #   YAML guards（relation_target_exists + role_constraint）声明，由
         #   DeclarativeGuardInterceptor 统一执行；不再注册对象专属拦截器 wiring。
+        # [供应商生命周期 P0 2026-12-05] 阶段 / 投影写保护（P46）：
+        #   lifecycle_stage + 审计字段仅动作可写；customer 恒 NULL；
+        #   新建 vendor 关系不得直落 blacklisted/exited。
+        from meta.services.supplier_lifecycle_guard_interceptor import SupplierLifecycleGuardInterceptor
+        bo_framework.register_interceptor(SupplierLifecycleGuardInterceptor())
         # [internal_mark 派生 2026-10-22] 落 ComputedFieldHandler：
         #   覆盖 bo_api / manage_api / Excel 导入三条写路径。
         from meta.services.party_relation_guard_service import derive_internal_mark_hook

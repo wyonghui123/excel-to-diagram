@@ -70,10 +70,48 @@ semantics:
 
 deletion_policy:
   # S19: 主数据禁止物理删除
-  # restrict_on 留空：vendor_account 当前零引用方（relation_id 是本对象向外的引用，不是入向引用）
+  # [2026-12-05 修正] 原注释「零引用方」错误：relation_id 是本对象向外的引用，
+  #   但本对象被 12 张业务表入向引用（采购订单/合同/发票/寻源/寄售/收货等）。
+  #   逐表声明 restrict_on，有引用时删除被拒（Spec FR-P0-09）。
   id: restrict
   mode: restrict
-  restrict_on: []
+  restrict_on:
+    - table: purchase_orders
+      foreign_key: supplier_account_id
+      message: 该供应商档案仍被采购订单引用，请先处理相关订单后再删除
+    - table: purchase_contracts
+      foreign_key: supplier_account_id
+      message: 该供应商档案仍被采购合同引用，请先处理相关合同后再删除
+    - table: vendor_invoices
+      foreign_key: supplier_account_id
+      message: 该供应商档案仍被供应商发票引用，请先处理相关发票后再删除
+    - table: supplier_negotiation_suppliers
+      foreign_key: vendor_account_id
+      message: 该供应商档案仍被寻源邀请引用，请先处理相关寻源单后再删除
+    - table: consignment_settlements
+      foreign_key: supplier_account_id
+      message: 该供应商档案仍被寄售结算单引用，请先处理相关结算后再删除
+    - table: consignment_consumptions
+      foreign_key: supplier_account_id
+      message: 该供应商档案仍被寄售消耗记录引用，请先处理相关记录后再删除
+    - table: deliveries
+      foreign_key: supplier_account_id
+      message: 该供应商档案仍被采购收货单引用，请先处理相关收货后再删除
+    - table: receipts
+      foreign_key: supplier_account_id
+      message: 该供应商档案仍被收货单引用，请先处理相关收货后再删除
+    - table: sourcing_rule_lines
+      foreign_key: supplier_account_id
+      message: 该供应商档案仍被寻源规则引用，请先调整相关规则后再删除
+    - table: supplier_responses
+      foreign_key: supplier_account_id
+      message: 该供应商档案仍被供应商响应引用，请先处理相关响应后再删除
+    - table: employees
+      foreign_key: supplier_account_id
+      message: 该供应商档案仍被员工引用，请先解除关联后再删除
+    - table: equipment
+      foreign_key: supplier_account_id
+      message: 该供应商档案仍被设备引用，请先解除关联后再删除
   cascade_delete: []
 
 audit:

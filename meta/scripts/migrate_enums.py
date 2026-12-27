@@ -432,6 +432,42 @@ def seed_party_group_role_scope(ds) -> tuple:
     return type_created, value_created
 
 
+# ── [2026-12-05] 供应商生命周期阶段字典（party_relation.lifecycle_stage）──
+# 值来源: meta/schemas/party_relation.yaml 的 lifecycle_stage 字段内联 enum_values。
+# 六态由状态机七条动作迁移（rules/transitions）定义，取值集合不可自助扩张；
+# 新增阶段必须同批补迁移规则 ⇒ mutability=locked。
+PARTY_LIFECYCLE_STAGE_ENUM_ID = 'party_lifecycle_stage'
+PARTY_LIFECYCLE_STAGE_VALUES = [
+    ('registered', '已登记', 0),
+    ('prospective', '潜在', 1),
+    ('qualified', '合格', 2),
+    ('suspended', '已暂停', 3),
+    ('blacklisted', '黑名单', 4),
+    ('exited', '已退出', 5),
+]
+
+
+def seed_party_lifecycle_stage(ds) -> tuple:
+    """注册 party_relation.lifecycle_stage 枚举类型及其值（幂等）。
+
+    值来源: meta/schemas/party_relation.yaml 的 lifecycle_stage 字段内联 enum_values。
+    category=system + mutability=locked（阶段集合由状态机定义，不可自助扩张）。
+    """
+    type_created = 0
+    value_created = 0
+    if not check_enum_type_exists(ds, PARTY_LIFECYCLE_STAGE_ENUM_ID):
+        create_enum_type(ds, PARTY_LIFECYCLE_STAGE_ENUM_ID,
+                         name='供应商生命周期阶段',
+                         description='供应商生命周期阶段（来自 party_relation.yaml 内联定义）',
+                         category='system', mutability='locked')
+        type_created = 1
+    for code, name, sort_order in PARTY_LIFECYCLE_STAGE_VALUES:
+        if not check_enum_value_exists(ds, PARTY_LIFECYCLE_STAGE_ENUM_ID, code):
+            create_enum_value(ds, PARTY_LIFECYCLE_STAGE_ENUM_ID, code, name, sort_order=sort_order)
+            value_created += 1
+    return type_created, value_created
+
+
 def _resolve_category_mutability(enum_class: type, dim_config: dict) -> tuple:
     """推导枚举类型的 (category, mutability)。
 
@@ -658,6 +694,7 @@ def _enum_declaration_fingerprint() -> tuple:
         (USER_STATUS_ENUM_ID, USER_STATUS_VALUES),
         (PARTY_RELATION_ROLE_ENUM_ID, PARTY_RELATION_ROLE_VALUES),
         (PARTY_GROUP_ROLE_SCOPE_ENUM_ID, PARTY_GROUP_ROLE_SCOPE_VALUES),
+        (PARTY_LIFECYCLE_STAGE_ENUM_ID, PARTY_LIFECYCLE_STAGE_VALUES),
         (ROUNDING_MODE_ENUM_ID, ROUNDING_MODE_VALUES),
     ):
         pairs = [(code, get_enum_value_name(enum_type_id, code, name))
@@ -766,6 +803,7 @@ def _run_migration(ds, db_path: str) -> dict:
     for _enum_id, _seed, _src in (
         (PARTY_RELATION_ROLE_ENUM_ID, seed_party_relation_role, 'party_relation.yaml'),
         (PARTY_GROUP_ROLE_SCOPE_ENUM_ID, seed_party_group_role_scope, 'party_group.yaml'),
+        (PARTY_LIFECYCLE_STAGE_ENUM_ID, seed_party_lifecycle_stage, 'party_relation.yaml'),
     ):
         print(f"\n处理枚举: {_enum_id}（来自 {_src} 内联定义）")
         print("-" * 40)

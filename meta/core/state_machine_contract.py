@@ -248,17 +248,21 @@ def normalize_transitions(raw: Any) -> Tuple[List[Dict[str, Any]], List[StateIss
 
 def derive_rule_edges(transitions: Sequence[Mapping[str, Any]], *,
                       state_field: str = DEFAULT_STATE_FIELD,
+                      default_state_field: Optional[str] = None,
                       object_id: str = '') -> List[Dict[str, Any]]:
     """由 transitions 机械派生 rules[state_transition] 边集合。
 
     同一 (action, to, permission) 的多条 from 合并为一条边（from_states 保序并集）；
     ``action_ref`` 缺省 ``{object_id}:{action}``（有 permission 时以 permission 为准）。
+    未显式声明 state_field 的迁移归属对象主状态轴（default_state_field / 主字段），
+    不会因为按辅助轴过滤而被误归入辅助轴。
     """
     edges, _ = normalize_transitions(list(transitions or ()))
+    fallback_field = default_state_field or state_field or DEFAULT_STATE_FIELD
     grouped: Dict[Tuple[str, str, str], Dict[str, Any]] = {}
     order: List[Tuple[str, str, str]] = []
     for edge in edges:
-        field = edge.get('state_field') or state_field or DEFAULT_STATE_FIELD
+        field = edge.get('state_field') or fallback_field
         if field != (state_field or DEFAULT_STATE_FIELD):
             continue
         permission = edge.get('permission') or ''
@@ -397,7 +401,8 @@ def compare_rule_edges(obj_id: str, raw_doc: Mapping[str, Any]) -> Dict[str, Any
             axes.append(axis)
     edges_by_axis = {
         axis: derive_rule_edges(raw_doc.get('transitions') or (),
-                                state_field=axis, object_id=obj_id)
+                                state_field=axis, default_state_field=field,
+                                object_id=obj_id)
         for axis in axes
     }
     edges_any = any(edges_by_axis.values())

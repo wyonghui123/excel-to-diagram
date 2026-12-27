@@ -1119,6 +1119,14 @@ relations:
     merge_policy: preserve_history
     cardinality: N:1
     description: 供应商引用（真外键）
+  - id: purchase_contract_to_supplier_account
+    name: 供应商档案
+    type: reference
+    target: vendor_account
+    source_field: supplier_account_id
+    target_field: id
+    cardinality: N:1
+    description: 供应商档案引用（[2026-12-05] 补齐外键，与采购订单/发票/寻源邀请对齐）
   - id: purchase_contract_to_previous_contract
     name: 前序合同
     type: reference

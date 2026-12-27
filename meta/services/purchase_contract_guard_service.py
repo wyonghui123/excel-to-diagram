@@ -258,6 +258,27 @@ class PurchaseContractGuardService(ContractGuardBase, ServiceGuard):
                     '合同没有明细行，不能生效',
                     field_name='status', rule='C-PC-14')
 
+        # [SUPPLIER_LIFECYCLE 2026-12-05] 承诺闸门：合格阶段 + 法人匹配（FR-P0-05）
+        from meta.services.supplier_gate_service import (
+            SupplierGateError,
+            SupplierGateService,
+        )
+
+        try:
+            SupplierGateService(self.ds).check_can_commit(
+                party_id=data.get('supplier_party_id',
+                                 old.get('supplier_party_id')),
+                account_id=data.get('supplier_account_id',
+                                   old.get('supplier_account_id')),
+                org_id=data.get('purchase_org_id',
+                               old.get('purchase_org_id')),
+                object_type='purchase_contract',
+                document_no=data.get('contract_no', old.get('contract_no')))
+        except SupplierGateError as error:
+            raise PurchaseContractGuardError(
+                error.message, field_name=error.field_name,
+                rule=error.code) from error
+
         # 快照 over_release_mode（G-PC-1/11 读快照）
         if _is_blank(data.get('over_release_mode')) and _is_blank(old.get('over_release_mode')):
             data['over_release_mode'] = self._resolve_over_release_mode(

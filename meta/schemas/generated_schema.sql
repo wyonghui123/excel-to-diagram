@@ -1,5 +1,5 @@
 -- 自动生成的 Schema
--- 生成时间: 2026-12-27 18:59:41.857950
+-- 生成时间: 2026-12-27 22:06:32.091488
 
 -- 应计规则: 假期应计规则（频率、授予量、基数、工龄分档、折算、年度上限）
 CREATE TABLE IF NOT EXISTS absence_accrual_rules (
@@ -8625,6 +8625,11 @@ CREATE TABLE IF NOT EXISTS party_relations (
     le_org_id INTEGER,
     group_id INTEGER,
     status VARCHAR(200) NOT NULL DEFAULT 'active' CHECK (status IN ('active', 'inactive')),
+    lifecycle_stage VARCHAR(20) CHECK (lifecycle_stage IN ('registered', 'prospective', 'qualified', 'suspended', 'blacklisted', 'exited')),
+    lifecycle_changed_at DATETIME,
+    lifecycle_changed_by VARCHAR(64),
+    lifecycle_reason TEXT,
+    lifecycle_reason_code VARCHAR(40),
     tenant_id INTEGER NOT NULL DEFAULT 1,
     uid TEXT(40),
     FOREIGN KEY (party1_id) REFERENCES parties(id),
@@ -9088,23 +9093,6 @@ CREATE TABLE IF NOT EXISTS permission_rules (
     created_at DATETIME,
     created_by INTEGER,
     updated_at DATETIME
-)
-
--- 权限集: 权限集，用于基于权限集的访问控制（PBAC）
-CREATE TABLE IF NOT EXISTS permission_sets (
-    created_by VARCHAR(200),
-    updated_by VARCHAR(200),
-    id INTEGER PRIMARY KEY AUTOINCREMENT,
-    code VARCHAR(200) UNIQUE NOT NULL,
-    name VARCHAR(200) NOT NULL,
-    description TEXT,
-    is_active INTEGER DEFAULT 1 CHECK (is_active IN ('1', '0')),
-    is_system INTEGER DEFAULT 0 CHECK (is_system IN ('1', '0')),
-    created_at DATETIME,
-    user_count INTEGER,
-    menu_count INTEGER,
-    permission_count INTEGER,
-    data_perm_count INTEGER
 )
 
 -- 权限集数据权限: 权限集级别的数据访问权限配置，控制权限集可访问的资源实例范围
@@ -9965,6 +9953,7 @@ CREATE TABLE IF NOT EXISTS purchase_contracts (
     tenant_id INTEGER NOT NULL DEFAULT 1,
     uid TEXT(40),
     FOREIGN KEY (supplier_party_id) REFERENCES parties(id),
+    FOREIGN KEY (supplier_account_id) REFERENCES vendor_accounts(id),
     FOREIGN KEY (previous_contract_id) REFERENCES purchase_contracts(id),
     FOREIGN KEY (strategic_contract_id) REFERENCES contracts(id)
 )
@@ -15230,37 +15219,6 @@ CREATE TABLE IF NOT EXISTS work_plan_targets (
     tenant_id INTEGER NOT NULL DEFAULT 1
 )
 
--- 产品线: 产品线是业务系统的顶层分类，代表一个独立的产品或产品系列，非可售物品，物品见 item。一个产品线可以包含多个版本。
-CREATE TABLE IF NOT EXISTS products (
-    created_at DATETIME,
-    created_by VARCHAR(200),
-    updated_by VARCHAR(200),
-    id INTEGER PRIMARY KEY AUTOINCREMENT,
-    name VARCHAR(200) NOT NULL,
-    code VARCHAR(200) NOT NULL,
-    description TEXT,
-    visibility VARCHAR(200) NOT NULL DEFAULT 'private' CHECK (visibility IN ('private', 'public')),
-    owner_id INTEGER,
-    is_active INTEGER DEFAULT 1 CHECK (is_active IN ('1', '0')),
-    tenant_id INTEGER NOT NULL DEFAULT 1,
-    uid TEXT(40),
-    UNIQUE (tenant_id, code)
-)
-
--- 产品版本: 产品版本是产品线的软件版本，如 v1.0、2024-Q4 等。每个版本包含独立的领域模型数据。
-CREATE TABLE IF NOT EXISTS versions (
-    created_at DATETIME,
-    created_by VARCHAR(200),
-    updated_by VARCHAR(200),
-    visibility VARCHAR(200) DEFAULT 'draft',
-    id INTEGER PRIMARY KEY AUTOINCREMENT,
-    product_id INTEGER NOT NULL,
-    name VARCHAR(200) NOT NULL,
-    description TEXT,
-    is_current INTEGER DEFAULT 0 CHECK (is_current IN ('1', '0')),
-    owner_id INTEGER
-)
-
 -- 领域: 领域是业务领域的顶层分类，代表一个业务领域。领域下包含多个子领域。
 CREATE TABLE IF NOT EXISTS domains (
     created_at DATETIME,
@@ -17895,6 +17853,7 @@ CREATE INDEX IF NOT EXISTS idx_party_relation_party2 ON party_relations(party2_i
 CREATE INDEX IF NOT EXISTS idx_party_relation_le_org_id ON party_relations(le_org_id)
 CREATE INDEX IF NOT EXISTS idx_party_relation_group_id ON party_relations(group_id)
 CREATE INDEX IF NOT EXISTS idx_party_relation_status ON party_relations(status)
+CREATE INDEX IF NOT EXISTS idx_party_relation_role_lifecycle ON party_relations(role, lifecycle_stage)
 CREATE INDEX IF NOT EXISTS idx_party_relations_tenant ON party_relations(tenant_id)
 CREATE UNIQUE INDEX IF NOT EXISTS ux_party_relations_uid ON party_relations(uid)
 
@@ -18032,9 +17991,6 @@ CREATE INDEX IF NOT EXISTS idx_performance_template_sections_section_type ON per
 CREATE INDEX IF NOT EXISTS idx_performance_template_sections_sort_order ON performance_template_sections(sort_order)
 CREATE INDEX IF NOT EXISTS idx_performance_template_sections_tenant ON performance_template_sections(tenant_id)
 CREATE UNIQUE INDEX IF NOT EXISTS ux_performance_template_sections_uid ON performance_template_sections(uid)
-
--- Indexes for 权限集
-CREATE UNIQUE INDEX IF NOT EXISTS idx_permission_set_code ON permission_sets(code)
 
 -- Indexes for 权限集数据权限
 CREATE UNIQUE INDEX IF NOT EXISTS uq_ps_data_permission_scope ON permission_set_data_permissions(permission_set_id, resource_type, resource_id)
@@ -19826,18 +19782,6 @@ CREATE INDEX IF NOT EXISTS idx_work_plan_lines_tenant ON work_plan_lines(tenant_
 CREATE UNIQUE INDEX IF NOT EXISTS uk_wpt_plan_target ON work_plan_targets(tenant_id, plan_id, target_type, target_id)
 CREATE INDEX IF NOT EXISTS ix_wpt_target ON work_plan_targets(target_type, target_id)
 CREATE INDEX IF NOT EXISTS idx_work_plan_targets_tenant ON work_plan_targets(tenant_id)
-
--- Indexes for 产品线
-CREATE INDEX IF NOT EXISTS idx_products_name ON products(name)
-CREATE INDEX IF NOT EXISTS idx_products_is_active ON products(is_active)
-CREATE INDEX IF NOT EXISTS idx_products_visibility ON products(visibility)
-CREATE INDEX IF NOT EXISTS idx_products_tenant ON products(tenant_id)
-CREATE UNIQUE INDEX IF NOT EXISTS ux_products_uid ON products(uid)
-
--- Indexes for 产品版本
-CREATE UNIQUE INDEX IF NOT EXISTS uidx_versions_product_name ON versions(product_id, name)
-CREATE INDEX IF NOT EXISTS idx_versions_product_id ON versions(product_id)
-CREATE INDEX IF NOT EXISTS idx_versions_is_current ON versions(is_current)
 
 -- Indexes for 领域
 CREATE UNIQUE INDEX IF NOT EXISTS uidx_domains_version_code ON domains(version_id, code)

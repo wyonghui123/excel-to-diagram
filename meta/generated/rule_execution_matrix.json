@@ -10,9 +10,9 @@
     ]
   },
   "summary": {
-    "total": 2052,
+    "total": 2059,
     "status": {
-      "enforced": 1942,
+      "enforced": 1949,
       "declared_only": 7,
       "untested": 0,
       "bypassable": 103
@@ -312,9 +312,9 @@
       }
     },
     "state_transition": {
-      "total": 510,
+      "total": 517,
       "status": {
-        "enforced": 455,
+        "enforced": 462,
         "declared_only": 7,
         "untested": 0,
         "bypassable": 48
@@ -1223,7 +1223,7 @@
         "deletion"
       ],
       "file": "meta/services/supplier_award_service.py",
-      "line": 695,
+      "line": 724,
       "snippet": "DELETE FROM rate_records WHERE source_response_line_id IN ({0}) AND tenant_id = ?"
     },
     {
@@ -1236,7 +1236,7 @@
         "deletion"
       ],
       "file": "meta/services/supplier_award_service.py",
-      "line": 699,
+      "line": 728,
       "snippet": "DELETE FROM rate_records WHERE rate_table_id IN (SELECT id FROM rate_tables WHERE source_negotiation_id = ?) AND tenant_"
     },
     {
@@ -1249,7 +1249,7 @@
         "deletion"
       ],
       "file": "meta/services/supplier_award_service.py",
-      "line": 704,
+      "line": 733,
       "snippet": "DELETE FROM rate_tables WHERE source_negotiation_id = ? AND tenant_id = ?"
     },
     {
@@ -1262,7 +1262,7 @@
         "deletion"
       ],
       "file": "meta/services/supplier_award_service.py",
-      "line": 806,
+      "line": 835,
       "snippet": "DELETE FROM rate_records WHERE rate_table_id = ? AND source_response_line_id IN ({0}) AND tenant_id = ?"
     },
     {
@@ -1886,7 +1886,7 @@
         "state_field_policy"
       ],
       "file": "meta/services/purchase_order_guard_service.py",
-      "line": 992,
+      "line": 1008,
       "snippet": "UPDATE demand_allocations SET status = ?, reversed_at = ? WHERE {0}"
     },
     {
@@ -2110,7 +2110,7 @@
         "state_field_policy"
       ],
       "file": "meta/services/supplier_award_service.py",
-      "line": 659,
+      "line": 688,
       "snippet": "UPDATE purchase_contracts SET status = ?, updated_at = ? WHERE id = ? AND status = ? AND tenant_id = ?"
     },
     {
@@ -2124,7 +2124,7 @@
         "state_field_policy"
       ],
       "file": "meta/services/supplier_award_service.py",
-      "line": 709,
+      "line": 738,
       "snippet": "UPDATE supplier_negotiations SET status = ?, awarded_at = NULL, updated_at = ? WHERE id = ? AND tenant_id = ?"
     },
     {
@@ -7013,7 +7013,7 @@
       "enabled": true,
       "status": "bypassable",
       "bypass": [
-        "status_update@meta/services/purchase_order_guard_service.py:992"
+        "status_update@meta/services/purchase_order_guard_service.py:1008"
       ]
     },
     {
@@ -7025,7 +7025,7 @@
       "enabled": true,
       "status": "bypassable",
       "bypass": [
-        "status_update@meta/services/purchase_order_guard_service.py:992"
+        "status_update@meta/services/purchase_order_guard_service.py:1008"
       ]
     },
     {
@@ -12217,6 +12217,69 @@
       "status": "enforced"
     },
     {
+      "id": "party_relation:state_transition:approve_vendor_registration",
+      "object_id": "party_relation",
+      "kind": "state_transition",
+      "schema": "party_relation.yaml",
+      "path": "rules[2]",
+      "enabled": true,
+      "status": "enforced"
+    },
+    {
+      "id": "party_relation:state_transition:qualify_vendor",
+      "object_id": "party_relation",
+      "kind": "state_transition",
+      "schema": "party_relation.yaml",
+      "path": "rules[3]",
+      "enabled": true,
+      "status": "enforced"
+    },
+    {
+      "id": "party_relation:state_transition:suspend_vendor",
+      "object_id": "party_relation",
+      "kind": "state_transition",
+      "schema": "party_relation.yaml",
+      "path": "rules[4]",
+      "enabled": true,
+      "status": "enforced"
+    },
+    {
+      "id": "party_relation:state_transition:resume_vendor",
+      "object_id": "party_relation",
+      "kind": "state_transition",
+      "schema": "party_relation.yaml",
+      "path": "rules[5]",
+      "enabled": true,
+      "status": "enforced"
+    },
+    {
+      "id": "party_relation:state_transition:blacklist_vendor",
+      "object_id": "party_relation",
+      "kind": "state_transition",
+      "schema": "party_relation.yaml",
+      "path": "rules[6]",
+      "enabled": true,
+      "status": "enforced"
+    },
+    {
+      "id": "party_relation:state_transition:exit_vendor",
+      "object_id": "party_relation",
+      "kind": "state_transition",
+      "schema": "party_relation.yaml",
+      "path": "rules[7]",
+      "enabled": true,
+      "status": "enforced"
+    },
+    {
+      "id": "party_relation:state_transition:reapply_vendor",
+      "object_id": "party_relation",
+      "kind": "state_transition",
+      "schema": "party_relation.yaml",
+      "path": "rules[8]",
+      "enabled": true,
+      "status": "enforced"
+    },
+    {
       "id": "party_tax_registration:deletion:restrict",
       "object_id": "party_tax_registration",
       "kind": "deletion",
@@ -13854,7 +13917,7 @@
       "enabled": true,
       "status": "bypassable",
       "bypass": [
-        "status_update@meta/services/supplier_award_service.py:659"
+        "status_update@meta/services/supplier_award_service.py:688"
       ]
     },
     {
@@ -13866,7 +13929,7 @@
       "enabled": true,
       "status": "bypassable",
       "bypass": [
-        "status_update@meta/services/supplier_award_service.py:659"
+        "status_update@meta/services/supplier_award_service.py:688"
       ]
     },
     {
@@ -13878,7 +13941,7 @@
       "enabled": true,
       "status": "bypassable",
       "bypass": [
-        "status_update@meta/services/supplier_award_service.py:659"
+        "status_update@meta/services/supplier_award_service.py:688"
       ]
     },
     {
@@ -13890,7 +13953,7 @@
       "enabled": true,
       "status": "bypassable",
       "bypass": [
-        "status_update@meta/services/supplier_award_service.py:659"
+        "status_update@meta/services/supplier_award_service.py:688"
       ]
     },
     {
@@ -13902,7 +13965,7 @@
       "enabled": true,
       "status": "bypassable",
       "bypass": [
-        "status_update@meta/services/supplier_award_service.py:659"
+        "status_update@meta/services/supplier_award_service.py:688"
       ]
     },
     {
@@ -13914,7 +13977,7 @@
       "enabled": true,
       "status": "bypassable",
       "bypass": [
-        "status_update@meta/services/supplier_award_service.py:659"
+        "status_update@meta/services/supplier_award_service.py:688"
       ]
     },
     {
@@ -13926,7 +13989,7 @@
       "enabled": true,
       "status": "bypassable",
       "bypass": [
-        "status_update@meta/services/supplier_award_service.py:659"
+        "status_update@meta/services/supplier_award_service.py:688"
       ]
     },
     {
@@ -13938,7 +14001,7 @@
       "enabled": true,
       "status": "bypassable",
       "bypass": [
-        "status_update@meta/services/supplier_award_service.py:659"
+        "status_update@meta/services/supplier_award_service.py:688"
       ]
     },
     {
@@ -14391,9 +14454,9 @@
       "enabled": true,
       "status": "bypassable",
       "bypass": [
-        "delete_from@meta/services/supplier_award_service.py:695",
-        "delete_from@meta/services/supplier_award_service.py:699",
-        "delete_from@meta/services/supplier_award_service.py:806"
+        "delete_from@meta/services/supplier_award_service.py:724",
+        "delete_from@meta/services/supplier_award_service.py:728",
+        "delete_from@meta/services/supplier_award_service.py:835"
       ]
     },
     {
@@ -14414,7 +14477,7 @@
       "enabled": true,
       "status": "bypassable",
       "bypass": [
-        "delete_from@meta/services/supplier_award_service.py:704"
+        "delete_from@meta/services/supplier_award_service.py:733"
       ]
     },
     {
@@ -18638,7 +18701,7 @@
       "enabled": true,
       "status": "bypassable",
       "bypass": [
-        "status_update@meta/services/supplier_award_service.py:709"
+        "status_update@meta/services/supplier_award_service.py:738"
       ]
     },
     {
@@ -18650,7 +18713,7 @@
       "enabled": true,
       "status": "bypassable",
       "bypass": [
-        "status_update@meta/services/supplier_award_service.py:709"
+        "status_update@meta/services/supplier_award_service.py:738"
       ]
     },
     {
@@ -18662,7 +18725,7 @@
       "enabled": true,
       "status": "bypassable",
       "bypass": [
-        "status_update@meta/services/supplier_award_service.py:709"
+        "status_update@meta/services/supplier_award_service.py:738"
       ]
     },
     {
@@ -18674,7 +18737,7 @@
       "enabled": true,
       "status": "bypassable",
       "bypass": [
-        "status_update@meta/services/supplier_award_service.py:709"
+        "status_update@meta/services/supplier_award_service.py:738"
       ]
     },
     {
@@ -18686,7 +18749,7 @@
       "enabled": true,
       "status": "bypassable",
       "bypass": [
-        "status_update@meta/services/supplier_award_service.py:709"
+        "status_update@meta/services/supplier_award_service.py:738"
       ]
     },
     {
@@ -18698,7 +18761,7 @@
       "enabled": true,
       "status": "bypassable",
       "bypass": [
-        "status_update@meta/services/supplier_award_service.py:709"
+        "status_update@meta/services/supplier_award_service.py:738"
       ]
     },
     {
@@ -18710,7 +18773,7 @@
       "enabled": true,
       "status": "bypassable",
       "bypass": [
-        "status_update@meta/services/supplier_award_service.py:709"
+        "status_update@meta/services/supplier_award_service.py:738"
       ]
     },
     {
@@ -18722,7 +18785,7 @@
       "enabled": true,
       "status": "bypassable",
       "bypass": [
-        "status_update@meta/services/supplier_award_service.py:709"
+        "status_update@meta/services/supplier_award_service.py:738"
       ]
     },
     {
@@ -18734,7 +18797,7 @@
       "enabled": true,
       "status": "bypassable",
       "bypass": [
-        "status_update@meta/services/supplier_award_service.py:709"
+        "status_update@meta/services/supplier_award_service.py:738"
       ]
     },
     {
@@ -18746,7 +18809,7 @@
       "enabled": true,
       "status": "bypassable",
       "bypass": [
-        "status_update@meta/services/supplier_award_service.py:709"
+        "status_update@meta/services/supplier_award_service.py:738"
       ]
     },
     {
