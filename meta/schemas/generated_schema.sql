@@ -1,5 +1,5 @@
 -- 自动生成的 Schema
--- 生成时间: 2026-12-26 20:22:03.271904
+-- 生成时间: 2026-12-27 15:30:25.338438
 
 -- 应计规则: 假期应计规则（频率、授予量、基数、工龄分档、折算、年度上限）
 CREATE TABLE IF NOT EXISTS absence_accrual_rules (
@@ -221,6 +221,41 @@ CREATE TABLE IF NOT EXISTS absence_types (
     tenant_id INTEGER NOT NULL DEFAULT 1,
     uid TEXT(40),
     UNIQUE (tenant_id, code),
+    FOREIGN KEY (org_id) REFERENCES orgs(id)
+)
+
+-- 活动: 客户/供应商活动（拜访、电话、邮件、会议等）
+CREATE TABLE IF NOT EXISTS activities (
+    created_at DATETIME,
+    created_by VARCHAR(200),
+    updated_by VARCHAR(200),
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    activity_no VARCHAR(32) NOT NULL,
+    activity_type VARCHAR(20) NOT NULL,
+    subject VARCHAR(200) NOT NULL,
+    content TEXT,
+    scheduled_at DATETIME,
+    occurred_at DATETIME,
+    duration_min INTEGER,
+    direction VARCHAR(20),
+    result VARCHAR(200),
+    next_step TEXT,
+    lead_id INTEGER,
+    opportunity_id INTEGER,
+    contact_id INTEGER,
+    account_id INTEGER,
+    case_id INTEGER,
+    owner_user_id INTEGER,
+    org_id INTEGER,
+    status VARCHAR(20) NOT NULL DEFAULT 'planned',
+    tenant_id INTEGER NOT NULL DEFAULT 1,
+    UNIQUE (tenant_id, activity_no),
+    FOREIGN KEY (lead_id) REFERENCES crm_leads(id),
+    FOREIGN KEY (opportunity_id) REFERENCES crm_opportunities(id),
+    FOREIGN KEY (contact_id) REFERENCES contacts(id),
+    FOREIGN KEY (account_id) REFERENCES customer_accounts(id),
+    FOREIGN KEY (case_id) REFERENCES cases(id),
+    FOREIGN KEY (owner_user_id) REFERENCES employees(id),
     FOREIGN KEY (org_id) REFERENCES orgs(id)
 )
 
@@ -2786,6 +2821,34 @@ CREATE TABLE IF NOT EXISTS consignment_settlement_lines (
     FOREIGN KEY (consumption_line_id) REFERENCES consignment_consumption_lines(id)
 )
 
+-- 联系人: 客商联系人档案（客户 / 供应商共用）
+CREATE TABLE IF NOT EXISTS contacts (
+    created_at DATETIME,
+    created_by VARCHAR(200),
+    updated_by VARCHAR(200),
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    contact_no VARCHAR(32) NOT NULL,
+    party_relation_id INTEGER NOT NULL,
+    party_id INTEGER,
+    name VARCHAR(100) NOT NULL,
+    title VARCHAR(100),
+    department VARCHAR(100),
+    decision_role VARCHAR(20) CHECK (decision_role IN ('economic', 'technical', 'user', 'coach')),
+    is_primary INTEGER NOT NULL DEFAULT 0,
+    mobile VARCHAR(32),
+    email VARCHAR(200),
+    owner_user_id INTEGER,
+    org_id INTEGER,
+    status VARCHAR(20) NOT NULL DEFAULT 'active' CHECK (status IN ('active', 'inactive')),
+    tenant_id INTEGER NOT NULL DEFAULT 1,
+    uid TEXT(40),
+    UNIQUE (tenant_id, contact_no),
+    FOREIGN KEY (party_relation_id) REFERENCES party_relations(id),
+    FOREIGN KEY (party_id) REFERENCES parties(id),
+    FOREIGN KEY (owner_user_id) REFERENCES employees(id),
+    FOREIGN KEY (org_id) REFERENCES orgs(id)
+)
+
 -- 容器类型: 物理容器规格模板（类别 / 尺寸 / 自重 / 承重 / 容积）
 CREATE TABLE IF NOT EXISTS container_types (
     created_by VARCHAR(200),
@@ -3146,6 +3209,96 @@ CREATE TABLE IF NOT EXISTS cost_allocations (
     updated_at DATETIME,
     tenant_id INTEGER NOT NULL DEFAULT 1,
     uid TEXT(40)
+)
+
+-- 销售线索: 销售线索（未转化的潜在客户）
+CREATE TABLE IF NOT EXISTS crm_leads (
+    created_at DATETIME,
+    created_by VARCHAR(200),
+    updated_by VARCHAR(200),
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    lead_no VARCHAR(32) NOT NULL,
+    name VARCHAR(200) NOT NULL,
+    contact_name VARCHAR(100),
+    mobile VARCHAR(32),
+    email VARCHAR(200),
+    source VARCHAR(20) NOT NULL CHECK (source IN ('web', 'phone', 'referral', 'exhibition', 'partner', 'advertisement', 'other')),
+    industry VARCHAR(100),
+    region VARCHAR(100),
+    estimated_amount REAL,
+    currency_id INTEGER,
+    owner_user_id INTEGER NOT NULL,
+    pool_status VARCHAR(20) NOT NULL DEFAULT 'private' CHECK (pool_status IN ('private', 'public')),
+    next_follow_at DATETIME,
+    last_activity_at DATETIME,
+    converted_account_id INTEGER,
+    converted_contact_id INTEGER,
+    converted_opportunity_id INTEGER,
+    org_id INTEGER,
+    status VARCHAR(20) NOT NULL DEFAULT 'new',
+    tenant_id INTEGER NOT NULL DEFAULT 1,
+    UNIQUE (tenant_id, lead_no),
+    FOREIGN KEY (owner_user_id) REFERENCES employees(id),
+    FOREIGN KEY (org_id) REFERENCES orgs(id),
+    FOREIGN KEY (converted_account_id) REFERENCES customer_accounts(id),
+    FOREIGN KEY (converted_contact_id) REFERENCES contacts(id),
+    FOREIGN KEY (converted_opportunity_id) REFERENCES crm_opportunities(id)
+)
+
+-- 商机: 销售商机
+CREATE TABLE IF NOT EXISTS crm_opportunities (
+    created_at DATETIME,
+    created_by VARCHAR(200),
+    updated_by VARCHAR(200),
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    opp_no VARCHAR(32) NOT NULL,
+    name VARCHAR(200) NOT NULL,
+    account_id INTEGER NOT NULL,
+    primary_contact_id INTEGER,
+    stage VARCHAR(20) NOT NULL DEFAULT 'qualify',
+    amount REAL,
+    currency_id INTEGER,
+    probability INTEGER,
+    expected_close_date DATETIME,
+    actual_close_date DATETIME,
+    source_lead_id INTEGER,
+    owner_user_id INTEGER NOT NULL,
+    org_id INTEGER,
+    sales_org_id INTEGER,
+    salesperson_id INTEGER,
+    competitor VARCHAR(200),
+    win_reason TEXT,
+    loss_reason TEXT,
+    forecast_category VARCHAR(20) CHECK (forecast_category IN ('pipeline', 'best_case', 'commit', 'omitted')),
+    close_reason TEXT,
+    status VARCHAR(20) NOT NULL DEFAULT 'open',
+    tenant_id INTEGER NOT NULL DEFAULT 1,
+    UNIQUE (tenant_id, opp_no),
+    FOREIGN KEY (account_id) REFERENCES customer_accounts(id),
+    FOREIGN KEY (primary_contact_id) REFERENCES contacts(id),
+    FOREIGN KEY (source_lead_id) REFERENCES crm_leads(id),
+    FOREIGN KEY (owner_user_id) REFERENCES employees(id),
+    FOREIGN KEY (org_id) REFERENCES orgs(id),
+    FOREIGN KEY (salesperson_id) REFERENCES salespersons(id)
+)
+
+-- 商机行: 商机产品/服务明细行
+CREATE TABLE IF NOT EXISTS crm_opportunity_lines (
+    created_at DATETIME,
+    created_by VARCHAR(200),
+    updated_by VARCHAR(200),
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    opportunity_id INTEGER NOT NULL,
+    line_no INTEGER NOT NULL,
+    product_id INTEGER,
+    item_name_text VARCHAR(200),
+    quantity REAL NOT NULL,
+    uom_id INTEGER,
+    unit_price REAL NOT NULL,
+    discount_rate REAL DEFAULT 0,
+    amount REAL,
+    tenant_id INTEGER NOT NULL DEFAULT 1,
+    FOREIGN KEY (opportunity_id) REFERENCES crm_opportunities(id)
 )
 
 -- 客服工作台案例: 只读查询投影：客服工作台案例列表与详情（来源 cases + case_links + channel_after_sales + 客户脱敏）
@@ -15062,6 +15215,13 @@ CREATE INDEX IF NOT EXISTS idx_absence_types_name ON absence_types(name)
 CREATE INDEX IF NOT EXISTS idx_absence_types_tenant ON absence_types(tenant_id)
 CREATE UNIQUE INDEX IF NOT EXISTS ux_absence_types_uid ON absence_types(uid)
 
+-- Indexes for 活动
+CREATE INDEX IF NOT EXISTS idx_activities_contact_id ON activities(contact_id)
+CREATE INDEX IF NOT EXISTS idx_activities_case_id ON activities(case_id)
+CREATE INDEX IF NOT EXISTS idx_activities_org_id ON activities(org_id)
+CREATE INDEX IF NOT EXISTS idx_activities_activity_no ON activities(activity_no)
+CREATE INDEX IF NOT EXISTS idx_activities_tenant ON activities(tenant_id)
+
 -- Indexes for 地址
 CREATE UNIQUE INDEX IF NOT EXISTS idx_address_code ON addresses(tenant_id, code)
 CREATE INDEX IF NOT EXISTS idx_address_postal_code ON addresses(postal_code)
@@ -15837,6 +15997,14 @@ CREATE UNIQUE INDEX IF NOT EXISTS uidx_consignment_settlement_line_no ON consign
 CREATE UNIQUE INDEX IF NOT EXISTS uidx_consignment_settlement_line_consumption ON consignment_settlement_lines(tenant_id, consumption_line_id)
 CREATE INDEX IF NOT EXISTS idx_consignment_settlement_lines_tenant ON consignment_settlement_lines(tenant_id)
 
+-- Indexes for 联系人
+CREATE INDEX IF NOT EXISTS idx_contacts_party_relation_id ON contacts(party_relation_id)
+CREATE INDEX IF NOT EXISTS idx_contacts_party_id ON contacts(party_id)
+CREATE INDEX IF NOT EXISTS idx_contacts_org_id ON contacts(org_id)
+CREATE INDEX IF NOT EXISTS idx_contacts_contact_no ON contacts(contact_no)
+CREATE INDEX IF NOT EXISTS idx_contacts_tenant ON contacts(tenant_id)
+CREATE UNIQUE INDEX IF NOT EXISTS ux_contacts_uid ON contacts(uid)
+
 -- Indexes for 容器类型
 CREATE UNIQUE INDEX IF NOT EXISTS idx_container_type_code ON container_types(tenant_id, code)
 CREATE INDEX IF NOT EXISTS idx_container_type_category ON container_types(category, status)
@@ -15955,6 +16123,20 @@ CREATE INDEX IF NOT EXISTS idx_cost_allocation_assignment ON cost_allocations(gl
 CREATE INDEX IF NOT EXISTS idx_cost_allocation_bearer ON cost_allocations(cost_bearer)
 CREATE INDEX IF NOT EXISTS idx_cost_allocations_tenant ON cost_allocations(tenant_id)
 CREATE UNIQUE INDEX IF NOT EXISTS ux_cost_allocations_uid ON cost_allocations(uid)
+
+-- Indexes for 销售线索
+CREATE INDEX IF NOT EXISTS idx_crm_leads_org_id ON crm_leads(org_id)
+CREATE INDEX IF NOT EXISTS idx_crm_leads_lead_no ON crm_leads(lead_no)
+CREATE INDEX IF NOT EXISTS idx_crm_leads_tenant ON crm_leads(tenant_id)
+
+-- Indexes for 商机
+CREATE INDEX IF NOT EXISTS idx_crm_opportunities_org_id ON crm_opportunities(org_id)
+CREATE INDEX IF NOT EXISTS idx_crm_opportunities_salesperson_id ON crm_opportunities(salesperson_id)
+CREATE INDEX IF NOT EXISTS idx_crm_opportunities_opp_no ON crm_opportunities(opp_no)
+CREATE INDEX IF NOT EXISTS idx_crm_opportunities_tenant ON crm_opportunities(tenant_id)
+
+-- Indexes for 商机行
+CREATE INDEX IF NOT EXISTS idx_crm_opportunity_lines_tenant ON crm_opportunity_lines(tenant_id)
 
 -- Indexes for 累计用量
 CREATE UNIQUE INDEX IF NOT EXISTS idx_cumulative_usage_rate_record ON cumulative_usages(tenant_id, rate_record_id)

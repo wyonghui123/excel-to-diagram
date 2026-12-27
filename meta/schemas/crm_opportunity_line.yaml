@@ -1,0 +1,240 @@
+# ============================================
+# 商机行（crm_opportunity_lines）
+# 依据: docs/specs/spec-crm-platform-2026-12-04.md §4.4 / P0-05
+#
+# 定位: crm_opportunity 的附属明细，不单独成菜单；金额 = quantity × unit_price
+#       × (1 - discount_rate/100)，由 crm_opportunity_service 重算头 amount。
+# item_name_text 允许服务/定制等非物料项（product_id 为空）。
+# ============================================
+
+id: crm_opportunity_line
+name: 商机行
+table_name: crm_opportunity_lines
+description: 商机产品/服务明细行
+parent_object: crm_opportunity
+display_name_field: item_name_text
+aspects: [audit_aspect]
+hierarchy:
+  enabled: true
+  parent_field: opportunity_id
+
+deletion_policy:
+  mode: restrict
+  restrict_on: []
+  cascade_delete: []
+
+org_scope:
+  mode: chain
+  via: opportunity_id
+  host: crm_opportunity
+  field: org_id
+  write_check: true
+
+semantics:
+  category: business_document_line
+
+authorization:
+  check: true
+  permissions:
+    read: crm_opportunity:read
+    list: crm_opportunity:read
+    create: crm_opportunity:update
+    update: crm_opportunity:update
+    delete: crm_opportunity:update
+
+fields:
+  - id: id
+    name: ID
+    type: integer
+    db_column: id
+    required: true
+    unique: true
+    description: 技术主键
+    semantics:
+      meaning: 自增主键
+      primary_key: true
+
+  - id: opportunity_id
+    name: 所属商机
+    type: integer
+    db_column: opportunity_id
+    required: true
+    description: 所属商机
+    semantics:
+      meaning: 所属商机
+      display:
+        type: association
+        target_type: crm_opportunity
+        display_field: opp_no
+    value_help:
+      source:
+        type: bo
+        target_bo: crm_opportunity
+        value_field: id
+        display_field: opp_no
+        code_field: opp_no
+        apply_target_permissions: true
+      behavior:
+        multiple: false
+        validation: true
+        binding_strength: strict
+        min_search_length: 0
+      presentation:
+        result_type: dropdown
+        display_format: "{opp_no}"
+    ui:
+      relation: crm_opportunity
+
+  - id: line_no
+    name: 行号
+    type: integer
+    db_column: line_no
+    required: true
+    description: 行号（同一商机内递增）
+    semantics:
+      meaning: 行号
+
+  - id: product_id
+    name: 物料
+    type: integer
+    db_column: product_id
+    nullable: true
+    description: 物料（可空，服务/定制项用 item_name_text）
+    semantics:
+      meaning: item.id
+    ui:
+      relation: item
+      widget: association
+      target_type: item
+      display_field: name
+
+  - id: item_name_text
+    name: 项目名称
+    type: string
+    db_column: item_name_text
+    nullable: true
+    max_length: 200
+    description: 项目名称（无物料时的文本项）
+    semantics:
+      meaning: 项目名称
+      searchable: true
+
+  - id: quantity
+    name: 数量
+    type: decimal
+    db_column: quantity
+    required: true
+    precision: 18
+    scale: 4
+    description: 数量
+    semantics:
+      meaning: 数量
+      data_category: quantity
+    ui:
+      widget: number
+
+  - id: uom_id
+    name: 单位
+    type: integer
+    db_column: uom_id
+    nullable: true
+    description: 单位
+    semantics:
+      meaning: uom.id
+    ui:
+      widget: association
+      target_type: uom
+      display_field: name
+
+  - id: unit_price
+    name: 单价
+    type: decimal
+    db_column: unit_price
+    required: true
+    precision: 18
+    scale: 4
+    description: 单价
+    semantics:
+      meaning: 单价
+      data_category: amount
+    ui:
+      widget: number
+
+  - id: discount_rate
+    name: 折扣率
+    type: decimal
+    db_column: discount_rate
+    nullable: true
+    precision: 9
+    scale: 4
+    default: 0
+    description: 折扣率（%）
+    semantics:
+      meaning: 折扣率
+      data_category: percent
+    ui:
+      widget: number
+
+  - id: amount
+    name: 行金额
+    type: decimal
+    db_column: amount
+    nullable: true
+    precision: 18
+    scale: 2
+    description: 行金额（服务层重算）
+    semantics:
+      meaning: 行金额
+      data_category: amount
+      computed: true
+    ui:
+      widget: number
+      readonly: true
+
+relations:
+  - id: crm_opportunity_line_to_opportunity
+    name: 所属商机
+    type: parent_child
+    target: crm_opportunity
+    source_field: opportunity_id
+    target_field: id
+    cardinality: N:1
+
+ui_view_config:
+  showChangeHistory: true
+  list:
+    detail_mode: drawer
+    title: 商机行
+    columns:
+      - field: line_no
+        width: 80
+      - field: item_name_text
+        width: 240
+      - field: quantity
+        width: 110
+        align: right
+      - field: uom_id
+        width: 90
+        render_as: association
+        target_type: uom
+        display_field: name
+      - field: unit_price
+        width: 120
+        align: right
+      - field: discount_rate
+        width: 100
+        align: right
+      - field: amount
+        width: 130
+        align: right
+    searchFields: [item_name_text]
+  form:
+    title: 商机行
+    layout: vertical
+    sections:
+      - title: 行信息
+        columns:
+          - fields: [line_no, item_name_text]
+          - fields: [quantity, uom_id]
+          - fields: [unit_price, discount_rate]
+          - fields: [amount]

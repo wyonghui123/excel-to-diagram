@@ -1,0 +1,740 @@
+# ============================================
+# 销售线索（crm_leads）
+# 依据: docs/specs/spec-crm-platform-2026-12-04.md §4.4 / §5.2 / P0-03
+#
+# 状态机: new → assigned → following → qualified → converted
+#          recycled ← assigned/following；disqualified ← new/assigned/following
+#          reopen: disqualified/recycled → assigned
+# 转化: convert 动作由 crm_lead_service 在单事务内完成（查重/选已有/建客户/联系人/商机）。
+# ============================================
+
+id: crm_lead
+name: 销售线索
+table_name: crm_leads
+description: 销售线索（未转化的潜在客户）
+display_name_field: name
+tenancy: tenant
+aspects: [audit_aspect]
+
+document:
+  number_field: lead_no
+  business_date_field: created_at
+  state_field: status
+  numbering:
+    no_field: lead_no
+    date_field: created_at
+    type_table: null
+    fallback_sequence_code: CRM_LEAD_NO
+
+authorization:
+  check: true
+  permissions:
+    read: crm_lead:read
+    list: crm_lead:read
+    create: crm_lead:create
+    update: crm_lead:update
+    delete: crm_lead:delete
+
+semantics:
+  meaning: 销售线索
+  category: crm
+  business_key: [lead_no]
+  aliases: [线索, Lead]
+
+deletion_policy:
+  mode: restrict
+  restrict_on: []
+  cascade_delete: []
+
+org_scope:
+  mode: direct
+  field: org_id
+  write_check: true
+
+fields:
+  - id: id
+    name: ID
+    type: integer
+    db_column: id
+    required: true
+    unique: true
+    semantics:
+      meaning: 自增主键
+      primary_key: true
+
+  - id: lead_no
+    name: 线索编号
+    type: string
+    db_column: lead_no
+    required: true
+    unique: true
+    max_length: 32
+    description: 线索编号（LEAD-年月日-4 位流水）
+    semantics:
+      meaning: 线索业务编号
+      business_key: true
+      immutable: true
+      readonly_always: true
+      data_category: code
+      searchable: true
+    ui:
+      widget: input
+
+  - id: name
+    name: 线索名称
+    type: string
+    db_column: name
+    required: true
+    max_length: 200
+    description: 线索名称（公司或联系人）
+    semantics:
+      meaning: 线索名称
+      searchable: true
+    ui:
+      widget: input
+
+  - id: contact_name
+    name: 联系人
+    type: string
+    db_column: contact_name
+    nullable: true
+    max_length: 100
+    description: 联系人姓名
+    semantics:
+      meaning: 联系人姓名
+
+  - id: mobile
+    name: 手机
+    type: string
+    db_column: mobile
+    nullable: true
+    max_length: 32
+    description: 手机号
+    semantics:
+      meaning: 手机号
+      searchable: true
+
+  - id: email
+    name: 邮箱
+    type: string
+    db_column: email
+    nullable: true
+    max_length: 200
+    description: 邮箱
+    semantics:
+      meaning: 邮箱
+
+  - id: source
+    name: 线索来源
+    type: string
+    db_column: source
+    required: true
+    max_length: 20
+    description: 线索来源
+    enum_values:
+      - value: web
+        label: 网站
+      - value: phone
+        label: 电话
+      - value: referral
+        label: 转介绍
+      - value: exhibition
+        label: 展会
+      - value: partner
+        label: 合作伙伴
+      - value: advertisement
+        label: 广告
+      - value: other
+        label: 其他
+    value_help:
+      source:
+        type: enum
+        enum_type_id: crm_lead_source
+        sort_by: sort_order
+      behavior:
+        validation: true
+        binding_strength: strict
+        multiple: false
+      presentation:
+        result_type: dropdown
+    semantics:
+      meaning: 线索来源
+      filterable: true
+      filter_type: enum
+      filter_label: 来源
+    ui:
+      widget: select
+
+  - id: industry
+    name: 行业
+    type: string
+    db_column: industry
+    nullable: true
+    max_length: 100
+    description: 行业
+    semantics:
+      meaning: 行业
+
+  - id: region
+    name: 地区
+    type: string
+    db_column: region
+    nullable: true
+    max_length: 100
+    description: 地区
+    semantics:
+      meaning: 地区
+
+  - id: estimated_amount
+    name: 预估金额
+    type: decimal
+    db_column: estimated_amount
+    nullable: true
+    precision: 18
+    scale: 2
+    description: 预估金额
+    semantics:
+      meaning: 预估金额
+      data_category: amount
+    ui:
+      widget: number
+
+  - id: currency_id
+    name: 币种
+    type: integer
+    db_column: currency_id
+    nullable: true
+    description: 币种
+    semantics:
+      meaning: currency.id
+    ui:
+      widget: association
+      target_type: currency
+      display_field: name
+
+  - id: owner_user_id
+    name: 负责人
+    type: integer
+    db_column: owner_user_id
+    required: true
+    description: 负责人（employee.id）
+    semantics:
+      meaning: 负责人
+    ui:
+      widget: association
+      target_type: employee
+      display_field: name
+
+  - id: pool_status
+    name: 线索池
+    type: string
+    db_column: pool_status
+    required: true
+    default: private
+    max_length: 20
+    description: 私有 / 公海
+    enum_values:
+      - value: private
+        label: 私有
+        is_initial: true
+      - value: public
+        label: 公海
+    value_help:
+      source:
+        type: enum
+        enum_type_id: crm_lead_pool_status
+        sort_by: sort_order
+      behavior:
+        validation: true
+        binding_strength: strict
+        multiple: false
+      presentation:
+        result_type: dropdown
+    semantics:
+      meaning: 线索池状态
+      filterable: true
+      filter_type: enum
+    ui:
+      widget: select
+
+  - id: next_follow_at
+    name: 下次跟进
+    type: datetime
+    db_column: next_follow_at
+    nullable: true
+    description: 下次跟进时间
+    semantics:
+      meaning: 下次跟进时间
+    ui:
+      widget: datetime
+
+  - id: last_activity_at
+    name: 最后活动
+    type: datetime
+    db_column: last_activity_at
+    nullable: true
+    description: 最后活动时间
+    semantics:
+      meaning: 最后活动时间
+
+  - id: converted_account_id
+    name: 转化客户
+    type: integer
+    db_column: converted_account_id
+    nullable: true
+    description: 转化后的客户档案
+    semantics:
+      meaning: customer_account.id
+    ui:
+      widget: association
+      target_type: customer_account
+      display_field: account_name
+
+  - id: converted_contact_id
+    name: 转化联系人
+    type: integer
+    db_column: converted_contact_id
+    nullable: true
+    description: 转化后的联系人
+    semantics:
+      meaning: contacts.id
+    ui:
+      widget: association
+      target_type: contact
+      display_field: name
+
+  - id: converted_opportunity_id
+    name: 转化商机
+    type: integer
+    db_column: converted_opportunity_id
+    nullable: true
+    description: 转化后的商机
+    semantics:
+      meaning: crm_opportunities.id
+    ui:
+      widget: association
+      target_type: crm_opportunity
+      display_field: name
+
+  - id: org_id
+    name: 所属组织
+    type: integer
+    db_column: org_id
+    nullable: true
+    description: 所属组织
+    semantics:
+      meaning: org.id
+    ui:
+      widget: association
+      target_type: org
+      display_field: name
+
+  - id: status
+    name: 状态
+    type: string
+    db_column: status
+    required: true
+    default: new
+    max_length: 20
+    description: 线索状态
+    semantics:
+      meaning: 线索状态
+      filterable: true
+      filter_type: enum
+      filter_label: 状态
+    ui:
+      widget: select
+      readonly: true
+
+relations:
+  - id: crm_lead_to_owner
+    name: 负责人
+    type: reference
+    target: employee
+    source_field: owner_user_id
+    target_field: id
+    cardinality: N:1
+  - id: crm_lead_to_org
+    name: 所属组织
+    type: reference
+    target: org
+    source_field: org_id
+    target_field: id
+    cardinality: N:1
+  - id: crm_lead_to_account
+    name: 转化客户
+    type: reference
+    target: customer_account
+    source_field: converted_account_id
+    target_field: id
+    cardinality: N:1
+  - id: crm_lead_to_contact
+    name: 转化联系人
+    type: reference
+    target: contact
+    source_field: converted_contact_id
+    target_field: id
+    cardinality: N:1
+  - id: crm_lead_to_opportunity
+    name: 转化商机
+    type: reference
+    target: crm_opportunity
+    source_field: converted_opportunity_id
+    target_field: id
+    cardinality: N:1
+
+states:
+  - {code: new, label: 待分配, category: initial, seq: 1}
+  - {code: assigned, label: 已分配, category: normal, seq: 2}
+  - {code: following, label: 跟进中, category: normal, seq: 3}
+  - {code: qualified, label: 已确认, category: normal, seq: 4}
+  - {code: converted, label: 已转化, category: terminal, seq: 5}
+  # disqualified 允许 reopen 出边，不能标 terminal（主干契约：终态无出边）；终态语义由 service 守卫保证
+  - {code: disqualified, label: 已关闭, category: normal, seq: 6}
+  - {code: recycled, label: 已回收, category: normal, seq: 7}
+
+transitions:
+  - action: assign
+    from: [new, recycled]
+    to: assigned
+    permission: "crm_lead:assign"
+  - action: start_follow
+    from: [assigned]
+    to: following
+    permission: "crm_lead:update"
+  - action: qualify
+    from: [following]
+    to: qualified
+    permission: "crm_lead:qualify"
+  - action: convert
+    from: [qualified]
+    to: converted
+    permission: "crm_lead:convert"
+  - action: disqualify
+    from: [new, assigned, following]
+    to: disqualified
+    permission: "crm_lead:close"
+  - action: recycle
+    from: [assigned, following]
+    to: recycled
+    permission: "crm_lead:recycle"
+  - action: reopen
+    from: [disqualified, recycled]
+    to: assigned
+    permission: "crm_lead:assign"
+
+field_policies:
+  - id: crm_lead_converted_readonly
+    fields: [name, contact_name, mobile, email, source, industry, region,
+             estimated_amount, currency_id, owner_user_id, pool_status]
+    when: {state: [converted]}
+    effect: readonly
+
+ui_view_config:
+  showChangeHistory: true
+  list:
+    detail_mode: page
+    title: 销售线索
+    description: 未转化的销售线索
+    columns:
+      - field: lead_no
+        width: 170
+        sortable: true
+      - field: name
+        width: 220
+      - field: contact_name
+        width: 120
+      - field: source
+        width: 110
+        filterable: true
+        filter_type: select
+      - field: estimated_amount
+        width: 140
+        align: right
+      - field: owner_user_id
+        width: 130
+        render_as: association
+        target_type: employee
+        display_field: name
+      - field: next_follow_at
+        width: 160
+      - field: status
+        width: 110
+        filterable: true
+        filter_type: select
+    selection:
+      enabled: true
+      mode: multiple
+    searchFields: [lead_no, name, contact_name, mobile]
+    actions:
+      - id: create
+        label: 新建线索
+        icon: plus
+        type: primary
+        permission: crm_lead:create
+      - id: export
+        label: 导出
+        icon: download
+        type: default
+    defaultSort:
+      field: lead_no
+      order: desc
+  form:
+    title: 销售线索
+    layout: vertical
+    sections:
+      - title: 基本信息
+        columns:
+          - fields: [lead_no, name]
+          - fields: [contact_name, mobile]
+          - fields: [email, source]
+      - title: 业务信息
+        columns:
+          - fields: [industry, region]
+          - fields: [estimated_amount, currency_id]
+          - fields: [owner_user_id, org_id]
+          - fields: [pool_status, next_follow_at]
+  detail:
+    layout: tabs
+    title: "线索 {record.name}"
+    tabs:
+      - id: basic
+        label: 基本信息
+        type: fields
+        fields: [lead_no, name, contact_name, mobile, email, source, industry,
+                 region, estimated_amount, currency_id, owner_user_id, org_id,
+                 pool_status, next_follow_at, last_activity_at, status,
+                 created_at, updated_at]
+      - id: conversion
+        label: 转化结果
+        type: fields
+        fields: [converted_account_id, converted_contact_id,
+                 converted_opportunity_id]
+      - id: timeline
+        label: 留言与待办
+        type: activity_timeline
+    actions:
+      - id: assign
+        label: 分配
+        icon: user
+        variant: primary
+        permission: crm_lead:assign
+        action: crm_lead.assign
+        visible_when: "status in ['new', 'recycled']"
+        input_fields:
+          - field: owner_user_id
+            label: 负责人
+            type: association
+            target_type: employee
+            required: true
+      - id: start_follow
+        label: 开始跟进
+        icon: play
+        variant: primary
+        permission: crm_lead:update
+        action: crm_lead.start_follow
+        visible_when: "status == 'assigned'"
+      - id: qualify
+        label: 确认资格
+        icon: check_circle
+        variant: primary
+        permission: crm_lead:qualify
+        action: crm_lead.qualify
+        visible_when: "status == 'following'"
+      - id: convert
+        label: 转化
+        icon: exchange
+        variant: primary
+        permission: crm_lead:convert
+        action: crm_lead.convert
+        visible_when: "status == 'qualified'"
+        confirm_message: "转化后将创建/复用客户与联系人，可同时创建商机。"
+        input_fields:
+          - field: account_id
+            label: 已有客户
+            type: association
+            target_type: customer_account
+          - field: account_name
+            label: 新客户名称
+            type: input
+          - field: contact_id
+            label: 已有联系人
+            type: association
+            target_type: contact
+          - field: contact_name
+            label: 联系人姓名
+            type: input
+          - field: create_opportunity
+            label: 同时创建商机
+            type: switch
+          - field: opportunity_name
+            label: 商机名称
+            type: input
+          - field: amount
+            label: 商机金额
+            type: number
+          - field: expected_close_date
+            label: 预计成交日期
+            type: date
+      - id: disqualify
+        label: 关闭
+        icon: x_circle
+        variant: danger
+        permission: crm_lead:close
+        action: crm_lead.disqualify
+        visible_when: "status in ['new', 'assigned', 'following']"
+        input_fields:
+          - field: reason
+            label: 关闭原因
+            type: textarea
+            required: true
+      - id: recycle
+        label: 回收到线索池
+        icon: refresh
+        variant: secondary
+        permission: crm_lead:recycle
+        action: crm_lead.recycle
+        visible_when: "status in ['assigned', 'following']"
+      - id: reopen
+        label: 重新打开
+        icon: undo
+        variant: secondary
+        permission: crm_lead:assign
+        action: crm_lead.reopen
+        visible_when: "status in ['disqualified', 'recycled']"
+
+action_runtime:
+  - action_ref: crm_lead.assign
+    service: "meta.services.crm_lead_service:CrmLeadService"
+    method: assign
+    arg_map:
+      lead_id: "{id}"
+      actor: "{actor}"
+      owner_user_id: "{params.owner_user_id}"
+      pool_status: "{params.pool_status}"
+    success_message: "线索已分配"
+    description: "分配线索（new/recycled → assigned）"
+    permission: crm_lead:assign
+    governance: audit
+    idempotent: true
+    input_schema:
+      type: object
+      required: [id]
+      properties:
+        id: {type: integer}
+        owner_user_id: {type: integer}
+        pool_status: {type: string}
+  - action_ref: crm_lead.start_follow
+    service: "meta.services.crm_lead_service:CrmLeadService"
+    method: start_follow
+    arg_map:
+      lead_id: "{id}"
+      actor: "{actor}"
+    success_message: "线索已进入跟进"
+    description: "开始跟进（assigned → following）"
+    permission: crm_lead:update
+    governance: audit
+    idempotent: true
+    input_schema:
+      type: object
+      required: [id]
+      properties:
+        id: {type: integer}
+  - action_ref: crm_lead.qualify
+    service: "meta.services.crm_lead_service:CrmLeadService"
+    method: qualify
+    arg_map:
+      lead_id: "{id}"
+      actor: "{actor}"
+    success_message: "线索已确认资格"
+    description: "确认资格（following → qualified）"
+    permission: crm_lead:qualify
+    governance: audit
+    idempotent: true
+    input_schema:
+      type: object
+      required: [id]
+      properties:
+        id: {type: integer}
+  - action_ref: crm_lead.convert
+    service: "meta.services.crm_lead_service:CrmLeadService"
+    method: convert
+    arg_map:
+      lead_id: "{id}"
+      actor: "{actor}"
+      account_id: "{params.account_id}"
+      account_name: "{params.account_name}"
+      contact_id: "{params.contact_id}"
+      contact_name: "{params.contact_name}"
+      create_opportunity: "{params.create_opportunity}"
+      opportunity_name: "{params.opportunity_name}"
+      amount: "{params.amount}"
+      expected_close_date: "{params.expected_close_date}"
+    success_message: "线索已转化"
+    description: "线索转化（qualified → converted，单事务幂等）"
+    permission: crm_lead:convert
+    governance: audit
+    idempotent: true
+    input_schema:
+      type: object
+      required: [id]
+      properties:
+        id: {type: integer}
+        account_id: {type: integer}
+        account_name: {type: string}
+        contact_id: {type: integer}
+        contact_name: {type: string}
+        create_opportunity: {type: boolean}
+        opportunity_name: {type: string}
+        amount: {type: number}
+        expected_close_date: {type: string}
+  - action_ref: crm_lead.disqualify
+    service: "meta.services.crm_lead_service:CrmLeadService"
+    method: disqualify
+    arg_map:
+      lead_id: "{id}"
+      actor: "{actor}"
+      reason: "{params.reason}"
+    success_message: "线索已关闭"
+    description: "关闭线索（new/assigned/following → disqualified）"
+    permission: crm_lead:close
+    governance: audit
+    idempotent: true
+    input_schema:
+      type: object
+      required: [id, reason]
+      properties:
+        id: {type: integer}
+        reason: {type: string}
+  - action_ref: crm_lead.recycle
+    service: "meta.services.crm_lead_service:CrmLeadService"
+    method: recycle
+    arg_map:
+      lead_id: "{id}"
+      actor: "{actor}"
+    success_message: "线索已回收至线索池"
+    description: "回收到线索池（assigned/following → recycled）"
+    permission: crm_lead:recycle
+    governance: audit
+    idempotent: true
+    input_schema:
+      type: object
+      required: [id]
+      properties:
+        id: {type: integer}
+  - action_ref: crm_lead.reopen
+    service: "meta.services.crm_lead_service:CrmLeadService"
+    method: reopen
+    arg_map:
+      lead_id: "{id}"
+      actor: "{actor}"
+    success_message: "线索已重新打开"
+    description: "重新打开（disqualified/recycled → assigned）"
+    permission: crm_lead:assign
+    governance: audit
+    idempotent: true
+    input_schema:
+      type: object
+      required: [id]
+      properties:
+        id: {type: integer}

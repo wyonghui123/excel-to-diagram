@@ -26,6 +26,14 @@ transition_verbs:
   - retry
   - retry_write
 
+  # ── 分配 / 跟进 / 资格（CRM 线索） ──
+  - assign
+  - start_follow
+  - qualify
+  - convert
+  - disqualify
+  - recycle
+
   # ── 审批判定 ──
   - approve
   - auto_approve
@@ -62,6 +70,13 @@ transition_verbs:
   - fail
   - mark_written
   - mark_failed
+
+  # ── 商机 / 活动（CRM） ──
+  - suspend
+  - win
+  - lose
+  - schedule
+  - reschedule
 
   # ── 收尾 / 冲销 ──
   - close

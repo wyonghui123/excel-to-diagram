@@ -27,6 +27,8 @@ GROUPS = (
      'icon': 'Home', 'color': '#3b82f6'},
     {'code': 'project-task-center', 'name': '项目与任务', 'sort': 10,
      'icon': 'Calendar', 'color': '#6366f1'},
+    {'code': 'crm', 'name': '客户经营', 'sort': 15,
+     'icon': 'Avatar', 'color': '#f43f5e'},
     {'code': 'sales', 'name': '销售履约', 'sort': 20,
      'icon': 'ShoppingCart', 'color': '#10b981'},
     # [retail R0 2026-12-14] 零售（门店与 POS）独立顶层分组：门店/班次/促销/交易/日结
@@ -74,6 +76,7 @@ _BO_RULES = (
         r'external_work_order|gig_assignment|assignment|engagement|benefit_)',
     )),
     ('time-attendance', (r'^(attendance_|absence_|overtime_|comp_time)',)),
+    ('crm', (r'^crm_',)),
     ('pricing-center', (
         r'^(rate_|calc_|pricing_)',
         r'^(factor_catalog|key_schema|lookup_sequence|exclusion_group|'
@@ -101,10 +104,10 @@ _BO_RULES = (
     ('project-task-center', (
         r'^(project|task_|time_entry|workflow|change_request|change_event|'
         r'change_subscription|approval|service_catalog_item|service_request|'
-        r'service_event|sla_|case|message|notification)',
+        r'service_event|sla_|case|message|notification|activity)',
     )),
     ('party-master', (
-        r'^(party|customer_account|customer_sales_org|customer_salesperson|'
+        r'^(party|contact|customer_account|customer_sales_org|customer_salesperson|'
         r'vendor_account|salesperson|territory|carrier|transport_mode)',
     )),
     ('material-bom', (

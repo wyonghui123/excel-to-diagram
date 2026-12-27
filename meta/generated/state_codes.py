@@ -10,6 +10,7 @@ from typing import Dict, Tuple
 STATE_CODES: Dict[str, Tuple[str, ...]] = {
     "absence_certification": ("PENDING", "SUBMITTED", "OVERDUE", "WAIVED"),
     "absence_request": ("draft", "submitted", "approved", "rejected", "cancelled"),
+    "activity": ("planned", "in_progress", "completed", "cancelled"),
     "address": ("active", "inactive"),
     "alert_event": ("open", "acknowledged", "resolved", "ignored", "expired"),
     "attendance_exception_appeal": ("draft", "submitted", "approved", "rejected", "cancelled"),
@@ -47,6 +48,8 @@ STATE_CODES: Dict[str, Tuple[str, ...]] = {
     "contract_type": ("active", "inactive"),
     "contract_version": ("draft", "pending", "published", "superseded", "terminated"),
     "control_parameter_def": ("active", "inactive"),
+    "crm_lead": ("new", "assigned", "following", "qualified", "converted", "disqualified", "recycled"),
+    "crm_opportunity": ("open", "suspended", "won", "lost"),
     "currency": ("active", "inactive"),
     "customer_consignment_consumption": ("draft", "confirmed", "reversed"),
     "customer_invoice": ("draft", "submitted", "posted", "cancelled", "reversed"),
@@ -190,6 +193,7 @@ STATE_CODES: Dict[str, Tuple[str, ...]] = {
 TERMINAL_STATES: Dict[str, Tuple[str, ...]] = {
     "absence_certification": ("WAIVED",),
     "absence_request": ("rejected", "cancelled"),
+    "activity": ("completed", "cancelled"),
     "address": (),
     "alert_event": (),
     "attendance_exception_appeal": ("approved", "rejected", "cancelled"),
@@ -227,6 +231,8 @@ TERMINAL_STATES: Dict[str, Tuple[str, ...]] = {
     "contract_type": (),
     "contract_version": ("superseded", "terminated"),
     "control_parameter_def": (),
+    "crm_lead": ("converted",),
+    "crm_opportunity": (),
     "currency": (),
     "customer_consignment_consumption": ("reversed",),
     "customer_invoice": ("cancelled", "reversed"),

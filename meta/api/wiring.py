@@ -331,6 +331,10 @@ def register_domain_interceptors(bo_framework=None) -> None:
     from meta.services.piece_rate_service import derive_on_create_hook
     ComputedFieldHandler.register_create_hook(
         'piece_rate_record', derive_on_create_hook)
+    # [CRM P0 2026-12-04] 客户经营守卫（P62）：主联系人唯一 / 商机阶段与终态 /
+    #   商机行金额重算 / 活动关联与时间。对象级短路，非 CRM 对象零开销。
+    from meta.services.crm_guard_interceptors import register_crm_guard_interceptors
+    register_crm_guard_interceptors(bo_framework)
 
     _REGISTERED_FRAMEWORKS.add(bo_framework)
 

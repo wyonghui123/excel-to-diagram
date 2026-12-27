@@ -1,0 +1,693 @@
+# ============================================
+# 商机（crm_opportunities）
+# 依据: docs/specs/spec-crm-platform-2026-12-04.md §4.4 / §5.3 / P0-04
+#
+# 双字段模型:
+#   status  状态机 open ⇄ suspended，open → won / lost，won/lost → open 仅 reopen
+#   stage   普通字段 qualify → develop → propose → negotiate → close
+#           单步前进/回退由 crm_opportunity_service 守卫（平台无第二套状态机）
+#
+# 金额: amount 由商机行合计在服务层重算，API 不可直写。
+# ============================================
+
+id: crm_opportunity
+name: 商机
+table_name: crm_opportunities
+description: 销售商机
+display_name_field: name
+tenancy: tenant
+aspects: [audit_aspect]
+
+document:
+  number_field: opp_no
+  business_date_field: created_at
+  state_field: status
+  line_object: crm_opportunity_line
+  numbering:
+    no_field: opp_no
+    date_field: created_at
+    type_table: null
+    fallback_sequence_code: CRM_OPP_NO
+
+authorization:
+  check: true
+  permissions:
+    read: crm_opportunity:read
+    list: crm_opportunity:read
+    create: crm_opportunity:create
+    update: crm_opportunity:update
+    delete: crm_opportunity:delete
+
+semantics:
+  meaning: 销售商机
+  category: crm
+  business_key: [opp_no]
+  aliases: [商机, Opportunity]
+
+deletion_policy:
+  mode: restrict
+  restrict_on: [crm_opportunity_line]
+  cascade_delete: []
+
+org_scope:
+  mode: direct
+  field: org_id
+  write_check: true
+
+fields:
+  - id: id
+    name: ID
+    type: integer
+    db_column: id
+    required: true
+    unique: true
+    semantics:
+      meaning: 自增主键
+      primary_key: true
+
+  - id: opp_no
+    name: 商机编号
+    type: string
+    db_column: opp_no
+    required: true
+    unique: true
+    max_length: 32
+    description: 商机编号（OPP-年月日-4 位流水）
+    semantics:
+      meaning: 商机业务编号
+      business_key: true
+      immutable: true
+      readonly_always: true
+      data_category: code
+      searchable: true
+    ui:
+      widget: input
+
+  - id: name
+    name: 商机名称
+    type: string
+    db_column: name
+    required: true
+    max_length: 200
+    description: 商机名称
+    semantics:
+      meaning: 商机名称
+      searchable: true
+    ui:
+      widget: input
+
+  - id: account_id
+    name: 客户
+    type: integer
+    db_column: account_id
+    required: true
+    description: 客户档案（customer_account.id）
+    semantics:
+      meaning: 客户档案
+    ui:
+      widget: association
+      target_type: customer_account
+      display_field: account_name
+
+  - id: primary_contact_id
+    name: 主要联系人
+    type: integer
+    db_column: primary_contact_id
+    nullable: true
+    description: 主要联系人（contacts.id）
+    semantics:
+      meaning: 主要联系人
+    ui:
+      widget: association
+      target_type: contact
+      display_field: name
+
+  - id: stage
+    name: 销售阶段
+    type: string
+    db_column: stage
+    required: true
+    default: qualify
+    max_length: 20
+    description: 销售阶段（单步前进/回退由服务守卫）
+    value_help:
+      source:
+        type: enum
+        enum_type_id: crm_opportunity_stage
+        sort_by: sort_order
+      behavior:
+        validation: true
+        binding_strength: strict
+        multiple: false
+      presentation:
+        result_type: dropdown
+    semantics:
+      meaning: 销售阶段
+      filterable: true
+      filter_type: enum
+      filter_label: 阶段
+    ui:
+      widget: select
+
+  - id: amount
+    name: 商机金额
+    type: decimal
+    db_column: amount
+    nullable: true
+    precision: 18
+    scale: 2
+    description: 商机金额（行合计，服务层重算）
+    semantics:
+      meaning: 商机金额
+      data_category: amount
+      computed: true
+    ui:
+      widget: number
+      readonly: true
+
+  - id: currency_id
+    name: 币种
+    type: integer
+    db_column: currency_id
+    nullable: true
+    description: 币种
+    semantics:
+      meaning: currency.id
+    ui:
+      widget: association
+      target_type: currency
+      display_field: name
+
+  - id: probability
+    name: 赢单概率
+    type: integer
+    db_column: probability
+    nullable: true
+    min: 0
+    max: 100
+    description: 赢单概率（0-100）
+    semantics:
+      meaning: 赢单概率
+      data_category: percent
+    ui:
+      widget: number
+
+  - id: expected_close_date
+    name: 预计成交日
+    type: date
+    db_column: expected_close_date
+    nullable: true
+    description: 预计成交日期
+    semantics:
+      meaning: 预计成交日
+    ui:
+      widget: date
+
+  - id: actual_close_date
+    name: 实际成交日
+    type: date
+    db_column: actual_close_date
+    nullable: true
+    description: 实际成交日期
+    semantics:
+      meaning: 实际成交日
+    ui:
+      widget: date
+
+  - id: source_lead_id
+    name: 来源线索
+    type: integer
+    db_column: source_lead_id
+    nullable: true
+    description: 来源线索（crm_leads.id）
+    semantics:
+      meaning: 来源线索
+    ui:
+      widget: association
+      target_type: crm_lead
+      display_field: name
+
+  - id: owner_user_id
+    name: 负责人
+    type: integer
+    db_column: owner_user_id
+    required: true
+    description: 负责人（employee.id）
+    semantics:
+      meaning: 负责人
+    ui:
+      widget: association
+      target_type: employee
+      display_field: name
+
+  - id: org_id
+    name: 所属组织
+    type: integer
+    db_column: org_id
+    nullable: true
+    description: 所属组织
+    semantics:
+      meaning: org.id
+    ui:
+      widget: association
+      target_type: org
+      display_field: name
+
+  - id: sales_org_id
+    name: 销售组织
+    type: integer
+    db_column: sales_org_id
+    nullable: true
+    description: 销售组织
+    semantics:
+      meaning: 销售组织
+
+  - id: salesperson_id
+    name: 销售员
+    type: integer
+    db_column: salesperson_id
+    nullable: true
+    description: 销售员（salesperson.id）
+    semantics:
+      meaning: 销售员
+    ui:
+      widget: association
+      target_type: salesperson
+      display_field: name
+
+  - id: competitor
+    name: 竞争对手
+    type: string
+    db_column: competitor
+    nullable: true
+    max_length: 200
+    description: 竞争对手
+    semantics:
+      meaning: 竞争对手
+
+  - id: win_reason
+    name: 赢单原因
+    type: text
+    db_column: win_reason
+    nullable: true
+    description: 赢单原因
+    semantics:
+      meaning: 赢单原因
+
+  - id: loss_reason
+    name: 输单原因
+    type: text
+    db_column: loss_reason
+    nullable: true
+    description: 输单原因
+    semantics:
+      meaning: 输单原因
+
+  - id: forecast_category
+    name: 预测分类
+    type: string
+    db_column: forecast_category
+    nullable: true
+    max_length: 20
+    description: 预测分类
+    enum_values:
+      - value: pipeline
+        label: 管道
+      - value: best_case
+        label: 最佳情形
+      - value: commit
+        label: 承诺
+      - value: omitted
+        label: 不计入
+    value_help:
+      source:
+        type: enum
+        enum_type_id: crm_forecast_category
+        sort_by: sort_order
+      behavior:
+        validation: true
+        binding_strength: strict
+        multiple: false
+      presentation:
+        result_type: dropdown
+    semantics:
+      meaning: 预测分类
+      filterable: true
+      filter_type: enum
+      filter_label: 预测分类
+    ui:
+      widget: select
+
+  - id: close_reason
+    name: 关闭原因
+    type: text
+    db_column: close_reason
+    nullable: true
+    description: 关闭/回退/输单原因
+    semantics:
+      meaning: 关闭原因
+
+  - id: status
+    name: 状态
+    type: string
+    db_column: status
+    required: true
+    default: open
+    max_length: 20
+    description: 商机状态
+    semantics:
+      meaning: 商机状态
+      filterable: true
+      filter_type: enum
+      filter_label: 状态
+    ui:
+      widget: select
+      readonly: true
+
+relations:
+  - id: crm_opportunity_to_account
+    name: 客户
+    type: reference
+    target: customer_account
+    source_field: account_id
+    target_field: id
+    cardinality: N:1
+  - id: crm_opportunity_to_contact
+    name: 主要联系人
+    type: reference
+    target: contact
+    source_field: primary_contact_id
+    target_field: id
+    cardinality: N:1
+  - id: crm_opportunity_to_lead
+    name: 来源线索
+    type: reference
+    target: crm_lead
+    source_field: source_lead_id
+    target_field: id
+    cardinality: N:1
+  - id: crm_opportunity_to_owner
+    name: 负责人
+    type: reference
+    target: employee
+    source_field: owner_user_id
+    target_field: id
+    cardinality: N:1
+  - id: crm_opportunity_to_org
+    name: 所属组织
+    type: reference
+    target: org
+    source_field: org_id
+    target_field: id
+    cardinality: N:1
+  - id: crm_opportunity_to_salesperson
+    name: 销售员
+    type: reference
+    target: salesperson
+    source_field: salesperson_id
+    target_field: id
+    cardinality: N:1
+
+states:
+  - {code: open, label: 进行中, category: initial, seq: 1}
+  - {code: suspended, label: 已暂停, category: normal, seq: 2}
+  # won/lost 允许 reopen 出边，不能标 terminal（主干契约：终态无出边）；终态语义由 service 守卫保证
+  - {code: won, label: 赢单, category: normal, seq: 3}
+  - {code: lost, label: 输单, category: normal, seq: 4}
+
+transitions:
+  - action: suspend
+    from: [open]
+    to: suspended
+    permission: "crm_opportunity:suspend"
+  - action: resume
+    from: [suspended]
+    to: open
+    permission: "crm_opportunity:update"
+  - action: win
+    from: [open]
+    to: won
+    permission: "crm_opportunity:win"
+  - action: lose
+    from: [open, suspended]
+    to: lost
+    permission: "crm_opportunity:lose"
+  - action: reopen
+    from: [won, lost]
+    to: open
+    permission: "crm_opportunity:reopen"
+
+field_policies:
+  - id: crm_opportunity_closed_readonly
+    fields: [stage, amount, probability, expected_close_date, account_id,
+             primary_contact_id, forecast_category]
+    when: {state: [won, lost]}
+    effect: readonly
+
+ui_view_config:
+  showChangeHistory: true
+  list:
+    detail_mode: page
+    title: 商机
+    description: 销售商机
+    columns:
+      - field: opp_no
+        width: 170
+        sortable: true
+      - field: name
+        width: 220
+      - field: account_id
+        width: 180
+        render_as: association
+        target_type: customer_account
+        display_field: account_name
+      - field: stage
+        width: 110
+        filterable: true
+        filter_type: select
+      - field: amount
+        width: 140
+        align: right
+      - field: probability
+        width: 100
+        align: right
+      - field: expected_close_date
+        width: 130
+      - field: owner_user_id
+        width: 130
+        render_as: association
+        target_type: employee
+        display_field: name
+      - field: status
+        width: 100
+        filterable: true
+        filter_type: select
+    selection:
+      enabled: true
+      mode: multiple
+    searchFields: [opp_no, name]
+    actions:
+      - id: create
+        label: 新建商机
+        icon: plus
+        type: primary
+        permission: crm_opportunity:create
+      - id: export
+        label: 导出
+        icon: download
+        type: default
+    defaultSort:
+      field: opp_no
+      order: desc
+  form:
+    title: 商机
+    layout: vertical
+    sections:
+      - title: 基本信息
+        columns:
+          - fields: [opp_no, name]
+          - fields: [account_id, primary_contact_id]
+          - fields: [source_lead_id, owner_user_id]
+      - title: 销售过程
+        columns:
+          - fields: [stage, status]
+          - fields: [amount, currency_id]
+          - fields: [probability, forecast_category]
+          - fields: [expected_close_date, salesperson_id]
+      - title: 竞争与结果
+        columns:
+          - fields: [competitor, close_reason]
+          - fields: [win_reason, loss_reason]
+          - fields: [org_id, sales_org_id]
+  detail:
+    layout: tabs
+    title: "商机 {record.name}"
+    tabs:
+      - id: basic
+        label: 基本信息
+        type: fields
+        fields: [opp_no, name, account_id, primary_contact_id, source_lead_id,
+                 owner_user_id, org_id, sales_org_id, salesperson_id, status,
+                 created_at, updated_at]
+      - id: sales
+        label: 销售过程
+        type: fields
+        fields: [stage, amount, currency_id, probability, forecast_category,
+                 expected_close_date, actual_close_date, competitor,
+                 win_reason, loss_reason, close_reason]
+      - id: lines
+        label: 商机行
+        type: child_list
+        child_object: crm_opportunity_line
+        foreign_key: opportunity_id
+      - id: timeline
+        label: 留言与待办
+        type: activity_timeline
+    actions:
+      - id: suspend
+        label: 暂停
+        icon: pause
+        variant: secondary
+        permission: crm_opportunity:suspend
+        action: crm_opportunity.suspend
+        visible_when: "status == 'open'"
+      - id: resume
+        label: 恢复
+        icon: play
+        variant: primary
+        permission: crm_opportunity:update
+        action: crm_opportunity.resume
+        visible_when: "status == 'suspended'"
+      - id: win
+        label: 赢单
+        icon: trophy
+        variant: primary
+        permission: crm_opportunity:win
+        action: crm_opportunity.win
+        visible_when: "status == 'open'"
+        confirm_message: "赢单后商机只读。"
+        input_fields:
+          - field: actual_close_date
+            label: 实际成交日期
+            type: date
+          - field: win_reason
+            label: 赢单原因
+            type: textarea
+      - id: lose
+        label: 输单
+        icon: x_circle
+        variant: danger
+        permission: crm_opportunity:lose
+        action: crm_opportunity.lose
+        visible_when: "status in ['open', 'suspended']"
+        input_fields:
+          - field: actual_close_date
+            label: 实际关闭日期
+            type: date
+          - field: loss_reason
+            label: 输单原因
+            type: textarea
+          - field: close_reason
+            label: 关闭说明
+            type: textarea
+      - id: reopen
+        label: 重开
+        icon: undo
+        variant: secondary
+        permission: crm_opportunity:reopen
+        action: crm_opportunity.reopen
+        visible_when: "status in ['won', 'lost']"
+
+action_runtime:
+  - action_ref: crm_opportunity.suspend
+    service: "meta.services.crm_opportunity_service:CrmOpportunityService"
+    method: suspend
+    arg_map:
+      opportunity_id: "{id}"
+      actor: "{actor}"
+    success_message: "商机已暂停"
+    description: "暂停商机（open → suspended）"
+    permission: crm_opportunity:suspend
+    governance: audit
+    idempotent: true
+    input_schema:
+      type: object
+      required: [id]
+      properties:
+        id: {type: integer}
+  - action_ref: crm_opportunity.resume
+    service: "meta.services.crm_opportunity_service:CrmOpportunityService"
+    method: resume
+    arg_map:
+      opportunity_id: "{id}"
+      actor: "{actor}"
+    success_message: "商机已恢复"
+    description: "恢复商机（suspended → open）"
+    permission: crm_opportunity:update
+    governance: audit
+    idempotent: true
+    input_schema:
+      type: object
+      required: [id]
+      properties:
+        id: {type: integer}
+  - action_ref: crm_opportunity.win
+    service: "meta.services.crm_opportunity_service:CrmOpportunityService"
+    method: win
+    arg_map:
+      opportunity_id: "{id}"
+      actor: "{actor}"
+      actual_close_date: "{params.actual_close_date}"
+      win_reason: "{params.win_reason}"
+      forecast_category: "{params.forecast_category}"
+    success_message: "商机已赢单"
+    description: "赢单（open → won，终态只读）"
+    permission: crm_opportunity:win
+    governance: audit
+    idempotent: true
+    input_schema:
+      type: object
+      required: [id]
+      properties:
+        id: {type: integer}
+        actual_close_date: {type: string}
+        win_reason: {type: string}
+        forecast_category: {type: string}
+  - action_ref: crm_opportunity.lose
+    service: "meta.services.crm_opportunity_service:CrmOpportunityService"
+    method: lose
+    arg_map:
+      opportunity_id: "{id}"
+      actor: "{actor}"
+      actual_close_date: "{params.actual_close_date}"
+      loss_reason: "{params.loss_reason}"
+      close_reason: "{params.close_reason}"
+    success_message: "商机已输单"
+    description: "输单（open/suspended → lost，终态只读）"
+    permission: crm_opportunity:lose
+    governance: audit
+    idempotent: true
+    input_schema:
+      type: object
+      required: [id]
+      properties:
+        id: {type: integer}
+        actual_close_date: {type: string}
+        loss_reason: {type: string}
+        close_reason: {type: string}
+  - action_ref: crm_opportunity.reopen
+    service: "meta.services.crm_opportunity_service:CrmOpportunityService"
+    method: reopen
+    arg_map:
+      opportunity_id: "{id}"
+      actor: "{actor}"
+    success_message: "商机已重开"
+    description: "重开商机（won/lost → open，清空关闭事实）"
+    permission: crm_opportunity:reopen
+    governance: audit
+    idempotent: true
+    input_schema:
+      type: object
+      required: [id]
+      properties:
+        id: {type: integer}

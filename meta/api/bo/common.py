@@ -311,6 +311,14 @@ def _allocate_document_no(object_type: str, data: dict) -> dict:
         return data
     no_field = config['no_field']
 
+    # [CRM 2026-12-04] created_at 由 audit_aspect 在持久化阶段自动填充，
+    # 晚于取号；此处以当前时间兜底，保证日期型编号可正常生成。
+    date_field = config.get('date_field')
+    if date_field == 'created_at' and not data.get(date_field):
+        from datetime import datetime as _dt
+        data = dict(data)
+        data[date_field] = _dt.now().strftime('%Y-%m-%d %H:%M:%S')
+
     service = DocumentNumberService(_get_data_source())
     # [T6.1 2026-11-06] 调用方自带单号时补齐校验（格式 / 起始值 / 位数 / 唯一性）：
     # 原实现直接跳过取号，等于绕过全部编号约束。
