@@ -5,7 +5,9 @@
 本模块只做三件事，顺序固定：
 
   ① guard   —— 校验 (from_state, action) 在声明中存在；对象未声明 transitions 时
-               保持 fail-open（允许调用方显式给定 to_state，兼容迁移期）。
+               **fail-closed**（抛 E_TRANSITION_NOT_ALLOWED），仅治理配置
+               `state_machine.allow_undeclared_transitions` 登记且未过期的对象
+               保留迁移期 fail-open（允许调用方显式给定 to_state）。
   ② CAS     —— `UPDATE ... SET status=to WHERE id=? AND status=from`；
                rowcount=0 视为并发冲突，抛 TransitionConflict（不静默覆盖）。
   ③ effect  —— 按调用方顺序执行副作用（同事务；异常由调用方事务回滚）。
@@ -19,8 +21,10 @@ import logging
 import re
 import uuid
 from datetime import datetime
+from pathlib import Path
 from typing import Any, Callable, Dict, Iterable, Optional, Sequence
 
+from meta.core import yaml_compat as yaml
 from meta.core.transition_engine import (
     Transition,
     load_transitions,
@@ -51,6 +55,43 @@ class TransitionConflict(RuntimeError):
         self.to_state = '' if to_state is None else str(to_state)
 
 
+# [DTBO §13.20.1 M-E2 2026-12-27] 迁移期 fail-open 白名单缓存（按配置文件 mtime 失效）
+_ALLOW_UNDECLARED_CACHE: Dict[str, Any] = {'mtime': None, 'objects': frozenset()}
+_GOVERNANCE_REL = ('meta', 'config', 'domain_tx_bo_governance.yaml')
+
+
+def _undeclared_fail_open_allowed(object_type: str) -> bool:
+    """未声明 transitions 的对象是否允许 fail-open（迁移期兼容白名单）。
+
+    唯一真源：治理配置 `state_machine.allow_undeclared_transitions`（带审批字段，
+    过期条目视为关闭）。配置缺失 / 不可读 → 空集合（全部 fail-closed）。
+    """
+    path = Path(__file__).resolve().parents[2].joinpath(*_GOVERNANCE_REL)
+    try:
+        mtime = path.stat().st_mtime
+    except OSError:
+        return False
+    if _ALLOW_UNDECLARED_CACHE['mtime'] != mtime:
+        allowed = set()
+        try:
+            raw = yaml.safe_load(path.read_text(encoding='utf-8')) or {}
+            block = (raw.get('state_machine') or {}).get(
+                'allow_undeclared_transitions') or []
+            today = datetime.now().strftime('%Y-%m-%d')
+            for entry in block:
+                if not isinstance(entry, dict):
+                    continue
+                obj = str(entry.get('object') or '').strip()
+                expires = str(entry.get('expires_on') or '').strip()
+                if obj and expires and expires >= today:
+                    allowed.add(obj)
+        except Exception:  # noqa: BLE001 - 配置不可读按空集合处理（fail-closed）
+            allowed = set()
+        _ALLOW_UNDECLARED_CACHE['mtime'] = mtime
+        _ALLOW_UNDECLARED_CACHE['objects'] = frozenset(allowed)
+    return object_type in _ALLOW_UNDECLARED_CACHE['objects']
+
+
 class TransitionService:
     """按声明执行一次状态迁移（调用方负责事务边界）。"""
 
@@ -77,14 +118,22 @@ class TransitionService:
 
     def resolve(self, action: str, from_state: Any,
                 record: Optional[Any] = None) -> Optional[Transition]:
-        """返回命中的迁移声明；对象未声明 transitions 时返回 None（fail-open）。
+        """返回命中的迁移声明；对象未声明 transitions 时默认拒绝（fail-closed）。
 
+        [DTBO §13.20.1 M-E2 2026-12-27] 未声明 transitions 且未登记治理白名单
+        `state_machine.allow_undeclared_transitions` 的对象 → 抛
+        E_TRANSITION_NOT_ALLOWED；白名单内对象仍返回 None（调用方须显式给定 to_state）。
         [P4-5c] 声明了 `applies_when` 的对象必须传入记录上下文；多条变体
         同时命中抛 E_TRANSITION_AMBIGUOUS（选择逻辑只在 select_transition 一处）。
         """
         transitions = self._transitions()
         if not transitions:
-            return None
+            if _undeclared_fail_open_allowed(self.object_type):
+                return None
+            raise TransitionConflict(
+                '{0} 未声明 transitions，禁止状态变更（需在 YAML 声明 transitions）'.format(
+                    self.object_type),
+                action=action, from_state=from_state)
         transition = select_transition(
             self.object_type, from_state, action, record, transitions)
         if transition is None:
@@ -153,10 +202,13 @@ class TransitionService:
             where += ' AND {0} = ?'.format(version_column)
             params.append(expected_version)
 
-        cursor = self.data_source.execute(
-            'UPDATE {0} SET {1} WHERE {2}'.format(
-                self.table, ', '.join(sets), where),
-            params)
+        # [DTBO §13.20.1 M-E3 2026-12-27] 状态列写入守卫上下文：唯一放行的状态列写路径
+        from meta.core.status_write_guard import transition_write_scope
+        with transition_write_scope():
+            cursor = self.data_source.execute(
+                'UPDATE {0} SET {1} WHERE {2}'.format(
+                    self.table, ', '.join(sets), where),
+                params)
         if int(getattr(cursor, 'rowcount', 0) or 0) == 0:
             if version_cas:
                 raise TransitionConflict(

@@ -30,7 +30,6 @@ from meta.services.customer_invoice_service import (
     CustomerInvoiceService,
 )
 from meta.core.guard_support import is_empty as _blank
-from meta.core.coercion import today_str
 
 logger = logging.getLogger(__name__)
 
@@ -62,6 +61,28 @@ def _service() -> CustomerInvoiceService:
         get_data_source('sqlite', database=get_meta_db_path()))
 
 
+def _apply_invoice_defaults(payload: Dict[str, Any]) -> Dict[str, Any]:
+    """[DTBO-17 D3-a 2026-12-26] handler 入口补挂 apply_defaults（DEFAULT 规则）。
+
+    开票日期默认当天由 `customer_invoice.yaml` 的
+    `default_customer_invoice_date_today` 规则声明（pseudo `$today`），
+    替代原 7 处 `payload = _apply_invoice_defaults(payload)`。
+    解析失败不阻断建单（与声明层其它入口口径一致）。
+    """
+    try:
+        from meta.core.models import registry
+        from meta.core.rule_executor import RuleEngine
+        meta_obj = registry.get('customer_invoice')
+        if meta_obj is None:
+            return payload
+        data, _logs = RuleEngine().apply_defaults(meta_obj, payload)
+        return data
+    except Exception as exc:  # noqa: BLE001 - 默认值解析失败不阻断建单
+        logger.warning(
+            '[customer_invoice_action] apply_defaults 失败（不阻断）: %s', exc)
+        return payload
+
+
 def create_from_shipment_handler(params: Dict[str, Any],
                                  context: Any = None) -> Dict[str, Any]:
     """`customer_invoice.create_from_shipment` 的处理器。"""
@@ -76,7 +97,7 @@ def create_from_shipment_handler(params: Dict[str, Any],
                if not _blank(params.get(key))}
     payload['shipment_id'] = shipment_id
     # 详情页按钮不弹日期：未指定时按当天开票
-    payload.setdefault('invoice_date', today_str())
+    payload = _apply_invoice_defaults(payload)
     lines = params.get('lines')
     if isinstance(lines, list) and lines:
         payload['lines'] = lines
@@ -108,7 +129,7 @@ def create_from_schedule_handler(params: Dict[str, Any],
 
     payload = {key: params.get(key) for key in HEADER_KEYS
                if not _blank(params.get(key))}
-    payload.setdefault('invoice_date', today_str())
+    payload = _apply_invoice_defaults(payload)
     if schedule_ids:
         payload['schedule_ids'] = schedule_ids
     if isinstance(lines, list) and lines:
@@ -145,7 +166,7 @@ def create_from_service_confirmation_handler(params: Dict[str, Any],
 
     payload = {key: params.get(key) for key in HEADER_KEYS
                if not _blank(params.get(key))}
-    payload.setdefault('invoice_date', today_str())
+    payload = _apply_invoice_defaults(payload)
     if schedule_ids:
         payload['schedule_ids'] = schedule_ids
     if isinstance(lines, list) and lines:
@@ -199,7 +220,7 @@ def create_credit_from_invoice_handler(params: Dict[str, Any],
                            'lines')
                if not _blank(params.get(key))}
     payload['source_invoice_id'] = source_id
-    payload.setdefault('invoice_date', today_str())
+    payload = _apply_invoice_defaults(payload)
 
     try:
         data = _service().create_credit_from_invoice(payload)
@@ -227,7 +248,7 @@ def create_credit_on_account_handler(params: Dict[str, Any],
         'sales_org_id', 'payment_term_id', 'bill_to_account_id',
         'payer_account_id') if not _blank(params.get(key))}
     payload['lines'] = lines
-    payload.setdefault('invoice_date', today_str())
+    payload = _apply_invoice_defaults(payload)
 
     try:
         data = _service().create_credit_on_account(payload)
@@ -255,7 +276,7 @@ def create_debit_memo_handler(params: Dict[str, Any],
         'sales_org_id', 'payment_term_id', 'bill_to_account_id',
         'payer_account_id', 'source_invoice_id') if not _blank(params.get(key))}
     payload['lines'] = lines
-    payload.setdefault('invoice_date', today_str())
+    payload = _apply_invoice_defaults(payload)
 
     try:
         data = _service().create_debit_memo(payload)
@@ -284,7 +305,7 @@ def create_credit_from_return_shipment_handler(params: Dict[str, Any],
         'source_invoice_id', 'invoice_line_ids', 'auto_allocate')
         if not _blank(params.get(key))}
     payload['return_shipment_id'] = shipment_id
-    payload.setdefault('invoice_date', today_str())
+    payload = _apply_invoice_defaults(payload)
 
     try:
         data = _service().create_credit_from_return_shipment(payload)

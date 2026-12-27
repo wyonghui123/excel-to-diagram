@@ -530,18 +530,19 @@ states:
     seq: 5
 
 # [B8 2026-12-16] 状态×字段策略：非初始态锁定关键身份字段（编号/业务日期/主体/金额）
-state_field_policies:
-  approved:
-    id: approved
-    readonly: [code, valid_from]
-  active:
-    id: active
-    readonly: [code, valid_from]
-  revoked:
-    id: revoked
-    readonly: [code, valid_from]
-
-# [B12 2026-12-16] 删除策略声明（默认受外键保护，禁删有引用数据）
+field_policies:
+- id: approved
+  fields: [code, valid_from]
+  when: {state: [approved]}
+  effect: readonly
+- id: active
+  fields: [code, valid_from]
+  when: {state: [active]}
+  effect: readonly
+- id: revoked
+  fields: [code, valid_from]
+  when: {state: [revoked]}
+  effect: readonly
 deletion_policy:
   id: restrict
   mode: restrict

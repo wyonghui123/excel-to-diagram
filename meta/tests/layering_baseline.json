@@ -25,6 +25,21 @@
       "expires_at": "2027-06-30",
       "reason": "T11 后 D03→D08 经 finance 契约清零（D08→D03 已于 T10 清零）；域轴无未走端口违例，只降不增"
     },
+    "business_direct_violations": {
+      "owner": "架构平台组",
+      "expires_at": "2027-06-30",
+      "reason": "T18 业务域直连棘轮：33 域对/139 引用（全模块口径），只降不增；T21 D03 拆分时一次性重算"
+    },
+    "boundary_out_violations": {
+      "owner": "架构平台组",
+      "expires_at": "2027-06-30",
+      "reason": "T18 边界外（X1/X3/P*）→业务域棘轮：T19 清 X3/X1 全部 7 条，P* 存量走 allowlist 治理，只降不增"
+    },
+    "platform_bucket_violations": {
+      "owner": "架构平台组",
+      "expires_at": "2027-06-30",
+      "reason": "T20 平台桶互依赖棘轮（组合根剔除 + rule_package_delivery P01→P07 后）：22 域对/198 引用（全模块口径），只降不增；P01→P07 与 P01→X1 已清零，二元环治理继续收缩"
+    },
     "write_boundary_violations": {
       "owner": "架构平台组",
       "expires_at": "2027-03-31",
@@ -126,6 +141,7 @@
         "L1"
       ],
       "X3": [
+        "L1",
         "L5"
       ],
       "P01": [
@@ -145,17 +161,19 @@
       ],
       "P06": [
         "L0"
+      ],
+      "P07": [
+        "L1"
       ]
     },
     "exceptions": {
       "D01": {
-        "L1": 2,
         "L2": 3
       },
       "D03": {
-        "L2": 5,
+        "L0": 1,
         "L1": 4,
-        "L0": 1
+        "L2": 4
       },
       "D06": {
         "L1": 16,
@@ -170,18 +188,9 @@
       "D09": {
         "L1": 2
       },
-      "X1": {
-        "L3": 1,
-        "L0": 5
-      },
-      "X3": {
-        "L4": 5,
-        "L2": 3
-      },
       "P01": {
-        "L2": 10,
-        "L1": 9,
-        "L5": 1
+        "L1": 8,
+        "L2": 9
       },
       "P02": {
         "L1": 4
@@ -193,25 +202,113 @@
         "L4": 2
       },
       "P06": {
+        "L1": 1,
         "L2": 2,
-        "L4": 1,
-        "L1": 1
+        "L4": 1
+      },
+      "X1": {
+        "L0": 4,
+        "L3": 1
+      },
+      "X3": {
+        "L2": 3,
+        "L4": 5
       }
     }
   },
   "domain_violations": {},
+  "business_direct_violations": {
+    "D08->D01": 3,
+    "D13->D12": 10,
+    "D13->D03": 1,
+    "D06->D04": 1,
+    "D05->D04": 1,
+    "D05->D09": 1,
+    "D03->D04": 2,
+    "D03->D09": 45,
+    "D03->D01": 4,
+    "D03->D02": 4,
+    "D03->D10": 1,
+    "D04->D09": 10,
+    "D12->D01": 2,
+    "D12->D11": 2,
+    "D12->D03": 7,
+    "D12->D13": 2,
+    "D04->D03": 4,
+    "D04->D05": 2,
+    "D02->D01": 1,
+    "D02->D08": 3,
+    "D01->D08": 2,
+    "D11->D03": 6,
+    "D11->D12": 5,
+    "D01->D04": 1,
+    "D01->D09": 2,
+    "D01->D03": 5,
+    "D01->D12": 1,
+    "D07->D03": 1,
+    "D02->D03": 4,
+    "D02->D09": 2,
+    "D08->D02": 1,
+    "D04->D07": 2
+  },
+  "boundary_out_violations": {
+    "P01->D09": 3,
+    "P06->D09": 1,
+    "P06->D03": 1,
+    "P01->D04": 3,
+    "P01->D01": 1,
+    "P05->D08": 1,
+    "P06->D10": 3,
+    "P01->D03": 1,
+    "P01->D06": 2,
+    "P02->D10": 1
+  },
+  "platform_bucket_violations": {
+    "P01->P02": 1,
+    "P01->P03": 1,
+    "P01->P06": 13,
+    "P01->X3": 1,
+    "P02->P01": 3,
+    "P02->P03": 1,
+    "P02->P06": 5,
+    "P02->X1": 3,
+    "P05->P01": 15,
+    "P05->P02": 9,
+    "P05->P06": 88,
+    "P06->P01": 7,
+    "P06->P02": 12,
+    "P06->P03": 3,
+    "P07->P01": 10,
+    "P07->X1": 3,
+    "X1->P01": 8,
+    "X1->P03": 1,
+    "X1->P04": 5,
+    "X1->P06": 5,
+    "X3->P01": 1,
+    "X3->P06": 3
+  },
   "domains": {
     "contract_exports": {
+      "quality": [
+        "apply_subcontract_quality_decision",
+        "enforce_inspection_calibration_gate",
+        "validate_plan_calibration_gate",
+        "resolve_plan_lines_for_operation",
+        "resolve_plan_lines_for_plan"
+      ],
+      "pricing": [
+        "item_structure_config_service",
+        "item_structure_config_error"
+      ],
       "finance": [
         "sales_order_amount_service",
         "vendor_invoice_amount_service",
         "purchase_order_amount_service",
         "purchase_order_guard_service",
         "customer_invoice_service",
-        "is_sales_order_amount_error"
-      ],
-      "quality": [
-        "apply_subcontract_quality_decision"
+        "is_sales_order_amount_error",
+        "ar_quantity_basis",
+        "resolve_title_transfer_point_from_param"
       ]
     },
     "definitions": {
@@ -438,7 +535,8 @@
           "^master_data_",
           "^owner_transfer_",
           "^territory_",
-          "^salesperson_"
+          "^salesperson_",
+          "^masterdata_snapshot_service$"
         ],
         "schema_patterns": [
           "^party_",
@@ -475,7 +573,7 @@
         ]
       },
       "D10": {
-        "name": "组织与权限",
+        "name": "组织与人力",
         "kind": "business",
         "module_patterns": [
           "^org_",
@@ -521,7 +619,8 @@
           "^rating_scale",
           "^calibration",
           "^skill_",
-          "^resource_capability_guard$"
+          "^resource_capability_guard$",
+          "^position_hierarchy_service$"
         ],
         "schema_patterns": [
           "^org_",
@@ -653,7 +752,7 @@
         "kind": "platform",
         "module_patterns": [
           "^attribute_",
-          "^rule_",
+          "^rule_(?!package_delivery_service$)",
           "^decision_",
           "^meta_",
           "^business_object_names",
@@ -669,7 +768,11 @@
           "^object_",
           "^operation_status_projection",
           "^line_type_service",
-          "^default_resolvers"
+          "^default_resolvers",
+          "^sales_config_guard_",
+          "^policy_",
+          "^budget_limit_service$",
+          "^item_group_attribute_service$"
         ],
         "schema_patterns": [
           "^attribute_",
@@ -728,7 +831,9 @@
           "^menu_",
           "^write_scope_",
           "^org_admin_guard",
-          "^pii_"
+          "^pii_",
+          "^data_scope_resolver$",
+          "^sod_service$"
         ],
         "schema_patterns": [
           "^permission_",
@@ -758,7 +863,8 @@
           "^structured_logger",
           "^log_filter",
           "^compliance_reporter",
-          "^access_audit_query_service$"
+          "^access_audit_query_service$",
+          "^review_finding_service$"
         ],
         "schema_patterns": [
           "^audit_",
@@ -775,7 +881,9 @@
           "^integration_",
           "^webhook",
           "^websocket",
-          "^rf_telemetry"
+          "^rf_telemetry",
+          "^verification_adapter$",
+          "^external_transaction_service$"
         ],
         "schema_patterns": [
           "^integration_",
@@ -791,7 +899,8 @@
           "^import_",
           "^async_import",
           "^excel_",
-          "^print_"
+          "^print_",
+          "^summary_report_service$"
         ],
         "schema_patterns": [
           "^import_",
@@ -895,6 +1004,24 @@
           "^workflow"
         ]
       },
+      "P07": {
+        "name": "平台治理与变更",
+        "kind": "platform",
+        "module_patterns": [
+          "^change_control_service$",
+          "^effect_adapters$",
+          "^effect_execution_service$",
+          "^fleet_rollout_service$",
+          "^governance_authorization$",
+          "^package_registry_service$",
+          "^rule_package_delivery_service$",
+          "^master_data_seed_service$",
+          "^agent_governance_service$",
+          "^automation_governance_service$",
+          "^release_flag_service$"
+        ],
+        "schema_patterns": []
+      },
       "X1": {
         "name": "计划与编排协同",
         "kind": "capability",
@@ -946,7 +1073,6 @@
         "name": "共享能力",
         "kind": "capability",
         "module_patterns": [
-          "pricing",
           "^currency_rate",
           "^tax_guard",
           "^payment_term_",
@@ -955,7 +1081,15 @@
           "^amount_recalc",
           "^amount_trace",
           "^quality_",
-          "^allocation_"
+          "^allocation_",
+          "^pricing_",
+          "^configuration_price_service$",
+          "^invoice_pricing_adapter$",
+          "^shared_service_",
+          "^payment_shared_service_adapter$",
+          "^expense_shared_service_adapter$",
+          "^inspection_characteristic_service$",
+          "^sampling_policy_service$"
         ],
         "schema_patterns": [
           "^pricing",
@@ -984,12 +1118,54 @@
       }
     },
     "forbidden_edges": [
-      "X3->D01",
-      "X3->D02",
-      "X3->D08",
-      "D08->D03",
       "D03->D08"
     ],
+    "composition_root_modules": [
+      "bo_action_registrations"
+    ],
+    "platform_direction_matrix": {
+      "comment": "T20 方向矩阵：允许的平台桶间依赖方向（正向对，src->tgt 双方都在本表即视为方向合法）。全部桶对默认禁止；逆向/环依赖必须经契约或拆分消除。P06=P0 底座、P01/P02/P03/P04=TL0、P05/P07/X1/X3=TL1（TL1 依赖 TL0 合法，反向非法）。",
+      "TL0": [
+        "P01",
+        "P02",
+        "P03",
+        "P04"
+      ],
+      "TL1": [
+        "P05",
+        "P07",
+        "X1",
+        "X3"
+      ],
+      "P06_kind": "base",
+      "allowed_pairs": [
+        "P05->P01",
+        "P05->P02",
+        "P05->P06",
+        "P07->P01",
+        "P07->X1",
+        "X1->P01",
+        "X1->P03",
+        "X1->P04",
+        "X1->P06",
+        "X3->P01",
+        "X3->P06",
+        "P01->P02",
+        "P01->P03",
+        "P01->P06",
+        "P02->P01",
+        "P02->P03",
+        "P02->P06",
+        "P06->P01",
+        "P06->P02",
+        "P06->P03"
+      ],
+      "pending_review_pairs": [
+        "P01->X3",
+        "P02->X1",
+        "P07->X1"
+      ]
+    },
     "golden_modules": {
       "strategic_contract_actions": "D06",
       "rebate_actions": "D01",
@@ -1019,14 +1195,32 @@
       "billing_plan_service": "D08",
       "consignment_settlement_service": "D08",
       "freight_order_service": "D08",
-      "service_invoice_service": "D08"
+      "service_invoice_service": "D08",
+      "change_control_service": "P07",
+      "rule_package_delivery_service": "P07",
+      "shared_service_task_service": "X3",
+      "policy_decision_service": "P01",
+      "sales_config_guard_service": "P01",
+      "item_group_attribute_service": "P01",
+      "data_scope_resolver": "P02",
+      "review_finding_service": "P03",
+      "external_transaction_service": "P04",
+      "summary_report_service": "P05",
+      "document_state_service": "P06",
+      "masterdata_snapshot_service": "D09",
+      "position_hierarchy_service": "D10",
+      "inspection_characteristic_service": "X3",
+      "transport_pricing_service": "D03",
+      "expense_shared_service_adapter": "X3"
     },
     "order": [
+      "X3",
+      "P01",
+      "P07",
       "D01",
       "D08",
       "D02",
       "D06",
-      "X3",
       "D13",
       "D03",
       "D04",
@@ -1038,7 +1232,6 @@
       "D12",
       "D14",
       "X1",
-      "P01",
       "P02",
       "P03",
       "P04",
@@ -1099,6 +1292,12 @@
         "layer": "L2",
         "owner": "platform",
         "since": "2026-12-05"
+      },
+      "agent_governance_service": {
+        "domain": "P07",
+        "layer": "L1",
+        "owner": "platform",
+        "since": "2026-12-25"
       },
       "allocation": {
         "domain": "X3",
@@ -1190,6 +1389,12 @@
         "owner": "platform",
         "since": "2026-12-05"
       },
+      "automation_governance_service": {
+        "domain": "P07",
+        "layer": "L1",
+        "owner": "platform",
+        "since": "2026-12-25"
+      },
       "automation_task": {
         "domain": "X1",
         "layer": "L1",
@@ -1268,6 +1473,12 @@
         "owner": "platform",
         "since": "2026-12-05"
       },
+      "budget_limit_service": {
+        "domain": "P01",
+        "layer": "L0",
+        "owner": "platform",
+        "since": "2026-12-25"
+      },
       "business_key": {
         "domain": "P06",
         "layer": "L0",
@@ -1321,6 +1532,12 @@
         "layer": "L0",
         "owner": "platform",
         "since": "2026-12-05"
+      },
+      "change_control_service": {
+        "domain": "P07",
+        "layer": "L1",
+        "owner": "platform",
+        "since": "2026-12-25"
       },
       "change_event": {
         "domain": "X1",
@@ -1384,9 +1601,15 @@
       },
       "configuration": {
         "domain": "P01",
-        "layer": "L5",
+        "layer": "L2",
         "owner": "platform",
         "since": "2026-12-05"
+      },
+      "configuration_price_service": {
+        "domain": "X3",
+        "layer": "L5",
+        "owner": "pricing",
+        "since": "2026-12-25"
       },
       "confirmation_token": {
         "domain": "P06",
@@ -1453,6 +1676,12 @@
         "layer": "L0",
         "owner": "platform",
         "since": "2026-12-05"
+      },
+      "data_scope_resolver": {
+        "domain": "P02",
+        "layer": "L0",
+        "owner": "security",
+        "since": "2026-12-25"
       },
       "date_format": {
         "domain": "P06",
@@ -1538,6 +1767,18 @@
         "owner": "platform",
         "since": "2026-12-05"
       },
+      "effect_adapters": {
+        "domain": "P07",
+        "layer": "L1",
+        "owner": "platform",
+        "since": "2026-12-25"
+      },
+      "effect_execution_service": {
+        "domain": "P07",
+        "layer": "L1",
+        "owner": "platform",
+        "since": "2026-12-25"
+      },
       "employee": {
         "domain": "D10",
         "layer": "L1",
@@ -1574,11 +1815,23 @@
         "owner": "finance",
         "since": "2026-12-18"
       },
+      "expense_shared_service_adapter": {
+        "domain": "X3",
+        "layer": "L1",
+        "owner": "ssc",
+        "since": "2026-12-25"
+      },
       "external_rate_source": {
         "domain": "X3",
         "layer": "L5",
         "owner": "platform",
         "since": "2026-12-05"
+      },
+      "external_transaction_service": {
+        "domain": "P04",
+        "layer": "L0",
+        "owner": "integration",
+        "since": "2026-12-25"
       },
       "external_worker": {
         "domain": "D10",
@@ -1597,6 +1850,12 @@
         "layer": "L0",
         "owner": "platform",
         "since": "2026-12-05"
+      },
+      "fleet_rollout_service": {
+        "domain": "P07",
+        "layer": "L1",
+        "owner": "platform",
+        "since": "2026-12-25"
       },
       "freight_order": {
         "domain": "D08",
@@ -1627,6 +1886,12 @@
         "layer": "L1",
         "owner": "hcm",
         "since": "2026-12-15"
+      },
+      "governance_authorization": {
+        "domain": "P07",
+        "layer": "L1",
+        "owner": "platform",
+        "since": "2026-12-25"
       },
       "grir": {
         "domain": "D08",
@@ -1688,6 +1953,12 @@
         "owner": "hcm",
         "since": "2026-12-10"
       },
+      "inspection_characteristic_service": {
+        "domain": "X3",
+        "layer": "L5",
+        "owner": "quality",
+        "since": "2026-12-25"
+      },
       "integration": {
         "domain": "P04",
         "layer": "L0",
@@ -1718,11 +1989,23 @@
         "owner": "platform",
         "since": "2026-12-05"
       },
+      "invoice_pricing_adapter": {
+        "domain": "X3",
+        "layer": "L4",
+        "owner": "pricing",
+        "since": "2026-12-25"
+      },
       "item": {
         "domain": "D09",
         "layer": "L2",
         "owner": "platform",
         "since": "2026-12-13"
+      },
+      "item_group_attribute_service": {
+        "domain": "P01",
+        "layer": "L0",
+        "owner": "platform",
+        "since": "2026-12-25"
       },
       "item_structure": {
         "domain": "D04",
@@ -1750,7 +2033,7 @@
       },
       "line_type_service": {
         "domain": "P01",
-        "layer": "L1",
+        "layer": "L0",
         "owner": "platform",
         "since": "2026-12-05"
       },
@@ -1789,6 +2072,18 @@
         "layer": "L2",
         "owner": "platform",
         "since": "2026-12-05"
+      },
+      "master_data_seed_service": {
+        "domain": "P07",
+        "layer": "L1",
+        "owner": "platform",
+        "since": "2026-12-25"
+      },
+      "masterdata_snapshot_service": {
+        "domain": "D09",
+        "layer": "L2",
+        "owner": "masterdata",
+        "since": "2026-12-25"
       },
       "member": {
         "domain": "D12",
@@ -1862,6 +2157,12 @@
         "owner": "platform",
         "since": "2026-12-05"
       },
+      "package_registry_service": {
+        "domain": "P07",
+        "layer": "L1",
+        "owner": "platform",
+        "since": "2026-12-25"
+      },
       "party": {
         "domain": "D09",
         "layer": "L2",
@@ -1873,6 +2174,12 @@
         "layer": "L1",
         "owner": "platform",
         "since": "2026-12-05"
+      },
+      "payment_shared_service_adapter": {
+        "domain": "X3",
+        "layer": "L1",
+        "owner": "ssc",
+        "since": "2026-12-25"
       },
       "payment_term": {
         "domain": "X3",
@@ -1963,6 +2270,18 @@
         "layer": "L1",
         "owner": "platform",
         "since": "2026-12-09"
+      },
+      "policy": {
+        "domain": "P01",
+        "layer": "L0",
+        "owner": "platform",
+        "since": "2026-12-25"
+      },
+      "position_hierarchy_service": {
+        "domain": "D10",
+        "layer": "L1",
+        "owner": "org",
+        "since": "2026-12-25"
       },
       "preview": {
         "domain": "P06",
@@ -2066,6 +2385,12 @@
         "owner": "platform",
         "since": "2026-12-05"
       },
+      "release_flag_service": {
+        "domain": "P07",
+        "layer": "L1",
+        "owner": "platform",
+        "since": "2026-12-25"
+      },
       "requisition": {
         "domain": "D02",
         "layer": "L4",
@@ -2077,6 +2402,12 @@
         "layer": "L0",
         "owner": "platform",
         "since": "2026-12-05"
+      },
+      "resource_capability_guard": {
+        "domain": "D10",
+        "layer": "L1",
+        "owner": "hcm",
+        "since": "2026-12-17"
       },
       "retail": {
         "domain": "D11",
@@ -2096,6 +2427,12 @@
         "owner": "platform",
         "since": "2026-12-05"
       },
+      "review_finding_service": {
+        "domain": "P03",
+        "layer": "L0",
+        "owner": "audit",
+        "since": "2026-12-25"
+      },
       "revision": {
         "domain": "D06",
         "layer": "L1",
@@ -2114,11 +2451,17 @@
         "owner": "platform",
         "since": "2026-12-05"
       },
-      "rule": {
+      "rule_?!package_delivery_service$": {
         "domain": "P01",
         "layer": "L1",
         "owner": "platform",
-        "since": "2026-12-05"
+        "since": "2026-12-25"
+      },
+      "rule_package_delivery_service": {
+        "domain": "P07",
+        "layer": "L1",
+        "owner": "platform",
+        "since": "2026-12-25"
       },
       "sales": {
         "domain": "D01",
@@ -2126,11 +2469,23 @@
         "owner": "platform",
         "since": "2026-12-05"
       },
+      "sales_config_guard": {
+        "domain": "P01",
+        "layer": "L0",
+        "owner": "platform",
+        "since": "2026-12-25"
+      },
       "salesperson": {
         "domain": "D09",
         "layer": "L2",
         "owner": "platform",
         "since": "2026-12-05"
+      },
+      "sampling_policy_service": {
+        "domain": "X3",
+        "layer": "L5",
+        "owner": "quality",
+        "since": "2026-12-25"
       },
       "security_member_exception_service": {
         "domain": "D10",
@@ -2162,17 +2517,35 @@
         "owner": "platform",
         "since": "2026-12-12"
       },
+      "shared_service": {
+        "domain": "X3",
+        "layer": "L1",
+        "owner": "ssc",
+        "since": "2026-12-25"
+      },
       "shipment": {
         "domain": "D03",
         "layer": "L4",
         "owner": "platform",
         "since": "2026-12-05"
       },
+      "skill": {
+        "domain": "D10",
+        "layer": "L1",
+        "owner": "hcm",
+        "since": "2026-12-17"
+      },
       "skill_service": {
         "domain": "D10",
         "layer": "L1",
         "owner": "hcm",
         "since": "2026-12-09"
+      },
+      "sod_service": {
+        "domain": "P02",
+        "layer": "L0",
+        "owner": "security",
+        "since": "2026-12-25"
       },
       "sourcing": {
         "domain": "D02",
@@ -2230,7 +2603,7 @@
       },
       "subflow": {
         "domain": "X1",
-        "layer": "L0",
+        "layer": "L1",
         "owner": "platform",
         "since": "2026-12-05"
       },
@@ -2239,6 +2612,12 @@
         "layer": "L0",
         "owner": "platform",
         "since": "2026-12-05"
+      },
+      "summary_report_service": {
+        "domain": "P05",
+        "layer": "L0",
+        "owner": "report",
+        "since": "2026-12-25"
       },
       "supplier": {
         "domain": "D02",
@@ -2354,6 +2733,12 @@
         "owner": "platform",
         "since": "2026-12-05"
       },
+      "verification_adapter": {
+        "domain": "P04",
+        "layer": "L0",
+        "owner": "integration",
+        "since": "2026-12-25"
+      },
       "view_config": {
         "domain": "P06",
         "layer": "L0",
@@ -2419,18 +2804,6 @@
         "layer": "L0",
         "owner": "platform",
         "since": "2026-12-05"
-      },
-      "resource_capability_guard": {
-        "domain": "D10",
-        "layer": "L1",
-        "owner": "hcm",
-        "since": "2026-12-17"
-      },
-      "skill": {
-        "domain": "D10",
-        "layer": "L1",
-        "owner": "hcm",
-        "since": "2026-12-17"
       }
     },
     "schema_domain_exceptions": [
@@ -2588,7 +2961,24 @@
           "^write_scope_(auditor|mode)$",
           "^computation_service$",
           "^business_object_names$",
-          "^inventory_document_sequence$"
+          "^inventory_document_sequence$",
+          "^rule_custom_field_service$",
+          "^rule_config_semantic_guard$",
+          "^rule_simulate_service$",
+          "^line_type_service$",
+          "^sales_config_guard_",
+          "^attribute_lint_service$",
+          "^item_group_attribute_service$",
+          "^data_scope_resolver$",
+          "^sod_service$",
+          "^review_finding_service$",
+          "^verification_adapter$",
+          "^external_transaction_service$",
+          "^summary_report_service$",
+          "^document_state_service$",
+          "^policy_decision_service$",
+          "^policy_engine_service$",
+          "^budget_limit_service$"
         ],
         "may_import": [
           "L0"
@@ -2606,10 +2996,11 @@
           "case_*",
           "change_*",
           "rule_*",
+          "rule_?!package_delivery_service$",
           "task_*"
         ],
         "module_patterns": [
-          "^org_(service|function|scope|admin_scope|context|party_mirror)",
+          "^org_(service|function|scope|admin_scope|context|party_mirror|hierarchy|role|classification|adjustment|masterdata_write_guard|projection_guard)",
           "^org_membership_projection_service$",
           "^security_member_exception_service$",
           "^party_scope_service",
@@ -2628,7 +3019,7 @@
           "^performance_",
           "^calibration_",
           "^automation_task",
-          "^rule_",
+          "^rule_(?!custom_field_service$|config_semantic_guard$|simulate_service$)",
           "^employee_service",
           "^employee_compliance_service",
           "^compliance_record_service$",
@@ -2667,7 +3058,6 @@
           "^security_access",
           "^classification_review",
           "^person_credential_service$",
-          "^line_type_service$",
           "^master_data_change_service$",
           "^resource_matching_service$",
           "^reverse_policy_service$",
@@ -2678,8 +3068,6 @@
           "^fulfillment_templates$",
           "^service_acceptance_facts$",
           "^commitment_policies$",
-          "^sales_config_guard_service$",
-          "^sales_config_guard_interceptor$",
           "^org_admin_guard",
           "^type_definition_guard_interceptor$",
           "^signature",
@@ -2693,7 +3081,22 @@
           "^offer_service$",
           "^skill_",
           "^expense_",
-          "^resource_capability_guard$"
+          "^resource_capability_guard$",
+          "^position_hierarchy_service$",
+          "^effect_adapters$",
+          "^effect_execution_service$",
+          "^fleet_rollout_service$",
+          "^governance_authorization$",
+          "^package_registry_service$",
+          "^master_data_seed_service$",
+          "^agent_governance_service$",
+          "^automation_governance_service$",
+          "^release_flag_service$",
+          "^subflow_template_store$",
+          "^subflow_engine$",
+          "^subflow_metrics$",
+          "^shared_service_",
+          "^payment_shared_service_adapter$"
         ],
         "may_import": [
           "L0",
@@ -2718,7 +3121,7 @@
           "^party_",
           "^customer_account",
           "^vendor_account",
-          "^item_",
+          "^item_(?!group_attribute_service$)",
           "^item_structure",
           "^variant_item",
           "^work_definition",
@@ -2731,7 +3134,7 @@
           "^location",
           "^tax_guard",
           "^address_derive",
-          "^attribute_",
+          "^attribute_(?!lint_service$)",
           "^master_data_merge",
           "^configuration_guard_service$",
           "^customer_sales_org_",
@@ -2745,7 +3148,8 @@
           "^configuration_match_service$",
           "^configuration_guard_interceptor$",
           "^serial_tracking_guard_interceptor$",
-          "^work_order_completion$"
+          "^work_order_completion$",
+          "^masterdata_snapshot_service$"
         ],
         "may_import": [
           "L0",
@@ -2880,7 +3284,10 @@
           "^quality_",
           "^payment_term_",
           "^grir_accrual_service$",
-          "^grir_accrual_actions$"
+          "^grir_accrual_actions$",
+          "^inspection_characteristic_service$",
+          "^sampling_policy_service$",
+          "^allocation_service$"
         ],
         "may_import": [
           "L0",

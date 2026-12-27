@@ -1057,6 +1057,19 @@ rules:
           required: true
           placeholder: 请填写红冲原因
 
+  # [DTBO-17 D3-a 2026-12-26] 开票日期默认当天：由 customer_invoice_actions
+  # 7 个建单 handler 入口的 `_apply_invoice_defaults`（apply_defaults 挂载）
+  # 执行，替代原 7 处 `payload.setdefault('invoice_date', today_str())`。
+  - id: default_customer_invoice_date_today
+    name: 开票日期默认当天
+    type: default
+    target_fields: [invoice_date]
+    source_type: pseudo
+    source_value: "$today"
+    condition: ""
+    apply_mode: fill_if_empty
+    priority: 10
+
 # 逆向声明（平台统一逆向引擎）：红冲 = 建红字发票 + 回滚开票进度 +
 # 取消原期次 + 写反向事实边 + 重算订单开票状态，由 reversal_orchestrator
 # 按固定 7 步执行（自持事务，调用方只预取号）。

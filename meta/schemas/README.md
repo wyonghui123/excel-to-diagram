@@ -93,6 +93,16 @@
 
 详见 `docs/superpowers/specs/2026-10-02-rule-model-spec.md` §7A「分层归属」。
 
+## 状态机与草稿态声明规范（DTBO-15 降级条文，零代码）
+
+> 来源：DTBO spec（`docs/specs/spec-domain-transaction-bo-ssot-2026-12-24.md`）§13.11.1 裁决 ——
+> 草稿不是新机制，是既有声明语义的用法约定，不设独立 gate。
+
+1. **草稿态声明**：对象 status 字段的 `enum_values` 中，草稿态用 `category: draft` 标注，并配 `is_initial: true`（参考 [sales_order.yaml](./sales_order.yaml) `draft` → `category: draft` / `is_initial: true`）。
+2. **词表不混用**：顶层 `states:` 段的 `category` 词表只允许 `initial / normal / terminal / system`（`meta/core/state_machine_contract.py` 校验）；`draft / active / inactive` 是字段 `enum_values` 的展示/语义分类，两套词表不要互换。
+3. **统计口径**：`category: draft` 的草稿态记录不进业务统计口径（统计/报表默认排除草稿态，除非调用方显式声明包含草稿）。
+4. **既有守卫**：state guard 按 `is_initial` / `category=initial` 判初始态（含 `draft` 兜底，见 `meta/tests/service/state/test_state_guard_all.py`）；DTBO-03 状态机契约守卫（无出边须标 `category: terminal`）。
+
 ## 层级关系（产品版本维度链）
 
 ```

@@ -297,9 +297,9 @@ class MetaDefaultRule(MetaRule):
     """
     rule_type: RuleType = field(default=RuleType.DEFAULT)
 
-    # 取值来源（对标 EBS Source 四类）
-    source_type: str = "constant"    # constant / field / cross_object / expression
-    source_value: str = ""           # 常量字面量 / 同对象字段id / 跨对象表达式 / 表达式
+    # 取值来源（对标 EBS Source 四类；pseudo 为 DTBO-17 D2 增补）
+    source_type: str = "constant"    # constant / field / cross_object / expression / pseudo
+    source_value: str = ""           # 常量字面量 / 同对象字段id / 跨对象表达式 / 表达式 / $伪变量
 
     # 覆盖语义（C3）：目标字段为空才填 vs 无条件覆盖
     apply_mode: str = "fill_if_empty"   # fill_if_empty / override

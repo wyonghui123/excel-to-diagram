@@ -32,16 +32,20 @@ states:
     label: 遗失
     category: terminal
     seq: 4
-state_field_policies:
-  expired:
-    id: expired
-    readonly: [person_id, id_type, id_number, issuing_country, issue_date]
-  revoked:
-    id: revoked
-    readonly: [person_id, id_type, id_number, issuing_country, issue_date]
-  lost:
-    id: lost
-    readonly: [person_id, id_type, id_number, issuing_country, issue_date]
+field_policies:
+- id: expired
+  fields: [person_id, id_type, id_number, issuing_country, issue_date]
+  when: {state: [expired]}
+  effect: readonly
+- id: revoked
+  fields: [person_id, id_type, id_number, issuing_country, issue_date]
+  when: {state: [revoked]}
+  effect: readonly
+- id: lost
+  fields: [person_id, id_type, id_number, issuing_country, issue_date]
+  when: {state: [lost]}
+  effect: readonly
+
 
 semantics:
   meaning: 人员证件

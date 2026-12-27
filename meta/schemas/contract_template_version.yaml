@@ -261,10 +261,12 @@ ui_view_config:
     showRelations: true
 
 # [B8 2026-12-16] 状态×字段策略：非初始态锁定关键身份字段（编号/业务日期/主体/金额）
-state_field_policies:
-  published:
-    id: published
-    readonly: [template_id, version_no]
-  retired:
-    id: retired
-    readonly: [template_id, version_no]
+field_policies:
+- id: published
+  fields: [template_id, version_no]
+  when: {state: [published]}
+  effect: readonly
+- id: retired
+  fields: [template_id, version_no]
+  when: {state: [retired]}
+  effect: readonly

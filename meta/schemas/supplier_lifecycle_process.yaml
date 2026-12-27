@@ -546,37 +546,48 @@ transitions:
   - {action: cancel, description: 取消, from: [draft, invited, in_progress, submitted, in_review], to: cancelled, permission: "supplier_lifecycle_process:cancel"}
   - {action: expire, description: 失效, from: [in_review], to: expired, permission: "supplier_lifecycle_process:update"}
 
-state_field_policies:
-  draft:
-    id: draft
-    readonly: [process_no, document_type_id, decision, decided_at, closed_at]
-  invited:
-    id: invited
-    readonly: [process_no, document_type_id, decision, decided_at, closed_at]
-  in_progress:
-    id: in_progress
-    readonly: [process_no, document_type_id, decision, decided_at, closed_at]
-  submitted:
-    id: submitted
-    readonly: [process_no, document_type_id, decision, decided_at, closed_at]
-  in_review:
-    id: in_review
-    readonly: [process_no, document_type_id, decision, subject_party_id, relation_id, vendor_account_id, category_id, org_id, valid_from, valid_to, decided_at, closed_at]
-  approved:
-    id: approved
-    readonly: [process_no, document_type_id, decision, subject_party_id, relation_id, vendor_account_id, category_id, org_id, valid_from, valid_to, decided_at]
-  rejected:
-    id: rejected
-    readonly: [process_no, document_type_id, decision, decided_at, closed_at]
-  completed:
-    id: completed
-    readonly: [process_no, document_type_id, decision, subject_party_id, relation_id, vendor_account_id, category_id, org_id, valid_from, valid_to, decided_at, closed_at]
-  cancelled:
-    id: cancelled
-    readonly: [process_no, document_type_id, decision, closed_at]
-  expired:
-    id: expired
-    readonly: [process_no, document_type_id, decision, closed_at]
+field_policies:
+- id: draft
+  fields: [process_no, document_type_id, decision, decided_at, closed_at]
+  when: {state: [draft]}
+  effect: readonly
+- id: invited
+  fields: [process_no, document_type_id, decision, decided_at, closed_at]
+  when: {state: [invited]}
+  effect: readonly
+- id: in_progress
+  fields: [process_no, document_type_id, decision, decided_at, closed_at]
+  when: {state: [in_progress]}
+  effect: readonly
+- id: submitted
+  fields: [process_no, document_type_id, decision, decided_at, closed_at]
+  when: {state: [submitted]}
+  effect: readonly
+- id: in_review
+  fields: [process_no, document_type_id, decision, subject_party_id, relation_id, vendor_account_id, category_id, org_id, valid_from, valid_to, decided_at, closed_at]
+  when: {state: [in_review]}
+  effect: readonly
+- id: approved
+  fields: [process_no, document_type_id, decision, subject_party_id, relation_id, vendor_account_id, category_id, org_id, valid_from, valid_to, decided_at]
+  when: {state: [approved]}
+  effect: readonly
+- id: rejected
+  fields: [process_no, document_type_id, decision, decided_at, closed_at]
+  when: {state: [rejected]}
+  effect: readonly
+- id: completed
+  fields: [process_no, document_type_id, decision, subject_party_id, relation_id, vendor_account_id, category_id, org_id, valid_from, valid_to, decided_at, closed_at]
+  when: {state: [completed]}
+  effect: readonly
+- id: cancelled
+  fields: [process_no, document_type_id, decision, closed_at]
+  when: {state: [cancelled]}
+  effect: readonly
+- id: expired
+  fields: [process_no, document_type_id, decision, closed_at]
+  when: {state: [expired]}
+  effect: readonly
+
 
 indexes:
   - fields: [process_no]

@@ -10,7 +10,8 @@
   · 不再自行按 `approval_meta_loader` 拼 approver 规则；
   · 不再在业务侧直查 `employees.manager_employee_id` 生成审批链；
   · `close_open_tasks` 在 strict 模式下吞掉的异常会转为
-    ``ExpenseError('expense_approval_task_failed')`` 由调用方事务回滚。
+    ``DomainError('expense_approval_task_failed')`` 由调用方事务回滚
+    （T19：不再依赖 D14 expense_common 的 ExpenseError）。
 
 兼容说明：当运行库完全未配置任何 active 审批策略（旧库/最小测试夹具）时，
 `resolve_approval_plan` 以历史“有经理则待审批、无经理则免审批”的兼容计划返回，
@@ -99,7 +100,7 @@ def create_approval_task(ds, object_type: str, object_id: Any,
     """幂等创建审批任务（委托平台 ApprovalTaskService）。
 
     strict=True（配置了平台审批策略）时不再吞异常，抛
-    ``ExpenseError('expense_approval_task_failed')`` 由调用方事务回滚。
+    ``DomainError('expense_approval_task_failed')`` 由调用方事务回滚。
     """
     try:
         from meta.services.approval_task_service import ApprovalTaskService
@@ -111,9 +112,9 @@ def create_approval_task(ds, object_type: str, object_id: Any,
             origin_key=origin_key or '%s:%s' % (object_type, object_id))
     except Exception as exc:  # noqa: BLE001
         if strict:
-            from meta.services.expense_common import ExpenseError
-            raise ExpenseError('expense_approval_task_failed',
-                               '创建审批任务失败: %s' % exc, 500)
+            from meta.core.domain_error import DomainError
+            raise DomainError('expense_approval_task_failed',
+                              '创建审批任务失败: %s' % exc, 500)
         return None
 
 
@@ -130,9 +131,9 @@ def close_open_tasks(ds, object_type: str, object_id: Any,
             actor=str(actor_label(actor) or 'system'))
     except Exception as exc:  # noqa: BLE001
         if strict:
-            from meta.services.expense_common import ExpenseError
-            raise ExpenseError('expense_approval_task_failed',
-                               '关闭审批任务失败: %s' % exc, 500)
+            from meta.core.domain_error import DomainError
+            raise DomainError('expense_approval_task_failed',
+                              '关闭审批任务失败: %s' % exc, 500)
         return 0
 
 

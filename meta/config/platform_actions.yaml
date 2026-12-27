@@ -1,0 +1,756 @@
+# [DTBO-13 2026-12-26] 组合根平台级 Action 声明（不属于任何 BO 对象）。
+# 键集与 BO YAML `action_runtime` 同构（meta/core/action_runtime_loader.py ALLOWED_ITEM_KEYS）；
+# 注册顺序：本文件 → meta/schemas/*.yaml 的 action_runtime → bo_action_registrations.py 剩余 Python 块。
+version: 1
+spec: docs/specs/spec-domain-transaction-bo-ssot-2026-12-24.md
+actions:
+  # ---- 批 A: v3.4 Function（4 个纯查询工具） ----
+  - action_ref: function.value_help.resolve
+    handler: meta.services.function_value_help_resolve:function_value_help_resolve_handler
+    description: '[Function] 解析 value_help 值的显示信息 (display/code)'
+    object_type: '*'
+    category: value_help
+    governance: none
+    input_schema:
+      type: object
+      required:
+        - source_type
+        - source_id
+        - value
+      properties:
+        source_type:
+          type: string
+          enum:
+            - enum
+            - bo
+            - custom
+        source_id:
+          type: string
+        value: {}
+        value_field:
+          type: string
+          default: id
+        display_field:
+          type: string
+          default: name
+        code_field:
+          type: string
+          default: code
+    requires_auth: true
+    idempotent: true
+    operation_type: function
+    cacheable: true
+    cache_ttl: 60
+
+  - action_ref: function.aggregate.query
+    handler: meta.services.function_aggregate:function_aggregate_query_handler
+    description: '[Function] 查询聚合表数据'
+    object_type: aggregate
+    category: stats
+    governance: none
+    input_schema:
+      type: object
+      required:
+        - aggregate_id
+      properties:
+        aggregate_id:
+          type: string
+        filters:
+          type: object
+        order_by:
+          type: string
+        limit:
+          type: integer
+          default: 1000
+          maximum: 10000
+    requires_auth: true
+    idempotent: true
+    operation_type: function
+    cacheable: true
+    cache_ttl: 30
+
+  - action_ref: function.aggregate.refresh
+    handler: meta.services.function_aggregate:function_aggregate_refresh_handler
+    description: '[Function] 刷新聚合表 (admin 限定, 注意: 实际是写操作, 标为 function 仅因 aggregate 域)'
+    object_type: aggregate
+    category: stats
+    governance: audit
+    input_schema:
+      type: object
+      required:
+        - aggregate_id
+      properties:
+        aggregate_id:
+          type: string
+        force:
+          type: boolean
+          default: true
+    requires_auth: true
+    requires_admin: true
+    idempotent: false
+    operation_type: function
+    cacheable: false
+
+  - action_ref: function.subscription.list
+    handler: meta.services.function_subscription_list:function_subscription_list_handler
+    description: '[Function] 列出当前用户的订阅 (可选 object_type 过滤)'
+    object_type: change_subscription
+    category: notification
+    governance: none
+    input_schema:
+      type: object
+      properties:
+        object_type:
+          type: string
+    requires_auth: true
+    idempotent: true
+    operation_type: function
+    cacheable: false
+
+  # ---- 批 B: 枚举类型 CRUD + 拆分/分摊（5 个写操作） ----
+  - action_ref: enum_type.create
+    handler: meta.services.enum_type_crud:enum_type_create_handler
+    description: 创建业务枚举类型 (admin 限定, 不允许 system 类别)
+    object_type: enum_type
+    category: metadata
+    governance: audit
+    input_schema:
+      type: object
+      required:
+        - id
+        - name
+      properties:
+        id:
+          type: string
+          minLength: 1
+        name:
+          type: string
+          minLength: 1
+        category:
+          type: string
+          enum:
+            - business
+          default: business
+        mutability:
+          type: string
+          enum:
+            - extensible
+            - frozen
+          default: extensible
+        dimension_schema:
+          type: object
+        description:
+          type: string
+    requires_auth: true
+    requires_admin: true
+    idempotent: false
+
+  - action_ref: enum_type.update
+    handler: meta.services.enum_type_crud:enum_type_update_handler
+    description: 更新业务枚举类型 (admin 限定, system 不可改)
+    object_type: enum_type
+    category: metadata
+    governance: audit
+    input_schema:
+      type: object
+      required:
+        - id
+      properties:
+        id:
+          type: string
+        name:
+          type: string
+        mutability:
+          type: string
+          enum:
+            - extensible
+            - frozen
+        dimension_schema:
+          type: object
+        description:
+          type: string
+    requires_auth: true
+    requires_admin: true
+    idempotent: true
+
+  - action_ref: enum_type.delete
+    handler: meta.services.enum_type_crud:enum_type_delete_handler
+    description: 删除业务枚举类型 (admin 限定, 仅当无 enum_values 时)
+    object_type: enum_type
+    category: metadata
+    governance: audit
+    input_schema:
+      type: object
+      required:
+        - id
+      properties:
+        id:
+          type: string
+    requires_auth: true
+    requires_admin: true
+    idempotent: false
+
+  - action_ref: allocation.apply
+    handler: meta.services.allocation_apply:allocation_apply_handler
+    description: 把父行的量按权重守恒地分摊到已有 N 个子行 (Σ子行=父行)
+    object_type: '*'
+    category: allocation
+    governance: audit
+    input_schema:
+      type: object
+      required:
+        - parent_id
+        - target_object
+        - target_field
+      properties:
+        parent_id:
+          type: integer
+        target_object:
+          type: string
+        target_field:
+          type: string
+        source_field:
+          type: string
+        fk_field:
+          type: string
+        parent_object:
+          type: string
+        scale:
+          type: integer
+        weights:
+          type: array
+        allocation_rule_id:
+          type: integer
+        basis_field:
+          type: string
+        group_by:
+          type: string
+        rounding:
+          type: string
+        floor:
+          type: number
+        persist_result:
+          type: boolean
+        document_type:
+          type: string
+        charge_source:
+          type: string
+        source_document_type:
+          type: string
+        source_document_id:
+          type: integer
+        target:
+          type: string
+        currency:
+          type: string
+    requires_auth: true
+    requires_admin: true
+    idempotent: false
+
+  - action_ref: allocation.split
+    handler: meta.services.allocation_apply:allocation_split_handler
+    description: 把父行的量守恒地拆分成 N 个新建子行 (Σ新行=父行)
+    object_type: '*'
+    category: allocation
+    governance: audit
+    input_schema:
+      type: object
+      required:
+        - parent_id
+        - target_object
+        - target_field
+      properties:
+        parent_id:
+          type: integer
+        target_object:
+          type: string
+        target_field:
+          type: string
+        source_field:
+          type: string
+        fk_field:
+          type: string
+        parent_object:
+          type: string
+        scale:
+          type: integer
+        weights:
+          type: array
+        split_count:
+          type: integer
+        template:
+          type: object
+    requires_auth: true
+    requires_admin: true
+    idempotent: false
+
+  # ---- 批 C: 运维 / 订阅 / 版本 / 金额重算（5 个动作） ----
+  - action_ref: audit.retry
+    handler: meta.services.audit_retry:audit_retry_handler
+    description: 重试失败的审计日志记录（管理员）
+    object_type: audit_log
+    category: ops
+    governance: none
+    input_schema:
+      type: object
+      required:
+        - record_id
+      properties:
+        record_id:
+          type: integer
+    requires_auth: true
+    requires_admin: true
+    idempotent: false
+
+  - action_ref: audit.export
+    handler: meta.services.audit_export:audit_export_handler
+    description: 导出审计日志为 xlsx/csv 文件（管理员, [DECORATIVE] v3.1 文件流）
+    object_type: audit_log
+    category: ops
+    governance: none
+    input_schema:
+      type: object
+      properties:
+        action:
+          type: string
+        object_type:
+          type: string
+        user_name:
+          type: string
+        start_date:
+          type: string
+          format: date
+        end_date:
+          type: string
+          format: date
+        format:
+          type: string
+          enum:
+            - xlsx
+            - csv
+          default: xlsx
+    requires_auth: true
+    requires_admin: true
+    idempotent: true
+
+  - action_ref: subscription.create
+    handler: meta.services.subscription_create:subscription_create_handler
+    description: 创建对象变更通知订阅（websocket/webhook）
+    object_type: change_subscription
+    category: notification
+    governance: audit
+    input_schema:
+      type: object
+      required:
+        - object_type
+      properties:
+        object_type:
+          type: string
+        event_types:
+          type: array
+          items:
+            type: string
+            enum:
+              - created
+              - updated
+              - deleted
+        channel:
+          type: string
+          enum:
+            - websocket
+            - webhook
+          default: websocket
+        webhook_url:
+          type: string
+        webhook_secret:
+          type: string
+        filter_condition:
+          type: object
+    requires_auth: true
+    idempotent: false
+
+  - action_ref: version.clear_other_current
+    handler: meta.services.action_handlers:clear_other_current_versions_handler
+    description: 清除同产品下其他版本的 is_current 标志 (set_current action 的 trigger)
+    object_type: version
+    category: business
+    governance: audit
+    requires_auth: true
+    idempotent: true
+    visibility: internal
+
+  - action_ref: amount.recalc
+    handler: meta.services.amount_recalc_service:amount_recalc_handler
+    description: 按当前数据重算单据金额并落库（销售订单 / 采购订单 / 采购发票 / 销售发票）
+    object_type: '*'
+    category: amount
+    governance: audit
+    input_schema:
+      type: object
+      required:
+        - object_type
+        - id
+      properties:
+        object_type:
+          type: string
+          enum:
+            - sales_order
+            - purchase_order
+            - vendor_invoice
+            - customer_invoice
+        id:
+          type: integer
+    output_schema:
+      type: object
+      properties:
+        success:
+          type: boolean
+        data:
+          type: object
+        message:
+          type: string
+    requires_auth: true
+    idempotent: true
+
+  # ---- 批 D: 项目结构基线 + 单据流 derive/reverse（4 个动作） ----
+  - action_ref: project_structure_baseline.check_drift
+    handler: meta.services.item_structure_baseline_service:check_drift_handler
+    description: 项目结构基线漂移检查（OK / DRIFT / STRUCTURE_MISSING）
+    object_type: project_structure_baseline
+    category: business
+    governance: none
+    permission: project_structure_baseline:check_drift
+    input_schema:
+      type: object
+      required:
+        - baseline_id
+      properties:
+        baseline_id:
+          type: integer
+        id:
+          type: integer
+    output_schema:
+      type: object
+      properties:
+        baseline_id:
+          type: integer
+        status:
+          type: string
+        structure_id:
+          type: integer
+        baseline_structure_id:
+          type: integer
+        baseline_hash:
+          type: string
+        current_hash:
+          type: string
+        captured_at:
+          type: string
+    requires_auth: true
+    idempotent: true
+
+  - action_ref: project_structure_baseline.refresh
+    handler: meta.services.item_structure_baseline_service:refresh_handler
+    description: 项目结构基线刷新（按当前结构重算哈希，幂等）
+    object_type: project_structure_baseline
+    category: business
+    governance: audit
+    permission: project_structure_baseline:refresh
+    input_schema:
+      type: object
+      required:
+        - baseline_id
+      properties:
+        baseline_id:
+          type: integer
+        id:
+          type: integer
+        note:
+          type: string
+    output_schema:
+      type: object
+      properties:
+        baseline_id:
+          type: integer
+        status:
+          type: string
+        structure_id:
+          type: integer
+        baseline_structure_id:
+          type: integer
+        baseline_hash:
+          type: string
+        current_hash:
+          type: string
+        captured_at:
+          type: string
+    requires_auth: true
+    idempotent: true
+
+  - action_ref: doc_flow.derive
+    handler: meta.services.doc_flow_action:doc_flow_derive_handler
+    description: 按单据流规则批量派生下游单据（幂等：重复执行返回 replayed）
+    object_type: '*'
+    category: doc_flow
+    governance: audit
+    input_schema:
+      type: object
+      required:
+        - rule_id
+        - sources
+      properties:
+        rule_id:
+          type: string
+        sources:
+          type: array
+          description: 源单 id 列表或 {source_id, source_item, quantity} 列表
+        target:
+          type: object
+          description: mode=create|append；append 时 data 为抬头覆写
+        head_overrides:
+          type: object
+    output_schema:
+      type: object
+      properties:
+        created:
+          type: array
+        replayed:
+          type: array
+        target_ids:
+          type: array
+        edge_ids:
+          type: array
+        totals:
+          type: object
+    requires_auth: false
+    idempotent: true
+    operation_type: action
+
+  - action_ref: doc_flow.reverse
+    handler: meta.services.doc_flow_action:doc_flow_reverse_handler
+    description: 补偿任务执行 E6 三档冲销 / 追加补偿（cancel|partial|update|compensate）
+    object_type: '*'
+    category: doc_flow
+    governance: audit
+    input_schema:
+      type: object
+      required:
+        - mode
+      properties:
+        mode:
+          type: string
+          enum:
+            - cancel
+            - partial
+            - update
+            - compensate
+            - none
+        edge_ids:
+          type: array
+        ref_id:
+          type: string
+        quantity:
+          type: number
+        return_rule_id:
+          type: string
+        target_data:
+          type: object
+    output_schema:
+      type: object
+      properties:
+        mode:
+          type: string
+        reversed_edge_ids:
+          type: array
+        created_edge_ids:
+          type: array
+        edge_ids:
+          type: array
+        replayed:
+          type: array
+        replay:
+          type: boolean
+    requires_auth: false
+    idempotent: true
+    operation_type: action
+
+  # ---- 批 6A: 用户认证（auth 4 个，DTBO-13 续批） ----
+  - action_ref: user.authenticate
+    handler: meta.services.user_authenticate:user_authenticate_handler
+    description: 用户登录认证
+    object_type: user
+    category: auth
+    governance: none
+    input_schema:
+      type: object
+      required:
+        - username
+        - password
+      properties:
+        username:
+          type: string
+          minLength: 1
+        password:
+          type: string
+          minLength: 1
+    output_schema:
+      type: object
+      properties:
+        token:
+          type: string
+        user:
+          type: object
+    requires_auth: false
+    idempotent: true
+
+  - action_ref: user.logout
+    handler: meta.services.user_logout:user_logout_handler
+    description: 用户登出（token 加入黑名单）
+    object_type: user
+    category: auth
+    governance: none
+    requires_auth: true
+    idempotent: true
+
+  - action_ref: user.get_current
+    handler: meta.services.user_get_current:user_get_current_handler
+    description: 获取当前登录用户信息
+    object_type: user
+    category: auth
+    governance: none
+    requires_auth: true
+    idempotent: true
+
+  - action_ref: user.change_password
+    handler: meta.services.user_change_password:user_change_password_handler
+    description: 修改当前用户密码
+    object_type: user
+    category: auth
+    governance: audit
+    input_schema:
+      type: object
+      required:
+        - old_password
+        - new_password
+      properties:
+        old_password:
+          type: string
+        new_password:
+          type: string
+          minLength: 6
+    requires_auth: true
+    idempotent: false
+
+  # ---- 批 6B: 个人资料 / 管理员重置密码 ----
+  - action_ref: user.update_profile
+    handler: meta.services.user_update_profile:user_update_profile_handler
+    description: 更新当前用户个人信息（display_name/email/locale/timezone 等）
+    object_type: user
+    category: profile
+    governance: audit
+    input_schema:
+      type: object
+      properties:
+        display_name:
+          type: string
+        email:
+          type: string
+          format: email
+        locale:
+          type: string
+        timezone:
+          type: string
+        date_style:
+          type: string
+        time_style:
+          type: string
+        hour_cycle:
+          type: string
+    requires_auth: true
+    idempotent: true
+
+  - action_ref: user.reset_password
+    handler: meta.services.user_reset_password:user_reset_password_handler
+    description: 管理员重置指定用户密码（强制 must_change_password=1）
+    object_type: user
+    category: auth
+    governance: audit
+    input_schema:
+      type: object
+      required:
+        - user_id
+        - new_password
+      properties:
+        user_id:
+          type: integer
+        new_password:
+          type: string
+          minLength: 6
+    output_schema:
+      type: object
+      properties:
+        user_id:
+          type: integer
+        must_change_password:
+          type: boolean
+    requires_auth: true
+    requires_admin: true
+    idempotent: true
+    visibility: important
+
+  # ---- 批 6C: CRUD 批量入口（object_type='*' 跨对象复用） ----
+  - action_ref: batch_save
+    handler: meta.services.draft_batch_save:batch_save_handler
+    description: 草稿批量保存（支持 is_new/create+update）
+    object_type: '*'
+    category: crud
+    governance: audit
+    reason: 通用批量入口，跨对象复用，需在组合根统一校验 object_type 并调用 BO 批量保存
+    input_schema:
+      type: object
+      required:
+        - object_type
+        - drafts
+      properties:
+        object_type:
+          type: string
+        drafts:
+          type: array
+          items:
+            type: object
+            properties:
+              row_id:
+                type:
+                  - string
+                  - integer
+              is_new:
+                type: boolean
+              fields:
+                type: object
+    requires_auth: true
+    idempotent: false
+
+  - action_ref: batch_delete
+    handler: meta.services.batch_delete:batch_delete_handler
+    description: 批量删除（任意 object_type, 与 batch_save 对称）
+    object_type: '*'
+    category: crud
+    governance: audit
+    reason: 通用批量入口，跨对象复用，需在组合根统一校验 object_type 并执行强制/级联删除策略
+    input_schema:
+      type: object
+      required:
+        - object_type
+        - ids
+      properties:
+        object_type:
+          type: string
+        ids:
+          type: array
+          items:
+            type: integer
+        force:
+          type: boolean
+          default: false
+    requires_auth: true
+    idempotent: false

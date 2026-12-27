@@ -45,6 +45,7 @@ action_runtime:
   - action_ref: expense_document_verification.upsert
     handler: meta.services.expense_document_service:upsert_verification_handler
     description: 票据查验结果幂等落库（适配器回执）
+    reason: 需按附件/报销行幂等合并适配器回执落库，非通用 CRUD
     permission: expense_document_verification:create
     governance: audit
     idempotent: true

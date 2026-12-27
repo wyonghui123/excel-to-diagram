@@ -1175,18 +1175,19 @@ document:
   state_field: status
 
 # [p2 B9.3 2026-12-16] 业务对象状态×字段策略：非初始态锁定身份/分类字段
-state_field_policies:
-  active:
-    id: active
-    readonly: [code, name, item_type, base_uom, structure_role]
-  frozen:
-    id: frozen
-    readonly: [code, name, item_type, base_uom, structure_role]
-  inactive:
-    id: inactive
-    readonly: [code, name, item_type, base_uom, structure_role]
-
-# [P3-2b 2026-11-23] 动作级迁移单一真源（spec §14）：由下方 rules 派生（批量）。
+field_policies:
+- id: active
+  fields: [code, name, item_type, base_uom, structure_role]
+  when: {state: [active]}
+  effect: readonly
+- id: frozen
+  fields: [code, name, item_type, base_uom, structure_role]
+  when: {state: [frozen]}
+  effect: readonly
+- id: inactive
+  fields: [code, name, item_type, base_uom, structure_role]
+  when: {state: [inactive]}
+  effect: readonly
 states:
   - code: draft
     label: "草稿"

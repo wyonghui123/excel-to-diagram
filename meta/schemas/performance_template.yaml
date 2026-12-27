@@ -264,6 +264,30 @@ fields:
       meaning: 记录更新时间
       audit_field: true
 
+# [DTBO-17 T5 batch4 2026-12-26] 评估模板默认值声明化：由
+# performance_admin_service.create_template 入口的 `_apply_template_defaults`
+# （apply_defaults 挂载）执行，替代原 2 处 `payload.setdefault(...)`。
+rules:
+  - id: default_performance_template_type
+    name: 模板类型默认年度
+    type: default
+    target_fields: [template_type]
+    source_type: constant
+    source_value: ANNUAL
+    condition: ""
+    apply_mode: fill_if_empty
+    priority: 10
+
+  - id: default_performance_template_calc_method
+    name: 计分方式默认加权平均
+    type: default
+    target_fields: [calc_method]
+    source_type: constant
+    source_value: WEIGHTED_AVERAGE
+    condition: ""
+    apply_mode: fill_if_empty
+    priority: 10
+
 indexes:
   - fields: [code]
     unique: true

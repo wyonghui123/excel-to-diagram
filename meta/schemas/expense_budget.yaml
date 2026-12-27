@@ -66,6 +66,7 @@ action_runtime:
   - action_ref: expense_budget.create
     handler: meta.services.expense_budget_service:create_budget_handler
     description: 新建费用预算
+    reason: 需校验预算编码唯一性并初始化预算额度与期间，非通用 CRUD
     permission: expense_budget:create
     governance: audit
     idempotent: false
@@ -77,6 +78,7 @@ action_runtime:
   - action_ref: expense_budget.update
     handler: meta.services.expense_budget_service:update_budget_handler
     description: 修改费用预算
+    reason: 需校验预算生效状态与已占用额度约束，非通用 CRUD
     permission: expense_budget:update
     governance: audit
     idempotent: true
@@ -87,6 +89,7 @@ action_runtime:
   - action_ref: expense_budget.delete
     handler: meta.services.expense_budget_service:delete_budget_handler
     description: 删除费用预算
+    reason: 需校验无预算占用/关联申请后级联清理，非通用 CRUD
     permission: expense_budget:delete
     governance: audit
     idempotent: true
@@ -97,6 +100,7 @@ action_runtime:
   - action_ref: expense_budget.activate
     handler: meta.services.expense_budget_service:activate_budget_handler
     description: 生效草稿费用预算
+    reason: 需校验预算期间与额度完整并推进草稿→生效，非通用状态推进
     permission: expense_budget:update
     governance: audit
     idempotent: true
@@ -107,6 +111,7 @@ action_runtime:
   - action_ref: expense_budget.close
     handler: meta.services.expense_budget_service:close_budget_handler
     description: 关闭生效中费用预算
+    reason: 需校验无未结占用并联动预算状态，非通用状态推进
     permission: expense_budget:update
     governance: audit
     idempotent: true

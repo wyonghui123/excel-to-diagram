@@ -35,6 +35,12 @@ from meta.core import rule_atoms
 from meta.core.cross_object_resolver import build_cross_object_locals
 from meta.core.rule_action_matrix import BLOCK, HOLD, WARN_ACK
 from meta.core.rule_provider import get_rule_provider
+from meta.core.pseudo_variables import (
+    PSEUDO_VARIABLES,
+    PseudoVariableResolver,
+    resolve_pseudo_variable,
+    user_context_from_dict,
+)
 from meta.core.rule_type_registry import get_rule_type_spec
 from meta.core.state_side_effects import apply_state_side_effects
 
@@ -166,11 +172,15 @@ class RuleContext:
     
     def __init__(self, meta_object: MetaObject, data: Dict[str, Any],
                  original_data: Optional[Dict[str, Any]] = None,
-                 data_source: Any = None):
+                 data_source: Any = None,
+                 user_context: Optional[Dict[str, Any]] = None):
         self.meta_object = meta_object
         self.data = data
         self.original_data = original_data or {}
         self.data_source = data_source
+        # [DTBO-17 D2 2026-12-26] 用户上下文：pseudo 取值（$user.id/$user.name）
+        # 优先消费；未传入时 DefaultExecutor 回退 current_user() 兜底。
+        self.user_context = user_context
         self.changed_fields: List[str] = []
         # [规则模型 T-08/T-09 2026-10-03] 属性确定规则所需的状态
         # auto_filled_fields: 由 DEFAULT 规则写入的字段集合（用于 RECOMPUTE_CLEAR 只清自动值）
@@ -885,6 +895,13 @@ class DefaultExecutor(RuleExecutor):
         "not_first_match", "no_value",
     )
 
+    def __init__(self, pseudo_resolver: Optional[PseudoVariableResolver] = None):
+        super().__init__()
+        # [DTBO-17 D2 2026-12-26] pseudo 取值：resolver 由 RuleEngine 注入
+        # （与 data_source 同路）；未注入时用无 user 上下文的缺省实例
+        # （$user.* 解析为空串，$today/$now/$uuid 不受影响）。
+        self._pseudo = pseudo_resolver or PseudoVariableResolver()
+
     def _do_execute(self, rule: MetaRule, context: RuleContext) -> RuleResult:
         if not isinstance(rule, MetaDefaultRule):
             return RuleResult(
@@ -1002,11 +1019,33 @@ class DefaultExecutor(RuleExecutor):
         if source_type == "field":
             return context.get_field_value(raw)
 
+        if source_type == "pseudo":
+            # [DTBO-17 D2 2026-12-26] $today/$now/$user.id/$user.name/$uuid；
+            # user 上下文优先取 RuleContext 透传，缺省回退线程局部/请求上下文
+            # （与 audit 用户同源），无上下文时 $user.* 解析为空串。
+            user_ctx = user_context_from_dict(
+                getattr(context, "user_context", None)
+                or DefaultExecutor._fallback_user_context())
+            return resolve_pseudo_variable(str(raw), user_ctx)
+
         if source_type in ("expression", "cross_object"):
             return ExpressionEvaluator.evaluate(raw, context)
 
         logger.warning("DefaultExecutor unknown source_type '%s' on rule %s", source_type, rule.id)
         return None
+
+    @staticmethod
+    def _fallback_user_context() -> Dict[str, Any]:
+        """pseudo 取值的兜底用户上下文（与 audit 用户同源）。
+
+        优先级：``meta.core.user_context.current_user()``（flask 请求 →
+        后台线程局部）；都无则空 dict（未登录）。导入失败不影响主流程。
+        """
+        try:
+            from meta.core.user_context import current_user as _cu
+            return _cu() or {}
+        except Exception:  # noqa: BLE001 - 无 flask/线程上下文时静默兜底
+            return {}
 
     @staticmethod
     def _literal(raw: str) -> Any:
@@ -1935,7 +1974,8 @@ class RuleEngine:
         self.trigger_executor = TriggerExecutor()
         self.derivation_executor = DerivationExecutor(data_source)
         # [规则模型 T-07 2026-10-03] 属性确定（默认值）规则执行器
-        self.default_executor = DefaultExecutor()
+        # [DTBO-17 D2 2026-12-26] 注入 pseudo 解析器（$today 等取值）
+        self.default_executor = DefaultExecutor(PseudoVariableResolver())
         # [R3a 2026-11-21] 锚点策略执行器（§4.3）
         self.anchor_policy_executor = AnchorPolicyExecutor()
         # [R3c 2026-11-21] 数量上限执行器（§4.3）
@@ -2192,8 +2232,15 @@ class RuleEngine:
         """
         rules = [r for r in get_rule_provider().get_default_rules(meta_object)
                  if getattr(r, 'enabled', True)]
+        # [DTBO-17 D1 2026-12-26] 触发陷阱修复：BEFORE_SAVE 是 DEFAULT 规则的
+        # 缺省 triggers 且历史上唯一被执行的时机，故在此视为通配 —— 声明
+        # triggers=[before_create]/[before_update] 的规则在对应挂载点也能命中，
+        # 同时保留 before_save 规则跨 create/update 两挂载点的既有行为。
         if trigger is not None:
-            rules = [r for r in rules if not r.triggers or trigger in r.triggers]
+            rules = [r for r in rules
+                     if not r.triggers
+                     or trigger in r.triggers
+                     or RuleTrigger.BEFORE_SAVE in r.triggers]
 
         # 全局排序 + tie-break（对标 EBS 同序按字母序）
         rules.sort(key=lambda r: (r.priority, r.id))
@@ -2249,7 +2296,8 @@ class RuleEngine:
                        trigger: RuleTrigger = RuleTrigger.BEFORE_SAVE,
                        change_source: str = "both",
                        changed_fields: Optional[set] = None,
-                       previously_auto_filled: Optional[set] = None
+                       previously_auto_filled: Optional[set] = None,
+                       user_context: Optional[Dict[str, Any]] = None
                        ) -> Tuple[Dict[str, Any], List['DefaultLogEntry']]:
         """属性确定入口（T-11 供 ``action_executor`` 在 BEFORE_SAVE 调用）
 
@@ -2259,11 +2307,15 @@ class RuleEngine:
             change_source: ``user_input`` / ``system`` / ``both``（对标 EBS System vs User Changes）
             changed_fields: 本次变更字段（不传则由 RuleContext 自行比对 original_data）
             previously_auto_filled: 历史遗留的自动值字段标记（一期不持久化，默认空）
+            user_context: 用户上下文（DTBO-17 D2：pseudo 取值 ``$user.*`` 用；
+                不传时回退 current_user() 请求/线程上下文）
 
         Returns:
             ``(data, logs)``
         """
-        context = RuleContext(meta_object, data, original_data, data_source=self.data_source)
+        context = RuleContext(meta_object, data, original_data,
+                              data_source=self.data_source,
+                              user_context=user_context)
         if changed_fields is not None:
             context.changed_fields = list(changed_fields)
         context.change_source = change_source

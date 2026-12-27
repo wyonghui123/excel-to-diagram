@@ -26,22 +26,28 @@ display_name_field: name
 aspects: [audit_aspect]
 document:
   state_field: status
-state_field_policies:
-  active:
-    id: active
-    readonly: [project_no, name, project_type_id, org_id, start_date, end_date]
-  inactive:
-    id: inactive
-    readonly: [project_no, name, project_type_id, org_id, start_date, end_date]
-  pending_close:
-    id: pending_close
-    readonly: [project_no, name, project_type_id, org_id, start_date, end_date]
-  closed:
-    id: closed
-    readonly: [project_no, name, project_type_id, org_id, start_date, end_date]
-  cancelled:
-    id: cancelled
-    readonly: [project_no, name, project_type_id, org_id, start_date, end_date]
+field_policies:
+- id: active
+  fields: [project_no, name, project_type_id, org_id, start_date, end_date]
+  when: {state: [active]}
+  effect: readonly
+- id: inactive
+  fields: [project_no, name, project_type_id, org_id, start_date, end_date]
+  when: {state: [inactive]}
+  effect: readonly
+- id: pending_close
+  fields: [project_no, name, project_type_id, org_id, start_date, end_date]
+  when: {state: [pending_close]}
+  effect: readonly
+- id: closed
+  fields: [project_no, name, project_type_id, org_id, start_date, end_date]
+  when: {state: [closed]}
+  effect: readonly
+- id: cancelled
+  fields: [project_no, name, project_type_id, org_id, start_date, end_date]
+  when: {state: [cancelled]}
+  effect: readonly
+
 
 semantics:
   meaning: 项目

@@ -27,7 +27,6 @@ from meta.core.meta_repository import MetaRepository
 from meta.core.state_action import apply_state
 from meta.services import quality_decision as decision
 from meta.services import quality_qualification_service as qualification
-from meta.services import equipment_calibration_service as calibration
 from meta.services import sampling_policy_service as sampling_policy
 from meta.services.quality_decision import QualityError
 from meta.services.quality_rollup import (
@@ -37,10 +36,6 @@ from meta.services.quality_rollup import (
 from meta.core.coercion import now_str, today_str
 from meta.core.parameter_reader import parameter_data_source, read_parameter
 from meta.core.tenant_sql_guard import tenant_condition
-from meta.services.work_definition_inspection_resolver import (
-    resolve_plan_lines_for_operation,
-    resolve_plan_lines_for_plan,
-)
 
 logger = logging.getLogger(__name__)
 
@@ -402,7 +397,7 @@ class QualityInspectionService:
             on_date = today_str()
         bound_plan_ids = []
         if work_definition_operation_id not in (None, ''):
-            binding = resolve_plan_lines_for_operation(
+            binding = quality_contracts.resolve_plan_lines_for_operation(
                 self.conn, work_definition_operation_id)
             bound_plan_ids = list(binding.get('plan_ids') or [])
         sql = (
@@ -667,8 +662,8 @@ class QualityInspectionService:
         return lines
 
     def _plan_lines(self, plan_id, work_definition_operation_id=None) -> list:
-        """计划行投影：唯一实现委托 ``work_definition_inspection_resolver``。"""
-        return resolve_plan_lines_for_plan(
+        """计划行投影：唯一实现委托 D04 工单/工序定义（经 quality 契约）。"""
+        return quality_contracts.resolve_plan_lines_for_plan(
             self.conn, plan_id, work_definition_operation_id)
 
     def insert_inspection(self, *, source_doc_type: str, inspection_type: str,
@@ -756,7 +751,7 @@ class QualityInspectionService:
             else plan.get('equipment_id'))
         business_date = str(inspection_date or today_str())[:10]
         # P2-4b：建检阶段校准门禁（开关/目标关闭时短路；block→409，warn→仅告警审计）
-        calibration.enforce_inspection_calibration_gate(
+        quality_contracts.enforce_inspection_calibration_gate(
             self.conn,
             {'org_id': org_id, 'instrument_id': snapshot_instrument,
              'equipment_id': snapshot_equipment},
@@ -1448,7 +1443,7 @@ class QualityInspectionService:
             plan, phase='approve', override_reason=qualification_override_reason,
             actor=user_id, plan_id=plan_id)
         # P2-4b（T-Q7b）：批准前设备校准门禁（按 gate_target 取 instrument/equipment，today 校验）
-        calibration.validate_plan_calibration_gate(self.conn, plan)
+        quality_contracts.validate_plan_calibration_gate(self.conn, plan)
 
         scope_key = self.build_plan_scope_key(plan)
         version = int(plan.get('version') or 1)

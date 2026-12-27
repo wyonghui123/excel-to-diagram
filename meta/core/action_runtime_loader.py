@@ -38,6 +38,11 @@ logger = logging.getLogger(__name__)
 #: 声明目录（与 yaml_loader.get_yaml_schema_dir 同源，直接推导避免重依赖导入）
 SCHEMA_DIR = Path(__file__).resolve().parents[1] / 'schemas'
 
+#: [DTBO-13] 平台级 Action 声明（不属于任何 BO 对象，object_type 缺省 '*'）
+CONFIG_DIR = Path(__file__).resolve().parents[1] / 'config'
+PLATFORM_ACTIONS_PATH = CONFIG_DIR / 'platform_actions.yaml'
+PLATFORM_CONFIG_KEYS = frozenset({'version', 'spec', 'actions'})
+
 #: 单个声明项允许的键；写错键在加载期即报错，而不是静默忽略。
 ALLOWED_ITEM_KEYS = frozenset({
     'action_ref', 'handler', 'description', 'object_type', 'category',
@@ -428,6 +433,56 @@ def _load_schema_ref(base: Path, ref: str) -> Dict[str, Any]:
     return schema
 
 
+def _declaration_from_item(
+        item: Any, where: str, *, label: str, default_object_type: str,
+        base: Path, seen: Dict[str, str]) -> ActionRuntimeDeclaration:
+    """把单条声明映射校验并归一为 ActionRuntimeDeclaration。"""
+    if not isinstance(item, dict):
+        raise DeclarationError('{0}: {1}必须是映射'.format(where, label))
+
+    unknown = set(item) - ALLOWED_ITEM_KEYS
+    if unknown:
+        raise DeclarationError('{0}: 未知键 {1}'.format(
+            where, ', '.join(sorted(unknown))))
+
+    action_ref = str(item.get('action_ref') or '')
+    handler_ref = str(item.get('handler') or '')
+    if not action_ref:
+        raise DeclarationError('{0}: 缺少 action_ref'.format(where))
+    if action_ref in seen:
+        raise DeclarationError('动作 {0} 重复声明：{1} 与 {2}'.format(
+            action_ref, seen[action_ref], where))
+    seen[action_ref] = where
+    _validate_service(item, where, handler_ref)
+
+    kwargs = {
+        key: value for key, value in item.items()
+        if key not in ('action_ref', 'handler', 'object_type', 'reason')
+    }
+    if 'permission' in kwargs:
+        kwargs['permission_required'] = kwargs.pop('permission')
+    _validate_policy(kwargs, where)
+    _validate_ui_hints(kwargs, where)
+    _validate_approval(kwargs, where)
+    for field in ('input_schema', 'output_schema'):
+        ref_key = '{0}_ref'.format(field)
+        if ref_key not in kwargs:
+            continue
+        if field in kwargs:
+            raise DeclarationError('{0}: {1} 与 {2} 只能二选一'.format(
+                where, field, ref_key))
+        kwargs[field] = _load_schema_ref(base, str(kwargs.pop(ref_key)))
+
+    return ActionRuntimeDeclaration(
+        action_ref=action_ref,
+        handler_ref=handler_ref or None,
+        object_type=str(item.get('object_type') or default_object_type),
+        kwargs=kwargs,
+        source=where,
+        reason=str(item.get('reason') or ''),
+    )
+
+
 def load_declarations(schema_dir: Optional[Path] = None) -> List[ActionRuntimeDeclaration]:
     """加载全部声明；重复 action_ref / 未知键 / 缺必填键一律抛 DeclarationError。
 
@@ -450,54 +505,62 @@ def load_declarations(schema_dir: Optional[Path] = None) -> List[ActionRuntimeDe
     for filename, object_id, items in _iter_declarations(base):
         for index, item in enumerate(items):
             where = '{0}[{1}]'.format(filename, index)
-            if not isinstance(item, dict):
-                raise DeclarationError('{0}: action_runtime 项必须是映射'.format(where))
-
-            unknown = set(item) - ALLOWED_ITEM_KEYS
-            if unknown:
-                raise DeclarationError('{0}: 未知键 {1}'.format(
-                    where, ', '.join(sorted(unknown))))
-
-            action_ref = str(item.get('action_ref') or '')
-            handler_ref = str(item.get('handler') or '')
-            if not action_ref:
-                raise DeclarationError('{0}: 缺少 action_ref'.format(where))
-            if action_ref in seen:
-                raise DeclarationError('动作 {0} 重复声明：{1} 与 {2}'.format(
-                    action_ref, seen[action_ref], where))
-            seen[action_ref] = where
-            _validate_service(item, where, handler_ref)
-
-            kwargs = {
-                key: value for key, value in item.items()
-                if key not in ('action_ref', 'handler', 'object_type', 'reason')
-            }
-            if 'permission' in kwargs:
-                kwargs['permission_required'] = kwargs.pop('permission')
-            _validate_policy(kwargs, where)
-            _validate_ui_hints(kwargs, where)
-            _validate_approval(kwargs, where)
-            for field in ('input_schema', 'output_schema'):
-                ref_key = '{0}_ref'.format(field)
-                if ref_key not in kwargs:
-                    continue
-                if field in kwargs:
-                    raise DeclarationError('{0}: {1} 与 {2} 只能二选一'.format(
-                        where, field, ref_key))
-                kwargs[field] = _load_schema_ref(base, str(kwargs.pop(ref_key)))
-
-            declarations.append(ActionRuntimeDeclaration(
-                action_ref=action_ref,
-                handler_ref=handler_ref or None,
-                object_type=str(item.get('object_type') or object_id),
-                kwargs=kwargs,
-                source=where,
-                reason=str(item.get('reason') or ''),
-            ))
+            declarations.append(_declaration_from_item(
+                item, where, label='action_runtime 项',
+                default_object_type=object_id, base=base, seen=seen))
 
     if len(_DECLARATION_CACHE) > 16:  # 临时目录负向用例会不断产生新 key
         _DECLARATION_CACHE.clear()
     _DECLARATION_CACHE[signature] = list(declarations)
+    return declarations
+
+
+def load_platform_declarations(
+        config_path: Optional[Path] = None) -> List[ActionRuntimeDeclaration]:
+    """[DTBO-13] 加载平台级 Action 声明（meta/config/platform_actions.yaml）。
+
+    与 YAML `action_runtime` 同构校验（键集 = ALLOWED_ITEM_KEYS），差异：
+    声明文件不在 meta/schemas 下（无 BO 对象归属），`object_type` 缺省 `*`。
+    """
+    path = Path(config_path) if config_path else PLATFORM_ACTIONS_PATH
+    if not path.exists():
+        raise DeclarationError('平台动作声明文件不存在: {0}'.format(path))
+    stat = _stat_with_retry(path)
+    signature = (str(path.resolve()), stat.st_mtime_ns, stat.st_size)
+    cached = _PLATFORM_CACHE.get(signature)
+    if cached is not None:
+        return list(cached)
+
+    try:
+        data = yaml.safe_load(_read_text_with_retry(path)) or {}
+    except DeclarationError:
+        raise
+    except Exception as exc:  # noqa: BLE001 - YAML 语法/重复键统一转 DeclarationError
+        raise DeclarationError('platform_actions YAML 解析失败: {0}'.format(exc))
+    if not isinstance(data, dict):
+        raise DeclarationError('platform_actions 根节点必须是映射')
+    unknown = set(data) - PLATFORM_CONFIG_KEYS
+    if unknown:
+        raise DeclarationError('platform_actions 未知顶层键 {0}'.format(
+            ', '.join(sorted(unknown))))
+    if data.get('version') != 1:
+        raise DeclarationError('platform_actions version 必须为 1')
+    items = data.get('actions')
+    if not isinstance(items, list):
+        raise DeclarationError('platform_actions.actions 必须是列表')
+
+    declarations: List[ActionRuntimeDeclaration] = []
+    seen: Dict[str, str] = {}
+    base = path.parent
+    for index, item in enumerate(items):
+        where = '{0}[{1}]'.format(path.name, index)
+        declarations.append(_declaration_from_item(
+            item, where, label='actions 项', default_object_type='*',
+            base=base, seen=seen))
+
+    if len(_PLATFORM_CACHE) > 16:
+        _PLATFORM_CACHE.clear()
+    _PLATFORM_CACHE[signature] = list(declarations)
     return declarations
 
 
@@ -513,6 +576,11 @@ def declared_action_permission(action_ref: str,
 #: 声明解析缓存：key = (目录, ((文件名, mtime_ns, size), ...))
 _DECLARATION_CACHE: Dict[
     Tuple[str, Tuple[Tuple[str, int, int], ...]], List[ActionRuntimeDeclaration]
+] = {}
+
+#: [DTBO-13] 平台声明解析缓存：key = (文件路径, mtime_ns, size)
+_PLATFORM_CACHE: Dict[
+    Tuple[str, int, int], List[ActionRuntimeDeclaration]
 ] = {}
 
 
@@ -559,9 +627,22 @@ def resolve_handler(handler_ref: str):
     return handler
 
 
-def register_declared_actions(registry, schema_dir: Optional[Path] = None) -> int:
-    """把 YAML 声明注册到 registry，返回注册数量。"""
-    declarations = load_declarations(schema_dir)
+def register_declared_actions(registry, schema_dir: Optional[Path] = None,
+                              platform_path: Optional[Path] = None) -> int:
+    """把声明注册到 registry，返回注册数量。
+
+    [DTBO-13] 顺序确定：先 platform_actions，再 schema action_runtime
+    （各自文件名升序 + 文件内原序）；同 action_ref 重复声明 → DeclarationError。
+    """
+    platform = load_platform_declarations(platform_path)
+    schema = load_declarations(schema_dir)
+    seen = {item.action_ref: item.source for item in platform}
+    for item in schema:
+        if item.action_ref in seen:
+            raise DeclarationError('动作 {0} 重复声明：{1} 与 {2}'.format(
+                item.action_ref, seen[item.action_ref], item.source))
+        seen[item.action_ref] = item.source
+    declarations = platform + schema
     for declaration in declarations:
         declaration.register_into(registry)
     if declarations:

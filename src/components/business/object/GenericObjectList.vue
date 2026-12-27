@@ -18,7 +18,7 @@
       </template>
     </MetaListPage>
 
-    <!-- [S9-5 U2] 灰度开关：开启走新 Launcher/Workbench；关闭保留旧首规则面板 -->
+    <!-- 灰度开关：开启走新 Launcher 工作台；关闭保留旧首规则面板 -->
     <template v-if="workbenchEnabled">
       <DocFlowDeriveLauncher
         v-model="deriveVisible"

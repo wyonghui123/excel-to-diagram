@@ -78,6 +78,7 @@ action_runtime:
   - action_ref: expense_card_transaction.import
     handler: meta.services.expense_card_service:import_transactions_handler
     description: 批量幂等导入公司卡流水
+    reason: 需按流水号去重映射并登记导入批次，非通用 CRUD
     permission: expense_card_transaction:create
     governance: audit
     idempotent: true
@@ -88,6 +89,7 @@ action_runtime:
   - action_ref: expense_card_transaction.match
     handler: meta.services.expense_card_service:match_transaction_handler
     description: 匹配/认领/忽略/争议/冲正公司卡流水
+    reason: 需按 action 分支处理流水与报销行关联/冲正，非通用状态推进
     permission: expense_card_transaction:update
     governance: audit
     idempotent: true

@@ -460,15 +460,15 @@ document:
   state_field: status
 
 # [p2 B9.3 2026-12-16] 业务对象状态×字段策略：非初始态锁定身份/审批配置字段
-state_field_policies:
-  active:
-    id: active
-    readonly: [code, name, default_provider_org_id, requires_approval]
-  inactive:
-    id: inactive
-    readonly: [code, name, default_provider_org_id, requires_approval]
-
-# [P3-2b 2026-11-23] 动作级迁移单一真源（spec §14）：由下方 rules 派生（批量）。
+field_policies:
+- id: active
+  fields: [code, name, default_provider_org_id, requires_approval]
+  when: {state: [active]}
+  effect: readonly
+- id: inactive
+  fields: [code, name, default_provider_org_id, requires_approval]
+  when: {state: [inactive]}
+  effect: readonly
 states:
   - code: draft
     label: "草稿"
@@ -518,6 +518,30 @@ rules:
       label: 停用
       icon: pause_circle
       confirm_message: "停用后不再接受新申请，历史请求保留。确定要停用吗？"
+
+  # [DTBO-17 T5 batch2 2026-12-26] 服务目录项默认值声明化：由
+  # shared_service_catalog_service.create_catalog_item 入口的
+  # `_apply_catalog_defaults`（apply_defaults 挂载）执行，替代原 2 处
+  # `merged.setdefault('request_mode'/'request_kind', ...)`。
+  - id: default_catalog_item_request_mode
+    name: 请求模式默认服务请求单
+    type: default
+    target_fields: [request_mode]
+    source_type: constant
+    source_value: service_request
+    condition: ""
+    apply_mode: fill_if_empty
+    priority: 10
+
+  - id: default_catalog_item_request_kind
+    name: 请求类别默认服务
+    type: default
+    target_fields: [request_kind]
+    source_type: constant
+    source_value: service
+    condition: ""
+    apply_mode: fill_if_empty
+    priority: 10
 
 ui_view_config:
   showChangeHistory: true

@@ -22,22 +22,28 @@ hierarchy:
   parent_field: process_id
 
 # 字段状态策略（B4）：提交/退回/接受/拒绝后锁定编号/流程/模板/评分/时间等关键字段。
-state_field_policies:
-  draft:
-    id: draft
-    readonly: [response_no, process_id, template_version_id, created_at]
-  submitted:
-    id: submitted
-    readonly: [response_no, process_id, template_version_id, revision_no, total_score, submitted_at, accepted_at, created_at]
-  returned:
-    id: returned
-    readonly: [response_no, process_id, template_version_id, revision_no, total_score, submitted_at, accepted_at, created_at]
-  accepted:
-    id: accepted
-    readonly: [response_no, process_id, template_version_id, revision_no, total_score, submitted_at, accepted_at, created_at]
-  rejected:
-    id: rejected
-    readonly: [response_no, process_id, template_version_id, revision_no, total_score, submitted_at, accepted_at, created_at]
+field_policies:
+- id: draft
+  fields: [response_no, process_id, template_version_id, created_at]
+  when: {state: [draft]}
+  effect: readonly
+- id: submitted
+  fields: [response_no, process_id, template_version_id, revision_no, total_score, submitted_at, accepted_at, created_at]
+  when: {state: [submitted]}
+  effect: readonly
+- id: returned
+  fields: [response_no, process_id, template_version_id, revision_no, total_score, submitted_at, accepted_at, created_at]
+  when: {state: [returned]}
+  effect: readonly
+- id: accepted
+  fields: [response_no, process_id, template_version_id, revision_no, total_score, submitted_at, accepted_at, created_at]
+  when: {state: [accepted]}
+  effect: readonly
+- id: rejected
+  fields: [response_no, process_id, template_version_id, revision_no, total_score, submitted_at, accepted_at, created_at]
+  when: {state: [rejected]}
+  effect: readonly
+
 
 document:
   number_field: response_no

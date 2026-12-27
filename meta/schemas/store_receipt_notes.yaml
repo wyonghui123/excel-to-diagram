@@ -27,13 +27,16 @@ states:
   - code: disputed
     label: 有差异
     seq: 3
-state_field_policies:
-  confirmed:
-    id: confirmed
-    readonly: [receipt_id, store_id, received_at]
-  disputed:
-    id: disputed
-    readonly: [receipt_id, store_id, received_at]
+field_policies:
+- id: confirmed
+  fields: [receipt_id, store_id, received_at]
+  when: {state: [confirmed]}
+  effect: readonly
+- id: disputed
+  fields: [receipt_id, store_id, received_at]
+  when: {state: [disputed]}
+  effect: readonly
+
 
 semantics:
   meaning: 门店收货确认

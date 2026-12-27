@@ -1097,30 +1097,35 @@ states:
   - {code: cancelled, label: "已取消", category: terminal, seq: 8}
 
 # [B8 2026-12-16] 状态×字段策略：非初始态锁定关键身份字段（编号/业务日期/主体/金额）
-state_field_policies:
-  released:
-    id: released
-    readonly: [delivery_no, planned_date, doc_type, direction, order_no, from_party_id, to_party_id]
-  shipped:
-    id: shipped
-    readonly: [delivery_no, planned_date, doc_type, direction, order_no, from_party_id, to_party_id]
-  arrived:
-    id: arrived
-    readonly: [delivery_no, planned_date, doc_type, direction, order_no, from_party_id, to_party_id]
-  posted:
-    id: posted
-    readonly: [delivery_no, planned_date, doc_type, direction, order_no, from_party_id, to_party_id]
-  closed:
-    id: closed
-    readonly: [delivery_no, planned_date, doc_type, direction, order_no, from_party_id, to_party_id]
-  reversed:
-    id: reversed
-    readonly: [delivery_no, planned_date, doc_type, direction, order_no, from_party_id, to_party_id]
-  cancelled:
-    id: cancelled
-    readonly: [delivery_no, planned_date, doc_type, direction, order_no, from_party_id, to_party_id]
-
-# [L25 S6] 销售履约试点：发运估算 → 运费单行（delivery_to_freight_order_line）
+field_policies:
+- id: released
+  fields: [delivery_no, planned_date, doc_type, direction, order_no, from_party_id, to_party_id]
+  when: {state: [released]}
+  effect: readonly
+- id: shipped
+  fields: [delivery_no, planned_date, doc_type, direction, order_no, from_party_id, to_party_id]
+  when: {state: [shipped]}
+  effect: readonly
+- id: arrived
+  fields: [delivery_no, planned_date, doc_type, direction, order_no, from_party_id, to_party_id]
+  when: {state: [arrived]}
+  effect: readonly
+- id: posted
+  fields: [delivery_no, planned_date, doc_type, direction, order_no, from_party_id, to_party_id]
+  when: {state: [posted]}
+  effect: readonly
+- id: closed
+  fields: [delivery_no, planned_date, doc_type, direction, order_no, from_party_id, to_party_id]
+  when: {state: [closed]}
+  effect: readonly
+- id: reversed
+  fields: [delivery_no, planned_date, doc_type, direction, order_no, from_party_id, to_party_id]
+  when: {state: [reversed]}
+  effect: readonly
+- id: cancelled
+  fields: [delivery_no, planned_date, doc_type, direction, order_no, from_party_id, to_party_id]
+  when: {state: [cancelled]}
+  effect: readonly
 doc_flow:
   pools:
     - pool: billing

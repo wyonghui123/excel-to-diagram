@@ -443,13 +443,16 @@ def collect_subscriptions(handle) -> List[Dict[str, str]]:
 def collect_actions() -> List[Dict[str, str]]:
     """[P2-M1] 动作声明 ↔ 注册表一致性（声明可加载 / handler 可导入 / 注册齐全）。"""
     from meta.core.action_runtime_loader import (
-        DeclarationError, load_declarations, resolve_handler)
+        DeclarationError, load_declarations, load_platform_declarations,
+        resolve_handler)
 
     try:
         declarations = load_declarations()
+        platform_declarations = load_platform_declarations()
     except DeclarationError as exc:
         return [_issue('actions', ERROR, '<platform>', 'action_runtime', str(exc),
-                       '修正 meta/schemas/*.yaml 的 action_runtime 声明')]
+                       '修正 meta/schemas/*.yaml 的 action_runtime 或 '
+                       'meta/config/platform_actions.yaml 声明')]
 
     issues: List[Dict[str, str]] = []
     for declaration in declarations:
@@ -468,6 +471,18 @@ def collect_actions() -> List[Dict[str, str]]:
                 'actions', ERROR, declaration.action_ref, 'reason',
                 '带 handler 的动作未说明为何不能通用执行',
                 '补 reason 字段；纯状态动作可删除 handler 交给通用执行器'))
+
+    # [DTBO-13] 平台声明（platform_actions.yaml）只校验 handler 可解析；
+    # reason 约束仅适用于 BO YAML 声明。
+    for declaration in platform_declarations:
+        if declaration.is_generic or declaration.is_service:
+            continue
+        try:
+            resolve_handler(declaration.handler_ref)
+        except DeclarationError as exc:
+            issues.append(_issue(
+                'actions', ERROR, declaration.action_ref, 'handler', str(exc),
+                '修正 platform_actions.yaml 中 handler 的 module:function 引用'))
 
     # [P4-2] 通用动作必须能命中 transitions 的 (action) 声明
     from meta.core.transition_engine import TransitionError, load_transitions
@@ -504,16 +519,17 @@ def collect_actions() -> List[Dict[str, str]]:
                              '检查注册期异常（含 handler 导入失败）'))
         return issues
 
-    declared = {d.action_ref for d in declarations}
+    declared = {d.action_ref for d in declarations + platform_declarations}
     registered = set(bo_action_registry.list_ids())
     for action_ref in sorted(declared - registered):
         issues.append(_issue('actions', ERROR, action_ref, 'registry',
-                             'YAML 已声明但注册表缺失',
+                             'YAML/平台声明但注册表缺失',
                              '确认 register_all_bo_actions 调用了 _register_declared'))
 
     # 反向：已有 action_runtime 声明的对象，其动作必须全部来自 YAML，
     # 防止「再补一个 Python 注册块」绕过声明（声明优先会让它被静默覆盖）。
-    migrated = {d.object_type for d in declarations}
+    migrated = {d.object_type for d in declarations + platform_declarations
+                if d.object_type != '*'}
     for action_id in sorted(registered):
         meta = bo_action_registry.get(action_id)
         if getattr(meta, 'object_type', None) in migrated and action_id not in declared:

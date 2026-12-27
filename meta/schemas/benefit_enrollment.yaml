@@ -1230,30 +1230,35 @@ states:
   - {code: WAIVED, label: "已放弃", category: terminal, seq: 8}
 
 # [B8 2026-12-16] 状态×字段策略：非初始态锁定关键身份字段（编号/业务日期/主体/金额）
-state_field_policies:
-  SUBMITTED:
-    id: submitted
-    readonly: [employee_id, coverage_amount, deduction_start_period_id, deduction_end_period_id]
-  APPROVED:
-    id: approved
-    readonly: [employee_id, coverage_amount, deduction_start_period_id, deduction_end_period_id]
-  ACTIVE:
-    id: active
-    readonly: [employee_id, coverage_amount, deduction_start_period_id, deduction_end_period_id]
-  ENDED:
-    id: ended
-    readonly: [employee_id, coverage_amount, deduction_start_period_id, deduction_end_period_id]
-  REJECTED:
-    id: rejected
-    readonly: [employee_id, coverage_amount, deduction_start_period_id, deduction_end_period_id]
-  CANCELLED:
-    id: cancelled
-    readonly: [employee_id, coverage_amount, deduction_start_period_id, deduction_end_period_id]
-  WAIVED:
-    id: waived
-    readonly: [employee_id, coverage_amount, deduction_start_period_id, deduction_end_period_id]
-
-# [DTBO-M7 2026-12-25] 审批候选决策豁免迁入对象声明（原 governance approval.decision_exemptions）
+field_policies:
+- id: submitted
+  fields: [employee_id, coverage_amount, deduction_start_period_id, deduction_end_period_id]
+  when: {state: [SUBMITTED]}
+  effect: readonly
+- id: approved
+  fields: [employee_id, coverage_amount, deduction_start_period_id, deduction_end_period_id]
+  when: {state: [APPROVED]}
+  effect: readonly
+- id: active
+  fields: [employee_id, coverage_amount, deduction_start_period_id, deduction_end_period_id]
+  when: {state: [ACTIVE]}
+  effect: readonly
+- id: ended
+  fields: [employee_id, coverage_amount, deduction_start_period_id, deduction_end_period_id]
+  when: {state: [ENDED]}
+  effect: readonly
+- id: rejected
+  fields: [employee_id, coverage_amount, deduction_start_period_id, deduction_end_period_id]
+  when: {state: [REJECTED]}
+  effect: readonly
+- id: cancelled
+  fields: [employee_id, coverage_amount, deduction_start_period_id, deduction_end_period_id]
+  when: {state: [CANCELLED]}
+  effect: readonly
+- id: waived
+  fields: [employee_id, coverage_amount, deduction_start_period_id, deduction_end_period_id]
+  when: {state: [WAIVED]}
+  effect: readonly
 approval:
   exemption:
     decision: "custom_domain_approval"

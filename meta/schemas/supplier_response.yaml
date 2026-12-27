@@ -434,10 +434,12 @@ rules:
 # [B8 2026-12-16] 状态×字段策略：非初始态锁定关键身份字段（编号/业务日期/主体/金额）
 # 注：状态目录暂沿用规则声明的可达状态（submitted/shortlisted/withdrawn）；
 # 完整枚举目录与全量迁移边待 B9 补齐（shortlisted 当前缺少入边）。
-state_field_policies:
-  shortlisted:
-    id: shortlisted
-    readonly: [response_no, supplier_party_id]
-  withdrawn:
-    id: withdrawn
-    readonly: [response_no, supplier_party_id]
+field_policies:
+- id: shortlisted
+  fields: [response_no, supplier_party_id]
+  when: {state: [shortlisted]}
+  effect: readonly
+- id: withdrawn
+  fields: [response_no, supplier_party_id]
+  when: {state: [withdrawn]}
+  effect: readonly

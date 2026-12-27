@@ -15,22 +15,28 @@ generic_api_mode: full
 aspects: [audit_aspect]
 document:
   state_field: status
-state_field_policies:
-  published:
-    id: published
-    readonly: [negotiation_no, title, negotiation_type, purchase_org_id, currency_id, due_at]
-  bidding_closed:
-    id: bidding_closed
-    readonly: [negotiation_no, title, negotiation_type, purchase_org_id, currency_id, due_at]
-  evaluating:
-    id: evaluating
-    readonly: [negotiation_no, title, negotiation_type, purchase_org_id, currency_id, due_at]
-  awarded:
-    id: awarded
-    readonly: [negotiation_no, title, negotiation_type, purchase_org_id, currency_id, due_at]
-  cancelled:
-    id: cancelled
-    readonly: [negotiation_no, title, negotiation_type, purchase_org_id, currency_id, due_at]
+field_policies:
+- id: published
+  fields: [negotiation_no, title, negotiation_type, purchase_org_id, currency_id, due_at]
+  when: {state: [published]}
+  effect: readonly
+- id: bidding_closed
+  fields: [negotiation_no, title, negotiation_type, purchase_org_id, currency_id, due_at]
+  when: {state: [bidding_closed]}
+  effect: readonly
+- id: evaluating
+  fields: [negotiation_no, title, negotiation_type, purchase_org_id, currency_id, due_at]
+  when: {state: [evaluating]}
+  effect: readonly
+- id: awarded
+  fields: [negotiation_no, title, negotiation_type, purchase_org_id, currency_id, due_at]
+  when: {state: [awarded]}
+  effect: readonly
+- id: cancelled
+  fields: [negotiation_no, title, negotiation_type, purchase_org_id, currency_id, due_at]
+  when: {state: [cancelled]}
+  effect: readonly
+
 
 org_scope:
   mode: direct

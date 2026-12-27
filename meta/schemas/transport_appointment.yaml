@@ -472,16 +472,20 @@ states:
   - {code: cancelled, label: "cancelled", category: terminal, seq: 5}
 
 # [B8 2026-12-16] 状态×字段策略：非初始态锁定关键身份字段（编号/业务日期/主体/金额）
-state_field_policies:
-  confirmed:
-    id: confirmed
-    readonly: [appointment_no, scheduled_start_at, scheduled_end_at, org_id]
-  checked_in:
-    id: checked_in
-    readonly: [appointment_no, scheduled_start_at, scheduled_end_at, org_id]
-  completed:
-    id: completed
-    readonly: [appointment_no, scheduled_start_at, scheduled_end_at, org_id]
-  cancelled:
-    id: cancelled
-    readonly: [appointment_no, scheduled_start_at, scheduled_end_at, org_id]
+field_policies:
+- id: confirmed
+  fields: [appointment_no, scheduled_start_at, scheduled_end_at, org_id]
+  when: {state: [confirmed]}
+  effect: readonly
+- id: checked_in
+  fields: [appointment_no, scheduled_start_at, scheduled_end_at, org_id]
+  when: {state: [checked_in]}
+  effect: readonly
+- id: completed
+  fields: [appointment_no, scheduled_start_at, scheduled_end_at, org_id]
+  when: {state: [completed]}
+  effect: readonly
+- id: cancelled
+  fields: [appointment_no, scheduled_start_at, scheduled_end_at, org_id]
+  when: {state: [cancelled]}
+  effect: readonly

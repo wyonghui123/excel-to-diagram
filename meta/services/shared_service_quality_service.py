@@ -14,6 +14,7 @@
 from __future__ import annotations
 
 import json
+import logging
 import math
 import random
 from datetime import date, datetime, timedelta
@@ -48,6 +49,7 @@ from meta.services.shared_service_common import (
 PLAN_TABLE = 'service_quality_plans'
 VALID_SAMPLE_METHODS = ('random', 'risk_stratified', 'llm_risk')
 VALID_INSPECTION_MODES = ('manual', 'auto', 'hybrid')
+logger = logging.getLogger(__name__)
 AUTO_INSPECTORS = ('auto', 'rule', 'system')
 VALID_RESULTS = ('pass', 'fail')
 TERMINAL_PLACEHOLDERS = ', '.join('?' for _ in TASK_TERMINAL_STATUSES)
@@ -193,11 +195,30 @@ def _normalize_plan_payload(data: Dict[str, Any], *, creating: bool) -> Dict[str
 
 
 # ── 质检计划 CRUD ───────────────────────────────────────────────────────────
+def _apply_plan_defaults(payload: Dict[str, Any]) -> Dict[str, Any]:
+    """[DTBO-17 T5 batch2 2026-12-26] 服务入口补挂 apply_defaults（DEFAULT 规则）。
+
+    sample_method / inspection_mode 默认值由 `service_quality_plan.yaml` 的
+    `default_quality_plan_sample_method` / `default_quality_plan_inspection_mode`
+    规则声明，替代原 2 处 `merged.setdefault(...)`；解析失败不阻断
+    （`_normalize_plan_payload` 仍保留 `or` 兜底，行为等价）。
+    """
+    try:
+        from meta.core.models import registry
+        from meta.core.rule_executor import RuleEngine
+        meta_obj = registry.get('service_quality_plan')
+        if meta_obj is None:
+            return payload
+        data, _logs = RuleEngine().apply_defaults(meta_obj, payload)
+        return data
+    except Exception as exc:  # noqa: BLE001 - 默认值解析失败不阻断建单
+        logger.warning('[ssc_quality] apply_defaults 失败（不阻断）: %s', exc)
+        return payload
+
+
 def create_plan(ds, data: Dict[str, Any], actor: Any = None) -> Dict[str, Any]:
     _ensure_table(ds)
-    merged = dict(data or {})
-    merged.setdefault('sample_method', 'random')
-    merged.setdefault('inspection_mode', 'manual')
+    merged = _apply_plan_defaults(dict(data or {}))
     _validate_plan(merged, creating=True)
     if fetch_one(ds, 'SELECT id FROM %s WHERE code = ?' % PLAN_TABLE,
                  (merged['code'],), PLAN_TABLE):

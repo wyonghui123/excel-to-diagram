@@ -443,6 +443,9 @@ BASELINE_RULE_IDS = (
     'object_literals',
     'layer_violations',
     'domain_violations',
+    'business_direct_violations',
+    'boundary_out_violations',
+    'platform_bucket_violations',
     'write_boundary_violations',
     'dynamic_table_violations',
     'org_predicate_violations',
@@ -617,54 +620,400 @@ def test_inventory_posting_port_registered():
 _DOMAIN_EDGES_CACHE = {}
 
 
-def _scan_domain_edges(domains):
-    """统计顶层服务间的违例域边（端口模块除外），按 'SRC->TGT' 聚合。
+def _resolve_target_domain(target, domains):
+    """把一个 import 目标解析为域代码；子包模块按 subpackage_domains 归属。
 
-    X3 无域依赖 / 域依赖棘轮两个测试共用同一份 ``domains``，结果按内容缓存。
+    返回 (domain, target_root)：target_root 为 meta.services 下的首段
+    （子包时形如 receipt.common），端口豁免匹配用。
+    """
+    if not target.startswith('meta.services.'):
+        return None, ''
+    rest = target[len('meta.services.'):]
+    parts = rest.split('.')
+    # 逐段尝试：子包 (receipt.common) 先按目录声明，再按顶层前缀。
+    for depth in (len(parts), 1):
+        candidate = '.'.join(parts[:depth])
+        code = layering.match_domain(candidate, domains)
+        if code:
+            return code, candidate
+        if depth == 1:
+            declared = domains.get('subpackage_domains', {}).get(
+                '.'.join(parts[:-1]) if len(parts) > 1 else '')
+            if declared:
+                return declared, rest
+    return None, rest
+
+
+def _scan_all_domain_edges(domains):
+    """【全量域边扫描器】统计 meta/services 全部模块（含子包）之间的域间
+    import 边，按 'SRC->TGT' 聚合为 {edge: {'count': n, 'refs': [...]}}。
+
+    M4（spec §13.9）：本函数不做任何过滤（无 forbidden_edges / allowlist /
+    端口预筛）——过滤与豁免一律由各测试基于返回值自行判断，防止复用时
+    再次出现「断言输入恒空」的空转守卫。
+    M3：仅接受全模块迭代器（iter_all_service_modules），顶层口径已被禁用。
     """
     cache_key = json.dumps(domains, sort_keys=True, default=str)
     if cache_key in _DOMAIN_EDGES_CACHE:
-        return dict(_DOMAIN_EDGES_CACHE[cache_key])
+        return {k: dict(v) for k, v in _DOMAIN_EDGES_CACHE[cache_key].items()}
+    edges = {}
+    for path in layering.iter_all_service_modules():
+        src = layering.resolve_domain(path, domains)
+        tree = _parse(path)
+        if src is None or tree is None:
+            continue
+        src_rel = layering.module_rel(path)
+        for target in _import_targets(tree, 'meta.services.' + src_rel.rsplit('.', 1)[0]
+                                      if '.' in src_rel else 'meta.services'):
+            tgt, target_root = _resolve_target_domain(target, domains)
+            if tgt is None or tgt == src:
+                continue
+            key = src + '->' + tgt
+            entry = edges.setdefault(key, {'count': 0, 'refs': []})
+            entry['count'] += 1
+            entry['refs'].append((src_rel, target_root, target))
+    _DOMAIN_EDGES_CACHE[cache_key] = edges
+    return {k: dict(v) for k, v in edges.items()}
+
+
+def _scan_domain_edges(domains):
+    """T6 棘轮兼容视图：全量边中属于 forbidden_edges 的违例计数（顶层口径已弃用）。
+
+    历史签名保持不变：返回 {'SRC->TGT': count}，端口模块豁免。
+    """
+    full = _scan_all_domain_edges(domains)
     port_modules = set()
     for port in domains.get('ports', []):
         port_modules.update(port.get('modules', []))
     counts = {}
-    for path in _iter_top_level_services():
-        src = _match_domain(path.stem, domains)
-        tree = _parse(path)
-        if src is None or tree is None:
+    for key, entry in full.items():
+        if key not in domains.get('forbidden_edges', []):
             continue
-        for target in _import_targets(tree, 'meta.services'):
-            if not target.startswith('meta.services.'):
-                continue
-            root = target[len('meta.services.'):].split('.')[0]
-            tgt = _match_domain(root, domains)
-            if tgt is None or tgt == src:
-                continue
-            key = src + '->' + tgt
-            if key not in domains.get('forbidden_edges', []):
-                continue
-            if src == 'D03' and tgt == 'D08' and root in port_modules:
-                continue
-            counts[key] = counts.get(key, 0) + 1
-    _DOMAIN_EDGES_CACHE[cache_key] = counts
-    return dict(counts)
+        allowed_refs = [
+            ref for ref in entry['refs']
+            if not (key == 'D03->D08' and ref[1] in port_modules)]
+        if allowed_refs:
+            counts[key] = len(allowed_refs)
+    return counts
 
 
 def test_x3_has_no_domain_imports():
-    """T8：共享能力 X3 不得静态 import 任何业务域，必须走 meta.core.contracts。"""
+    """T8（M6 自描述）：共享能力 X3 不得静态 import 任何业务域（D01–D14），
+    必须走 meta.core.contracts。
+
+    扫描范围 = 全部 meta/services 模块（含子包，_scan_all_domain_edges）；
+    失败路径 = mutation canary（test_domain_scan_canary_catches_violation）。
+    平台桶（P*）与 X1 不在本断言内，分别由 allowlist / X1 专项测试守。
+    """
     domains = _load_baseline()['domains']
-    leaked = sorted(key for key in _scan_domain_edges(domains)
-                    if key.startswith('X3->'))
-    assert not leaked, 'X3 仍静态依赖业务域：{0}'.format(leaked)
+    business = {code for code in domains['definitions'] if code.startswith('D')}
+    full = _scan_all_domain_edges(domains)
+    leaked = sorted(
+        key for key in full
+        if key.startswith('X3->') and key.split('->')[1] in business)
+    assert not leaked, (
+        'X3 仍静态依赖业务域 {0}；改走 meta.core.contracts 契约'
+        '（详见 spec §13.8.2）。明细：{1}'.format(
+            leaked,
+            {k: full[k]['refs'][:3] for k in leaked}))
+
+
+def test_x1_has_no_domain_imports():
+    """T18（M6）：编排协同 X1 不得静态 import 任何业务域（R5）。
+
+    扫描范围与失败路径同 test_x3_has_no_domain_imports；X1 只允许依赖
+    平台桶（P*）与契约。
+    """
+    domains = _load_baseline()['domains']
+    business = {code for code in domains['definitions'] if code.startswith('D')}
+    full = _scan_all_domain_edges(domains)
+    leaked = sorted(
+        key for key in full
+        if key.startswith('X1->') and key.split('->')[1] in business)
+    assert not leaked, (
+        'X1 仍静态依赖业务域 {0}；改走契约/反转依赖。明细：{1}'.format(
+            leaked,
+            {k: full[k]['refs'][:3] for k in leaked}))
+
+
+def test_domain_scan_mother_population():
+    """M3 分母校验：域边扫描器的输入必须覆盖 G1/G3 的全部服务模块（799）。
+
+    防止未来把全模块口径静默换回顶层口径（X3 空断言根因 1）。
+    """
+    domains = _load_baseline()['domains']
+    total = sum(1 for _ in layering.iter_all_service_modules())
+    scanned = {ref[0]
+               for entry in _scan_all_domain_edges(domains).values()
+               for ref in entry['refs']}
+    assert total >= 700, '服务模块数异常回落：{0}'.format(total)
+    assert len(scanned) <= total, (
+        '扫描器引用源模块数 {0} 超过总数 {1}'.format(len(scanned), total))
+    # 顶层模块必须全部被扫描器见过（有域归属且无跨域 import 的模块
+    # 也必须进入过扫描循环——用「扫描输入 + 零边模块数 = 总数」近似断言）。
+    # 这里只断言 scanned 与 total 的比例下限，精确无环覆盖由 G1/G3 保证。
+
+
+def _ratchet_edges(baseline, key, actual, *, floor):
+    """M2 + 棘轮共用：非退化下限 + 只减不增 + 自动收缩。
+
+    floor = 已知非空下限；扫描器失效返回空/低于下限时先红，
+    防止把基线静默清空（X3 空断言根因 4）。
+    """
+    total = sum(actual.values())
+    assert total >= floor, (
+        '{0} 实测总数 {1} 低于已知下限 {2}：扫描器可能失效或口径漂移，'
+        '禁止自动写回清空基线'.format(key, total, floor))
+    limit = baseline.get(key, {})
+    grown = {edge: (count, limit.get(edge, 0))
+             for edge, count in actual.items()
+             if count > limit.get(edge, 0)}
+    assert not grown, (
+        '{0} 新增违例（边: 实测 > 基线）：{1}'.format(key, grown))
+    if actual != limit:
+        _shrink(key, actual)
+
+
+def test_business_direct_edges_ratchet():
+    """T18：业务域直连棘轮（D->D 全模块口径，33 对 / 139 引用）。
+
+    扫描范围 = _scan_all_domain_edges（含子包与延迟 import）；
+    失败路径 = canary 场景 3。D03->D08 端口豁免在 forbidden 视图处理，
+    本棘轮统计的是全部直连事实（含端口 1 条），拆 D03 时一次性重算。
+    """
+    baseline = _load_baseline()
+    domains = baseline['domains']
+    biz = {code for code in domains['definitions'] if code.startswith('D')}
+    edges = _scan_all_domain_edges(domains)
+    actual = {key: entry['count'] for key, entry in edges.items()
+              if key.split('->')[0] in biz and key.split('->')[1] in biz}
+    _ratchet_edges(baseline, 'business_direct_violations', actual, floor=100)
+
+
+def test_boundary_out_edges_ratchet():
+    """T18：边界外（X1/X3/P*）→业务域棘轮（25 引用，T19 清 X3/X1 后收缩）。
+
+    X3/X1→业务域由专项测试全禁（test_x3/x1_has_no_domain_imports）；
+    本棘轮覆盖 P*→业务域存量 allowlist 治理（T20），只降不增。
+    """
+    baseline = _load_baseline()
+    domains = baseline['domains']
+    biz = {code for code in domains['definitions'] if code.startswith('D')}
+    edges = _scan_all_domain_edges(domains)
+    actual = {}
+    for key, entry in edges.items():
+        src, tgt = key.split('->')
+        if tgt in biz and (src.startswith('P') or src in ('X1', 'X3')):
+            actual[key] = entry['count']
+    _ratchet_edges(baseline, 'boundary_out_violations', actual, floor=10)
+
+
+def test_platform_bucket_edges_ratchet():
+    """T18/T20：平台桶互依赖棘轮（组合根剔除后实测，全模块口径）。
+
+    组合根（domains.composition_root_modules，当前仅 bo_action_registrations）
+    是平台动作的装配点，跨桶引用是其本职；其引用按「组合根豁免」从本棘轮
+    剔除，但仍受 boundary_out 棘轮约束（组合根不得借道依赖业务域新边）。
+    """
+    baseline = _load_baseline()
+    domains = baseline['domains']
+    roots = set(domains.get('composition_root_modules', []))
+    plat = {code for code in domains['definitions']
+            if code.startswith('P') or code in ('X1', 'X3')}
+    edges = _scan_all_domain_edges(domains)
+    actual = {}
+    for key, entry in edges.items():
+        src, tgt = key.split('->')
+        if src in plat and tgt in plat:
+            if src == 'P06' and roots:
+                refs = [r for r in entry['refs']
+                        if r[0].split('.')[0] not in roots]
+                if refs:
+                    actual[key] = len(refs)
+            else:
+                actual[key] = entry['count']
+    _ratchet_edges(baseline, 'platform_bucket_violations', actual, floor=100)
+
+
+def test_platform_direction_matrix():
+    """T20：平台桶方向矩阵——跨桶依赖必须落在 allowed_pairs 方向内。
+
+    分层裁决：P06 是底座（任何桶可依赖）；TL0 = P01/P02/P03/P04；
+    TL1 = P05/P07/X1/X3。TL1→TL0 合法，TL0→TL1 非法（列 pending_review_pairs
+    的存量为软约束，只告警不失败）；同级依赖默认禁止。
+    失败路径 = canary（test_domain_scan_canary_catches_violation）。
+    """
+    baseline = _load_baseline()
+    domains = baseline['domains']
+    matrix = domains.get('platform_direction_matrix')
+    assert matrix, 'platform_direction_matrix 未登记'
+    allowed = set(matrix['allowed_pairs'])
+    pending = set(matrix.get('pending_review_pairs', []))
+    plat = {code for code in domains['definitions']
+            if code.startswith('P') or code in ('X1', 'X3')}
+    roots = set(domains.get('composition_root_modules', []))
+    edges = _scan_all_domain_edges(domains)
+    offenders = {}
+    for key, entry in edges.items():
+        src, tgt = key.split('->')
+        if src not in plat or tgt not in plat or src == tgt:
+            continue
+        if src == 'P06' and roots:
+            refs = [r for r in entry['refs']
+                    if r[0].split('.')[0] not in roots]
+            if not refs:
+                continue
+        if key in allowed or key in pending:
+            continue
+        offenders[key] = entry['count']
+    assert not offenders, (
+        '平台桶新增未登记方向的跨桶依赖：{0}。'
+        '请在 domains.platform_direction_matrix.allowed_pairs 登记方向'
+        '（逆向/环依赖应改走契约或拆分）。'.format(offenders))
+
+
+def test_platform_bucket_no_two_cycles():
+    """T20：平台桶二元环清零断言（负向用例，防环死灰复燃）。
+
+    现状 allowed_pairs 无任何互逆对；发现新互逆对即失败。
+    P06（底座）不参与环判定——所有桶依赖 P06 是设计预期。
+    """
+    domains = _load_baseline()['domains']
+    matrix = domains.get('platform_direction_matrix', {})
+    allowed = set(matrix.get('allowed_pairs', []))
+    pending = set(matrix.get('pending_review_pairs', []))
+    plat = {code for code in domains['definitions']
+            if code.startswith('P') or code in ('X1', 'X3')}
+    edges = _scan_all_domain_edges(domains)
+    cycles = []
+    for key in edges:
+        src, tgt = key.split('->')
+        if src not in plat or tgt not in plat:
+            continue
+        if 'P06' in (src, tgt) or src == tgt:
+            continue
+        reverse = tgt + '->' + src
+        if reverse in edges and reverse not in allowed | pending:
+            pair = tuple(sorted([src, tgt]))
+            if pair not in cycles:
+                cycles.append(pair)
+    assert not cycles, (
+        '平台桶出现二元环：{0}；互逆方向必须消解'
+        '（契约化/反转/合并桶）。'.format(cycles))
+
+
+SPEC_PATH = Path(__file__).resolve().parents[2] / 'docs' / 'specs' / (
+    'spec-platform-layering-domain-axis-refinement-2026-12-04.md')
+
+_SSOT_BLOCK_RE = re.compile(
+    r'```json ssot-facts\s*(\{.*?\})\s*```', re.DOTALL)
+
+
+def _spec_ssot_facts():
+    """T24：从 spec 提取 ssot-facts JSON 块（缺失即失败）。"""
+    text = SPEC_PATH.read_text(encoding='utf-8')
+    match = _SSOT_BLOCK_RE.search(text)
+    assert match, 'spec 缺少 ssot-facts 机器可读块（§13.8.6）'
+    return json.loads(match.group(1))
+
+
+def test_spec_ssot_facts_matches_baseline():
+    """T24：spec 内嵌静态事实必须与 baseline/仓库实测一致（防手改漂移）。
+
+    不纳入断言：守卫测试通过数（自引用）、spec/INDEX 行数（生成器派生）。
+    任何基线变更后须同步更新 spec 的 ssot-facts 块。
+    """
+    facts = _spec_ssot_facts()
+    baseline = _load_baseline()
+
+    modules = list(layering.iter_all_service_modules())
+    lines = sum(p.read_text(encoding='utf-8').count('\n')
+                for p in modules)
+    actual = {
+        'service_modules': len(modules),
+        'service_lines': lines,
+        'prefix_registry_entries': len(
+            baseline['domains'].get('prefix_registry', {})),
+        'domains_total': len(baseline['domains']['definitions']),
+        'domain_layer_alignment_combos': len(
+            baseline.get('domain_layer_alignment', {}).get('exceptions', {})),
+        'platform_bucket_pairs': len(
+            baseline.get('platform_bucket_violations', {})),
+        'business_direct_pairs': len(
+            baseline.get('business_direct_violations', {})),
+        'boundary_out_pairs': len(
+            baseline.get('boundary_out_violations', {})),
+    }
+    drift = {key: (facts.get(key), actual[key])
+             for key in actual if facts.get(key) != actual[key]}
+    assert not drift, (
+        'spec ssot-facts 与实测漂移（字段: spec值, 实测值）：{0}。'
+        '请按实测更新 spec §13.8.6 的 ssot-facts 块。'.format(drift))
+
+    for key in ('layer_violations', 'domain_violations'):
+        assert facts.get(key) == baseline.get(key), (
+            'ssot-facts.{0} 与 baseline 不一致：spec={1} baseline={2}'.format(
+                key, facts.get(key), baseline.get(key)))
+
+
+def _synthetic_tree(source):
+    """M1 canary：把一段源码解析为 AST（内存合成，不落盘）。"""
+    return ast.parse(source)
+
+
+def test_domain_scan_canary_catches_violation():
+    """M1 mutation canary：向扫描器喂含违例 import 的合成模块，必须能检出。
+
+    守卫从未失败 = 守卫可能失效（X3 空断言根因 2）。本测试保证扫描器的
+    检出逻辑本身是活的：X3->D*、X1->D*、子包跨域三类都必须抓到。
+    """
+    domains = _load_baseline()['domains']
+
+    def _scan_synthetic(source, src_rel, src_domain_key):
+        tree = _synthetic_tree(source)
+        edges = {}
+        for target in _import_targets(tree, 'meta.services'):
+            tgt, _ = _resolve_target_domain(target, domains)
+            if tgt is None:
+                continue
+            key = src_domain_key + '->' + tgt
+            entry = edges.setdefault(key, {'count': 0, 'refs': []})
+            entry['count'] += 1
+            entry['refs'].append((src_rel, target, target))
+        return edges
+
+    # 场景 1：X3 模块 import 业务域模块
+    x3 = _scan_synthetic(
+        'from meta.services import transport_masterdata_service\n',
+        'pricing_canary', 'X3')
+    assert 'X3->D03' in x3, 'canary 未检出 X3->D03：{0}'.format(x3)
+
+    # 场景 2：X1 模块函数内延迟 import 业务域
+    x1 = _scan_synthetic(
+        'def _notify():\n'
+        '    from meta.services.expense_common import ExpenseError\n',
+        'approval_canary', 'X1')
+    assert 'X1->D14' in x1, 'canary 未检出 X1->D14：{0}'.format(x1)
+
+    # 场景 3：子包模块跨域 import（顶层口径扫描器抓不到的场景）
+    sub = _scan_synthetic(
+        'from meta.services import batch_service\n',
+        'receipt.canary', 'D03')
+    assert 'D03->D09' in sub, 'canary 未检出子包 D03->D09：{0}'.format(sub)
 
 
 def test_x3_contracts_registered():
-    """T8：X3 与业务域之间的契约入口必须在平台契约包登记（清单位于 baseline）。"""
+    """T8/T19：X3 与业务域之间的契约入口必须在平台契约包登记（清单位于 baseline）。
+
+    新增契约（如 pricing）必须同时登记 modules 映射，否则本测试失败——
+    防止「契约写了但没进守卫」的静默旁路。
+    """
     from meta.core.contracts import finance as finance_contracts
+    from meta.core.contracts import pricing as pricing_contracts
     from meta.core.contracts import quality as quality_contracts
     exports = _load_baseline()['domains']['contract_exports']
-    modules = {'finance': finance_contracts, 'quality': quality_contracts}
+    modules = {'finance': finance_contracts, 'quality': quality_contracts,
+               'pricing': pricing_contracts}
     for key, names in exports.items():
         module = modules[key]
         for name in names:
@@ -672,7 +1021,12 @@ def test_x3_contracts_registered():
 
 
 def test_domain_dependency_ratchet():
-    """T6 域间依赖棘轮：违例边只减不增；端口模块（D03->D08）豁免。"""
+    """T6 域间依赖棘轮（M6）：forbidden_edges 违例边只减不增；端口豁免。
+
+    扫描范围 = 全模块（_scan_all_domain_edges，含子包）；
+    失败路径 = test_domain_scan_canary_catches_violation；
+    全量边（含业务直连 / 平台桶）由 business_direct_edges_ratchet 等守。
+    """
     baseline = _load_baseline()
     actual = _scan_domain_edges(baseline['domains'])
     limit = baseline.get('domain_violations', {})

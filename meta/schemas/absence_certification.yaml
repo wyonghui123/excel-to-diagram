@@ -31,16 +31,20 @@ states:
     label: 已豁免
     category: terminal
     seq: 4
-state_field_policies:
-  SUBMITTED:
-    id: submitted
-    readonly: [request_id, is_required, due_date]
-  OVERDUE:
-    id: overdue
-    readonly: [request_id, is_required, due_date]
-  WAIVED:
-    id: waived
-    readonly: [request_id, is_required, due_date]
+field_policies:
+- id: submitted
+  fields: [request_id, is_required, due_date]
+  when: {state: [SUBMITTED]}
+  effect: readonly
+- id: overdue
+  fields: [request_id, is_required, due_date]
+  when: {state: [OVERDUE]}
+  effect: readonly
+- id: waived
+  fields: [request_id, is_required, due_date]
+  when: {state: [WAIVED]}
+  effect: readonly
+
 
 semantics:
   meaning: 请假证明

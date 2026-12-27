@@ -22,16 +22,16 @@ import logging
 from typing import Any, Dict, List, Optional, Sequence
 
 from meta.core.calc_procedure_executor import CalculationError
+from meta.core.contracts import pricing as pricing_contracts
 from meta.core.lookup_resolver import ResolutionError
 from meta.core.tenant_sql_guard import apply_tenant_scope
-from meta.services.item_structure_config_service import (
-    ItemStructureConfigError,
-    ItemStructureConfigService,
-)
 from meta.services.pricing_service import PricingError, PricingService
 from meta.core.coercion import now_iso
 
 logger = logging.getLogger(__name__)
+
+#: D04 物料结构配置错误类型（经契约运行时解析，X3 不静态 import D04）。
+ItemStructureConfigError = pricing_contracts.item_structure_config_error()
 
 CONTRACT_VERSION = '1.0'
 
@@ -72,7 +72,8 @@ class ConfigurationPriceService:
     def __init__(self, data_source, pricing_service=None, config_service=None):
         self.ds = data_source
         self.pricing = pricing_service or PricingService(data_source)
-        self.config = config_service or ItemStructureConfigService(data_source)
+        self.config = config_service or pricing_contracts.item_structure_config_service(
+            data_source)
 
     # ------------------------------------------------------------------
     # 门面

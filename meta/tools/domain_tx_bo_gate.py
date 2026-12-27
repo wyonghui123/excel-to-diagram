@@ -1,7 +1,7 @@
 # -*- coding: utf-8 -*-
 """[DTBO 2026-12-24] 领域事务/业务流程级 BO 层单一事实门禁。
 
-规则编号 DTBO-01..12（spec-domain-transaction-bo-ssot-2026-12-24）。
+规则编号 DTBO-01..12 + DTBO-14 + DTBO-17（spec-domain-transaction-bo-ssot-2026-12-24）。
 M0 批次启用：DTBO-01（状态机双轨零分叉）/ DTBO-02（guard 单源）/
 DTBO-12（校验内核委派）。其余规则在后续批次实现；未实现规则显式标记
 not_run/skipped（不得假绿：--check 显式选中未实现规则 → not_run 失败；
@@ -9,7 +9,7 @@ not_run/skipped（不得假绿：--check 显式选中未实现规则 → not_run
 
 用法：
   python -m meta.tools.domain_tx_bo_gate [--root .] [--changed-only]
-      [--base HEAD] [--check DTBO-01,DTBO-02,DTBO-12] [--strict]
+      [--base HEAD] [--check DTBO-01,DTBO-02,DTBO-17] [--strict]
       [--json [out.json|-]] [--emit-baseline]
 退出码：0 通过；1 存在 ERROR/未实现规则；2 配置或运行异常。
 """
@@ -40,10 +40,12 @@ SPEC_REF = 'docs/specs/spec-domain-transaction-bo-ssot-2026-12-24.md'
 CONFIG_REL = 'meta/config/domain_tx_bo_governance.yaml'
 BASELINE_REL = 'meta/config/domain_tx_bo_baselines.yaml'
 
-RULES: Tuple[str, ...] = tuple('DTBO-%02d' % index for index in range(1, 13))
+RULES: Tuple[str, ...] = tuple(
+    'DTBO-%02d' % index for index in range(1, 15)) + ('DTBO-17',)
 IMPLEMENTED = frozenset({
     'DTBO-01', 'DTBO-02', 'DTBO-03', 'DTBO-04', 'DTBO-05', 'DTBO-06',
     'DTBO-07', 'DTBO-08', 'DTBO-09', 'DTBO-10', 'DTBO-11', 'DTBO-12',
+    'DTBO-13', 'DTBO-14', 'DTBO-17',
 })
 DEFERRED_BATCH: Dict[str, str] = {}
 FIELD_MECHANISMS: Tuple[str, ...] = (
@@ -68,15 +70,21 @@ APPROVAL_FIELDS = ('owner', 'reason', 'expires_on', 'approved_by', 'decision_ref
 PLACEHOLDERS = ('', 'tbd', 'todo', 'pending', 'pending-human-review', '待定', '待确认')
 _ALLOWED_CONFIG_KEYS = frozenset({
     'version', 'spec', 'state_machine', 'reversal', 'doc_flow', 'approval',
-    'pipeline', 'guards', 'field_policies', 'confirmation',
+    'pipeline', 'guards', 'field_policies', 'confirmation', 'default_rules',
+    'status_write',
 })
 _CONFIG_FATAL_RULE_IDS = frozenset({
     'DTBO-CONFIG', 'BASELINE-MISSING', 'BASELINE-INVALID', 'BASELINE-META',
 })
 
+#: [DTBO-13] 平台动作仍保留的 Python 注册块白名单段（只减不增，复用基线增长校验）
+PLATFORM_BLOCK_SEGMENT = 'platform_action_python_blocks'
+PLATFORM_ACTIONS_REL = 'meta/config/platform_actions.yaml'
+PLATFORM_PY_REL = 'meta/services/bo_action_registrations.py'
+
 _BASELINE_SPEC = BaselineSpec(
-    path=BASELINE_REL, segments=RULES, owner='platform-governance',
-    spec_ref=SPEC_REF, require_approval=True)
+    path=BASELINE_REL, segments=RULES + (PLATFORM_BLOCK_SEGMENT,),
+    owner='platform-governance', spec_ref=SPEC_REF, require_approval=True)
 
 
 def _schema_rel(rec: Dict[str, Any]) -> str:
@@ -116,7 +124,7 @@ def _load_config(root: Path, today: _dt.date) -> Tuple[Dict[str, Any], List[Dict
             'legacy_edge_exemptions', 'legacy_rules_only_exemptions',
             'enum_only_exemptions', 'no_declaration_exemptions',
             'states_missing_exemptions', 'code_const_allowlist',
-            'state_constant_exemptions'):
+            'state_constant_exemptions', 'allow_undeclared_transitions'):
         entries = state_machine.get(list_key)
         if entries is None:
             if list_key in ('legacy_edge_exemptions', 'legacy_rules_only_exemptions'):
@@ -141,7 +149,8 @@ def _load_config(root: Path, today: _dt.date) -> Tuple[Dict[str, Any], List[Dict
                         problems.append('expires_on 缺失或非 ISO 日期')
                 elif not isinstance(value, str) or value.strip().lower() in PLACEHOLDERS:
                     problems.append('%s 缺失或为占位值' % key)
-            object_id = entry.get('object') or entry.get('key') or entry.get('file')
+            object_id = (entry.get('object') or entry.get('key')
+                         or entry.get('file') or entry.get('table'))
             if not object_id:
                 problems.append('缺 object/key')
             expires = _parse_date(entry.get('expires_on'))
@@ -166,7 +175,8 @@ def _load_config(root: Path, today: _dt.date) -> Tuple[Dict[str, Any], List[Dict
             ('confirmation', 'legacy_services'),
             ('guards', 'modules_baseline'),
             ('field_policies', 'legacy_mapping_objects'),
-            ('field_policies', 'overrides')):
+            ('field_policies', 'overrides'),
+            ('status_write', 'exemptions')):
         block = data.get(section)
         if block is None:
             continue
@@ -194,7 +204,8 @@ def _load_config(root: Path, today: _dt.date) -> Tuple[Dict[str, Any], List[Dict
                         problems.append('expires_on 缺失或非 ISO 日期')
                 elif not isinstance(value, str) or value.strip().lower() in PLACEHOLDERS:
                     problems.append('%s 缺失或为占位值' % key)
-            object_id = entry.get('object') or entry.get('key') or entry.get('file')
+            object_id = (entry.get('object') or entry.get('key')
+                         or entry.get('file') or entry.get('table'))
             if not object_id:
                 problems.append('缺 object/key')
             if section == 'field_policies' and list_key == 'overrides':
@@ -2424,6 +2435,309 @@ def _check_dtbo10(root: Path, index: SchemaIndex, cfg: Dict[str, Any],
     return issues
 
 
+def _count_default_rules(index: SchemaIndex) -> int:
+    """统计口径：schema 顶层 rules: 段内 type=default 条目数（排除 ui.actions 假阳性）。"""
+    count = 0
+    for rec in index.all():
+        rules = rec['raw'].get('rules')
+        if not isinstance(rules, list):
+            continue
+        for rule in rules:
+            if isinstance(rule, dict) and str(rule.get('type') or '') == 'default':
+                count += 1
+    return count
+
+
+def _check_dtbo17(root: Path, index: SchemaIndex, cfg: Dict[str, Any],
+                  today: _dt.date, strict: bool) -> List[Dict[str, Any]]:
+    """DTBO-17：DEFAULT 规则采用率棘轮（min_count 只增不减，方向与 baselines 相反）。"""
+    del root, today, strict
+    issues: List[Dict[str, Any]] = []
+    block = cfg.get('default_rules')
+    if not isinstance(block, dict):
+        issues.append(runtime.make_issue(
+            'DTBO-17', '缺少 default_rules 配置段（min_count/target）', check_id='DTBO-17',
+            file=CONFIG_REL, field='default_rules',
+            fix_hint='在 %s 增加 default_rules: {min_count: N, target: M}' % CONFIG_REL,
+            owner='platform-governance', spec_ref=SPEC_REF, config_fatal=True))
+        return issues
+    min_count = block.get('min_count')
+    target = block.get('target')
+    problems = []
+    if not isinstance(min_count, int) or isinstance(min_count, bool) or min_count < 0:
+        problems.append('min_count 必须是非负整数')
+    if not isinstance(target, int) or isinstance(target, bool) or target < 0:
+        problems.append('target 必须是非负整数')
+    if (isinstance(min_count, int) and not isinstance(min_count, bool)
+            and isinstance(target, int) and not isinstance(target, bool)
+            and target < min_count):
+        problems.append('target 不得小于 min_count')
+    if problems:
+        issues.append(runtime.make_issue(
+            'DTBO-17', 'default_rules 配置非法：%s' % '；'.join(problems),
+            check_id='DTBO-17', file=CONFIG_REL, field='default_rules',
+            fix_hint='修正 default_rules.min_count / target（整数，target >= min_count）',
+            owner='platform-governance', spec_ref=SPEC_REF, config_fatal=True))
+        return issues
+    count = _count_default_rules(index)
+    if count < min_count:
+        issues.append(runtime.make_issue(
+            'DTBO-17',
+            'rules[type=default] 采用率回退：现有 %d 条 < min_count=%d（棘轮只增不减）' % (
+                count, min_count),
+            check_id='DTBO-17', file='meta/schemas', field='rules[type=default]',
+            reason='default_rules_count',
+            fix_hint='恢复被删除的 type: default 规则，或随迁移批次附迁移证据后上调 min_count',
+            owner='platform-governance', spec_ref=SPEC_REF,
+            baseline_key=_baseline_key(
+                'DTBO-17', 'meta/schemas', '-', 'default_rules_count')))
+    return issues
+
+
+_CONSERVATION_CHAIN_OPS = frozenset({'>=', '=='})
+_CONSERVATION_CHAIN_SCOPES = frozenset({'line', 'header'})
+_CONSERVATION_CHAIN_KEYS = frozenset({'chain', 'op', 'scope', 'handler_ref'})
+_CONSERVATION_SEGMENT_RE = re.compile(
+    r'^[A-Za-z_][A-Za-z0-9_]*\.[A-Za-z_][A-Za-z0-9_]*$')
+
+
+def _check_dtbo14(root: Path, index: SchemaIndex, cfg: Dict[str, Any],
+                  today: _dt.date, strict: bool) -> List[Dict[str, Any]]:
+    """DTBO-14：validation_guards.conservation_chain 注记一致性（只读静态核对）。"""
+    del cfg, today, strict
+    issues: List[Dict[str, Any]] = []
+    for record in index.all():
+        raw = record.get('raw') if isinstance(record, dict) else None
+        if not isinstance(raw, dict):
+            continue
+        items = raw.get('validation_guards')
+        if not isinstance(items, list):
+            continue
+        object_id = str(raw.get('id') or record.get('object_id') or '')
+        schema_rel = 'meta/schemas/%s' % record.get('filename')
+        for position, item in enumerate(items):
+            if not isinstance(item, dict) or 'conservation_chain' not in item:
+                continue
+            guard_id = str(item.get('id') or '').strip()
+            guard_handler = str(item.get('handler') or '').strip()
+            field = 'validation_guards[%d].conservation_chain' % position
+            obj = ('%s:guard:%s' % (object_id, guard_id)) if guard_id else object_id
+
+            def add(reason: str, message: str, sub: str = '') -> None:
+                issues.append(runtime.make_issue(
+                    'DTBO-14', message, check_id='DTBO-14', reason=reason,
+                    file=schema_rel, object=obj,
+                    field=field + ('.' + sub if sub else ''),
+                    fix_hint='按 spec §13.13.3 注记 schema 修正（chain 2–4 段 bo.field / '
+                             'op ∈ >=,== / scope ∈ line,header / handler_ref 可解析）',
+                    owner='platform-governance', spec_ref=SPEC_REF,
+                    baseline_key=_baseline_key('DTBO-14', schema_rel, obj, reason)))
+
+            if not guard_id or not guard_handler:
+                add('conservation_chain_guard_missing',
+                    'conservation_chain 必须挂在 id/handler 非空的 validation_guards 条目上（%s）'
+                    % schema_rel)
+            block = item.get('conservation_chain')
+            if not isinstance(block, dict):
+                add('conservation_chain_invalid',
+                    'conservation_chain 必须是映射（%s）' % obj)
+                continue
+            unknown = sorted(str(key) for key in block
+                             if str(key) not in _CONSERVATION_CHAIN_KEYS)
+            if unknown:
+                add('conservation_chain_invalid',
+                    'conservation_chain 含未知键 %s（%s）' % (','.join(unknown), obj))
+            chain = block.get('chain')
+            if not isinstance(chain, list) or not (2 <= len(chain) <= 4):
+                add('conservation_chain_invalid',
+                    'conservation_chain.chain 必须是 2–4 段列表（%s）' % obj, 'chain')
+                chain = None
+            elif any(not isinstance(seg, str)
+                     or not _CONSERVATION_SEGMENT_RE.match(seg.strip())
+                     for seg in chain):
+                add('conservation_chain_invalid',
+                    'conservation_chain.chain 每段必须形如 bo.field（%s）' % obj, 'chain')
+                chain = None
+            elif len({seg.strip() for seg in chain}) != len(chain):
+                add('conservation_chain_invalid',
+                    'conservation_chain.chain 不得含重复段（%s）' % obj, 'chain')
+                chain = None
+            if chain is not None:
+                for seg in chain:
+                    bo_id, _, field_id = seg.strip().partition('.')
+                    target = index.get(bo_id)
+                    if target is None:
+                        add('conservation_chain_segment_unresolved',
+                            'conservation_chain.chain 段 %s 的 BO 不存在（%s）' % (seg, obj),
+                            'chain')
+                        continue
+                    fields = target.get('fields') or {}
+                    if field_id not in fields:
+                        add('conservation_chain_segment_unresolved',
+                            'conservation_chain.chain 段 %s 的字段不存在（%s）' % (seg, obj),
+                            'chain')
+            op = block.get('op')
+            if op not in _CONSERVATION_CHAIN_OPS:
+                add('conservation_chain_op_invalid',
+                    'conservation_chain.op 非法 %r（仅允许 %s，>= 为递减链）（%s）' % (
+                        op, '/'.join(sorted(_CONSERVATION_CHAIN_OPS)), obj), 'op')
+            scope = block.get('scope')
+            if scope not in _CONSERVATION_CHAIN_SCOPES:
+                add('conservation_chain_scope_invalid',
+                    'conservation_chain.scope 非法 %r（允许 %s）（%s）' % (
+                        scope, '/'.join(sorted(_CONSERVATION_CHAIN_SCOPES)), obj), 'scope')
+            handler_ref = block.get('handler_ref')
+            if not isinstance(handler_ref, str) or not handler_ref.strip():
+                add('conservation_chain_handler_unresolved',
+                    'conservation_chain.handler_ref 缺失（%s）' % obj, 'handler_ref')
+            else:
+                ok, _module = resolve_guard_handler(root, handler_ref)
+                if not ok:
+                    add('conservation_chain_handler_unresolved',
+                        'conservation_chain.handler_ref 无法解析：%s（%s）' % (
+                            handler_ref, obj), 'handler_ref')
+    return issues
+
+
+def _platform_python_blocks(root: Path) -> Optional[List[str]]:
+    """[DTBO-13] 静态解析 bo_action_registrations.py 中的字面量 register 块。"""
+    path = root / PLATFORM_PY_REL
+    if not path.exists():
+        return None
+    try:
+        tree = ast.parse(path.read_text(encoding='utf-8'))
+    except (OSError, SyntaxError):
+        return None
+    ids: List[str] = []
+    for node in ast.walk(tree):
+        if not isinstance(node, ast.Call):
+            continue
+        func = node.func
+        if not (isinstance(func, ast.Attribute) and func.attr == 'register'):
+            continue
+        if not node.args:
+            continue
+        first = node.args[0]
+        if isinstance(first, ast.Constant) and isinstance(first.value, str):
+            ids.append(first.value)
+    return ids
+
+
+def _platform_block_whitelist(root: Path) -> List[str]:
+    baselines = load_baselines(root, _BASELINE_SPEC)
+    entries = baselines.get(PLATFORM_BLOCK_SEGMENT) or []
+    keys: List[str] = []
+    for entry in entries:
+        if isinstance(entry, dict):
+            key = str(entry.get('key') or '').strip()
+            if key:
+                keys.append(key)
+    return keys
+
+
+def _dummy_platform_handler(*_args, **_kwargs):
+    return None
+
+
+def _check_dtbo13(root, index, cfg, today, strict):
+    """DTBO-13：组合根平台级 Action 声明化（platform_actions.yaml 唯一声明源 + 白名单只减不增）。"""
+    del index, cfg, today
+    issues: List[Dict[str, Any]] = []
+
+    def add(reason: str, message: str, *, obj: str = '', field: str = '',
+            file_rel: str = PLATFORM_ACTIONS_REL, severity: str = 'ERROR') -> None:
+        issues.append(runtime.make_issue(
+            'DTBO-13', message, check_id='DTBO-13', reason=reason,
+            severity=severity, file=file_rel, object=obj, field=field,
+            fix_hint='按 spec §13.13.2 DTBO-13 修正（键集复用 ALLOWED_ITEM_KEYS，'
+                     '四要件经 bo_action_contract 校验，Python 注册块只减不增）',
+            owner='platform-governance', spec_ref=SPEC_REF))
+
+    from meta.core.action_runtime_loader import (
+        DeclarationError, load_declarations, load_platform_declarations)
+    from meta.core.bo_action_contract import validate_action_meta
+    from meta.core.bo_action_registry import BusinessActionMeta
+
+    platform_declarations = []
+    platform_invalid = False
+    try:
+        platform_declarations = load_platform_declarations(root / PLATFORM_ACTIONS_REL)
+    except DeclarationError as exc:
+        platform_invalid = True
+        add('platform_actions_invalid', 'platform_actions.yaml 声明非法：%s' % exc)
+    if not platform_declarations and not platform_invalid:
+        add('platform_actions_empty',
+            'platform_actions.yaml 未声明任何动作（DTBO-13 要求平台动作声明化）')
+
+    schema_declarations = []
+    try:
+        schema_declarations = load_declarations(root / 'meta' / 'schemas')
+    except DeclarationError as exc:
+        add('schema_actions_invalid', 'schema action_runtime 声明非法：%s' % exc,
+            file_rel='meta/schemas')
+
+    schema_ids = {d.action_ref for d in schema_declarations}
+    platform_ids = set()
+    for declaration in platform_declarations:
+        aid = declaration.action_ref
+        platform_ids.add(aid)
+        if aid in schema_ids:
+            add('platform_action_duplicate',
+                '动作 %s 同时声明于 platform_actions.yaml 与 schema action_runtime' % aid,
+                obj=aid, field='action_ref')
+        if declaration.handler_ref:
+            ok, _module = resolve_guard_handler(root, declaration.handler_ref)
+            if not ok:
+                add('platform_action_handler_unresolved',
+                    '动作 %s 的 handler 无法解析：%s' % (aid, declaration.handler_ref),
+                    obj=aid, field='handler')
+        elif not declaration.is_service:
+            add('platform_action_handler_missing',
+                '动作 %s 缺少 handler（平台声明必须显式绑定 handler 或 service）' % aid,
+                obj=aid, field='handler')
+        try:
+            meta = BusinessActionMeta(
+                action_id=aid,
+                handler=_dummy_platform_handler,
+                object_type=declaration.object_type,
+                **declaration.kwargs)
+        except TypeError as exc:
+            add('platform_action_contract_invalid',
+                '动作 %s 声明字段不满足注册契约：%s' % (aid, exc), obj=aid)
+            continue
+        problems = validate_action_meta(meta)
+        if problems:
+            add('platform_action_contract_invalid',
+                '动作 %s 契约校验失败：%s' % (aid, '；'.join(problems)), obj=aid)
+
+    python_ids = _platform_python_blocks(root)
+    if python_ids is None:
+        add('platform_action_source_missing',
+            '无法解析 Python 注册源：%s' % PLATFORM_PY_REL,
+            file_rel=PLATFORM_PY_REL)
+        python_ids = []
+    whitelist = set(_platform_block_whitelist(root))
+    for aid in python_ids:
+        if aid in platform_ids or aid in schema_ids:
+            add('platform_action_python_block_shadowing',
+                'Python 注册块 %s 与声明重复（注册顺序上 Python 块会覆盖声明）' % aid,
+                obj=aid, field='registry.register', file_rel=PLATFORM_PY_REL)
+        if aid not in whitelist:
+            add('platform_action_python_block_undeclared',
+                'Python 注册块 %s 未登记在 %s 基线（DTBO-13 只减不增）' % (
+                    aid, PLATFORM_BLOCK_SEGMENT),
+                obj=aid, field='registry.register', file_rel=PLATFORM_PY_REL)
+    for aid in sorted(whitelist - set(python_ids)):
+        add('platform_action_python_block_stale',
+            '%s 基线条目 %s 已无对应 Python 注册块（应删除基线项）' % (
+                PLATFORM_BLOCK_SEGMENT, aid),
+            obj=aid, file_rel=PLATFORM_PY_REL,
+            severity='ERROR' if strict else 'WARN')
+    # 注：注册表运行期「声明 ⊆ 注册」由 meta.tools.platform_check.collect_actions
+    # 校验（其已纳入 platform_actions.yaml）；本门禁保持静态，避免门禁期导入服务层。
+    return issues
+
+
 _CHECKERS = {
     'DTBO-01': _check_dtbo01,
     'DTBO-02': _check_dtbo02,
@@ -2437,6 +2751,9 @@ _CHECKERS = {
     'DTBO-10': _check_dtbo10,
     'DTBO-11': _check_dtbo11,
     'DTBO-12': _check_dtbo12,
+    'DTBO-13': _check_dtbo13,
+    'DTBO-14': _check_dtbo14,
+    'DTBO-17': _check_dtbo17,
 }
 
 
@@ -2456,7 +2773,7 @@ def run_gate(
     explicit = [str(item).strip() for item in (checks or []) if str(item).strip()]
     unknown = [item for item in explicit if item not in RULES]
     if unknown:
-        raise ValueError('未知检查 ID: %s（允许 DTBO-01..DTBO-12）' % ','.join(unknown))
+        raise ValueError('未知检查 ID: %s（允许 %s）' % (','.join(unknown), ','.join(RULES)))
     selected = explicit or list(RULES)
     baselines = load_baselines(root, _BASELINE_SPEC)
     entries_by_seg = {segment: list(baselines.get(segment) or []) for segment in RULES}
@@ -2605,7 +2922,7 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     parser.add_argument('--root', default='')
     parser.add_argument('--changed-only', action='store_true')
     parser.add_argument('--base', default='HEAD')
-    parser.add_argument('--check', default='', help='逗号分隔检查 ID（DTBO-01..DTBO-12）')
+    parser.add_argument('--check', default='', help='逗号分隔检查 ID（%s）' % ','.join(RULES))
     parser.add_argument('--strict', action='store_true')
     parser.add_argument('--json', nargs='?', const='-', default='')
     parser.add_argument('--emit-baseline', action='store_true')

@@ -53,22 +53,28 @@ states:
     label: 已冲正
     category: terminal
     seq: 6
-state_field_policies:
-  pending_approval:
-    id: pending_approval
-    readonly: [store_id, register_id, shift_id, business_date, return_no, original_transaction_id, return_type]
-  approved:
-    id: approved
-    readonly: [store_id, register_id, shift_id, business_date, return_no, original_transaction_id, return_type]
-  posted:
-    id: posted
-    readonly: [store_id, register_id, shift_id, business_date, return_no, original_transaction_id, return_type]
-  rejected:
-    id: rejected
-    readonly: [store_id, register_id, shift_id, business_date, return_no, original_transaction_id, return_type]
-  reversed:
-    id: reversed
-    readonly: [store_id, register_id, shift_id, business_date, return_no, original_transaction_id, return_type]
+field_policies:
+- id: pending_approval
+  fields: [store_id, register_id, shift_id, business_date, return_no, original_transaction_id, return_type]
+  when: {state: [pending_approval]}
+  effect: readonly
+- id: approved
+  fields: [store_id, register_id, shift_id, business_date, return_no, original_transaction_id, return_type]
+  when: {state: [approved]}
+  effect: readonly
+- id: posted
+  fields: [store_id, register_id, shift_id, business_date, return_no, original_transaction_id, return_type]
+  when: {state: [posted]}
+  effect: readonly
+- id: rejected
+  fields: [store_id, register_id, shift_id, business_date, return_no, original_transaction_id, return_type]
+  when: {state: [rejected]}
+  effect: readonly
+- id: reversed
+  fields: [store_id, register_id, shift_id, business_date, return_no, original_transaction_id, return_type]
+  when: {state: [reversed]}
+  effect: readonly
+
 
 semantics:
   meaning: POS 退货单

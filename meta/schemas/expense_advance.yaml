@@ -157,6 +157,7 @@ action_runtime:
   - action_ref: expense_advance.submit
     handler: meta.services.expense_advance_service:submit_advance_handler
     description: 提交预支（关联申请门禁→审批任务或免审）
+    reason: 需校验关联事前申请门禁并创建审批任务或免审分支，非通用状态推进
     permission: expense_advance:submit
     governance: audit
     idempotent: true
@@ -167,6 +168,7 @@ action_runtime:
   - action_ref: expense_advance.approve
     handler: meta.services.expense_advance_service:approve_advance_handler
     description: 批准预支
+    reason: 需写审批任务结论并联动预支状态，非通用状态推进
     permission: expense_advance:approve
     governance: audit
     idempotent: true
@@ -178,6 +180,7 @@ action_runtime:
   - action_ref: expense_advance.reject
     handler: meta.services.expense_advance_service:reject_advance_handler
     description: 拒绝预支
+    reason: 需写审批任务结论与拒绝原因并联动预支状态，非通用状态推进
     permission: expense_advance:reject
     governance: audit
     idempotent: true
@@ -189,6 +192,7 @@ action_runtime:
   - action_ref: expense_advance.pay
     handler: meta.services.expense_advance_service:pay_advance_handler
     description: 预支付款回执（approved→paid）
+    reason: 需校验付款参考并登记回执流水后回写状态，非通用状态推进
     permission: expense_advance:pay
     governance: audit
     idempotent: true

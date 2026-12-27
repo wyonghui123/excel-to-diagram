@@ -121,7 +121,7 @@
         <div class="dp-doc-flow__header">
           <h4 class="dp-doc-flow__title">单据流追溯</h4>
           <div class="dp-doc-flow__actions">
-            <!-- [S9-5 U2-03] append 入口：仅已保存单据可追加，目标头固定/只读，未保存禁用并说明原因 -->
+            <!-- append 入口：仅已保存单据可追加，目标头固定、只读，未保存禁用并说明原因 -->
             <DocFlowDeriveLauncher
               show-entry
               direction="append"
@@ -135,7 +135,7 @@
               label="追加/拉上游"
               size="xs"
             />
-            <!-- [S9 T4] 调整/逆向/退货入口：写能力由上层 capability/权限驱动，默认只读 -->
+            <!-- 调整、逆向、退货入口：写能力由上层 capability 与权限驱动，默认只读 -->
             <AppButton
               data-test="doc-flow-adjust-toggle"
               variant="secondary"

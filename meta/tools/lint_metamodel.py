@@ -974,6 +974,25 @@ def _field_policy_stamp(valid_roles, matrix_path):
         return None
 
 
+def _legacy_container_baseline():
+    """[DTBO §13.20.2 / M-A 2026-12-27] 旧字段策略容器冻结基线（只减不增）。
+
+    读取 `meta/config/meta_model_baselines.yaml` 的 `meta_legacy_containers` 段，
+    返回 {"state_field_policies": set()}（文件级）。
+    `field_freezes` 为长期独立机制（§13.20.7 v1.14），不参与冻结基线。
+    """
+    path = ROOT / "meta" / "config" / "meta_model_baselines.yaml"
+    empty = {"state_field_policies": set()}
+    try:
+        raw = yaml.safe_load(path.read_text(encoding="utf-8")) or {}
+    except Exception:  # noqa: BLE001 - 基线不可读视作空（全部命中报违规）
+        return empty
+    block = raw.get("meta_legacy_containers") if isinstance(raw, dict) else None
+    if not isinstance(block, dict):
+        return empty
+    return {key: set(block.get(key) or ()) for key in empty}
+
+
 def lint_field_policies(role_codes=None):
     """R-MM-03：字段策略声明 lint + 覆盖度披露。
 
@@ -1010,6 +1029,9 @@ def lint_field_policies(role_codes=None):
     fact_total = 0
     covered = 0
     uncovered = []
+    legacy_baseline = _legacy_container_baseline()
+    # 冻结校验只针对仓库真实 schema 目录；测试 monkeypatch 的临时目录不适用基线
+    enforce_freeze = Path(SCHEMAS_DIR).resolve() == (ROOT / "meta" / "schemas").resolve()
 
     for path in sorted(SCHEMAS_DIR.glob("*.yaml")):
         if path.name.startswith("_"):
@@ -1022,6 +1044,13 @@ def lint_field_policies(role_codes=None):
         if not isinstance(raw, dict):
             continue
         object_id = str(raw.get("id") or path.stem)
+        # [DTBO §13.20.2 / M-A 2026-12-27] 旧策略容器冻结：基线外出现即违规
+        # [DTBO §13.20.7 v1.14 2026-12-27] state_field_policies 全量迁移后基线为空；
+        # field_freezes 判定为长期独立机制，不再冻结。
+        if (enforce_freeze and raw.get("state_field_policies")
+                and path.name not in legacy_baseline["state_field_policies"]):
+            violations.append((path.name, "state_field_policies",
+                               "旧容器已冻结（DTBO §13.20.2）：新声明一律改用 field_policies 列表形态"))
         document = raw.get("document") if isinstance(raw.get("document"), dict) else {}
         declared_states = raw.get("state_field_policies") if isinstance(
             raw.get("state_field_policies"), dict) else {}
@@ -1159,6 +1188,30 @@ def lint_field_policies(role_codes=None):
     if stamp is not None:
         _FIELD_POLICY_CACHE[stamp] = (list(violations), scanned, dict(report))
     return violations, scanned, report
+
+
+def lint_guard_containers(docs=None):
+    """[D-M2/M-B 2026-12-27] 守卫两容器并存报告（WARN，不阻断，DTBO §13.20.3）。
+
+    规范：`guards`（{name, actions, params}）= 具名可复用守卫（跨对象复用，按 name 分发）；
+    `validation_guards`（{type: guard_rule, ...}）= 对象内校验规则。
+    同一 BO 同时声明两者只报 WARN，作为后续评估输入，不自动迁移。
+    返回 (warnings, scanned)。
+    """
+    warnings = []
+    scanned = 0
+    for label, raw in _iter_raw_docs(docs):
+        if not isinstance(raw, dict) or not raw.get("id"):
+            continue
+        scanned += 1
+        guards = raw.get("guards") or []
+        vguards = raw.get("validation_guards") or []
+        if guards and vguards:
+            warnings.append((label, "guards+validation_guards",
+                             "同时声明 guards(%d) 与 validation_guards(%d)：具名可复用"
+                             "守卫用 guards，对象内一次性规则用 validation_guards"
+                             % (len(guards), len(vguards))))
+    return warnings, scanned
 
 
 def _iter_raw_docs(docs=None):
@@ -2274,10 +2327,13 @@ def main() -> int:
                         help="B17 规则 ID 入 YAML lint（格式/唯一性/previous_ids/action_ref/快照）")
     parser.add_argument("--org-domain", action="store_true",
                         help="组织域策略/枚举/schema 引用门禁（OD-P0）")
+    parser.add_argument("--guard-containers", action="store_true",
+                        help="守卫两容器并存报告（WARN，不阻断；guards vs validation_guards）")
     parser.add_argument("--all", action="store_true",
                         help="全部已实现 lint（relations + actions + permissions + "
                              "doc-flow + field-policies + capabilities + ui-config + "
-                             "keys + field-sets + master-data + numbering + rule-ids + org-domain）")
+                             "keys + field-sets + master-data + numbering + rule-ids + "
+                             "org-domain + guard-containers）")
     args = parser.parse_args()
 
     # 无参数时默认执行全部已实现项，便于直接 `python meta/tools/lint_metamodel.py`
@@ -2285,7 +2341,7 @@ def main() -> int:
         args.relations or args.actions or args.permissions or args.doc_flow
         or args.field_policies or args.capabilities or args.ui_config or args.keys
         or args.field_sets or args.master_data or args.numbering or args.rule_ids
-        or args.org_domain
+        or args.org_domain or args.guard_containers
     )
 
     failed = False
@@ -2411,6 +2467,14 @@ def main() -> int:
         print("[rule-ids] %d rule id(s) scanned, %d violation(s)"
               % (scanned, len(violations)))
         failed = failed or bool(violations)
+
+    if run_all or args.guard_containers:
+        warnings, gscanned = lint_guard_containers()
+        for file_label, where, reason in warnings:
+            print("[guard-containers] WARN %s :: %s — %s"
+                  % (file_label, where, reason))
+        print("[guard-containers] %d schema(s) scanned, %d warning(s)"
+              % (gscanned, len(warnings)))
 
     return 1 if failed else 0
 

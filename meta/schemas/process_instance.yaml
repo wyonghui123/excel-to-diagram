@@ -538,45 +538,55 @@ transitions:
   - {action: resume, from: [reactivated], to: processing}
 
 # [B9 2026-12-16] 非初始态锁定流程身份字段
-state_field_policies:
-  in_progress:
-    id: in_progress
-    readonly: [process_no, process_type, effective_date, subject_party_id]
-  pending_approval:
-    id: pending_approval
-    readonly: [process_no, process_type, effective_date, subject_party_id]
-  approved:
-    id: approved
-    readonly: [process_no, process_type, effective_date, subject_party_id]
-  approved_waiting:
-    id: approved_waiting
-    readonly: [process_no, process_type, effective_date, subject_party_id]
-  processing:
-    id: processing
-    readonly: [process_no, process_type, effective_date, subject_party_id]
-  failed:
-    id: failed
-    readonly: [process_no, process_type, effective_date, subject_party_id]
-  completed:
-    id: completed
-    readonly: [process_no, process_type, effective_date, subject_party_id]
-  rejected:
-    id: rejected
-    readonly: [process_no, process_type, effective_date, subject_party_id]
-  withdrawn:
-    id: withdrawn
-    readonly: [process_no, process_type, effective_date, subject_party_id]
-  reactivated:
-    id: reactivated
-    readonly: [process_no, process_type, effective_date, subject_party_id]
-  corrected:
-    id: corrected
-    readonly: [process_no, process_type, effective_date, subject_party_id]
-  reversed:
-    id: reversed
-    readonly: [process_no, process_type, effective_date, subject_party_id]
-
-# [DTBO-M7 2026-12-25] 审批候选决策豁免迁入对象声明（原 governance approval.decision_exemptions）
+field_policies:
+- id: in_progress
+  fields: [process_no, process_type, effective_date, subject_party_id]
+  when: {state: [in_progress]}
+  effect: readonly
+- id: pending_approval
+  fields: [process_no, process_type, effective_date, subject_party_id]
+  when: {state: [pending_approval]}
+  effect: readonly
+- id: approved
+  fields: [process_no, process_type, effective_date, subject_party_id]
+  when: {state: [approved]}
+  effect: readonly
+- id: approved_waiting
+  fields: [process_no, process_type, effective_date, subject_party_id]
+  when: {state: [approved_waiting]}
+  effect: readonly
+- id: processing
+  fields: [process_no, process_type, effective_date, subject_party_id]
+  when: {state: [processing]}
+  effect: readonly
+- id: failed
+  fields: [process_no, process_type, effective_date, subject_party_id]
+  when: {state: [failed]}
+  effect: readonly
+- id: completed
+  fields: [process_no, process_type, effective_date, subject_party_id]
+  when: {state: [completed]}
+  effect: readonly
+- id: rejected
+  fields: [process_no, process_type, effective_date, subject_party_id]
+  when: {state: [rejected]}
+  effect: readonly
+- id: withdrawn
+  fields: [process_no, process_type, effective_date, subject_party_id]
+  when: {state: [withdrawn]}
+  effect: readonly
+- id: reactivated
+  fields: [process_no, process_type, effective_date, subject_party_id]
+  when: {state: [reactivated]}
+  effect: readonly
+- id: corrected
+  fields: [process_no, process_type, effective_date, subject_party_id]
+  when: {state: [corrected]}
+  effect: readonly
+- id: reversed
+  fields: [process_no, process_type, effective_date, subject_party_id]
+  when: {state: [reversed]}
+  effect: readonly
 approval:
   exemption:
     decision: "custom_domain_approval"

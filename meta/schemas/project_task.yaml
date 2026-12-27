@@ -20,19 +20,24 @@ display_name_field: task_no
 aspects: [audit_aspect]
 document:
   state_field: status
-state_field_policies:
-  planned:
-    id: planned
-    readonly: [project_id, task_no]
-  in_progress:
-    id: in_progress
-    readonly: [project_id, task_no]
-  done:
-    id: done
-    readonly: [project_id, task_no]
-  cancelled:
-    id: cancelled
-    readonly: [project_id, task_no]
+field_policies:
+- id: planned
+  fields: [project_id, task_no]
+  when: {state: [planned]}
+  effect: readonly
+- id: in_progress
+  fields: [project_id, task_no]
+  when: {state: [in_progress]}
+  effect: readonly
+- id: done
+  fields: [project_id, task_no]
+  when: {state: [done]}
+  effect: readonly
+- id: cancelled
+  fields: [project_id, task_no]
+  when: {state: [cancelled]}
+  effect: readonly
+
 
 semantics:
   meaning: 项目活动

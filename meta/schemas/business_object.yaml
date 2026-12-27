@@ -1035,18 +1035,6 @@ indexes:
   type: btree
   priority: medium
   description: 版本+名称索引（名称搜索场景）
-conditional_required_examples:
-- field_id: sub_domain_id
-  description: 领域-子领域条件必填示例
-  constraints:
-  - type: conditional_required
-    condition: params.get('domain_id') is not None
-    message: 选择领域后，子领域必填
-    severity: error
-  - type: conditional_required
-    condition: params.get('domain_id') == 1
-    message: 选择核心域领域时，子领域必填
-    severity: warning
 audit_levels:
 - name: create
   level: INFO

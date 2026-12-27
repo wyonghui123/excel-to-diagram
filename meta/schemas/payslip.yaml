@@ -21,15 +21,15 @@ tenancy: tenant
 aspects: [audit_aspect]
 
 # 字段状态策略（B4）：工资条为发布快照，发布/撤销后锁定员工/期间/金额等关键字段。
-state_field_policies:
-  PUBLISHED:
-    id: published
-    readonly: [batch_id, employee_id, period_code, period_start, period_end, currency, gross_amount, deduction_amount, net_amount, published_at, org_id, created_at]
-  REVOKED:
-    id: revoked
-    readonly: [batch_id, employee_id, period_code, period_start, period_end, currency, gross_amount, deduction_amount, net_amount, published_at, org_id, created_at]
-
-# [B8a 2026-12-16] 状态目录（批次状态投影，无独立 transitions）
+field_policies:
+- id: published
+  fields: [batch_id, employee_id, period_code, period_start, period_end, currency, gross_amount, deduction_amount, net_amount, published_at, org_id, created_at]
+  when: {state: [PUBLISHED]}
+  effect: readonly
+- id: revoked
+  fields: [batch_id, employee_id, period_code, period_start, period_end, currency, gross_amount, deduction_amount, net_amount, published_at, org_id, created_at]
+  when: {state: [REVOKED]}
+  effect: readonly
 states:
   - {code: PUBLISHED, label: 已发布, category: initial, seq: 1}
   - {code: REVOKED, label: 已撤销, category: terminal, seq: 2}

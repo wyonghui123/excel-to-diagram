@@ -35,6 +35,10 @@ from meta.core.metadata_driven_validator import MetadataDrivenValidator
 from meta.core.validation_messages import ValidationMessageRegistry
 # [PII 2026-12-07] 写路径统一计算密文/哈希/末四位（子规格 D-PII-04）
 from meta.core.pii_field_guard import PiiFieldGuard, PiiGuardError
+# [DTBO-17 D2 2026-12-26] 伪变量单一实现在 meta.core.pseudo_variables；
+# 此处再导出保持历史导入路径（from meta.core.action_executor import
+# PseudoVariableResolver）与 isinstance 语义不变。
+from meta.core.pseudo_variables import PseudoVariableResolver
 # [FIX v1.2.20 2026-06-20] 写路径 dim scope 校验: 防止 ManageService 绕过 BOFramework 拦截器链
 # 根因: ManageService 直接持有 ActionExecutor, 不走 BOFramework.execute() → 写操作无权限检查
 # 修复: 在 _do_create/_do_update/_do_delete 入口显式调用 WriteScopeInterceptor.before_action()
@@ -479,28 +483,6 @@ class AuditLogger:
         return str(value)
 
 
-class PseudoVariableResolver:
-
-    def __init__(self, user_context: Dict[str, Any] = None):
-        self._user_context = user_context or {}
-
-    def resolve(self, expression: str) -> Any:
-        if not expression or not expression.startswith('$'):
-            return expression
-
-        if expression == '$now':
-            return datetime.now().isoformat()
-        elif expression == '$user.id':
-            return self._user_context.get('user_id', '')
-        elif expression == '$user.name':
-            return self._user_context.get('user_name', '')
-        elif expression == '$uuid':
-            import uuid
-            return str(uuid.uuid4())
-        else:
-            return expression
-
-
 class ActionResult:
     """Action 执行结果"""
 
@@ -621,6 +603,21 @@ class ActionExecutor:
         if user.get('user_id') or user.get('user_name'):
             return 'user_input'
         return 'system'
+
+    def _current_user_context(self) -> Dict[str, Any]:
+        """[DTBO-17 D2 2026-12-26] pseudo 取值用用户上下文。
+
+        审计用户优先（与 change_source / 审计日志同源），缺省回退
+        ``meta.core.user_context.current_user()``（后台线程等场景）。
+        """
+        user = getattr(self.audit_logger, '_current_user', None) or {}
+        if user.get('user_id') or user.get('user_name'):
+            return user
+        try:
+            from meta.core.user_context import current_user as _cu
+            return _cu() or {}
+        except Exception:  # noqa: BLE001 - 无请求上下文时兜底为空
+            return {}
 
     @staticmethod
     def _log_default_rules(meta_object: MetaObject, logs, mode: str = "create") -> None:
@@ -1793,9 +1790,13 @@ class ActionExecutor:
 
             # [规则模型 T-11 2026-10-03] 属性确定（默认值）规则：先于 BEFORE_SAVE 校验执行，
             # 使校验能看到被自动带出的值。默认值规则不存在时为纯透传（零行为变更）。
+            # [DTBO-17 D1 2026-12-26] create 挂载点显式传 BEFORE_CREATE：声明
+            # triggers=[before_create] 的规则此前永不执行（恒按 BEFORE_SAVE 过滤）。
             data, default_logs = self.rule_engine.apply_defaults(
                 meta_object, data,
+                trigger=RuleTrigger.BEFORE_CREATE,
                 change_source=self._resolve_change_source(),
+                user_context=self._current_user_context(),
             )
             self._log_default_rules(meta_object, default_logs, mode="create")
 
@@ -2232,9 +2233,13 @@ class ActionExecutor:
                 return result
 
             # [规则模型 T-11 2026-10-03] 属性确定（默认值）规则：先于 BEFORE_SAVE 校验执行
+            # [DTBO-17 D1 2026-12-26] update 挂载点显式传 BEFORE_UPDATE：声明
+            # triggers=[before_update] 的规则此前永不执行（恒按 BEFORE_SAVE 过滤）。
             data, default_logs = self.rule_engine.apply_defaults(
                 meta_object, data, original_data=original_data,
+                trigger=RuleTrigger.BEFORE_UPDATE,
                 change_source=self._resolve_change_source(),
+                user_context=self._current_user_context(),
             )
             self._log_default_rules(meta_object, default_logs, mode="update")
 

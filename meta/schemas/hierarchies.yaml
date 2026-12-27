@@ -347,38 +347,6 @@ extra_entity_tables:
     table_name: users
 
 # ────────────────────────────────────────────
-# 上下文层级定义
-# 定义哪些层级是全局过滤上下文（自动注入所有 API 查询）
-# ────────────────────────────────────────────
-context_levels:
-  - object: version
-    context_field: version_id
-    derive_from: product
-    auto: true
-  - object: product
-    context_field: product_id
-    derive_from: null
-    auto: true
-
-# ────────────────────────────────────────────
-# 过滤模型依赖关系
-# 定义过滤模型之间的级联触发关系
-# ────────────────────────────────────────────
-filter_dependencies:
-  - id: object_tree_to_tabs
-    from: hierarchy_filter
-    to: tab_filters
-    trigger: onScopeChange
-    description: 对象树勾选 → 所有层级 Tab 过滤
-
-  - id: object_tree_to_association
-    from: hierarchy_filter
-    to: association_filter
-    trigger: onScopeChange
-    transfer: entity_scope
-    description: 对象树勾选 → association 的 entity_scope 过滤（source_bo_id__in + target_bo_id__in）
-
-# ────────────────────────────────────────────
 # 层级路径定义
 # 用于层级导航和路径展示
 # ────────────────────────────────────────────

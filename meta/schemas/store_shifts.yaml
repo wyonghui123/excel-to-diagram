@@ -36,19 +36,24 @@ states:
     label: 已作废
     category: terminal
     seq: 5
-state_field_policies:
-  suspended:
-    id: suspended
-    readonly: [store_id, register_id, business_date, shift_no, opened_at]
-  blind_closed:
-    id: blind_closed
-    readonly: [store_id, register_id, business_date, shift_no, opened_at]
-  closed:
-    id: closed
-    readonly: [store_id, register_id, business_date, shift_no, opened_at]
-  voided:
-    id: voided
-    readonly: [store_id, register_id, business_date, shift_no, opened_at]
+field_policies:
+- id: suspended
+  fields: [store_id, register_id, business_date, shift_no, opened_at]
+  when: {state: [suspended]}
+  effect: readonly
+- id: blind_closed
+  fields: [store_id, register_id, business_date, shift_no, opened_at]
+  when: {state: [blind_closed]}
+  effect: readonly
+- id: closed
+  fields: [store_id, register_id, business_date, shift_no, opened_at]
+  when: {state: [closed]}
+  effect: readonly
+- id: voided
+  fields: [store_id, register_id, business_date, shift_no, opened_at]
+  when: {state: [voided]}
+  effect: readonly
+
 
 semantics:
   meaning: 收银班次

@@ -709,22 +709,28 @@ states:
   - {code: expired, label: "已过期", category: terminal, seq: 6}
 
 # [B8 2026-12-16] 状态×字段策略：非初始态锁定关键身份字段（编号/业务日期/主体/金额）
-state_field_policies:
-  partially_fulfilled:
-    id: partially_fulfilled
-    readonly: [reservation_no, org_id, owner_party_id, qty_reserved]
-  fulfilled:
-    id: fulfilled
-    readonly: [reservation_no, org_id, owner_party_id, qty_reserved]
-  closed:
-    id: closed
-    readonly: [reservation_no, org_id, owner_party_id, qty_reserved]
-  cancelled:
-    id: cancelled
-    readonly: [reservation_no, org_id, owner_party_id, qty_reserved]
-  expired:
-    id: expired
-    readonly: [reservation_no, org_id, owner_party_id, qty_reserved]
+field_policies:
+- id: partially_fulfilled
+  fields: [reservation_no, org_id, owner_party_id, qty_reserved]
+  when: {state: [partially_fulfilled]}
+  effect: readonly
+- id: fulfilled
+  fields: [reservation_no, org_id, owner_party_id, qty_reserved]
+  when: {state: [fulfilled]}
+  effect: readonly
+- id: closed
+  fields: [reservation_no, org_id, owner_party_id, qty_reserved]
+  when: {state: [closed]}
+  effect: readonly
+- id: cancelled
+  fields: [reservation_no, org_id, owner_party_id, qty_reserved]
+  when: {state: [cancelled]}
+  effect: readonly
+- id: expired
+  fields: [reservation_no, org_id, owner_party_id, qty_reserved]
+  when: {state: [expired]}
+  effect: readonly
+
 
 validation_guards:
   - {id: "inventory_reservation", type: "guard_rule", handler: "meta.services.inventory_reservation_guard_interceptor:InventoryReservationGuardInterceptor._guard", trigger: [before_create, before_update], severity: "error", message: "inventory_reservation 存量守卫不变量（DTBO-M7 元数据登记，执行语义不变）"}

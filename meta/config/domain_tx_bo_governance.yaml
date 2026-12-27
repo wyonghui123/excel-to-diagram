@@ -32,6 +32,35 @@ state_machine:
   code_const_allowlist: []
   # 历史别名（M0 占位，保持空）
   state_constant_exemptions: []
+  # [DTBO §13.20.1 M-E2 2026-12-27] TransitionService.resolve 去 fail-open 迁移期白名单：
+  # 未声明 transitions 的对象默认 fail-closed（抛 E_TRANSITION_NOT_ALLOWED）；
+  # 仅本清单登记（带审批字段，过期=ERROR）的无 schema 代码内状态机保留 fail-open（仅 CAS）。
+  allow_undeclared_transitions:
+    - {object: "attribute_promotion", owner: platform-governance, reason: "无 YAML schema 的代码内状态机（attribute_promotion_service.TRANSITIONS 自持），迁 YAML 前保留 fail-open 仅做 CAS", expires_on: "2027-06-30", approved_by: platform-governance, decision_ref: DTBO-M-E2-2026-12-27}
+
+# [DTBO §13.20.1 M-E3 2026-12-27] 状态列写入守卫（meta/core/status_write_guard.py）：
+# 对已声明 transitions 的 BO 表 UPDATE ... SET <state_field> 必须以 apply_state /
+# TransitionService.apply 为唯一写入口。mode: enforce | warn | off。
+# 现行 warn 为迁移过渡：存量豁免收敛且回归全绿后翻 enforce（见 expires_on）。
+status_write:
+  mode: warn
+  exemptions:
+    # —— 基线 21 个 (文件|表) 命中涉及的表级豁免（逐域迁移后删除）——
+    - {table: "control_parameter_defs", owner: platform-governance, reason: "bo_completeness 工具补全脚本（只补缺失定义）", expires_on: "2027-06-30", approved_by: platform-governance, decision_ref: DTBO-M-E4-2026-12-27}
+    - {table: "number_sequences", owner: platform-governance, reason: "seed_declaration / bo_completeness 种子与取号序号维护", expires_on: "2027-06-30", approved_by: platform-governance, decision_ref: DTBO-M-E4-2026-12-27}
+    - {table: "type_definitions", owner: platform-governance, reason: "seed_generator / bo_completeness 类型定义种子", expires_on: "2027-06-30", approved_by: platform-governance, decision_ref: DTBO-M-E4-2026-12-27}
+    - {table: "audit_logs", owner: platform-governance, reason: "audit_retry_worker 审计重试队列状态", expires_on: "2027-06-30", approved_by: platform-governance, decision_ref: DTBO-M-E4-2026-12-27}
+    - {table: "deliveries", owner: platform-governance, reason: "DocumentLifecycleService 交货单状态推进（待迁 apply_state）", expires_on: "2027-06-30", approved_by: platform-governance, decision_ref: DTBO-M-E4-2026-12-27}
+    - {table: "attendance_payroll_inputs", owner: platform-governance, reason: "attendance_payroll_export_service 汇总状态（待迁 apply_state）", expires_on: "2027-06-30", approved_by: platform-governance, decision_ref: DTBO-M-E4-2026-12-27}
+    - {table: "tasks", owner: platform-governance, reason: "sales_quotation_actions / task_stage / customer_credit.release_service / transfer_order_service 任务状态（待迁 apply_state）", expires_on: "2027-06-30", approved_by: platform-governance, decision_ref: DTBO-M-E4-2026-12-27}
+    - {table: "users", owner: platform-governance, reason: "external_worker_account_service 账号状态（待迁 apply_state）", expires_on: "2027-06-30", approved_by: platform-governance, decision_ref: DTBO-M-E4-2026-12-27}
+    - {table: "member_identities", owner: platform-governance, reason: "member_account_service / member_identity_service 成员身份状态（待迁 apply_state）", expires_on: "2027-06-30", approved_by: platform-governance, decision_ref: DTBO-M-E4-2026-12-27}
+    - {table: "org_hierarchy_defs", owner: platform-governance, reason: "org_hierarchy_service 层级定义状态（待迁 apply_state）", expires_on: "2027-06-30", approved_by: platform-governance, decision_ref: DTBO-M-E4-2026-12-27}
+    - {table: "org_hierarchy_versions", owner: platform-governance, reason: "org_hierarchy_service 层级版本冻结（待迁 apply_state）", expires_on: "2027-06-30", approved_by: platform-governance, decision_ref: DTBO-M-E4-2026-12-27}
+    - {table: "parties", owner: platform-governance, reason: "org_party_mirror_service 参与方镜像状态（待迁 apply_state）", expires_on: "2027-06-30", approved_by: platform-governance, decision_ref: DTBO-M-E4-2026-12-27}
+    - {table: "demand_allocations", owner: platform-governance, reason: "purchase_order_guard_service 需求分配状态（待迁 apply_state）", expires_on: "2027-06-30", approved_by: platform-governance, decision_ref: DTBO-M-E4-2026-12-27}
+    - {table: "purchase_contracts", owner: platform-governance, reason: "supplier_award_service 授标后合同状态（待迁 apply_state）", expires_on: "2027-06-30", approved_by: platform-governance, decision_ref: DTBO-M-E4-2026-12-27}
+    - {table: "supplier_negotiations", owner: platform-governance, reason: "supplier_award_service 谈判状态（待迁 apply_state）", expires_on: "2027-06-30", approved_by: platform-governance, decision_ref: DTBO-M-E4-2026-12-27}
 
 reversal:
   # 仅编排器路径（不参与档位分派）的 doc_effect.reversal 对象（DTBO-05；带审批字段）
@@ -77,3 +106,10 @@ confirmation:
   # document_confirmation 调用方白名单（DTBO-11；只减不增，新增调用方必须改走 DocumentLifecycleService）
   # [DTBO-M7 2026-12-25] 已清零：3 个存量调用方均改为直接 DocumentLifecycleService.run_confirmation
   legacy_services: []
+default_rules:
+  # DTBO-17 DEFAULT 规则采用率棘轮（spec §13.13.1 D4）
+  # 方向差异：本段「只增不减」（min_count 随迁移批次上调），与 domain_tx_bo_baselines.yaml
+  # 的「只减不增」相反，故写入 governance 而非 baselines。
+  # 统计口径：meta/schemas/*.yaml 顶层 rules: 段内 type: default 条目数（排除 ui.actions 假阳性）。
+  min_count: 15
+  target: 15

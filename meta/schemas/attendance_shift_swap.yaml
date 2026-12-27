@@ -1052,19 +1052,24 @@ states:
   - {code: cancelled, label: "已取消", category: terminal, seq: 6}
 
 # [B8 2026-12-16] 状态×字段策略：非初始态锁定关键身份字段（编号/业务日期/主体/金额）
-state_field_policies:
-  pending_peer:
-    id: pending_peer
-    readonly: [requester_employee_id, target_employee_id, work_date, shift_id]
-  pending_approval:
-    id: pending_approval
-    readonly: [requester_employee_id, target_employee_id, work_date, shift_id]
-  applied:
-    id: applied
-    readonly: [requester_employee_id, target_employee_id, work_date, shift_id]
-  rejected:
-    id: rejected
-    readonly: [requester_employee_id, target_employee_id, work_date, shift_id]
-  cancelled:
-    id: cancelled
-    readonly: [requester_employee_id, target_employee_id, work_date, shift_id]
+field_policies:
+- id: pending_peer
+  fields: [requester_employee_id, target_employee_id, work_date, shift_id]
+  when: {state: [pending_peer]}
+  effect: readonly
+- id: pending_approval
+  fields: [requester_employee_id, target_employee_id, work_date, shift_id]
+  when: {state: [pending_approval]}
+  effect: readonly
+- id: applied
+  fields: [requester_employee_id, target_employee_id, work_date, shift_id]
+  when: {state: [applied]}
+  effect: readonly
+- id: rejected
+  fields: [requester_employee_id, target_employee_id, work_date, shift_id]
+  when: {state: [rejected]}
+  effect: readonly
+- id: cancelled
+  fields: [requester_employee_id, target_employee_id, work_date, shift_id]
+  when: {state: [cancelled]}
+  effect: readonly
