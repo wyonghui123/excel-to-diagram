@@ -100,7 +100,8 @@ def test_recruiting_main_chain_requisition_to_hire(db, recruiting_seed):
 
     employee = db.ds.query('SELECT * FROM employees WHERE id = ?',
                            [accepted['employee_id']])[0]
-    assert employee['hire_date'] == '2027-01-05'
+    # PG timestamptz 回读为 '2027-01-05 00:00:00'，SQLite 为 '2027-01-05'：只比日期部分
+    assert str(employee['hire_date'])[:10] == '2027-01-05'
     assert employee['status'] == 'active'
 
     # 6) 报表与事件口径
