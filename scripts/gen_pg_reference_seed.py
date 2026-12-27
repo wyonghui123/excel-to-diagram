@@ -27,6 +27,10 @@ TABLES = (
     'enum_types',
     'enum_values',
     'number_sequences',
+    # [P2 批 111] 历史迁移（<= PG_LEGACY_MAX_VERSION，如 v558 招聘域）种下的
+    # 控制参数定义：PG 种子不重放历史迁移，需从参考快照补齐（仅 defs，不含
+    # 运行期可能被改写的 control_parameter_values）。
+    'control_parameter_defs',
 )
 
 ROOT = Path(__file__).resolve().parents[1]

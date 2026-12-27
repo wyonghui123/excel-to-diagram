@@ -2453,6 +2453,13 @@ TEST_READY_FILES: Mapping[str, Tuple[str, ...]] = MappingProxyType({
         # PG 下显式 skip（明细见 SQLITE_ONLY_TESTS）。其余 5 文件 SQLite 基线红，未登记
         # （归因见 §11 批 110）。
         'meta/tests/service/health/test_health_apps_visibility_20260925.py',
+        # [P2 批 111] 批 109 SQLite 修复后待 PG 终验的 4 文件：recruiting 3 文件 PG 全绿
+        # （chain_e2e 日期断言按 [:10] 归一 + PG 参考种子补 control_parameter_defs）；
+        # vendor 文件直接调 SQLite 文件级迁移函数，PG 下显式 skip（见 SQLITE_ONLY_TESTS）。
+        'meta/tests/service/recruiting/test_recruiting_chain_e2e.py',
+        'meta/tests/service/recruiting/test_recruiting_headcount_integration.py',
+        'meta/tests/service/recruiting/test_recruiting_ui_contracts.py',
+        'meta/tests/service/vendor/test_vendor_invoice_freight_match_p2e.py',
     ),
 
     BACKEND_SQLITE: (),
@@ -15366,6 +15373,12 @@ SQLITE_ONLY_TESTS: Tuple[Dict[str, str], ...] = (
         'test': 'meta/tests/service/health/test_health_apps_visibility_20260925.py',
         'reason': '整文件以 sqlite3 backup 复制平台库为 SQLite 文件 + create_app(db_path=SQLite 文件) 验证 runtime_apps.json 落盘与启用应用可见性；PG 无文件库路径（PG 终验 4E：Path(platform_migrated_seed) 为 dict）',
         'removal_phase': 'P4：文件路径类用例改写为后端无关（create_app 走数据源句柄）后移除',
+    },
+    # ---- P2 第一百一十一批（2026-12-27）：SQLite 文件级迁移函数契约（1 条）----
+    {
+        'test': 'meta/tests/service/vendor/test_vendor_invoice_freight_match_p2e.py',
+        'reason': '用例直接调用 SQLite 文件级迁移函数 v524.migrate/v529.migrate/verify(str(db_file))（sqlite3 连接 + sqlite_master/PRAGMA），PG 无文件库路径（PG 终验 5E：v524.migrate 返回 False）',
+        'removal_phase': 'P4：v524/v529 迁移函数改为数据源无关（接受 SQLDataSource）后移除',
     },
 )
 
