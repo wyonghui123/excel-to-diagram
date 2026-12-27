@@ -10,7 +10,7 @@
 
 ## 1. 实测基线（2026-12-18 扫描）
 
-扫描范围：`meta/tests/**/test_*.py` 共 **1809** 个文件（2026-12-26 复核）；PG 就绪白名单已扩至 **1694** 个文件（按目录分批追加，见 §11；2026-12-23 批 80 清理 2 条重复登记、批 83 新增 2 个租户守卫文件、批 84 新增 2 个 omni/租户守卫文件、批 85 新增 16 个小文件、批 86 新增 4 个核心/契约文件、批 87 新增 6 个小文件、批 88 新增 2 个 inventory doubles 候选、批 89 新增 13 个 schema 类型修复后候选、批 90 新增 11 个小文件候选、批 91 新增 4 个候选、批 92 新增 2 个候选、批 93 新增 8 个候选、批 94 新增 11 个候选、批 95 新增 11 个候选、批 96 新增 11 个候选、批 97 新增 11 个候选、批 98 新增 12 个候选、批 99 新增 11 个候选、批 100 新增 12 个候选、批 101 新增 13 个候选、批 102 新增 4 个候选、批 103 新增 11 个候选、批 104 新增 7 个候选、批 105 新增 3 个候选、批 106 新增 3 个双后端守卫/桥接候选、批 107 新增 1 个 sqlite-pattern 池候选、批 108 新增 1 个 plain 超时专项候选、批 109 新增 4 个 PG 侧基础设施修复后双绿候选；初始基线为 5 个文件 247 passed / 1 既有无关失败 / 11 skipped）。
+扫描范围：`meta/tests/**/test_*.py` 共 **1809** 个文件（2026-12-26 复核）；PG 就绪白名单已扩至 **1696** 个文件（按目录分批追加，见 §11；2026-12-23 批 80 清理 2 条重复登记、批 83 新增 2 个租户守卫文件、批 84 新增 2 个 omni/租户守卫文件、批 85 新增 16 个小文件、批 86 新增 4 个核心/契约文件、批 87 新增 6 个小文件、批 88 新增 2 个 inventory doubles 候选、批 89 新增 13 个 schema 类型修复后候选、批 90 新增 11 个小文件候选、批 91 新增 4 个候选、批 92 新增 2 个候选、批 93 新增 8 个候选、批 94 新增 11 个候选、批 95 新增 11 个候选、批 96 新增 11 个候选、批 97 新增 11 个候选、批 98 新增 12 个候选、批 99 新增 11 个候选、批 100 新增 12 个候选、批 101 新增 13 个候选、批 102 新增 4 个候选、批 103 新增 11 个候选、批 104 新增 7 个候选、批 105 新增 3 个候选、批 106 新增 3 个双后端守卫/桥接候选、批 107 新增 1 个 sqlite-pattern 池候选、批 108 新增 1 个 plain 超时专项候选、批 109 新增 4 个 PG 侧基础设施修复后双绿候选、批 110 新增 1 个 sqlite-pattern 池超时复判候选；初始基线为 5 个文件 247 passed / 1 既有无关失败 / 11 skipped）。
 
 ### 1.1 目录分布（文件数 / 含 SQLite 依赖数）
 
@@ -1576,6 +1576,24 @@
   - 白名单登记：4 文件整文件登记 `TEST_READY_FILES[BACKEND_PG]`（`meta/core/db_backends.py`），唯一数 **1690 → 1694**（无重复、路径 0 缺失）。注：§1 原记 1689 为批 108 文档口径，实际 HEAD 基线统计 1690（差 1 条为批次外 feat(ptom) 提交登记的 `migrations/test_v696_task_kind_channel_alert_retire.py`）。
   - lint：`scripts/lint_tests.py --changed --baseline meta/tests/lint_baseline.json --fail-on medium --sqlite-patterns` exit 0。
 
+### P2 第一百一十批（2026-12-27）：sqlite_pattern 池超时 6 文件长超时复判
+
+- **背景**：批 107 列出的 6 个 sqlite_pattern 池超时文件（`.platform_seed_cache` 冷 seed 卡死守卫 / 并发锁导致 300–420s 超时）在 `--timeout 2400` + `TEST_STALL_TIMEOUT=2400` 下逐文件**单独**复判。复判期间发现：同一 worktree 内并发跑多个 SQLite 测试会争抢 `test_temp` 种子构建库（`database is locked` / 冷 seed 卡死），属跑批方式问题而非用例本身超时；**单文件独跑全部在 25–160s 内完成**（health_vis 含冷 seed 构建 536s），不复现超时。
+- **逐文件结果（SQLite 基线独跑，槽 15）**：
+  | 文件 | 用例 | 结果 | 处置 / 归因 |
+  |---|---:|---|---|
+  | `service/health/test_health_apps_visibility_20260925.py` | 6 | **6P 全绿**（trusted，535.81s） | 登记 `TEST_READY_FILES[BACKEND_PG]` + `SQLITE_ONLY_TESTS` 整文件（SQLite 文件路径契约：`sqlite3 backup` 复制平台库 + `create_app(db_path=SQLite 文件)` + `runtime_apps.json` 落盘；PG 终验 2P/4E：`Path(platform_migrated_seed)` 为 dict；登记后 PG 6S exit 0 trusted） |
+  | `api/test_hierarchy_filter_api.py` | 15 | 0P/15E | 基线红未登记：测试手写 INSERT 与 schema 漂移（`table versions has no column named code`；随后 `UNIQUE constraint failed: products.tenant_id, products.code`；快照视图 `v_demand_trace_graph` 缺 `doc_flow_edges`） |
+  | `permission/test_permission_services.py` | 28 | 9P/19F | 基线红未登记：模块夹具硬编码读 `meta/architecture.db`（开发库缺 `permission_sets/permissions/org_members` 新表 → `no such table`，API 500 / `sync_all` 断言失败） |
+  | `service/hierarchy/test_hierarchy_filter_service.py` | 25 | 9P/16F | 基线红未登记：依赖开发库真实种子（`No business_objects/service_modules/domains in database — requires test data setup`） |
+  | `service/server/test_server_app_db_routing_integration.py` | 9 | 6P/3F | 基线红未登记：app BO 写/读 API 返回 401（认证契约漂移）+ `no such table: greetings` |
+  | `service/server/test_server_app_integration.py` | 17 | 15P/2F | 基线红未登记：`demo 应用根菜单应已按分层归一化停用` 断言漂移（assert 1 == 0）+ 菜单 API 401 |
+- **登记与验证**：
+  - 白名单 `TEST_READY_FILES[BACKEND_PG]` +1（health_vis 整文件），唯一数 **1695 → 1696**；`SQLITE_ONLY_TESTS` +1（整文件条目，2401）。
+  - health_vis：SQLite 6P trusted（exit 0，端口 3075）；PG 登记后 6S / 0F / 0E trusted（8.09s，exit 0，端口 3070）。
+  - 登记表结构契约：`meta/tests/service/sql/test_test_db_support.py` 12P trusted（SQLite，端口 3073）。
+  - lint：`scripts/lint_tests.py --changed --baseline meta/tests/lint_baseline.json --fail-on medium --sqlite-patterns` exit 0。
+
 ## 12. 变更记录
 
 | 日期 | 变更 | 说明 |
@@ -1692,3 +1710,4 @@
 | 2026-12-26 | P2 第一百零七批 | sqlite_pattern 候选池 53 文件（扫描 54 排除 helper 1）SQLite 基线筛绿：1 文件全绿纳入（`omni/test_omni_after_sale_service.py`，登记 `PG_READY_TEST_FILES` + `SQLITE_ONLY_TESTS`，1687 → 1688，2397 → 2398）；未纳入 52（基线红 43 / 开发库 skip 2 / 超时 6 / 收集错误 1）；PG 0P9S / 0F0E（59.5s trusted），SQLite 9P，见 §11 |
 | 2026-12-26 | P2 第一百零八批 | plain 超时专项 17 文件（timeout 1800 + TEST_STALL_TIMEOUT 2400）；定位冷 seed 缓存（`.platform_seed_cache`）触发 600s 卡死守卫（6 文件 exit -4）；SQLite 全绿 5，PG 终验双绿仅 1（`architecture/test_journey_metadata_guard.py` 13P）→ 登记 `PG_READY_TEST_FILES`（1688 → 1689）；另 4 文件 PG 侧失败（audit_logs.cascade_root_id / integer=boolean / 语句超时）留待 PG 适配专项；SQLite 红 12 未纳入，见 §11 |
 | 2026-12-27 | P2 第一百零九批 | 批 108 遗留 4 文件 PG 侧基础设施修复（audit_logs 补链列 + 整型列放宽 TEXT / 布尔比较改写正则补左边界 `(?<![\w"])` / print_repository JSONB `variables_json` 归一文本 / package_registry JSONB metadata 转 dict / 克隆窗口放开 statement_timeout）+ SQLite 基线红归因（recruiting conftest `INSTANCE_CODE` 与 `legal_entity_id`、UI 契约 `visible_when` 字符串断言、vendor 夹具补 `carriers/parties/rate_records` 父表）；4 文件双绿纳入白名单（1690 → **1694**）；SQLite 26P / PG 29P 均 trusted，见 §11 |
+| 2026-12-27 | P2 第一百一十批 | sqlite_pattern 池超时 6 文件长超时复判（单文件独跑全部 ≤160s，不复现超时）：仅 `service/health/test_health_apps_visibility_20260925.py` SQLite 6P 全绿并按 SQLite 文件路径契约登记 `TEST_READY_FILES[BACKEND_PG]` + `SQLITE_ONLY_TESTS`（PG 6S trusted，白名单 1695 → **1696**）；其余 5 文件 SQLite 基线红（手写 SQL schema 漂移 / 硬编码读 `meta/architecture.db` / 依赖开发库种子 / API 401 认证契约漂移）未登记，见 §11 |
