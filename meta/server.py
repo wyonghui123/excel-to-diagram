@@ -207,6 +207,10 @@ from meta.handlers.strategic_contract_handlers import (
     ContractAutoRenewHandler,
     ContractObligationOverdueHandler,
 )
+from meta.handlers.supplier_lifecycle_handlers import (
+    SupplierQualificationExpiryHandler,
+    SupplierBlacklistExpiryHandler,
+)
 from meta.api.task_api import task_api_bp, set_scheduler as set_task_scheduler
 from meta.api.scheduler_api import (
     scheduler_bp, set_inprocess_schedulers,
@@ -856,6 +860,10 @@ def create_app(db_path=None):
             'contract_auto_renew': ContractAutoRenewHandler(data_source),
             'contract_obligation_overdue':
                 ContractObligationOverdueHandler(data_source),
+            'supplier_qualification_expiry':
+                SupplierQualificationExpiryHandler(data_source),
+            'supplier_blacklist_expiry':
+                SupplierBlacklistExpiryHandler(data_source),
         }
 
         maintenance_scheduler = MaintenanceScheduler(

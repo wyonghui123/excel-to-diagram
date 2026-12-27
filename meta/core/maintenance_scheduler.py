@@ -132,6 +132,13 @@ DEFAULT_JOBS: List[Dict] = [
     {'code': 'sales_refund_reconcile', 'handler': 'sales_refund_reconcile',
      'schedule': '0 5 * * *', 'trigger_mode': 'cron', 'enabled': True,
      'handler_config': {'grace_days': 3}},
+    # ── 供应商生命周期（Spec 2026-12-05 FR-P1-03 / FR-P1-07）：资质 / 黑名单到期 ──
+    {'code': 'supplier_qualification_expiry',
+     'handler': 'supplier_qualification_expiry',
+     'schedule': '10 5 * * *', 'trigger_mode': 'cron', 'enabled': True},
+    {'code': 'supplier_blacklist_expiry',
+     'handler': 'supplier_blacklist_expiry',
+     'schedule': '20 5 * * *', 'trigger_mode': 'cron', 'enabled': True},
 ]
 
 #: 任务域专属作业 —— **不由本调度器管辖**。

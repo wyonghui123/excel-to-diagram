@@ -157,6 +157,17 @@ class SupplierQualificationService:
                 })
         return problems
 
+    def reassessment_required(self, relation_id: Any,
+                              today: Any = None) -> bool:
+        """关系是否因准入强制资质**过期**而需要复评（派生，不落库）。
+
+        FR-P1-03「过期后关系标记待复评」：以资质事实为准实时派生，
+        避免 party_relations 再存一份有效性真源。
+        """
+        return any(item.get('reason') == 'expired'
+                   for item in self.missing_or_expired(relation_id,
+                                                       today=today))
+
     def verify_for_qualify(self, relation_id: Any, today: Any = None) -> None:
         """合格前置：强制资质全部有效，否则抛 ``SUPPLIER_QUALIFICATION_EXPIRED``。"""
         problems = self.missing_or_expired(relation_id, today=today)
