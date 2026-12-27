@@ -605,6 +605,26 @@ def _status_enum_values(documents=None) -> Dict[str, List[str]]:
     return result
 
 
+def _state_values_by_field(documents=None) -> Dict[str, Dict[str, List[str]]]:
+    """返回 {object_id: {field_id: [enum_values]}}，供多状态轴 transitions 校验。"""
+    result: Dict[str, Dict[str, List[str]]] = {}
+    for data in (documents if documents is not None else _schema_documents()):
+        mapping: Dict[str, List[str]] = {}
+        for field in (data.get('fields') or []):
+            if not isinstance(field, dict) or not field.get('id'):
+                continue
+            values = [
+                str(item.get('value'))
+                for item in (field.get('enum_values') or [])
+                if isinstance(item, dict) and item.get('value') not in (None, '')
+            ]
+            if values:
+                mapping[str(field['id'])] = values
+        if mapping:
+            result[str(data['id'])] = mapping
+    return result
+
+
 def _field_ids(documents=None) -> Dict[str, List[str]]:
     """返回 {object_id: [字段 id]}，供 transitions.extra_fields / gate 字段校验。"""
     result: Dict[str, List[str]] = {}
@@ -647,8 +667,9 @@ def collect_transitions() -> List[Dict[str, str]]:
     documents = _schema_documents()
     issues: List[Dict[str, str]] = []
 
-    # from / to 必须是 status 枚举内的值（spec §5.2）
+    # from / to 必须是 status 枚举内的值（spec §5.2）；多状态轴按 state_field 取枚举
     status_values = _status_enum_values(documents)
+    state_values_by_field = _state_values_by_field(documents)
     field_ids = _field_ids(documents)
     from meta.core.effects_loader import declared_names as effect_names
 
@@ -662,6 +683,7 @@ def collect_transitions() -> List[Dict[str, str]]:
     for object_id, transitions in sorted(declared.items()):
         for problem in validate_schema(
                 object_id, transitions, status_values.get(object_id),
+                state_values_by_field=state_values_by_field.get(object_id),
                 field_ids=field_ids.get(object_id),
                 effect_names=allowed_effects):
             issues.append(_issue(
