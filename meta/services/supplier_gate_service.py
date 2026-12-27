@@ -11,6 +11,7 @@
   · 黑名单是 party 级：同一对手任一法人被拉黑，任一法人下都不允许新承诺。
 """
 import logging
+from datetime import date, datetime
 from typing import Any, Dict, List, Optional
 
 logger = logging.getLogger(__name__)
@@ -20,6 +21,11 @@ ENFORCEMENT_OVERRIDE_PARAM = 'supplier.lifecycle.enforcement.%s'
 ENFORCEMENT_WARN = 'warn'
 ENFORCEMENT_ENFORCE = 'enforce'
 DEFAULT_ENFORCEMENT = ENFORCEMENT_WARN
+
+#: 临时供应商是否允许采购合同 / 授标转合同（默认禁止）
+TEMPORARY_ALLOW_CONTRACT_PARAM = 'supplier.temporary.allow_contract'
+#: 默认禁止临时供应商签采购合同与授标转合同的对象
+TEMPORARY_CONTRACT_OBJECT_TYPES = ('purchase_contract', 'supplier_award')
 
 #: 结算类对象：豁免，不做生命周期校验。
 EXEMPT_OBJECT_TYPES = (
@@ -31,9 +37,9 @@ EXEMPT_OBJECT_TYPES = (
     'vendor_payment',
 )
 
-#: 承诺类对象允许提交的阶段（P0：合格供应商）。
+#: 承诺类对象允许提交的阶段（P0：合格；P2：临时在有效期内亦允许）
 COMMIT_OBJECT_TYPES = ('purchase_order', 'purchase_contract', 'supplier_award')
-ALLOWED_STAGES = ('qualified',)
+ALLOWED_STAGES = ('qualified', 'temporary')
 
 #: 阶段 → 错误码（§9 验收口径）
 STAGE_ERROR_CODES = {
@@ -44,14 +50,20 @@ STAGE_ERROR_CODES = {
 DEFAULT_STAGE_ERROR_CODE = 'SUPPLIER_NOT_QUALIFIED'
 ERROR_RELATION_INVALID = 'VENDOR_ACCOUNT_RELATION_INVALID'
 ERROR_EVENT_WARN = 'supplier_lifecycle_warn'
+ERROR_TEMPORARY_EXPIRED = 'SUPPLIER_TEMPORARY_EXPIRED'
+ERROR_TEMPORARY_CONTRACT_FORBIDDEN = 'SUPPLIER_TEMPORARY_CONTRACT_FORBIDDEN'
+#: P2-04 供应商地点（site）有效状态
+ERROR_SITE_NOT_FOUND = 'VENDOR_SITE_NOT_FOUND'
+ERROR_SITE_NOT_EFFECTIVE = 'SUPPLIER_SITE_NOT_EFFECTIVE'
 
 _STAGE_PRIORITY = {
     'qualified': 0,
-    'suspended': 1,
-    'prospective': 2,
-    'registered': 3,
-    'exited': 4,
-    'blacklisted': 5,
+    'temporary': 1,
+    'suspended': 2,
+    'prospective': 3,
+    'registered': 4,
+    'exited': 5,
+    'blacklisted': 6,
 }
 
 
@@ -132,12 +144,15 @@ class SupplierGateService:
                         'stage': None, 'party_id': None}
 
             rows = self._vendor_rows(supplier_party)
-            stage = self._resolve_stage(rows, org_id)
+            stage, stage_row = self._resolve_stage(rows, org_id)
             if stage in ALLOWED_STAGES and self._party_blacklisted(
                     supplier_party, org_id):
                 stage = 'blacklisted'
 
             if stage in ALLOWED_STAGES:
+                if stage == 'temporary':
+                    self._guard_temporary(
+                        stage_row, object_type, supplier_party, document_no)
                 return {'allowed': True, 'level': level, 'stage': stage,
                         'party_id': supplier_party}
 
@@ -174,27 +189,29 @@ class SupplierGateService:
 
     def _vendor_rows(self, party_id: Any) -> List[Dict[str, Any]]:
         return list(self.ds.query(
-            "SELECT id, party1_id, party2_id, le_org_id, lifecycle_stage "
+            "SELECT id, party1_id, party2_id, le_org_id, lifecycle_stage, "
+            "temporary_valid_to "
             "FROM party_relations "
             "WHERE role = 'vendor' AND (party1_id = ? OR party2_id = ?)",
             [party_id, party_id]) or [])
 
     def _resolve_stage(self, rows: List[Dict[str, Any]],
-                       org_id: Any) -> Optional[str]:
-        """返回该法人下的阶段；任一法人为黑名单时按 party 级黑名单处理。"""
+                       org_id: Any):
+        """返回 (阶段, 行)；任一法人为黑名单时按 party 级黑名单处理。"""
         if any(row.get('lifecycle_stage') == 'blacklisted' for row in rows):
-            return 'blacklisted'
+            return 'blacklisted', None
 
         legal_entity = self._legal_entity(org_id)
         candidates = rows
         if legal_entity is not None:
             candidates = [row for row in rows
                           if row.get('le_org_id') == legal_entity]
-        stages = [row.get('lifecycle_stage') for row in candidates]
-        if not stages:
-            return None
-        stages.sort(key=lambda item: _STAGE_PRIORITY.get(item, 9))
-        return stages[0]
+        if not candidates:
+            return None, None
+        candidates.sort(
+            key=lambda row: _STAGE_PRIORITY.get(row.get('lifecycle_stage'), 9))
+        chosen = candidates[0]
+        return chosen.get('lifecycle_stage'), chosen
 
     def _legal_entity(self, org_id: Any) -> Optional[Any]:
         if org_id in (None, ''):
@@ -218,6 +235,57 @@ class SupplierGateService:
 
     def _enforcement_level(self, object_type: str) -> str:
         return enforcement_level(self.ds, object_type)
+
+    @staticmethod
+    def _parse_date(value) -> Optional[date]:
+        if value in (None, ''):
+            return None
+        if isinstance(value, datetime):
+            return value.date()
+        if isinstance(value, date):
+            return value
+        try:
+            return datetime.strptime(str(value)[:10], '%Y-%m-%d').date()
+        except (TypeError, ValueError):
+            return None
+
+    def _guard_temporary(self, row, object_type: str, party_id: Any,
+                         document_no: Any) -> None:
+        """临时供应商：有效期硬校验 + 合同类默认禁止（spec §4.7）。
+
+        到期 / 缺有效期属数据完整性问题，直接硬失败（不受灰度级别影响）；
+        采购合同与授标转合同默认禁止，可由控制参数放开。
+        """
+        prefix = '单据 %s：' % document_no if document_no else ''
+        valid_to = self._parse_date((row or {}).get('temporary_valid_to'))
+        if valid_to is None or valid_to < date.today():
+            raise SupplierGateError(
+                ERROR_TEMPORARY_EXPIRED,
+                '%s供应商 %s 临时资格已过期（到期日 %s），不允许新建承诺类单据'
+                % (prefix, party_id,
+                   valid_to.strftime('%Y-%m-%d') if valid_to else '未设置'),
+                party_id=party_id, stage='temporary', object_type=object_type)
+        if (object_type in TEMPORARY_CONTRACT_OBJECT_TYPES
+                and not self._temporary_contract_allowed()):
+            raise SupplierGateError(
+                ERROR_TEMPORARY_CONTRACT_FORBIDDEN,
+                '%s临时供应商 %s 不得签订采购合同或授标转合同（到期日 %s）'
+                % (prefix, party_id, valid_to.strftime('%Y-%m-%d')),
+                party_id=party_id, stage='temporary', object_type=object_type)
+
+    def _temporary_contract_allowed(self) -> bool:
+        """控制参数 supplier.temporary.allow_contract，默认 false（禁止）。"""
+        try:
+            from meta.core.control_parameter_service import (
+                ControlParameterResolver)
+
+            value = ControlParameterResolver(self.ds).resolve(
+                TEMPORARY_ALLOW_CONTRACT_PARAM, {})
+        except Exception as error:  # noqa: BLE001 - 参数读取失败按默认禁止
+            logger.debug('[supplier_gate] 读取临时合同开关失败: %s', error)
+            value = None
+        return str(value if value is not None else '').strip().lower() in (
+            '1', 'true', 'yes', 'on')
 
     # ------------------------------------------------------------------
     # 告警 / 事件

@@ -25,13 +25,15 @@ from meta.core.interceptors.service_guard_interceptor import (
 
 logger = logging.getLogger(__name__)
 
-#: 仅动作可写的阶段列 + 审计列
+#: 仅动作可写的阶段列 + 审计列 + 临时有效期列
 STAGE_PROTECTED_FIELDS = (
     'lifecycle_stage',
     'lifecycle_changed_at',
     'lifecycle_changed_by',
     'lifecycle_reason',
     'lifecycle_reason_code',
+    'temporary_valid_from',
+    'temporary_valid_to',
 )
 
 #: 新建 vendor 关系时禁止直落的终端阶段

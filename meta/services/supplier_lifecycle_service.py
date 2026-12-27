@@ -15,7 +15,7 @@ Spec: docs/superpowers/specs/2026-12-05-supplier-lifecycle-spec.md
 """
 
 import logging
-from datetime import datetime
+from datetime import date, datetime, timedelta
 from typing import Any, Dict, Optional
 
 from meta.core.state_action import apply_state
@@ -31,11 +31,13 @@ STATUS_COLUMN = 'status'
 #: 迁移后 stage → 派生的 status 投影
 STAGE_TO_STATUS = {
     'qualified': 'active',
+    'temporary': 'active',
 }
 
 #: 必填原因的迁移
 REASON_REQUIRED_ACTIONS = frozenset(
-    ('suspend', 'blacklist', 'exit', 'reapply'))
+    ('suspend', 'blacklist', 'exit', 'reapply',
+     'grant_temporary', 'renew_temporary', 'revoke_temporary'))
 
 #: 错误码（action_runtime 直接把 code 回传给前端）
 ERROR_RELATION_NOT_FOUND = 'SUPPLIER_LIFECYCLE_RELATION_NOT_FOUND'
@@ -46,6 +48,7 @@ ERROR_HAS_OPEN_COMMITMENTS = 'SUPPLIER_HAS_OPEN_COMMITMENTS'
 ERROR_HAS_UNSETTLED = 'SUPPLIER_HAS_UNSETTLED_DOCUMENTS'
 ERROR_ONBOARDING_REQUIRED = 'SUPPLIER_ONBOARDING_REQUIRED'
 ERROR_BLACKLISTED = 'SUPPLIER_BLACKLISTED'
+ERROR_TEMPORARY_VALIDITY_INVALID = 'SUPPLIER_TEMPORARY_VALIDITY_INVALID'
 
 #: 视为「已关闭、不构成在途承诺」的单据状态（FR-P0-08）
 CLOSED_PO_STATUSES = ('draft', 'closed', 'cancelled')
@@ -96,7 +99,20 @@ class SupplierLifecycleService:
                            reason=reason, reason_code=reason_code, force=force)
 
     def resume(self, relation_id, actor=None, reason=None, reason_code=None):
-        return self._apply('resume', relation_id, actor=actor,
+        """suspended → 恢复：按临时有效期选择目标阶段。
+
+        suspended 保留临时有效期 ⇒ 恢复时若仍在有效期内回 temporary，
+        已过期则回 prospective；无临时日期按普通 resume 处理。
+        """
+        row = self._load_relation(relation_id)
+        valid_to = self._parse_date(row.get('temporary_valid_to'))
+        if row.get('temporary_valid_from') or valid_to is not None:
+            action = ('resume_temporary'
+                      if valid_to is not None and valid_to >= date.today()
+                      else 'resume_expired')
+        else:
+            action = 'resume'
+        return self._apply(action, relation_id, actor=actor,
                            reason=reason, reason_code=reason_code)
 
     def blacklist(self, relation_id, actor=None, reason=None, reason_code=None):
@@ -112,11 +128,104 @@ class SupplierLifecycleService:
         return self._apply('reapply', relation_id, actor=actor,
                            reason=reason, reason_code=reason_code)
 
+    # ── 临时供应商（FR-P2-03）──
+
+    def grant_temporary(self, relation_id, valid_from=None, valid_to=None,
+                        actor=None, reason=None, reason_code=None):
+        """prospective → temporary：有效期必填，valid_to ≥ 当日。"""
+        from_date, to_date = self._normalize_validity(
+            valid_from, valid_to, require_to=True)
+        return self._apply(
+            'grant_temporary', relation_id, actor=actor,
+            reason=reason, reason_code=reason_code,
+            field_overrides={
+                'temporary_valid_from': from_date,
+                'temporary_valid_to': to_date,
+            })
+
+    def renew_temporary(self, relation_id, valid_from=None, valid_to=None,
+                        actor=None, reason=None, reason_code=None):
+        """temporary → temporary：新到期日必须晚于原值且不早于当日。"""
+        row = self._load_relation(relation_id)
+        current_to = row.get('temporary_valid_to')
+        from_date, to_date = self._normalize_validity(
+            valid_from, valid_to, require_to=True, current_to=current_to)
+        return self._apply(
+            'renew_temporary', relation_id, actor=actor,
+            reason=reason, reason_code=reason_code,
+            field_overrides={
+                'temporary_valid_from':
+                    from_date or row.get('temporary_valid_from'),
+                'temporary_valid_to': to_date,
+            })
+
+    def revoke_temporary(self, relation_id, actor=None, reason=None,
+                         reason_code=None):
+        """temporary → prospective：撤销临时资格并清空有效期。"""
+        return self._apply(
+            'revoke_temporary', relation_id, actor=actor,
+            reason=reason, reason_code=reason_code,
+            field_overrides={
+                'temporary_valid_from': None,
+                'temporary_valid_to': None,
+            })
+
+    # ── 到期处理 ──
+
+    def expire_temporary_relations(self, today=None) -> int:
+        """扫描并回退已过期的临时供应商（幂等）。
+
+        到期只能回 prospective，不自动转 qualified；撤销与到期共用
+        revoke_temporary 边，以 reason_code='temporary_expired' 区分。
+        """
+        today = today or date.today()
+        rows = self.ds.query(
+            "SELECT id, role, lifecycle_stage, status FROM party_relations "
+            "WHERE role = 'vendor' AND lifecycle_stage = 'temporary' "
+            "AND temporary_valid_to IS NOT NULL AND temporary_valid_to < ?",
+            [today.strftime('%Y-%m-%d')])
+        expired = 0
+        for row in rows:
+            row = dict(row)
+            try:
+                self._apply(
+                    'revoke_temporary', row.get('id'), actor='system',
+                    reason='临时供应商有效期已过（%s），系统自动回退为潜在供应商'
+                           % today.strftime('%Y-%m-%d'),
+                    reason_code='temporary_expired',
+                    field_overrides={
+                        'temporary_valid_from': None,
+                        'temporary_valid_to': None,
+                    },
+                    record=row)
+            except SupplierLifecycleError as error:
+                if error.code == ERROR_TRANSITION_INVALID:
+                    # CAS 失败（已被其他请求推进）或状态已变化 ⇒ 跳过
+                    logger.debug('[supplier_lifecycle] 到期跳过 %s: %s',
+                                 row.get('id'), error.message)
+                    continue
+                raise
+            expired += 1
+        return expired
+
+    def expiring_temporary_relations(self, today=None, warn_days=7):
+        """返回 warn_days 内到期的临时供应商行（用于预警）。"""
+        today = today or date.today()
+        end = today + timedelta(days=max(int(warn_days or 0), 0))
+        return [dict(row) for row in self.ds.query(
+            "SELECT id, party2_id, temporary_valid_to FROM party_relations "
+            "WHERE role = 'vendor' AND lifecycle_stage = 'temporary' "
+            "AND temporary_valid_to IS NOT NULL "
+            "AND temporary_valid_to >= ? AND temporary_valid_to <= ? "
+            "ORDER BY temporary_valid_to",
+            [today.strftime('%Y-%m-%d'), end.strftime('%Y-%m-%d')])]
+
     # ── 编排 ──
 
     def _apply(self, action: str, relation_id, *, actor=None, reason=None,
-               reason_code=None, force=None) -> Dict[str, Any]:
-        row = self._load_relation(relation_id)
+               reason_code=None, force=None, field_overrides=None,
+               record=None) -> Dict[str, Any]:
+        row = dict(record) if record is not None else self._load_relation(relation_id)
         if row.get('role') != 'vendor':
             raise SupplierLifecycleError(
                 ERROR_VENDOR_ONLY,
@@ -190,6 +299,14 @@ class SupplierLifecycleService:
             'lifecycle_reason': reason_text or None,
             'lifecycle_reason_code': (reason_code or '').strip() or None,
         }
+        # 离开 temporary 清空有效期（suspend 保留，供恢复时判定目标阶段）
+        overrides = dict(field_overrides or {})
+        if (from_stage == 'temporary' and to_stage != 'temporary'
+                and action != 'suspend'
+                and 'temporary_valid_to' not in overrides):
+            overrides['temporary_valid_from'] = None
+            overrides['temporary_valid_to'] = None
+        extra_fields.update(overrides)
         try:
             apply_state(
                 self.ds, OBJECT_TYPE, TABLE, action, row.get('id'),
@@ -356,12 +473,75 @@ class SupplierLifecycleService:
         except Exception as error:  # noqa: BLE001
             logger.warning('[supplier_lifecycle] 黑名单登记失败: %s', error)
 
+    # ── 有效期校验 ──
+
+    @staticmethod
+    def _parse_date(value) -> Optional[date]:
+        if value in (None, ''):
+            return None
+        if isinstance(value, datetime):
+            return value.date()
+        if isinstance(value, date):
+            return value
+        try:
+            return datetime.strptime(str(value)[:10], '%Y-%m-%d').date()
+        except (TypeError, ValueError):
+            return None
+
+    def _normalize_validity(self, valid_from, valid_to, *, require_to=True,
+                            current_to=None):
+        """校验临时有效期，返回 (from, to) 的 YYYY-MM-DD 字符串。
+
+        规则（spec §4.7）：到期日必填、≥ 当日；生效日 ≤ 到期日；
+        续期时新到期日必须晚于原到期日。
+        """
+        today = date.today()
+        from_date = self._parse_date(valid_from)
+        to_date = self._parse_date(valid_to)
+        if valid_to not in (None, '') and to_date is None:
+            raise SupplierLifecycleError(
+                ERROR_TEMPORARY_VALIDITY_INVALID,
+                '临时有效期到期日格式必须为 YYYY-MM-DD',
+                field_name='temporary_valid_to')
+        if valid_from not in (None, '') and from_date is None:
+            raise SupplierLifecycleError(
+                ERROR_TEMPORARY_VALIDITY_INVALID,
+                '临时有效期生效日格式必须为 YYYY-MM-DD',
+                field_name='temporary_valid_from')
+        if require_to and to_date is None:
+            raise SupplierLifecycleError(
+                ERROR_TEMPORARY_VALIDITY_INVALID,
+                '临时供应商必须填写有效期到期日',
+                field_name='temporary_valid_to')
+        if to_date is not None and to_date < today:
+            raise SupplierLifecycleError(
+                ERROR_TEMPORARY_VALIDITY_INVALID,
+                '临时有效期到期日不得早于当日',
+                field_name='temporary_valid_to')
+        if from_date is not None and to_date is not None \
+                and from_date > to_date:
+            raise SupplierLifecycleError(
+                ERROR_TEMPORARY_VALIDITY_INVALID,
+                '临时有效期生效日不得晚于到期日',
+                field_name='temporary_valid_from')
+        current = self._parse_date(current_to)
+        if current is not None and to_date is not None \
+                and to_date <= current:
+            raise SupplierLifecycleError(
+                ERROR_TEMPORARY_VALIDITY_INVALID,
+                '续期后的到期日必须晚于原到期日（原 %s）' % current,
+                field_name='temporary_valid_to')
+        fmt = '%Y-%m-%d'
+        return (from_date.strftime(fmt) if from_date else None,
+                to_date.strftime(fmt) if to_date else None)
+
     def _load_relation(self, relation_id) -> Dict[str, Any]:
         if relation_id in (None, ''):
             raise SupplierLifecycleError(
                 ERROR_RELATION_NOT_FOUND, 'relation_id 必填', field_name='id')
         rows = self.ds.query(
-            'SELECT id, role, party1_id, party2_id, lifecycle_stage, status '
+            'SELECT id, role, party1_id, party2_id, lifecycle_stage, status, '
+            'temporary_valid_from, temporary_valid_to '
             'FROM party_relations WHERE id = ?', [relation_id])
         if not rows:
             raise SupplierLifecycleError(
@@ -373,7 +553,7 @@ class SupplierLifecycleService:
                            reason_code) -> int:
         """party 级拉黑：同对手（party2_id）在各法人下的供应商关系同步受限。
 
-        只覆盖仍可迁移的四个阶段；已 blacklisted / exited 的行保持原状
+        只覆盖仍可迁移的五个阶段；已 blacklisted / exited 的行保持原状
         （exited 视为已终止，不再重复打标）。逐行走 apply_state，避免绕过
         平台状态机（raw_write 检查）。
         """
@@ -383,7 +563,7 @@ class SupplierLifecycleService:
             "SELECT id, lifecycle_stage, status FROM party_relations "
             "WHERE party2_id = ? AND role = 'vendor' AND id <> ? "
             "AND lifecycle_stage IN "
-            "('registered', 'prospective', 'qualified', 'suspended')",
+            "('registered', 'prospective', 'temporary', 'qualified', 'suspended')",
             [row.get('party2_id'), row.get('id')])
         extra_fields = {
             STATUS_COLUMN: 'inactive',
@@ -391,6 +571,8 @@ class SupplierLifecycleService:
             'lifecycle_changed_by': changed_by,
             'lifecycle_reason': reason or None,
             'lifecycle_reason_code': (reason_code or '').strip() or None,
+            'temporary_valid_from': None,
+            'temporary_valid_to': None,
         }
         affected = 0
         for sibling in siblings:
