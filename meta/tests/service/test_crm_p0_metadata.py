@@ -5,6 +5,7 @@
 
 运行: python d:\\filework\\test.py --file meta/tests/service/test_crm_p0_metadata.py
 """
+# ALLOW_SQLITE_SYNTAX: 元数据契约用内存 sqlite3 校验唯一索引/外键约束（已登记 SQLITE_ONLY_TESTS）
 import os
 
 os.environ.setdefault('ALLOW_RAW_SQL', '1')
@@ -16,8 +17,8 @@ import pytest
 import yaml
 
 from meta.core.menu_layering import group_for
-from meta.migrations.v459__crm_enums import ENUMS, SEQUENCES
-from meta.migrations.v460__contacts import CONTACT_DDL
+from meta.migrations.v698__crm_enums import ENUMS, SEQUENCES
+from meta.migrations.v699__contacts import CONTACT_DDL
 
 pytestmark = pytest.mark.unit
 

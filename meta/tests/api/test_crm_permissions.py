@@ -7,6 +7,7 @@
 
 运行: python d:\\filework\\test.py --file meta/tests/api/test_crm_permissions.py
 """
+# ALLOW_SQLITE_SYNTAX: 数据权限条件模板用内存 sqlite3 自建最小表验证（已登记 SQLITE_ONLY_TESTS）
 import os
 
 os.environ.setdefault('ALLOW_RAW_SQL', '1')

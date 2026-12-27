@@ -2477,6 +2477,8 @@ TEST_READY_FILES: Mapping[str, Tuple[str, ...]] = MappingProxyType({
         'meta/tests/core/test_schema_projection.py',
         # [AIE-03 2026-12-27] consistency_gate 纯函数单测（无 DB 依赖）。
         'meta/tests/tools/test_consistency_gate.py',
+        # [CRM P0 2026-12-27] rebate 单据守卫纯桩单测（无 DB 依赖）。
+        'meta/tests/service/test_rebate_guard_interceptors.py',
     ),
 
     BACKEND_SQLITE: (),
@@ -15414,6 +15416,27 @@ SQLITE_ONLY_TESTS: Tuple[Dict[str, str], ...] = (
         'test': 'meta/tests/service/menu/test_menu_reachability.py',
         'reason': '整文件以 sqlite3.connect(get_meta_db_path()) 直连 SQLite meta/architecture.db 读取 menus 表校验菜单分层/可达性（SQLite 专有库文件；PG 终验 3F：读到的本地库为陈旧快照，与当前 schema/菜单声明不一致）',
         'removal_phase': 'P2/M3：菜单守卫改为经 db fixture / 数据源读取 menus 后移除',
+    },
+    # ---- CRM P0 移植（2026-12-27）：整文件以 sqlite3 :memory: 自建最小表结构验证（4 条）----
+    {
+        'test': 'meta/tests/api/test_crm_permissions.py',
+        'reason': '整文件以 sqlite3.connect(":memory:") 自建 users/employee_data_scopes 表验证 CRM 数据权限条件模板（SQLite 专有夹具）',
+        'removal_phase': 'P2/M3：改走 db fixture / make_ds 后移除',
+    },
+    {
+        'test': 'meta/tests/service/test_crm_p0_metadata.py',
+        'reason': '整文件以 sqlite3.connect(":memory:") 自建 contacts 表验证唯一索引/外键约束（SQLite 专有夹具）',
+        'removal_phase': 'P2/M3：改走 db fixture / make_ds 后移除',
+    },
+    {
+        'test': 'meta/tests/service/test_crm_p0_migrations.py',
+        'reason': '整文件直连临时 SQLite 库验证 v704 联系人回填迁移 migrate/verify（迁移函数仅接受 sqlite 文件路径）',
+        'removal_phase': 'P2/M3：迁移函数改为数据源无关后移除',
+    },
+    {
+        'test': 'meta/tests/service/test_crm_chain_guards.py',
+        'reason': '整文件经 crm_p0_support 以 sqlite3.connect(":memory:") 自建表验证 CRM 上下游与金额链守卫（SQLite 专有夹具）',
+        'removal_phase': 'P2/M3：crm_p0_support 改走 db fixture / make_ds 后移除',
     },
 )
 
