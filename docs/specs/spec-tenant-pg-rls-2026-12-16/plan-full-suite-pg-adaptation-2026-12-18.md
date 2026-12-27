@@ -10,7 +10,7 @@
 
 ## 1. 实测基线（2026-12-18 扫描）
 
-扫描范围：`meta/tests/**/test_*.py` 共 **1821** 个文件（2026-12-27 复核）；PG 就绪白名单已扩至 **1711** 个文件（按目录分批追加，见 §11；2026-12-23 批 80 清理 2 条重复登记、批 83 新增 2 个租户守卫文件、批 84 新增 2 个 omni/租户守卫文件、批 85 新增 16 个小文件、批 86 新增 4 个核心/契约文件、批 87 新增 6 个小文件、批 88 新增 2 个 inventory doubles 候选、批 89 新增 13 个 schema 类型修复后候选、批 90 新增 11 个小文件候选、批 91 新增 4 个候选、批 92 新增 2 个候选、批 93 新增 8 个候选、批 94 新增 11 个候选、批 95 新增 11 个候选、批 96 新增 11 个候选、批 97 新增 11 个候选、批 98 新增 12 个候选、批 99 新增 11 个候选、批 100 新增 12 个候选、批 101 新增 13 个候选、批 102 新增 4 个候选、批 103 新增 11 个候选、批 104 新增 7 个候选、批 105 新增 3 个候选、批 106 新增 3 个双后端守卫/桥接候选、批 107 新增 1 个 sqlite-pattern 池候选、批 108 新增 1 个 plain 超时专项候选、批 109 新增 4 个 PG 侧基础设施修复后双绿候选、批 110 新增 1 个 sqlite-pattern 池超时复判候选、批 111 新增 4 个 PG 侧基础设施修复后双绿候选、批 112 新增 11 个未归池小文件候选（10 个双后端全绿 + 1 个整文件直连 SQLite meta 库登记 sqlite-only）；初始基线为 5 个文件 247 passed / 1 既有无关失败 / 11 skipped）。
+扫描范围：`meta/tests/**/test_*.py` 共 **1852** 个文件（2026-12-27 复核）；PG 就绪白名单已扩至 **1717** 个文件（按目录分批追加，见 §11；2026-12-23 批 80 清理 2 条重复登记、批 83 新增 2 个租户守卫文件、批 84 新增 2 个 omni/租户守卫文件、批 85 新增 16 个小文件、批 86 新增 4 个核心/契约文件、批 87 新增 6 个小文件、批 88 新增 2 个 inventory doubles 候选、批 89 新增 13 个 schema 类型修复后候选、批 90 新增 11 个小文件候选、批 91 新增 4 个候选、批 92 新增 2 个候选、批 93 新增 8 个候选、批 94 新增 11 个候选、批 95 新增 11 个候选、批 96 新增 11 个候选、批 97 新增 11 个候选、批 98 新增 12 个候选、批 99 新增 11 个候选、批 100 新增 12 个候选、批 101 新增 13 个候选、批 102 新增 4 个候选、批 103 新增 11 个候选、批 104 新增 7 个候选、批 105 新增 3 个候选、批 106 新增 3 个双后端守卫/桥接候选、批 107 新增 1 个 sqlite-pattern 池候选、批 108 新增 1 个 plain 超时专项候选、批 109 新增 4 个 PG 侧基础设施修复后双绿候选、批 110 新增 1 个 sqlite-pattern 池超时复判候选、批 111 新增 4 个 PG 侧基础设施修复后双绿候选、批 112 新增 11 个未归池小文件候选（10 个双后端全绿 + 1 个整文件直连 SQLite meta 库登记 sqlite-only）、批 113/114/115 为 PG 侧基础设施修复（白名单不变）、批 116 新增 3 个待办池复判后转绿候选（SQLite 基线修复 + 整文件 SQLite 专有夹具登记 sqlite-only）；初始基线为 5 个文件 247 passed / 1 既有无关失败 / 11 skipped）。
 
 ### 1.1 目录分布（文件数 / 含 SQLite 依赖数）
 
@@ -1673,6 +1673,20 @@
   - SQLite 跑 `test_menu_permission_api.py`：12F，`create_app()` 失败于 `evaluation_plan.yaml 声明了菜单 evaluation-plans，但本脚本无对应条目`（main 既有漂移：`meta/schemas/evaluation_plan.yaml` 有 `evaluation-plans`，`meta/scripts/init_menu_permissions.py` 无对应条目；本批改动仅 PG 适配器，不影响 SQLite）。
   - 白名单不变（仍 **1711**）；`lint_tests.py --changed` 门禁通过。
 
+### P2 第一百一十六批（2026-12-27，待办池复判）：3 个池内文件 SQLite 基线修复转绿 + 整文件 SQLite 专有夹具登记
+
+- **环境隔离**：worktree `d:/filework/p2b116-worktree`（分支 `p2b116`，基于 main `27370785`）、槽 15/端口 3072；PG 复用既有种子模板（`P2_SESSION_SEED=1`，无重建）。
+- **池扫描复核**（扫描脚本重算，白名单 1714 → 池内 81 文件 = sqlite_pattern 51 + plain 30）：本批从池中挑 6 文件复跑 SQLite 基线（4 文件/17 用例红），其中 3 文件为测试侧漂移可修，3 文件（tools：`test_transaction_ops_check.py` 2F `report['ok'] is False`、`test_transaction_review_report.py` 1F、`test_masterdata_relation_lint.py` 2F `party_merge_registry` 漂移）仍属其他会话工具/契约漂移，剔除不修。
+- **修复（测试侧适配，3 文件）**：
+  - `meta/tests/api/test_device_ingest_api.py`：`client` fixture 补 `monkeypatch.setenv('INSTANCE_CODE', 'SZ01')`（uid 盖章缺环境变量即 `UidError`，5F 消除）；状态断言 `'CREATED'`/`'ACCEPTED'` 改为状态机小写 `'created'`/`'accepted'`（生产 `automation_task_service` 状态机 to_state 已小写，2F 消除）。
+  - `meta/tests/api/test_pii_export_api.py`：`test_tenant_isolation` 跨租户令牌错误码接受 `PII_EXPORT_TOKEN_FORBIDDEN` 或 `PII_EXPORT_TOKEN_REQUIRED`（`load_export_token` 已带租户守卫，跨租户行不可见 → REQUIRED，同样 403 拒绝；1F 消除）。
+  - `meta/tests/omni/test_omni_member_pos_member_ref.py`：夹具在 v568 `TABLE_SQLS` 后补 `ALTER TABLE retail_transactions ADD COLUMN is_offline` 与 `ALTER TABLE retail_transaction_discounts ADD COLUMN affects_total`（与 `test_retail_offline_transaction.py` 夹具一致；6F `no column named is_offline` 消除）。
+- **登记**（`meta/core/db_backends.py`）：3 文件加入 `TEST_READY_FILES[BACKEND_PG]`（1714 → **1717**）；因 PG 终验均报 SQLite 专有夹具禁止（device_ingest 13E `禁止 SQLiteAdapter 回退`、pii_export 36E `禁止 SQLiteAdapter 回退 + 禁止驱动直连`、omni 12E `禁止驱动直连 sqlite3::memory:`），同步整文件登记 `SQLITE_ONLY_TESTS`（2405 → **2413**，含其他会话新增）。
+- **验证**：
+  - SQLite 基线：3 文件 **37 passed / 0 failed**（修前 12F：5 + 1 + 6）。
+  - PG 终验：3 文件 **37 skipped / 0 failed**（exit 0，SQLITE_ONLY 生效）。
+  - `lint_tests.py --changed` 门禁通过（high=0，medium=7 均存量不高于基线）。
+
 ## 12. 变更记录
 
 | 日期 | 变更 | 说明 |
@@ -1795,3 +1809,4 @@
 | 2026-12-27 | P2 第一百一十三批（PG 侧基础设施专项·第一批） | PG 参考种子漂移治理：重生成 `pg_reference_seed.json`（`permissions` +9、`permission_set_permissions` +8、`menus` 2 行 id 重排）；`scripts/gen_pg_reference_seed.py` 新增 `--check` 漂移自检（不一致 exit 1）；PG 验证 `test_permission_coverage.py` 3P，4 文件观察 15F 均为他会话租户硬化既有基线红；白名单不变（1711），见 §11 |
 | 2026-12-27 | P2 第一百一十四批（PG 侧基础设施专项·第二批） | `test_permission_grant_resolver.py` PG 9F 修复：精简玩具表缺 `tenant_id` 列触发 PG 严格租户守卫 `TenantScopeMisuseError`，对齐批 82 先例加 autouse fixture 清理 `TENANT_GUARD_STRICT`（仅本文件，不放宽生产守卫）；SQLite 9P / PG 9P 双绿（修前 9F），白名单不变（1711），见 §11 |
 | 2026-12-27 | P2 第一百一十五批（PG 侧基础设施专项·第三批） | `test_menu_permission_api.py` PG 4F 修复：`PostgreSQLAdapter` 布尔列集合全局同名剔除导致 boolean 表 `is_active = 1` 不改写（`operator does not exist: boolean = integer`）；新增 `_pg_bool_columns_for_sql` 按 SQL 引用表真实列类型判定，`_coerce_pg_params` / `_rewrite_pg_bool_compare` 切换；PG 11P/1S（修前 7P/4F/1S），回归单测新增，白名单不变（1711），见 §11 |
+| 2026-12-27 | P2 第一百一十六批（待办池复判） | 池扫描复核 81 文件（sqlite_pattern 51 + plain 30），挑 6 文件复跑 SQLite 基线，3 文件测试侧漂移修复后转绿：`test_device_ingest_api.py`（INSTANCE_CODE 夹具 + 状态小写断言，5F）、`test_pii_export_api.py`（跨租户令牌错误码对齐租户守卫 REQUIRED/FORBIDDEN，1F）、`test_omni_member_pos_member_ref.py`（v568 后置列 is_offline/affects_total，6F）；SQLite 37P / PG 37 skipped，3 文件登记 TEST_READY_FILES（1714 → 1717）并整文件登记 SQLITE_ONLY_TESTS（PG 终验均报 SQLite 专有夹具禁止）；tools 3 文件仍为他会话漂移剔除不修，见 §11 |

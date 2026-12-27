@@ -2479,6 +2479,11 @@ TEST_READY_FILES: Mapping[str, Tuple[str, ...]] = MappingProxyType({
         'meta/tests/tools/test_consistency_gate.py',
         # [CRM P0 2026-12-27] rebate 单据守卫纯桩单测（无 DB 依赖）。
         'meta/tests/service/test_rebate_guard_interceptors.py',
+        # [P2 批 116] 待办池复判（SQLite 基线修复转绿；整文件 SQLite 专有夹具，
+        # 同步登记 SQLITE_ONLY_TESTS，PG 侧 skipped）。
+        'meta/tests/api/test_device_ingest_api.py',
+        'meta/tests/api/test_pii_export_api.py',
+        'meta/tests/omni/test_omni_member_pos_member_ref.py',
     ),
 
     BACKEND_SQLITE: (),
@@ -15443,6 +15448,22 @@ SQLITE_ONLY_TESTS: Tuple[Dict[str, str], ...] = (
         'test': 'meta/tests/service/test_evaluation_services.py',
         'reason': '整文件复制 SQLite schema 快照并以 sqlite3.connect 直连 + SQLiteAdapter 验证评估域六类服务（SQLite 专有夹具）',
         'removal_phase': 'P2/M3：改走 db fixture / PG 适配后移除',
+    },
+    # ---- P2 第一百一十六批（2026-12-27，待办池复判）：SQLite 基线修复后转绿，整文件 SQLite 专有夹具（3 条）----
+    {
+        'test': 'meta/tests/api/test_device_ingest_api.py',
+        'reason': '整文件以 get_data_source("sqlite", database=tmp_path) 自建 DDL/种子验证设备事件接入端点（SQLite 专有夹具；PG 终验 13E：禁止 SQLiteAdapter 回退）',
+        'removal_phase': 'P2/M3：夹具改走 db fixture / make_ds 后移除',
+    },
+    {
+        'test': 'meta/tests/api/test_pii_export_api.py',
+        'reason': '整文件以 sqlite3.connect(tmp .db) + SQLiteAdapter 自建 pii_export 表验证 L3 导出审批/水印/一次性下载（SQLite 专有夹具；PG 终验 36E：禁止 SQLiteAdapter 回退 + 禁止驱动直连）',
+        'removal_phase': 'P2/M3：夹具改走 db fixture / make_ds 后移除',
+    },
+    {
+        'test': 'meta/tests/omni/test_omni_member_pos_member_ref.py',
+        'reason': '整文件以 sqlite3.connect(":memory:") + v568 迁移表 DDL + MemDataSource 验证 POS 会员 ref 校验/自动绑定（SQLite 专有夹具；PG 终验 12E：禁止驱动直连）',
+        'removal_phase': 'P2/M3：改走 db fixture / make_ds 后移除',
     },
 )
 

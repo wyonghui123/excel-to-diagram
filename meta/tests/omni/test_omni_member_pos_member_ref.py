@@ -79,6 +79,11 @@ def env():
     create_audit_logs(conn)
     for sql in TABLE_SQLS:
         conn.execute(sql)
+    # v568 迁移后新增列（与 test_retail_offline_transaction 夹具一致）
+    conn.execute('ALTER TABLE retail_transactions ADD COLUMN '
+                 'is_offline INTEGER NOT NULL DEFAULT 0')
+    conn.execute('ALTER TABLE retail_transaction_discounts ADD COLUMN '
+                 'affects_total INTEGER NOT NULL DEFAULT 1')
     for sql in INDEX_SQLS:
         conn.execute(sql)
     v593.migrate_conn(conn)
