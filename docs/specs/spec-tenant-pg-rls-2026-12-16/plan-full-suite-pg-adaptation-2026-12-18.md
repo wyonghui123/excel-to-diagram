@@ -10,7 +10,7 @@
 
 ## 1. 实测基线（2026-12-18 扫描）
 
-扫描范围：`meta/tests/**/test_*.py` 共 **1821** 个文件（2026-12-27 复核）；PG 就绪白名单已扩至 **1700** 个文件（按目录分批追加，见 §11；2026-12-23 批 80 清理 2 条重复登记、批 83 新增 2 个租户守卫文件、批 84 新增 2 个 omni/租户守卫文件、批 85 新增 16 个小文件、批 86 新增 4 个核心/契约文件、批 87 新增 6 个小文件、批 88 新增 2 个 inventory doubles 候选、批 89 新增 13 个 schema 类型修复后候选、批 90 新增 11 个小文件候选、批 91 新增 4 个候选、批 92 新增 2 个候选、批 93 新增 8 个候选、批 94 新增 11 个候选、批 95 新增 11 个候选、批 96 新增 11 个候选、批 97 新增 11 个候选、批 98 新增 12 个候选、批 99 新增 11 个候选、批 100 新增 12 个候选、批 101 新增 13 个候选、批 102 新增 4 个候选、批 103 新增 11 个候选、批 104 新增 7 个候选、批 105 新增 3 个候选、批 106 新增 3 个双后端守卫/桥接候选、批 107 新增 1 个 sqlite-pattern 池候选、批 108 新增 1 个 plain 超时专项候选、批 109 新增 4 个 PG 侧基础设施修复后双绿候选、批 110 新增 1 个 sqlite-pattern 池超时复判候选、批 111 新增 4 个 PG 侧基础设施修复后双绿候选；初始基线为 5 个文件 247 passed / 1 既有无关失败 / 11 skipped）。
+扫描范围：`meta/tests/**/test_*.py` 共 **1821** 个文件（2026-12-27 复核）；PG 就绪白名单已扩至 **1711** 个文件（按目录分批追加，见 §11；2026-12-23 批 80 清理 2 条重复登记、批 83 新增 2 个租户守卫文件、批 84 新增 2 个 omni/租户守卫文件、批 85 新增 16 个小文件、批 86 新增 4 个核心/契约文件、批 87 新增 6 个小文件、批 88 新增 2 个 inventory doubles 候选、批 89 新增 13 个 schema 类型修复后候选、批 90 新增 11 个小文件候选、批 91 新增 4 个候选、批 92 新增 2 个候选、批 93 新增 8 个候选、批 94 新增 11 个候选、批 95 新增 11 个候选、批 96 新增 11 个候选、批 97 新增 11 个候选、批 98 新增 12 个候选、批 99 新增 11 个候选、批 100 新增 12 个候选、批 101 新增 13 个候选、批 102 新增 4 个候选、批 103 新增 11 个候选、批 104 新增 7 个候选、批 105 新增 3 个候选、批 106 新增 3 个双后端守卫/桥接候选、批 107 新增 1 个 sqlite-pattern 池候选、批 108 新增 1 个 plain 超时专项候选、批 109 新增 4 个 PG 侧基础设施修复后双绿候选、批 110 新增 1 个 sqlite-pattern 池超时复判候选、批 111 新增 4 个 PG 侧基础设施修复后双绿候选、批 112 新增 11 个未归池小文件候选（10 个双后端全绿 + 1 个整文件直连 SQLite meta 库登记 sqlite-only）；初始基线为 5 个文件 247 passed / 1 既有无关失败 / 11 skipped）。
 
 ### 1.1 目录分布（文件数 / 含 SQLite 依赖数）
 
@@ -1612,6 +1612,24 @@
   - 白名单登记：4 文件整文件登记 `TEST_READY_FILES[BACKEND_PG]`，唯一数 **1696 → 1700**；`SQLITE_ONLY_TESTS` +1（vendor 整文件条目）。
   - lint：`scripts/lint_tests.py --changed --baseline meta/tests/lint_baseline.json --fail-on medium --sqlite-patterns` exit 0。
 
+### P2 第一百一十二批（2026-12-27）：未归池小文件筛查（SQLite 基线 → PG 终验）
+
+- **背景**：白名单外未登记文件中，除已归池的基线红（plain 25 / sqlite_pattern 51）外，对未归池小文件按组做 SQLite 基线筛查（3 组 26 文件 + 1 组复判 3 文件）。
+- **SQLite 基线**：
+  - A 组 8 文件（declaration 6 + tools 2）：40P / 3F；`tools/test_transaction_ops_check.py` 2F、`tools/test_transaction_review_report.py` 1F（`report['ok'] is False`，工具契约漂移）剔除；declaration 6 文件全绿。
+  - B 组 10 文件（unit 3 + service 7）：62P / 14F / 6S；unit 3 文件全绿；service 7 文件基线红剔除（seed/type 迁移 `no such column: tenant_id`/`stage_no`、transition `TransitionConflict`、fulfillment `ACTION_NOT_REGISTERED`、quality `no such table: main.locations`）。
+  - C 组 8 文件（service 6 + declaration 1 + service/menu 1）：29P / 16F / 7E / 8S；`service/menu/test_menu_reachability.py`、`declaration/test_platform_actions.py` 全绿；delete/collab/fk/association/customer/org 6 文件基线红剔除。
+  - D 组 3 文件复判（delete_operation + menu_reachability + platform_actions）：24P / 1F / 7S；delete_operation 1F（`no such table: versions`）剔除，其余 2 文件全绿。
+  - 合计 11 文件 SQLite 全绿：declaration 7（field_policy_container_equivalence / guard_containers_report / status_write_ratchet / default_rules_ratchet / conservation_chain_annotation / platform_action_gate / platform_actions）、unit 3（status_write_guard / default_rule_pseudo_source / default_rule_trigger_mount）、service/menu 1（menu_reachability）。
+- **PG r1（11 文件，槽 15/端口 3070）：108P / 3F**：
+  - 3F 全在 `service/menu/test_menu_reachability.py`：整文件以 `sqlite3.connect(get_meta_db_path())` 直连 SQLite `meta/architecture.db` 读 `menus` 表（PG 下读到的是陈旧本地库，顶层分组 / BO 存在性 / 重复入口 3 项断言失败）→ 整文件登记 `SQLITE_ONLY_TESTS`（PG 下 7S 显式 skip）；
+  - 其余 10 文件（declaration 7 + unit 3）全绿。
+- **验证**：
+  - SQLite r1（11 文件）：**104 passed / 0 failed / 0 error / 13 skipped**（trusted，exit 0）。
+  - PG r1（10 文件）：**104 passed / 0 failed / 0 error / 6 skipped**（trusted，exit 0）；menu_reachability PG 单跑 7 skipped。
+  - 白名单登记：11 文件整文件登记 `TEST_READY_FILES[BACKEND_PG]`，唯一数 **1700 → 1711**；`SQLITE_ONLY_TESTS` +1（menu_reachability 整文件条目）。
+  - lint：`scripts/lint_tests.py --changed --baseline meta/tests/lint_baseline.json --fail-on medium --sqlite-patterns` exit 0。
+
 ## 12. 变更记录
 
 | 日期 | 变更 | 说明 |
@@ -1730,3 +1748,4 @@
 | 2026-12-27 | P2 第一百零九批 | 批 108 遗留 4 文件 PG 侧基础设施修复（audit_logs 补链列 + 整型列放宽 TEXT / 布尔比较改写正则补左边界 `(?<![\w"])` / print_repository JSONB `variables_json` 归一文本 / package_registry JSONB metadata 转 dict / 克隆窗口放开 statement_timeout）+ SQLite 基线红归因（recruiting conftest `INSTANCE_CODE` 与 `legal_entity_id`、UI 契约 `visible_when` 字符串断言、vendor 夹具补 `carriers/parties/rate_records` 父表）；4 文件双绿纳入白名单（1690 → **1694**）；SQLite 26P / PG 29P 均 trusted，见 §11 |
 | 2026-12-27 | P2 第一百一十批 | sqlite_pattern 池超时 6 文件长超时复判（单文件独跑全部 ≤160s，不复现超时）：仅 `service/health/test_health_apps_visibility_20260925.py` SQLite 6P 全绿并按 SQLite 文件路径契约登记 `TEST_READY_FILES[BACKEND_PG]` + `SQLITE_ONLY_TESTS`（PG 6S trusted，白名单 1695 → **1696**）；其余 5 文件 SQLite 基线红（手写 SQL schema 漂移 / 硬编码读 `meta/architecture.db` / 依赖开发库种子 / API 401 认证契约漂移）未登记，见 §11 |
 | 2026-12-27 | P2 第一百一十一批 | 批 109 遗留 4 文件（recruiting 3 + vendor 1）PG 终验：PG 参考种子补 `control_parameter_defs`（`gen_pg_reference_seed.py` TABLES + `pg_reference_seed.json` 232 行 + `_seed_pg_reference_data` 按 code 补缺，修 v558 历史迁移参数定义 PG 不重放导致的 headcount 参数测试失败）+ chain_e2e 日期断言 `[:10]` 归一 + vendor 按 SQLite 文件级迁移函数契约登记 `SQLITE_ONLY_TESTS`；4 文件纳入白名单（1696 → **1700**），PG 21P5S / SQLite 26P 均 trusted，见 §11 |
+| 2026-12-27 | P2 第一百一十二批 | 未归池小文件筛查（3 组 26 文件 SQLite 基线 + 1 组复判）：11 文件 SQLite 全绿 → PG 终验 10 文件全绿（declaration 7 + unit 3），`service/menu/test_menu_reachability.py` 因整文件直连 SQLite `meta/architecture.db` 登记 `SQLITE_ONLY_TESTS`（PG 7S）；11 文件纳入白名单（1700 → **1711**），PG 104P6S / SQLite 104P13S 均 trusted，见 §11 |
