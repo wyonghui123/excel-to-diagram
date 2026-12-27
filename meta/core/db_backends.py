@@ -15438,6 +15438,12 @@ SQLITE_ONLY_TESTS: Tuple[Dict[str, str], ...] = (
         'reason': '整文件经 crm_p0_support 以 sqlite3.connect(":memory:") 自建表验证 CRM 上下游与金额链守卫（SQLite 专有夹具）',
         'removal_phase': 'P2/M3：crm_p0_support 改走 db fixture / make_ds 后移除',
     },
+    # ---- 绩效评估引擎移植（2026-12-27）：整文件 SQLite 临时库（1 条）----
+    {
+        'test': 'meta/tests/service/test_evaluation_services.py',
+        'reason': '整文件复制 SQLite schema 快照并以 sqlite3.connect 直连 + SQLiteAdapter 验证评估域六类服务（SQLite 专有夹具）',
+        'removal_phase': 'P2/M3：改走 db fixture / PG 适配后移除',
+    },
 )
 
 

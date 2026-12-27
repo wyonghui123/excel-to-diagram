@@ -4,6 +4,7 @@
 覆盖：评分纯函数 / 加权汇总 / 分类策略 / 模板 / 计划 / 结果 / 动作。
 全部在 SQLite 临时库中运行，每个用例独立复制 schema 快照。
 """
+# ALLOW_SQLITE_SYNTAX: 评估域服务层单测用临时 SQLite 库 + SQLiteAdapter 验证（已登记 SQLITE_ONLY_TESTS）
 from __future__ import annotations
 
 import json
