@@ -15,7 +15,9 @@
 
 > **v1.10（2026-12-26 同日）**：§13.18 待确认项分析与建议 —— 对 D-O1..D-O5 / D-S1..D-S3 共 8 项做证据化分析并给推荐（6 项采纳且低风险、D-S3 修正原选项表述、D-O5 改为「全量分 2 批 + 可显式豁免」）；含 **数字更正**（快照字段实测 26 个 / 2 受保护 / 24 无保护，DTBO-18 baseline 取 24）与关键证据（`delivery` 代码引用 369 vs 其余 3 个 0；真孤岛 180 而非 221；`created_by` 33 个字段仅 1 条关系；DDL 已有 1047 条 FK 由 relations 派生）。
 
-> 状态：**§13.13 已实施完成（2026-12-26，v1.6）；§13.15 待评审（v1.7）；§13.15.11 + §13.16 待评审（v1.8）；§13.17 待评审（v1.9）；§13.18 待拍板（v1.10）**（此前：已细化待评审，v2；审视基线 main `f517a9e0`，v2 增补基线 main `f784b272`）
+> **v1.11（2026-12-26 同日）**：§13.19 元数据模型驱动审视（625 schema / 106 个顶层键的键位使用矩阵）—— M1 多容器 4 组（**字段只读实为 6 种**、守卫 2 容器、默认值 3 容器 + 服务兜底、校验 2 种）；M2 声明不生效 1 例（`engineering_change_line` 声明 `requires_state_machine: true` 却 0 态 0 迁移）+ 已核实 `state_field_policies` 键与 `states[].code` 无违规（大小写混用非缺陷）；M3 死键 3 个（`context_levels`/`filter_dependencies`/`conditional_required_examples`）+ 长尾键 30 个分「平台能力/实验遗留」；发现 `write_owners`（9 schema）是 S1 写路径的元数据表达但闲置。**同步更正 §13.17 S2（4→6 种、`state_field_immutability` 在顶层 `guards` 而非 transition 级）与 S3（2→3 容器）**。
+
+> 状态：**§13.13 已实施完成（2026-12-26，v1.6）；§13.15 待评审（v1.7）；§13.15.11 + §13.16 待评审（v1.8）；§13.17 待评审（v1.9）；§13.18 待拍板（v1.10）；§13.19 待评审（v1.11）**（此前：已细化待评审，v2；审视基线 main `f517a9e0`，v2 增补基线 main `f784b272`）
 > 性质：把「领域事务/业务流程级 BO 层」的单一事实缺口（状态机、状态×字段策略、冲销/转单、审批编排、确认管线、业务不变量、校验内核）细化为可实施的分批规格。
 > v2 变更：新增漂移面 SS-DTBO-6/7/8 与规则 DTBO-10/11/12、工作包 M6、§11 单一事实×元数据模型驱动审视矩阵、§12 文件级实施契约。
 > 关联：
@@ -1495,8 +1497,8 @@ validation_guards:
 | 编号 | 业务事实 | 真源候选（几处） | 冲突形态 | 实测证据 | 收口方向 | 优先级 |
 |---|---|---|---|---|---|---|
 | **S1** | 单据状态与合法迁移 | **3**：`transitions`（声明）→ `rules[state_transition]`（派生）→ 服务 SQL 直写（写路径） | 声明了 transitions 却被服务绕过；无 transitions 的对象可任意改 | 146 BO 有 transitions；47 服务文件含 status 写，其中 **12 个完全未用 `apply_state`**（`change_control_service` 9 处 SQL 对应已声明 transitions 的 `change_request`） | 唯一真源 = `transitions`；`rules` 为派生缓存（DTBO-01 已管）；服务一律经 `apply_state` 且对无 transitions 对象**拒绝**（§13.16 修正 1） | P0 |
-| **S2** | 字段「不可改」 | **4**：`field_policies.effect=readonly`（164 条 / 170 条策略）· `validation_guards` guard_rule+Python handler（123 条）· `fields[].readonly: true`（10 处）· transition 级 `state_field_immutability`（**6 个 schema**：expense_advance:99 / expense_claim:151 / expense_payment:82 / expense_policy:84 / expense_request:101 / purchase_order:377） | 同一事实 4 种声明位置，审计/门禁要查 4 处；写的人各选一种 ⇒ 覆盖漏洞（22/24 快照就是漏的结果） | 见左 | 定分工：**恒定不可变** → `field_policies.effect=readonly`；**按状态不可变** → transition 级 `state_field_immutability`；`fields[].readonly` 仅作 UI 提示（或废弃）；`guard_rule` 只留给「需业务计算」的守卫（如编号生成后不可改）。DTBO-18 判定写清「4 处任一命中即算受保护」 | P0 |
-| **S3** | 字段默认值 | **2**：`rules[type: default]`（15 条，T3/T5 新迁）+ 服务层 `or '<默认>'` 兜底（仍在） | YAML 与 Python 各写一份默认值，改一处忘一处即漂移 | **schema 内无双写（实测字段级 `default:` 与 rules default 冲突 0）**，但服务层兜底仍在：`shared_service_catalog_service.py:146-147`（request_mode/request_kind）、`shared_service_quality_service.py:165-166`（sample_method/inspection_mode）、`recruiting_service.py:253`（requisition_type）、`performance_admin_service.py:413`（cycle_type） | 删除写路径的硬编码兜底（只留 YAML）；读路径兜底可留但须加一条「与 YAML 一致」断言测试 | P1 |
+| **S2** | 字段「不可改」 | **6**（**v1.11 更正**：原写 4 种且把 `state_field_immutability` 记成 transition 级，实际它在**顶层 `guards:` 键**下）：`field_policies.effect=readonly`（46 schema / 164 条）· `state_field_policies`（**69 schema**，`{状态: {readonly/hidden/required}}`）· `field_freezes`（**8 schema**）· `guards[name=state_field_immutability]`（6 schema：expense_advance:99 / expense_claim:151 / expense_payment:82 / expense_policy:84 / expense_request:101 / purchase_order:377）· `fields[].readonly: true`（10 字段）· `validation_guards[type=guard_rule]`（51 schema / 123 条） | 同一事实 6 种声明位置，审计/门禁要查 6 处；写的人各选一种 ⇒ 覆盖漏洞（24 个快照无保护就是漏的结果） | 详见 §13.19.2 | 收敛方向已有（`test_state_field_policy_all.py:258`：旧 `state_field_policies` 已并入列表语法，带 legacy 告警）⇒ **新增只允许 `field_policies`**，老形态分批迁；DTBO-18 判定写清「6 处任一命中即算受保护」 | P0 |
+| **S3** | 字段默认值 | **3 + 服务兜底**（**v1.11 更正**：原写 2 种，漏了 `defaults:` 顶层键 9 schema，见 §13.19.2）：`rules[type: default]`（15 条，T3/T5 新迁）· `defaults:`（9 schema，消费方 `deep_insert_engine`/`defaults_resolver`）· 字段级 `fields[].default` · 服务层 `or '<默认>'` 兜底（仍在） | YAML 与 Python 各写一份默认值，改一处忘一处即漂移 | **schema 内无双写（实测字段级 `default:` 与 rules default 冲突 0）**，但服务层兜底仍在：`shared_service_catalog_service.py:146-147`（request_mode/request_kind）、`shared_service_quality_service.py:165-166`（sample_method/inspection_mode）、`recruiting_service.py:253`（requisition_type）、`performance_admin_service.py:413`（cycle_type） | 删除写路径的硬编码兜底（只留 YAML）；读路径兜底可留但须加一条「与 YAML 一致」断言测试 | P1 |
 | **S4** | 快照 = 成立时的历史事实 | **2**：当前值列 vs 快照列，但快照列可被通用 update 改写 | 历史事实与当前事实共用同一种写入权限 ⇒ 快照可漂移 | 24 个 `*_snapshot` 仅 2 个受保护（22 个无保护） | 快照字段进 S2 的「恒定不可变」通道（`field_policies.effect=readonly` 或 transition 级）；DTBO-18 扫存量 | P0 |
 | **S5** | `deliveries` / `delivery_lines` 的列定义 | **4 份**（4 个 BO 各一份，字段数 25/23/17/13） | 同表 4 份字段真源，写库校验取决于调用方 | `delivery` / `shipment_delivery` / `internal_transfer_delivery` / `purchase_receipt_delivery` 同表；4 个 `*_line` 同表 | D-O1 决策后一表一 BO（或显式委托声明），见 §13.15.2 | P0 |
 | **S6** | 系统列清单（`document_type_id` / `created_by`） | **2**：平台隐式注入 vs schema 未声明 | 字段清单不完整 ⇒ 静态校验只能白名单特判 | 10 处 `source_field` 不在 `fields`（9×`document_type_id` + 1×`created_by`） | 显式声明 `system_columns`（见 §13.15.8 O7） | P2 |
@@ -1570,6 +1572,74 @@ validation_guards:
 4. 最后 **D-O4 / D-O5**（都要域 owner 参与，排后面）。
 
 > 一句话结论：8 项里 **6 项推荐「采纳且低风险」**，1 项（D-S3）需**修正原选项表述**，1 项（D-O5）建议**把「全量/只主链」改为「全量分 2 批 + 可显式豁免」**。
+
+---
+
+### 13.19 元数据模型驱动审视：元数据键位使用矩阵与多容器收口（2026-12-26，v1.11）
+
+> 视角切换：§13.15（O）= **模型结构**（表/关系/快照/状态）；§13.17（S）= **业务事实**是否有唯一真源；本节（M）= **元数据键位本身**。
+> 「元数据模型驱动」的定义：元数据是唯一模型，运行时只消费、不硬编码。因此要问三件事：**M1 同一概念有几个顶层键？M2 每个键有没有运行时消费者？M3 声明是否被运行时真的执行？**
+> 取证：只读脚本（625 schema 顶层键聚合 + `meta/core|services|api|tools|scripts` 字面消费 grep + `lint_metamodel.py` 校验口径核对）。
+
+#### 13.19.1 键位总览（625 schema / 106 个不同顶层键）
+
+| 频段 | 键（出现 schema 数） |
+|---|---|
+| 高频 ≥100 | `id`/`name`/`description`/`semantics` 625 · `fields` 623 · `table_name` 623 · `indexes` 579 · `ui_view_config` 573 · `audit` 534 · `display_name_field` 518 · `deletion_policy` 515 · `relations` 502 · `aspects` 479 · `tenancy` 253 · `category_config` 207 · `states` 176 · `org_scope` 168 · `transitions` 146 · `rules` 136 · `parent_object` 136 · `document` 121 · `master_data_profile` 120 · `hierarchy` 108 |
+| 中频 20–99 | `seeds` 99 · `import_export` 95 · `guards` 89 · `actions` 88 · `action_runtime` 83 · `authorization` 75 · `state_field_policies` 69 · `tenancy_reason` 60 · `validation_guards` 51 · `temporal_semantics` 50 · `approval` 46 · `field_policies` 46 · `generic_api_mode` 43 · `object_type` 41 · `nested` 39 · `routes` 35 · `list` 33 · `persistence` 33 · `skip_generic_api` 32 · `alternative_keys` 23 |
+| 长尾 ≤9 | 约 **30 个键**（`defaults` 9 · `field_sets` 9 · `write_owners` 9 · `field_freezes` 8 · `requires_state_machine` 3 · `shared_service` 2 · `line_source_policy` 2 · `revision_policy` 2 · `print_templates` 2 · `base_object` 2 · `computed`/`milestones`/`line_transitions`/`base_table`/`aliases`/`metrics`/`security`/`lifecycle`/`hierarchies` 系列/`dimension_*` 系列 各 1） |
+
+#### 13.19.2 M1：同一概念多容器（4 组，含对 §13.17 S2 的更正）
+
+| 概念 | 容器（实测 schema 数 / 条数） | 判断 |
+|---|---|---|
+| **字段只读 / 不可改** | **6 种**：`field_policies`（46 / 164 条，`when.state` + `effect`）· `state_field_policies`（69，`{状态: {readonly/hidden/required}}`）· `field_freezes`（8，`{fields, when, effect, rule}`）· `guards[name=state_field_immutability]`（6）· `fields[].readonly: true`（10 字段）· `validation_guards[type=guard_rule]`（51 / 123 条） | **§13.17 S2 写「4 种」有漏**：漏了 `state_field_policies`（69，数量最大）与 `field_freezes`（8）。以本节 6 种为准。收敛方向其实已有：`test_state_field_policy_all.py:258` 注明「[R2 2026-11-21] 旧 `state_field_policies` 已并入列表语法」且带 legacy 告警开关 ⇒ 新形态 = `field_policies` 列表，老形态 69 个 schema 尚未迁 |
+| **守卫** | **2 个并列容器**：`guards`（89 / 167 条，形状 `{name, actions, params}`）· `validation_guards`（51 / 123 条，形状 `{type: guard_rule}`） | 两者都被运行时消费（`guards` 命中 17 文件、`validation_guards` 命中 5 文件），但语义同为「动作守卫」、形状不同、分发器不同 ⇒ 新人不知道该写哪个；无任何 lint 校验「同一 BO 同时用两个容器」是否合理 |
+| **默认值** | **3 种 + 服务兜底**：`fields[].default` · `rules[type: default]`（15 条，T3/T5 新迁）· `defaults:`（9 schema：purchase_order / purchase_order_line / purchase_receipt_delivery / sales_order / sales_order_line / sales_quotation …，消费方 `deep_insert_engine` / `defaults_resolver`）· 服务层 `or` 兜底（4 处） | §13.17 S3 只写了「rules + 服务兜底」两种，**漏了 `defaults:` 顶层键（9 schema）**。同一默认值事实在元数据层就有 3 个容器 ⇒ 门禁 G-O8 的扫描面要扩到 `defaults:` |
+| **校验** | **2 种**：`validations`（12 schema，`{id, field, rule: min, other_field}`）· `rules`（136 schema） | 同一件事两套表达；`validations` 只 12 个 schema，属长尾实验 |
+
+#### 13.19.3 M2：声明是否被真执行（2 个可验证点）
+
+1. **`requires_state_machine: true` 3 个 schema，其中 1 个自相矛盾**：`engineering_change`（6 态 / 5 迁移）、`task`（11 / 24）、**`engineering_change_line`（0 态 / 0 迁移）** ⇒ 声明需要状态机却没有 `states`/`transitions`，是 O4「30 个无 transitions」之外的第 4 个实例，且更严重（连状态都没声明）。`state_machine_guard.py` 是消费者（该键 live），因此这是声明与事实不符，不是死键。
+2. **`state_field_policies` 状态键与 `states[].code` 一致性 —— 已核实无违规**：`lint_metamodel.py:1055-1058` 按 `str(state) not in state_codes` 严格比对；实测 69 个 schema 的键全部命中 `states[].code`（大写 `SUBMITTED/OVERDUE/WAIVED/…` 的 BO 其 states 码本身就是大写）。**结论：大小写混用是风格不统一（BO 间），不是 bug，不得按缺陷报。**
+
+#### 13.19.4 M3：死键与长尾键（消费率实测）
+
+- **死键 3 个**（字面消费 grep 仅命中 `declaration_schema.py`，无任何运行时消费者）：
+  `context_levels`（`hierarchies`）· `filter_dependencies`（`hierarchies`）· `conditional_required_examples`（`business_object`）
+- **长尾键 30 个**（≤9 schema），分两类：
+  - **平台能力键（保留）**：`hierarchies` 系列（`hierarchies`/`hierarchy_paths`/`hierarchy_scopes`/`api_mappings`/`dimensions`/`dimension_profiles`，均在 `hierarchies` 一个 schema 上）· `dimension_priority`/`dimension_object_mappings`/`combination_policy`（`dimension_object_mapping`）· `computed`（`consignment_settlement`）· `field_sets`（9）· `write_owners`（9）· `print_templates`（2）· `revision_policy`（2）· `shared_service`（2）· `line_source_policy`（2）· `milestones`（1）· `line_transitions`（1）· `base_table`/`base_object`（权限继承）· `aliases`（`org_member`）· `metrics`（`inventory_count_line`）· `security`（`org`）· `lifecycle`（`org_hierarchy`）
+  - **实验遗留（建议清理或补消费者）**：上述 3 个死键
+- **特别提示 `write_owners`（9 schema）**：结构 `{table, owner, entrypoints, readonly}`，是 §13.17 S1「写路径唯一真源」的**元数据表达**（`entrypoints` 就是允许的写入口白名单）。目前只有 9 个 schema 用（`assignment`/`employment`/`org`/`org_entity_version`/`org_hierarchy_node`/`org_member` 等），而 §13.15 O3 发现 47 个服务文件直接写 status ⇒ **能力闲置**：若把 `write_owners` 推广到「有 status 写的 BO」，O3 的「服务直写」就能由元数据声明判定，而不必靠 pytest 棘轮猜。
+
+#### 13.19.5 三轮审视的交叉印证
+
+| 本轮（M） | 前轮（O / S） | 关系 |
+|---|---|---|
+| 字段只读 6 种容器 | S2 写 4 种 | **本轮更正 S2**：+`state_field_policies`(69) +`field_freezes`(8) |
+| 默认值 3 容器 + 服务兜底 | S3 写 2 种 | **本轮更正 S3**：+`defaults:`(9 schema) |
+| `requires_state_machine` 自相矛盾 1 例 | O4 30 个无 transitions | 新增第 4 例（`engineering_change_line`） |
+| `write_owners` 能力闲置 | S1 写路径多轨 / O3 服务直写 | 元数据已有能力未推广 |
+| 守卫 2 容器 | — | 新发现（前两轮未覆盖） |
+
+#### 13.19.6 建议动作（M-A..M-E，均未执行）
+
+| 编号 | 动作 | 风险 | 说明 |
+|---|---|---|---|
+| M-A | `state_field_policies`（69）+ `field_freezes`（8）**冻结新增**，新增只允许 `field_policies`；老形态分批迁（按域） | 低 | 收敛方向已有（R2 已归一 + legacy 告警），只需加门禁禁止新增 |
+| M-B | 明确 `guards` 与 `validation_guards` 分工（建议：`guards` = 具名可复用守卫；`validation_guards` = `guard_rule` 规则），并加 lint 报「同一 BO 两个容器并存」 | 低 | 不改行为，只定规范 |
+| M-C | 删 3 个死键（`context_levels`/`filter_dependencies`/`conditional_required_examples`）或补消费者 | 低 | 均只出现在 1 个 schema |
+| M-D | `engineering_change_line` 补 `states`/`transitions` 或删 `requires_state_machine` | 低 | 与 O4 同批 |
+| M-E | 把 `write_owners` 推广到「有 status 写的 BO」，作为 O3 的元数据替代方案（`entrypoints` 白名单） | 中 | 与 O3 合并评估，二选一：pytest 棘轮（轻）vs `write_owners` 元数据（重但治本） |
+
+#### 13.19.7 待决策（新增）
+
+| 编号 | 决策 | 选项 |
+|---|---|---|
+| D-M1 | `state_field_policies`/`field_freezes` 如何收口 | (a) 冻结新增 + 分批迁到 `field_policies`（**推荐**）；(b) 保持双形态并存，仅加 lint 说明 |
+| D-M2 | 守卫两容器如何处理 | (a) 明确分工 + lint 报并存（**推荐**）；(b) 合并为单一容器（需迁 123 条 `guard_rule`） |
+| D-M3 | 3 个死键 | (a) 删除（**推荐**，均仅 1 个 schema）；(b) 保留并标注「平台预留」 |
+| D-M4 | O3 用 pytest 棘轮还是 `write_owners` 元数据 | (a) 先用棘轮止损，再推广 `write_owners`（**推荐**）；(b) 直接推广 `write_owners` |
 
 
 
