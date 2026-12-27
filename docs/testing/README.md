@@ -52,6 +52,7 @@
 | `meta/tests/factories/`（14 个工厂） | 造数唯一入口：`build()` 只构造、`create()` 走真实 API（失败会静默 `id=-1`，必须断言）、`cleanup()` 逆序清理；注册表可枚举 | `python -m meta.tests.factories --list` → `from meta.tests.factories import ProductFactory` |
 | `meta/tests/quarantine.json` | 已知失败隔离清单：**每条必须有 `owner` + `expires_at`**；过期由 lint 判 high 阻断，收集期打印 `[QUARANTINE-EXPIRED]` | `python d:\filework\test.py --quarantine`（复跑通过的条目立即删除） |
 | `scripts/dirty_baseline.py` | 主工作树多会话「在途改动归属基线」：`save` 记录本会话 dirty 文件，`check --staged` 在 pre-commit 阶段提示 staged 是否混入基线内文件（advisory，不阻断） | `python scripts/dirty_baseline.py save` / `status` |
+| `scripts/sync_all_generated.py` | 生成物一键同步（AIE-04，2026-12-27）：按序调用 sync_schema / sync_state_catalog / gen_tenant_tables / gen_uid_type_codes / capability / rule_* 等 18 个生成器，把「改完 meta/schemas/*.yaml 忘记重生成」导致的 N 个漂移钩子连环失败收敛为一条命令；失败即停，幂等可重跑；`--migration-objects <id,...>` 追加 migration_registry 注册 | `python scripts/sync_all_generated.py [--dry-run]` |
 | `meta/tools/layer_acceptance.py` | 分层交付（L0-L5）验收命令集/检查清单统一入口（AI-L2，spec-layered-config-delivery §7）；命令统一走 `test.py`、schema/migration 门禁、`rule_model_audit --strict`、前端 lint | `python -m meta.tools.layer_acceptance --list`（`--layer L0 [--json|--run]`） |
 | `scripts/debug/verify/startup_breakdown.py` | `create_app()` 分段计时探针，输出 first/warm 两轮基线 | `python scripts/debug/verify/startup_breakdown.py --skip-preflight --json docs/testing/startup-baseline.json` |
 
