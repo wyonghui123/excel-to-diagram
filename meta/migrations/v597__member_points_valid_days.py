@@ -62,6 +62,11 @@ def migrate_conn(conn):
     return True
 
 
+def migrate_pg(data_source):
+    from meta.migrations._pg_migration_shim import run_pg_migration_conn
+    return run_pg_migration_conn(data_source, migrate_conn)
+
+
 def migrate(db_path, skip_backup=False):
     path = Path(db_path)
     if not path.exists():

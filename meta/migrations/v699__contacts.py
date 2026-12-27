@@ -1,4 +1,5 @@
 # -*- coding: utf-8 -*-
+# [ALLOW_DESTRUCTIVE] rollback 仅用于测试/开发库回退本迁移新建的 contacts 表；生产不执行 down migration。
 """[v699 2026-12-04] CRM P0 联系人表 contacts
 
 依据: docs/specs/spec-crm-platform-2026-12-04.md §14.3 P0-02 / §4.4
@@ -8,7 +9,7 @@
   1. 新建 contacts：客商联系人档案（客户 / 供应商共用，中立对象）。
   2. (party_relation_id, party_id) 复合唯一：YAML 无复合唯一原语，此处手建。
   3. 每个 party_relation 至多一个 is_primary 由 contact_service 守卫（SQLite 无法部分唯一）。
-  4. 手机 / 邮箱落在联系人本表（person_profile 回填见 v465）。
+  4. 手机 / 邮箱落在联系人本表（person_profile 回填见 v704）。
 
 回滚:
   DROP TABLE IF EXISTS contacts（索引随表删除）。
@@ -19,8 +20,11 @@
 
 import sqlite3
 from pathlib import Path
+from typing import List
 
-MIGRATION_NAME = 'v460__contact'
+from meta.migrations._migration_schema import migrate_ddl
+
+MIGRATION_NAME = 'v699__contacts'
 
 TABLE_NAME = 'contacts'
 
@@ -30,7 +34,7 @@ CREATE TABLE IF NOT EXISTS contacts (
     created_at DATETIME,
     created_by VARCHAR(200),
     updated_by VARCHAR(200),
-    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    id INTEGER PRIMARY KEY,
     contact_no VARCHAR(32) NOT NULL,
     party_relation_id INTEGER NOT NULL,
     party_id INTEGER,
@@ -65,16 +69,31 @@ CREATE TABLE IF NOT EXISTS contacts (
 )
 
 
+def requires_tables() -> List[str]:
+    """前置表：contacts 外键引用的客商关系/主体等基础表。"""
+    return ['parties', 'party_relations']
+
+
+def prerequisites() -> List[str]:
+    """前置迁移：无。"""
+    return []
+
+
 def _connect(db_path):
     return sqlite3.connect(str(db_path))
+
+
+def migrate_conn(conn):
+    """在已打开连接上执行（内存库 / PG shim / 测试用；事务由调用方控制）。"""
+    for statement in CONTACT_DDL:
+        conn.execute(migrate_ddl(conn, statement))
 
 
 def migrate(db_path: Path, skip_backup: bool = False) -> bool:
     print('[v699] 开始: 联系人表 contacts')
     conn = _connect(db_path)
     try:
-        for statement in CONTACT_DDL:
-            conn.execute(statement)
+        migrate_conn(conn)
         conn.commit()
         print('[v699] 完成: contacts + 索引')
         return True
@@ -129,6 +148,11 @@ def rollback(db_path: Path) -> bool:
         return False
     finally:
         conn.close()
+
+
+def migrate_pg(data_source):
+    from meta.migrations._pg_migration_shim import run_pg_migration_conn
+    return run_pg_migration_conn(data_source, migrate_conn)
 
 
 downgrade = rollback

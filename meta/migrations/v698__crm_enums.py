@@ -32,9 +32,13 @@
 """
 
 import sqlite3
+from datetime import datetime, timezone
 from pathlib import Path
+from typing import List
 
-MIGRATION_NAME = 'v459__crm_enums'
+from meta.migrations._migration_schema import has_table
+
+MIGRATION_NAME = 'v698__crm_enums'
 
 #: (enum_type_id, name, description, values[(code, name, name_en)])
 ENUMS = (
@@ -125,13 +129,22 @@ SEQUENCES = (
 )
 
 
-def _table_exists(conn, name):
-    row = conn.execute(
-        "SELECT type FROM sqlite_master WHERE name = ?", (name,)).fetchone()
-    return bool(row) and row[0] == 'table'
+def requires_tables() -> List[str]:
+    """前置表：枚举 / 编号序列由本迁移播种。"""
+    return ['enum_types', 'enum_values', 'number_sequences']
 
 
-def _seed_enums(conn):
+def prerequisites() -> List[str]:
+    """前置迁移：无（仅依赖平台基础枚举/编号表）。"""
+    return []
+
+
+def _now() -> str:
+    return datetime.now(timezone.utc).replace(tzinfo=None).isoformat(
+        sep=' ', timespec='seconds')
+
+
+def _seed_enums(conn, now: str):
     for enum_id, name, description, values in ENUMS:
         if conn.execute('SELECT 1 FROM enum_types WHERE id = ?',
                         (enum_id,)).fetchone():
@@ -140,9 +153,8 @@ def _seed_enums(conn):
             conn.execute(
                 'INSERT INTO enum_types (id, name, category, mutability, '
                 'dimension_schema, description, created_at) '
-                "VALUES (?, ?, 'business', 'extensible', NULL, ?, "
-                "datetime('now'))",
-                (enum_id, name, description))
+                "VALUES (?, ?, 'business', 'extensible', NULL, ?, ?)",
+                (enum_id, name, description, now))
             print('  - [NEW] 枚举类型 %s (%s)' % (enum_id, name))
         created = 0
         for sort_order, (code, label, name_en) in enumerate(values, start=1):
@@ -153,13 +165,13 @@ def _seed_enums(conn):
             conn.execute(
                 'INSERT INTO enum_values (enum_type_id, code, name, name_en, '
                 'sort_order, is_active, is_system, created_at) '
-                "VALUES (?, ?, ?, ?, ?, 1, 0, datetime('now'))",
-                (enum_id, code, label, name_en, sort_order))
+                'VALUES (?, ?, ?, ?, ?, 1, 0, ?)',
+                (enum_id, code, label, name_en, sort_order, now))
             created += 1
         print('  - [SUMMARY] 枚举值 %s: +%d 新增' % (enum_id, created))
 
 
-def _seed_sequences(conn):
+def _seed_sequences(conn, now: str):
     for code, name, pattern, date_field, description in SEQUENCES:
         if conn.execute('SELECT 1 FROM number_sequences WHERE code = ?',
                         (code,)).fetchone():
@@ -169,10 +181,19 @@ def _seed_sequences(conn):
             'INSERT INTO number_sequences '
             '(code, name, pattern, scope_fields, date_field, start_value, '
             ' on_exhaust, preview, status, description, created_at) '
-            "VALUES (?, ?, ?, NULL, ?, 1, 'error', NULL, 'active', ?, "
-            "datetime('now'))",
-            (code, name, pattern, date_field, description))
+            "VALUES (?, ?, ?, NULL, ?, 1, 'error', NULL, 'active', ?, ?)",
+            (code, name, pattern, date_field, description, now))
         print('  - [NEW] 编号序列 %s' % code)
+
+
+def migrate_conn(conn):
+    """在已打开连接上执行（内存库 / PG shim / 测试用；事务由调用方控制）。"""
+    for table in ('enum_types', 'enum_values', 'number_sequences'):
+        if not has_table(conn, table):
+            raise RuntimeError('缺表 %s' % table)
+    now = _now()
+    _seed_enums(conn, now)
+    _seed_sequences(conn, now)
 
 
 def migrate(db_path: Path, skip_backup: bool = False) -> bool:
@@ -180,12 +201,8 @@ def migrate(db_path: Path, skip_backup: bool = False) -> bool:
     print('[v698] 开始: CRM 枚举与编号种子')
     conn = sqlite3.connect(str(db_path), timeout=30)
     try:
-        for table in ('enum_types', 'enum_values', 'number_sequences'):
-            if not _table_exists(conn, table):
-                raise RuntimeError('缺表 %s' % table)
         conn.execute('BEGIN IMMEDIATE')
-        _seed_enums(conn)
-        _seed_sequences(conn)
+        migrate_conn(conn)
         conn.commit()
         print('[v698] 完成: 4 组枚举 + 4 个编号序列')
         return True
@@ -194,6 +211,11 @@ def migrate(db_path: Path, skip_backup: bool = False) -> bool:
         raise
     finally:
         conn.close()
+
+
+def migrate_pg(data_source):
+    from meta.migrations._pg_migration_shim import run_pg_migration_conn
+    return run_pg_migration_conn(data_source, migrate_conn)
 
 
 def verify(db_path: Path) -> bool:

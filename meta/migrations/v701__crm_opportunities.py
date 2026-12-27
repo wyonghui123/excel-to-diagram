@@ -1,4 +1,5 @@
 # -*- coding: utf-8 -*-
+# [ALLOW_DESTRUCTIVE] rollback 仅用于测试/开发库回退本迁移新建的 crm_opportunities 表；生产不执行 down migration。
 """[v701 2026-12-04] CRM P0 商机表 crm_opportunities
 
 依据: docs/specs/spec-crm-platform-2026-12-04.md §14.3 P0-04 / §4.4 / §5.3
@@ -9,7 +10,7 @@
   2. stage 是普通字段（5 段），单步前进/回退与 won/lost 只读由
      crm_opportunity_service 守卫。
   3. amount 为行金额汇总（computed），由服务层重算，不接受直写。
-  4. 取号序列 CRM_OPP_NO 已在 v459 种入。
+  4. 取号序列 CRM_OPP_NO 已在 v698 种入。
 
 回滚:
   DROP TABLE IF EXISTS crm_opportunities。
@@ -20,8 +21,11 @@
 
 import sqlite3
 from pathlib import Path
+from typing import List
 
-MIGRATION_NAME = 'v462__crm_opportunity'
+from meta.migrations._migration_schema import migrate_ddl
+
+MIGRATION_NAME = 'v701__crm_opportunities'
 
 TABLE_NAME = 'crm_opportunities'
 
@@ -31,7 +35,7 @@ CREATE TABLE IF NOT EXISTS crm_opportunities (
     created_at DATETIME,
     created_by VARCHAR(200),
     updated_by VARCHAR(200),
-    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    id INTEGER PRIMARY KEY,
     opp_no VARCHAR(32) NOT NULL,
     name VARCHAR(200) NOT NULL,
     account_id INTEGER NOT NULL,
@@ -74,16 +78,31 @@ CREATE TABLE IF NOT EXISTS crm_opportunities (
 )
 
 
+def requires_tables() -> List[str]:
+    """前置表：crm_opportunities 外键引用的客户/组织/人员等基础表。"""
+    return ['customer_accounts', 'employees', 'orgs', 'salespersons']
+
+
+def prerequisites() -> List[str]:
+    """前置迁移：无（source_lead_id / primary_contact_id 为前向逻辑引用）。"""
+    return []
+
+
 def _connect(db_path):
     return sqlite3.connect(str(db_path))
+
+
+def migrate_conn(conn):
+    """在已打开连接上执行（内存库 / PG shim / 测试用；事务由调用方控制）。"""
+    for statement in OPPORTUNITY_DDL:
+        conn.execute(migrate_ddl(conn, statement))
 
 
 def migrate(db_path: Path, skip_backup: bool = False) -> bool:
     print('[v701] 开始: 商机表 crm_opportunities')
     conn = _connect(db_path)
     try:
-        for statement in OPPORTUNITY_DDL:
-            conn.execute(statement)
+        migrate_conn(conn)
         conn.commit()
         print('[v701] 完成: crm_opportunities + 索引')
         return True
@@ -140,6 +159,11 @@ def rollback(db_path: Path) -> bool:
         return False
     finally:
         conn.close()
+
+
+def migrate_pg(data_source):
+    from meta.migrations._pg_migration_shim import run_pg_migration_conn
+    return run_pg_migration_conn(data_source, migrate_conn)
 
 
 downgrade = rollback

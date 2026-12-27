@@ -1,4 +1,5 @@
 # -*- coding: utf-8 -*-
+# [ALLOW_DESTRUCTIVE] rollback 仅用于测试/开发库回退本迁移新建的 crm_opportunity_lines 表；生产不执行 down migration。
 """[v702 2026-12-04] CRM P0 商机明细行表 crm_opportunity_lines
 
 依据: docs/specs/spec-crm-platform-2026-12-04.md §14.3 P0-05 / §4.4
@@ -19,8 +20,11 @@
 
 import sqlite3
 from pathlib import Path
+from typing import List
 
-MIGRATION_NAME = 'v463__crm_opportunity_line'
+from meta.migrations._migration_schema import migrate_ddl
+
+MIGRATION_NAME = 'v702__crm_opportunity_lines'
 
 TABLE_NAME = 'crm_opportunity_lines'
 
@@ -30,7 +34,7 @@ CREATE TABLE IF NOT EXISTS crm_opportunity_lines (
     created_at DATETIME,
     created_by VARCHAR(200),
     updated_by VARCHAR(200),
-    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    id INTEGER PRIMARY KEY,
     opportunity_id INTEGER NOT NULL,
     line_no INTEGER NOT NULL,
     product_id INTEGER,
@@ -51,16 +55,31 @@ CREATE TABLE IF NOT EXISTS crm_opportunity_lines (
 )
 
 
+def requires_tables() -> List[str]:
+    """前置表：行对象挂在 crm_opportunities 下。"""
+    return ['crm_opportunities']
+
+
+def prerequisites() -> List[str]:
+    """前置迁移：v701（商机头表）。"""
+    return ['v701__crm_opportunities']
+
+
 def _connect(db_path):
     return sqlite3.connect(str(db_path))
+
+
+def migrate_conn(conn):
+    """在已打开连接上执行（内存库 / PG shim / 测试用；事务由调用方控制）。"""
+    for statement in LINE_DDL:
+        conn.execute(migrate_ddl(conn, statement))
 
 
 def migrate(db_path: Path, skip_backup: bool = False) -> bool:
     print('[v702] 开始: 商机明细行表 crm_opportunity_lines')
     conn = _connect(db_path)
     try:
-        for statement in LINE_DDL:
-            conn.execute(statement)
+        migrate_conn(conn)
         conn.commit()
         print('[v702] 完成: crm_opportunity_lines + 索引')
         return True
@@ -113,6 +132,11 @@ def rollback(db_path: Path) -> bool:
         return False
     finally:
         conn.close()
+
+
+def migrate_pg(data_source):
+    from meta.migrations._pg_migration_shim import run_pg_migration_conn
+    return run_pg_migration_conn(data_source, migrate_conn)
 
 
 downgrade = rollback

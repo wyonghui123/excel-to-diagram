@@ -1,4 +1,5 @@
 # -*- coding: utf-8 -*-
+# [ALLOW_DESTRUCTIVE] rollback 仅用于测试/开发库回退本迁移新建的 activities 表；生产不执行 down migration。
 """[v703 2026-12-04] CRM P0 活动表 activities
 
 依据: docs/specs/spec-crm-platform-2026-12-04.md §14.3 P0-06 / §4.4 / §5.9
@@ -10,7 +11,7 @@
   3. 5 个关联（lead/opportunity/contact/account/case）至少一个非空、
      planned 必填 scheduled_at、completed 必填 occurred_at、cancel 必填原因，
      均由 activity_service 守卫。
-  4. 取号序列 ACTIVITY_NO 已在 v459 种入。
+  4. 取号序列 ACTIVITY_NO 已在 v698 种入。
 
 回滚:
   DROP TABLE IF EXISTS activities。
@@ -21,8 +22,11 @@
 
 import sqlite3
 from pathlib import Path
+from typing import List
 
-MIGRATION_NAME = 'v464__activity'
+from meta.migrations._migration_schema import migrate_ddl
+
+MIGRATION_NAME = 'v703__activities'
 
 TABLE_NAME = 'activities'
 
@@ -32,7 +36,7 @@ CREATE TABLE IF NOT EXISTS activities (
     created_at DATETIME,
     created_by VARCHAR(200),
     updated_by VARCHAR(200),
-    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    id INTEGER PRIMARY KEY,
     activity_no VARCHAR(32) NOT NULL,
     activity_type VARCHAR(20) NOT NULL,
     subject VARCHAR(200) NOT NULL,
@@ -76,16 +80,32 @@ CREATE TABLE IF NOT EXISTS activities (
 )
 
 
+def requires_tables() -> List[str]:
+    """前置表：activities 外键引用的线索/商机/联系人/客户/组织等。"""
+    return ['crm_leads', 'crm_opportunities', 'contacts',
+            'customer_accounts', 'employees', 'orgs']
+
+
+def prerequisites() -> List[str]:
+    """前置迁移：v700/v701/v699（线索/商机/联系人）。"""
+    return ['v699__contacts', 'v700__crm_leads', 'v701__crm_opportunities']
+
+
 def _connect(db_path):
     return sqlite3.connect(str(db_path))
+
+
+def migrate_conn(conn):
+    """在已打开连接上执行（内存库 / PG shim / 测试用；事务由调用方控制）。"""
+    for statement in ACTIVITY_DDL:
+        conn.execute(migrate_ddl(conn, statement))
 
 
 def migrate(db_path: Path, skip_backup: bool = False) -> bool:
     print('[v703] 开始: 活动表 activities')
     conn = _connect(db_path)
     try:
-        for statement in ACTIVITY_DDL:
-            conn.execute(statement)
+        migrate_conn(conn)
         conn.commit()
         print('[v703] 完成: activities + 索引')
         return True
@@ -141,6 +161,11 @@ def rollback(db_path: Path) -> bool:
         return False
     finally:
         conn.close()
+
+
+def migrate_pg(data_source):
+    from meta.migrations._pg_migration_shim import run_pg_migration_conn
+    return run_pg_migration_conn(data_source, migrate_conn)
 
 
 downgrade = rollback
