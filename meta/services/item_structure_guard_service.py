@@ -46,6 +46,10 @@
   A3  特征数据类型限 string / number / integer / boolean —— `validate_attribute_write`
   A4  默认值按数据类型解析，并落在值域内（list / range）—— `validate_attribute_write`
 
+  R19 同一结构行同一 effectivity_type 的闭区间不得重叠；区间起止、类型、变型
+      表达式合法 —— `validate_effectivity_write`
+      （判定口径委托 meta.services.item_structure_effectivity_resolver）
+
 查询失败一律 fail-open + WARNING（沿用 payment_term_guard / currency_rate_guard 口径）：
 读侧守卫不应因一次瞬时查询异常把整条写入路径打死。
 
@@ -60,6 +64,13 @@ from decimal import Decimal, InvalidOperation
 from typing import Any, Dict, Iterable, Optional, Set, Tuple
 
 from meta.core.coercion import as_decimal
+from meta.core.metadata_resolver import MetadataResolver
+from meta.core.tenant_sql_guard import apply_tenant_scope
+from meta.services.item_structure_effectivity_resolver import (
+    CODE_RANGE_OVERLAP,
+    EffectivityError,
+    validate_line_effectivity_rows,
+)
 from meta.services.uom_quantity_service import UomQuantityService
 from meta.core.guard_support import is_blank as _is_blank
 
@@ -343,6 +354,31 @@ class ItemStructureGuardService:
                 f'该结构行被 {ref_count} 条配置规则条件项引用，请先删除规则条件项',
                 field_name='id',
                 rule='item_structure_line_in_use')
+
+    def validate_effectivity_write(self, data: Dict[str, Any], exclude_id: Any = None) -> None:
+        """R19：effectivity 子表创建 / 更新前校验类型、区间与同类型区间不重叠。
+
+        `exclude_id` 为更新场景的当前 effectivity 行 id；校验集合 = 同 line_id
+        下的存量行（排除自身）+ 本次写入后的有效行。
+        """
+        line_id = data.get('line_id')
+        if _is_blank(line_id):
+            return  # 缺必填交给必填校验兜底
+
+        row = dict(data)
+        if exclude_id is not None:
+            row['id'] = exclude_id
+        existing = self._fetch_effectivity_rows(line_id, exclude_id)
+        rows = [item for item in existing if str(item.get('id')) != str(row.get('id'))]
+        rows.append(row)
+        try:
+            validate_line_effectivity_rows(rows, line_id=line_id)
+        except EffectivityError as e:
+            rule = 'item_structure_line_effectivity_range_overlap' \
+                if e.code == CODE_RANGE_OVERLAP \
+                else 'item_structure_line_effectivity_invalid'
+            raise ItemStructureGuardError(
+                str(e), field_name=e.field_name, rule=rule) from e
 
     def validate_attribute_write(self, data: Dict[str, Any], exclude_id: Any = None) -> None:
         """模型特征声明创建 / 更新前校验 A1–A4。
@@ -667,6 +703,23 @@ class ItemStructureGuardService:
         except Exception as e:  # 查询失败 → fail-open
             logger.warning(f'[item_structure_guard] 查询枚举值失败: {e}')
             return True
+
+    def _fetch_effectivity_rows(self, line_id: Any, exclude_id: Any = None):
+        """读取同一结构行下的存量 effectivity 行（租户作用域）；查询失败 fail-open。"""
+        table = MetadataResolver.table_name(
+            'item_structure_line_effectivity', 'item_structure_line_effectivities')
+        sql = (f"SELECT id, line_id, effectivity_type, range_from, range_to, "
+               f"variant_expr, seq FROM {table} WHERE line_id = ?")
+        params = [line_id]
+        if exclude_id is not None:
+            sql += " AND id != ?"
+            params.append(exclude_id)
+        try:
+            sql, params = apply_tenant_scope(sql, params, table, data_source=self.ds)
+            return [dict(row) for row in (self.ds.query(sql, params) or [])]
+        except Exception as e:  # 查询失败 → fail-open
+            logger.warning(f'[item_structure_guard] 读取 effectivity 行失败: {e}')
+            return []
 
     def _count_lines(self, structure_id: Any) -> int:
         try:

@@ -1,7 +1,7 @@
 {
   "_note": "raw SQL 租户护栏基线账本（append-only）。每次调低基线追加一条；任何字段只允许持平或下降，test_baseline_ledger_never_increases 会拒绝抬高。唯一例外：带 rebaseline=true 的条目表示统计口径变更后的一次性重算（必须写 reason），此后仍只降不升。",
   "_fingerprint_note": "tenant_scope_fingerprint = sha256(TENANT_SCOPED_TABLES 排序后按换行拼接)。该值只允许随 rebaseline 条目一起更新，用于拦截 schema/tenancy 变更导致的口径静默漂移。",
-  "tenant_scope_fingerprint": "3af2704a66f68ea9379b26959e5912ee6bc864bfe7909ab24b91ea8e75a74231",
+  "tenant_scope_fingerprint": "83ff057582bd5e3b31cc890ded27a1ee6268a05b0241a7a9611aebacc996a12c",
   "series": {
     "business": [
       {
@@ -157,6 +157,13 @@
         "dynamic": 432,
         "write": 184,
         "reason": "PTOM S1 新增 alert_event / alert_type_profile 两张租户表（alert_events / alert_type_profiles）：写经 tenant_sql_guard，读经 _tenant_scoped_query；已登记 alert_event_service / alert_event_read_model 豁免，三类计数不变，仅同步集合指纹"
+      },
+      {
+        "date": "2026-12-29",
+        "literal": 1287,
+        "dynamic": 432,
+        "write": 184,
+        "reason": "PLM effectivity P3 新增 item_structure_line_effectivities 租户表（v698，tenancy=tenant）：解析/守卫/API 均经 tenant_sql_guard 或带 tenant 谓词，三类计数不变，仅同步集合指纹"
       }
     ],
     "meta_other": [
@@ -313,6 +320,13 @@
         "dynamic": 313,
         "write": 56,
         "reason": "PTOM S1 新增 alert_event / alert_type_profile 两张租户表（alert_events / alert_type_profiles）：写经 tenant_sql_guard，读经 _tenant_scoped_query；已登记 alert_event_service / alert_event_read_model 豁免，三类计数不变，仅同步集合指纹"
+      },
+      {
+        "date": "2026-12-29",
+        "literal": 284,
+        "dynamic": 313,
+        "write": 56,
+        "reason": "PLM effectivity P3 新增 item_structure_line_effectivities 租户表（v698，tenancy=tenant）：解析/守卫/API 均经 tenant_sql_guard 或带 tenant 谓词，三类计数不变，仅同步集合指纹"
       }
     ],
     "scripts": [

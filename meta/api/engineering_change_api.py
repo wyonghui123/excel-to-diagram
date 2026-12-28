@@ -84,7 +84,9 @@ def _error(e: EngineeringChangeError):
         status = 404
     elif e.rule in ('EC_CONFLICT_APPROVED', 'EC_REVISION_DRIFT',
                     'EC_LINE_OVERLAP', 'EC_EFFECTIVE_DATE_CONFLICT',
-                    'EC_BASELINE_DRIFT'):
+                    'EC_BASELINE_DRIFT', 'EC_DIFF_PATH_AMBIGUOUS',
+                    'EFF_AMBIGUOUS', 'EFF_RANGE_OVERLAP',
+                    'item_structure_version_ambiguous'):
         status = 409
     elif e.rule in ('EC_SOD_APPROVER', 'EC_SOD_APPLIER'):
         status = 403
@@ -139,6 +141,10 @@ def diff_engineering_change():
             payload.get('source_structure_id'),
             payload.get('target_structure_id'),
             payload.get('as_of'),
+            mode=payload.get('mode') or 'single',
+            max_depth=payload.get('max_depth'),
+            limit=payload.get('limit'),
+            effectivity_context=payload.get('effectivity_context'),
         )
     except EngineeringChangeError as e:
         return _error(e)

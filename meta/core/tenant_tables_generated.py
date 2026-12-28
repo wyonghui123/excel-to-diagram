@@ -253,6 +253,7 @@ SCHEMA_TENANT_TABLES = frozenset({  # tenancy: tenant
     'item_groups',
     'item_listings',
     'item_structure_attributes',
+    'item_structure_line_effectivities',
     'item_structure_lines',
     'item_structures',
     'item_uom_conversions',

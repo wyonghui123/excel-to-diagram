@@ -26,16 +26,22 @@ import hashlib
 import json
 import logging
 import os
+from collections import deque
 from contextlib import contextmanager
 from datetime import date, datetime, timedelta
 from typing import Any, Dict, Iterable, List, Optional, Tuple
 
 from meta.core.line_reader import load_lines
 from meta.core.transition_service import TransitionConflict, TransitionService
-from meta.services.item_structure_explode_service import _covers
 from meta.core.guard_support import is_blank as _blank
 from meta.core.coercion import as_float, as_text, now_str
+from meta.core.sql_predicates import in_clause
 from meta.core.tenant_sql_guard import apply_tenant_scope
+from meta.services.item_structure_effectivity_resolver import (
+    EffectivityError,
+    EffectivityResolver,
+    normalize_context,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -118,6 +124,17 @@ def _impact_payload(segments: Dict[str, List[Dict[str, Any]]],
 # diff 判定「修改」的比较字段
 DIFF_COMPARE_FIELDS = ('qty_per', 'fixed_qty', 'valid_to', 'optional_flag')
 
+# 多层对账（mode=multi）扩展比较字段（FR-D2-02 / §9.3.2）
+DIFF_MULTI_COMPARE_FIELDS = DIFF_COMPARE_FIELDS + (
+    'valid_from', 'uom_code', 'component_revision', 'phantom_flag',
+    'operation_seq', 'substitute_group_code',
+)
+DIFF_MODES = ('single', 'multi')
+DIFF_HARD_MAX_DEPTH = 10
+DIFF_HARD_MAX_LIMIT = 20000
+DIFF_DEFAULT_MAX_DEPTH = 5
+DIFF_DEFAULT_LIMIT = 5000
+
 # 职责分离（AC-G4-21）：默认开启；配置 ENFORCE_SOD=0 可放宽。
 ENFORCE_SOD = os.environ.get('ENGINEERING_CHANGE_ENFORCE_SOD', '1').strip().lower() \
     not in ('0', 'false', 'off', 'no')
@@ -192,6 +209,41 @@ def _normalize(value: Any) -> Any:
     if isinstance(value, (int, float)):
         return float(value)
     return str(value).strip()
+
+
+def _truthy(value: Any) -> bool:
+    if isinstance(value, str):
+        return value.strip().lower() in ('1', 'true', 'yes', 'y')
+    return bool(value)
+
+
+def _effectivity_to_change_error(exc: EffectivityError) -> EngineeringChangeError:
+    return EngineeringChangeError(
+        str(exc), exc.code or 'EFF_CONTEXT_INVALID',
+        field_name=exc.field_name or None,
+        details=dict(exc.details or {}))
+
+
+def _parse_diff_int(value: Any, default: int, param: str,
+                    hard_limit: int, rule: str) -> int:
+    if value is None or value == '':
+        return default
+    if isinstance(value, bool):
+        raise EngineeringChangeError(
+            f'{param} 非法: {value!r}', 'EC_DIFF_PARAM_INVALID', param)
+    try:
+        number = int(value)
+    except (TypeError, ValueError):
+        raise EngineeringChangeError(
+            f'{param} 必须是整数: {value!r}', 'EC_DIFF_PARAM_INVALID', param)
+    if number <= 0:
+        raise EngineeringChangeError(
+            f'{param} 必须大于 0: {number}', 'EC_DIFF_PARAM_INVALID', param)
+    if number > hard_limit:
+        raise EngineeringChangeError(
+            f'{param} 超过硬上限 {hard_limit}: {number}', rule, param,
+            details={param: number, 'hard_limit': hard_limit})
+    return number
 
 
 def _prev_day(day: date) -> str:
@@ -426,17 +478,58 @@ class EngineeringChangeService:
     # ==================================================================
     def diff_structures(self, source_structure_id: Any,
                         target_structure_id: Any,
-                        as_of: Optional[Any] = None) -> Dict[str, Any]:
+                        as_of: Optional[Any] = None,
+                        mode: Any = 'single',
+                        max_depth: Any = DIFF_DEFAULT_MAX_DEPTH,
+                        limit: Any = DIFF_DEFAULT_LIMIT,
+                        effectivity_context: Optional[Dict[str, Any]] = None
+                        ) -> Dict[str, Any]:
         """对账工程 BOM（source）与生产 BOM（target），返回差异行。
 
-        · 仅 usage=engineering 的 source 与 usage=production 的 target 有意义；
-          任一结构不存在 / 用途不符 / status≠active → 领域错误。
-        · 行生效窗口用 explode 的 `_covers`（包含端点）。
-        · 匹配键 component_item_id + substitute_group_code + operation_seq；
-          任一侧同键多行 → ambiguous，该键不产出 add/modify/remove。
+        · 默认 `mode=single`：输出与既有单层 diff 完全一致（FR-D2-01 兼容性）。
+        · `mode=multi`：递归 walker 按「组件链 + 同级序号」路径匹配多层结构；
+          新增字段仅在 multi 输出（§9.3.2 / IF-002）。
+        · 行生效判定统一走 `EffectivityResolver`（日期闸门 + 非日期区间）。
         · 差异实时计算，不写任何表。
         """
+        mode_text = _text(mode).lower() or 'single'
+        if mode_text not in DIFF_MODES:
+            raise EngineeringChangeError(
+                f'mode 非法: {mode}（允许 single/multi）',
+                'EC_DIFF_MODE_INVALID', 'mode')
+        if mode_text == 'multi':
+            return self._diff_structures_multi(
+                source_structure_id, target_structure_id, as_of=as_of,
+                max_depth=max_depth, limit=limit,
+                effectivity_context=effectivity_context)
+        return self._diff_structures_single(
+            source_structure_id, target_structure_id, as_of=as_of,
+            effectivity_context=effectivity_context)
+
+    def _effective_structure_lines(self, resolver: EffectivityResolver,
+                                   structure_id: Any,
+                                   context: Dict[str, Any]) -> List[Dict]:
+        raw = resolver.fetch_structure_lines(structure_id)
+        try:
+            evaluated = resolver.evaluate_lines(
+                raw, context, check_ambiguity=False)
+        except EffectivityError as exc:
+            raise _effectivity_to_change_error(exc)
+        included = evaluated.get('evaluated') or {}
+        return [row for row in raw
+                if (included.get(row.get('id')) or {}).get('included')]
+
+    def _diff_structures_single(self, source_structure_id: Any,
+                                target_structure_id: Any,
+                                as_of: Optional[Any] = None,
+                                effectivity_context: Optional[Dict[str, Any]] = None
+                                ) -> Dict[str, Any]:
         as_of_text = _date_text(as_of) or date.today().isoformat()
+        try:
+            context = normalize_context(effectivity_context, as_of_text)
+        except EffectivityError as exc:
+            raise _effectivity_to_change_error(exc)
+        resolver = EffectivityResolver(self.ds)
         source = self._load_structure(source_structure_id, USAGE_ENGINEERING)
         target = self._load_structure(target_structure_id, USAGE_PRODUCTION)
         for label, struct in (('来源工程结构', source), ('目标生产结构', target)):
@@ -447,16 +540,10 @@ class EngineeringChangeService:
                     details={'structure_id': struct.get('id'),
                              'status': struct.get('status')})
 
-        source_lines = [
-            row for row in self._fetch_all(*apply_tenant_scope('SELECT * FROM item_structure_lines WHERE structure_id = ? '
-                'ORDER BY line_no', [source['id']], 'item_structure_lines', data_source=self.ds))
-            if _covers(as_of_text, row.get('valid_from'), row.get('valid_to'))
-        ]
-        target_lines = [
-            row for row in self._fetch_all(*apply_tenant_scope('SELECT * FROM item_structure_lines WHERE structure_id = ? '
-                'ORDER BY line_no', [target['id']], 'item_structure_lines', data_source=self.ds))
-            if _covers(as_of_text, row.get('valid_from'), row.get('valid_to'))
-        ]
+        source_lines = self._effective_structure_lines(
+            resolver, source['id'], context)
+        target_lines = self._effective_structure_lines(
+            resolver, target['id'], context)
 
         source_by_key: Dict[Tuple[str, str, str], List[Dict]] = {}
         target_by_key: Dict[Tuple[str, str, str], List[Dict]] = {}
@@ -505,9 +592,411 @@ class EngineeringChangeService:
             'target_structure_id': target['id'],
             'source_revision': source.get('revision'),
             'target_revision': target.get('revision'),
-            'as_of': as_of_text,
+            'as_of': context['as_of'],
             'rows': rows,
             'ambiguous': ambiguous,
+            'summary': summary,
+        }
+
+    def _diff_structures_multi(self, source_structure_id: Any,
+                               target_structure_id: Any,
+                               as_of: Optional[Any] = None,
+                               max_depth: Any = DIFF_DEFAULT_MAX_DEPTH,
+                               limit: Any = DIFF_DEFAULT_LIMIT,
+                               effectivity_context: Optional[Dict[str, Any]] = None
+                               ) -> Dict[str, Any]:
+        max_depth = _parse_diff_int(
+            max_depth, DIFF_DEFAULT_MAX_DEPTH, 'max_depth',
+            DIFF_HARD_MAX_DEPTH, 'EC_DIFF_DEPTH_EXCEEDED')
+        limit = _parse_diff_int(
+            limit, DIFF_DEFAULT_LIMIT, 'limit',
+            DIFF_HARD_MAX_LIMIT, 'EC_DIFF_LIMIT_EXCEEDED')
+        as_of_text = _date_text(as_of) or date.today().isoformat()
+        try:
+            context = normalize_context(effectivity_context, as_of_text)
+        except EffectivityError as exc:
+            raise _effectivity_to_change_error(exc)
+        resolver = EffectivityResolver(self.ds)
+        source_root = self._load_structure(source_structure_id, USAGE_ENGINEERING)
+        target_root = self._load_structure(target_structure_id, USAGE_PRODUCTION)
+        for label, struct in (('来源工程结构', source_root),
+                              ('目标生产结构', target_root)):
+            if _text(struct.get('status')) != 'active':
+                raise EngineeringChangeError(
+                    f'{label} {struct.get("id")} 非 active（当前 {struct.get("status")}）',
+                    'EC_STRUCTURE_INACTIVE',
+                    details={'structure_id': struct.get('id'),
+                             'status': struct.get('status')})
+
+        effective_cache: Dict[Any, List[Dict]] = {}
+        uom_cache: Dict[Any, Optional[str]] = {}
+        uom_supported = [True]
+        rows: List[Dict[str, Any]] = []
+        ambiguous: List[Dict[str, Any]] = []
+        warnings: List[Dict[str, Any]] = []
+        state = {'visited': 0, 'truncated': False}
+        queue: deque = deque()
+        queue.append({
+            'depth': 1,
+            'parent_path': '',
+            'source': source_root,
+            'target': target_root,
+        })
+
+        def effective_lines(structure_id: Any) -> List[Dict]:
+            if structure_id is None:
+                return []
+            if structure_id not in effective_cache:
+                effective_cache[structure_id] = self._effective_structure_lines(
+                    resolver, structure_id, context)
+            return effective_cache[structure_id]
+
+        def prefetch_uoms(component_ids: Iterable[Any]) -> None:
+            if not uom_supported[0]:
+                return
+            wanted: List[Any] = []
+            for cid in component_ids:
+                if cid is None or _text(cid) == '':
+                    continue
+                if cid not in uom_cache and cid not in wanted:
+                    wanted.append(cid)
+            if not wanted:
+                return
+            try:
+                sql = 'SELECT id, base_uom FROM items WHERE ' + in_clause('id', wanted)
+                sql, params = apply_tenant_scope(
+                    sql, list(wanted), 'items', data_source=self.ds)
+                for item in self.ds.query(sql, params) or []:
+                    uom_cache[item.get('id')] = _text(item.get('base_uom')) or None
+            except Exception as exc:  # noqa: BLE001 - 旧库/桩库无 base_uom → 不可解析
+                logger.debug('[engineering_change] 读取物料 base_uom 失败: %s', exc)
+                uom_supported[0] = False
+            for cid in wanted:
+                uom_cache.setdefault(cid, None)
+
+        def child_structure(component_item_id: Any,
+                            usage: str) -> Optional[Dict[str, Any]]:
+            if component_item_id is None or _text(component_item_id) == '':
+                return None
+            try:
+                return resolver.find_active_structure(
+                    component_item_id, usage, 1, context['as_of'])
+            except EffectivityError as exc:
+                raise _effectivity_to_change_error(exc)
+
+        def build_entries(lines: List[Dict], parent_path: str,
+                          depth: int) -> List[Dict[str, Any]]:
+            entries: List[Dict[str, Any]] = []
+            for index, line in enumerate(lines):
+                component = _text(line.get('component_item_id'))
+                path = (f'{parent_path}/{component}[{index}]'
+                        if parent_path else f'{component}[{index}]')
+                entries.append({'path': path, 'depth': depth, 'line': line})
+            return entries
+
+        def ensure_unique_paths(entries: List[Dict[str, Any]],
+                                side: str) -> None:
+            grouped: Dict[str, List[Dict[str, Any]]] = {}
+            for entry in entries:
+                grouped.setdefault(entry['path'], []).append(entry)
+            duplicates = {path: group for path, group in grouped.items()
+                          if len(group) > 1}
+            if not duplicates:
+                return
+            candidates: List[Dict[str, Any]] = []
+            for path in sorted(duplicates):
+                for entry in duplicates[path]:
+                    line = entry['line']
+                    candidates.append({
+                        'side': side,
+                        'path': path,
+                        'line_id': line.get('id'),
+                        'line_no': line.get('line_no'),
+                        'component_item_id': line.get('component_item_id'),
+                    })
+            raise EngineeringChangeError(
+                f'同一路径出现多行: {", ".join(sorted(duplicates))}',
+                'EC_DIFF_PATH_AMBIGUOUS',
+                details={'paths': sorted(duplicates),
+                         'candidates': candidates})
+
+        def add_warning(code: str, message: str, **extra: Any) -> Dict[str, Any]:
+            item = {'code': code, 'rule': code, 'message': message}
+            item.update(extra)
+            warnings.append(item)
+            return item
+
+        def attach_warning(row: Optional[Dict[str, Any]],
+                           warning: Dict[str, Any]) -> None:
+            if row is not None:
+                row.setdefault('warnings', []).append(warning)
+
+        def compare_pair(src_e: Dict[str, Any], tgt_e: Dict[str, Any]
+                         ) -> Tuple[List[str], List[str]]:
+            src_line = src_e['line']
+            tgt_line = tgt_e['line']
+            changed: List[str] = []
+            not_applicable: List[str] = []
+            for field in DIFF_MULTI_COMPARE_FIELDS:
+                if field == 'component_revision':
+                    not_applicable.append(field)
+                    continue
+                if field == 'uom_code':
+                    src_uom = uom_cache.get(src_line.get('component_item_id'))
+                    tgt_uom = uom_cache.get(tgt_line.get('component_item_id'))
+                    if src_uom is None or tgt_uom is None:
+                        not_applicable.append(field)
+                    elif _normalize(src_uom) != _normalize(tgt_uom):
+                        changed.append(field)
+                    continue
+                if _normalize(src_line.get(field)) != _normalize(tgt_line.get(field)):
+                    changed.append(field)
+            return changed, not_applicable
+
+        def not_applicable_of(line: Dict[str, Any]) -> List[str]:
+            result: List[str] = []
+            if uom_cache.get(line.get('component_item_id')) is None:
+                result.append('uom_code')
+            result.append('component_revision')
+            return result
+
+        def make_row(line_type: str, change_kind: str,
+                     src_e: Optional[Dict[str, Any]],
+                     tgt_e: Optional[Dict[str, Any]],
+                     src_struct: Optional[Dict[str, Any]],
+                     tgt_struct: Optional[Dict[str, Any]],
+                     changed: List[str], not_applicable: List[str],
+                     path: Optional[str] = None) -> Dict[str, Any]:
+            src_line = src_e['line'] if src_e else None
+            tgt_line = tgt_e['line'] if tgt_e else None
+            key = _key_of(src_line or tgt_line)
+            row = self._diff_row(
+                line_type, key, src_line, tgt_line,
+                {'id': src_struct.get('id') if src_struct else None},
+                {'id': tgt_struct.get('id') if tgt_struct else None})
+            entry = src_e or tgt_e
+            row['path'] = path or entry['path']
+            row['depth'] = entry['depth']
+            row['change_kind'] = change_kind
+            row['changed_fields'] = list(changed)
+            row['not_applicable_fields'] = list(not_applicable)
+            row['old_uom_code'] = (
+                uom_cache.get(tgt_line.get('component_item_id')) if tgt_line else None)
+            row['new_uom_code'] = (
+                uom_cache.get(src_line.get('component_item_id')) if src_line else None)
+            row['warnings'] = []
+            rows.append(row)
+            return row
+
+        def schedule_pair_children(src_e: Dict[str, Any], tgt_e: Dict[str, Any],
+                                   pair_path: str, depth: int,
+                                   src_struct: Dict[str, Any],
+                                   tgt_struct: Dict[str, Any],
+                                   row: Optional[Dict[str, Any]]) -> None:
+            if depth >= max_depth:
+                return
+            src_line = src_e['line']
+            tgt_line = tgt_e['line']
+            component = src_line.get('component_item_id')
+            src_child = child_structure(component, USAGE_ENGINEERING)
+            tgt_child = child_structure(tgt_line.get('component_item_id'),
+                                        USAGE_PRODUCTION)
+            phantom = _truthy(src_line.get('phantom_flag')) or _truthy(
+                tgt_line.get('phantom_flag'))
+            if phantom:
+                if not src_child or not tgt_child:
+                    missing = []
+                    if not src_child:
+                        missing.append('engineering')
+                    if not tgt_child:
+                        missing.append('production')
+                    warning = add_warning(
+                        'item_structure_phantom_without_structure',
+                        f'虚拟件 {component} 无生效子结构，作为叶子节点',
+                        path=pair_path, depth=depth,
+                        component_item_id=component,
+                        source_line_id=src_line.get('id'),
+                        target_line_id=tgt_line.get('id'),
+                        missing_sides=missing)
+                    attach_warning(row, warning)
+                    return
+                queue.append({
+                    'depth': depth + 1,
+                    'parent_path': pair_path,
+                    'source': src_child,
+                    'target': tgt_child,
+                })
+                return
+            if src_child and tgt_child:
+                queue.append({
+                    'depth': depth + 1,
+                    'parent_path': pair_path,
+                    'source': src_child,
+                    'target': tgt_child,
+                })
+                return
+            if src_child or tgt_child:
+                missing_side = 'production' if src_child else 'engineering'
+                warning = add_warning(
+                    'EC_DIFF_CHILD_STRUCTURE_MISSING',
+                    f'子装配 {component} 在 {missing_side} 侧无生效子结构，作为叶子节点',
+                    path=pair_path, depth=depth,
+                    component_item_id=component,
+                    source_line_id=src_line.get('id'),
+                    target_line_id=tgt_line.get('id'),
+                    missing_sides=[missing_side])
+                attach_warning(row, warning)
+
+        def schedule_single_side_children(entry: Dict[str, Any], side: str,
+                                          row: Optional[Dict[str, Any]]) -> None:
+            depth = entry['depth']
+            if depth >= max_depth:
+                return
+            line = entry['line']
+            usage = USAGE_ENGINEERING if side == 'source' else USAGE_PRODUCTION
+            component = line.get('component_item_id')
+            child = child_structure(component, usage)
+            if _truthy(line.get('phantom_flag')) and not child:
+                warning = add_warning(
+                    'item_structure_phantom_without_structure',
+                    f'虚拟件 {component} 无生效子结构，作为叶子节点',
+                    path=entry['path'], depth=depth,
+                    component_item_id=component,
+                    source_line_id=line.get('id'),
+                    target_line_id=None,
+                    missing_sides=['production' if side == 'source' else 'engineering'])
+                attach_warning(row, warning)
+                return
+            if child:
+                node = {'depth': depth + 1, 'parent_path': entry['path'],
+                        'source': None, 'target': None}
+                node[side] = child
+                queue.append(node)
+
+        def process_pair(src_e: Dict[str, Any], tgt_e: Dict[str, Any],
+                         moved: bool, src_struct: Optional[Dict[str, Any]],
+                         tgt_struct: Optional[Dict[str, Any]],
+                         depth: int) -> Optional[Dict[str, Any]]:
+            changed, not_applicable = compare_pair(src_e, tgt_e)
+            row = None
+            if moved or changed:
+                row = make_row(
+                    'modify', 'moved' if moved else 'modified',
+                    src_e, tgt_e, src_struct, tgt_struct,
+                    changed, not_applicable, path=src_e['path'])
+            schedule_pair_children(
+                src_e, tgt_e, src_e['path'], depth,
+                src_struct or {}, tgt_struct or {}, row)
+            return row
+
+        while queue and not state['truncated']:
+            node = queue.popleft()
+            depth = node['depth']
+            src_struct = node.get('source')
+            tgt_struct = node.get('target')
+            src_lines = effective_lines(
+                src_struct.get('id') if src_struct else None)
+            tgt_lines = effective_lines(
+                tgt_struct.get('id') if tgt_struct else None)
+            prefetch_uoms([line.get('component_item_id')
+                           for line in src_lines + tgt_lines])
+            parent_path = node.get('parent_path') or ''
+            src_entries = build_entries(src_lines, parent_path, depth)
+            tgt_entries = build_entries(tgt_lines, parent_path, depth)
+            ensure_unique_paths(src_entries, 'source')
+            ensure_unique_paths(tgt_entries, 'target')
+
+            src_by_path = {entry['path']: entry for entry in src_entries}
+            tgt_by_path = {entry['path']: entry for entry in tgt_entries}
+            leftover_src: List[Dict[str, Any]] = []
+            leftover_tgt: List[Dict[str, Any]] = []
+
+            # 1) 一级匹配：path 完全相同
+            for path in sorted(set(src_by_path) | set(tgt_by_path)):
+                if state['visited'] >= limit:
+                    state['truncated'] = True
+                    break
+                state['visited'] += 1
+                src_e = src_by_path.get(path)
+                tgt_e = tgt_by_path.get(path)
+                if src_e and tgt_e:
+                    process_pair(src_e, tgt_e, False, src_struct, tgt_struct,
+                                 depth)
+                elif src_e:
+                    leftover_src.append(src_e)
+                elif tgt_e:
+                    leftover_tgt.append(tgt_e)
+            if state['truncated']:
+                break
+
+            # 2) 二级匹配：同父级未配对行按 key 配对 → moved
+            src_by_key: Dict[Tuple[str, str, str], List[Dict[str, Any]]] = {}
+            tgt_by_key: Dict[Tuple[str, str, str], List[Dict[str, Any]]] = {}
+            for entry in leftover_src:
+                src_by_key.setdefault(_key_of(entry['line']), []).append(entry)
+            for entry in leftover_tgt:
+                tgt_by_key.setdefault(_key_of(entry['line']), []).append(entry)
+            for key in sorted(set(src_by_key) | set(tgt_by_key)):
+                if state['visited'] >= limit:
+                    state['truncated'] = True
+                    break
+                state['visited'] += 1
+                src_group = src_by_key.get(key) or []
+                tgt_group = tgt_by_key.get(key) or []
+                if len(src_group) > 1 or len(tgt_group) > 1:
+                    primary_entry = (src_group or tgt_group)[0]
+                    ambiguous.append({
+                        'match_key': _match_key(*key),
+                        'component_item_id': primary_entry['line'].get('component_item_id'),
+                        'source_line_ids': [e['line'].get('id') for e in src_group],
+                        'target_line_ids': [e['line'].get('id') for e in tgt_group],
+                        'source_paths': [e['path'] for e in src_group],
+                        'target_paths': [e['path'] for e in tgt_group],
+                        'path': primary_entry['path'],
+                        'message': '同一匹配键在单侧出现多行，需人工确认',
+                    })
+                    continue
+                if src_group and tgt_group:
+                    process_pair(src_group[0], tgt_group[0], True,
+                                 src_struct, tgt_struct, depth)
+                elif src_group:
+                    entry = src_group[0]
+                    row = make_row('add', 'added', entry, None,
+                                   src_struct, tgt_struct,
+                                   [], not_applicable_of(entry['line']))
+                    schedule_single_side_children(entry, 'source', row)
+                elif tgt_group:
+                    entry = tgt_group[0]
+                    row = make_row('remove', 'removed', None, entry,
+                                   src_struct, tgt_struct,
+                                   [], not_applicable_of(entry['line']))
+                    schedule_single_side_children(entry, 'target', row)
+            if state['truncated']:
+                break
+
+        rows.sort(key=lambda r: (
+            r.get('depth') or 0, r.get('path') or '', r.get('match_key') or ''))
+        summary = {'add': 0, 'modify': 0, 'remove': 0,
+                   'moved': 0, 'ambiguous': len(ambiguous)}
+        for row in rows:
+            summary[row['line_type']] += 1
+            if row.get('change_kind') == 'moved':
+                summary['moved'] += 1
+        return {
+            'source_structure_id': source_root['id'],
+            'target_structure_id': target_root['id'],
+            'source_revision': source_root.get('revision'),
+            'target_revision': target_root.get('revision'),
+            'as_of': context['as_of'],
+            'mode': 'multi',
+            'effectivity_context': context,
+            'max_depth': max_depth,
+            'limit': limit,
+            'truncated': bool(state['truncated']),
+            'limit_hit': bool(state['truncated']),
+            'rows': rows,
+            'ambiguous': ambiguous,
+            'warnings': warnings,
             'summary': summary,
         }
 

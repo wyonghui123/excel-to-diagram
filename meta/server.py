@@ -1294,6 +1294,9 @@ def create_app(db_path=None):
     #   两条启动路径必须同址登记：waitress 走本函数，app_builder 另有一份。
     from meta.api.engineering_change_api import engineering_change_bp
     app.register_blueprint(engineering_change_bp)
+    # [PLM D5 2026-12-29] 物料结构 effectivity 只读解析视图。
+    from meta.api.item_structure_effectivity_api import item_structure_effectivity_bp
+    app.register_blueprint(item_structure_effectivity_bp)
     # [项目轨 G6/G13/G14 2026-11-03] 项目 360 / 工单执行 / 人力负荷：app_builder
     #   已登记，生产入口这里补齐（否则运行态 405/410）。
     from meta.api.project_overview_api import project_overview_bp

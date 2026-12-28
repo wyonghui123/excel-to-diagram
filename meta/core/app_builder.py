@@ -426,6 +426,9 @@ class ApplicationBuilder:
         # [MDM-P1 2026-11-22] 主数据治理只读端点（分发水位 / 导出）。
         from meta.api.master_data_api import master_data_bp
         from meta.api.engineering_change_api import engineering_change_bp
+        from meta.api.item_structure_effectivity_api import (
+            item_structure_effectivity_bp,
+        )
         from meta.api.inventory_aging_api import inventory_aging_bp
         # [P2-B 2026-12-13] ATP 只读端点（薄路由，公式来自既有端口）。
         from meta.api.inventory_atp_api import inventory_atp_bp
@@ -622,6 +625,8 @@ class ApplicationBuilder:
         app.register_blueprint(item_style_bp)
         # [项目 G4 2026-11-03] 工程变更单（diff 预览 / 提交 / 批准 / 应用 / 影响预览）。
         app.register_blueprint(engineering_change_bp)
+        # [PLM D5 2026-12-29] 物料结构 effectivity 只读解析视图。
+        app.register_blueprint(item_structure_effectivity_bp)
         # [P8 2026-11-06] 库存库龄只读报表/明细（薄路由，不新增 View BO）。
         app.register_blueprint(inventory_aging_bp)
         # [P2-B 2026-12-13] /api/v1/inventory/atp（只读，零计算）。

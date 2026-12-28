@@ -555,6 +555,89 @@ class TestDiff:
 
 
 # ======================================================================
+# 多层对账 mode=multi（FR-D2-02 / IF-002）
+# ======================================================================
+class TestDiffMulti:
+
+    def test_multi_mode_default_shape_and_fields(self, service, db):
+        result = service.diff_structures(10, 20, mode='multi')
+        assert result['mode'] == 'multi'
+        assert result['source_structure_id'] == 10
+        assert result['target_structure_id'] == 20
+        assert result['truncated'] is False
+        assert result['limit_hit'] is False
+        assert result['warnings'] == []
+        assert result['summary'] == {'add': 1, 'modify': 1, 'remove': 1,
+                                     'moved': 0, 'ambiguous': 0}
+        rows = {r['component_item_id']: r for r in result['rows']}
+        assert set(rows) == {201, 202, 203}
+        modify = rows[201]
+        assert modify['path'] == '201[1]'
+        assert modify['depth'] == 1
+        assert modify['change_kind'] == 'modified'
+        assert 'qty_per' in modify['changed_fields']
+        assert 'component_revision' in modify['not_applicable_fields']
+        assert rows[203]['line_type'] == 'add'
+        assert rows[203]['change_kind'] == 'added'
+        assert rows[202]['line_type'] == 'remove'
+        assert rows[202]['change_kind'] == 'removed'
+
+    def test_invalid_mode_rejected(self, service):
+        with pytest.raises(EngineeringChangeError) as exc:
+            service.diff_structures(10, 20, mode='deep')
+        assert exc.value.rule == 'EC_DIFF_MODE_INVALID'
+
+    def test_multi_limit_truncates(self, service):
+        result = service.diff_structures(10, 20, mode='multi', limit=2)
+        assert result['truncated'] is True
+        assert result['limit_hit'] is True
+        assert len(result['rows']) == 1
+
+    def test_multi_recurses_child_structures(self, service, db):
+        conn, _path = db
+        # 组件 200 两侧各有生效子结构：工程侧子行用量 2，生产侧 5
+        conn.execute(
+            "INSERT INTO item_structures (id, item_id, usage, alternative_no, "
+            "revision, base_qty, base_uom_id, status, valid_from) VALUES "
+            "(50, 200, 'engineering', 1, 'E-200', 1, 1, 'active', '2020-01-01'), "
+            "(60, 200, 'production', 1, 'P-200', 1, 1, 'active', '2020-01-01')")
+        conn.execute(
+            "INSERT INTO item_structure_lines (id, structure_id, line_no, "
+            "component_item_id, qty_per, operation_seq, valid_from) VALUES "
+            "(50, 50, 1, 202, 2, 10, '2020-01-01'), "
+            "(60, 60, 1, 202, 5, 10, '2020-01-01')")
+        conn.commit()
+        result = service.diff_structures(10, 20, mode='multi')
+        deep = [r for r in result['rows'] if r['depth'] == 2]
+        assert len(deep) == 1
+        row = deep[0]
+        assert row['path'] == '200[0]/202[0]'
+        assert row['line_type'] == 'modify'
+        assert row['changed_fields'] == ['qty_per']
+        assert (row['old_qty_per'], row['new_qty_per']) == (5, 2)
+
+    def test_multi_moved_row(self, service, db):
+        conn, _path = db
+        conn.execute(
+            "INSERT INTO item_structures (id, item_id, usage, alternative_no, "
+            "revision, base_qty, base_uom_id, status, valid_from) VALUES "
+            "(70, 300, 'engineering', 1, 'E-300', 1, 1, 'active', '2020-01-01'), "
+            "(80, 300, 'production', 1, 'P-300', 1, 1, 'active', '2020-01-01')")
+        # 工程侧顺序 [201, 203]，生产侧顺序 [203, 201] → 路径错位按 key 配对 moved
+        conn.execute(
+            "INSERT INTO item_structure_lines (id, structure_id, line_no, "
+            "component_item_id, qty_per, operation_seq, valid_from) VALUES "
+            "(70, 70, 1, 201, 1, 10, '2020-01-01'), "
+            "(71, 70, 2, 203, 1, 20, '2020-01-01'), "
+            "(80, 80, 1, 203, 1, 20, '2020-01-01'), "
+            "(81, 80, 2, 201, 1, 10, '2020-01-01')")
+        conn.commit()
+        result = service.diff_structures(70, 80, mode='multi')
+        assert result['summary']['moved'] == 2
+        assert all(r['change_kind'] == 'moved' for r in result['rows'])
+
+
+# ======================================================================
 # AC-G4-3 / 4 / 6 / 7 / 8 / 10 / 11 apply 全链路
 # ======================================================================
 class TestApply:

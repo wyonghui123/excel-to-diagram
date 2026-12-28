@@ -18,7 +18,10 @@
   5. `optional_flag = true` 的行默认不参与展开（P1 尚无配置结果）；显式
      include_optional=True 时按全选展开；include_optional_defaults=True 时仅纳入
      default_flag=true 的可选行（设计默认配置）。被跳过的行计入 skipped_optional。
-  6. 行 / 结构的生效日期窗口不覆盖 as_of 时不参与展开。
+  6. 行 / 结构的生效判定统一委托 effectivity 解析器：日期窗口不覆盖 as_of 或
+     非日期 effectivity 未命中的行不参与展开；上下文缺失时行不生效并给
+     CONTEXT_MISSING 警告。未提供非日期上下文且无 effectivity 子表数据时
+     行为与旧版日期闸门完全一致。
   6.1 include_lineage=True 时每个叶子结果附加 `structure_line_id`（叶子结构行 id，
      用于追溯来源设计 BOM 行）；默认 False 不附加，返回结构与旧版一致。
   7. 展开链上任一组件物料重复出现即判环（覆盖跨版本），抛 item_structure_cycle；
@@ -37,6 +40,13 @@ import logging
 from datetime import date
 from typing import Any, Dict, List, Optional, Sequence
 
+from meta.services.item_structure_effectivity_resolver import (
+    REASON_CONTEXT_MISSING,
+    EffectivityError,
+    EffectivityResolver,
+    covers,
+    normalize_context,
+)
 from meta.services.item_structure_guard_service import (
     _is_blank,
     _to_date_text,
@@ -60,13 +70,8 @@ class ItemStructureExplodeError(ValueError):
 
 
 def _covers(as_of: str, valid_from: Any, valid_to: Any) -> bool:
-    start = _to_date_text(valid_from)
-    end = _to_date_text(valid_to) or _FAR_FUTURE
-    if start and start > as_of:
-        return False
-    if end < as_of:
-        return False
-    return True
+    """保留本地导出：统一日期闸门口径委托解析器 `covers`。"""
+    return covers(as_of, valid_from, valid_to)
 
 
 class ItemStructureExplodeService:
@@ -77,14 +82,25 @@ class ItemStructureExplodeService:
 
     # ---------- 公开入口 ----------
 
+    @staticmethod
+    def _resolve_context(as_of: Optional[str],
+                         effectivity_context: Optional[Dict[str, Any]]) -> Dict[str, Any]:
+        try:
+            return normalize_context(effectivity_context, as_of)
+        except EffectivityError as e:
+            raise ItemStructureExplodeError(str(e), rule=e.code) from e
+
     def explode_structure(self, structure_id: Any, qty: Any = 1,
                           include_optional: bool = False,
                           as_of: Optional[str] = None,
                           max_depth: int = 20,
                           include_lineage: bool = False,
-                          include_optional_defaults: bool = False) -> Dict[str, Any]:
+                          include_optional_defaults: bool = False,
+                          effectivity_context: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
         """展开指定结构版本。根结构不要求 active（允许预览草稿）。"""
-        as_of = _to_date_text(as_of) or date.today().isoformat()
+        context = self._resolve_context(as_of, effectivity_context)
+        as_of = context['as_of']
+        resolver = EffectivityResolver(self.ds)
         root = self._fetch_structure(structure_id)
         if not root:
             raise ItemStructureExplodeError(
@@ -119,6 +135,8 @@ class ItemStructureExplodeService:
             result=result,
             include_lineage=include_lineage,
             include_optional_defaults=include_optional_defaults,
+            resolver=resolver,
+            context=context,
         )
         return result
 
@@ -128,9 +146,12 @@ class ItemStructureExplodeService:
                      as_of: Optional[str] = None,
                      max_depth: int = 20,
                      include_lineage: bool = False,
-                     include_optional_defaults: bool = False) -> Dict[str, Any]:
+                     include_optional_defaults: bool = False,
+                     effectivity_context: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
         """按生效版本解析结构后展开；无生效版本抛 item_structure_no_active_version。"""
-        as_of = _to_date_text(as_of) or date.today().isoformat()
+        context = self._resolve_context(as_of, effectivity_context)
+        as_of = context['as_of']
+        resolver = EffectivityResolver(self.ds)
         if usage != 'production':
             # P1 只有生产用途参与展开；其余用途不误用别用途的结构
             return {
@@ -152,7 +173,8 @@ class ItemStructureExplodeService:
                 'substitutes': [],
                 'skipped_optional': 0,
             }
-        structure = self._find_active_structure(item_id, usage, alternative_no, as_of)
+        structure = self._find_active_structure(
+            item_id, usage, alternative_no, as_of, resolver=resolver)
         if not structure:
             raise ItemStructureExplodeError(
                 f'物料 {item_id} 在 {as_of} 没有生效的 {usage} 结构',
@@ -160,7 +182,8 @@ class ItemStructureExplodeService:
         return self.explode_structure(
             structure['id'], qty=qty, include_optional=include_optional,
             as_of=as_of, max_depth=max_depth, include_lineage=include_lineage,
-            include_optional_defaults=include_optional_defaults)
+            include_optional_defaults=include_optional_defaults,
+            effectivity_context=context)
 
     # ---------- 递归 ----------
 
@@ -168,15 +191,44 @@ class ItemStructureExplodeService:
                  parent_path: str, level: int, item_chain: Sequence[Any],
                  include_optional: bool, as_of: str, max_depth: int,
                  result: Dict[str, Any], include_lineage: bool = False,
-                 include_optional_defaults: bool = False) -> None:
+                 include_optional_defaults: bool = False,
+                 resolver: Optional[EffectivityResolver] = None,
+                 context: Optional[Dict[str, Any]] = None) -> None:
         if level > max_depth:
             raise ItemStructureExplodeError(
                 f'展开深度超过 {max_depth} 层，疑似结构异常',
                 rule='item_structure_max_depth_exceeded', path=parent_path or 'root')
 
-        active_lines = [
-            line for line in self._fetch_lines(structure['id'])
-            if _covers(as_of, line.get('valid_from'), line.get('valid_to'))]
+        resolver = resolver or EffectivityResolver(self.ds)
+        eval_context = context or normalize_context(None, as_of)
+        raw_lines = self._fetch_lines(structure['id'])
+        try:
+            evaluated = resolver.evaluate_lines(raw_lines, eval_context)
+        except EffectivityError as e:
+            raise ItemStructureExplodeError(
+                str(e), rule=e.code, path=parent_path or 'root') from e
+
+        active_ids = set()
+        for item in evaluated['lines']:
+            if item['included']:
+                active_ids.add(item['line_id'])
+                continue
+            for warning in item.get('warnings') or []:
+                if warning.get('code') != REASON_CONTEXT_MISSING:
+                    continue
+                line_no = item.get('line_no')
+                path = f"{parent_path}.{line_no}" if parent_path else str(line_no)
+                result['warnings'].append({
+                    'rule': warning.get('code'),
+                    'path': path,
+                    'line_no': line_no,
+                    'component_item_id': item.get('component_item_id'),
+                    'effectivity_type': warning.get('effectivity_type'),
+                    'message': warning.get('message'),
+                })
+
+        active_lines = [line for line in raw_lines
+                        if line.get('id') in active_ids]
         anchored_groups = self._anchored_groups(active_lines)
         substitute_members = self._substitute_members(active_lines)
 
@@ -208,7 +260,7 @@ class ItemStructureExplodeService:
             if is_phantom:
                 child = self._find_active_structure(
                     component_id, structure.get('usage'),
-                    structure.get('alternative_no'), as_of)
+                    structure.get('alternative_no'), as_of, resolver=resolver)
                 if child:
                     self._explode(
                         structure=child,
@@ -223,6 +275,8 @@ class ItemStructureExplodeService:
                         result=result,
                         include_lineage=include_lineage,
                         include_optional_defaults=include_optional_defaults,
+                        resolver=resolver,
+                        context=eval_context,
                     )
                     continue
                 result['warnings'].append({
@@ -360,22 +414,12 @@ class ItemStructureExplodeService:
         return rows[0] if rows else None
 
     def _find_active_structure(self, item_id: Any, usage: Any,
-                               alternative_no: Any, as_of: str) -> Optional[Dict[str, Any]]:
+                               alternative_no: Any, as_of: str,
+                               resolver: Optional[EffectivityResolver] = None
+                               ) -> Optional[Dict[str, Any]]:
+        resolver = resolver or EffectivityResolver(self.ds)
         try:
-            rows = self.ds.query(
-                "SELECT id, item_id, usage, alternative_no, revision, status, "
-                f"base_qty, valid_from, valid_to FROM {_STRUCTURE_TABLE} "
-                "WHERE item_id = ? AND usage = ? AND alternative_no = ? AND status = 'active' "
-                "ORDER BY valid_from DESC, id DESC",
-                [item_id, usage, alternative_no])
-        except Exception as e:
-            logger.warning(f'[item_structure_explode] 解析生效结构失败: {e}')
-            raise
-        matched = [row for row in (rows or [])
-                   if _covers(as_of, row.get('valid_from'), row.get('valid_to'))]
-        if len(matched) > 1:
-            raise ItemStructureExplodeError(
-                f'物料 {item_id} 在 {as_of} 命中 {len(matched)} 个生效的 {usage} 结构版本，'
-                '生效区间重叠（数据异常）',
-                rule='item_structure_version_ambiguous')
-        return matched[0] if matched else None
+            return resolver.find_active_structure(
+                item_id, usage, alternative_no, as_of)
+        except EffectivityError as e:
+            raise ItemStructureExplodeError(str(e), rule=e.code) from e

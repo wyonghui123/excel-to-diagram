@@ -10516,6 +10516,24 @@ CREATE TABLE IF NOT EXISTS supplier_form_answer (
     FOREIGN KEY (attachment_id) REFERENCES attachments(id)
 )
 
+-- 物料结构行生效性: 结构行的非日期生效区间（序列号 / 制造商序列号 / 块 / 批次 / 变型）
+CREATE TABLE IF NOT EXISTS item_structure_line_effectivities (
+    created_at DATETIME,
+    created_by VARCHAR(200),
+    updated_by VARCHAR(200),
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    line_id INTEGER NOT NULL,
+    effectivity_type VARCHAR(30) NOT NULL CHECK (effectivity_type IN ('serial', 'msn', 'block', 'lot', 'variant')),
+    range_from VARCHAR(60) NOT NULL,
+    range_to VARCHAR(60),
+    variant_expr TEXT,
+    seq INTEGER NOT NULL DEFAULT 1,
+    note VARCHAR(255),
+    tenant_id INTEGER NOT NULL DEFAULT 1,
+    uid TEXT(40),
+    FOREIGN KEY (line_id) REFERENCES item_structure_lines(id)
+)
+
 -- 供应商物料信息: 供应商-物料采购信息记录（采购单位 / 提前期 / 起订量 / 采购倍数 / 默认采购价目表 / 有效期）
 CREATE TABLE IF NOT EXISTS supplier_item_infos (
     created_by VARCHAR(200),
@@ -18119,6 +18137,12 @@ CREATE UNIQUE INDEX IF NOT EXISTS ux_store_stock_clearance_lines_uid ON store_st
 CREATE INDEX IF NOT EXISTS idx_supplier_form_answer_attachment_id ON supplier_form_answer(attachment_id)
 CREATE UNIQUE INDEX IF NOT EXISTS uq_supplier_form_answer_question ON supplier_form_answer(response_id, question_code)
 CREATE INDEX IF NOT EXISTS idx_supplier_form_answer_response ON supplier_form_answer(response_id)
+
+-- Indexes for 物料结构行生效性
+CREATE INDEX IF NOT EXISTS idx_item_structure_line_effectivity_range ON item_structure_line_effectivities(line_id, effectivity_type, range_from)
+CREATE INDEX IF NOT EXISTS idx_item_structure_line_effectivities_seq ON item_structure_line_effectivities(seq)
+CREATE INDEX IF NOT EXISTS idx_item_structure_line_effectivities_tenant ON item_structure_line_effectivities(tenant_id)
+CREATE UNIQUE INDEX IF NOT EXISTS ux_item_structure_line_effectivities_uid ON item_structure_line_effectivities(uid)
 
 -- Indexes for 供应商物料信息
 CREATE UNIQUE INDEX IF NOT EXISTS uq_supplier_item_infos_code ON supplier_item_infos(tenant_id, code)

@@ -9,7 +9,7 @@
   "backends": {
     "pg": {
       "excluded_tests": {
-        "count": 2401,
+        "count": 2402,
         "keys": [
           "meta/tests/_consolidated/test_p0_other_domains.py::TestDatabaseAPI::test_post_operations[analyze]",
           "meta/tests/_consolidated/test_p0_other_domains.py::TestDatabaseAPI::test_post_operations[integrity_check]",
@@ -530,6 +530,7 @@
           "meta/tests/migrations/test_v695_journey_template_and_alert_backfill.py",
           "meta/tests/migrations/test_v696_task_kind_channel_alert_retire.py",
           "meta/tests/migrations/test_v697_retire_alert_event_legacy_task_id.py",
+          "meta/tests/migrations/test_v698_add_item_structure_line_effectivity.py",
           "meta/tests/migrations/test_vendor_account_match_mode_column.py::test_migrate_adds_column_and_seeds_enum",
           "meta/tests/migrations/test_vendor_account_match_mode_column.py::test_migrate_without_enum_tables_still_adds_column",
           "meta/tests/migrations/test_vendor_account_match_mode_column.py::test_rollback_removes_column_and_enum",

@@ -484,3 +484,12 @@ ui_view_config:
           - fields: [substitute_group_code]
           - fields: [included_in_base_price, bom_price]
           - fields: [note]
+  child_sections:
+    - child_object: item_structure_line_effectivity
+      title: 生效性
+      display: tab
+      pageSize: 10
+      useMetaList: true
+      enableDetail: true
+      enableAutoCrud: true
+      rowMutability: fullEditable

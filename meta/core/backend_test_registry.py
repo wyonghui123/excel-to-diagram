@@ -1859,6 +1859,11 @@ TEST_READY_FILES: Mapping[str, Tuple[str, ...]] = MappingProxyType({
         # PG 下显式 skip（明细见 SQLITE_ONLY_TESTS）。其余 5 文件 SQLite 基线红，未登记
         # （归因见 §11 批 110）。
         'meta/tests/service/health/test_health_apps_visibility_20260925.py',
+        # PLM effectivity（2026-12-29）：解析器/API 纯内存 fake DS 可双后端跑（2 文件）；
+        # v698 迁移测试直连 SQLite 临时库，登记在 PG 列表但由 SQLITE_ONLY_TESTS 显式 skip。
+        'meta/tests/unit/test_item_structure_effectivity_resolver.py',
+        'meta/tests/api/test_item_structure_effectivity_api.py',
+        'meta/tests/migrations/test_v698_add_item_structure_line_effectivity.py',
     ),
 
     BACKEND_SQLITE: (),
@@ -17151,6 +17156,12 @@ SQLITE_ONLY_TESTS: Tuple[Dict[str, str], ...] = (
     {
         'test': 'meta/tests/migrations/test_v697_retire_alert_event_legacy_task_id.py',
         'reason': '整文件以 sqlite3.connect 直连 tmp_path 临时库（v694 建表）验证 v697 回链列归档 + DROP COLUMN + rollback/verify（SQLite 专有迁移夹具）',
+        'removal_phase': 'P2/M3：迁移验证改走 provider 双后端后移除',
+        'owner': 'test-infra',
+    },
+    {
+        'test': 'meta/tests/migrations/test_v698_add_item_structure_line_effectivity.py',
+        'reason': '整文件以 sqlite3.connect 直连 tmp_path 临时库手写 DDL/种子验证 v698 effectivity 子表建表/幂等/rollback（SQLite 专有迁移夹具）',
         'removal_phase': 'P2/M3：迁移验证改走 provider 双后端后移除',
         'owner': 'test-infra',
     },
