@@ -226,18 +226,21 @@ class TestReadRouting:
 
     def test_bo_api_uses_platform_when_unbound(self, monkeypatch):
         import meta.api.bo.common as bo_api
-        monkeypatch.setattr(bo_api, "_data_source", _PLATFORM)
+        monkeypatch.setattr(
+            "meta.core.datasource.get_platform_data_source", lambda: _PLATFORM)
         assert bo_api._get_data_source() is _PLATFORM
 
     def test_bo_api_uses_app_db_when_bound(self, monkeypatch):
         import meta.api.bo.common as bo_api
-        monkeypatch.setattr(bo_api, "_data_source", _PLATFORM)
+        monkeypatch.setattr(
+            "meta.core.datasource.get_platform_data_source", lambda: _PLATFORM)
         bind_app_data_source(_HELLO)
         assert bo_api._get_data_source() is get_bound_app_data_source()
 
     def test_unbind_restores_platform_semantics(self, monkeypatch):
         import meta.api.bo.common as bo_api
-        monkeypatch.setattr(bo_api, "_data_source", _PLATFORM)
+        monkeypatch.setattr(
+            "meta.core.datasource.get_platform_data_source", lambda: _PLATFORM)
         bind_app_data_source(_HELLO)
         unbind_app_data_source()
         assert bo_api._get_data_source() is _PLATFORM

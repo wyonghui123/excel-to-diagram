@@ -2506,6 +2506,12 @@ TEST_READY_FILES: Mapping[str, Tuple[str, ...]] = MappingProxyType({
         'meta/tests/service/sales/test_sales_quotation_schema.py',
         'meta/tests/declaration/test_metadata_lifecycle_contract.py',
         'meta/tests/service/customer/test_customer_consignment_schema.py',
+        # [P2 批 121] 待办池复判（玩具 _FakeDS 补 dialect/tenant 探针分支后 SQLite 28P + PG 28P 双绿）。
+        'meta/tests/service/sales/test_sales_order_expand.py',
+        # [P2 批 121] 整文件 SQLite 专有夹具（PG 终验按 SQLITE_ONLY 整文件 skipped，明细见 SQLITE_ONLY_TESTS）。
+        'meta/tests/service/app/test_app_db_routing.py',
+        'meta/tests/service/demand/test_demand_trace_graph.py',
+        'meta/tests/api/test_crm_lead_convert_api.py',
     ),
 
     BACKEND_SQLITE: (),
@@ -15654,6 +15660,22 @@ SQLITE_ONLY_TESTS: Tuple[Dict[str, str], ...] = (
     {
         'test': 'meta/tests/service/test_crm_opportunity_service.py',
         'reason': '整文件以 crm_p0_support.new_connection（sqlite3 :memory: + shared.schema_subset）验证商机服务（SQLite 专有夹具；PG 终验 E：禁止驱动直连 + generated_schema_pg.sql 缺 CRM 表）',
+        'removal_phase': 'P2/M3：改走 db fixture / make_ds 后移除',
+    },
+    # ---- P2 第一百二十一批（2026-12-28，待办池复判）：整文件 SQLite 专有夹具（3 条）----
+    {
+        'test': 'meta/tests/service/app/test_app_db_routing.py',
+        'reason': '整文件以临时 SQLite 文件库验证 app 数据源绑定/解绑路由（SQLite 专有夹具；PG 终验按 SQLITE_ONLY 整文件 skipped）',
+        'removal_phase': 'P2/M3：改走 db fixture / make_ds 后移除',
+    },
+    {
+        'test': 'meta/tests/service/demand/test_demand_trace_graph.py',
+        'reason': '整文件以 sqlite3.connect(:memory:) 建视图验证需求追溯图降级（SQLite 专有夹具；PG 终验按 SQLITE_ONLY 整文件 skipped）',
+        'removal_phase': 'P2/M3：改走 db fixture / make_ds 后移除',
+    },
+    {
+        'test': 'meta/tests/api/test_crm_lead_convert_api.py',
+        'reason': '整文件以 crm_p0_support SqliteDS（sqlite3 :memory:）验证线索转化 API（SQLite 专有夹具；PG 终验按 SQLITE_ONLY 整文件 skipped）',
         'removal_phase': 'P2/M3：改走 db fixture / make_ds 后移除',
     },
 )

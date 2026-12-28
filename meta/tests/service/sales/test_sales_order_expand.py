@@ -72,6 +72,8 @@ COMPONENTS = [
 class _FakeDS:
     """内存订单行表 + 按 SQL 片段分流的只读查询。"""
 
+    dialect = 'postgresql'
+
     def __init__(self, orders=None, lines=None, structures=None,
                  items=None, uoms=None, types=None, fail_on_insert=None,
                  item_conversions=None, group_conversions=None,
@@ -103,6 +105,12 @@ class _FakeDS:
                 and str(line.get('line_no') or '').isdigit()]
             # [P6-B4] 行序号改由 meta.core.line_sequence 统一取号，别名 max_seq
             return [{'max_seq': max(numbers) if numbers else None}]
+        if 'SELECT line_no FROM sales_order_lines WHERE order_id' in sql:
+            order_id = str(p[0])
+            return [
+                {'line_no': line.get('line_no')}
+                for line in self.lines.values()
+                if str(line.get('order_id')) == order_id]
         if 'FROM sales_order_lines WHERE parent_line_id' in sql:
             hit = any(str(line.get('parent_line_id')) == str(p[0])
                       for line in self.lines.values())
@@ -153,8 +161,12 @@ class _FakeDS:
 
     def execute(self, command, params=None):
         p = list(params or [])
+        if 'information_schema.columns' in command:
+            return SimpleNamespace(
+                fetchall=lambda: [('1',)] if p and p[-1] == 'tenant_id' else [])
         if command.startswith('UPDATE sales_order_lines SET'):
-            line = self.lines[p[-1]]
+            line_id = p[-2] if 'tenant_id = ?' in command else p[-1]
+            line = self.lines[line_id]
             line['configuration_id'] = p[0]
             line['pricing_mode'] = p[1]
             if 'unit_price = NULL' in command:
