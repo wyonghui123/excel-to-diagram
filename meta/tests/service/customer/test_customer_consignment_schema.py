@@ -116,7 +116,7 @@ def test_consumption_header_state_transitions():
     # 平台只认 posting_state（单数）；写成 posting_states 会静默失效
     assert profile.posting_state == 'confirmed'
     assert {s.code for s in obj.states} == {'draft', 'confirmed', 'reversed'}
-    assert obj.numbering.get('code') == 'CCC'
+    assert profile.numbering.get('fallback_sequence_code') == 'CCC'
 
 
 def test_consumption_line_fields_and_constraints():
