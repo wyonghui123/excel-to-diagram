@@ -8,17 +8,17 @@
     "snapshot": "meta/schemas/.rule_ids_snapshot.json"
   },
   "summary": {
-    "total": 2046,
-    "catalog_digest": "86a815f224bbf70109ebf687f9a7e42eaa5d6196a787047de35ee10e5d4d4ff1",
+    "total": 2073,
+    "catalog_digest": "d876661d1ad646b3c366d569fc59ac1ad1483b5a120c8c891f79756b1e28a4df",
     "by_kind": {
       "action": 280,
       "approval": 31,
       "constraint": 1,
       "default": 15,
-      "deletion": 516,
+      "deletion": 538,
       "doc_effect": 17,
       "guard": 123,
-      "numbering": 56,
+      "numbering": 61,
       "state_field_policy": 460,
       "state_transition": 522,
       "validation": 10,
@@ -26,22 +26,22 @@
     },
     "by_domain": {
       "finance": 97,
-      "hcm": 267,
+      "hcm": 268,
       "inventory": 278,
       "manufacturing": 81,
-      "other": 881,
-      "platform": 64,
-      "procurement": 170,
+      "other": 901,
+      "platform": 65,
+      "procurement": 175,
       "retail": 57,
       "sales": 151
     },
     "by_status": {
       "bypassable": 103,
       "declared_only": 7,
-      "enforced": 1936
+      "enforced": 1963
     },
     "by_layer": {
-      "L1_platform_schema": 2046
+      "L1_platform_schema": 2073
     }
   },
   "rules": [
@@ -903,6 +903,64 @@
         "date": "2026-12-24",
         "author": "Dev Agent (V061 staging)",
         "subject": "feat(meta): W6 identity convergence — canonical/alt migration + I3 unique index planner"
+      }
+    },
+    {
+      "id": "activity:deletion:restrict",
+      "object_id": "activity",
+      "kind": "deletion",
+      "schema": "activity.yaml",
+      "path": "deletion_policy",
+      "enabled": true,
+      "status": "enforced",
+      "domain": "other",
+      "layer": "L1_platform_schema",
+      "fingerprint": "58e63820d6dd88c72e35e2ca59a8c07888539e4faf1e61699e684c49e613390a",
+      "summary": {
+        "mode": "restrict"
+      },
+      "consumers": [
+        "meta/services/deletion_service.py:DeletionService",
+        "meta/core/reference_restrict_checker.py:ReferenceRestrictChecker"
+      ],
+      "tests": [
+        "meta/tests/service/deletion/test_deletion_service.py"
+      ],
+      "last_change": {
+        "commit": "92ed6ad9",
+        "date": "2026-12-05",
+        "author": "Dev Agent (V061 staging)",
+        "subject": "fix(crm): 公海回收清空 owner + 补上下游删除保护"
+      }
+    },
+    {
+      "id": "activity:numbering:activity_no",
+      "object_id": "activity",
+      "kind": "numbering",
+      "schema": "activity.yaml",
+      "path": "document.numbering",
+      "enabled": true,
+      "status": "enforced",
+      "domain": "other",
+      "layer": "L1_platform_schema",
+      "fingerprint": "662abcac7719c466d4783e4623bff5356b4f850df9bab5f078d51ad684b60ba9",
+      "summary": {
+        "no_field": "activity_no",
+        "date_field": "created_at",
+        "fallback_sequence_code": "ACTIVITY_NO"
+      },
+      "consumers": [
+        "meta/services/document_number_service.py:resolve_document_numbering"
+      ],
+      "tests": [
+        "meta/tests/architecture/test_numbering_boundary.py",
+        "meta/tests/architecture/test_numbering_declarations.py"
+      ],
+      "last_change": {
+        "commit": "92ed6ad9",
+        "date": "2026-12-05",
+        "author": "Dev Agent (V061 staging)",
+        "subject": "fix(crm): 公海回收清空 owner + 补上下游删除保护"
       }
     },
     {
@@ -10294,6 +10352,34 @@
       }
     },
     {
+      "id": "classification_scheme:deletion:restrict",
+      "object_id": "classification_scheme",
+      "kind": "deletion",
+      "schema": "classification_scheme.yaml",
+      "path": "deletion_policy",
+      "enabled": true,
+      "status": "enforced",
+      "domain": "other",
+      "layer": "L1_platform_schema",
+      "fingerprint": "d15f2abb92182c191471b1d7e556a2f06f72f89ef6eea7de0d43eff72aeea3d2",
+      "summary": {
+        "mode": "restrict"
+      },
+      "consumers": [
+        "meta/services/deletion_service.py:DeletionService",
+        "meta/core/reference_restrict_checker.py:ReferenceRestrictChecker"
+      ],
+      "tests": [
+        "meta/tests/service/deletion/test_deletion_service.py"
+      ],
+      "last_change": {
+        "commit": "a284dec5",
+        "date": "2026-12-06",
+        "author": "Dev Agent (V061 staging)",
+        "subject": "feat(evaluation): 新增通用绩效评估引擎元数据 (M0)"
+      }
+    },
+    {
       "id": "comp_time_ledger:deletion:restrict",
       "object_id": "comp_time_ledger",
       "kind": "deletion",
@@ -11584,6 +11670,64 @@
       "bypass": [
         "delete_from@meta/services/consignment_settlement_service.py:442"
       ]
+    },
+    {
+      "id": "contact:deletion:restrict",
+      "object_id": "contact",
+      "kind": "deletion",
+      "schema": "contact.yaml",
+      "path": "deletion_policy",
+      "enabled": true,
+      "status": "enforced",
+      "domain": "other",
+      "layer": "L1_platform_schema",
+      "fingerprint": "579215e3361aeed71a0b9d233d2110fcf4dfc206c451160d4449f9ac9d9093f7",
+      "summary": {
+        "mode": "restrict"
+      },
+      "consumers": [
+        "meta/services/deletion_service.py:DeletionService",
+        "meta/core/reference_restrict_checker.py:ReferenceRestrictChecker"
+      ],
+      "tests": [
+        "meta/tests/service/deletion/test_deletion_service.py"
+      ],
+      "last_change": {
+        "commit": "92ed6ad9",
+        "date": "2026-12-05",
+        "author": "Dev Agent (V061 staging)",
+        "subject": "fix(crm): 公海回收清空 owner + 补上下游删除保护"
+      }
+    },
+    {
+      "id": "contact:numbering:contact_no",
+      "object_id": "contact",
+      "kind": "numbering",
+      "schema": "contact.yaml",
+      "path": "document.numbering",
+      "enabled": true,
+      "status": "enforced",
+      "domain": "other",
+      "layer": "L1_platform_schema",
+      "fingerprint": "fad00a946080ca61d345a96069ba7f421fc8a83fb34bcdc86ed35015e9107ea4",
+      "summary": {
+        "no_field": "contact_no",
+        "date_field": "created_at",
+        "fallback_sequence_code": "CONTACT_NO"
+      },
+      "consumers": [
+        "meta/services/document_number_service.py:resolve_document_numbering"
+      ],
+      "tests": [
+        "meta/tests/architecture/test_numbering_boundary.py",
+        "meta/tests/architecture/test_numbering_declarations.py"
+      ],
+      "last_change": {
+        "commit": "92ed6ad9",
+        "date": "2026-12-05",
+        "author": "Dev Agent (V061 staging)",
+        "subject": "fix(crm): 公海回收清空 owner + 补上下游删除保护"
+      }
     },
     {
       "id": "container_type:deletion:restrict",
@@ -14670,6 +14814,64 @@
       ]
     },
     {
+      "id": "crm_lead:deletion:restrict",
+      "object_id": "crm_lead",
+      "kind": "deletion",
+      "schema": "crm_lead.yaml",
+      "path": "deletion_policy",
+      "enabled": true,
+      "status": "enforced",
+      "domain": "other",
+      "layer": "L1_platform_schema",
+      "fingerprint": "39910138c03eb726e585f87d9e73fe804302ac94b4ec811089d177619c98da91",
+      "summary": {
+        "mode": "restrict"
+      },
+      "consumers": [
+        "meta/services/deletion_service.py:DeletionService",
+        "meta/core/reference_restrict_checker.py:ReferenceRestrictChecker"
+      ],
+      "tests": [
+        "meta/tests/service/deletion/test_deletion_service.py"
+      ],
+      "last_change": {
+        "commit": "92ed6ad9",
+        "date": "2026-12-05",
+        "author": "Dev Agent (V061 staging)",
+        "subject": "fix(crm): 公海回收清空 owner + 补上下游删除保护"
+      }
+    },
+    {
+      "id": "crm_lead:numbering:crm_lead_no",
+      "object_id": "crm_lead",
+      "kind": "numbering",
+      "schema": "crm_lead.yaml",
+      "path": "document.numbering",
+      "enabled": true,
+      "status": "enforced",
+      "domain": "other",
+      "layer": "L1_platform_schema",
+      "fingerprint": "68a5a7ef3932386a3a2d302bf1d8377aade44197cb369b12e185e07153602edd",
+      "summary": {
+        "no_field": "lead_no",
+        "date_field": "created_at",
+        "fallback_sequence_code": "CRM_LEAD_NO"
+      },
+      "consumers": [
+        "meta/services/document_number_service.py:resolve_document_numbering"
+      ],
+      "tests": [
+        "meta/tests/architecture/test_numbering_boundary.py",
+        "meta/tests/architecture/test_numbering_declarations.py"
+      ],
+      "last_change": {
+        "commit": "92ed6ad9",
+        "date": "2026-12-05",
+        "author": "Dev Agent (V061 staging)",
+        "subject": "fix(crm): 公海回收清空 owner + 补上下游删除保护"
+      }
+    },
+    {
       "id": "crm_lead:state_field_policy:crm_lead_converted_readonly",
       "object_id": "crm_lead",
       "kind": "state_field_policy",
@@ -14698,6 +14900,64 @@
       }
     },
     {
+      "id": "crm_opportunity:deletion:restrict",
+      "object_id": "crm_opportunity",
+      "kind": "deletion",
+      "schema": "crm_opportunity.yaml",
+      "path": "deletion_policy",
+      "enabled": true,
+      "status": "enforced",
+      "domain": "other",
+      "layer": "L1_platform_schema",
+      "fingerprint": "c581bf63fea78c4afec2929f749f7e0634588c82723d8de98a185fbfd59e27df",
+      "summary": {
+        "mode": "restrict"
+      },
+      "consumers": [
+        "meta/services/deletion_service.py:DeletionService",
+        "meta/core/reference_restrict_checker.py:ReferenceRestrictChecker"
+      ],
+      "tests": [
+        "meta/tests/service/deletion/test_deletion_service.py"
+      ],
+      "last_change": {
+        "commit": "8cfd1f8b",
+        "date": "2026-12-05",
+        "author": "Dev Agent (V061 staging)",
+        "subject": "feat(crm): 补上下游与金额链守卫"
+      }
+    },
+    {
+      "id": "crm_opportunity:numbering:crm_opportunity_no",
+      "object_id": "crm_opportunity",
+      "kind": "numbering",
+      "schema": "crm_opportunity.yaml",
+      "path": "document.numbering",
+      "enabled": true,
+      "status": "enforced",
+      "domain": "other",
+      "layer": "L1_platform_schema",
+      "fingerprint": "ffae46af7250717522fcf8bb1d9104f1e342d73942238a6df6d7e055ee19c197",
+      "summary": {
+        "no_field": "opp_no",
+        "date_field": "created_at",
+        "fallback_sequence_code": "CRM_OPP_NO"
+      },
+      "consumers": [
+        "meta/services/document_number_service.py:resolve_document_numbering"
+      ],
+      "tests": [
+        "meta/tests/architecture/test_numbering_boundary.py",
+        "meta/tests/architecture/test_numbering_declarations.py"
+      ],
+      "last_change": {
+        "commit": "8cfd1f8b",
+        "date": "2026-12-05",
+        "author": "Dev Agent (V061 staging)",
+        "subject": "feat(crm): 补上下游与金额链守卫"
+      }
+    },
+    {
       "id": "crm_opportunity:state_field_policy:crm_opportunity_closed_readonly",
       "object_id": "crm_opportunity",
       "kind": "state_field_policy",
@@ -14723,6 +14983,34 @@
         "date": "2026-12-05",
         "author": "Dev Agent (V061 staging)",
         "subject": "feat(crm): 补上下游与金额链守卫"
+      }
+    },
+    {
+      "id": "crm_opportunity_line:deletion:restrict",
+      "object_id": "crm_opportunity_line",
+      "kind": "deletion",
+      "schema": "crm_opportunity_line.yaml",
+      "path": "deletion_policy",
+      "enabled": true,
+      "status": "enforced",
+      "domain": "other",
+      "layer": "L1_platform_schema",
+      "fingerprint": "58e63820d6dd88c72e35e2ca59a8c07888539e4faf1e61699e684c49e613390a",
+      "summary": {
+        "mode": "restrict"
+      },
+      "consumers": [
+        "meta/services/deletion_service.py:DeletionService",
+        "meta/core/reference_restrict_checker.py:ReferenceRestrictChecker"
+      ],
+      "tests": [
+        "meta/tests/service/deletion/test_deletion_service.py"
+      ],
+      "last_change": {
+        "commit": "27f80f6f",
+        "date": "2026-12-05",
+        "author": "Dev Agent (V061 staging)",
+        "subject": "fix(crm): 转化取号移出事务保证整体回滚；补齐 P0 审计缺口"
       }
     },
     {
@@ -16643,10 +16931,10 @@
         "meta/tests/service/deletion/test_deletion_service.py"
       ],
       "last_change": {
-        "commit": "519956d0",
-        "date": "2026-12-27",
+        "commit": "51c17089",
+        "date": "2026-12-28",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(dtbo): P5 批2 全量迁移 state_field_policies→field_policies + field_freezes 裁定保留"
+        "subject": "feat(supplier): 新增 vendor_site 薄绑定模型与生效期派生视图"
       }
     },
     {
@@ -16673,10 +16961,10 @@
         "meta/tests/declaration/test_doc_effect_declarations.py"
       ],
       "last_change": {
-        "commit": "519956d0",
-        "date": "2026-12-27",
+        "commit": "51c17089",
+        "date": "2026-12-28",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(dtbo): P5 批2 全量迁移 state_field_policies→field_policies + field_freezes 裁定保留"
+        "subject": "feat(supplier): 新增 vendor_site 薄绑定模型与生效期派生视图"
       }
     },
     {
@@ -16701,10 +16989,10 @@
         "meta/tests/service/field/test_field_policy.py"
       ],
       "last_change": {
-        "commit": "519956d0",
-        "date": "2026-12-27",
+        "commit": "51c17089",
+        "date": "2026-12-28",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(dtbo): P5 批2 全量迁移 state_field_policies→field_policies + field_freezes 裁定保留"
+        "subject": "feat(supplier): 新增 vendor_site 薄绑定模型与生效期派生视图"
       }
     },
     {
@@ -16729,10 +17017,10 @@
         "meta/tests/service/field/test_field_policy.py"
       ],
       "last_change": {
-        "commit": "519956d0",
-        "date": "2026-12-27",
+        "commit": "51c17089",
+        "date": "2026-12-28",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(dtbo): P5 批2 全量迁移 state_field_policies→field_policies + field_freezes 裁定保留"
+        "subject": "feat(supplier): 新增 vendor_site 薄绑定模型与生效期派生视图"
       }
     },
     {
@@ -16757,10 +17045,10 @@
         "meta/tests/service/field/test_field_policy.py"
       ],
       "last_change": {
-        "commit": "519956d0",
-        "date": "2026-12-27",
+        "commit": "51c17089",
+        "date": "2026-12-28",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(dtbo): P5 批2 全量迁移 state_field_policies→field_policies + field_freezes 裁定保留"
+        "subject": "feat(supplier): 新增 vendor_site 薄绑定模型与生效期派生视图"
       }
     },
     {
@@ -16785,10 +17073,10 @@
         "meta/tests/service/field/test_field_policy.py"
       ],
       "last_change": {
-        "commit": "519956d0",
-        "date": "2026-12-27",
+        "commit": "51c17089",
+        "date": "2026-12-28",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(dtbo): P5 批2 全量迁移 state_field_policies→field_policies + field_freezes 裁定保留"
+        "subject": "feat(supplier): 新增 vendor_site 薄绑定模型与生效期派生视图"
       }
     },
     {
@@ -16813,10 +17101,10 @@
         "meta/tests/service/field/test_field_policy.py"
       ],
       "last_change": {
-        "commit": "519956d0",
-        "date": "2026-12-27",
+        "commit": "51c17089",
+        "date": "2026-12-28",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(dtbo): P5 批2 全量迁移 state_field_policies→field_policies + field_freezes 裁定保留"
+        "subject": "feat(supplier): 新增 vendor_site 薄绑定模型与生效期派生视图"
       }
     },
     {
@@ -16841,10 +17129,10 @@
         "meta/tests/service/field/test_field_policy.py"
       ],
       "last_change": {
-        "commit": "519956d0",
-        "date": "2026-12-27",
+        "commit": "51c17089",
+        "date": "2026-12-28",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(dtbo): P5 批2 全量迁移 state_field_policies→field_policies + field_freezes 裁定保留"
+        "subject": "feat(supplier): 新增 vendor_site 薄绑定模型与生效期派生视图"
       }
     },
     {
@@ -16869,10 +17157,10 @@
         "meta/tests/service/field/test_field_policy.py"
       ],
       "last_change": {
-        "commit": "519956d0",
-        "date": "2026-12-27",
+        "commit": "51c17089",
+        "date": "2026-12-28",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(dtbo): P5 批2 全量迁移 state_field_policies→field_policies + field_freezes 裁定保留"
+        "subject": "feat(supplier): 新增 vendor_site 薄绑定模型与生效期派生视图"
       }
     },
     {
@@ -16910,10 +17198,10 @@
         "meta/tests/service/transition/test_transition_all.py"
       ],
       "last_change": {
-        "commit": "519956d0",
-        "date": "2026-12-27",
+        "commit": "51c17089",
+        "date": "2026-12-28",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(dtbo): P5 批2 全量迁移 state_field_policies→field_policies + field_freezes 裁定保留"
+        "subject": "feat(supplier): 新增 vendor_site 薄绑定模型与生效期派生视图"
       }
     },
     {
@@ -16951,10 +17239,10 @@
         "meta/tests/service/transition/test_transition_all.py"
       ],
       "last_change": {
-        "commit": "519956d0",
-        "date": "2026-12-27",
+        "commit": "51c17089",
+        "date": "2026-12-28",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(dtbo): P5 批2 全量迁移 state_field_policies→field_policies + field_freezes 裁定保留"
+        "subject": "feat(supplier): 新增 vendor_site 薄绑定模型与生效期派生视图"
       }
     },
     {
@@ -16991,10 +17279,10 @@
         "meta/tests/service/transition/test_transition_all.py"
       ],
       "last_change": {
-        "commit": "519956d0",
-        "date": "2026-12-27",
+        "commit": "51c17089",
+        "date": "2026-12-28",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(dtbo): P5 批2 全量迁移 state_field_policies→field_policies + field_freezes 裁定保留"
+        "subject": "feat(supplier): 新增 vendor_site 薄绑定模型与生效期派生视图"
       }
     },
     {
@@ -17032,10 +17320,10 @@
         "meta/tests/service/transition/test_transition_all.py"
       ],
       "last_change": {
-        "commit": "519956d0",
-        "date": "2026-12-27",
+        "commit": "51c17089",
+        "date": "2026-12-28",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(dtbo): P5 批2 全量迁移 state_field_policies→field_policies + field_freezes 裁定保留"
+        "subject": "feat(supplier): 新增 vendor_site 薄绑定模型与生效期派生视图"
       }
     },
     {
@@ -17074,10 +17362,10 @@
         "meta/tests/service/transition/test_transition_all.py"
       ],
       "last_change": {
-        "commit": "519956d0",
-        "date": "2026-12-27",
+        "commit": "51c17089",
+        "date": "2026-12-28",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(dtbo): P5 批2 全量迁移 state_field_policies→field_policies + field_freezes 裁定保留"
+        "subject": "feat(supplier): 新增 vendor_site 薄绑定模型与生效期派生视图"
       }
     },
     {
@@ -17114,10 +17402,10 @@
         "meta/tests/service/transition/test_transition_all.py"
       ],
       "last_change": {
-        "commit": "519956d0",
-        "date": "2026-12-27",
+        "commit": "51c17089",
+        "date": "2026-12-28",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(dtbo): P5 批2 全量迁移 state_field_policies→field_policies + field_freezes 裁定保留"
+        "subject": "feat(supplier): 新增 vendor_site 薄绑定模型与生效期派生视图"
       }
     },
     {
@@ -17155,10 +17443,10 @@
         "meta/tests/service/transition/test_transition_all.py"
       ],
       "last_change": {
-        "commit": "519956d0",
-        "date": "2026-12-27",
+        "commit": "51c17089",
+        "date": "2026-12-28",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(dtbo): P5 批2 全量迁移 state_field_policies→field_policies + field_freezes 裁定保留"
+        "subject": "feat(supplier): 新增 vendor_site 薄绑定模型与生效期派生视图"
       }
     },
     {
@@ -19678,6 +19966,230 @@
         "date": "2026-12-23",
         "author": "Dev Agent (V061 staging)",
         "subject": "feat(meta): enforce item/product boundary and location domain profiles"
+      }
+    },
+    {
+      "id": "evaluation_action:deletion:restrict",
+      "object_id": "evaluation_action",
+      "kind": "deletion",
+      "schema": "evaluation_action.yaml",
+      "path": "deletion_policy",
+      "enabled": true,
+      "status": "enforced",
+      "domain": "other",
+      "layer": "L1_platform_schema",
+      "fingerprint": "9e34b8fb5b48995873bf692057b2379b0d6afa6696188329e651ddc80ab1afdf",
+      "summary": {
+        "mode": "restrict"
+      },
+      "consumers": [
+        "meta/services/deletion_service.py:DeletionService",
+        "meta/core/reference_restrict_checker.py:ReferenceRestrictChecker"
+      ],
+      "tests": [
+        "meta/tests/service/deletion/test_deletion_service.py"
+      ],
+      "last_change": {
+        "commit": "a284dec5",
+        "date": "2026-12-06",
+        "author": "Dev Agent (V061 staging)",
+        "subject": "feat(evaluation): 新增通用绩效评估引擎元数据 (M0)"
+      }
+    },
+    {
+      "id": "evaluation_adjustment:deletion:restrict",
+      "object_id": "evaluation_adjustment",
+      "kind": "deletion",
+      "schema": "evaluation_adjustment.yaml",
+      "path": "deletion_policy",
+      "enabled": true,
+      "status": "enforced",
+      "domain": "other",
+      "layer": "L1_platform_schema",
+      "fingerprint": "9e34b8fb5b48995873bf692057b2379b0d6afa6696188329e651ddc80ab1afdf",
+      "summary": {
+        "mode": "restrict"
+      },
+      "consumers": [
+        "meta/services/deletion_service.py:DeletionService",
+        "meta/core/reference_restrict_checker.py:ReferenceRestrictChecker"
+      ],
+      "tests": [
+        "meta/tests/service/deletion/test_deletion_service.py"
+      ],
+      "last_change": {
+        "commit": "a284dec5",
+        "date": "2026-12-06",
+        "author": "Dev Agent (V061 staging)",
+        "subject": "feat(evaluation): 新增通用绩效评估引擎元数据 (M0)"
+      }
+    },
+    {
+      "id": "evaluation_indicator:deletion:restrict",
+      "object_id": "evaluation_indicator",
+      "kind": "deletion",
+      "schema": "evaluation_indicator.yaml",
+      "path": "deletion_policy",
+      "enabled": true,
+      "status": "enforced",
+      "domain": "other",
+      "layer": "L1_platform_schema",
+      "fingerprint": "bb65500bcb22cb161d37e662a3cfbb76fa22ec954f1b9b44334c4df1d7935a09",
+      "summary": {
+        "mode": "restrict"
+      },
+      "consumers": [
+        "meta/services/deletion_service.py:DeletionService",
+        "meta/core/reference_restrict_checker.py:ReferenceRestrictChecker"
+      ],
+      "tests": [
+        "meta/tests/service/deletion/test_deletion_service.py"
+      ],
+      "last_change": {
+        "commit": "a284dec5",
+        "date": "2026-12-06",
+        "author": "Dev Agent (V061 staging)",
+        "subject": "feat(evaluation): 新增通用绩效评估引擎元数据 (M0)"
+      }
+    },
+    {
+      "id": "evaluation_plan:deletion:restrict",
+      "object_id": "evaluation_plan",
+      "kind": "deletion",
+      "schema": "evaluation_plan.yaml",
+      "path": "deletion_policy",
+      "enabled": true,
+      "status": "enforced",
+      "domain": "other",
+      "layer": "L1_platform_schema",
+      "fingerprint": "ecb96dce8137308e45b80bcae22d566180c26e154096dec5afa60b1581fb576e",
+      "summary": {
+        "mode": "restrict"
+      },
+      "consumers": [
+        "meta/services/deletion_service.py:DeletionService",
+        "meta/core/reference_restrict_checker.py:ReferenceRestrictChecker"
+      ],
+      "tests": [
+        "meta/tests/service/deletion/test_deletion_service.py"
+      ],
+      "last_change": {
+        "commit": "a284dec5",
+        "date": "2026-12-06",
+        "author": "Dev Agent (V061 staging)",
+        "subject": "feat(evaluation): 新增通用绩效评估引擎元数据 (M0)"
+      }
+    },
+    {
+      "id": "evaluation_plan_subject:deletion:restrict",
+      "object_id": "evaluation_plan_subject",
+      "kind": "deletion",
+      "schema": "evaluation_plan_subject.yaml",
+      "path": "deletion_policy",
+      "enabled": true,
+      "status": "enforced",
+      "domain": "other",
+      "layer": "L1_platform_schema",
+      "fingerprint": "0d18685247185a4287835b0b849facdb66962259c7da7318c2622b8d4e267b37",
+      "summary": {
+        "mode": "restrict"
+      },
+      "consumers": [
+        "meta/services/deletion_service.py:DeletionService",
+        "meta/core/reference_restrict_checker.py:ReferenceRestrictChecker"
+      ],
+      "tests": [
+        "meta/tests/service/deletion/test_deletion_service.py"
+      ],
+      "last_change": {
+        "commit": "a284dec5",
+        "date": "2026-12-06",
+        "author": "Dev Agent (V061 staging)",
+        "subject": "feat(evaluation): 新增通用绩效评估引擎元数据 (M0)"
+      }
+    },
+    {
+      "id": "evaluation_result:deletion:restrict",
+      "object_id": "evaluation_result",
+      "kind": "deletion",
+      "schema": "evaluation_result.yaml",
+      "path": "deletion_policy",
+      "enabled": true,
+      "status": "enforced",
+      "domain": "other",
+      "layer": "L1_platform_schema",
+      "fingerprint": "0cfcd0bf188842a111d6f5c9683cea4b54e3eb6e39afb063252b707cd5306331",
+      "summary": {
+        "mode": "restrict"
+      },
+      "consumers": [
+        "meta/services/deletion_service.py:DeletionService",
+        "meta/core/reference_restrict_checker.py:ReferenceRestrictChecker"
+      ],
+      "tests": [
+        "meta/tests/service/deletion/test_deletion_service.py"
+      ],
+      "last_change": {
+        "commit": "a284dec5",
+        "date": "2026-12-06",
+        "author": "Dev Agent (V061 staging)",
+        "subject": "feat(evaluation): 新增通用绩效评估引擎元数据 (M0)"
+      }
+    },
+    {
+      "id": "evaluation_score:deletion:restrict",
+      "object_id": "evaluation_score",
+      "kind": "deletion",
+      "schema": "evaluation_score.yaml",
+      "path": "deletion_policy",
+      "enabled": true,
+      "status": "enforced",
+      "domain": "other",
+      "layer": "L1_platform_schema",
+      "fingerprint": "9e34b8fb5b48995873bf692057b2379b0d6afa6696188329e651ddc80ab1afdf",
+      "summary": {
+        "mode": "restrict"
+      },
+      "consumers": [
+        "meta/services/deletion_service.py:DeletionService",
+        "meta/core/reference_restrict_checker.py:ReferenceRestrictChecker"
+      ],
+      "tests": [
+        "meta/tests/service/deletion/test_deletion_service.py"
+      ],
+      "last_change": {
+        "commit": "a284dec5",
+        "date": "2026-12-06",
+        "author": "Dev Agent (V061 staging)",
+        "subject": "feat(evaluation): 新增通用绩效评估引擎元数据 (M0)"
+      }
+    },
+    {
+      "id": "evaluation_template:deletion:restrict",
+      "object_id": "evaluation_template",
+      "kind": "deletion",
+      "schema": "evaluation_template.yaml",
+      "path": "deletion_policy",
+      "enabled": true,
+      "status": "enforced",
+      "domain": "other",
+      "layer": "L1_platform_schema",
+      "fingerprint": "c3db39b9220eeef0c8784249f96b44e386b37329c33ae3c6402f0d3845debc80",
+      "summary": {
+        "mode": "restrict"
+      },
+      "consumers": [
+        "meta/services/deletion_service.py:DeletionService",
+        "meta/core/reference_restrict_checker.py:ReferenceRestrictChecker"
+      ],
+      "tests": [
+        "meta/tests/service/deletion/test_deletion_service.py"
+      ],
+      "last_change": {
+        "commit": "a284dec5",
+        "date": "2026-12-06",
+        "author": "Dev Agent (V061 staging)",
+        "subject": "feat(evaluation): 新增通用绩效评估引擎元数据 (M0)"
       }
     },
     {
@@ -42700,10 +43212,10 @@
         "meta/tests/service/approval/test_approval_flow_all.py"
       ],
       "last_change": {
-        "commit": "01858502",
-        "date": "2026-12-27",
+        "commit": "51c17089",
+        "date": "2026-12-28",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(supplier): 落地供应商生命周期 P0（六态状态机、七动作、守卫闸门与回填）"
+        "subject": "feat(supplier): 新增 vendor_site 薄绑定模型与生效期派生视图"
       }
     },
     {
@@ -42731,10 +43243,10 @@
         "meta/tests/service/deletion/test_deletion_service.py"
       ],
       "last_change": {
-        "commit": "01858502",
-        "date": "2026-12-27",
+        "commit": "51c17089",
+        "date": "2026-12-28",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(supplier): 落地供应商生命周期 P0（六态状态机、七动作、守卫闸门与回填）"
+        "subject": "feat(supplier): 新增 vendor_site 薄绑定模型与生效期派生视图"
       }
     },
     {
@@ -42768,10 +43280,10 @@
         "meta/tests/architecture/test_domain_rule_id_guards.py"
       ],
       "last_change": {
-        "commit": "01858502",
-        "date": "2026-12-27",
+        "commit": "51c17089",
+        "date": "2026-12-28",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(supplier): 落地供应商生命周期 P0（六态状态机、七动作、守卫闸门与回填）"
+        "subject": "feat(supplier): 新增 vendor_site 薄绑定模型与生效期派生视图"
       }
     },
     {
@@ -42805,10 +43317,10 @@
         "meta/tests/architecture/test_domain_rule_id_guards.py"
       ],
       "last_change": {
-        "commit": "01858502",
-        "date": "2026-12-27",
+        "commit": "51c17089",
+        "date": "2026-12-28",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(supplier): 落地供应商生命周期 P0（六态状态机、七动作、守卫闸门与回填）"
+        "subject": "feat(supplier): 新增 vendor_site 薄绑定模型与生效期派生视图"
       }
     },
     {
@@ -42833,10 +43345,10 @@
         "meta/tests/architecture/test_numbering_declarations.py"
       ],
       "last_change": {
-        "commit": "01858502",
-        "date": "2026-12-27",
+        "commit": "51c17089",
+        "date": "2026-12-28",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(supplier): 落地供应商生命周期 P0（六态状态机、七动作、守卫闸门与回填）"
+        "subject": "feat(supplier): 新增 vendor_site 薄绑定模型与生效期派生视图"
       }
     },
     {
@@ -42861,10 +43373,10 @@
         "meta/tests/service/field/test_field_policy.py"
       ],
       "last_change": {
-        "commit": "01858502",
-        "date": "2026-12-27",
+        "commit": "51c17089",
+        "date": "2026-12-28",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(supplier): 落地供应商生命周期 P0（六态状态机、七动作、守卫闸门与回填）"
+        "subject": "feat(supplier): 新增 vendor_site 薄绑定模型与生效期派生视图"
       },
       "bypass": [
         "status_update@meta/services/supplier_award_service.py:712"
@@ -42892,10 +43404,10 @@
         "meta/tests/service/field/test_field_policy.py"
       ],
       "last_change": {
-        "commit": "01858502",
-        "date": "2026-12-27",
+        "commit": "51c17089",
+        "date": "2026-12-28",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(supplier): 落地供应商生命周期 P0（六态状态机、七动作、守卫闸门与回填）"
+        "subject": "feat(supplier): 新增 vendor_site 薄绑定模型与生效期派生视图"
       },
       "bypass": [
         "status_update@meta/services/supplier_award_service.py:712"
@@ -42926,10 +43438,10 @@
         "meta/tests/service/field/test_field_policy.py"
       ],
       "last_change": {
-        "commit": "01858502",
-        "date": "2026-12-27",
+        "commit": "51c17089",
+        "date": "2026-12-28",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(supplier): 落地供应商生命周期 P0（六态状态机、七动作、守卫闸门与回填）"
+        "subject": "feat(supplier): 新增 vendor_site 薄绑定模型与生效期派生视图"
       },
       "bypass": [
         "status_update@meta/services/supplier_award_service.py:712"
@@ -42957,10 +43469,10 @@
         "meta/tests/service/field/test_field_policy.py"
       ],
       "last_change": {
-        "commit": "01858502",
-        "date": "2026-12-27",
+        "commit": "51c17089",
+        "date": "2026-12-28",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(supplier): 落地供应商生命周期 P0（六态状态机、七动作、守卫闸门与回填）"
+        "subject": "feat(supplier): 新增 vendor_site 薄绑定模型与生效期派生视图"
       },
       "bypass": [
         "status_update@meta/services/supplier_award_service.py:712"
@@ -43000,10 +43512,10 @@
         "meta/tests/service/transition/test_transition_all.py"
       ],
       "last_change": {
-        "commit": "01858502",
-        "date": "2026-12-27",
+        "commit": "51c17089",
+        "date": "2026-12-28",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(supplier): 落地供应商生命周期 P0（六态状态机、七动作、守卫闸门与回填）"
+        "subject": "feat(supplier): 新增 vendor_site 薄绑定模型与生效期派生视图"
       },
       "bypass": [
         "status_update@meta/services/supplier_award_service.py:712"
@@ -43043,10 +43555,10 @@
         "meta/tests/service/transition/test_transition_all.py"
       ],
       "last_change": {
-        "commit": "01858502",
-        "date": "2026-12-27",
+        "commit": "51c17089",
+        "date": "2026-12-28",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(supplier): 落地供应商生命周期 P0（六态状态机、七动作、守卫闸门与回填）"
+        "subject": "feat(supplier): 新增 vendor_site 薄绑定模型与生效期派生视图"
       },
       "bypass": [
         "status_update@meta/services/supplier_award_service.py:712"
@@ -43086,10 +43598,10 @@
         "meta/tests/service/transition/test_transition_all.py"
       ],
       "last_change": {
-        "commit": "01858502",
-        "date": "2026-12-27",
+        "commit": "51c17089",
+        "date": "2026-12-28",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(supplier): 落地供应商生命周期 P0（六态状态机、七动作、守卫闸门与回填）"
+        "subject": "feat(supplier): 新增 vendor_site 薄绑定模型与生效期派生视图"
       },
       "bypass": [
         "status_update@meta/services/supplier_award_service.py:712"
@@ -43129,10 +43641,10 @@
         "meta/tests/service/transition/test_transition_all.py"
       ],
       "last_change": {
-        "commit": "01858502",
-        "date": "2026-12-27",
+        "commit": "51c17089",
+        "date": "2026-12-28",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(supplier): 落地供应商生命周期 P0（六态状态机、七动作、守卫闸门与回填）"
+        "subject": "feat(supplier): 新增 vendor_site 薄绑定模型与生效期派生视图"
       },
       "bypass": [
         "status_update@meta/services/supplier_award_service.py:712"
@@ -43223,10 +43735,10 @@
         "meta/tests/service/approval/test_approval_flow_all.py"
       ],
       "last_change": {
-        "commit": "bf9bffd3",
-        "date": "2026-12-05",
+        "commit": "51c17089",
+        "date": "2026-12-28",
         "author": "Dev Agent (V061 staging)",
-        "subject": "fix(ui): activity_log 时间线界面词改为「留言与待办」(P0-15)"
+        "subject": "feat(supplier): 新增 vendor_site 薄绑定模型与生效期派生视图"
       }
     },
     {
@@ -43254,10 +43766,10 @@
         "meta/tests/service/deletion/test_deletion_service.py"
       ],
       "last_change": {
-        "commit": "bf9bffd3",
-        "date": "2026-12-05",
+        "commit": "51c17089",
+        "date": "2026-12-28",
         "author": "Dev Agent (V061 staging)",
-        "subject": "fix(ui): activity_log 时间线界面词改为「留言与待办」(P0-15)"
+        "subject": "feat(supplier): 新增 vendor_site 薄绑定模型与生效期派生视图"
       }
     },
     {
@@ -43291,10 +43803,10 @@
         "meta/tests/architecture/test_domain_rule_id_guards.py"
       ],
       "last_change": {
-        "commit": "bf9bffd3",
-        "date": "2026-12-05",
+        "commit": "51c17089",
+        "date": "2026-12-28",
         "author": "Dev Agent (V061 staging)",
-        "subject": "fix(ui): activity_log 时间线界面词改为「留言与待办」(P0-15)"
+        "subject": "feat(supplier): 新增 vendor_site 薄绑定模型与生效期派生视图"
       }
     },
     {
@@ -43328,10 +43840,10 @@
         "meta/tests/architecture/test_domain_rule_id_guards.py"
       ],
       "last_change": {
-        "commit": "bf9bffd3",
-        "date": "2026-12-05",
+        "commit": "51c17089",
+        "date": "2026-12-28",
         "author": "Dev Agent (V061 staging)",
-        "subject": "fix(ui): activity_log 时间线界面词改为「留言与待办」(P0-15)"
+        "subject": "feat(supplier): 新增 vendor_site 薄绑定模型与生效期派生视图"
       }
     },
     {
@@ -43364,10 +43876,10 @@
         "meta/tests/architecture/test_domain_rule_id_guards.py"
       ],
       "last_change": {
-        "commit": "bf9bffd3",
-        "date": "2026-12-05",
+        "commit": "51c17089",
+        "date": "2026-12-28",
         "author": "Dev Agent (V061 staging)",
-        "subject": "fix(ui): activity_log 时间线界面词改为「留言与待办」(P0-15)"
+        "subject": "feat(supplier): 新增 vendor_site 薄绑定模型与生效期派生视图"
       }
     },
     {
@@ -43400,10 +43912,10 @@
         "meta/tests/architecture/test_domain_rule_id_guards.py"
       ],
       "last_change": {
-        "commit": "bf9bffd3",
-        "date": "2026-12-05",
+        "commit": "51c17089",
+        "date": "2026-12-28",
         "author": "Dev Agent (V061 staging)",
-        "subject": "fix(ui): activity_log 时间线界面词改为「留言与待办」(P0-15)"
+        "subject": "feat(supplier): 新增 vendor_site 薄绑定模型与生效期派生视图"
       }
     },
     {
@@ -43436,10 +43948,10 @@
         "meta/tests/architecture/test_domain_rule_id_guards.py"
       ],
       "last_change": {
-        "commit": "bf9bffd3",
-        "date": "2026-12-05",
+        "commit": "51c17089",
+        "date": "2026-12-28",
         "author": "Dev Agent (V061 staging)",
-        "subject": "fix(ui): activity_log 时间线界面词改为「留言与待办」(P0-15)"
+        "subject": "feat(supplier): 新增 vendor_site 薄绑定模型与生效期派生视图"
       }
     },
     {
@@ -43473,10 +43985,10 @@
         "meta/tests/architecture/test_domain_rule_id_guards.py"
       ],
       "last_change": {
-        "commit": "bf9bffd3",
-        "date": "2026-12-05",
+        "commit": "51c17089",
+        "date": "2026-12-28",
         "author": "Dev Agent (V061 staging)",
-        "subject": "fix(ui): activity_log 时间线界面词改为「留言与待办」(P0-15)"
+        "subject": "feat(supplier): 新增 vendor_site 薄绑定模型与生效期派生视图"
       }
     },
     {
@@ -43510,10 +44022,10 @@
         "meta/tests/architecture/test_domain_rule_id_guards.py"
       ],
       "last_change": {
-        "commit": "bf9bffd3",
-        "date": "2026-12-05",
+        "commit": "51c17089",
+        "date": "2026-12-28",
         "author": "Dev Agent (V061 staging)",
-        "subject": "fix(ui): activity_log 时间线界面词改为「留言与待办」(P0-15)"
+        "subject": "feat(supplier): 新增 vendor_site 薄绑定模型与生效期派生视图"
       }
     },
     {
@@ -43547,10 +44059,10 @@
         "meta/tests/architecture/test_domain_rule_id_guards.py"
       ],
       "last_change": {
-        "commit": "bf9bffd3",
-        "date": "2026-12-05",
+        "commit": "51c17089",
+        "date": "2026-12-28",
         "author": "Dev Agent (V061 staging)",
-        "subject": "fix(ui): activity_log 时间线界面词改为「留言与待办」(P0-15)"
+        "subject": "feat(supplier): 新增 vendor_site 薄绑定模型与生效期派生视图"
       }
     },
     {
@@ -43585,10 +44097,10 @@
         "meta/tests/architecture/test_domain_rule_id_guards.py"
       ],
       "last_change": {
-        "commit": "bf9bffd3",
-        "date": "2026-12-05",
+        "commit": "51c17089",
+        "date": "2026-12-28",
         "author": "Dev Agent (V061 staging)",
-        "subject": "fix(ui): activity_log 时间线界面词改为「留言与待办」(P0-15)"
+        "subject": "feat(supplier): 新增 vendor_site 薄绑定模型与生效期派生视图"
       }
     },
     {
@@ -43621,10 +44133,10 @@
         "meta/tests/architecture/test_domain_rule_id_guards.py"
       ],
       "last_change": {
-        "commit": "bf9bffd3",
-        "date": "2026-12-05",
+        "commit": "51c17089",
+        "date": "2026-12-28",
         "author": "Dev Agent (V061 staging)",
-        "subject": "fix(ui): activity_log 时间线界面词改为「留言与待办」(P0-15)"
+        "subject": "feat(supplier): 新增 vendor_site 薄绑定模型与生效期派生视图"
       }
     },
     {
@@ -43657,10 +44169,10 @@
         "meta/tests/architecture/test_domain_rule_id_guards.py"
       ],
       "last_change": {
-        "commit": "bf9bffd3",
-        "date": "2026-12-05",
+        "commit": "51c17089",
+        "date": "2026-12-28",
         "author": "Dev Agent (V061 staging)",
-        "subject": "fix(ui): activity_log 时间线界面词改为「留言与待办」(P0-15)"
+        "subject": "feat(supplier): 新增 vendor_site 薄绑定模型与生效期派生视图"
       }
     },
     {
@@ -43693,10 +44205,10 @@
         "meta/tests/architecture/test_domain_rule_id_guards.py"
       ],
       "last_change": {
-        "commit": "bf9bffd3",
-        "date": "2026-12-05",
+        "commit": "51c17089",
+        "date": "2026-12-28",
         "author": "Dev Agent (V061 staging)",
-        "subject": "fix(ui): activity_log 时间线界面词改为「留言与待办」(P0-15)"
+        "subject": "feat(supplier): 新增 vendor_site 薄绑定模型与生效期派生视图"
       }
     },
     {
@@ -43730,10 +44242,10 @@
         "meta/tests/architecture/test_domain_rule_id_guards.py"
       ],
       "last_change": {
-        "commit": "bf9bffd3",
-        "date": "2026-12-05",
+        "commit": "51c17089",
+        "date": "2026-12-28",
         "author": "Dev Agent (V061 staging)",
-        "subject": "fix(ui): activity_log 时间线界面词改为「留言与待办」(P0-15)"
+        "subject": "feat(supplier): 新增 vendor_site 薄绑定模型与生效期派生视图"
       }
     },
     {
@@ -43767,10 +44279,10 @@
         "meta/tests/architecture/test_domain_rule_id_guards.py"
       ],
       "last_change": {
-        "commit": "bf9bffd3",
-        "date": "2026-12-05",
+        "commit": "51c17089",
+        "date": "2026-12-28",
         "author": "Dev Agent (V061 staging)",
-        "subject": "fix(ui): activity_log 时间线界面词改为「留言与待办」(P0-15)"
+        "subject": "feat(supplier): 新增 vendor_site 薄绑定模型与生效期派生视图"
       }
     },
     {
@@ -43804,10 +44316,10 @@
         "meta/tests/architecture/test_domain_rule_id_guards.py"
       ],
       "last_change": {
-        "commit": "bf9bffd3",
-        "date": "2026-12-05",
+        "commit": "51c17089",
+        "date": "2026-12-28",
         "author": "Dev Agent (V061 staging)",
-        "subject": "fix(ui): activity_log 时间线界面词改为「留言与待办」(P0-15)"
+        "subject": "feat(supplier): 新增 vendor_site 薄绑定模型与生效期派生视图"
       }
     },
     {
@@ -43840,10 +44352,10 @@
         "meta/tests/architecture/test_domain_rule_id_guards.py"
       ],
       "last_change": {
-        "commit": "bf9bffd3",
-        "date": "2026-12-05",
+        "commit": "51c17089",
+        "date": "2026-12-28",
         "author": "Dev Agent (V061 staging)",
-        "subject": "fix(ui): activity_log 时间线界面词改为「留言与待办」(P0-15)"
+        "subject": "feat(supplier): 新增 vendor_site 薄绑定模型与生效期派生视图"
       }
     },
     {
@@ -43876,10 +44388,10 @@
         "meta/tests/architecture/test_domain_rule_id_guards.py"
       ],
       "last_change": {
-        "commit": "bf9bffd3",
-        "date": "2026-12-05",
+        "commit": "51c17089",
+        "date": "2026-12-28",
         "author": "Dev Agent (V061 staging)",
-        "subject": "fix(ui): activity_log 时间线界面词改为「留言与待办」(P0-15)"
+        "subject": "feat(supplier): 新增 vendor_site 薄绑定模型与生效期派生视图"
       }
     },
     {
@@ -43913,10 +44425,10 @@
         "meta/tests/architecture/test_domain_rule_id_guards.py"
       ],
       "last_change": {
-        "commit": "bf9bffd3",
-        "date": "2026-12-05",
+        "commit": "51c17089",
+        "date": "2026-12-28",
         "author": "Dev Agent (V061 staging)",
-        "subject": "fix(ui): activity_log 时间线界面词改为「留言与待办」(P0-15)"
+        "subject": "feat(supplier): 新增 vendor_site 薄绑定模型与生效期派生视图"
       }
     },
     {
@@ -43950,10 +44462,10 @@
         "meta/tests/architecture/test_domain_rule_id_guards.py"
       ],
       "last_change": {
-        "commit": "bf9bffd3",
-        "date": "2026-12-05",
+        "commit": "51c17089",
+        "date": "2026-12-28",
         "author": "Dev Agent (V061 staging)",
-        "subject": "fix(ui): activity_log 时间线界面词改为「留言与待办」(P0-15)"
+        "subject": "feat(supplier): 新增 vendor_site 薄绑定模型与生效期派生视图"
       }
     },
     {
@@ -43986,10 +44498,10 @@
         "meta/tests/architecture/test_domain_rule_id_guards.py"
       ],
       "last_change": {
-        "commit": "bf9bffd3",
-        "date": "2026-12-05",
+        "commit": "51c17089",
+        "date": "2026-12-28",
         "author": "Dev Agent (V061 staging)",
-        "subject": "fix(ui): activity_log 时间线界面词改为「留言与待办」(P0-15)"
+        "subject": "feat(supplier): 新增 vendor_site 薄绑定模型与生效期派生视图"
       }
     },
     {
@@ -44023,10 +44535,10 @@
         "meta/tests/architecture/test_domain_rule_id_guards.py"
       ],
       "last_change": {
-        "commit": "bf9bffd3",
-        "date": "2026-12-05",
+        "commit": "51c17089",
+        "date": "2026-12-28",
         "author": "Dev Agent (V061 staging)",
-        "subject": "fix(ui): activity_log 时间线界面词改为「留言与待办」(P0-15)"
+        "subject": "feat(supplier): 新增 vendor_site 薄绑定模型与生效期派生视图"
       }
     },
     {
@@ -44051,10 +44563,10 @@
         "meta/tests/architecture/test_numbering_declarations.py"
       ],
       "last_change": {
-        "commit": "bf9bffd3",
-        "date": "2026-12-05",
+        "commit": "51c17089",
+        "date": "2026-12-28",
         "author": "Dev Agent (V061 staging)",
-        "subject": "fix(ui): activity_log 时间线界面词改为「留言与待办」(P0-15)"
+        "subject": "feat(supplier): 新增 vendor_site 薄绑定模型与生效期派生视图"
       }
     },
     {
@@ -44085,10 +44597,10 @@
         "meta/tests/service/field/test_field_policy.py"
       ],
       "last_change": {
-        "commit": "bf9bffd3",
-        "date": "2026-12-05",
+        "commit": "51c17089",
+        "date": "2026-12-28",
         "author": "Dev Agent (V061 staging)",
-        "subject": "fix(ui): activity_log 时间线界面词改为「留言与待办」(P0-15)"
+        "subject": "feat(supplier): 新增 vendor_site 薄绑定模型与生效期派生视图"
       }
     },
     {
@@ -44113,10 +44625,10 @@
         "meta/tests/service/field/test_field_policy.py"
       ],
       "last_change": {
-        "commit": "bf9bffd3",
-        "date": "2026-12-05",
+        "commit": "51c17089",
+        "date": "2026-12-28",
         "author": "Dev Agent (V061 staging)",
-        "subject": "fix(ui): activity_log 时间线界面词改为「留言与待办」(P0-15)"
+        "subject": "feat(supplier): 新增 vendor_site 薄绑定模型与生效期派生视图"
       }
     },
     {
@@ -44141,10 +44653,10 @@
         "meta/tests/service/field/test_field_policy.py"
       ],
       "last_change": {
-        "commit": "bf9bffd3",
-        "date": "2026-12-05",
+        "commit": "51c17089",
+        "date": "2026-12-28",
         "author": "Dev Agent (V061 staging)",
-        "subject": "fix(ui): activity_log 时间线界面词改为「留言与待办」(P0-15)"
+        "subject": "feat(supplier): 新增 vendor_site 薄绑定模型与生效期派生视图"
       }
     },
     {
@@ -44172,10 +44684,10 @@
         "meta/tests/service/field/test_field_policy.py"
       ],
       "last_change": {
-        "commit": "bf9bffd3",
-        "date": "2026-12-05",
+        "commit": "51c17089",
+        "date": "2026-12-28",
         "author": "Dev Agent (V061 staging)",
-        "subject": "fix(ui): activity_log 时间线界面词改为「留言与待办」(P0-15)"
+        "subject": "feat(supplier): 新增 vendor_site 薄绑定模型与生效期派生视图"
       }
     },
     {
@@ -44203,10 +44715,10 @@
         "meta/tests/service/field/test_field_policy.py"
       ],
       "last_change": {
-        "commit": "bf9bffd3",
-        "date": "2026-12-05",
+        "commit": "51c17089",
+        "date": "2026-12-28",
         "author": "Dev Agent (V061 staging)",
-        "subject": "fix(ui): activity_log 时间线界面词改为「留言与待办」(P0-15)"
+        "subject": "feat(supplier): 新增 vendor_site 薄绑定模型与生效期派生视图"
       }
     },
     {
@@ -44244,10 +44756,10 @@
         "meta/tests/service/transition/test_transition_all.py"
       ],
       "last_change": {
-        "commit": "bf9bffd3",
-        "date": "2026-12-05",
+        "commit": "51c17089",
+        "date": "2026-12-28",
         "author": "Dev Agent (V061 staging)",
-        "subject": "fix(ui): activity_log 时间线界面词改为「留言与待办」(P0-15)"
+        "subject": "feat(supplier): 新增 vendor_site 薄绑定模型与生效期派生视图"
       }
     },
     {
@@ -44284,10 +44796,10 @@
         "meta/tests/service/transition/test_transition_all.py"
       ],
       "last_change": {
-        "commit": "bf9bffd3",
-        "date": "2026-12-05",
+        "commit": "51c17089",
+        "date": "2026-12-28",
         "author": "Dev Agent (V061 staging)",
-        "subject": "fix(ui): activity_log 时间线界面词改为「留言与待办」(P0-15)"
+        "subject": "feat(supplier): 新增 vendor_site 薄绑定模型与生效期派生视图"
       }
     },
     {
@@ -44324,10 +44836,10 @@
         "meta/tests/service/transition/test_transition_all.py"
       ],
       "last_change": {
-        "commit": "bf9bffd3",
-        "date": "2026-12-05",
+        "commit": "51c17089",
+        "date": "2026-12-28",
         "author": "Dev Agent (V061 staging)",
-        "subject": "fix(ui): activity_log 时间线界面词改为「留言与待办」(P0-15)"
+        "subject": "feat(supplier): 新增 vendor_site 薄绑定模型与生效期派生视图"
       }
     },
     {
@@ -44364,10 +44876,10 @@
         "meta/tests/service/transition/test_transition_all.py"
       ],
       "last_change": {
-        "commit": "bf9bffd3",
-        "date": "2026-12-05",
+        "commit": "51c17089",
+        "date": "2026-12-28",
         "author": "Dev Agent (V061 staging)",
-        "subject": "fix(ui): activity_log 时间线界面词改为「留言与待办」(P0-15)"
+        "subject": "feat(supplier): 新增 vendor_site 薄绑定模型与生效期派生视图"
       }
     },
     {
@@ -44404,10 +44916,10 @@
         "meta/tests/service/transition/test_transition_all.py"
       ],
       "last_change": {
-        "commit": "bf9bffd3",
-        "date": "2026-12-05",
+        "commit": "51c17089",
+        "date": "2026-12-28",
         "author": "Dev Agent (V061 staging)",
-        "subject": "fix(ui): activity_log 时间线界面词改为「留言与待办」(P0-15)"
+        "subject": "feat(supplier): 新增 vendor_site 薄绑定模型与生效期派生视图"
       }
     },
     {
@@ -47110,10 +47622,10 @@
         "meta/tests/unit/test_action_executor.py"
       ],
       "last_change": {
-        "commit": "ec5ae8be",
-        "date": "2026-12-25",
+        "commit": "51c17089",
+        "date": "2026-12-28",
         "author": "Dev Agent (V061 staging)",
-        "subject": "fix(dtbo): M7 存量台账清零（冲销/审批/字段策略/状态常量/守卫声明）"
+        "subject": "feat(supplier): 新增 vendor_site 薄绑定模型与生效期派生视图"
       }
     },
     {
@@ -47138,10 +47650,10 @@
         "meta/tests/service/deletion/test_deletion_service.py"
       ],
       "last_change": {
-        "commit": "ec5ae8be",
-        "date": "2026-12-25",
+        "commit": "51c17089",
+        "date": "2026-12-28",
         "author": "Dev Agent (V061 staging)",
-        "subject": "fix(dtbo): M7 存量台账清零（冲销/审批/字段策略/状态常量/守卫声明）"
+        "subject": "feat(supplier): 新增 vendor_site 薄绑定模型与生效期派生视图"
       }
     },
     {
@@ -47166,10 +47678,10 @@
         "meta/tests/declaration/test_doc_effect_declarations.py"
       ],
       "last_change": {
-        "commit": "ec5ae8be",
-        "date": "2026-12-25",
+        "commit": "51c17089",
+        "date": "2026-12-28",
         "author": "Dev Agent (V061 staging)",
-        "subject": "fix(dtbo): M7 存量台账清零（冲销/审批/字段策略/状态常量/守卫声明）"
+        "subject": "feat(supplier): 新增 vendor_site 薄绑定模型与生效期派生视图"
       }
     },
     {
@@ -47203,10 +47715,10 @@
         "meta/tests/architecture/test_domain_rule_id_guards.py"
       ],
       "last_change": {
-        "commit": "ec5ae8be",
-        "date": "2026-12-25",
+        "commit": "51c17089",
+        "date": "2026-12-28",
         "author": "Dev Agent (V061 staging)",
-        "subject": "fix(dtbo): M7 存量台账清零（冲销/审批/字段策略/状态常量/守卫声明）"
+        "subject": "feat(supplier): 新增 vendor_site 薄绑定模型与生效期派生视图"
       }
     },
     {
@@ -47240,10 +47752,10 @@
         "meta/tests/architecture/test_domain_rule_id_guards.py"
       ],
       "last_change": {
-        "commit": "ec5ae8be",
-        "date": "2026-12-25",
+        "commit": "51c17089",
+        "date": "2026-12-28",
         "author": "Dev Agent (V061 staging)",
-        "subject": "fix(dtbo): M7 存量台账清零（冲销/审批/字段策略/状态常量/守卫声明）"
+        "subject": "feat(supplier): 新增 vendor_site 薄绑定模型与生效期派生视图"
       }
     },
     {
@@ -47277,10 +47789,10 @@
         "meta/tests/architecture/test_domain_rule_id_guards.py"
       ],
       "last_change": {
-        "commit": "ec5ae8be",
-        "date": "2026-12-25",
+        "commit": "51c17089",
+        "date": "2026-12-28",
         "author": "Dev Agent (V061 staging)",
-        "subject": "fix(dtbo): M7 存量台账清零（冲销/审批/字段策略/状态常量/守卫声明）"
+        "subject": "feat(supplier): 新增 vendor_site 薄绑定模型与生效期派生视图"
       }
     },
     {
@@ -47314,10 +47826,10 @@
         "meta/tests/architecture/test_domain_rule_id_guards.py"
       ],
       "last_change": {
-        "commit": "ec5ae8be",
-        "date": "2026-12-25",
+        "commit": "51c17089",
+        "date": "2026-12-28",
         "author": "Dev Agent (V061 staging)",
-        "subject": "fix(dtbo): M7 存量台账清零（冲销/审批/字段策略/状态常量/守卫声明）"
+        "subject": "feat(supplier): 新增 vendor_site 薄绑定模型与生效期派生视图"
       }
     },
     {
@@ -47342,10 +47854,10 @@
         "meta/tests/architecture/test_numbering_declarations.py"
       ],
       "last_change": {
-        "commit": "ec5ae8be",
-        "date": "2026-12-25",
+        "commit": "51c17089",
+        "date": "2026-12-28",
         "author": "Dev Agent (V061 staging)",
-        "subject": "fix(dtbo): M7 存量台账清零（冲销/审批/字段策略/状态常量/守卫声明）"
+        "subject": "feat(supplier): 新增 vendor_site 薄绑定模型与生效期派生视图"
       }
     },
     {
@@ -47377,10 +47889,10 @@
         "meta/tests/service/field/test_field_policy.py"
       ],
       "last_change": {
-        "commit": "ec5ae8be",
-        "date": "2026-12-25",
+        "commit": "51c17089",
+        "date": "2026-12-28",
         "author": "Dev Agent (V061 staging)",
-        "subject": "fix(dtbo): M7 存量台账清零（冲销/审批/字段策略/状态常量/守卫声明）"
+        "subject": "feat(supplier): 新增 vendor_site 薄绑定模型与生效期派生视图"
       }
     },
     {
@@ -47408,10 +47920,10 @@
         "meta/tests/service/field/test_field_policy.py"
       ],
       "last_change": {
-        "commit": "ec5ae8be",
-        "date": "2026-12-25",
+        "commit": "51c17089",
+        "date": "2026-12-28",
         "author": "Dev Agent (V061 staging)",
-        "subject": "fix(dtbo): M7 存量台账清零（冲销/审批/字段策略/状态常量/守卫声明）"
+        "subject": "feat(supplier): 新增 vendor_site 薄绑定模型与生效期派生视图"
       }
     },
     {
@@ -47444,10 +47956,10 @@
         "meta/tests/service/field/test_field_policy.py"
       ],
       "last_change": {
-        "commit": "ec5ae8be",
-        "date": "2026-12-25",
+        "commit": "51c17089",
+        "date": "2026-12-28",
         "author": "Dev Agent (V061 staging)",
-        "subject": "fix(dtbo): M7 存量台账清零（冲销/审批/字段策略/状态常量/守卫声明）"
+        "subject": "feat(supplier): 新增 vendor_site 薄绑定模型与生效期派生视图"
       }
     },
     {
@@ -47472,10 +47984,10 @@
         "meta/tests/service/field/test_field_policy.py"
       ],
       "last_change": {
-        "commit": "ec5ae8be",
-        "date": "2026-12-25",
+        "commit": "51c17089",
+        "date": "2026-12-28",
         "author": "Dev Agent (V061 staging)",
-        "subject": "fix(dtbo): M7 存量台账清零（冲销/审批/字段策略/状态常量/守卫声明）"
+        "subject": "feat(supplier): 新增 vendor_site 薄绑定模型与生效期派生视图"
       }
     },
     {
@@ -47500,10 +48012,10 @@
         "meta/tests/service/field/test_field_policy.py"
       ],
       "last_change": {
-        "commit": "ec5ae8be",
-        "date": "2026-12-25",
+        "commit": "51c17089",
+        "date": "2026-12-28",
         "author": "Dev Agent (V061 staging)",
-        "subject": "fix(dtbo): M7 存量台账清零（冲销/审批/字段策略/状态常量/守卫声明）"
+        "subject": "feat(supplier): 新增 vendor_site 薄绑定模型与生效期派生视图"
       }
     },
     {
@@ -47540,10 +48052,10 @@
         "meta/tests/service/transition/test_transition_all.py"
       ],
       "last_change": {
-        "commit": "ec5ae8be",
-        "date": "2026-12-25",
+        "commit": "51c17089",
+        "date": "2026-12-28",
         "author": "Dev Agent (V061 staging)",
-        "subject": "fix(dtbo): M7 存量台账清零（冲销/审批/字段策略/状态常量/守卫声明）"
+        "subject": "feat(supplier): 新增 vendor_site 薄绑定模型与生效期派生视图"
       }
     },
     {
@@ -47580,10 +48092,10 @@
         "meta/tests/service/transition/test_transition_all.py"
       ],
       "last_change": {
-        "commit": "ec5ae8be",
-        "date": "2026-12-25",
+        "commit": "51c17089",
+        "date": "2026-12-28",
         "author": "Dev Agent (V061 staging)",
-        "subject": "fix(dtbo): M7 存量台账清零（冲销/审批/字段策略/状态常量/守卫声明）"
+        "subject": "feat(supplier): 新增 vendor_site 薄绑定模型与生效期派生视图"
       }
     },
     {
@@ -47620,10 +48132,10 @@
         "meta/tests/service/transition/test_transition_all.py"
       ],
       "last_change": {
-        "commit": "ec5ae8be",
-        "date": "2026-12-25",
+        "commit": "51c17089",
+        "date": "2026-12-28",
         "author": "Dev Agent (V061 staging)",
-        "subject": "fix(dtbo): M7 存量台账清零（冲销/审批/字段策略/状态常量/守卫声明）"
+        "subject": "feat(supplier): 新增 vendor_site 薄绑定模型与生效期派生视图"
       }
     },
     {
@@ -58575,6 +59087,90 @@
       }
     },
     {
+      "id": "supplier_blacklist:deletion:restrict",
+      "object_id": "supplier_blacklist",
+      "kind": "deletion",
+      "schema": "supplier_blacklist.yaml",
+      "path": "deletion_policy",
+      "enabled": true,
+      "status": "enforced",
+      "domain": "procurement",
+      "layer": "L1_platform_schema",
+      "fingerprint": "9e34b8fb5b48995873bf692057b2379b0d6afa6696188329e651ddc80ab1afdf",
+      "summary": {
+        "mode": "restrict"
+      },
+      "consumers": [
+        "meta/services/deletion_service.py:DeletionService",
+        "meta/core/reference_restrict_checker.py:ReferenceRestrictChecker"
+      ],
+      "tests": [
+        "meta/tests/service/deletion/test_deletion_service.py"
+      ],
+      "last_change": {
+        "commit": "aaf193e3",
+        "date": "2026-12-27",
+        "author": "Dev Agent (V061 staging)",
+        "subject": "feat(supplier): 落地供应商生命周期 P1（准入单/资质/黑名单/退出前置）"
+      }
+    },
+    {
+      "id": "supplier_category:deletion:restrict",
+      "object_id": "supplier_category",
+      "kind": "deletion",
+      "schema": "supplier_category.yaml",
+      "path": "deletion_policy",
+      "enabled": true,
+      "status": "enforced",
+      "domain": "procurement",
+      "layer": "L1_platform_schema",
+      "fingerprint": "ed3b5546c741d51aee08a48aebcd19a4e4df01d4389f2671188bcfa26500a3f9",
+      "summary": {
+        "mode": "restrict"
+      },
+      "consumers": [
+        "meta/services/deletion_service.py:DeletionService",
+        "meta/core/reference_restrict_checker.py:ReferenceRestrictChecker"
+      ],
+      "tests": [
+        "meta/tests/service/deletion/test_deletion_service.py"
+      ],
+      "last_change": {
+        "commit": "d5e6ffc1",
+        "date": "2026-12-27",
+        "author": "Dev Agent (V061 staging)",
+        "subject": "feat(meta): 供应商品类与授权元数据及迁移 (W0)"
+      }
+    },
+    {
+      "id": "supplier_certificate:deletion:restrict",
+      "object_id": "supplier_certificate",
+      "kind": "deletion",
+      "schema": "supplier_certificate.yaml",
+      "path": "deletion_policy",
+      "enabled": true,
+      "status": "enforced",
+      "domain": "procurement",
+      "layer": "L1_platform_schema",
+      "fingerprint": "9e34b8fb5b48995873bf692057b2379b0d6afa6696188329e651ddc80ab1afdf",
+      "summary": {
+        "mode": "restrict"
+      },
+      "consumers": [
+        "meta/services/deletion_service.py:DeletionService",
+        "meta/core/reference_restrict_checker.py:ReferenceRestrictChecker"
+      ],
+      "tests": [
+        "meta/tests/service/deletion/test_deletion_service.py"
+      ],
+      "last_change": {
+        "commit": "aaf193e3",
+        "date": "2026-12-27",
+        "author": "Dev Agent (V061 staging)",
+        "subject": "feat(supplier): 落地供应商生命周期 P1（准入单/资质/黑名单/退出前置）"
+      }
+    },
+    {
       "id": "supplier_form_answer:deletion:cascade",
       "object_id": "supplier_form_answer",
       "kind": "deletion",
@@ -60912,6 +61508,65 @@
       }
     },
     {
+      "id": "supplier_onboarding:deletion:restrict",
+      "object_id": "supplier_onboarding",
+      "kind": "deletion",
+      "schema": "supplier_onboarding.yaml",
+      "path": "deletion_policy",
+      "enabled": true,
+      "status": "enforced",
+      "domain": "procurement",
+      "layer": "L1_platform_schema",
+      "fingerprint": "9e34b8fb5b48995873bf692057b2379b0d6afa6696188329e651ddc80ab1afdf",
+      "summary": {
+        "mode": "restrict"
+      },
+      "consumers": [
+        "meta/services/deletion_service.py:DeletionService",
+        "meta/core/reference_restrict_checker.py:ReferenceRestrictChecker"
+      ],
+      "tests": [
+        "meta/tests/service/deletion/test_deletion_service.py"
+      ],
+      "last_change": {
+        "commit": "aaf193e3",
+        "date": "2026-12-27",
+        "author": "Dev Agent (V061 staging)",
+        "subject": "feat(supplier): 落地供应商生命周期 P1（准入单/资质/黑名单/退出前置）"
+      }
+    },
+    {
+      "id": "supplier_onboarding:numbering:supplier_onboarding_no",
+      "object_id": "supplier_onboarding",
+      "kind": "numbering",
+      "schema": "supplier_onboarding.yaml",
+      "path": "numbering",
+      "enabled": true,
+      "status": "enforced",
+      "domain": "procurement",
+      "layer": "L1_platform_schema",
+      "fingerprint": "7914ba6560ea76dd7bc331404811e3b0e5fb8633b0660341b449b246ceb211e3",
+      "summary": {
+        "no_field": "onboarding_no",
+        "date_field": "apply_date",
+        "code": "SUPONB",
+        "pattern": "SUPONB-{DATE:yyyymm}-{SEQ:6}"
+      },
+      "consumers": [
+        "meta/services/document_number_service.py:resolve_document_numbering"
+      ],
+      "tests": [
+        "meta/tests/architecture/test_numbering_boundary.py",
+        "meta/tests/architecture/test_numbering_declarations.py"
+      ],
+      "last_change": {
+        "commit": "aaf193e3",
+        "date": "2026-12-27",
+        "author": "Dev Agent (V061 staging)",
+        "subject": "feat(supplier): 落地供应商生命周期 P1（准入单/资质/黑名单/退出前置）"
+      }
+    },
+    {
       "id": "supplier_process_participant:deletion:cascade",
       "object_id": "supplier_process_participant",
       "kind": "deletion",
@@ -60965,6 +61620,34 @@
         "date": "2026-12-24",
         "author": "Dev Agent (V061 staging)",
         "subject": "feat(meta): W6 identity convergence — canonical/alt migration + I3 unique index planner"
+      }
+    },
+    {
+      "id": "supplier_qualification_type:deletion:restrict",
+      "object_id": "supplier_qualification_type",
+      "kind": "deletion",
+      "schema": "supplier_qualification_type.yaml",
+      "path": "deletion_policy",
+      "enabled": true,
+      "status": "enforced",
+      "domain": "hcm",
+      "layer": "L1_platform_schema",
+      "fingerprint": "9e34b8fb5b48995873bf692057b2379b0d6afa6696188329e651ddc80ab1afdf",
+      "summary": {
+        "mode": "restrict"
+      },
+      "consumers": [
+        "meta/services/deletion_service.py:DeletionService",
+        "meta/core/reference_restrict_checker.py:ReferenceRestrictChecker"
+      ],
+      "tests": [
+        "meta/tests/service/deletion/test_deletion_service.py"
+      ],
+      "last_change": {
+        "commit": "aaf193e3",
+        "date": "2026-12-27",
+        "author": "Dev Agent (V061 staging)",
+        "subject": "feat(supplier): 落地供应商生命周期 P1（准入单/资质/黑名单/退出前置）"
       }
     },
     {
@@ -66057,10 +66740,10 @@
         "meta/tests/unit/test_action_executor.py"
       ],
       "last_change": {
-        "commit": "a3b7d975",
-        "date": "2026-12-27",
+        "commit": "5d3a7259",
+        "date": "2026-12-28",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(ui): 供应商档案品类子表按 parent_value_field 过滤 (T2-3)"
+        "subject": "docs(supplier): 细化 FR-P2-04 site 薄绑定与生效期模型"
       }
     },
     {
@@ -66091,10 +66774,10 @@
         "meta/tests/unit/test_action_executor.py"
       ],
       "last_change": {
-        "commit": "a3b7d975",
-        "date": "2026-12-27",
+        "commit": "5d3a7259",
+        "date": "2026-12-28",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(ui): 供应商档案品类子表按 parent_value_field 过滤 (T2-3)"
+        "subject": "docs(supplier): 细化 FR-P2-04 site 薄绑定与生效期模型"
       }
     },
     {
@@ -66125,10 +66808,10 @@
         "meta/tests/unit/test_action_executor.py"
       ],
       "last_change": {
-        "commit": "a3b7d975",
-        "date": "2026-12-27",
+        "commit": "5d3a7259",
+        "date": "2026-12-28",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(ui): 供应商档案品类子表按 parent_value_field 过滤 (T2-3)"
+        "subject": "docs(supplier): 细化 FR-P2-04 site 薄绑定与生效期模型"
       }
     },
     {
@@ -66159,10 +66842,10 @@
         "meta/tests/unit/test_action_executor.py"
       ],
       "last_change": {
-        "commit": "a3b7d975",
-        "date": "2026-12-27",
+        "commit": "5d3a7259",
+        "date": "2026-12-28",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(ui): 供应商档案品类子表按 parent_value_field 过滤 (T2-3)"
+        "subject": "docs(supplier): 细化 FR-P2-04 site 薄绑定与生效期模型"
       }
     },
     {
@@ -66193,10 +66876,10 @@
         "meta/tests/unit/test_action_executor.py"
       ],
       "last_change": {
-        "commit": "a3b7d975",
-        "date": "2026-12-27",
+        "commit": "5d3a7259",
+        "date": "2026-12-28",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(ui): 供应商档案品类子表按 parent_value_field 过滤 (T2-3)"
+        "subject": "docs(supplier): 细化 FR-P2-04 site 薄绑定与生效期模型"
       }
     },
     {
@@ -66221,10 +66904,66 @@
         "meta/tests/service/deletion/test_deletion_service.py"
       ],
       "last_change": {
-        "commit": "a3b7d975",
+        "commit": "5d3a7259",
+        "date": "2026-12-28",
+        "author": "Dev Agent (V061 staging)",
+        "subject": "docs(supplier): 细化 FR-P2-04 site 薄绑定与生效期模型"
+      }
+    },
+    {
+      "id": "vendor_category:deletion:restrict",
+      "object_id": "vendor_category",
+      "kind": "deletion",
+      "schema": "vendor_category.yaml",
+      "path": "deletion_policy",
+      "enabled": true,
+      "status": "enforced",
+      "domain": "other",
+      "layer": "L1_platform_schema",
+      "fingerprint": "58e63820d6dd88c72e35e2ca59a8c07888539e4faf1e61699e684c49e613390a",
+      "summary": {
+        "mode": "restrict"
+      },
+      "consumers": [
+        "meta/services/deletion_service.py:DeletionService",
+        "meta/core/reference_restrict_checker.py:ReferenceRestrictChecker"
+      ],
+      "tests": [
+        "meta/tests/service/deletion/test_deletion_service.py"
+      ],
+      "last_change": {
+        "commit": "d5e6ffc1",
         "date": "2026-12-27",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(ui): 供应商档案品类子表按 parent_value_field 过滤 (T2-3)"
+        "subject": "feat(meta): 供应商品类与授权元数据及迁移 (W0)"
+      }
+    },
+    {
+      "id": "vendor_category_authorization_event:deletion:restrict",
+      "object_id": "vendor_category_authorization_event",
+      "kind": "deletion",
+      "schema": "vendor_category_authorization_event.yaml",
+      "path": "deletion_policy",
+      "enabled": true,
+      "status": "enforced",
+      "domain": "platform",
+      "layer": "L1_platform_schema",
+      "fingerprint": "58e63820d6dd88c72e35e2ca59a8c07888539e4faf1e61699e684c49e613390a",
+      "summary": {
+        "mode": "restrict"
+      },
+      "consumers": [
+        "meta/services/deletion_service.py:DeletionService",
+        "meta/core/reference_restrict_checker.py:ReferenceRestrictChecker"
+      ],
+      "tests": [
+        "meta/tests/service/deletion/test_deletion_service.py"
+      ],
+      "last_change": {
+        "commit": "d5e6ffc1",
+        "date": "2026-12-27",
+        "author": "Dev Agent (V061 staging)",
+        "subject": "feat(meta): 供应商品类与授权元数据及迁移 (W0)"
       }
     },
     {
@@ -66847,6 +67586,34 @@
         "date": "2026-12-16",
         "author": "Dev Agent (V061 staging)",
         "subject": "feat(schema): B17 rule id in YAML with snapshot guard and lint gate"
+      }
+    },
+    {
+      "id": "vendor_site:deletion:restrict",
+      "object_id": "vendor_site",
+      "kind": "deletion",
+      "schema": "vendor_site.yaml",
+      "path": "deletion_policy",
+      "enabled": true,
+      "status": "enforced",
+      "domain": "other",
+      "layer": "L1_platform_schema",
+      "fingerprint": "3a32532ebd85111c3af5a0220ea97a9e7fc8d1be082a27ff0c024488c1da07d7",
+      "summary": {
+        "mode": "restrict"
+      },
+      "consumers": [
+        "meta/services/deletion_service.py:DeletionService",
+        "meta/core/reference_restrict_checker.py:ReferenceRestrictChecker"
+      ],
+      "tests": [
+        "meta/tests/service/deletion/test_deletion_service.py"
+      ],
+      "last_change": {
+        "commit": "6e6e43f8",
+        "date": "2026-12-28",
+        "author": "Dev Agent (V061 staging)",
+        "subject": "feat(supplier): 供应商地点服务、绑定守卫与承诺闸门"
       }
     },
     {

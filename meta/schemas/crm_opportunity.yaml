@@ -24,6 +24,7 @@ document:
   state_field: status
   line_object: crm_opportunity_line
   numbering:
+    id: crm_opportunity_no
     no_field: opp_no
     date_field: created_at
     type_table: null
@@ -45,6 +46,7 @@ semantics:
   aliases: [商机, Opportunity]
 
 deletion_policy:
+  id: restrict
   mode: restrict
   restrict_on:
     - table: crm_opportunity_lines

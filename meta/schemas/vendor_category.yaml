@@ -23,6 +23,7 @@ semantics:
     - VendorCategory
 
 deletion_policy:
+  id: restrict
   mode: restrict
   restrict_on: []
   cascade_delete: []
@@ -350,6 +351,32 @@ relations:
 #   rejected  --reapply--> pending
 #   expired   --reapply--> pending
 #   revoked   --reapply--> pending
+states:
+  - code: pending
+    label: "待审批"
+    category: normal
+    seq: 1
+  - code: approved
+    label: "已批准"
+    category: normal
+    seq: 2
+  - code: suspended
+    label: "已挂起"
+    category: normal
+    seq: 3
+  - code: expired
+    label: "已到期"
+    category: normal
+    seq: 4
+  - code: revoked
+    label: "已撤销"
+    category: normal
+    seq: 5
+  - code: rejected
+    label: "已拒绝"
+    category: normal
+    seq: 6
+
 transitions:
   - action: approve
     from: [pending]

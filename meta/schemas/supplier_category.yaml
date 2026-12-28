@@ -27,6 +27,7 @@ org_scope:
   mode: global
 
 deletion_policy:
+  id: restrict
   mode: restrict
   restrict_on:
     - table: supplier_categories
@@ -329,6 +330,16 @@ relations:
 # 生命周期：复用平台标准动作（两态两动作）
 #   inactive --activate--> active
 #   active   --deactivate--> inactive
+states:
+  - code: active
+    label: "启用"
+    category: normal
+    seq: 1
+  - code: inactive
+    label: "停用"
+    category: normal
+    seq: 2
+
 transitions:
   - action: activate
     from: [inactive]

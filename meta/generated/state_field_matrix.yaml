@@ -1,7 +1,7 @@
 # 由 meta/tools/gen_state_field_matrix.py 生成，请勿手工编辑（Spec §5 R10）。
 # 只读派生：判定源是 state_field_policies / field_policies；本文件仅用于覆盖度 diff
 # 与前端版本失效。重新生成：python -m meta.tools.gen_state_field_matrix
-version: fcea0b732f36
+version: 6ffe0f89e345
 generated_by: meta/tools/gen_state_field_matrix.py
 note: 派生只读产物：不是判定源，判定走 state_field_policies + FieldPolicyEngine
 coverage:
@@ -4840,6 +4840,7 @@ objects:
         - strategic_contract_id
         - supplier_account_id
         - supplier_party_id
+        - supplier_site_id
         - tax_amount
         - terminated_reason
         - version
@@ -5228,6 +5229,7 @@ objects:
         - status
         - supplier_delivery_no
         - supplier_party_id
+        - supplier_site_id
         - updated_at
       posted:
         readonly:

@@ -1,12 +1,12 @@
 # 由 meta/tools/gen_capability_matrix.py 生成，请勿手工编辑（Spec §12.4 R27）。
 # 只读生成物，不是运行期判定源；重新生成请执行 --check 之外的默认模式。
 # 能力基线：meta/config/bo_capability_baseline.yaml；gaps 仅列 required/expected 未豁免缺口。
-version: 136ef0694195
-generated_at: '2026-12-27T15:25:11Z'
+version: db3cae9a04d8
+generated_at: '2026-12-28T01:47:13Z'
 scan:
   schemas_dir: meta/schemas
-  yaml_scanned: 642
-  classified: 642
+  yaml_scanned: 643
+  classified: 643
   unclassified: 0
   errors: 0
   basis: 装载后对象属性 + 原始声明位置；不读 category_config 模板（避免隐式能力扩散）
@@ -31,12 +31,12 @@ baseline_summary:
     missing: 0
     coverage: 568/568
   expected:
-    total: 226
-    met: 200
+    total: 227
+    met: 201
     service_managed: 12
     waived: 6
     missing: 8
-    coverage: 212/226
+    coverage: 213/227
   required_gaps: {}
   waived_objects:
     asset_task:
@@ -91,7 +91,7 @@ archetypes:
   auxiliary:
     bo_category: master_data
     bo_category_breakdown:
-      master_data: 51
+      master_data: 52
     objects:
     - annotation
     - attachment
@@ -139,6 +139,7 @@ archetypes:
     - task_run
     - task_worklog
     - vendor_category_authorization_event
+    - vendor_site
     - work_area_location
     - work_area_resource_group
     - work_order_cost
@@ -146,40 +147,40 @@ archetypes:
     - work_plan_line
     capabilities:
       audit:
-        enabled: 49
-        declared: 34
-        total: 51
-        coverage: 49/51
+        enabled: 50
+        declared: 35
+        total: 52
+        coverage: 50/52
       numbering:
         enabled: 0
         declared: 0
-        total: 51
-        coverage: 0/51
+        total: 52
+        coverage: 0/52
       state_machine:
-        enabled: 1
-        declared: 1
-        total: 51
-        coverage: 1/51
+        enabled: 2
+        declared: 2
+        total: 52
+        coverage: 2/52
       posting:
         enabled: 0
         declared: 0
-        total: 51
-        coverage: 0/51
+        total: 52
+        coverage: 0/52
       reversible:
         enabled: 0
         declared: 0
-        total: 51
-        coverage: 0/51
+        total: 52
+        coverage: 0/52
       soft_delete:
         enabled: 0
         declared: 0
-        total: 51
-        coverage: 0/51
+        total: 52
+        coverage: 0/52
       revision:
         enabled: 0
         declared: 0
-        total: 51
-        coverage: 0/51
+        total: 52
+        coverage: 0/52
     baseline:
       audit: expected
       numbering: optional
@@ -212,20 +213,20 @@ archetypes:
         coverage: n/a
       expected:
         audit:
-          total: 50
-          met: 49
+          total: 51
+          met: 50
           service_managed: 0
           waived: 0
-          coverage: 49/50
+          coverage: 50/51
           missing:
           - vendor_category_authorization_event
       expected_summary:
-        total: 50
-        met: 49
+        total: 51
+        met: 50
         service_managed: 0
         waived: 0
         missing: 1
-        coverage: 49/50
+        coverage: 50/51
     gaps:
       audit:
       - vendor_category_authorization_event

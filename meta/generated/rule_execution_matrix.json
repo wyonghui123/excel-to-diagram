@@ -10,9 +10,9 @@
     ]
   },
   "summary": {
-    "total": 2072,
+    "total": 2073,
     "status": {
-      "enforced": 1962,
+      "enforced": 1963,
       "declared_only": 7,
       "untested": 0,
       "bypassable": 103
@@ -267,9 +267,9 @@
       }
     },
     "deletion": {
-      "total": 537,
+      "total": 538,
       "status": {
-        "enforced": 512,
+        "enforced": 513,
         "declared_only": 0,
         "untested": 0,
         "bypassable": 25
@@ -2401,7 +2401,7 @@
       "status": "enforced"
     },
     {
-      "id": "",
+      "id": "activity:deletion:restrict",
       "object_id": "activity",
       "kind": "deletion",
       "schema": "activity.yaml",
@@ -2410,7 +2410,7 @@
       "status": "enforced"
     },
     {
-      "id": "",
+      "id": "activity:numbering:activity_no",
       "object_id": "activity",
       "kind": "numbering",
       "schema": "activity.yaml",
@@ -5001,7 +5001,7 @@
       "status": "enforced"
     },
     {
-      "id": "",
+      "id": "classification_scheme:deletion:restrict",
       "object_id": "classification_scheme",
       "kind": "deletion",
       "schema": "classification_scheme.yaml",
@@ -5364,7 +5364,7 @@
       ]
     },
     {
-      "id": "",
+      "id": "contact:deletion:restrict",
       "object_id": "contact",
       "kind": "deletion",
       "schema": "contact.yaml",
@@ -5373,7 +5373,7 @@
       "status": "enforced"
     },
     {
-      "id": "",
+      "id": "contact:numbering:contact_no",
       "object_id": "contact",
       "kind": "numbering",
       "schema": "contact.yaml",
@@ -6195,7 +6195,7 @@
       ]
     },
     {
-      "id": "",
+      "id": "crm_lead:deletion:restrict",
       "object_id": "crm_lead",
       "kind": "deletion",
       "schema": "crm_lead.yaml",
@@ -6204,7 +6204,7 @@
       "status": "enforced"
     },
     {
-      "id": "",
+      "id": "crm_lead:numbering:crm_lead_no",
       "object_id": "crm_lead",
       "kind": "numbering",
       "schema": "crm_lead.yaml",
@@ -6222,7 +6222,7 @@
       "status": "enforced"
     },
     {
-      "id": "",
+      "id": "crm_opportunity:deletion:restrict",
       "object_id": "crm_opportunity",
       "kind": "deletion",
       "schema": "crm_opportunity.yaml",
@@ -6231,7 +6231,7 @@
       "status": "enforced"
     },
     {
-      "id": "",
+      "id": "crm_opportunity:numbering:crm_opportunity_no",
       "object_id": "crm_opportunity",
       "kind": "numbering",
       "schema": "crm_opportunity.yaml",
@@ -6249,7 +6249,7 @@
       "status": "enforced"
     },
     {
-      "id": "",
+      "id": "crm_opportunity_line:deletion:restrict",
       "object_id": "crm_opportunity_line",
       "kind": "deletion",
       "schema": "crm_opportunity_line.yaml",
@@ -7647,7 +7647,7 @@
       "status": "enforced"
     },
     {
-      "id": "",
+      "id": "evaluation_action:deletion:restrict",
       "object_id": "evaluation_action",
       "kind": "deletion",
       "schema": "evaluation_action.yaml",
@@ -7656,7 +7656,7 @@
       "status": "enforced"
     },
     {
-      "id": "",
+      "id": "evaluation_adjustment:deletion:restrict",
       "object_id": "evaluation_adjustment",
       "kind": "deletion",
       "schema": "evaluation_adjustment.yaml",
@@ -7665,7 +7665,7 @@
       "status": "enforced"
     },
     {
-      "id": "",
+      "id": "evaluation_indicator:deletion:restrict",
       "object_id": "evaluation_indicator",
       "kind": "deletion",
       "schema": "evaluation_indicator.yaml",
@@ -7674,7 +7674,7 @@
       "status": "enforced"
     },
     {
-      "id": "",
+      "id": "evaluation_plan:deletion:restrict",
       "object_id": "evaluation_plan",
       "kind": "deletion",
       "schema": "evaluation_plan.yaml",
@@ -7683,7 +7683,7 @@
       "status": "enforced"
     },
     {
-      "id": "",
+      "id": "evaluation_plan_subject:deletion:restrict",
       "object_id": "evaluation_plan_subject",
       "kind": "deletion",
       "schema": "evaluation_plan_subject.yaml",
@@ -7692,7 +7692,7 @@
       "status": "enforced"
     },
     {
-      "id": "",
+      "id": "evaluation_result:deletion:restrict",
       "object_id": "evaluation_result",
       "kind": "deletion",
       "schema": "evaluation_result.yaml",
@@ -7701,7 +7701,7 @@
       "status": "enforced"
     },
     {
-      "id": "",
+      "id": "evaluation_score:deletion:restrict",
       "object_id": "evaluation_score",
       "kind": "deletion",
       "schema": "evaluation_score.yaml",
@@ -7710,7 +7710,7 @@
       "status": "enforced"
     },
     {
-      "id": "",
+      "id": "evaluation_template:deletion:restrict",
       "object_id": "evaluation_template",
       "kind": "deletion",
       "schema": "evaluation_template.yaml",
@@ -18252,7 +18252,7 @@
       "status": "enforced"
     },
     {
-      "id": "",
+      "id": "supplier_blacklist:deletion:restrict",
       "object_id": "supplier_blacklist",
       "kind": "deletion",
       "schema": "supplier_blacklist.yaml",
@@ -18261,7 +18261,7 @@
       "status": "enforced"
     },
     {
-      "id": "",
+      "id": "supplier_category:deletion:restrict",
       "object_id": "supplier_category",
       "kind": "deletion",
       "schema": "supplier_category.yaml",
@@ -18270,7 +18270,7 @@
       "status": "enforced"
     },
     {
-      "id": "",
+      "id": "supplier_certificate:deletion:restrict",
       "object_id": "supplier_certificate",
       "kind": "deletion",
       "schema": "supplier_certificate.yaml",
@@ -18903,7 +18903,7 @@
       "status": "enforced"
     },
     {
-      "id": "",
+      "id": "supplier_onboarding:deletion:restrict",
       "object_id": "supplier_onboarding",
       "kind": "deletion",
       "schema": "supplier_onboarding.yaml",
@@ -18912,7 +18912,7 @@
       "status": "enforced"
     },
     {
-      "id": "",
+      "id": "supplier_onboarding:numbering:supplier_onboarding_no",
       "object_id": "supplier_onboarding",
       "kind": "numbering",
       "schema": "supplier_onboarding.yaml",
@@ -18939,7 +18939,7 @@
       "status": "enforced"
     },
     {
-      "id": "",
+      "id": "supplier_qualification_type:deletion:restrict",
       "object_id": "supplier_qualification_type",
       "kind": "deletion",
       "schema": "supplier_qualification_type.yaml",
@@ -20418,7 +20418,7 @@
       "status": "enforced"
     },
     {
-      "id": "",
+      "id": "vendor_category:deletion:restrict",
       "object_id": "vendor_category",
       "kind": "deletion",
       "schema": "vendor_category.yaml",
@@ -20427,7 +20427,7 @@
       "status": "enforced"
     },
     {
-      "id": "",
+      "id": "vendor_category_authorization_event:deletion:restrict",
       "object_id": "vendor_category_authorization_event",
       "kind": "deletion",
       "schema": "vendor_category_authorization_event.yaml",
@@ -20602,6 +20602,15 @@
       "object_id": "vendor_invoice_schedule",
       "kind": "deletion",
       "schema": "vendor_invoice_schedule.yaml",
+      "path": "deletion_policy",
+      "enabled": true,
+      "status": "enforced"
+    },
+    {
+      "id": "vendor_site:deletion:restrict",
+      "object_id": "vendor_site",
+      "kind": "deletion",
+      "schema": "vendor_site.yaml",
       "path": "deletion_policy",
       "enabled": true,
       "status": "enforced"

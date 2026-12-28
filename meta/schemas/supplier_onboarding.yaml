@@ -29,6 +29,7 @@ document:
   state_field: status
 
 numbering:
+  id: supplier_onboarding_no
   no_field: onboarding_no
   date_field: apply_date
   code: SUPONB
@@ -53,6 +54,7 @@ semantics:
   business_key: [onboarding_no]
 
 deletion_policy:
+  id: restrict
   mode: restrict
   cascade_delete: []
 

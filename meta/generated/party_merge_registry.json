@@ -1,6 +1,6 @@
 {
   "schema_version": 1,
-  "entry_count": 61,
+  "entry_count": 62,
   "entries": [
     {
       "object_id": "carrier",
@@ -658,6 +658,17 @@
       "policy": "preserve_history",
       "exempt_reason": "",
       "relation_id": "vendor_invoice_to_party"
+    },
+    {
+      "object_id": "vendor_site",
+      "table": "vendor_sites",
+      "source_field": "party_relation_id",
+      "target": "party_relation",
+      "target_field": "id",
+      "enforcement": "database",
+      "policy": "",
+      "exempt_reason": "",
+      "relation_id": "vendor_site_to_party_relation"
     },
     {
       "object_id": "work_definition_operation",

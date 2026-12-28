@@ -26,6 +26,7 @@ org_scope:
   mode: global
 
 deletion_policy:
+  id: restrict
   mode: restrict
   restrict_on:
     - table: evaluation_results

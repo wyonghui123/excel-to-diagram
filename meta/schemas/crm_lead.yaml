@@ -21,6 +21,7 @@ document:
   business_date_field: created_at
   state_field: status
   numbering:
+    id: crm_lead_no
     no_field: lead_no
     date_field: created_at
     type_table: null
@@ -42,6 +43,7 @@ semantics:
   aliases: [线索, Lead]
 
 deletion_policy:
+  id: restrict
   mode: restrict
   restrict_on:
     - table: crm_opportunities

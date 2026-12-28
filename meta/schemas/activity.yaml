@@ -21,6 +21,7 @@ document:
   business_date_field: created_at
   state_field: status
   numbering:
+    id: activity_no
     no_field: activity_no
     date_field: created_at
     type_table: null
@@ -41,6 +42,7 @@ semantics:
   aliases: [活动, Activity]
 
 deletion_policy:
+  id: restrict
   mode: restrict
   restrict_on: []
   cascade_delete: []

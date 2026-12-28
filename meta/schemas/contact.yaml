@@ -24,6 +24,7 @@ document:
   number_field: contact_no
   business_date_field: created_at
   numbering:
+    id: contact_no
     no_field: contact_no
     date_field: created_at
     type_table: null
@@ -47,6 +48,7 @@ semantics:
     - Contact
 
 deletion_policy:
+  id: restrict
   mode: restrict
   restrict_on:
     - table: crm_opportunities

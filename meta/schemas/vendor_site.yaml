@@ -32,6 +32,7 @@ semantics:
   business_key: [party_relation_id, location_id]
 
 deletion_policy:
+  id: restrict
   # 被下游单据引用时禁止删除（Spec §4.6 规则 8）
   mode: restrict
   restrict_on:
