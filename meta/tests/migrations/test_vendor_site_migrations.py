@@ -1,4 +1,4 @@
-﻿# -*- coding: utf-8 -*-
+# -*- coding: utf-8 -*-
 """v711 / v712：供应商地点有效状态视图 + 存量默认地点回填。"""
 
 # ALLOW_SQLITE_SYNTAX: 迁移测试以 sqlite3 临时库自建表验证（已登记 SQLITE_ONLY_TESTS）
