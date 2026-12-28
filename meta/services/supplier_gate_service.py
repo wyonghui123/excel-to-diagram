@@ -210,6 +210,52 @@ class SupplierGateService:
                            error)
             return None
 
+    def check_site_can_commit(self, site_id: Any, *,
+                              object_type: str = 'purchase_order',
+                              document_no: Any = None) -> Dict[str, Any]:
+        """校验供应商地点有效状态（P2-04，Spec §4.6 AC-3）。
+
+        仅当单据显式选择了 site 时调用；未选 site 不阻断（skipped）。
+        site 不存在 = 数据完整性问题，直接硬失败；site 非 active
+        （inactive/scheduled/expired）按灰度级别 warn/enforce。
+        """
+        level = self._enforcement_level(object_type)
+        if site_id in (None, ''):
+            return {'allowed': True, 'skipped': True, 'level': level,
+                    'effective_status': None}
+
+        try:
+            from meta.services.vendor_site_service import VendorSiteService
+
+            effective = VendorSiteService(self.ds).get_effective_status(site_id)
+        except Exception as error:  # noqa: BLE001 - 读侧 fail-open
+            logger.warning('[supplier_gate] site 校验读取失败，按放行处理: %s',
+                           error)
+            return {'allowed': True, 'fail_open': True, 'level': level,
+                    'effective_status': None}
+
+        if effective is None:
+            raise SupplierGateError(
+                ERROR_SITE_NOT_FOUND,
+                '供应商地点不存在（id=%s）' % site_id,
+                object_type=object_type, field_name='supplier_site_id')
+        if effective == 'active':
+            return {'allowed': True, 'level': level,
+                    'effective_status': effective}
+
+        prefix = '单据 %s：' % document_no if document_no else ''
+        message = ('%s供应商地点 %s 当前有效状态为 %s，不允许用于新建承诺/收货'
+                   % (prefix, site_id, effective))
+        if level == ENFORCEMENT_ENFORCE:
+            raise SupplierGateError(
+                ERROR_SITE_NOT_EFFECTIVE, message, stage=effective,
+                object_type=object_type, field_name='supplier_site_id')
+        self._emit_warn(site_id, object_type, effective,
+                        ERROR_SITE_NOT_EFFECTIVE, message)
+        return {'allowed': True, 'level': level,
+                'effective_status': effective, 'warning': message,
+                'warning_code': ERROR_SITE_NOT_EFFECTIVE}
+
     # ------------------------------------------------------------------
     # 解析
     # ------------------------------------------------------------------

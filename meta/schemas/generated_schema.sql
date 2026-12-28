@@ -1,5 +1,5 @@
 -- 自动生成的 Schema
--- 生成时间: 2026-12-27 23:00:45.678632
+-- 生成时间: 2026-12-28 09:20:09.948710
 
 -- 应计规则: 假期应计规则（频率、授予量、基数、工龄分档、折算、年度上限）
 CREATE TABLE IF NOT EXISTS absence_accrual_rules (
@@ -4035,6 +4035,7 @@ CREATE TABLE IF NOT EXISTS deliveries (
     order_no VARCHAR(40),
     from_party_id INTEGER,
     from_location_id INTEGER,
+    supplier_site_id INTEGER,
     to_party_id INTEGER,
     to_location_id INTEGER,
     to_address_text VARCHAR(200),
@@ -9921,6 +9922,7 @@ CREATE TABLE IF NOT EXISTS purchase_contracts (
     contract_title VARCHAR(200),
     supplier_party_id INTEGER NOT NULL,
     supplier_account_id INTEGER,
+    supplier_site_id INTEGER,
     purchase_org_id INTEGER NOT NULL,
     purchase_legal_entity_id INTEGER,
     org_id INTEGER NOT NULL,
@@ -10034,6 +10036,7 @@ CREATE TABLE IF NOT EXISTS purchase_orders (
     status VARCHAR(200) NOT NULL DEFAULT 'draft' CHECK (status IN ('draft', 'submitted', 'confirmed', 'closed', 'cancelled')),
     supplier_party_id INTEGER NOT NULL,
     supplier_account_id INTEGER,
+    supplier_site_id INTEGER,
     supplier_reference_no VARCHAR(40),
     contact_party_id INTEGER,
     contact_name_text VARCHAR(80),
@@ -10856,6 +10859,7 @@ CREATE VIEW IF NOT EXISTS receipts AS SELECT d.id,
        CASE WHEN COALESCE(d.source_doc_type, '') <> 'unordered'
             THEN d.from_party_id END AS supplier_party_id,
        d.asn_no AS supplier_delivery_no,
+       d.supplier_site_id,
        d.org_id,
        d.purchase_org_id,
        d.inventory_org_id,
@@ -14718,6 +14722,26 @@ CREATE TABLE IF NOT EXISTS vendor_invoice_schedules (
     tenant_id INTEGER NOT NULL DEFAULT 1,
     FOREIGN KEY (invoice_id) REFERENCES vendor_invoices(id),
     FOREIGN KEY (payment_term_line_id) REFERENCES payment_term_lines(id)
+)
+
+-- 供应商地点: 供应商地点绑定（关系 × 地点 + 生效期；site 主数据在 locations）
+CREATE TABLE IF NOT EXISTS vendor_sites (
+    created_at DATETIME,
+    created_by VARCHAR(200),
+    updated_by VARCHAR(200),
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    party_relation_id INTEGER NOT NULL,
+    location_id INTEGER NOT NULL,
+    site_type VARCHAR(20) CHECK (site_type IN ('factory', 'warehouse', 'office', 'receiving')),
+    valid_from DATETIME NOT NULL,
+    valid_to DATETIME,
+    status VARCHAR(20) NOT NULL DEFAULT 'active' CHECK (status IN ('active', 'inactive')),
+    contact_name VARCHAR(100),
+    contact_phone VARCHAR(50),
+    contact_email VARCHAR(200),
+    tenant_id INTEGER NOT NULL DEFAULT 1,
+    FOREIGN KEY (party_relation_id) REFERENCES party_relations(id),
+    FOREIGN KEY (location_id) REFERENCES locations(id)
 )
 
 -- 仓储任务物理事实: 移动类任务的源/目标/物料/数量/HU 物理事实（1:1 扩展 task）
@@ -19810,6 +19834,13 @@ CREATE UNIQUE INDEX IF NOT EXISTS uq_vendor_invoice_schedule_no ON vendor_invoic
 CREATE INDEX IF NOT EXISTS idx_vendor_invoice_schedule_invoice ON vendor_invoice_schedules(invoice_id)
 CREATE INDEX IF NOT EXISTS idx_vendor_invoice_schedule_status_due ON vendor_invoice_schedules(status, due_date)
 CREATE INDEX IF NOT EXISTS idx_vendor_invoice_schedules_tenant ON vendor_invoice_schedules(tenant_id)
+
+-- Indexes for 供应商地点
+CREATE UNIQUE INDEX IF NOT EXISTS idx_vendor_site_relation_location ON vendor_sites(tenant_id, party_relation_id, location_id)
+CREATE INDEX IF NOT EXISTS idx_vendor_site_relation ON vendor_sites(party_relation_id)
+CREATE INDEX IF NOT EXISTS idx_vendor_site_location ON vendor_sites(location_id)
+CREATE INDEX IF NOT EXISTS idx_vendor_site_status_validity ON vendor_sites(status, valid_from, valid_to)
+CREATE INDEX IF NOT EXISTS idx_vendor_sites_tenant ON vendor_sites(tenant_id)
 
 -- Indexes for 仓储任务物理事实
 CREATE UNIQUE INDEX IF NOT EXISTS uq_warehouse_tasks_task ON warehouse_tasks(tenant_id, task_id)
