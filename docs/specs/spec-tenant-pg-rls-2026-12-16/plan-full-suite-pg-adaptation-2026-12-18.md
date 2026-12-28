@@ -10,7 +10,7 @@
 
 ## 1. 实测基线（2026-12-18 扫描）
 
-扫描范围：`meta/tests/**/test_*.py` 共 **1852** 个文件（2026-12-27 复核）；PG 就绪白名单已扩至 **1721** 个文件（按目录分批追加，见 §11；2026-12-23 批 80 清理 2 条重复登记、批 83 新增 2 个租户守卫文件、批 84 新增 2 个 omni/租户守卫文件、批 85 新增 16 个小文件、批 86 新增 4 个核心/契约文件、批 87 新增 6 个小文件、批 88 新增 2 个 inventory doubles 候选、批 89 新增 13 个 schema 类型修复后候选、批 90 新增 11 个小文件候选、批 91 新增 4 个候选、批 92 新增 2 个候选、批 93 新增 8 个候选、批 94 新增 11 个候选、批 95 新增 11 个候选、批 96 新增 11 个候选、批 97 新增 11 个候选、批 98 新增 12 个候选、批 99 新增 11 个候选、批 100 新增 12 个候选、批 101 新增 13 个候选、批 102 新增 4 个候选、批 103 新增 11 个候选、批 104 新增 7 个候选、批 105 新增 3 个候选、批 106 新增 3 个双后端守卫/桥接候选、批 107 新增 1 个 sqlite-pattern 池候选、批 108 新增 1 个 plain 超时专项候选、批 109 新增 4 个 PG 侧基础设施修复后双绿候选、批 110 新增 1 个 sqlite-pattern 池超时复判候选、批 111 新增 4 个 PG 侧基础设施修复后双绿候选、批 112 新增 11 个未归池小文件候选（10 个双后端全绿 + 1 个整文件直连 SQLite meta 库登记 sqlite-only）、批 113/114/115 为 PG 侧基础设施修复（白名单不变）、批 116 新增 3 个待办池复判后转绿候选（SQLite 基线修复 + 整文件 SQLite 专有夹具登记 sqlite-only）、批 117 新增 4 个种子/类型域待办池文件（玩具表补 tenant_id/stage_no 等新列后转绿，整文件登记 sqlite-only）；初始基线为 5 个文件 247 passed / 1 既有无关失败 / 11 skipped）。
+扫描范围：`meta/tests/**/test_*.py` 共 **1852** 个文件（2026-12-27 复核）；PG 就绪白名单已扩至 **1723** 个文件（按目录分批追加，见 §11；2026-12-23 批 80 清理 2 条重复登记、批 83 新增 2 个租户守卫文件、批 84 新增 2 个 omni/租户守卫文件、批 85 新增 16 个小文件、批 86 新增 4 个核心/契约文件、批 87 新增 6 个小文件、批 88 新增 2 个 inventory doubles 候选、批 89 新增 13 个 schema 类型修复后候选、批 90 新增 11 个小文件候选、批 91 新增 4 个候选、批 92 新增 2 个候选、批 93 新增 8 个候选、批 94 新增 11 个候选、批 95 新增 11 个候选、批 96 新增 11 个候选、批 97 新增 11 个候选、批 98 新增 12 个候选、批 99 新增 11 个候选、批 100 新增 12 个候选、批 101 新增 13 个候选、批 102 新增 4 个候选、批 103 新增 11 个候选、批 104 新增 7 个候选、批 105 新增 3 个候选、批 106 新增 3 个双后端守卫/桥接候选、批 107 新增 1 个 sqlite-pattern 池候选、批 108 新增 1 个 plain 超时专项候选、批 109 新增 4 个 PG 侧基础设施修复后双绿候选、批 110 新增 1 个 sqlite-pattern 池超时复判候选、批 111 新增 4 个 PG 侧基础设施修复后双绿候选、批 112 新增 11 个未归池小文件候选（10 个双后端全绿 + 1 个整文件直连 SQLite meta 库登记 sqlite-only）、批 113/114/115 为 PG 侧基础设施修复（白名单不变）、批 116 新增 3 个待办池复判后转绿候选（SQLite 基线修复 + 整文件 SQLite 专有夹具登记 sqlite-only）、批 117 新增 4 个种子/类型域待办池文件（玩具表补 tenant_id/stage_no 等新列后转绿，整文件登记 sqlite-only）、批 118 新增 2 个待办池复判文件（collab 数据源桩补 `_insert_returning_clause` 钩子 + 迁移契约合并文件，整文件登记 sqlite-only）；初始基线为 5 个文件 247 passed / 1 既有无关失败 / 11 skipped）。
 
 ### 1.1 目录分布（文件数 / 含 SQLite 依赖数）
 
@@ -1702,6 +1702,22 @@
   - PG 终验：4 文件 **21 skipped / 0 failed**（exit 0，SQLITE_ONLY 生效）。
   - `lint_tests.py --changed` 门禁通过（high=0，medium=8 均存量不高于基线）。
 
+### P2 第一百一十八批（2026-12-28，待办池复判）：collab 数据源桩补钩子 + 迁移契约合并文件转绿登记
+
+- **环境隔离**：worktree `d:/filework/p2b118-worktree`（分支 `p2b118`，基于 main `1d3736a0`）、槽 15/端口 3074；PG 复用既有种子模板（`P2_SESSION_SEED=1`，无重建）。
+- **池扫描复核**：待办池 74 文件（sqlite_pattern 44 + plain 30，含 helper `meta/tests/test_db_support.py`）；本批分 3 组复跑 SQLite 基线，18 文件复判后仅 2 文件可修转绿，其余剔除：
+  - **重型 app 集成组（6 文件，剔除）**：`test_seeds_multi_numbering.py`、`test_warehouse_app_poc2.py`、`test_merged_two_apps_menu.py`、`test_object_adaptation_org.py`、`test_demand_entry_m1.py`、`test_server_app_integration.py` 组合运行 900s 超时（`...F.EEEEEEEEEEEEEEEEE` 后挂起，4P/1F/17E），且直写 `meta/architecture.db`（`meta/architecture.db-journal` 残留）；属重型全 app 夹具 + dev 库直连，留待后续单文件专项复判。
+  - **schema/声明守卫组（6 文件，剔除）**：`test_quality_master_metadata_md.py`（3F，`generated_schema.sql` 缺 `permission_sets` 表等既有漂移）、`test_fk_declaration_wiring.py`（2F，`asset_financial_link` FK 声明与生成器口径漂移）、`test_foundation_status_wiring.py`（3F+18E，`party_relation` 状态机与 `org_kind` CHECK 约束他会话漂移）、`test_hu_schema_all.py`（1F，生成 SQL 文案漂移）、`test_inventory_schema.py`（1F，`fact` vs `master_data` 分类漂移）、`test_quality_schema_contract.py`（1F，`no such table: main.locations`）——均为他会话 schema/生成物漂移，非 P2 测试侧可修项。
+  - **审计/迁移组（6 文件，2 修 4 剔）**：`test_org_associate_audit.py`（1F）与 `test_association_audit.py`（1F）根因是共享测试库 `audit_logs` 缺 `outcome` 列（`generated_schema.sql` 陈旧，与上组同源，剔除）；`test_state_action_audit.py`（2F，`TransitionConflict` 种子数据漂移，剔除）；`test_delete_operation.py`（1F，整文件直连 dev 库 `meta/architecture.db` 且 worktree 库缺 `versions` 表，剔除）。
+- **修复（测试侧适配，1 文件）**：
+  - `meta/tests/service/collab/test_collab_source_uid.py`：`_StubDataSource` 桩类从 `SQLDataSource` 借用的方法清单补 `_insert_returning_clause = SQLDataSource._insert_returning_clause`（生产 `insert()` 新增 PG `RETURNING id` 钩子后桩缺该属性，7E `AttributeError: '_StubDataSource' object has no attribute '_insert_returning_clause'` 消除）。
+- **转绿登记（1 文件，未改码）**：`meta/tests/service/migration/test_migrations_contracts.py`（SQLite 基线直接全绿）。
+- **登记**（`meta/core/db_backends.py`）：2 文件加入 `TEST_READY_FILES[BACKEND_PG]`（1721 → **1723**）；PG 终验整文件 skipped（SQLite 专有夹具），同步整文件登记 `SQLITE_ONLY_TESTS`（2434 → **2436**）。
+- **验证**：
+  - SQLite 基线：2 文件 **45 passed / 0 failed**。
+  - PG 终验：2 文件 **45 skipped / 0 failed**（exit 0，SQLITE_ONLY 生效）。
+  - `lint_tests.py --changed` 门禁通过（high=0，medium 均存量不高于基线）。
+
 ## 12. 变更记录
 
 | 日期 | 变更 | 说明 |
@@ -1826,3 +1842,4 @@
 | 2026-12-27 | P2 第一百一十五批（PG 侧基础设施专项·第三批） | `test_menu_permission_api.py` PG 4F 修复：`PostgreSQLAdapter` 布尔列集合全局同名剔除导致 boolean 表 `is_active = 1` 不改写（`operator does not exist: boolean = integer`）；新增 `_pg_bool_columns_for_sql` 按 SQL 引用表真实列类型判定，`_coerce_pg_params` / `_rewrite_pg_bool_compare` 切换；PG 11P/1S（修前 7P/4F/1S），回归单测新增，白名单不变（1711），见 §11 |
 | 2026-12-27 | P2 第一百一十六批（待办池复判） | 池扫描复核 81 文件（sqlite_pattern 51 + plain 30），挑 6 文件复跑 SQLite 基线，3 文件测试侧漂移修复后转绿：`test_device_ingest_api.py`（INSTANCE_CODE 夹具 + 状态小写断言，5F）、`test_pii_export_api.py`（跨租户令牌错误码对齐租户守卫 REQUIRED/FORBIDDEN，1F）、`test_omni_member_pos_member_ref.py`（v568 后置列 is_offline/affects_total，6F）；SQLite 37P / PG 37 skipped，3 文件登记 TEST_READY_FILES（1714 → 1717）并整文件登记 SQLITE_ONLY_TESTS（PG 终验均报 SQLite 专有夹具禁止）；tools 3 文件仍为他会话漂移剔除不修，见 §11 |
 | 2026-12-28 | P2 第一百一十七批（待办池复判） | 池扫描复核 78 文件，挑 6 文件复跑 SQLite 基线，4 文件测试侧漂移修复转绿：`test_seed_approval.py`（approval_policy_steps 补 stage_no/action_type/routing_json/sla_hours，2F）、`test_seed_audit.py`（type_definitions 补 tenant_id，2F）、`test_type_seed_fields.py`（补 tenant_id，2F）、`test_seed_generator.py`（补 tenant_id，4F）；SQLite 21P / PG 21 skipped，4 文件登记 TEST_READY_FILES（1717 → 1721）并整文件登记 SQLITE_ONLY_TESTS（2430 → 2434）；`test_tax_wave0.py`（直连 dev 库）、`test_event_outbox_poc4.py`（create_app evaluation_plan 漂移）剔除不修，见 §11 |
+| 2026-12-28 | P2 第一百一十八批（待办池复判） | 池扫描复核 74 文件，分 3 组复跑 SQLite 基线（18 文件复判）：`test_collab_source_uid.py` 桩补 `_insert_returning_clause` 钩子后 7E 转绿、`test_migrations_contracts.py` 直接全绿；SQLite 45P / PG 45 skipped，2 文件登记 TEST_READY_FILES（1721 → 1723）并整文件登记 SQLITE_ONLY_TESTS（2434 → 2436）；重型 app 集成组 6 文件（900s 超时）、schema/声明守卫组 6 文件（generated_schema.sql 陈旧 / schema 漂移）、审计/迁移组 4 文件（audit_logs 缺 outcome 列 / 直连 dev 库）均剔除不修，见 §11 |
