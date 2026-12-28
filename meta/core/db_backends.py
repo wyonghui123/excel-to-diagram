@@ -2484,6 +2484,11 @@ TEST_READY_FILES: Mapping[str, Tuple[str, ...]] = MappingProxyType({
         'meta/tests/api/test_device_ingest_api.py',
         'meta/tests/api/test_pii_export_api.py',
         'meta/tests/omni/test_omni_member_pos_member_ref.py',
+        # [P2 批 117] 待办池复判（种子/类型域玩具表补 tenant_id / stage_no 等新列后转绿）。
+        'meta/tests/service/seed/test_seed_approval.py',
+        'meta/tests/service/seed/test_seed_audit.py',
+        'meta/tests/service/type/test_type_seed_fields.py',
+        'meta/tests/unit/test_seed_generator.py',
     ),
 
     BACKEND_SQLITE: (),
@@ -15549,6 +15554,27 @@ SQLITE_ONLY_TESTS: Tuple[Dict[str, str], ...] = (
     {
         'test': 'meta/tests/omni/test_omni_member_pos_member_ref.py',
         'reason': '整文件以 sqlite3.connect(":memory:") + v568 迁移表 DDL + MemDataSource 验证 POS 会员 ref 校验/自动绑定（SQLite 专有夹具；PG 终验 12E：禁止驱动直连）',
+        'removal_phase': 'P2/M3：改走 db fixture / make_ds 后移除',
+    },
+    # ---- P2 第一百一十七批（2026-12-28，待办池复判）：种子/类型域玩具表补新列后转绿，整文件 SQLite 专有夹具（4 条）----
+    {
+        'test': 'meta/tests/service/seed/test_seed_approval.py',
+        'reason': '整文件以 sqlite3.connect 临时库 + 玩具 DDL（approval_policies/conditions/steps）验证审批种子幂等与 check_declaration（SQLite 专有夹具；PG 终验 3F+3E：禁止驱动直连）',
+        'removal_phase': 'P2/M3：改走 db fixture / make_ds 后移除',
+    },
+    {
+        'test': 'meta/tests/service/seed/test_seed_audit.py',
+        'reason': '整文件以 sqlite3.connect 临时库 + 玩具 DDL 验证 audit_capabilities/render_audit 只读能力矩阵（SQLite 专有夹具；PG 终验 3E：禁止驱动直连）',
+        'removal_phase': 'P2/M3：改走 db fixture / make_ds 后移除',
+    },
+    {
+        'test': 'meta/tests/service/type/test_type_seed_fields.py',
+        'reason': '整文件以 sqlite3.connect 临时库 + 玩具 type_definitions DDL 验证类型种子字段投影（SQLite 专有夹具；PG 终验 2E：禁止驱动直连）',
+        'removal_phase': 'P2/M3：改走 db fixture / make_ds 后移除',
+    },
+    {
+        'test': 'meta/tests/unit/test_seed_generator.py',
+        'reason': '整文件以 sqlite3.connect 临时库验证 seed_generator 生成迁移/幂等/更新模式（SQLite 专有夹具；PG 终验 7E：禁止驱动直连）',
         'removal_phase': 'P2/M3：改走 db fixture / make_ds 后移除',
     },
 )
