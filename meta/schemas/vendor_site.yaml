@@ -1,0 +1,405 @@
+# 供应商地点绑定 (Vendor Site) — 供应商生命周期 P2-04
+# 依据: docs/superpowers/specs/2026-12-05-supplier-lifecycle-spec.md §4.6（FR-P2-04）
+#
+# 定位（薄绑定）:
+#   site 的身份/地址/编码仍由 locations(location_type='supplier_site') 承载；
+#   本对象只承载「供应商关系 × 地点」的绑定事实、档案属性与生效期。
+#
+# 不建（避免第二套真源）:
+#   - code / address_id：用 locations.code / locations.address_id
+#   - is_default：默认 site 唯一真源 = vendor_account.default_outsourcing_location_id
+#   - is_po_allowed / is_receipt_allowed：下游闸门统一走 SupplierGateService
+#
+# 单一事实（SSOT）:
+#   - 绑定事实只在本表；有效状态由 status + valid_from/valid_to 读时派生
+#     （inactive / scheduled / active / expired），不落库、不用 computed（平台只支持聚合）。
+#   - site 启停与到期不回写 party_relation.lifecycle_stage/status。
+
+id: vendor_site
+name: 供应商地点
+table_name: vendor_sites
+display_name_field: location_id
+object_type: entity
+bo_category: master_data
+description: 供应商地点绑定（关系 × 地点 + 生效期；site 主数据在 locations）
+tenancy: tenant
+aspects: [audit_aspect]
+
+semantics:
+  category: auxiliary
+  sub_category: master_data
+  meaning: 供应商关系与地点之间的薄绑定及其生效期
+  business_key: [party_relation_id, location_id]
+
+deletion_policy:
+  # 被下游单据引用时禁止删除（Spec §4.6 规则 8）
+  mode: restrict
+  restrict_on:
+    - table: purchase_orders
+      foreign_key: supplier_site_id
+      message: 该供应商地点仍被采购订单引用，请先处理相关订单后再删除
+    - table: purchase_contracts
+      foreign_key: supplier_site_id
+      message: 该供应商地点仍被采购合同引用，请先处理相关合同后再删除
+    - table: deliveries
+      foreign_key: supplier_site_id
+      message: 该供应商地点仍被交付/收货单引用，请先处理相关单据后再删除
+  cascade_delete: []
+
+audit:
+  enabled: true
+  create:
+    enabled: true
+    fields: all
+  update:
+    enabled: true
+    fields: changed_only
+    exclude: [id, created_at, updated_at]
+  delete:
+    enabled: true
+    fields: business_only
+    exclude: [id, created_at, updated_at]
+
+states:
+  - {code: active,   label: 启用, category: initial, seq: 1}
+  - {code: inactive, label: 停用, category: terminal, seq: 2}
+
+transitions:
+  - {action: activate,   from: [inactive], to: active,   permission: "vendor_site:activate"}
+  - {action: deactivate, from: [active],   to: inactive, permission: "vendor_site:deactivate"}
+
+guards:
+  # 绑定合法性：location 必须是 supplier_site 且 party_id 等于关系对手 party；
+  # valid_from <= valid_to。实现见 meta/core/guard_registry.py::vendor_site_binding_valid
+  - name: vendor_site_binding_valid
+    actions: [crud_create, crud_update]
+
+indexes:
+  - name: idx_vendor_site_relation_location
+    fields: [party_relation_id, location_id]
+    unique: true
+  - name: idx_vendor_site_relation
+    fields: [party_relation_id]
+  - name: idx_vendor_site_location
+    fields: [location_id]
+  - name: idx_vendor_site_status_validity
+    fields: [status, valid_from, valid_to]
+
+relations:
+  - id: vendor_site_to_party_relation
+    name: 供应商关系
+    type: reference
+    target: party_relation
+    source_field: party_relation_id
+    target_field: id
+    cardinality: N:1
+    description: 绑定的供应商关系（party_relation，role='vendor'）
+  - id: vendor_site_to_location
+    name: 地点
+    type: reference
+    target: location
+    source_field: location_id
+    target_field: id
+    cardinality: N:1
+    description: 绑定的地点（location_type='supplier_site'）
+
+fields:
+  - id: id
+    name: ID
+    type: integer
+    db_column: id
+    required: true
+    unique: true
+    description: 技术主键
+    semantics:
+      meaning: 自增主键
+      primary_key: true
+      readonly_always: true
+
+  - id: party_relation_id
+    name: 供应商关系
+    type: integer
+    db_column: party_relation_id
+    required: true
+    description: 绑定的供应商关系（party_relation，role='vendor'）
+    semantics:
+      meaning: 供应商关系引用
+      display:
+        type: association
+        target_type: party_relation
+        display_field: party2_id_display
+    value_help:
+      source:
+        type: bo
+        target_bo: party_relation
+        value_field: id
+        display_field: party2_id_display
+        apply_target_permissions: true
+        value_filter:
+          role: vendor
+      behavior:
+        multiple: false
+        validation: true
+        binding_strength: strict
+        min_search_length: 0
+      presentation:
+        result_type: dropdown
+        display_format: "{party2_id_display}"
+        columns:
+          - field: party2_id_display
+            label: 供应商
+            width: 200
+          - field: lifecycle_stage
+            label: 阶段
+            width: 110
+    ui:
+      widget: select
+      relation: party_relation
+      multiple: false
+
+  - id: location_id
+    name: 地点
+    type: integer
+    db_column: location_id
+    required: true
+    description: 绑定的地点（location_type='supplier_site'，且 party_id 等于关系对手 party）
+    semantics:
+      meaning: 地点引用（site 身份/地址/编码在 locations）
+      display:
+        type: association
+        target_type: location
+        display_field: name
+    value_help:
+      source:
+        type: bo
+        target_bo: location
+        value_field: id
+        display_field: name
+        code_field: code
+        apply_target_permissions: true
+        value_filter:
+          location_type: supplier_site
+      behavior:
+        multiple: false
+        validation: true
+        binding_strength: strict
+        min_search_length: 0
+      presentation:
+        result_type: dropdown
+        display_format: "{code} - {name}"
+        columns:
+          - field: code
+            label: 地点编码
+            width: 160
+          - field: name
+            label: 地点名称
+            width: 200
+    ui:
+      widget: select
+      relation: location
+      multiple: false
+
+  - id: site_type
+    name: 地点用途
+    type: string
+    db_column: site_type
+    nullable: true
+    max_length: 20
+    description: 地点用途分类（factory/warehouse/office/receiving；可空）
+    enum_values:
+      - {value: factory,    label: 工厂,   color: primary}
+      - {value: warehouse,  label: 仓库,   color: success}
+      - {value: office,     label: 办公,   color: info}
+      - {value: receiving,  label: 收货点, color: warning}
+    value_help:
+      source:
+        type: enum
+        enum_type_id: vendor_site_type
+        sort_by: sort_order
+    semantics:
+      meaning: 地点用途分类
+      filterable: true
+      filter_type: enum
+      filter_label: 地点用途
+      filter_scope: local
+    ui:
+      widget: select
+      clearable: true
+
+  - id: valid_from
+    name: 生效日期
+    type: date
+    db_column: valid_from
+    required: true
+    description: 绑定生效日期
+    semantics:
+      meaning: 生效日期
+      filterable: true
+      filter_type: date_range
+      filter_label: 生效日期
+    ui:
+      widget: date
+
+  - id: valid_to
+    name: 失效日期
+    type: date
+    db_column: valid_to
+    nullable: true
+    description: 绑定失效日期（可空=长期有效）
+    semantics:
+      meaning: 失效日期
+      filterable: true
+      filter_type: date_range
+      filter_label: 失效日期
+    ui:
+      widget: date
+      clearable: true
+
+  - id: status
+    name: 状态
+    type: string
+    db_column: status
+    required: true
+    max_length: 20
+    default: active
+    description: 启停状态（active/inactive；有效状态由生效期读时派生）
+    enum_values:
+      - {value: active,   label: 启用, color: success, category: normal, is_initial: true}
+      - {value: inactive, label: 停用, color: default, category: normal}
+    value_help:
+      source:
+        type: enum
+        enum_type_id: vendor_site_status
+        sort_by: sort_order
+    semantics:
+      meaning: 启停状态
+      filterable: true
+      filter_type: enum
+      filter_label: 状态
+      filter_scope: local
+    ui:
+      widget: select
+
+  - id: contact_name
+    name: 联系人
+    type: string
+    db_column: contact_name
+    nullable: true
+    max_length: 100
+    description: 该地点的联系人姓名
+    semantics:
+      meaning: 地点联系人
+      data_category: text
+    ui:
+      widget: input
+
+  - id: contact_phone
+    name: 联系电话
+    type: string
+    db_column: contact_phone
+    nullable: true
+    max_length: 50
+    description: 该地点的联系电话
+    semantics:
+      meaning: 地点联系电话
+      data_category: text
+    ui:
+      widget: input
+
+  - id: contact_email
+    name: 联系邮箱
+    type: string
+    db_column: contact_email
+    nullable: true
+    max_length: 200
+    description: 该地点的联系邮箱
+    semantics:
+      meaning: 地点联系邮箱
+      data_category: text
+    ui:
+      widget: input
+
+  # 读时派生：inactive / scheduled / active / expired
+  # 注意：不得声明 computed: true（平台仅支持 count/聚合，日期窗口会抛
+  # ComputationNotSupportedError）；本字段为只读虚拟展示，计算在
+  # VendorSiteService.effective_status / 视图 v_vendor_site_effective。
+  - id: effective_status
+    name: 有效状态
+    type: string
+    storage: virtual
+    nullable: true
+    description: 读时派生（inactive=停用 / scheduled=未生效 / active=生效中 / expired=已失效）
+    semantics:
+      meaning: 结合启停与生效期派生的有效状态
+      readonly_always: true
+      virtual: true
+    ui:
+      widget: input
+      readonly: true
+
+ui_view_config:
+  # Spec §4.6 规则：site 作为供应商关系的内联明细维护，不自动挂独立菜单。
+  skip_auto_menu: true
+  list:
+    title: 供应商地点
+    columns:
+      - {field: party_relation_id, width: 200}
+      - {field: location_id, width: 200}
+      - {field: site_type, width: 110}
+      - {field: valid_from, width: 110}
+      - {field: valid_to, width: 110}
+      - {field: status, width: 100}
+      - {field: effective_status, width: 110}
+  form:
+    title: 供应商地点
+    layout: vertical
+    sections:
+      - title: 绑定
+        columns:
+          - {fields: [party_relation_id]}
+          - {fields: [location_id, site_type]}
+      - title: 生效期与状态
+        columns:
+          - {fields: [valid_from, valid_to]}
+          - {fields: [status]}
+      - title: 联系人
+        columns:
+          - {fields: [contact_name, contact_phone]}
+          - {fields: [contact_email]}
+  detail:
+    showChangeHistory: true
+    showRelations: true
+
+action_runtime:
+  - action_ref: vendor_site.activate
+    service: "meta.services.vendor_site_service:VendorSiteService"
+    method: activate
+    arg_map:
+      site_id: "{id}"
+      actor: "{actor}"
+    success_message: "供应商地点已启用"
+    description: "启用地点（inactive → active）"
+    permission: vendor_site:activate
+    governance: audit
+    idempotent: true
+    input_schema:
+      type: object
+      required: [id]
+      properties:
+        id: {type: integer}
+  - action_ref: vendor_site.deactivate
+    service: "meta.services.vendor_site_service:VendorSiteService"
+    method: deactivate
+    arg_map:
+      site_id: "{id}"
+      actor: "{actor}"
+    success_message: "供应商地点已停用"
+    description: "停用地点（active → inactive）"
+    permission: vendor_site:deactivate
+    governance: audit
+    idempotent: true
+    input_schema:
+      type: object
+      required: [id]
+      properties:
+        id: {type: integer}

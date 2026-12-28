@@ -90,6 +90,11 @@ deletion_policy:
   cascade_delete:
     - purchase_contract_lines
 
+# [P2-04 2026-12-05] 供应商地点有效状态（Spec §4.6 AC-3）
+guards:
+  - name: supplier_site_is_effective
+    actions: [crud_create, crud_update]
+
 audit:
   enabled: true
   create:
@@ -280,6 +285,45 @@ fields:
     ui:
       widget: select
       relation: vendor_account
+      multiple: false
+      clearable: true
+
+  # [P2-04 2026-12-05] 供应商地点（薄绑定 vendor_site）；承诺类新建/修改时校验有效状态
+  - id: supplier_site_id
+    name: 供应商地点
+    type: integer
+    db_column: supplier_site_id
+    nullable: true
+    description: 供应商地点绑定（vendor_site；有效状态非 active 时禁止新建承诺）
+    semantics:
+      meaning: 供应商地点引用
+      display:
+        type: association
+        target_type: vendor_site
+        display_field: location_id
+        placeholder: "未指定"
+    value_help:
+      source:
+        type: bo
+        target_bo: vendor_site
+        value_field: id
+        display_field: location_id
+        apply_target_permissions: true
+      behavior:
+        multiple: false
+        validation: true
+        binding_strength: strict
+        min_search_length: 0
+      presentation:
+        result_type: dropdown
+        display_format: "{location_id}"
+        columns:
+          - field: location_id
+            label: 地点
+            width: 200
+    ui:
+      widget: select
+      relation: vendor_site
       multiple: false
       clearable: true
 

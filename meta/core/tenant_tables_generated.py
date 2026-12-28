@@ -564,6 +564,7 @@ SCHEMA_TENANT_TABLES = frozenset({  # tenancy: tenant
     'vendor_invoice_lines',
     'vendor_invoice_schedules',
     'vendor_invoices',
+    'vendor_sites',
     'warehouse_tasks',
     'wave_lines',
     'wave_templates',
