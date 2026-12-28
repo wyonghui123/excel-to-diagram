@@ -346,7 +346,7 @@ fields:
     max_length: 20
     # [D 2026-10-27] 统一口径：精度（位数）唯一真源 = currency.decimal_places；
     #   本字段只管**方向**，不承载精度。本列是**快照**——记录当次分摊实际用的方式。
-    description: 本次分摊的取整方式（none / round / ceil / floor）；精度取币种 decimal_places，本字段只管方向
+    description: 本次分摊的取整方式（none / round / ceil / floor / half_up / half_even / toward_zero / away_from_zero）；精度取币种 decimal_places，本字段只管方向
     enum_values:
       - value: none
         label: 不取整
@@ -360,6 +360,18 @@ fields:
       - value: floor
         label: 向下取整
         color: info
+      - value: half_up
+        label: 四舍五入（half-up）
+        color: primary
+      - value: half_even
+        label: 银行家舍入（half-even）
+        color: info
+      - value: toward_zero
+        label: 向零截断
+        color: info
+      - value: away_from_zero
+        label: 远离零进位
+        color: warning
     # [D 2026-10-27] 双轨: 内联 enum_values 作静态回退; value_help 指向平台字典
     #   rounding_mode 作动态真源（先例 party_relation.yaml role）。
     value_help:

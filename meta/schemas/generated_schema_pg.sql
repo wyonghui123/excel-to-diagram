@@ -1,5 +1,5 @@
 -- 自动生成的 PostgreSQL 基线 Schema（禁止手改，由 sync_schema --generate --source postgresql 产出）
--- 生成时间: 2026-12-28 23:12:54.345223
+-- 生成时间: 2026-12-29 00:32:43.592630
 
 -- 应计规则: 假期应计规则（频率、授予量、基数、工龄分档、折算、年度上限）
 CREATE TABLE IF NOT EXISTS absence_accrual_rules (
@@ -263,7 +263,7 @@ CREATE TABLE IF NOT EXISTS allocation_results (
     allocation_basis VARCHAR(200) NOT NULL CHECK (allocation_basis IN ('equal', 'value', 'quantity', 'weight', 'volume', 'manual')),
     allocation_basis_field VARCHAR(100),
     group_by VARCHAR(100),
-    rounding VARCHAR(20) CHECK (rounding IN ('none', 'round', 'ceil', 'floor')),
+    rounding VARCHAR(20) CHECK (rounding IN ('none', 'round', 'ceil', 'floor', 'half_up', 'half_even', 'toward_zero', 'away_from_zero')),
     floor_value DOUBLE PRECISION,
     origin VARCHAR(200) NOT NULL DEFAULT 'unplanned' CHECK (origin IN ('planned', 'unplanned')),
     charge_source VARCHAR(50),
@@ -288,7 +288,7 @@ CREATE TABLE IF NOT EXISTS allocation_rules (
     basis VARCHAR(200) NOT NULL DEFAULT 'equal' CHECK (basis IN ('equal', 'value', 'quantity', 'weight', 'volume', 'manual')),
     manual_factor DOUBLE PRECISION,
     group_by VARCHAR(100),
-    rounding VARCHAR(20) CHECK (rounding IN ('none', 'round', 'ceil', 'floor')),
+    rounding VARCHAR(20) CHECK (rounding IN ('none', 'round', 'ceil', 'floor', 'half_up', 'half_even', 'toward_zero', 'away_from_zero')),
     floor DOUBLE PRECISION,
     target VARCHAR(200) NOT NULL DEFAULT 'cost' CHECK (target IN ('cost', 'expense')),
     description TEXT,
@@ -6687,7 +6687,7 @@ CREATE TABLE IF NOT EXISTS pricing_periods (
     start_offset INTEGER NOT NULL DEFAULT 0,
     end_offset INTEGER NOT NULL DEFAULT 0,
     average_basis VARCHAR(200) NOT NULL DEFAULT 'average' CHECK (average_basis IN ('close', 'average', 'first', 'last')),
-    rounding VARCHAR(20) CHECK (rounding IN ('none', 'round', 'ceil', 'floor')),
+    rounding VARCHAR(20) CHECK (rounding IN ('none', 'round', 'ceil', 'floor', 'half_up', 'half_even', 'toward_zero', 'away_from_zero')),
     description TEXT,
     created_at TIMESTAMPTZ,
     updated_at TIMESTAMPTZ,
@@ -7391,7 +7391,7 @@ CREATE TABLE IF NOT EXISTS rate_types (
     calc_type VARCHAR(200) NOT NULL DEFAULT 'percent' CHECK (calc_type IN ('percent', 'fixed', 'quantity', 'formula')),
     rate_source VARCHAR(200) NOT NULL DEFAULT 'rate_record' CHECK (rate_source IN ('rate_record', 'external_quote', 'formula')),
     sign VARCHAR(200) NOT NULL DEFAULT '+' CHECK (sign IN ('+', '-')),
-    rounding VARCHAR(20) CHECK (rounding IN ('none', 'round', 'ceil', 'floor')),
+    rounding VARCHAR(20) CHECK (rounding IN ('none', 'round', 'ceil', 'floor', 'half_up', 'half_even', 'toward_zero', 'away_from_zero')),
     numeric_field VARCHAR(50),
     display_scale VARCHAR(10),
     exclusion_group_id INTEGER,
@@ -9667,7 +9667,7 @@ CREATE TABLE IF NOT EXISTS tax_codes (
     direction VARCHAR(200) NOT NULL DEFAULT 'both' CHECK (direction IN ('sales', 'purchase', 'both')),
     tax_treatment VARCHAR(200) NOT NULL DEFAULT 'standard' CHECK (tax_treatment IN ('standard', 'zero_rated', 'exempt', 'out_of_scope')),
     rate_source VARCHAR(200) NOT NULL DEFAULT 'internal' CHECK (rate_source IN ('internal', 'external')),
-    rounding VARCHAR(200) NOT NULL DEFAULT 'round' CHECK (rounding IN ('none', 'round', 'ceil', 'floor')),
+    rounding VARCHAR(200) NOT NULL DEFAULT 'round' CHECK (rounding IN ('none', 'round', 'ceil', 'floor', 'half_up', 'half_even', 'toward_zero', 'away_from_zero')),
     exemption_reason TEXT,
     external_tax_system VARCHAR(60),
     description TEXT,

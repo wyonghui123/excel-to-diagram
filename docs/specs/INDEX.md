@@ -1,12 +1,14 @@
 # docs/specs 索引
 
 > **由 `scripts/gen_specs_index.py` 生成，请勿手工编辑。**
-> 共 651 篇 / 45 个分组；日期取自最近一次提交（不可用时退回文件 mtime），行数取自当前文件，状态取自正文「状态：」行。
+> 共 652 篇 / 45 个分组；日期取自最近一次提交（不可用时退回文件 mtime），行数取自当前文件，状态取自正文「状态：」行。
 > 校验：`python scripts/gen_specs_index.py --check`（不一致时重新生成即可）。
 
-## （根目录） (515)
+## （根目录） (516)
 
-- [研究：PLM effectivity 与 EBOM↔MBOM 对账 —— 头部产品对标（2026-12-28）](research-plm-effectivity-mbom-head-products-2026-12-28.md) · 254 行 · 2026-12-28
+- [Spec：定价与金额计算层统一收口（Decimal 真源 / 舍入 / 币种 / 税额 / 分摊）](spec-pricing-amount-layer-2026-12-28.md) · 1656 行 · 2026-12-29
+- [Spec：配置与 effectivity 深度（D5）及 EBOM↔MBOM 双结构对账（D2）细化](spec-plm-config-effectivity-mbom-recon-2026-12-06.md) — 待确认 · 760 行 · 2026-12-29
+- [研究：PLM effectivity 与 EBOM↔MBOM 对账 —— 头部产品对标（2026-12-28）](research-plm-effectivity-mbom-head-products-2026-12-28.md) · 254 行 · 2026-12-29
 - [领域事务/业务流程级 BO 层单一事实收口规格（DTBO，v1，2026-12-24）](spec-domain-transaction-bo-ssot-2026-12-24.md) · 1785 行 · 2026-12-27
 - [平台流程/任务/案例/事件对象模型单一事实规格（PTOM，v1，2026-12-24）](spec-platform-task-case-workflow-model-2026-12-24.md) · 2109 行 · 2026-12-26
 - [平台分层与业务域轴细化 Spec（域清单补全 + 前端分层）](spec-platform-layering-domain-axis-refinement-2026-12-04.md) · 1016 行 · 2026-12-26
@@ -152,7 +154,6 @@
 - [HCM 员工自助与审批门户：实现任务分解](tasks-hcm-self-service-portal-2026-12-09.md) · 325 行 · 2026-12-10
 - [HCM 权限投影与席位绑定：实现任务分解](tasks-hcm-permission-projection-2026-12-08.md) · 655 行 · 2026-12-10
 - [研究：项目类型的四层对象模型（商务层 / 履约层 / 主数据层 / 结构配置层）](spec-project-type-object-model-research-2026-10-31.md) · 319 行 · 2026-12-10
-- [Spec：配置与 effectivity 深度（D5）及 EBOM↔MBOM 双结构对账（D2）细化](spec-plm-config-effectivity-mbom-recon-2026-12-06.md) — 待确认 · 760 行 · 2026-12-10
 - [HCM 员工自助与审批门户：实施规格](spec-hcm-employee-self-service-portal-2026-12-09.md) · 524 行 · 2026-12-10
 - [Workday 考勤深研：Time Tracking / Absence / Scheduling](research-workday-attendance-2026-12-10.md) · 445 行 · 2026-12-10
 - [PLM 头部产品能力对比研究](research-plm-leaders-capabilities-2026-12-06.md) · 300 行 · 2026-12-10

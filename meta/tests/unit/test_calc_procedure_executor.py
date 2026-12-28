@@ -9,6 +9,7 @@ FR-007（多层累加）、C5（步骤须带类型）、NFR-002（禁 eval）。
 """
 import os
 import sys
+from decimal import Decimal
 
 import pytest
 
@@ -298,7 +299,9 @@ class Test回放:
         r = execute([{"seq": 1, "element_type": "list_price",
                       "params": {"rate": 100}}], base=2.0)
         json.dumps(r["step_results"])          # 不抛异常即通过
-        assert r["step_results"][0]["amount"] == 200.0
+        # [WP2] 步骤金额以 trace 字符串输出（Decimal 精度不丢）
+        assert r["step_results"][0]["amount"] == "200.0"
+        assert r["step_results"][0]["trace"] == []
 
     def test_initial_state_visible_to_operators(self):
         """查表结果（FR-004 输出）可作为 initial_state 喂给 FR-005"""
@@ -310,5 +313,94 @@ class Test回放:
 
     def test_empty_steps_returns_zero(self):
         r = execute([], base=10.0)
-        assert r["amount"] == 0.0
+        assert r["amount"] == 0
         assert r["step_results"] == []
+
+
+class TestWP2Decimal精确与审计trace:
+    """WP2 · FR-008/FR-009：Decimal 精确计算、公式白名单与 round trace。"""
+
+    def test_decimal_arithmetic_avoids_binary_float_error(self):
+        r = execute([
+            {"seq": 1, "element_type": "formula",
+             "params": {"expr": "a + b"}},
+        ], initial_state={"a": 0.1, "b": 0.2})
+        assert r["amount"] == Decimal("0.3")
+        assert r["step_results"][0]["amount"] == "0.3"
+
+    def test_formula_division_by_zero_raises(self):
+        with pytest.raises(CalculationError, match="除零"):
+            execute([{"seq": 1, "element_type": "formula",
+                      "params": {"expr": "a / b"}}],
+                    initial_state={"a": 1, "b": 0})
+
+    def test_formula_rejects_unknown_variable_and_node(self):
+        with pytest.raises(CalculationError, match="变量不在白名单"):
+            execute([{"seq": 1, "element_type": "formula",
+                      "params": {"expr": "x + 1"}}])
+        with pytest.raises(CalculationError, match="仅支持四则运算"):
+            execute([{"seq": 1, "element_type": "formula",
+                      "params": {"expr": "a ** 2"}}],
+                    initial_state={"a": 2})
+        with pytest.raises(CalculationError, match="不支持的语法节点"):
+            execute([{"seq": 1, "element_type": "formula",
+                      "params": {"expr": "-a"}}],
+                    initial_state={"a": 2})
+
+    def test_formula_rejects_illegal_characters(self):
+        with pytest.raises(CalculationError, match="表达式含非法字符"):
+            execute([{"seq": 1, "element_type": "formula",
+                      "params": {"expr": "a; b"}}],
+                    initial_state={"a": 1})
+
+    def test_round_strict_mode_priority_and_default(self, monkeypatch):
+        monkeypatch.setenv("AMOUNT_ROUNDING_STRICT", "1")
+        # pricing_period 为第三优先级
+        r = execute([{
+            "seq": 1, "element_type": "round",
+            "pricing_period_rounding": "floor",
+            "params": {"digits": 2, "value": 10.005},
+        }], base=10.005)
+        assert r["state"]["rounded"] == Decimal("10.00")
+        assert r["trace"][-1]["source"] == "pricing_period"
+        # 全部缺省 → 严格默认 half_up
+        r2 = execute([{
+            "seq": 1, "element_type": "round",
+            "params": {"digits": 2, "value": 10.005},
+        }], base=10.005)
+        assert r2["state"]["rounded"] == Decimal("10.01")
+        assert r2["trace"][-1]["source"] == "default"
+        assert r2["trace"][-1]["rounding"] == "half_up"
+
+    def test_round_strict_mode_rejects_legacy_alias(self, monkeypatch):
+        monkeypatch.setenv("AMOUNT_ROUNDING_STRICT", "1")
+        with pytest.raises(CalculationError, match="取整方式非法"):
+            execute([{
+                "seq": 1, "element_type": "round",
+                "params": {"mode": "round", "digits": 2, "value": 1.005},
+            }], base=1.005)
+
+    def test_round_trace_contains_required_fields(self):
+        r = execute([{
+            "seq": 1, "element_type": "round",
+            "params": {"mode": "half_up", "digits": 2, "value": 1.005},
+        }], base=1.005)
+        entry = r["trace"][-1]
+        assert entry["seq"] == 1
+        assert entry["element_type"] == "round"
+        assert entry["input"] == "1.005"
+        assert entry["output"] == "1.01"
+        assert entry["scale"] == 2
+        assert entry["mode"] == "half_up"
+        assert entry["source"] == "params"
+
+    def test_step_results_include_running_net_trace_string(self):
+        r = execute([
+            {"seq": 1, "element_type": "list_price",
+             "params": {"rate": 0.1}},
+            {"seq": 2, "element_type": "list_price",
+             "params": {"rate": 0.2}},
+        ], base=1)
+        assert r["amount"] == Decimal("0.3")
+        assert r["step_results"][0]["running_net_amount"] == "0.1"
+        assert r["step_results"][1]["running_net_amount"] == "0.3"

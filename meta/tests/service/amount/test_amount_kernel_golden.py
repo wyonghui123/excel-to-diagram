@@ -22,7 +22,13 @@ import pytest
 
 pytestmark = pytest.mark.unit
 
-from meta.core.amount_kernel import AmountError, compute_line, rollup
+from meta.core.amount_kernel import (
+    AmountError,
+    allocate,
+    compute_line,
+    compute_line_dual_run,
+    rollup,
+)
 from meta.services.customer_invoice.amount_mixin import InvoiceAmountMixin
 from meta.services.sales_order_amount_service import compute_line_amounts
 
@@ -197,7 +203,7 @@ def test_rollup_matches_so_header_amounts():
     (dict(decimals='abc'), 'AMOUNT_DECIMALS_INVALID'),
     (dict(decimals=9), 'AMOUNT_DECIMALS_INVALID'),
     (dict(decimals=-1), 'AMOUNT_DECIMALS_INVALID'),
-    (dict(tax_rounding='half_even'), 'AMOUNT_ROUNDING_INVALID'),
+    (dict(tax_rounding='up'), 'AMOUNT_ROUNDING_INVALID'),
     (dict(qty='abc'), 'AMOUNT_NOT_NUMERIC'),
 ])
 def test_compute_line_rejects_invalid_input(kwargs, rule):
@@ -220,3 +226,194 @@ def test_amount_error_is_value_error_not_validation_failed():
     from meta.core.exceptions import ValidationFailedError
     assert issubclass(AmountError, ValueError)
     assert not issubclass(AmountError, ValidationFailedError)
+
+
+class TestInclusiveV2Formula:
+    """FR-015 / ADR-06：含税 v2 公式（net_adjustment + tax_rounding）。"""
+
+    def test_v2_applies_net_adjustment(self):
+        values = compute_line(
+            D('1'), D('100'), tax_rate=D('13'), tax_mode='inclusive',
+            decimals=2, rounding='round', tax_rounding='round',
+            net_adjustment=D('11.30'), formula_version='v2')
+        assert values == {
+            'line_amount': D('100.00'),
+            'discount_amount': D('0.00'),
+            'net_amount': D('98.50'),
+            'tax_amount': D('12.80'),
+            'gross_amount': D('111.30'),
+        }
+
+    def test_v1_ignores_net_adjustment_for_compat(self):
+        values = compute_line(
+            D('1'), D('100'), tax_rate=D('13'), tax_mode='inclusive',
+            decimals=2, rounding='round', tax_rounding='round',
+            net_adjustment=D('11.30'), formula_version='v1')
+        assert values['gross_amount'] == D('100.00')
+        assert values['net_amount'] == D('88.50')
+        assert values['tax_amount'] == D('11.50')
+
+    def test_v2_tax_rounding_ceil(self):
+        values = compute_line(
+            D('1'), D('100'), tax_rate=D('13'), tax_mode='inclusive',
+            decimals=2, rounding='round', tax_rounding='ceil',
+            formula_version='v2')
+        assert values['gross_amount'] == D('100.00')
+        assert values['tax_amount'] == D('11.51')
+        assert values['net_amount'] == D('88.49')
+
+    def test_v2_respects_discount_pct(self):
+        values = compute_line(
+            D('2'), D('100'), discount_pct=D('10'), tax_rate=D('13'),
+            tax_mode='inclusive', decimals=2, rounding='round',
+            formula_version='v2')
+        # line 200, discount 20, gross_base 180, tax R(180*13/113)=20.71
+        assert values['line_amount'] == D('200.00')
+        assert values['discount_amount'] == D('20.00')
+        assert values['gross_amount'] == D('180.00')
+        assert values['tax_amount'] == D('20.71')
+        assert values['net_amount'] == D('159.29')
+
+    def test_invalid_formula_version_rejected(self):
+        with pytest.raises(AmountError) as error:
+            compute_line(D('1'), D('100'), tax_rate=D('13'),
+                         tax_mode='inclusive', formula_version='v3')
+        assert error.value.rule == 'AMOUNT_FORMULA_VERSION_INVALID'
+
+
+class TestDualRunReport:
+    """FR-017：双跑差异报告结构可断言，且不改变返回值。"""
+
+    def _clean(self, monkeypatch):
+        for name in ('AMOUNT_INCLUSIVE_TAX_FIRST', 'AMOUNT_DUAL_RUN',
+                     'AMOUNT_ROUNDING_STRICT'):
+            monkeypatch.delenv(name, raising=False)
+
+    def test_report_structure(self, monkeypatch):
+        self._clean(monkeypatch)
+        report = compute_line_dual_run(
+            D('1'), D('100'), tax_rate=D('13'), tax_mode='inclusive',
+            decimals=2, rounding='round', tax_rounding='round',
+            net_adjustment=D('11.30'), trace_id='line:9')
+        assert report['trace_id'] == 'line:9'
+        assert report['active_formula_version'] == 'v1'
+        assert report['has_diff'] is True
+        assert report['changed_keys'] == [
+            'gross_amount', 'net_amount', 'tax_amount']
+        assert report['v1']['net_amount'] == '88.50'
+        assert report['v2']['net_amount'] == '98.50'
+        assert report['diff']['gross_amount'] == {
+            'v1': '100.00', 'v2': '111.30', 'delta': '11.30'}
+        assert report['inputs']['tax_rate'] == '13'
+        assert report['inputs']['net_adjustment'] == '11.30'
+
+    def test_dual_run_flag_logs_without_changing_result(
+            self, monkeypatch, caplog):
+        self._clean(monkeypatch)
+        monkeypatch.setenv('AMOUNT_DUAL_RUN', '1')
+        with caplog.at_level('WARNING'):
+            values = compute_line(
+                D('1'), D('100'), tax_rate=D('13'), tax_mode='inclusive',
+                decimals=2, rounding='round', net_adjustment=D('11.30'),
+                trace_id='line:9')
+        # 默认 formula v1，双跑只记录差异不改变返回值
+        assert values['net_amount'] == D('88.50')
+        messages = [r.message for r in caplog.records]
+        assert any('[amount_dual_run]' in message for message in messages)
+        assert any('"trace_id": "line:9"' in message for message in messages)
+
+    def test_inclusive_tax_first_switch_selects_v2(self, monkeypatch):
+        self._clean(monkeypatch)
+        monkeypatch.setenv('AMOUNT_INCLUSIVE_TAX_FIRST', '1')
+        values = compute_line(
+            D('1'), D('100'), tax_rate=D('13'), tax_mode='inclusive',
+            decimals=2, rounding='round', net_adjustment=D('11.30'))
+        assert values['net_amount'] == D('98.50')
+        assert values['gross_amount'] == D('111.30')
+
+
+class TestAllocateADR11:
+    """FR-015 / ADR-11：统一分摊算法不变量。"""
+
+    def test_positive_tail_order(self):
+        assert allocate(D('100'), [1, 1, 1]) == [
+            D('33.34'), D('33.33'), D('33.33')]
+
+    def test_negative_sign_aware_tail(self):
+        result = allocate(D('-100'), [1, 1, 1])
+        assert result == [D('-33.34'), D('-33.33'), D('-33.33')]
+        assert sum(result) == D('-100')
+
+    def test_fractional_part_absolute_desc(self):
+        # 10 / 6 份额 → 1.666 / 3.333 / 5.000，余 1 分补小数部分最大者
+        assert allocate(D('10'), [1, 2, 3]) == [
+            D('1.67'), D('3.33'), D('5.00')]
+        assert allocate(D('-10'), [1, 2, 3]) == [
+            D('-1.67'), D('-3.33'), D('-5.00')]
+
+    def test_zero_weight_row_receives_zero(self):
+        assert allocate(D('100'), [1, 0, 2]) == [
+            D('33.33'), D('0.00'), D('66.67')]
+
+    def test_zero_total_returns_zeros(self):
+        values = allocate(D('0'), [1, 2])
+        assert values == [D('0.00'), D('0.00')]
+        assert sum(values) == D('0')
+
+    def test_rounding_option_controls_total_quantize(self):
+        assert allocate(D('10.4'), [1, 1], decimals=0, rounding='ceil') == [
+            D('6'), D('5')]
+
+    def test_all_zero_weights_rejected(self):
+        with pytest.raises(AmountError) as error:
+            allocate(D('100'), [0, 0])
+        assert error.value.rule == 'AMOUNT_ALLOCATION_WEIGHT_ZERO'
+
+    def test_negative_weight_rejected(self):
+        with pytest.raises(AmountError) as error:
+            allocate(D('100'), [1, -1])
+        assert error.value.rule == 'AMOUNT_WEIGHT_INVALID'
+
+    @pytest.mark.parametrize('bad', [float('nan'), float('inf'),
+                                     Decimal('NaN'), Decimal('-Infinity')])
+    def test_non_finite_rejected(self, bad):
+        with pytest.raises(AmountError):
+            allocate(bad, [1, 1])
+        with pytest.raises(AmountError):
+            allocate(D('100'), [1, bad])
+
+    def test_invalid_decimals_rejected(self):
+        with pytest.raises(AmountError) as error:
+            allocate(D('100'), [1], decimals=9)
+        assert error.value.rule == 'AMOUNT_DECIMALS_INVALID'
+
+
+def test_compute_line_amounts_discount_pct_and_header_adjustment():
+    """FR-016：行折扣走 discount_pct，net_adjustment 仅含抬头调整。"""
+    values = compute_line_amounts(
+        qty=D('1'), unit_price=D('100'), discount_pct=D('10'),
+        net_adjustment=D('-5'), tax_rate_percent=D('13'),
+        tax_rounding='round', decimals=2)
+    assert values['line_amount'] == D('100.00')
+    assert values['discount_amount'] == D('10.00')
+    assert values['net_amount'] == D('85.00')
+    assert values['tax_amount'] == D('11.05')
+    assert values['gross_amount'] == D('96.05')
+
+
+def test_tax_rounding_strict_switch(monkeypatch, caplog):
+    """FR-016：税码非法舍入——兼容期 WARNING 回落，严格期抛 AmountError。"""
+    monkeypatch.delenv('AMOUNT_ROUNDING_STRICT', raising=False)
+    with caplog.at_level('WARNING'):
+        values = compute_line_amounts(
+            qty=D('1'), unit_price=D('100'), tax_rate_percent=D('13'),
+            tax_rounding='bankers', decimals=2)
+    assert values['tax_amount'] == D('13.00')
+    assert any('回落' in record.message for record in caplog.records)
+
+    monkeypatch.setenv('AMOUNT_ROUNDING_STRICT', '1')
+    with pytest.raises(AmountError) as error:
+        compute_line_amounts(
+            qty=D('1'), unit_price=D('100'), tax_rate_percent=D('13'),
+            tax_rounding='bankers', decimals=2)
+    assert error.value.rule == 'AMOUNT_ROUNDING_INVALID'

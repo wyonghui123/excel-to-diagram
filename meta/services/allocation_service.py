@@ -101,11 +101,11 @@ def _to_decimal(value: Any) -> Decimal:
 
 def plan(total: Any, weights: Sequence[Any], scale: int = 2,
          rounding: str = 'none') -> List[Decimal]:
-    """按权重把 total 精确划分为 N 份 (最大余数法)。
+    """按权重把 total 精确划分为 N 份 (ADR-11 统一分摊算法)。
 
     Args:
         total: 待分配总额 (int / float / str / Decimal), 允许为负 (红字/冲销)
-        weights: N 个正权重, 与目标行一一对应
+        weights: N 个非负权重（允许 0 权重，权重和须 > 0），与目标行一一对应
         scale: 小数位数 (默认 2, 即分)
         rounding: 取整方式（`allocation_rule.rounding`）：
             `none`（默认，= 原行为，`ROUND_HALF_UP`）/ `round`（同上，显式）
@@ -121,7 +121,7 @@ def plan(total: Any, weights: Sequence[Any], scale: int = 2,
         但与传入的未取整源值可能相差 ≤1 个最小单位。
 
     Raises:
-        AllocationError: weights 为空 / 含非正权重 / scale 为负 /
+        AllocationError: weights 为空 / 含负权重 / 权重和为 0 / scale 为负 /
             数值非法 / rounding 非法
     """
     # 算法已下沉到 meta/core/amount_kernel.allocate（与行金额 / 汇总同居 L0），

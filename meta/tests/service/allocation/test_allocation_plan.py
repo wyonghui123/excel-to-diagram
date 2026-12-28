@@ -60,9 +60,16 @@ class TestSplitAmount:
     def test_matches_plan(self):
         assert split_amount('100', ['3', '7'], decimals=2) == plan('100', ['3', '7'])
 
+    def test_zero_weight_row_gets_zero(self):
+        """ADR-11：允许 0 权重，该行分配值恒为 0，其余行守恒。"""
+        assert plan(100, [1, 0, 2]) == [
+            Decimal('33.33'), Decimal('0.00'), Decimal('66.67'),
+        ]
+
     def test_invalid_weight_raises(self):
+        """全 0 权重（权重和 = 0）拒绝。"""
         with pytest.raises(AllocationError):
-            split_amount(100, [0, 1])
+            split_amount(100, [0, 0])
 
 
 class TestPlanConservation:
@@ -80,10 +87,10 @@ class TestPlanConservation:
         assert sum(result) == Decimal(str(total))
 
     def test_negative_total(self):
-        """负总额 (红字/冲销) 同样守恒, 余数补给序号靠前的行。"""
+        """ADR-11：负总额向零截断，余数补负单位；小数部分相同按序号升序。"""
         result = plan(-100, [1, 1, 1])
         assert sum(result) == Decimal('-100')
-        assert result == [Decimal('-33.33'), Decimal('-33.33'), Decimal('-33.34')]
+        assert result == [Decimal('-33.34'), Decimal('-33.33'), Decimal('-33.33')]
 
     def test_no_float_drift(self):
         """0.1 三分 → 0.04/0.03/0.03, 用二进制浮点无法精确守恒。"""
@@ -98,8 +105,14 @@ class TestPlanValidation:
             plan(100, [])
 
     def test_zero_weight(self):
+        """ADR-11：允许 0 权重（该行得 0），仅权重和为 0 才报错。"""
+        assert plan(100, [1, 0, 2]) == [
+            Decimal('33.33'), Decimal('0.00'), Decimal('66.67'),
+        ]
+
+    def test_all_zero_weights(self):
         with pytest.raises(AllocationError):
-            plan(100, [1, 0, 2])
+            plan(100, [0, 0])
 
     def test_negative_weight(self):
         with pytest.raises(AllocationError):

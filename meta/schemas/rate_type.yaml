@@ -227,7 +227,7 @@ fields:
     #   本字段只管**方向**，不承载精度。空 = 不取整。
     # [D 2026-10-27] 本字段的消费方 = 定价过程 `round` 步骤的**回落值**
     #   （步骤 params.mode 缺省时按本字段执行；显式给出时以参数为准）。
-    description: 取整方式（none / round / ceil / floor），空 = 不取整；定价 round 步骤缺省按本字段执行；精度取币种 decimal_places
+    description: 取整方式（none / round / ceil / floor / half_up / half_even / toward_zero / away_from_zero），空 = 不取整；定价 round 步骤缺省按本字段执行；精度取币种 decimal_places
     enum_values:
       - value: none
         label: 不取整
@@ -241,6 +241,18 @@ fields:
       - value: floor
         label: 向下取整
         color: info
+      - value: half_up
+        label: 四舍五入（half-up）
+        color: primary
+      - value: half_even
+        label: 银行家舍入（half-even）
+        color: info
+      - value: toward_zero
+        label: 向零截断
+        color: info
+      - value: away_from_zero
+        label: 远离零进位
+        color: warning
     # [D 2026-10-27] 双轨: 内联 enum_values 作静态回退; value_help 指向平台字典
     #   rounding_mode 作动态真源（先例 party_relation.yaml role）。
     value_help:

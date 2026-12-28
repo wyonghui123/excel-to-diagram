@@ -7,11 +7,11 @@
 from __future__ import annotations
 
 import json
-from decimal import Decimal, ROUND_HALF_UP
 from typing import Any, Dict, List, Optional
 
 from meta.core.coercion import now_iso
 from meta.core.event_outbox import emit_platform_event
+from meta.core.rounding import normalize_decimals, round_by_mode
 from meta.core.tenant_context import current_tenant_id
 from meta.core.tenant_sql_guard import apply_tenant_scope
 
@@ -202,13 +202,15 @@ def get_param(ds, code: str, default: Any = None) -> Any:
 
 
 def round_money(value: Any, places: int = 2) -> float:
-    """ROUND_HALF_UP 舍入（避免 float banker's rounding）。"""
+    """统一金额舍入（委托 rounding SSOT，默认 half_up；非法输入宽容回落 0.0）。"""
     try:
-        dec = Decimal(str(value if value is not None else 0))
+        dec = round_by_mode(
+            value if value is not None else 0,
+            normalize_decimals(places if places else 2),
+            'half_up')
+        return float(dec)
     except Exception:
-        dec = Decimal('0')
-    quant = Decimal('1').scaleb(-int(places or 2))
-    return float(dec.quantize(quant, rounding=ROUND_HALF_UP))
+        return 0.0
 
 
 def today_iso() -> str:

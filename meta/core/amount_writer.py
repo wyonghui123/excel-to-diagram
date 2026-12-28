@@ -26,11 +26,19 @@ from decimal import Decimal
 from typing import Any, Dict, Optional
 
 from meta.core.amount_errors import SalesOrderAmountError
-from meta.core.amount_kernel import compute_line
-from meta.core.coercion import as_decimal
+from meta.core.amount_kernel import AmountError, compute_line
+from meta.core.amount_types import (
+    MoneyContext,
+    resolve_amount_flags,
+    to_storage_number,
+)
+from meta.core.coercion import as_bool, as_decimal
+from meta.core.currency_convert import resolve_currency_meta
+from meta.core.tax_rate_resolver import TaxRateMissingError
 from meta.core.tenant_sql_guard import tenant_scoped_query
 from meta.core.rounding import (
     DEFAULT_AMOUNT_DECIMALS,
+    MAX_AMOUNT_DECIMALS,
     is_valid_rounding_mode,
     round_by_mode,
 )
@@ -51,32 +59,45 @@ def _round(value: Decimal, decimals: int) -> Decimal:
     return round_by_mode(value, decimals, 'round')
 
 
+def _resolve_tax_rounding(mode: Any) -> str:
+    """税码舍入模式：严格开关开启时非法值抛错，否则 WARNING 兼容回落。
+
+    兼容期保持旧行为（不中断计算，Spec FR-009 / NFR-003）；
+    `AMOUNT_ROUNDING_STRICT=1` 时按 FR-016 抛 `AmountError`。
+    """
+    if mode in (None, ''):
+        return 'half_up'
+    if is_valid_rounding_mode(mode):
+        return str(mode).strip().lower()
+    if resolve_amount_flags().rounding_strict:
+        raise AmountError(
+            '税码舍入方式非法: %r' % (mode,),
+            rule='AMOUNT_ROUNDING_INVALID',
+            details={'field': 'tax_rounding', 'value': repr(mode)})
+    logger.warning(
+        '[sales_order_amount] tax_code.rounding 非法值 %r，回落为 half-up', mode)
+    return 'half_up'
+
+
 def _round_tax(value: Decimal, decimals: int, mode: Optional[str]) -> Decimal:
     """税额舍入：方向按税码的 `tax_code.rounding`，精度按币种。
 
-    非法值 → 回落 ROUND_HALF_UP + WARNING（不中断计算，Spec FR-009 / NFR-003）；
-    VI 直录税额容差校验复用本函数。
+    非法值 → 兼容期回落 ROUND_HALF_UP + WARNING；严格期抛 `AmountError`
+    （Spec FR-009 / NFR-003 / FR-016）；VI 直录税额容差校验复用本函数。
     """
-    if mode not in (None, '') and not is_valid_rounding_mode(mode):
-        logger.warning(
-            '[sales_order_amount] tax_code.rounding 非法值 %r，回落为 half-up', mode)
-    return round_by_mode(value, decimals, mode)
+    return round_by_mode(value, decimals, _resolve_tax_rounding(mode))
 
 
 def _as_float(value: Any) -> Optional[float]:
-    """落库参数：sqlite3 不接受 Decimal，统一转 float（列本身是 REAL）。"""
-    return None if value is None else float(value)
+    """落库参数：sqlite3 不接受 Decimal，统一走存储边界转换（列本身是 REAL）。"""
+    if value is None:
+        return None
+    return to_storage_number(value, backend='sqlite')
 
 
 def _truthy(value: Any) -> bool:
-    """轻量布尔判定：兼容 0/1、'0'/'1'、'true'/'false' 与 None。"""
-    if value is None or value is False:
-        return False
-    if isinstance(value, str):
-        return value.strip().lower() not in ('', '0', 'false', 'no', 'n', 'none')
-    if isinstance(value, (int, float, Decimal)):
-        return value != 0
-    return bool(value)
+    """布尔判定（历史 core helper，委托 coercion.as_bool 统一口径）。"""
+    return as_bool(value)
 
 
 def compute_line_amounts(*, qty: Decimal, unit_price: Decimal,
@@ -88,7 +109,9 @@ def compute_line_amounts(*, qty: Decimal, unit_price: Decimal,
                          net_adjustment: Decimal = _ZERO,
                          declared_tax_amount: Optional[Decimal] = None,
                          tax_mode: Any = None,
-                         tax_tolerance: Any = None) -> Dict[str, Any]:
+                         tax_tolerance: Any = None,
+                         discount_pct: Any = 0,
+                         trace_id: Optional[str] = None) -> Dict[str, Any]:
     """行金额适配层 —— 算术统一委托 `core.amount_kernel.compute_line`。
 
     本函数保留原签名与返回键（含 `tax_base_amount` 别名），供 SO / PO / VI /
@@ -105,18 +128,17 @@ def compute_line_amounts(*, qty: Decimal, unit_price: Decimal,
     VI 子类在路径 A 且 `tax_mode='line_direct'` 时校验并采用直录税额。
     """
     inclusive = _truthy(price_includes_tax) and tax_rate_percent is not None
-    # 非法舍入方式回落 half-up + WARNING（不进内核报错，Spec FR-009 / NFR-003）
-    if tax_rounding not in (None, '') and not is_valid_rounding_mode(tax_rounding):
-        logger.warning(
-            '[sales_order_amount] tax_code.rounding 非法值 %r，回落为 half-up',
-            tax_rounding)
-        tax_rounding = 'round'
+    if tax_rounding not in (None, ''):
+        tax_rounding = _resolve_tax_rounding(tax_rounding)
     values = compute_line(
-        qty, unit_price, tax_rate=tax_rate_percent,
+        qty, unit_price, discount_pct=discount_pct,
+        tax_rate=tax_rate_percent,
         tax_mode='inclusive' if inclusive else 'exclusive',
         decimals=decimals, rounding='round', tax_rounding=tax_rounding,
-        sign=sign, net_adjustment=net_adjustment)
+        sign=sign, net_adjustment=net_adjustment, trace_id=trace_id)
     return {
+        'line_amount': values['line_amount'],
+        'discount_amount': values['discount_amount'],
         'net_amount': values['net_amount'],
         'tax_base_amount': values['net_amount'],
         'tax_amount': values['tax_amount'],
@@ -176,18 +198,18 @@ class AmountWriter:
 
         qty = _dec(line.get('qty'))
         unit_price = _dec(line.get('unit_price'))
-        # [CPQ T6] 行折扣：按 discount_percent 派生 discount_amount（只读列），
-        # 从行金额中直接扣减，不进入 unit_price，保证报价→订单金额一致。
-        discount_percent = _dec(line.get('discount_percent'))
-        line_discount = _round(
-            qty * unit_price * discount_percent / Decimal('100'), decimals)
 
         tax_rate_percent: Optional[Decimal] = None
         tax_rounding: Optional[str] = None
         tax_code_id = line.get('tax_code_id')
         if tax_code_id not in (None, ''):
-            tax_rate_percent = self._lookup_rate_percent(
-                tax_code_id, order.get('order_date'))
+            try:
+                tax_rate_percent = self._lookup_rate_percent(
+                    tax_code_id, order.get('order_date'))
+            except TaxRateMissingError as exc:
+                raise SalesOrderAmountError(
+                    str(exc), field_name='tax_code_id',
+                    rule='tax_rate_missing') from exc
             if tax_rate_percent is None:
                 raise SalesOrderAmountError(
                     f'税码 {tax_code_id} 在订单日期 {order.get("order_date")} '
@@ -196,27 +218,27 @@ class AmountWriter:
             # [D 2026-10-27] 税额舍入方向按税码配置执行（此前一律 half-up）。
             tax_rounding = self._lookup_tax_rounding(tax_code_id)
 
+        line_id = line.get('id')
         amounts = self._line_amounts(
             qty=qty, unit_price=unit_price,
             price_includes_tax=line.get('price_includes_tax'),
             tax_rate_percent=tax_rate_percent, tax_rounding=tax_rounding,
             decimals=decimals, sign=sign,
-            # 抬头折扣/附加费分摊额由分摊服务写回，这里只叠加，不改 unit_price；
-            # [CPQ T6] 行折扣按单据方向扣减（退货 sign=-1 时减少退货绝对值）
+            # [ADR-10] 行折扣作为独立 discount_pct 入内核，不预计算塞入调整额；
+            # net_adjustment 只表示抬头折扣/附加费分摊额（signed）。
+            discount_pct=line.get('discount_percent'),
             net_adjustment=(_dec(line.get('header_discount_amount'))
-                            + _dec(line.get('header_surcharge_amount'))
-                            - line_discount * sign),
+                            + _dec(line.get('header_surcharge_amount'))),
             # 直录税额扩展（Spec §22.2 / R-VI-30）：SO/PO 加载钩子不返回这两项，
             # 默认实现忽略；VI 子类通过 _load_line / _load_order 提供后启用校验。
             tax_mode=line.get('tax_mode') or order.get('tax_mode'),
             declared_tax_amount=(_dec(line.get('tax_amount'))
                                  if line.get('tax_amount') not in (None, '') else None),
-            tax_tolerance=order.get('tax_tolerance_abs'))
+            tax_tolerance=order.get('tax_tolerance_abs'),
+            trace_id=(f'line:{line_id}' if line_id is not None else None))
         return {
             **amounts,
             'tax_rate_percent': tax_rate_percent,
-            # [CPQ T6] 派生折扣额（落库只读列）
-            'discount_amount': line_discount,
         }
 
     # ---------------- 抬头 ----------------
@@ -259,7 +281,9 @@ class AmountWriter:
                       net_adjustment: Decimal = _ZERO,
                       declared_tax_amount: Optional[Decimal] = None,
                       tax_mode: Any = None,
-                      tax_tolerance: Any = None) -> Dict[str, Any]:
+                      tax_tolerance: Any = None,
+                      discount_pct: Any = 0,
+                      trace_id: Optional[str] = None) -> Dict[str, Any]:
         """行金额算术（委托 `compute_line_amounts`；子类覆写本方法仍生效）。"""
         return compute_line_amounts(
             qty=qty, unit_price=unit_price,
@@ -267,7 +291,8 @@ class AmountWriter:
             tax_rate_percent=tax_rate_percent, tax_rounding=tax_rounding,
             decimals=decimals, sign=sign, net_adjustment=net_adjustment,
             declared_tax_amount=declared_tax_amount,
-            tax_mode=tax_mode, tax_tolerance=tax_tolerance)
+            tax_mode=tax_mode, tax_tolerance=tax_tolerance,
+            discount_pct=discount_pct, trace_id=trace_id)
 
     def net_unit_price(self, *, unit_price: Any,
                        price_includes_tax: Any = None,
@@ -302,23 +327,34 @@ class AmountWriter:
 
     # ---------------- 主数据查询（可覆写，便于单测注入） ----------------
 
-    def _currency_decimals(self, currency_id: Any) -> int:
+    def _money_context(self, currency_id: Any) -> MoneyContext:
+        """币种金额上下文（唯一查询入口：租户作用域 `resolve_currency_meta`）。
+
+        非法/越界精度回落 `DEFAULT_DECIMALS`（旧兼容口径，不中断计算）。
+        """
         if currency_id in (None, ''):
-            return DEFAULT_DECIMALS
+            return MoneyContext(currency_id=currency_id)
         try:
-            rows = tenant_scoped_query(self.ds, 
-                'SELECT decimal_places FROM currencies WHERE id = ?', [currency_id])
-        except Exception as e:
+            meta = resolve_currency_meta(self.ds, currency_id)
+        except Exception as e:  # noqa: BLE001 - 主数据不可用不得阻断金额重算
             logger.warning(f'[sales_order_amount] 读取币种精度失败: {e}')
-            return DEFAULT_DECIMALS
-        if not rows:
-            return DEFAULT_DECIMALS
-        raw = rows[0].get('decimal_places')
+            return MoneyContext(currency_id=currency_id)
+        if not meta:
+            return MoneyContext(currency_id=currency_id)
+        raw = meta.get('decimal_places')
         try:
             decimals = int(raw)
         except (TypeError, ValueError):
-            return DEFAULT_DECIMALS
-        return decimals if 0 <= decimals <= 8 else DEFAULT_DECIMALS
+            decimals = DEFAULT_DECIMALS
+        if decimals < 0 or decimals > MAX_AMOUNT_DECIMALS:
+            decimals = DEFAULT_DECIMALS
+        return MoneyContext(
+            currency_id=meta.get('id') if meta.get('id') is not None else currency_id,
+            currency_code=meta.get('code') or '',
+            decimals=decimals, rounding='half_up', source='currency')
+
+    def _currency_decimals(self, currency_id: Any) -> int:
+        return self._money_context(currency_id).decimals
 
     def _document_category(self, document_type_id: Any) -> Optional[str]:
         if document_type_id in (None, ''):

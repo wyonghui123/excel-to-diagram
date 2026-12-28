@@ -18,18 +18,42 @@
 import json
 import logging
 from datetime import date
-from decimal import Decimal
-from typing import Any, Dict, List, Optional
+from decimal import Decimal, ROUND_HALF_UP
+from typing import Any, Dict, List, Optional, Tuple
 
+from meta.core.amount_kernel import AmountError
+from meta.core.amount_types import (
+    parse_decimal,
+    resolve_amount_flags,
+    to_api_number,
+    to_trace_string,
+)
 from meta.core.calc_procedure_executor import CalculationError
+from meta.core.currency_convert import (
+    INVERSE_RATE_SCALE,
+    resolve_currency_meta,
+    resolve_rate_detail,
+)
 from meta.core.lookup_sequence_validator import normalize_steps
-from meta.core.lookup_resolver import ResolutionError
-from meta.core.rounding import round_by_mode
+from meta.core.lookup_resolver import (
+    RESOLUTION_PRECEDENCE,
+    ResolutionError,
+)
+from meta.core.rounding import (
+    canonical_mode,
+    normalize_decimals,
+    round_by_mode,
+)
+from meta.core.tax_rate_resolver import resolve_tax_context
 from meta.core.tenant_sql_guard import apply_tenant_scope, tenant_condition
 from meta.services.pricing_service import PricingError, PricingService
-from meta.core.coercion import as_float
 
 logger = logging.getLogger(__name__)
+
+#: trace 结构版本（FR-014；additive 字段，旧消费方忽略未知键）
+TRACE_SCHEMA_VERSION = 'amount-trace.v1'
+FORMULA_VERSION_BASE = 'v1'
+FORMULA_VERSION_INCLUSIVE_TAX = 'v2'
 
 # 失败原因码（§3.6）。一律写入 price_trace.reason，不抛异常。
 REASON_NO_DETERMINATION = 'NO_DETERMINATION'
@@ -259,6 +283,7 @@ class PricingDeterminationService:
         exchange_rate: Optional[float] = None,
         exchange_rate_type: Optional[str] = None,
         exchange_rate_date: Any = None,
+        tax_code_id: Any = None,
     ) -> Dict[str, Any]:
         """对一行取价，返回单价与回放留痕（不抛异常）。
 
@@ -266,12 +291,16 @@ class PricingDeterminationService:
         首槽、本行又带客户时，先按客户价查，未命中自然落「物料」次槽；
         客户为空时**跳过**首槽（不构造 `None` 键值），不影响物料兜底。
 
-        【C2 多币种】价目表币种 ≠ 订单币种时，`exchange_rate`（1 订单币种 =
-        exchange_rate 价目表币种）用于把价目表金额折算成订单币种：
-        `amount_order = amount_table / exchange_rate`（2 位 ROUND_HALF_UP），
-        `unit_price` 由折算后金额重算。汇率缺失则返回 CURRENCY_MISMATCH，
-        绝不按 1:1 静默折算。`exchange_rate_type` / `exchange_rate_date` 仅供
-        回放留痕（不参与计算）。
+        【C2 多币种 / WP3】优先 `exchange_rate`（1 订单币种 = exchange_rate
+        价目表币种，调用方覆盖，workflow 显式标记）；否则按「表→单」方向调用
+        `currency_convert.resolve_rate_detail`（支持 direct / inverse，inverse
+        为 1/rate 量化 10 位 HALF_UP）。折算 = 价目表金额 × 换算系数，按订单
+        币种精度（`currencies.decimal_places`，缺表回落 2）HALF_UP。汇率缺失
+        返回 CURRENCY_MISMATCH，绝不按 1:1 静默折算。
+
+        【WP3/FR-011】`persist=True` 只计算一次并落库一次（分离纯计算与持久化）；
+        `persist=False` 不写 `calc_results`/`calc_details`。无候选 / 负净额 /
+        零数量等失败路径不落计算行。
 
         Returns:
             {"pricing_status": "determined"|"failed",
@@ -280,11 +309,43 @@ class PricingDeterminationService:
              "amount": float|None,
              "trace": {...}}
         """
-        qty_num = as_float(qty)
-        if qty_num is None or qty_num <= 0:
-            return self._failed(REASON_ZERO_QTY)
+        flags = self._amount_flags()
+        raw_date = _date_key(price_date)
+        date_fallback = raw_date is None
+        on_date = raw_date or date.today().isoformat()
+        if date_fallback:
+            logger.warning(
+                '[pricing_determination] 缺少业务日期，回落今日: %s', on_date)
+        envelope = self._base_envelope(
+            flags, raw_date, date_fallback,
+            document_type=document_type, document_id=document_id,
+            document_line_id=document_line_id)
+        resolved_rule: Optional[Dict[str, Any]] = None
+
+        def _fail(reason: str, *, trace: Optional[Dict[str, Any]] = None,
+                  error_code: Optional[str] = None,
+                  message: str = '') -> Dict[str, Any]:
+            body = dict(envelope)
+            if trace:
+                body.update(trace)
+            body['error'] = {
+                'code': reason,
+                'error_code': error_code,
+                'message': message or reason,
+            }
+            if error_code:
+                body['error_code'] = error_code
+            return self._failed(reason, rule=resolved_rule, trace=body)
+
+        try:
+            qty_dec = parse_decimal(qty, field='pricing.qty', allow_none=True)
+        except AmountError as exc:
+            return _fail(REASON_ZERO_QTY, error_code=exc.__class__.__name__,
+                         message=str(exc))
+        if qty_dec is None or qty_dec <= 0:
+            return _fail(REASON_ZERO_QTY)
         if item_id is None:
-            return self._failed(REASON_NO_CANDIDATE)
+            return _fail(REASON_NO_CANDIDATE)
 
         resolved = self.resolve(
             sales_org_id=sales_org_id,
@@ -294,9 +355,9 @@ class PricingDeterminationService:
             preferred_rate_table_id=preferred_rate_table_id,
         )
         if (not resolved['matched']
-                and resolved['reason'] == REASON_CURRENCY_MISMATCH
-                and as_float(exchange_rate) is not None):
-            # 币种不符但有可折算汇率：按「允许折算」重解析，照常拿到价目表
+                and resolved['reason'] == REASON_CURRENCY_MISMATCH):
+            # 币种不符：按「允许折算」重解析，照常拿到价目表；
+            # 汇率缺失在下方 FX 解析阶段显式失败（不按 1:1 静默折算）。
             resolved = self.resolve(
                 sales_org_id=sales_org_id,
                 order_type_id=order_type_id,
@@ -305,27 +366,75 @@ class PricingDeterminationService:
                 preferred_rate_table_id=preferred_rate_table_id,
                 allow_currency_conversion=True,
             )
+        resolved_rule = resolved.get('rule')
         if not resolved['matched']:
-            return self._failed(resolved['reason'], rule=resolved.get('rule'))
+            return _fail(resolved['reason'],
+                         error_code=resolved.get('reason'))
 
         table = resolved['rate_table']
-        on_date = _date_key(price_date) or date.today().isoformat()
         table_currency = (table.get('currency') or '').strip().upper()
-        order_currency = (currency or '').strip().upper()
+        order_code_raw = (str(currency).strip()
+                          if currency is not None else '')
+        order_currency = order_code_raw.upper()
+        order_meta = self._currency_meta(
+            currency if currency is not None else order_currency)
+        table_meta = self._currency_meta(table_currency)
+        if order_meta and order_meta.get('code'):
+            order_currency = str(order_meta['code']).strip().upper()
+        if table_meta and table_meta.get('code'):
+            table_currency = str(table_meta['code']).strip().upper()
+
+        amount_scale = normalize_decimals(
+            (order_meta or {}).get('decimal_places'))
+        price_scale = (
+            flags.price_scale_default
+            if flags.price_scale_default is not None else amount_scale)
+
         cross_currency = bool(
             table_currency and order_currency
             and table_currency != order_currency)
-        rate = as_float(exchange_rate)
-        if cross_currency and (rate is None or rate <= 0):
-            # 汇率缺失：不得按 1:1 静默折算（W1-R3 降级保存）
-            return self._failed(REASON_CURRENCY_MISMATCH,
-                                rule=resolved['rule'], trace={
-                                    'rate_table_code': table.get('code'),
-                                    'procedure_code': resolved['procedure_code'],
-                                    'price_currency': table_currency,
-                                   })
-        trace = {
-            'matched_rule_code': (resolved['rule'] or {}).get('code'),
+        fx_trace = None
+        fx_legacy = None
+        conv_rate: Optional[Decimal] = None
+        fx_error_code = None
+        fx_message = ''
+        if cross_currency:
+            (fx_trace, conv_rate, fx_legacy, fx_error_code,
+             fx_message) = self._resolve_fx(
+                table=table, table_currency=table_currency,
+                table_meta=table_meta, order_currency=order_currency,
+                order_meta=order_meta, on_date=on_date,
+                exchange_rate=exchange_rate,
+                exchange_rate_type=exchange_rate_type,
+                exchange_rate_date=exchange_rate_date,
+                flags=flags, amount_scale=amount_scale)
+
+        lookup_trace: Dict[str, Any] = {
+            'rule_code': (resolved_rule or {}).get('code'),
+            'rate_table_code': table.get('code'),
+            'procedure_code': resolved['procedure_code'],
+            'sequence_code': resolved.get('sequence_code'),
+            'candidates': 0,
+            'resolution': RESOLUTION_PRECEDENCE,
+            'group_decisions': [],
+            'hit_ids': [],
+            'weighted': False,
+            'scales': [],
+        }
+        currency_trace: Dict[str, Any] = {
+            'id': (order_meta or {}).get('id'),
+            'code': order_currency or (order_meta or {}).get('code') or None,
+            'decimals': amount_scale,
+            'rounding': 'half_up',
+            'role': 'document',
+            'price_currency': table_currency or None,
+        }
+        envelope['lookup'] = lookup_trace
+        envelope['currency'] = currency_trace
+        envelope['fx'] = fx_trace
+
+        trace: Dict[str, Any] = {
+            'matched_rule_code': (resolved_rule or {}).get('code'),
             'rate_table_code': table.get('code'),
             'procedure_code': resolved['procedure_code'],
             'candidates': 0,
@@ -334,80 +443,206 @@ class PricingDeterminationService:
             'reason': None,
         }
 
+        if cross_currency and conv_rate is None:
+            trace['price_currency'] = table_currency
+            currency_trace['error_code'] = fx_error_code
+            return _fail(REASON_CURRENCY_MISMATCH, trace=trace,
+                         error_code=fx_error_code, message=fx_message)
+
+        tax_trace = self._resolve_tax_for_line(
+            tax_code_id, raw_date, date_fallback)
+        envelope['tax'] = tax_trace
+
         candidates = self.pricing.load_candidates(table['id'], valid_on=on_date)
         trace['candidates'] = len(candidates)
+        lookup_trace['candidates'] = len(candidates)
         if not candidates:
-            return self._failed(REASON_NO_CANDIDATE, rule=resolved['rule'],
-                                trace=trace)
+            return _fail(REASON_NO_CANDIDATE, trace=trace,
+                         error_code=REASON_NO_CANDIDATE)
 
-        common = dict(
-            process_code=resolved['procedure_code'],
-            rate_table_id=table['id'],
-            slot_keys=self._slot_keys(
-                resolved['sequence_code'], item_id, customer_account_id,
-                sales_org_id),
-            base=qty_num,
-            sequence_code=resolved['sequence_code'],
-            document_type=document_type,
-            document_id=document_id,
-            document_line_id=document_line_id,
-            valid_on=on_date,
-        )
+        slot_keys = self._slot_keys(
+            resolved['sequence_code'], item_id, customer_account_id,
+            sales_org_id)
+        use_split = (
+            callable(getattr(self.pricing, 'calculate_line', None))
+            and callable(getattr(self.pricing, 'persist_calculation', None)))
+        hit_ids: List[Any] = []
+        net_dec: Optional[Decimal] = None
+        step_results: List[Dict[str, Any]] = []
+        traces: List[Dict[str, Any]] = []
+        subtotals: Dict[str, Any] = {}
+        calc_trace: List[Dict[str, Any]] = []
+        result_id: Optional[int] = None
         try:
-            # 先干跑：无命中（键不匹配）时不留下 0 元结果行，只写失败原因
-            dry = self.pricing.price_line(persist=False, **common)
-            if not dry['hit_ids']:
-                trace['reason'] = REASON_NO_CANDIDATE
-                return self._failed(REASON_NO_CANDIDATE, rule=resolved['rule'],
-                                    trace=trace)
-            # 【W2-C · R-DSC-1】折扣/附加费算完为负即失败，不落结果行
-            if float(dry['net_amount']) < 0:
-                trace['reason'] = REASON_NEGATIVE_AMOUNT
-                return self._failed(REASON_NEGATIVE_AMOUNT,
-                                    rule=resolved['rule'], trace=trace)
-
-            result = dry
-            if persist and document_id is not None:
-                result = self.pricing.price_line(persist=True, **common)
-        except (PricingError, ResolutionError, CalculationError) as exc:
+            if use_split:
+                calculation = self.pricing.calculate_line(
+                    process_code=resolved['procedure_code'],
+                    rate_table_id=table['id'],
+                    slot_keys=slot_keys,
+                    base=qty_dec,
+                    sequence_code=resolved['sequence_code'],
+                    valid_on=on_date,
+                )
+                hit_ids = list(calculation.hit_ids or [])
+                net_dec = parse_decimal(calculation.net, field='pricing.net')
+                step_results = list(
+                    (calculation.calc or {}).get('step_results') or [])
+                traces = list(calculation.lk_traces or [])
+                subtotals = dict(
+                    (calculation.calc or {}).get('subtotals') or {})
+                calc_trace = list(
+                    (calculation.calc or {}).get('trace') or [])
+                if not hit_ids:
+                    trace['reason'] = REASON_NO_CANDIDATE
+                    trace['hit_ids'] = hit_ids
+                    lookup_trace['hit_ids'] = hit_ids
+                    return _fail(REASON_NO_CANDIDATE, trace=trace,
+                                 error_code=REASON_NO_CANDIDATE)
+                if net_dec < 0:
+                    trace['reason'] = REASON_NEGATIVE_AMOUNT
+                    trace['hit_ids'] = hit_ids
+                    lookup_trace['hit_ids'] = hit_ids
+                    return _fail(REASON_NEGATIVE_AMOUNT, trace=trace,
+                                 error_code=REASON_NEGATIVE_AMOUNT)
+                if persist and document_id is not None:
+                    result_id = self.pricing.persist_calculation(
+                        calculation,
+                        document_type=document_type,
+                        document_id=document_id,
+                        document_line_id=document_line_id,
+                    )
+            else:
+                common = dict(
+                    process_code=resolved['procedure_code'],
+                    rate_table_id=table['id'],
+                    slot_keys=slot_keys,
+                    base=float(qty_dec),
+                    sequence_code=resolved['sequence_code'],
+                    document_type=document_type,
+                    document_id=document_id,
+                    document_line_id=document_line_id,
+                    valid_on=on_date,
+                )
+                # 兼容旧桩：先干跑，命中后再按需持久化（一次真实持久化）
+                dry = self.pricing.price_line(persist=False, **common)
+                hit_ids = list(dry.get('hit_ids') or [])
+                net_dec = parse_decimal(
+                    dry.get('net_amount', 0), field='pricing.net')
+                if not hit_ids:
+                    trace['reason'] = REASON_NO_CANDIDATE
+                    return _fail(REASON_NO_CANDIDATE, trace=trace,
+                                 error_code=REASON_NO_CANDIDATE)
+                if net_dec < 0:
+                    trace['reason'] = REASON_NEGATIVE_AMOUNT
+                    return _fail(REASON_NEGATIVE_AMOUNT, trace=trace,
+                                 error_code=REASON_NEGATIVE_AMOUNT)
+                result = dry
+                if persist and document_id is not None:
+                    result = self.pricing.price_line(persist=True, **common)
+                hit_ids = list(result.get('hit_ids') or hit_ids)
+                net_dec = parse_decimal(
+                    result.get('net_amount', net_dec), field='pricing.net')
+                result_id = result.get('result_id')
+                step_results = list(result.get('step_results') or [])
+                traces = list(result.get('traces') or [])
+                subtotals = dict(result.get('subtotals') or {})
+                calc_trace = list(result.get('trace') or [])
+        except (PricingError, ResolutionError, CalculationError,
+                AmountError) as exc:
             logger.info('[pricing_determination] 取价不可完成：%s', exc)
             trace['reason'] = REASON_NO_CANDIDATE
-            return self._failed(REASON_NO_CANDIDATE, rule=resolved['rule'],
-                                trace=trace)
+            return _fail(REASON_NO_CANDIDATE, trace=trace,
+                         error_code=exc.__class__.__name__,
+                         message=str(exc))
 
-        amount = float(result['net_amount'])
-        trace['hit_ids'] = list(result['hit_ids'])
-        trace['result_id'] = result['result_id']
-        # 【W2-C】行级折扣/附加费汇总（json 内新增两个键，不改表结构）
-        trace.update(self._adjustment_amounts(result.get('step_results') or []))
-        # 【SO Wave3 · B3】把查表留痕的分档信息汇总进 trace（只补传参，不改算法）
-        trace['scales'] = [s for t in (result.get('traces') or [])
-                           for s in (t.get('scales') or [])]
-
+        table_amount_dec = net_dec
         if cross_currency:
-            # 【C2】价目表金额 → 订单币种金额；保留 2 位 ROUND_HALF_UP
-            table_amount = amount
-            amount = float(
-                round_by_mode(Decimal(str(table_amount)) / Decimal(str(rate)), 2, 'round'))
-            trace.update({
-                'exchange_rate': rate,
-                'exchange_rate_type': exchange_rate_type,
-                'exchange_rate_date': _date_key(exchange_rate_date),
-                'currency_converted': True,
-                'price_currency': table_currency,
-                'table_amount': table_amount,
-            })
+            amount_dec = round_by_mode(
+                table_amount_dec * conv_rate, amount_scale, 'half_up')
+            trace.update(fx_legacy or {})
+            trace['table_amount'] = to_api_number(table_amount_dec)
         else:
+            amount_dec = net_dec
             trace['exchange_rate'] = None
 
-        unit_price = float(
-            round_by_mode(Decimal(str(amount)) / Decimal(str(qty_num)), 2, 'round'))
+        unit_price_dec = round_by_mode(
+            amount_dec / qty_dec, price_scale, 'half_up')
+        adjustment_dec = (
+            round_by_mode(qty_dec * unit_price_dec, amount_scale, 'half_up')
+            - amount_dec)
+
+        discount_dec, surcharge_dec = self._adjustment_decimals(step_results)
+        discount_trace = round_by_mode(discount_dec, amount_scale, 'half_up')
+        surcharge_trace = round_by_mode(surcharge_dec, amount_scale, 'half_up')
+        adjustment_amounts = self._adjustment_amounts(
+            step_results, amount_scale)
+
+        tax_amount_dec = None
+        gross_amount_dec = None
+        tax_mode = 'half_up'
+        if (tax_trace and not tax_trace.get('error_code')
+                and tax_trace.get('rate_percent') is not None):
+            tax_mode = canonical_mode(
+                tax_trace.get('rounding'), strict=False,
+                default='half_up') or 'half_up'
+            tax_rate_dec = parse_decimal(
+                tax_trace.get('rate_percent'),
+                field='pricing.tax.rate_percent')
+            tax_amount_dec = round_by_mode(
+                amount_dec * tax_rate_dec / Decimal('100'),
+                amount_scale, tax_mode)
+            gross_amount_dec = amount_dec + tax_amount_dec
+
+        scales = [s for t in traces for s in (t.get('scales') or [])]
+        trace['hit_ids'] = hit_ids
+        trace['result_id'] = result_id
+        trace['reason'] = None
+        trace['scales'] = scales
+        trace.update(adjustment_amounts)
+        lookup_trace['hit_ids'] = hit_ids
+        lookup_trace['scales'] = scales
+
+        calc_steps = [self._step_trace(sr) for sr in step_results]
+        subtotals_trace: Dict[str, Any] = {}
+        for key, value in (subtotals or {}).items():
+            try:
+                subtotals_trace[str(key)] = to_trace_string(
+                    parse_decimal(value, field='pricing.subtotal'))
+            except AmountError:
+                subtotals_trace[str(key)] = str(value)
+
+        envelope['calc'] = {
+            'base': to_trace_string(qty_dec),
+            'steps': calc_steps,
+            'subtotals': subtotals_trace,
+            'trace': calc_trace,
+        }
+        envelope['amounts'] = {
+            'unit_price': to_trace_string(unit_price_dec),
+            'price_scale': price_scale,
+            'price_rounding_adjustment': to_trace_string(adjustment_dec),
+            'line_amount': to_trace_string(amount_dec),
+            'discount_amount': to_trace_string(discount_trace),
+            'surcharge_amount': to_trace_string(surcharge_trace),
+            'net_amount': to_trace_string(amount_dec),
+            'tax_amount': (
+                to_trace_string(tax_amount_dec)
+                if tax_amount_dec is not None else None),
+            'gross_amount': (
+                to_trace_string(gross_amount_dec)
+                if gross_amount_dec is not None else None),
+            'scale': amount_scale,
+            'rounding': 'half_up',
+            'tax_rounding': tax_mode,
+        }
+        final_trace = dict(envelope)
+        final_trace.update(trace)
         return {
             'pricing_status': 'determined',
             'reason': None,
-            'unit_price': unit_price,
-            'amount': amount,
-            'trace': trace,
+            'unit_price': to_api_number(unit_price_dec),
+            'amount': to_api_number(amount_dec),
+            'trace': final_trace,
         }
 
     # ------------------------------------------------------------------
@@ -494,28 +729,312 @@ class PricingDeterminationService:
             return None
         return group_id
 
-    @staticmethod
-    def _adjustment_amounts(step_results: List[Dict[str, Any]]) -> Dict[str, float]:
-        """按步骤的净额变化汇总折扣 / 附加费金额（W2-C）。
+    def _base_envelope(self, flags, raw_date: Optional[str],
+                       date_fallback: bool, *, document_type: str,
+                       document_id: Any,
+                       document_line_id: Any) -> Dict[str, Any]:
+        """构造 `amount-trace.v1` 统一 envelope（§4.3 / FR-014）。"""
+        return {
+            'schema_version': TRACE_SCHEMA_VERSION,
+            'formula_version': (
+                FORMULA_VERSION_INCLUSIVE_TAX
+                if flags.inclusive_tax_first else FORMULA_VERSION_BASE),
+            'flags': flags.as_dict(),
+            'document': {
+                'type': document_type,
+                'id': document_id,
+                'line_id': document_line_id,
+                'business_date': raw_date,
+                'date_fallback': bool(date_fallback),
+            },
+            'currency': None,
+            'fx': None,
+            'tax': None,
+            'lookup': None,
+            'calc': None,
+            'amounts': None,
+            'allocation': None,
+            'promotion': None,
+            'uom': None,
+            'rounding_adjustments': [],
+            'snapshot': None,
+            'diagnostics': {'warnings': []},
+            'error': None,
+        }
 
-        折扣/附加费步骤用 `rolling=true`，其 `running_net_amount` 已是**应用后**
-        的净额，故调整额 = 与上一步净额的差；符号由步骤落在哪一侧决定。
+    def _amount_flags(self):
+        """解析金额开关；控制参数表缺失等异常时回落 env/默认（不阻断取价）。"""
+        try:
+            return resolve_amount_flags(self.ds, strict=False)
+        except Exception as exc:  # noqa: BLE001 - 配置不可用不得阻断取价
+            logger.warning(
+                '[pricing_determination] 金额开关解析失败，回落默认: %s', exc)
+            return resolve_amount_flags(None, strict=False)
+
+    def _currency_meta(self, code_or_id: Any) -> Optional[Dict[str, Any]]:
+        if code_or_id is None or str(code_or_id).strip() == '':
+            return None
+        try:
+            return resolve_currency_meta(self.ds, code_or_id)
+        except Exception as exc:  # noqa: BLE001 - 旧库缺表不阻断取价
+            logger.warning(
+                '[pricing_determination] 币种元数据查询失败(%s): %s',
+                code_or_id, exc)
+            return None
+
+    def _resolve_fx(self, *, table: Dict[str, Any],
+                    table_currency: str, table_meta: Optional[Dict[str, Any]],
+                    order_currency: str,
+                    order_meta: Optional[Dict[str, Any]], on_date: str,
+                    exchange_rate: Any, exchange_rate_type: Optional[str],
+                    exchange_rate_date: Any, flags,
+                    amount_scale: int):
+        """解析跨币种汇率（FR-012）：caller override 优先，否则 resolver。
+
+        Returns:
+            (fx_trace, conv_rate, legacy_trace, error_code, message)
+            `conv_rate` 为「价目表币种 → 订单币种」换算系数（amount × rate）。
         """
-        discount = surcharge = 0.0
-        prev = 0.0
+        legacy_date = _date_key(exchange_rate_date) or on_date
+        base_trace: Dict[str, Any] = {
+            'from_currency': table_currency,
+            'to_currency': order_currency,
+            'rate': None,
+            'direction': None,
+            'rate_type': exchange_rate_type,
+            'rate_date': on_date,
+            'rate_date_policy': flags.rate_date_policy,
+            'valid_from': None,
+            'row_id': None,
+            'target_scale': amount_scale,
+            'rounding': 'half_up',
+            'source': 'resolver',
+            'triangulated': False,
+            'legs': [],
+        }
+
+        # 1) 兼容参数：调用方显式 override（1 订单币种 = exchange_rate 表币种）
+        override_dec: Optional[Decimal] = None
+        if exchange_rate is not None and str(exchange_rate).strip() != '':
+            try:
+                override_dec = parse_decimal(
+                    exchange_rate, field='pricing.exchange_rate',
+                    allow_none=True)
+            except AmountError:
+                override_dec = None
+        if override_dec is not None and override_dec > 0:
+            conv_rate = (Decimal(1) / override_dec).quantize(
+                Decimal(1).scaleb(-INVERSE_RATE_SCALE),
+                rounding=ROUND_HALF_UP)
+            fx_trace = dict(base_trace)
+            fx_trace.update({
+                'rate': to_trace_string(override_dec),
+                'direction': 'caller_override',
+                'rate_type': exchange_rate_type,
+                'rate_date': on_date,
+                'valid_from': None,
+                'row_id': None,
+                'source': 'caller_override',
+                'raw_rate': to_trace_string(override_dec),
+            })
+            fx_legacy = {
+                'exchange_rate': to_api_number(override_dec),
+                'exchange_rate_type': exchange_rate_type,
+                'exchange_rate_date': legacy_date,
+                'currency_converted': True,
+                'price_currency': table_currency,
+            }
+            return fx_trace, conv_rate, fx_legacy, None, ''
+
+        # 2) 统一走 currency_convert（表 → 单，支持 direct / inverse）
+        from_key = (table_meta or {}).get('id') or table_currency or (
+            table or {}).get('currency')
+        to_key = (order_meta or {}).get('id') or order_currency
+        error_code: Optional[str] = None
+        message = ''
+        detail = None
+        try:
+            detail = resolve_rate_detail(
+                self.ds, from_key, to_key, rate_date=on_date)
+        except Exception as exc:  # noqa: BLE001 - 缺表/异常按无汇率降级
+            error_code = exc.__class__.__name__
+            message = str(exc)
+            logger.warning('[pricing_determination] 汇率解析失败: %s', exc)
+        if detail is None and error_code is None:
+            error_code = 'CurrencyRateMissing'
+            message = '缺少汇率: %s -> %s @ %s' % (
+                table_currency, order_currency, on_date)
+        conv_rate: Optional[Decimal] = None
+        if detail is not None:
+            try:
+                conv_rate = parse_decimal(
+                    detail.get('rate'), field='pricing.fx.rate')
+            except AmountError as exc:
+                error_code = exc.__class__.__name__
+                message = str(exc)
+                detail = None
+            if detail is not None and (conv_rate is None or conv_rate <= 0):
+                error_code = 'CurrencyRateMissing'
+                message = '汇率非法: %r' % (detail.get('rate'),)
+                detail = None
+                conv_rate = None
+        if detail is None:
+            fx_trace = dict(base_trace)
+            fx_trace['error_code'] = error_code
+            return fx_trace, None, None, error_code, message
+
+        direction = detail.get('direction')
+        fx_trace = dict(base_trace)
+        fx_trace.update({
+            'rate': to_trace_string(conv_rate),
+            'direction': direction,
+            'rate_type': detail.get('rate_type'),
+            'valid_from': detail.get('valid_from') or None,
+            'row_id': detail.get('row_id'),
+            'source': 'resolver',
+        })
+        if direction == 'inverse':
+            fx_trace['raw_rate'] = to_trace_string(detail.get('raw_rate'))
+            fx_trace['quantized_scale'] = detail.get(
+                'quantized_scale', INVERSE_RATE_SCALE)
+            legacy_rate = detail.get('raw_rate')
+        elif direction == 'same':
+            legacy_rate = Decimal(1)
+        else:
+            legacy_rate = (Decimal(1) / conv_rate).quantize(
+                Decimal(1).scaleb(-INVERSE_RATE_SCALE),
+                rounding=ROUND_HALF_UP)
+        fx_legacy = {
+            'exchange_rate': to_api_number(legacy_rate),
+            'exchange_rate_type': detail.get('rate_type'),
+            'exchange_rate_date': legacy_date,
+            'currency_converted': True,
+            'price_currency': table_currency,
+        }
+        return fx_trace, conv_rate, fx_legacy, None, ''
+
+    def _resolve_tax_for_line(self, tax_code_id: Any, raw_date: Optional[str],
+                              date_fallback: bool) -> Optional[Dict[str, Any]]:
+        """行级税率上下文（FR-013）：无税码返回 None；解析失败降级留痕。"""
+        if tax_code_id in (None, ''):
+            return None
+        try:
+            ctx = resolve_tax_context(self.ds, tax_code_id, raw_date)
+        except Exception as exc:  # noqa: BLE001 - 缺表/异常不阻断取价
+            logger.warning('[pricing_determination] 税率解析失败: %s', exc)
+            return {
+                'tax_code_id': tax_code_id,
+                'tax_rate_id': None,
+                'rate_row_id': None,
+                'rate_percent': None,
+                'effective_from': None,
+                'effective_to': None,
+                'rounding': None,
+                'rounding_level': 'line',
+                'mode': 'exclusive',
+                'on_date': raw_date,
+                'date_fallback': bool(date_fallback),
+                'groups': [],
+                'error_code': exc.__class__.__name__,
+            }
+        if ctx is None:
+            return {
+                'tax_code_id': tax_code_id,
+                'tax_rate_id': None,
+                'rate_row_id': None,
+                'rate_percent': None,
+                'effective_from': None,
+                'effective_to': None,
+                'rounding': None,
+                'rounding_level': 'line',
+                'mode': 'exclusive',
+                'on_date': raw_date,
+                'date_fallback': bool(date_fallback),
+                'groups': [],
+                'error_code': 'TAX_RATE_MISSING',
+            }
+        return {
+            'tax_code_id': tax_code_id,
+            'tax_rate_id': ctx.get('tax_rate_id'),
+            'rate_row_id': ctx.get('tax_rate_id'),
+            'rate_percent': to_trace_string(ctx.get('rate_percent')),
+            'effective_from': ctx.get('effective_from'),
+            'effective_to': ctx.get('effective_to'),
+            'rounding': (
+                canonical_mode(ctx.get('rounding'), strict=False,
+                               default=None) or 'half_up'),
+            'rounding_level': ctx.get('tax_rounding_level') or 'line',
+            'mode': 'exclusive',
+            'on_date': ctx.get('on_date'),
+            'date_fallback': bool(ctx.get('date_fallback')),
+            'groups': [],
+            'error_code': None,
+        }
+
+    @staticmethod
+    def _step_trace(step_result: Dict[str, Any]) -> Dict[str, Any]:
+        """单个计算步骤的 trace 输出（金额统一十进制字符串，FR-014）。"""
+        def _amount(sr: Dict[str, Any], key: str) -> Optional[str]:
+            raw = sr.get(key + '_trace')
+            if raw is None:
+                raw = sr.get(key)
+            if raw is None:
+                return None
+            try:
+                return to_trace_string(parse_decimal(raw, field='pricing.step'))
+            except AmountError:
+                return raw
+        return {
+            'seq': step_result.get('seq'),
+            'element_type': step_result.get('element_type'),
+            'rate_type': step_result.get('rate_type'),
+            'amount': _amount(step_result, 'amount'),
+            'running_net_amount': _amount(
+                step_result, 'running_net_amount'),
+            'subtotal_key': step_result.get('subtotal_key'),
+            'skip_running_price': step_result.get('skip_running_price'),
+            'skipped': bool(step_result.get('skipped')),
+            'skip_reason': step_result.get('skip_reason'),
+        }
+
+    @staticmethod
+    def _adjustment_decimals(
+            step_results: List[Dict[str, Any]]) -> Tuple[Decimal, Decimal]:
+        """按步骤的净额变化计算折扣 / 附加费（Decimal 口径，W2-C）。"""
+        discount = Decimal('0')
+        surcharge = Decimal('0')
+        prev = Decimal('0')
         for sr in step_results:
             if sr.get('skipped'):
                 continue
-            net = float(sr.get('running_net_amount') or 0.0)
+            raw = sr.get('running_net_amount_trace')
+            if raw is None:
+                raw = sr.get('running_net_amount')
+            try:
+                net = parse_decimal(
+                    raw, field='pricing.running_net_amount')
+            except AmountError:
+                net = Decimal('0')
             rate_type = sr.get('rate_type')
             if rate_type == RATE_TYPE_DISCOUNT:
                 discount += prev - net
             elif rate_type == RATE_TYPE_SURCHARGE:
                 surcharge += net - prev
             prev = net
+        return discount, surcharge
+
+    @classmethod
+    def _adjustment_amounts(
+            cls, step_results: List[Dict[str, Any]],
+            decimals: Any = 2) -> Dict[str, float]:
+        """按步骤净额变化汇总折扣 / 附加费金额（W2-C，Decimal 统一舍入）。"""
+        discount, surcharge = cls._adjustment_decimals(step_results)
+        scale = normalize_decimals(decimals)
         return {
-            'discount_amount': round(discount, 2),
-            'surcharge_amount': round(surcharge, 2),
+            'discount_amount': to_api_number(
+                round_by_mode(discount, scale, 'half_up')),
+            'surcharge_amount': to_api_number(
+                round_by_mode(surcharge, scale, 'half_up')),
         }
 
     @staticmethod

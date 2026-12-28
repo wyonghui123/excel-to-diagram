@@ -27,6 +27,8 @@
 import json
 import logging
 import uuid
+from dataclasses import dataclass, field
+from decimal import Decimal
 from typing import Any, Dict, List, Optional
 
 from meta.core.lookup_resolver import (
@@ -46,6 +48,12 @@ from meta.core.tenant_sql_guard import (
     tenant_insert_parts,
 )
 from meta.core.coercion import now_iso
+from meta.core.amount_types import (
+    parse_decimal,
+    to_api_number,
+    to_storage_number,
+    to_trace_string,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -74,27 +82,59 @@ _AMOUNT_CANDIDATES = ("amount", "total_amount", "net_amount", "line_amount")
 
 
 def _to_num(v: Any) -> Optional[float]:
-    """数值列归一：sqlite 可能读回 str / bytes / None，统一成 float 或 None。"""
+    """数值列归一：sqlite 可能读回 str / bytes / None，严格解析为 float 或 None。"""
+    if isinstance(v, (bytes, bytearray)):
+        try:
+            v = bytes(v).decode("utf-8").strip()
+        except UnicodeDecodeError:
+            return None
     if v is None or v == "":
         return None
-    if isinstance(v, (int, float)):
-        return float(v)
     try:
-        return float(v)
-    except (TypeError, ValueError):
+        return float(parse_decimal(v, field="pricing"))
+    except Exception:
         return None
 
 
-def _clamp_condition_value(value: float, lower, upper) -> float:
+def _to_decimal_or_none(value: Any) -> Optional[Decimal]:
+    """宽容 Decimal 归一：空值/非法返回 None（仅用于可选历史字段）。"""
+    if value is None or value == "":
+        return None
+    try:
+        return parse_decimal(value, field="pricing", allow_none=True)
+    except Exception:
+        return None
+
+
+def _as_storage(value: Any) -> Any:
+    """存储边界数值转换：Decimal -> SQLite REAL float（列本身为 REAL）。"""
+    if value is None:
+        return None
+    return to_storage_number(value, backend="sqlite")
+
+
+def _api_value(value: Any) -> Any:
+    """把内部 Decimal 递归转为 API/JSON 兼容数值（float）。"""
+    if isinstance(value, Decimal):
+        return to_api_number(value)
+    if isinstance(value, dict):
+        return {k: _api_value(v) for k, v in value.items()}
+    if isinstance(value, (list, tuple)):
+        return [_api_value(v) for v in value]
+    return value
+
+
+def _clamp_condition_value(value: Any, lower, upper) -> Decimal:
     """按费率类型的条件值上下限裁剪（对标 SAP OVB2 条件上下限）。
 
     空值 = 该侧不设限；两侧都配时先抬到下限、再压到上限。
     """
+    dec = parse_decimal(value, field="pricing.condition")
     if lower not in (None, ""):
-        value = max(value, float(lower))
+        dec = max(dec, parse_decimal(lower, field="pricing.condition.lower"))
     if upper not in (None, ""):
-        value = min(value, float(upper))
-    return value
+        dec = min(dec, parse_decimal(upper, field="pricing.condition.upper"))
+    return dec
 
 
 class PricingError(Exception):
@@ -103,6 +143,50 @@ class PricingError(Exception):
     与内核的 `ResolutionError` / `CalculationError` **并列不兜底**——
     内核错是"配置/候选矛盾"，本异常是"编排层无法完成"（如过程不存在）。
     """
+
+
+@dataclass
+class PricingCalculation:
+    """一次定价计算的完整结果（计算与持久化分离，WP3/FR-011）。"""
+
+    process: Dict[str, Any]
+    base: Decimal
+    net: Decimal
+    calc: Dict[str, Any]
+    lk: Any = None
+    lk_traces: List[Dict[str, Any]] = field(default_factory=list)
+    hit_ids: List[int] = field(default_factory=list)
+    step_lookups: Dict[int, Any] = field(default_factory=dict)
+    valid_on: Optional[str] = None
+
+    def to_api_dict(self, result_id: Optional[int] = None) -> Dict[str, Any]:
+        """API 出口兼容：金额/subtotals/state 转 float，保留 trace 字符串。"""
+        api_steps: List[Dict[str, Any]] = []
+        for sr in self.calc["step_results"]:
+            item = dict(sr)
+            amt_trace = sr.get("amount")
+            run_trace = sr.get("running_net_amount")
+            item["amount_trace"] = amt_trace
+            item["running_net_amount_trace"] = run_trace
+            item["amount"] = (to_api_number(amt_trace)
+                              if amt_trace is not None else None)
+            item["running_net_amount"] = (
+                to_api_number(run_trace) if run_trace is not None else None)
+            api_steps.append(item)
+        return {
+            "amount": to_api_number(self.net),
+            "net_amount": to_api_number(self.net),
+            "subtotals": {
+                k: to_api_number(v)
+                for k, v in (self.calc.get("subtotals") or {}).items()
+            },
+            "step_results": api_steps,
+            "state": _api_value(self.calc.get("state", {})),
+            "traces": self.lk_traces,
+            "hit_ids": self.hit_ids,
+            "result_id": result_id,
+            "trace": self.calc.get("trace", []),
+        }
 
 
 def _to_bool_or_none(v: Any) -> Optional[bool]:
@@ -286,7 +370,89 @@ class PricingService:
         sql, params = apply_tenant_scope(
             sql, params, 'rate_records', data_source=self.ds)
         cands = [Candidate.from_dict(r) for r in self._query(sql, tuple(params))]
+        cands = self._enrich_rate_types(cands)
         return self._apply_usage_exhaustion(cands)
+
+    def _enrich_rate_types(self, cands: List[Candidate]) -> List[Candidate]:
+        """按 `rate_type_id` enrich 费率类型与排斥组（FR-005 / ADR-07）。
+
+        兼容旧库 / 测试替身：缺列或 `exclusion_groups` 表不可用时保留候选原样，
+        不阻断取价；缺组配置由消解器显式报错。
+        """
+        if not cands:
+            return cands
+        type_ids = sorted({
+            c.rate_type_id for c in cands if c.rate_type_id is not None})
+        if not type_ids:
+            return cands
+        placeholders = ", ".join("?" * len(type_ids))
+        try:
+            type_sql = (
+                "SELECT id, code, display_scale, exclusion_group_id"
+                "  FROM rate_types WHERE id IN (%s)" % placeholders)
+            type_params = list(type_ids)
+            type_sql, type_params = apply_tenant_scope(
+                type_sql, type_params, "rate_types", data_source=self.ds)
+            type_rows = self._query(type_sql, tuple(type_params))
+        except Exception as exc:
+            logger.debug("费率类型 enrich 跳过（表/列不可用）：%s", exc)
+            try:
+                type_sql = (
+                    "SELECT id, code FROM rate_types WHERE id IN (%s)"
+                    % placeholders)
+                type_params = list(type_ids)
+                type_sql, type_params = apply_tenant_scope(
+                    type_sql, type_params, "rate_types", data_source=self.ds)
+                type_rows = self._query(type_sql, tuple(type_params))
+            except Exception as exc2:
+                logger.debug("费率类型 enrich 跳过（基础列不可用）：%s", exc2)
+                return cands
+        type_map = {r.get("id"): r for r in type_rows}
+        group_ids = sorted({
+            r.get("exclusion_group_id") for r in type_rows
+            if r.get("exclusion_group_id") is not None})
+        group_map: Dict[Any, Dict[str, Any]] = {}
+        if group_ids:
+            g_placeholders = ", ".join("?" * len(group_ids))
+            try:
+                group_sql = (
+                    "SELECT id, code, members, resolution FROM exclusion_groups"
+                    " WHERE id IN (%s)" % g_placeholders)
+                group_params = list(group_ids)
+                group_sql, group_params = apply_tenant_scope(
+                    group_sql, group_params, "exclusion_groups",
+                    data_source=self.ds)
+                group_rows = self._query(group_sql, tuple(group_params))
+            except Exception as exc:
+                logger.debug("排斥组加载跳过（表/列不可用）：%s", exc)
+                group_rows = []
+            for r in group_rows:
+                members = r.get("members")
+                if isinstance(members, str):
+                    members = _loads(members, members)
+                group_map[r.get("id")] = {
+                    "id": r.get("id"),
+                    "code": r.get("code"),
+                    "members": members,
+                    "resolution": r.get("resolution") or "first_in_sequence",
+                }
+        for cand in cands:
+            rt = type_map.get(cand.rate_type_id)
+            if not rt:
+                continue
+            if not cand.rate_type_code and rt.get("code"):
+                cand.rate_type_code = rt.get("code")
+            if cand.display_scale is None and rt.get("display_scale") not in (
+                    None, ""):
+                cand.display_scale = str(rt.get("display_scale"))
+            gid = cand.exclusion_group_id
+            if gid is None and rt.get("exclusion_group_id") is not None:
+                gid = rt.get("exclusion_group_id")
+            if gid is not None:
+                cand.exclusion_group_id = gid
+                if cand.exclusion_group is None:
+                    cand.exclusion_group = group_map.get(gid)
+        return cands
 
     # ------------------------------------------------------------------
     # FR-016 条件更新（累计用量）
@@ -346,7 +512,7 @@ class PricingService:
                 c.inactive = True
         return cands
 
-    def _accumulate_usage(self, lk, *, base: float, net: float) -> None:
+    def _accumulate_usage(self, lk, *, base: Decimal, net: Decimal) -> None:
         """把本次用量累加进 `cumulative_usages`（FR-016 写侧）。
 
         **只在落库路径调用**（dry-run 不累计），且与结果落库**同事务** ——
@@ -372,7 +538,9 @@ class PricingService:
                     "       used_documents = COALESCE(used_documents, 0) + 1,"
                     "       last_used_at = ?, updated_at = ?"
                     " WHERE rate_record_id = ?",
-                    [float(net or 0.0), float(base or 0.0), now, now, cid],
+                    [_as_storage(net if net is not None else Decimal("0")),
+                     _as_storage(base if base is not None else Decimal("0")),
+                     now, now, cid],
                     'cumulative_usages', data_source=self.ds)
                 self.ds.execute(sql, params)
             except Exception as exc:
@@ -382,7 +550,7 @@ class PricingService:
     # ------------------------------------------------------------------
     # 主流程
     # ------------------------------------------------------------------
-    def price_line(
+    def calculate_line(
         self,
         process_code: str,
         rate_table_id: int,
@@ -390,42 +558,17 @@ class PricingService:
         base: float,
         *,
         sequence_code: Optional[str] = None,
-        document_type: Optional[str] = None,
-        document_id: Optional[int] = None,
-        document_line_id: Optional[int] = None,
-        level: Optional[str] = None,
         resolution: str = RESOLUTION_PRECEDENCE,
         measure: Optional[str] = None,
         valid_on: Optional[str] = None,
-        persist: bool = True,
-        result_code: Optional[str] = None,
-    ) -> Dict[str, Any]:
-        """对一行执行定价：查表 → 算过程 → （可选）落结果与明细。
+    ) -> PricingCalculation:
+        """对一行执行纯计算（查表 → 算过程），不写库（WP3/FR-011）。
 
-        Args:
-            process_code:   定价过程编码（calc_procedures.code）
-            rate_table_id:  价目表 ID
-            slot_keys:      与**查找序列**槽位等长的键值，如 [{"customer": 1001}]
-            base:           计算基数（由 FR-006 的 base_level/base_source 决定）。
-                            **同时用作 FR-009 阶梯基数**（命中带 `scale` 的费率记录时按此定档）
-            sequence_code:  查找序列编码。**留空则跳过 FR-004 查表**，
-                            直接由 calc_procedure 的计算步骤出结果
-            document_*:     泛化宿主（FR-011）；`level` 留空则按
-                            `document_line_id` 推导（有行 → line，无行 → header），
-                            显式传入且与推导值不一致时抛 PricingError
-                            （`calc_result.yaml` 不变量：level 与 document_line_id 空值一致）
-            resolution:     候选消解范式（FR-008）
-            measure:        `best` 范式的度量（如 min_amount）。**best 必填**，
-                            否则内核报「绝不隐式默认」——不透传则 best 永不可达
-            valid_on:       有效期（含下不含上）
-            persist:        False = 只算不落库（dry-run / 预览）
-            result_code:    调用方指定的结果编码（幂等键）；留空自动生成
-
-        Returns:
-            {"net_amount", "subtotals", "step_results", "traces", "result_id"}
+        与 :meth:`persist_calculation` 配对使用；``price_line`` 是兼容包装，
+        ``persist=True`` 时只计算一次。
 
         Raises:
-            PricingError:     过程不存在 / 价目表不存在
+            PricingError:     过程不存在 / 价目表不存在 / 查找序列不存在
             ResolutionError:  权重和不归一等（FR-008：拒绝计算，不静默缩放）
             CalculationError: 算子未注册 / rolling 与 base_step 互斥等
         """
@@ -433,6 +576,7 @@ class PricingService:
         if not proc:
             raise PricingError(f"定价过程不存在：{process_code}")
 
+        base_dec = parse_decimal(base, field="pricing.base")
         tables = self.get_rate_tables(status="approved")
         table_ids = {t["id"] for t in tables}
         if rate_table_id not in table_ids:
@@ -484,11 +628,12 @@ class PricingService:
                 # 【FR-009 2026-10-06】阶梯基数 = 计算基（数量）。
                 # `rate_record.scale_divisor`（分档基数字段）**本期不消费**：它要求读
                 # 单据行字段，与"零 order_line / 零主数据"前提冲突，待行对象补齐后接。
-                scale_qty=base,
+                scale_qty=base_dec,
             )
-            lk_traces = [t.to_dict() for t in lk.traces]
+            lk_traces = [t.to_api_dict() for t in lk.traces]
             hit_ids = list(lk.hit_ids)
             # 把查表命中喂给计算过程作为初始 state（IF-001 逐行调用的接缝）
+            # WP2：内部链路保持 Decimal，禁止在步骤间经 float() 丢精度。
             initial_state = {
                 "lookup_amount": lk.amount,
                 "lookup_hit_ids": list(lk.hit_ids),
@@ -507,53 +652,109 @@ class PricingService:
         # 仍走主查表，保持波次 1 的既有口径。
         steps = self._bind_step_lookups(
             steps, rate_table_id=rate_table_id, slot_keys=slot_keys,
-            base=base, valid_on=valid_on, resolution=resolution,
+            base=base_dec, valid_on=valid_on, resolution=resolution,
             measure=measure, primary=lk, primary_rate_type_id=(
                 self._price_rate_type_id(steps) if sequence_code else None),
             out=step_lookups,
         )
 
         # ---- 阶段二：算过程（FR-005/006/007 / T2-2）----
-        calc = execute(steps=steps, base=base, initial_state=initial_state)
-        net = float(calc["amount"])
+        calc = execute(steps=steps, base=base_dec, initial_state=initial_state)
+        net_dec = parse_decimal(calc["amount"], field="pricing.net")
 
-        # ---- 阶段三：落结果与明细（FR-010 / FR-011）----
+        return PricingCalculation(
+            process=proc,
+            base=base_dec,
+            net=net_dec,
+            calc=calc,
+            lk=lk,
+            lk_traces=lk_traces,
+            hit_ids=hit_ids,
+            step_lookups=step_lookups,
+            valid_on=valid_on,
+        )
+
+    def persist_calculation(
+        self,
+        calculation: PricingCalculation,
+        *,
+        document_type: str,
+        document_id: int,
+        document_line_id: Optional[int] = None,
+        level: Optional[str] = None,
+        result_code: Optional[str] = None,
+    ) -> int:
+        """持久化一次计算结果（作废旧结果 + 新结果 + 明细 + 用量，单事务）。
+
+        ``result_code`` 是幂等键：已存在同码结果行时直接返回现有 id，
+        不重复作废 / 插入（避免违反 ``idx_calc_result_code`` 唯一约束）。
+        """
+        # 【P2 项 6】不变量：`calc_result.level` 与 `document_line_id` 的空值一致。
+        derived_level = 'line' if document_line_id is not None else 'header'
+        if level is not None and level != derived_level:
+            raise PricingError(
+                f"level={level!r} 与宿主不一致：document_line_id="
+                f"{document_line_id!r} 要求 level={derived_level!r}"
+            )
+        return self._persist_with_invalidate(
+            process=calculation.process,
+            level=derived_level,
+            document_type=document_type,
+            document_id=document_id,
+            document_line_id=document_line_id,
+            net=calculation.net,
+            base=calculation.base,
+            calc=calculation.calc,
+            lk=calculation.lk,
+            step_lookups=calculation.step_lookups,
+            valid_on=calculation.valid_on,
+            result_code=result_code,
+        )
+
+    def price_line(
+        self,
+        process_code: str,
+        rate_table_id: int,
+        slot_keys: List[Dict[str, Any]],
+        base: float,
+        *,
+        sequence_code: Optional[str] = None,
+        document_type: Optional[str] = None,
+        document_id: Optional[int] = None,
+        document_line_id: Optional[int] = None,
+        level: Optional[str] = None,
+        resolution: str = RESOLUTION_PRECEDENCE,
+        measure: Optional[str] = None,
+        valid_on: Optional[str] = None,
+        persist: bool = True,
+        result_code: Optional[str] = None,
+    ) -> Dict[str, Any]:
+        """对一行执行定价：查表 → 算过程 → （可选）落结果与明细。
+
+        兼容包装（WP3/FR-011）：内部委托 :meth:`calculate_line` 与
+        :meth:`persist_calculation`，``persist=True`` 只计算一次。
+        """
+        calculation = self.calculate_line(
+            process_code=process_code,
+            rate_table_id=rate_table_id,
+            slot_keys=slot_keys,
+            base=base,
+            sequence_code=sequence_code,
+            resolution=resolution,
+            measure=measure,
+            valid_on=valid_on,
+        )
         result_id = None
         if persist and document_type and document_id is not None:
-            # 【P2 项 6】不变量：`calc_result.level` 与 `document_line_id` 的空值一致。
-            # 内部明细路径（determine_line）此前不透传 level，行级结果被落成
-            # `header` + 非空 line_id，违反 yaml 约束。此处统一按宿主导出。
-            derived_level = 'line' if document_line_id is not None else 'header'
-            if level is not None and level != derived_level:
-                raise PricingError(
-                    f"level={level!r} 与宿主不一致：document_line_id="
-                    f"{document_line_id!r} 要求 level={derived_level!r}"
-                )
-            result_id = self._persist_with_invalidate(
-                process=proc,
-                level=derived_level,
+            result_id = self.persist_calculation(
+                calculation,
                 document_type=document_type,
                 document_id=document_id,
                 document_line_id=document_line_id,
-                net=net,
-                base=base,
-                calc=calc,
-                lk=lk,
-                step_lookups=step_lookups,
-                valid_on=valid_on,
+                level=level,
                 result_code=result_code,
             )
-
-        return {
-            "amount": net,
-            "net_amount": net,
-            "subtotals": calc["subtotals"],
-            "step_results": calc["step_results"],
-            "state": calc.get("state", {}),
-            "traces": lk_traces,
-            "hit_ids": hit_ids,
-            "result_id": result_id,
-        }
+        return calculation.to_api_dict(result_id=result_id)
 
     # ------------------------------------------------------------------
     # 多费率类型查找（W2-C）
@@ -601,7 +802,7 @@ class PricingService:
                     out[step["seq"]] = primary
                     # 命中值按该费率类型的条件上下限裁剪（未配置则原值）
                     step["lookup_amount"] = _clamp_condition_value(
-                        float(primary.amount),
+                        primary.amount,
                         step.get("rate_type_lower_limit"),
                         step.get("rate_type_upper_limit"))
             else:
@@ -614,10 +815,10 @@ class PricingService:
                 # 未命中保持 0，不得按下限补齐（避免"无配置却算出折扣"）
                 step["lookup_amount"] = (
                     _clamp_condition_value(
-                        float(slk.amount),
+                        slk.amount,
                         step.get("rate_type_lower_limit"),
                         step.get("rate_type_upper_limit"))
-                    if slk is not None else 0.0)
+                    if slk is not None else Decimal("0"))
             bound.append(step)
         return bound
 
@@ -710,8 +911,8 @@ class PricingService:
         document_type: str,
         document_id: int,
         document_line_id: Optional[int],
-        net: float,
-        base: float,
+        net: Decimal,
+        base: Decimal,
         calc: Dict[str, Any],
         lk,
         step_lookups: Optional[Dict[int, Any]] = None,
@@ -731,6 +932,13 @@ class PricingService:
            故累计只增不减会重复计数，这是 FR-016 已知代价（对标 SAP 亦需
            手工冲销累计值），本期不做自动冲销。
         """
+        if result_code:
+            existing = self._one_scoped(
+                "calc_results",
+                "SELECT id FROM calc_results WHERE code = ? LIMIT 1",
+                (result_code,))
+            if existing is not None:
+                return existing["id"]
         tx = getattr(self.ds, "transaction", None)
         if callable(tx):
             with tx():
@@ -768,8 +976,8 @@ class PricingService:
         document_type: str,
         document_id: int,
         document_line_id: Optional[int],
-        net: float,
-        base: float,
+        net: Decimal,
+        base: Decimal,
         calc: Dict[str, Any],
         lk,
         step_lookups: Optional[Dict[int, Any]] = None,
@@ -810,8 +1018,8 @@ class PricingService:
         document_type: str,
         document_id: int,
         document_line_id: Optional[int],
-        net: float,
-        base: float,
+        net: Decimal,
+        base: Decimal,
         calc: Dict[str, Any],
         lk,
         step_lookups: Optional[Dict[int, Any]] = None,
@@ -830,13 +1038,13 @@ class PricingService:
         # 写回单据单价时优先取 rate（加权场景下 amount/base 才是均价，
         # 直接落 rate 会在多候选取优时给出错误单价）。
         # 取法：首个命中的候选费率；无查表时由 amount/base 派生。
-        hit_rate: Optional[float] = None
+        hit_rate: Optional[Decimal] = None
         if lk and lk.candidates:
             # 【FR-009 2026-10-06】分档记录的 `c.value` 是占位，须取**定档后费率**
             #（否则会把 0 当单价写回单据）
-            hit_rate = _to_num(lk.rates.get(lk.candidates[0].id))
+            hit_rate = _to_decimal_or_none(lk.rates.get(lk.candidates[0].id))
             if hit_rate is None:
-                hit_rate = _to_num(lk.candidates[0].value)
+                hit_rate = _to_decimal_or_none(lk.candidates[0].value)
         if hit_rate is None:
             hit_rate = (net / base) if base not in (None, 0) else None
 
@@ -854,7 +1062,8 @@ class PricingService:
                 process["code"], process.get("result_semantic") or "price",
                 "header" if level == "header" else "line",
                 "pricing_quantity", False,
-                hit_rate, base, net, net,
+                _as_storage(hit_rate), _as_storage(base),
+                _as_storage(net), _as_storage(net),
                 # 币种取**过程声明的币种**，不取任意价目表的
                 # （原实现取 get_rate_tables()[0]，多表时币种是错的）
                 process.get("currency") or "CNY",
@@ -867,13 +1076,17 @@ class PricingService:
         # 明细：逐步骤落一条。
         # running_net_amount 取执行器逐步的累计值（不是恒 0）——
         # 需重放一遍以拿到每步的净额快照。
-        running = 0.0
+        running = Decimal("0")
         step_meta = {sr["seq"]: sr for sr in calc["step_results"]}
         by_step = step_lookups or {}
         for sr in calc["step_results"]:
             seq_no = sr["seq"]
             meta = step_meta[seq_no]
-            running = float(meta.get("running_net_amount", running))
+            running = parse_decimal(
+                meta.get("running_net_amount", running),
+                field="pricing.running_net_amount")
+            step_amount = parse_decimal(
+                sr.get("amount"), field=f"pricing.step[{seq_no}].amount")
             # 【W2-C】优先用「按步绑定」的查表结果（折扣/附加费各有独立查找），
             # 无绑定时退回旧的按槽位序号匹配（波次 1 口径）。
             step_lk = by_step.get(seq_no)
@@ -882,16 +1095,48 @@ class PricingService:
                 skip_json = json.dumps(
                     [{"candidate_id": c, "reason": r}
                      for t in step_lk.traces for c, r in t.skipped])
-                scales = [s for t in step_lk.traces for s in t.scales]
-                lookup_amount = float(step_lk.amount)
+                scales = [
+                    s for t in step_lk.traces
+                    for s in t.to_api_dict()["scales"]
+                ]
+                lookup_amount = parse_decimal(
+                    step_lk.amount, field="pricing.lookup_amount")
             else:
                 trace = trace_by_seq.get(seq_no)
                 hit_json = json.dumps(trace.hit_ids) if trace else None
                 skip_json = json.dumps(
                     [{"candidate_id": c, "reason": r}
                      for c, r in trace.skipped]) if trace else None
-                scales = list(trace.scales) if trace else []
+                scales = list(trace.to_api_dict()["scales"]) if trace else []
                 lookup_amount = None
+            step_trace = list(sr.get("trace") or [])
+            rounding_trace = [
+                dict(t) for t in step_trace
+                if t.get("element_type") == "round"
+            ]
+            snapshot = {
+                "valid_on": valid_on,
+                "base": to_api_number(base),
+                # 【W2-C】该步查表命中值（折扣/附加费的百分比、价格的费率），
+                # 是"为什么是这个值"的直接依据。
+                "lookup_amount": (to_api_number(lookup_amount)
+                                  if lookup_amount is not None else None),
+                # 【FR-009】定档留痕（落到哪一档 / 定出什么费率）。FR-010 要求
+                # 能回答"为什么是这个值"，分档记录的"为什么"含"哪一档"。
+                # 复用既有 json 列承载，**零 schema 改动**。
+                "scales": scales,
+                # WP2：trace 字符串与舍入轨迹（additive；历史行无此键，
+                # explain 据此标 legacy_numeric=true）。
+                "amount_trace": sr.get("amount_trace", sr.get("amount")),
+                "running_net_amount_trace": meta.get(
+                    "running_net_amount_trace",
+                    meta.get("running_net_amount")),
+                "lookup_amount_trace": (
+                    to_trace_string(lookup_amount)
+                    if lookup_amount is not None else None),
+                "step_trace": step_trace,
+                "rounding_trace": rounding_trace,
+            }
             d_col, d_vals = tenant_insert_parts(self.ds, 'calc_details')
             self.ds.execute(
                 """INSERT INTO calc_details
@@ -906,22 +1151,13 @@ class PricingService:
                     result_id, seq_no, sr["element_type"],
                     sr.get("rate_type"),
                     f"{seq_no}.{sr['element_type']}",
-                    None, sr["amount"], running,
+                    None, _as_storage(step_amount), _as_storage(running),
                     bool(meta.get("subtotal_key")), bool(meta.get("skip_running_price")),
                     meta.get("subtotal_key"),
-                    "line", "pricing_quantity", False, base,
+                    "line", "pricing_quantity", False, _as_storage(base),
                     bool(sr.get("skipped")), sr.get("skip_reason"),
                     hit_json, skip_json,
-                    json.dumps(
-                        {"valid_on": valid_on, "base": base,
-                         # 【W2-C】该步查表命中值（折扣/附加费的百分比、价格的费率），
-                         # 是"为什么是这个值"的直接依据。
-                         "lookup_amount": lookup_amount,
-                         # 【FR-009】定档留痕（落到哪一档 / 定出什么费率）。FR-010 要求
-                         # 能回答"为什么是这个值"，分档记录的"为什么"含"哪一档"。
-                         # 复用既有 json 列承载，**零 schema 改动**。
-                         "scales": scales},
-                        ensure_ascii=False),
+                    json.dumps(snapshot, ensure_ascii=False),
                     now, now,
                 ] + d_vals,
             )
@@ -1079,7 +1315,14 @@ class PricingService:
             for d in details:
                 d["hit_ids"] = _loads(d.get("hit_ids"), [])
                 d["skipped_candidates"] = _loads(d.get("skipped_candidates"), [])
-                d["factor_snapshot"] = _loads(d.get("factor_snapshot"), {})
+                snapshot = _loads(d.get("factor_snapshot"), {})
+                d["factor_snapshot"] = snapshot
+                # WP2：新写入的明细带 trace 字符串；历史行仅 float 数值，
+                # 显式标记 legacy_numeric=true（读取适配不做隐式猜测）。
+                d["legacy_numeric"] = not (
+                    isinstance(snapshot, dict)
+                    and ("step_trace" in snapshot or "amount_trace" in snapshot)
+                )
                 # sqlite 的 REAL/INTEGER 在部分驱动下读回为 str/bytes
                 # （如 DECIMAL 亲和性），回放接口须归一为数值，
                 # 否则前端拿到 "100.0" 字符串做不了算术。
@@ -1096,6 +1339,8 @@ class PricingService:
             for k in ("amount", "net_amount", "rate", "base"):
                 r[k] = _to_num(r.get(k))
             r["details"] = details
+            r["legacy_numeric"] = bool(details) and all(
+                d.get("legacy_numeric") for d in details)
             # 逐层小计（rollup_flag 或有 subtotal_key 的行）
             r["subtotals"] = [
                 {"seq": d["seq"], "running_net_amount": d["running_net_amount"],

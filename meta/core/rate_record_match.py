@@ -23,10 +23,167 @@
 """
 
 from datetime import date, datetime
+from decimal import Decimal, InvalidOperation
 from typing import Any, Callable, Dict, List, Optional, Tuple
-from meta.core.coercion import as_float
+from meta.core.guard_support import REQUIRE_VALUE, as_decimal_or_raise
 
 _EMPTY_VALUES = (None, "", 0, "0")
+_DECIMAL_ZERO = Decimal("0")
+_DECIMAL_INF = Decimal("Infinity")
+
+
+class ScaleConfigError(ValueError):
+    """阶梯配置错误（from/to 缺失/非数值/区间非法/重叠）。
+
+    与 `lookup_resolver.ResolutionError`、`calc_procedure_executor.CalculationError`
+    并列：共享原语只抛本异常，由两个调用方各自包装成领域错误。
+    """
+
+
+def _decimal_or_none(value: Any) -> Optional[Decimal]:
+    """容错解析为有限 Decimal；空值/非法/非有限/bool -> None。"""
+    if value is None or isinstance(value, bool):
+        return None
+    if isinstance(value, Decimal):
+        return value if value.is_finite() else None
+    try:
+        dec = Decimal(str(value).strip())
+    except (InvalidOperation, ValueError, TypeError):
+        return None
+    return dec if dec.is_finite() else None
+
+
+def _strict_decimal(value: Any, *, record_id: Any, index: int,
+                    label: str = "from/to") -> Decimal:
+    """严格解析（委托 `as_decimal_or_raise`）；空值/非法/非有限抛 ScaleConfigError。"""
+    message = (f"费率记录 {record_id} 的第 {index + 1} 档 "
+               f"{label} 非数值：{value!r}")
+    try:
+        dec = as_decimal_or_raise(value, default=REQUIRE_VALUE,
+                                  message=message)
+    except ValueError as exc:
+        raise ScaleConfigError(message) from exc
+    if not dec.is_finite():
+        raise ScaleConfigError(message)
+    return dec
+
+
+def _fmt_num(value: Decimal) -> str:
+    """兼容旧文案的数值格式（float 形态：10 -> 10.0 / 无穷 -> inf）。"""
+    try:
+        return str(float(value))
+    except (OverflowError, ValueError):
+        return str(value)
+
+
+def _scale_spans(scale: List[Dict[str, Any]],
+                 record_id: Any) -> List[Tuple[Decimal, Decimal, int]]:
+    """解析并校验档位区间；返回声明顺序的 (from, to, 1-based index)。"""
+    spans: List[Tuple[Decimal, Decimal, int]] = []
+    for index, tier in enumerate(scale):
+        lo = tier.get("from")
+        hi = tier.get("to")
+        if lo in (None, ""):
+            raise ScaleConfigError(
+                f"费率记录 {record_id} 的第 {index + 1} 档缺少 from")
+        lo_d = _strict_decimal(lo, record_id=record_id, index=index)
+        hi_d = (_DECIMAL_INF if hi in (None, "")
+                else _strict_decimal(hi, record_id=record_id, index=index))
+        if lo_d >= hi_d:
+            raise ScaleConfigError(
+                f"费率记录 {record_id} 的第 {index + 1} 档区间非法："
+                f"from={_fmt_num(lo_d)} 必须小于 to={_fmt_num(hi_d)}")
+        spans.append((lo_d, hi_d, index + 1))
+    ordered = sorted(spans, key=lambda item: (item[0], item[1], item[2]))
+    for prev, cur in zip(ordered, ordered[1:]):
+        if cur[0] < prev[1]:
+            raise ScaleConfigError(
+                f"费率记录 {record_id} 的阶梯区间重叠："
+                f"第 {prev[2]} 档 [{_fmt_num(prev[0])}, {_fmt_num(prev[1])}) 与 "
+                f"第 {cur[2]} 档 [{_fmt_num(cur[0])}, {_fmt_num(cur[1])}) 相交")
+    return spans
+
+
+def validate_scale_intervals(scale: List[Dict[str, Any]],
+                             record_id: Any = None) -> None:
+    """档位区间必须 from < to 且互不重叠；**允许留空档**（Decimal 校验）。"""
+    _scale_spans(scale or [], record_id)
+
+
+def evaluate_scale_tiers(
+    tiers: List[Dict[str, Any]],
+    qty: Any,
+    semantic: str = "total",
+    *,
+    record_id: Any = None,
+    raise_on_gap: bool = True,
+) -> Dict[str, Any]:
+    """共享阶梯原语：`total` / `incremental`，返回 Decimal 费率/金额/分段明细。
+
+    区间语义固定 `[from, to)`，`to` 空/None = +inf；`qty <= 0` 返回费率 0/金额 0。
+    `total` 未命中时 `raise_on_gap=True` 抛 `ScaleConfigError`（`_op_tier` 传
+    False 保持旧静默 0 行为）。本函数只算「毛费率」（不做 `rate_qty` 折算）。
+    """
+    qty_d = _decimal_or_none(qty)
+    if qty_d is None:
+        qty_d = _DECIMAL_ZERO
+    if not tiers:
+        return {"semantic": semantic, "qty": qty_d, "rate": _DECIMAL_ZERO,
+                "amount": _DECIMAL_ZERO, "tier": None, "segments": []}
+    spans = _scale_spans(tiers, record_id)
+    if qty_d <= 0:
+        return {"semantic": semantic, "qty": qty_d, "rate": _DECIMAL_ZERO,
+                "amount": _DECIMAL_ZERO, "tier": None, "segments": []}
+
+    def _tier_rate(tier: Dict[str, Any]) -> Decimal:
+        dec = _decimal_or_none(tier.get("rate"))
+        return _DECIMAL_ZERO if dec is None else dec
+
+    tier_by_index = {idx: tiers[idx - 1] for _lo, _hi, idx in spans}
+    if semantic == "incremental":
+        total = _DECIMAL_ZERO
+        segments: List[Dict[str, Any]] = []
+        for lo, hi, idx in spans:
+            seg = min(qty_d, hi) - lo
+            if seg <= 0:
+                continue
+            rate = _tier_rate(tier_by_index[idx])
+            seg_amount = seg * rate
+            total += seg_amount
+            segments.append({
+                "from": lo,
+                "to": None if hi.is_infinite() else hi,
+                "qty": seg, "rate": rate, "amount": seg_amount,
+            })
+        return {"semantic": semantic, "qty": qty_d,
+                "rate": total / qty_d, "amount": total,
+                "tier": None, "segments": segments}
+
+    if semantic != "total":
+        raise ScaleConfigError(
+            f"未知的阶梯语义：{semantic!r}（可选 ['incremental', 'total']）")
+
+    for lo, hi, idx in spans:
+        if lo <= qty_d < hi:
+            rate = _tier_rate(tier_by_index[idx])
+            return {
+                "semantic": semantic,
+                "qty": qty_d,
+                "rate": rate,
+                "amount": rate * qty_d,
+                "tier": {"from": lo,
+                         "to": None if hi.is_infinite() else hi,
+                         "rate": rate},
+                "segments": [],
+            }
+    if raise_on_gap:
+        declared = ", ".join(
+            f"[{_fmt_num(lo)}, {_fmt_num(hi)})" for lo, hi, _ in spans)
+        raise ScaleConfigError(
+            f"数量 {_fmt_num(qty_d)} 不落在费率记录 {record_id} 的"
+            f"任何阶梯档位内（已声明 {declared}）")
+    return {"semantic": semantic, "qty": qty_d, "rate": _DECIMAL_ZERO,
+            "amount": _DECIMAL_ZERO, "tier": None, "segments": []}
 
 
 def is_blank(value: Any) -> bool:
@@ -137,7 +294,8 @@ def order_key(
     key: List[Any] = []
     if score is not None:
         key.append(-int(score))
-    key.append(as_float(priority) if as_float(priority) is not None else 100.0)
+    priority_d = _decimal_or_none(priority)
+    key.append(Decimal("100") if priority_d is None else priority_d)
     if valid_from is not None:
         key.append(-_date_ordinal(valid_from))
     rid = int(record_id or 0)
@@ -162,13 +320,13 @@ def select_band(
         upper_inclusive: 上界含端点。采购/销售为 ``True``，销售 ``scale`` 为
             ``False``（含下不含上）。
     """
-    value = as_float(qty)
+    value = _decimal_or_none(qty)
     if value is None:
         return []
     matched: List[Dict[str, Any]] = []
     for record in records:
-        lower = as_float(record.get(lower_key))
-        upper = as_float(record.get(upper_key))
+        lower = _decimal_or_none(record.get(lower_key))
+        upper = _decimal_or_none(record.get(upper_key))
         if lower is not None and value < lower:
             continue
         if upper is not None:

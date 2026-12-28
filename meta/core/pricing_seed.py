@@ -102,7 +102,10 @@ RATE_CLASSES = frozenset(
 CALC_TYPES = frozenset({'percent', 'fixed', 'quantity', 'formula'})
 RATE_SOURCES = frozenset({'rate_record', 'external_quote', 'formula'})
 SIGNS = frozenset({'+', '-'})
-ROUNDINGS = frozenset({'none', 'round', 'ceil', 'floor'})
+ROUNDINGS = frozenset({
+    'none', 'round', 'ceil', 'floor',
+    'half_up', 'half_even', 'toward_zero', 'away_from_zero',
+})
 
 
 @dataclass(frozen=True)
