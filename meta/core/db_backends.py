@@ -15521,6 +15521,16 @@ SQLITE_ONLY_TESTS: Tuple[Dict[str, str], ...] = (
         'removal_phase': 'P2/M3：改走 db fixture / make_ds 后移除',
     },
     {
+        'test': 'meta/tests/service/test_vendor_site.py',
+        'reason': '整文件以 sqlite3 内存库自建表验证供应商地点绑定/生效状态/闸门（SQLite 专有夹具）',
+        'removal_phase': 'P2/M3：改走 db fixture / make_ds 后移除',
+    },
+    {
+        'test': 'meta/tests/migrations/test_vendor_site_migrations.py',
+        'reason': '整文件以 sqlite3 临时库验证 v711/v712 供应商地点迁移（SQLite 专有夹具）',
+        'removal_phase': 'P2/M3：改走 db fixture / make_ds 后移除',
+    },
+    {
         'test': 'meta/tests/service/test_supplier_onboarding.py',
         'reason': '整文件以 sqlite3.connect 临时库自建表验证供应商准入单服务（SQLite 专有夹具）',
         'removal_phase': 'P2/M3：改走 db fixture / make_ds 后移除',
