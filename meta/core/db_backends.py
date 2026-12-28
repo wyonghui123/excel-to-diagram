@@ -2489,6 +2489,9 @@ TEST_READY_FILES: Mapping[str, Tuple[str, ...]] = MappingProxyType({
         'meta/tests/service/seed/test_seed_audit.py',
         'meta/tests/service/type/test_type_seed_fields.py',
         'meta/tests/unit/test_seed_generator.py',
+        # [P2 批 118] 待办池复判（collab 数据源桩补 _insert_returning_clause 钩子 + 迁移契约合并文件）。
+        'meta/tests/service/collab/test_collab_source_uid.py',
+        'meta/tests/service/migration/test_migrations_contracts.py',
     ),
 
     BACKEND_SQLITE: (),
@@ -15585,6 +15588,17 @@ SQLITE_ONLY_TESTS: Tuple[Dict[str, str], ...] = (
     {
         'test': 'meta/tests/unit/test_seed_generator.py',
         'reason': '整文件以 sqlite3.connect 临时库验证 seed_generator 生成迁移/幂等/更新模式（SQLite 专有夹具；PG 终验 7E：禁止驱动直连）',
+        'removal_phase': 'P2/M3：改走 db fixture / make_ds 后移除',
+    },
+    # ---- P2 第一百一十八批（2026-12-28，待办池复判）：collab 桩补钩子 + 迁移契约合并文件，整文件 SQLite 专有夹具（2 条）----
+    {
+        'test': 'meta/tests/service/collab/test_collab_source_uid.py',
+        'reason': '整文件以 sqlite3.connect(:memory:) + _StubDataSource 桩验证 source_uid 归一/写入盖章（SQLite 专有夹具；PG 终验按 SQLITE_ONLY 整文件 skipped）',
+        'removal_phase': 'P2/M3：改走 db fixture / make_ds 后移除',
+    },
+    {
+        'test': 'meta/tests/service/migration/test_migrations_contracts.py',
+        'reason': '整文件以 sqlite3.connect 临时库重放 migration 并断言 sqlite_master/索引约束（SQLite 专有夹具；PG 终验按 SQLITE_ONLY 整文件 skipped）',
         'removal_phase': 'P2/M3：改走 db fixture / make_ds 后移除',
     },
 )

@@ -53,6 +53,7 @@ class _StubDataSource:
     _tenant_write_value = SQLDataSource._tenant_write_value
     _tenant_sql_rewrite_mode = SQLDataSource._tenant_sql_rewrite_mode
     _get_scalar_columns = SQLDataSource._get_scalar_columns
+    _insert_returning_clause = SQLDataSource._insert_returning_clause
     insert = SQLDataSource.insert
     batch_insert = SQLDataSource.batch_insert
 
