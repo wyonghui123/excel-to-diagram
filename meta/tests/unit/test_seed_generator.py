@@ -18,6 +18,7 @@ DDL = (
     "date_field TEXT, start_value INTEGER NOT NULL DEFAULT 1, "
     "on_exhaust TEXT NOT NULL DEFAULT 'error', status TEXT NOT NULL DEFAULT 'active')",
     "CREATE TABLE type_definitions (id INTEGER PRIMARY KEY AUTOINCREMENT, "
+    "tenant_id INTEGER NOT NULL DEFAULT 1, "
     "scope_bo TEXT NOT NULL, level TEXT NOT NULL, code TEXT NOT NULL, "
     "name TEXT NOT NULL, status TEXT NOT NULL DEFAULT 'active', "
     "document_category TEXT, line_category TEXT, is_default INTEGER NOT NULL DEFAULT 0, "
