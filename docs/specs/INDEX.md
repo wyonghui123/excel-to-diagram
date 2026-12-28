@@ -757,9 +757,10 @@
 - [租户化 P0 修复 Tasks（2026-11-19）](spec-tenant-p0-fixes-2026-11-19/tasks.md) · 44 行 · 2026-11-19
 - [租户化 P0 缺口修复 Spec（2026-11-19）](spec-tenant-p0-fixes-2026-11-19/spec.md) · 149 行 · 2026-11-19
 
-## spec-tenant-pg-rls-2026-12-16 (6)
+## spec-tenant-pg-rls-2026-12-16 (7)
 
-- [全量测试套件 PG 适配改造清单（基础设施 → 写法 → 套件）](spec-tenant-pg-rls-2026-12-16/plan-full-suite-pg-adaptation-2026-12-18.md) — 草案（调研完成 · 1906 行 · 2026-12-28
+- [测试套件 PG 适配复盘（2026-12-28）](spec-tenant-pg-rls-2026-12-16/retro-test-suite-pg-adaptation-2026-12-28.md) — 已完成 · 85 行 · 2026-12-28
+- [全量测试套件 PG 适配改造清单（基础设施 → 写法 → 套件）](spec-tenant-pg-rls-2026-12-16/plan-full-suite-pg-adaptation-2026-12-18.md) — 草案（调研完成 · 1907 行 · 2026-12-28
 - [Spec：PostgreSQL + RLS FORCE 迁移与租户护栏收敛（路线 B）](spec-tenant-pg-rls-2026-12-16/spec.md) · 636 行 · 2026-12-17
 - [多 DB 兼容方案研究（SQLite + PostgreSQL 双后端过渡期）（2026-12-16）](spec-tenant-pg-rls-2026-12-16/research-multi-db-compat-2026-12-16.md) · 94 行 · 2026-12-17
 - [头部产品「拓扑 → 部署架构 → 持续运营」基础设施研究（2026-12-17）](spec-tenant-pg-rls-2026-12-16/research-head-products-dev-ops-infra-2026-12-17.md) · 357 行 · 2026-12-17

@@ -2214,6 +2214,7 @@ class PostgreSQLAdapter(SQLDataSource):
         # [P2 批 52] 布尔列字面量/绑定参数/写入值归一（SQLite 0/1 惯用写法 → PG bool）
         self._bool_col_names: Optional[set] = None
         self._bool_meta_loading = False
+        self._pg_meta_refreshing = False
         self._pg_col_types_cache: Dict[str, Dict[str, str]] = {}
         self._sp_cursor = None
         self._sp_seq = 0
@@ -2825,7 +2826,12 @@ class PostgreSQLAdapter(SQLDataSource):
     _PG_TEXT_TYPES = ('VARCHAR', 'TEXT', 'CHAR', 'CHARACTER VARYING', 'CLOB')
 
     def _pg_table_types(self, table: str) -> Dict[str, str]:
-        """当前 PG schema 指定表的 {列名小写: 归一类型} 缓存。"""
+        """当前 PG schema 指定表的 {列名小写: 归一类型} 缓存。
+
+        [P2 批 123] 表克隆走管理连接直连（``_clone_template_into``），不经过
+        adapter.execute 的 DDL 失效；快照若在克隆前生成会缺表，缓存成 ``{}``
+        后布尔改写永远拿不到真实类型。这里发现快照无此表时失效并重载一次。
+        """
         if not table:
             return {}
         key = str(table).strip().strip('"').lower()
@@ -2833,7 +2839,19 @@ class PostgreSQLAdapter(SQLDataSource):
         if cached is not None:
             return cached
         try:
-            cols = (self._load_schema_meta().get('columns') or {}).get(key) or {}
+            meta = self._load_schema_meta()
+            cols = (meta.get('columns') or {}).get(key) or {}
+            if not cols and key not in (meta.get('tables') or set()) \
+                    and not self._pg_meta_refreshing:
+                self._pg_meta_refreshing = True
+                try:
+                    self._schema_meta_cache = None
+                    self._pg_col_types_cache.clear()
+                    self._bool_col_names = None
+                    meta = self._load_schema_meta()
+                    cols = (meta.get('columns') or {}).get(key) or {}
+                finally:
+                    self._pg_meta_refreshing = False
             cached = {str(c).lower(): str((info or {}).get('type') or '').upper()
                       for c, info in cols.items()}
         except Exception:  # noqa: BLE001 - 元数据不可用时跳过归一
@@ -2940,15 +2958,20 @@ class PostgreSQLAdapter(SQLDataSource):
         if not base:
             # 探针被禁用或无布尔列元数据（如纯逻辑单测）：不做表级二次探测
             return set()
-        names = set(base)
         col_types: Dict[str, set] = {}
         for table in self._pg_sql_tables(sql):
             for col, dtype in self._pg_table_types(table).items():
                 col_types.setdefault(str(col).lower(), set()).add(dtype)
         bool_types = set(self._PG_BOOL_TYPES)
+        # [P2 批 123] 表级判定同时负责「剔除」：全局集合可能来自过期快照
+        # （或别表同名 boolean 列），若本次 SQL 引用表中该列实为 INTEGER，
+        # 必须移出，否则 `is_active = 0` 被改写为 `= FALSE` 报 integer = boolean。
+        names = set(base)
         for col, types in col_types.items():
-            if (types & bool_types) and types <= bool_types:
+            if types and types <= bool_types:
                 names.add(col)
+            elif types:
+                names.discard(col)
         return names
 
     @classmethod

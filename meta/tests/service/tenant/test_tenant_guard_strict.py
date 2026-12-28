@@ -156,6 +156,34 @@ def test_old_db_without_tenant_column_raises_in_strict(tmp_path):
             'SELECT * FROM legacy_orders', [], 'legacy_orders', tenant_id=1, data_source=ds)
 
 
+class _PostgresAliasDS:
+    """dialect 为 'postgres' 别名的桩数据源（应走 information_schema 探针）。"""
+
+    dialect = 'postgres'
+    _db_path = ':memory:pg_alias'
+
+    def __init__(self):
+        self.calls = []
+
+    def execute(self, sql, params=None):
+        self.calls.append((sql, params))
+
+        class _Cur:
+            def fetchall(self):
+                return [(1,)]
+
+        return _Cur()
+
+
+def test_probe_column_exists_accepts_postgres_dialect_alias():
+    """[P2 批 123] dialect='postgres' 别名不得回退到 SQLite PRAGMA。"""
+    ds = _PostgresAliasDS()
+    assert has_tenant_column(ds, 'sales_orders') is True
+    sql, params = ds.calls[-1]
+    assert 'information_schema.columns' in sql
+    assert params == ('sales_orders', 'tenant_id')
+
+
 def test_system_scope_allows_and_writes_audit_log(caplog):
     with caplog.at_level(logging.WARNING, logger='meta.tenant.audit'):
         with system_scope('test-global-maintenance'):

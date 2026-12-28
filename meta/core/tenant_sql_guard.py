@@ -144,7 +144,7 @@ def reset_tenant_column_cache(table: Optional[str] = None) -> int:
 def _probe_column_exists(data_source: Any, table: str, column: str) -> bool:
     """跨方言探测列是否存在（PG 用 information_schema，SQLite 用 PRAGMA）。"""
     dialect = str(getattr(data_source, 'dialect', '') or '').lower()
-    if dialect in ('postgresql', 'pg'):
+    if dialect in ('postgresql', 'pg', 'postgres'):
         cursor = data_source.execute(
             "SELECT 1 FROM information_schema.columns "
             "WHERE table_schema = current_schema() "
