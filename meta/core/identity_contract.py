@@ -33,6 +33,11 @@ from meta.core.declaration_schema import (
     normalize_alternative_predicate,
 )
 from meta.core.tenancy import resolve_object_tenancy
+from meta.core.backend_contracts import (
+    BACKEND_SQLITE,
+    schema_snapshot_file,
+    schema_snapshot_name,
+)
 
 #: 身份组来源（与 business_key_resolver 兼容；运行时 resolver 由此 re-export）
 SOURCE_ALTERNATIVE = 'alternative_key'
@@ -730,7 +735,7 @@ def load_ddl_unique_constraints(root: Optional[Path] = None
     返回 ``({table: [{columns, predicate, kind, name?}]}, ddl_tables)``。
     """
     base = Path(root) if root is not None else DEFAULT_ROOT
-    path = base / 'meta' / 'schemas' / 'generated_schema.sql'
+    path = schema_snapshot_file(BACKEND_SQLITE, root=base)
     if not path.is_file():
         return None, None
     text = path.read_text(encoding='utf-8')
@@ -1413,10 +1418,16 @@ def _eval_ddl_backing(ctx: Mapping[str, Any]) -> Dict[str, Any]:
         if entries_all is None:
             blobs_all = ctx.get('ddl_blobs')
             if blobs_all is None:
-                return _result(STATUS_GAP, 'generated_schema.sql 缺失，无法确认租户内唯一约束')
+                return _result(
+                    STATUS_GAP,
+                    '%s 缺失，无法确认租户内唯一约束'
+                    % schema_snapshot_name(BACKEND_SQLITE))
             ddl_tables = ctx.get('ddl_tables') or set()
             if table not in ddl_tables:
-                return _result(STATUS_GAP, '表 {0} 不在 generated_schema.sql'.format(table))
+                return _result(
+                    STATUS_GAP,
+                    '表 {0} 不在 {1}'.format(
+                        table, schema_snapshot_name(BACKEND_SQLITE)))
             blobs = blobs_all.get(table, [])
             first = candidates[0]
             cols = _candidate_db_columns(field_map, first['fields'])
@@ -1434,7 +1445,10 @@ def _eval_ddl_backing(ctx: Mapping[str, Any]) -> Dict[str, Any]:
                 exact=exact)
         ddl_tables = ctx.get('ddl_tables') or set()
         if table not in ddl_tables:
-            return _result(STATUS_GAP, '表 {0} 不在 generated_schema.sql'.format(table))
+            return _result(
+                STATUS_GAP,
+                '表 {0} 不在 {1}'.format(
+                    table, schema_snapshot_name(BACKEND_SQLITE)))
         entries = entries_all.get(table, [])
         for candidate in candidates:
             cols = _candidate_db_columns(field_map, candidate['fields'])
@@ -1462,7 +1476,10 @@ def _eval_ddl_backing(ctx: Mapping[str, Any]) -> Dict[str, Any]:
         return _result(STATUS_NA, '未声明 canonical/alternative_keys')
     blobs_all = ctx.get('ddl_blobs')
     if blobs_all is None:
-        return _result(STATUS_GAP, 'generated_schema.sql 缺失，无法确认 DDL 唯一背书')
+        return _result(
+            STATUS_GAP,
+            '%s 缺失，无法确认 DDL 唯一背书'
+            % schema_snapshot_name(BACKEND_SQLITE))
     table = str(ctx['table'] or '').lower()
     ddl_tables = ctx.get('ddl_tables') or set()
     if table not in ddl_tables:
@@ -1473,9 +1490,13 @@ def _eval_ddl_backing(ctx: Mapping[str, Any]) -> Dict[str, Any]:
         if table in RUNTIME_MANAGED_TABLES:
             return _result(
                 STATUS_NA,
-                '表 {0} 为 runtime_managed（DDL 由迁移链拥有，不在 generated_schema.sql 快照）'.format(
-                    table), runtime_managed=True)
-        return _result(STATUS_GAP, '表 {0} 不在 generated_schema.sql'.format(table))
+                '表 {0} 为 runtime_managed（DDL 由迁移链拥有，不在 {1} 快照）'.format(
+                    table, schema_snapshot_name(BACKEND_SQLITE)),
+                runtime_managed=True)
+        return _result(
+            STATUS_GAP,
+            '表 {0} 不在 {1}'.format(
+                table, schema_snapshot_name(BACKEND_SQLITE)))
     entries_all = ctx.get('ddl_entries')
     match_mode = str(rule.get('match') or 'exact')
     prefix_columns = list(rule.get('prefix_columns') or [])

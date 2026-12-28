@@ -26,6 +26,7 @@ from datetime import datetime
 from pathlib import Path
 from typing import Any, Dict, Iterable, List, Mapping, Optional, Sequence, Tuple
 
+from meta.core.backend_contracts import get_profile
 from meta.core.db_backends import (
     BACKEND_PG,
     BACKEND_PROFILES,
@@ -35,11 +36,17 @@ from meta.core.db_backends import (
     parse_dsn,
     validate_runtime_pg_dsn,
 )
-from meta.core.pg_rls import MIN_PG_VERSION, ROLE_APP, ROLE_MIGRATOR, ROLE_OPS
+
+_PG_PROFILE = get_profile(BACKEND_PG)
+_PG_ENV = _PG_PROFILE.env_constants
+MIN_PG_VERSION = int(_PG_PROFILE.min_version or 0)
+ROLE_APP = _PG_ENV['role_app']
+ROLE_MIGRATOR = _PG_ENV['role_migrator']
+ROLE_OPS = _PG_ENV['role_ops']
 
 PROJECT_ROOT = Path(__file__).resolve().parents[2]
-PG_BASELINE_MIGRATION_NAME = '__pg_baseline__'
-PG_RLS_ARTIFACT_REL = Path('meta/schemas/generated_rls.sql')
+PG_BASELINE_MIGRATION_NAME = _PG_ENV['baseline_migration_name']
+PG_RLS_ARTIFACT_REL = Path(_PG_ENV['rls_artifact_rel'])
 _DB_NAME_RE = re.compile(r'^[A-Za-z_][A-Za-z0-9_]*$')
 
 
@@ -128,16 +135,16 @@ def _libpq_env(info: Mapping[str, Any],
                base_env: Optional[Mapping[str, str]] = None) -> Dict[str, str]:
     """构造 libpq 环境变量（口令走 env，不出现在命令行参数）。"""
     env = dict(os.environ if base_env is None else base_env)
-    env['PGHOST'] = str(info['host'])
-    env['PGPORT'] = str(info['port'])
-    env['PGDATABASE'] = str(info['database'])
-    env['PGUSER'] = str(info['user'])
+    env[_PG_ENV['pghost']] = str(info['host'])
+    env[_PG_ENV['pgport']] = str(info['port'])
+    env[_PG_ENV['pgdatabase']] = str(info['database'])
+    env[_PG_ENV['pguser']] = str(info['user'])
     env['PGCONNECT_TIMEOUT'] = '10'
-    env['PGAPPNAME'] = 'meta-ops'
+    env[_PG_ENV['pgappname']] = 'meta-ops'
     if info.get('password'):
-        env['PGPASSWORD'] = str(info['password'])
+        env[_PG_ENV['pgpassword']] = str(info['password'])
     else:
-        env.pop('PGPASSWORD', None)
+        env.pop(_PG_ENV['pgpassword'], None)
     return env
 
 
@@ -338,7 +345,7 @@ def pg_restore_to_database(source_dsn: str, backup_path: str, target_db: str,
 
     pg_restore = find_pg_binary('pg_restore', env)
     run_env = _libpq_env(info, env)
-    run_env['PGDATABASE'] = target_db
+    run_env[_PG_ENV['pgdatabase']] = target_db
     start = datetime.now()
     _run_cmd(
         [pg_restore, '--no-owner', '--no-acl', '--exit-on-error',
@@ -540,8 +547,8 @@ def pg_health_checks(dsn: Optional[str] = None,
             policy_count = int(cur.fetchone()[0])
             if not artifact.exists():
                 checks['rls_artifact'] = _check(
-                    'warn', 'generated_rls.sql 未生成 (Phase 3 前允许); 已安装策略: %d'
-                    % policy_count)
+                    'warn', '%s 未生成 (Phase 3 前允许); 已安装策略: %d'
+                    % (artifact.name, policy_count))
             else:
                 checksum = _sha256_file(artifact)[:16]
                 checks['rls_artifact'] = _check(

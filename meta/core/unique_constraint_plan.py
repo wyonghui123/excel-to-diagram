@@ -21,6 +21,7 @@ from typing import Any, Dict, List, Optional, Sequence, Tuple
 
 from meta.core import identity_contract as ic
 from meta.core import tenancy as tenancy_core
+from meta.core.backend_contracts import BACKEND_SQLITE, schema_snapshot_name
 
 DEFAULT_ROOT = Path(__file__).resolve().parents[2]
 
@@ -321,8 +322,9 @@ def parity_gaps(plan: Mapping[str, Any],
     if not table:
         return []
     if ddl_entries is None or ddl_tables is None:
+        snapshot_name = schema_snapshot_name(BACKEND_SQLITE)
         return [{'object': plan.get('object'), 'fields': c['fields'],
-                 'detail': 'generated_schema.sql 缺失'} for c in constraints]
+                 'detail': '%s 缺失' % snapshot_name} for c in constraints]
     if table not in ddl_tables:
         try:
             from meta.core.schema_generator import RUNTIME_MANAGED_TABLES
@@ -330,8 +332,9 @@ def parity_gaps(plan: Mapping[str, Any],
             RUNTIME_MANAGED_TABLES = frozenset()
         if table in RUNTIME_MANAGED_TABLES:
             return []
+        snapshot_name = schema_snapshot_name(BACKEND_SQLITE)
         return [{'object': plan.get('object'), 'fields': c['fields'],
-                 'detail': '表 {0} 不在 generated_schema.sql'.format(table)}
+                 'detail': '表 {0} 不在 {1}'.format(table, snapshot_name)}
                 for c in constraints]
     entries = ddl_entries.get(table) or []
     rule = ((policy.get('ddl_backing') or {}).get(tenancy) or {})

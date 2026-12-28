@@ -33,6 +33,7 @@ from pathlib import Path
 from typing import List, Optional
 from datetime import datetime
 from meta.core.db_path import get_meta_db_path
+from meta.core.backend_contracts import BACKEND_PG, BACKEND_SQLITE, get_profile
 from meta.core.db_backends import PG_INCOMPATIBLE_SQL_PATTERNS
 from meta.core.migration_policy import (
     PG_LEGACY_MAX_VERSION,
@@ -121,21 +122,28 @@ CREATE TABLE IF NOT EXISTS migration_lock (
 # - 之后的新迁移必须版本号 > PG_LEGACY_MAX_VERSION，且通过 PG 兼容检查：
 #   .py 必须提供 migrate_pg(data_source)；.sql 不得含 SQLite 专有语法。
 # ----------------------------------------------------------------------
-PG_BASELINE_MIGRATION_NAME = "__pg_baseline__"
-PG_BASELINE_SCHEMA_PATH = "meta/schemas/generated_schema_pg.sql"
-PG_BASELINE_RLS_PATH = "meta/schemas/generated_rls.sql"
+_PG_PROFILE = get_profile(BACKEND_PG)
+_PG_ENV = _PG_PROFILE.env_constants
+_SQLITE_ENV = get_profile(BACKEND_SQLITE).env_constants
+
+PG_BASELINE_MIGRATION_NAME = _PG_ENV["baseline_migration_name"]
+PG_BASELINE_SCHEMA_PATH = _PG_ENV["baseline_schema_path"]
+PG_BASELINE_RLS_PATH = _PG_ENV["baseline_rls_path"]
+_PG_RLS_ARTIFACT_NAME = Path(PG_BASELINE_RLS_PATH).name
 
 # [P1-2] PG 迁移并发安全：
 # - 互斥用事务级 pg_advisory_xact_lock（兼容 PgBouncer transaction pooling，
 #   禁止会话级 pg_advisory_lock），锁由独立连接事务持有，迁移结束随事务释放；
 # - 迁移会话超时统一用 SET LOCAL（lock_timeout / statement_timeout），事务结束自动失效。
-PG_MIGRATION_ADVISORY_LOCK_KEY = 0x4D4554415F4D4947  # 'META_MIG'
-PG_MIGRATION_LOCK_TIMEOUT_MS_DEFAULT = 60000
-PG_MIGRATION_DDL_LOCK_TIMEOUT_MS_DEFAULT = 5000
-PG_MIGRATION_STATEMENT_TIMEOUT_MS_DEFAULT = 300000
-ENV_PG_MIGRATION_LOCK_TIMEOUT_MS = "PG_MIGRATION_LOCK_TIMEOUT_MS"
-ENV_PG_MIGRATION_DDL_LOCK_TIMEOUT_MS = "PG_MIGRATION_DDL_LOCK_TIMEOUT_MS"
-ENV_PG_MIGRATION_STATEMENT_TIMEOUT_MS = "PG_MIGRATION_STATEMENT_TIMEOUT_MS"
+PG_MIGRATION_ADVISORY_LOCK_KEY = int(_PG_ENV["migration_advisory_lock_key"])  # 'META_MIG'
+PG_MIGRATION_LOCK_TIMEOUT_MS_DEFAULT = int(_PG_ENV["migration_lock_timeout_ms_default"])
+PG_MIGRATION_DDL_LOCK_TIMEOUT_MS_DEFAULT = int(
+    _PG_ENV["migration_ddl_lock_timeout_ms_default"])
+PG_MIGRATION_STATEMENT_TIMEOUT_MS_DEFAULT = int(
+    _PG_ENV["migration_statement_timeout_ms_default"])
+ENV_PG_MIGRATION_LOCK_TIMEOUT_MS = _PG_ENV["migration_lock_timeout_env"]
+ENV_PG_MIGRATION_DDL_LOCK_TIMEOUT_MS = _PG_ENV["migration_ddl_lock_timeout_env"]
+ENV_PG_MIGRATION_STATEMENT_TIMEOUT_MS = _PG_ENV["migration_statement_timeout_env"]
 
 
 def _env_ms(name: str, default: int) -> int:
@@ -164,7 +172,7 @@ CREATE TABLE IF NOT EXISTS schema_migrations (
 );
 """
 
-# 新迁移 PG 兼容检查模式清单见 meta/core/db_backends.py::PG_INCOMPATIBLE_SQL_PATTERNS
+# 新迁移 PG 兼容检查模式清单见 meta/core/backend_profiles/pg.py::PG_INCOMPATIBLE_SQL_PATTERNS
 # migration_version / PG_LEGACY_MAX_VERSION 唯一 owner = meta.core.migration_policy
 
 
@@ -1901,8 +1909,8 @@ def preflight_pg_runtime(data_source, rls_path: Optional[str] = None,
         if missing:
             report["rls_status"] = "mismatch"
             errors.append(
-                "generated_rls.sql 与已安装策略不一致，缺失 %d 条（示例: %s）"
-                % (len(missing), ", ".join(missing[:5]))
+                "%s 与已安装策略不一致，缺失 %d 条（示例: %s）"
+                % (_PG_RLS_ARTIFACT_NAME, len(missing), ", ".join(missing[:5]))
             )
         else:
             report["rls_status"] = "installed"
@@ -2001,10 +2009,9 @@ def _cli_main():
     if backend == BACKEND_PG:
         from meta.core.datasource import _force_runtime_profile_env
         from meta.core.pg_ops import resolve_ops_pg_dsn
-        from meta.core.pg_rls import ROLE_MIGRATOR
         _force_runtime_profile_env(BACKEND_PG)
         try:
-            info = resolve_ops_pg_dsn(role=ROLE_MIGRATOR)
+            info = resolve_ops_pg_dsn(role=_PG_ENV["role_migrator"])
         except BackendConfigError as e:
             print("[PG] %s" % e, file=sys.stderr)
             return 2
@@ -2015,14 +2022,14 @@ def _cli_main():
                   file=sys.stderr)
             return 2
     else:
-        # DB 路径优先级: --db-path > SQLITE_DB_PATH > ARCH_DB_PATH > meta/architecture.db
+        # DB 路径优先级: --db-path > SQLite 路径 env > 别名 env > meta/architecture.db
         if args.db_path:
             db_path = args.db_path
         else:
             db_path = os.environ.get(
-                'SQLITE_DB_PATH',
+                _SQLITE_ENV['sqlite_path'],
                 os.environ.get(
-                    'ARCH_DB_PATH',
+                    _SQLITE_ENV['sqlite_path_alias'],
                     get_meta_db_path()
                 )
             )

@@ -21,6 +21,11 @@ from pathlib import Path
 import yaml
 
 from meta.core.identity_contract import canonical_business_key
+from meta.core.backend_contracts import (
+    BACKEND_SQLITE,
+    schema_snapshot_file,
+    schema_snapshot_name,
+)
 
 ROOT = Path(__file__).resolve().parents[2]
 
@@ -147,7 +152,8 @@ def _form_field_ids(config: dict):
 def run_lint(root: Path | None = None) -> list:
     base = Path(root) if root else ROOT
     schemas_dir = base / 'meta' / 'schemas'
-    sql_path = schemas_dir / 'generated_schema.sql'
+    sql_path = schema_snapshot_file(BACKEND_SQLITE, root=base)
+    snapshot_name = schema_snapshot_name(BACKEND_SQLITE)
     problems = []
     schema_files = sorted(schemas_dir.glob('*.yaml')) if schemas_dir.exists() else []
     docs = {}
@@ -476,8 +482,8 @@ def run_lint(root: Path | None = None) -> list:
                            and 'CREATE TABLE %s' % expected_table not in sql_text):
             problems.append(_issue(
                 'MDM-9', path, base,
-                'generated_schema.sql 缺少表 %s（YAML 改了未重新生成？）'
-                % expected_table))
+                '%s 缺少表 %s（YAML 改了未重新生成？）'
+                % (snapshot_name, expected_table)))
 
     # ---------------------------------------------------------------- MDM-10
     docs_for_validator = [
@@ -764,9 +770,9 @@ def run_lint(root: Path | None = None) -> list:
                         r'\b%s\b' % re.escape(column), ddl):
                     problems.append(_issue(
                         'MDM-13', path, base,
-                        '%s.%s 未在 generated_schema.sql 的 %s 建表语句出现'
-                        % (object_id, column, table)))
-        # 新增列（变更对象）在 generated_schema.sql 中的存在性
+                        '%s.%s 未在 %s 的 %s 建表语句出现'
+                        % (object_id, column, snapshot_name, table)))
+        # 新增列（变更对象）在 schema 快照中的存在性
         required_columns = {
             'carrier_capability': ('carrier_id',),
             'freight_orders': ('carrier_id', 'carrier_party_id'),
@@ -782,8 +788,8 @@ def run_lint(root: Path | None = None) -> list:
                 if not re.search(r'\b%s\b' % re.escape(column), ddl):
                     problems.append(_issue(
                         'MDM-13', sql_path, base,
-                        'generated_schema.sql 的 %s 缺少新增列 %s'
-                        % (table, column)))
+                        '%s 的 %s 缺少新增列 %s'
+                        % (snapshot_name, table, column)))
     return problems
 
 

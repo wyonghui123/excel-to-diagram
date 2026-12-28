@@ -1,0 +1,1213 @@
+{
+  "schema_version": 1,
+  "snapshot_date": "2026-12-28",
+  "policy": {
+    "only_decrease": true,
+    "match_by": "stable_key",
+    "line_numbers": "informational_snapshot_only"
+  },
+  "rules": {
+    "R1": {
+      "description": "通用核心 import PG 专有模块（白名单 provider/profile 外）",
+      "count": 12
+    },
+    "R2": {
+      "description": "运行时/业务层 import meta.tests.*",
+      "count": 0
+    },
+    "R3": {
+      "description": "白名单外后端字面量分支",
+      "count": 32
+    },
+    "R4": {
+      "description": "硬编码生成物/快照名",
+      "count": 0
+    },
+    "R5": {
+      "description": "硬编码后端 env/DSN/租户 env 字面量",
+      "count": 48
+    },
+    "R6": {
+      "description": "adapter 内未登记翻译/正则项",
+      "count": 19
+    },
+    "R7": {
+      "description": "运行时读取测试命名空间 env 字面量",
+      "count": 0
+    }
+  },
+  "entries": [
+    {
+      "rule": "R1",
+      "file": "meta/core/migration_runner.py",
+      "key": "pg_import:meta.core.pg_ops:resolve_ops_pg_dsn",
+      "category": "pg_import",
+      "reason": "通用/消费模块直接 import PG 专有模块，应经 profile/provider 注入",
+      "owner": "platform-core",
+      "removal_phase": "Phase 6 (WP6.1)",
+      "line_at_snapshot": 2011
+    },
+    {
+      "rule": "R1",
+      "file": "scripts/backup_db.py",
+      "key": "pg_import:meta.core.pg_ops:dispatch_backend",
+      "category": "pg_import",
+      "reason": "通用/消费模块直接 import PG 专有模块，应经 profile/provider 注入",
+      "owner": "platform-core",
+      "removal_phase": "Phase 7 (WP7.3)",
+      "line_at_snapshot": 58
+    },
+    {
+      "rule": "R1",
+      "file": "scripts/backup_db.py",
+      "key": "pg_import:meta.core.pg_ops:pg_dump_backup",
+      "category": "pg_import",
+      "reason": "通用/消费模块直接 import PG 专有模块，应经 profile/provider 注入",
+      "owner": "platform-core",
+      "removal_phase": "Phase 7 (WP7.3)",
+      "line_at_snapshot": 65
+    },
+    {
+      "rule": "R1",
+      "file": "scripts/backup_db.py",
+      "key": "pg_import:meta.core.pg_ops:pg_health_checks",
+      "category": "pg_import",
+      "reason": "通用/消费模块直接 import PG 专有模块，应经 profile/provider 注入",
+      "owner": "platform-core",
+      "removal_phase": "Phase 7 (WP7.3)",
+      "line_at_snapshot": 243
+    },
+    {
+      "rule": "R1",
+      "file": "scripts/backup_db.py",
+      "key": "pg_import:meta.core.pg_ops:resolve_ops_pg_dsn",
+      "category": "pg_import",
+      "reason": "通用/消费模块直接 import PG 专有模块，应经 profile/provider 注入",
+      "owner": "platform-core",
+      "removal_phase": "Phase 7 (WP7.3)",
+      "line_at_snapshot": 65
+    },
+    {
+      "rule": "R1",
+      "file": "scripts/backup_db.py",
+      "key": "pg_import:meta.core.pg_rls:ROLE_MIGRATOR",
+      "category": "pg_import",
+      "reason": "通用/消费模块直接 import PG 专有模块，应经 profile/provider 注入",
+      "owner": "platform-core",
+      "removal_phase": "Phase 7 (WP7.3)",
+      "line_at_snapshot": 66
+    },
+    {
+      "rule": "R1",
+      "file": "scripts/recover_db.py",
+      "key": "pg_import:meta.core.pg_ops:dispatch_backend",
+      "category": "pg_import",
+      "reason": "通用/消费模块直接 import PG 专有模块，应经 profile/provider 注入",
+      "owner": "platform-core",
+      "removal_phase": "Phase 7 (WP7.3)",
+      "line_at_snapshot": 437
+    },
+    {
+      "rule": "R1",
+      "file": "scripts/recover_db.py",
+      "key": "pg_import:meta.core.pg_ops:pg_health_checks",
+      "category": "pg_import",
+      "reason": "通用/消费模块直接 import PG 专有模块，应经 profile/provider 注入",
+      "owner": "platform-core",
+      "removal_phase": "Phase 7 (WP7.3)",
+      "line_at_snapshot": 462
+    },
+    {
+      "rule": "R1",
+      "file": "scripts/recover_db.py",
+      "key": "pg_import:meta.core.pg_ops:pg_restore_drill",
+      "category": "pg_import",
+      "reason": "通用/消费模块直接 import PG 专有模块，应经 profile/provider 注入",
+      "owner": "platform-core",
+      "removal_phase": "Phase 7 (WP7.3)",
+      "line_at_snapshot": 462
+    },
+    {
+      "rule": "R1",
+      "file": "scripts/recover_db.py",
+      "key": "pg_import:meta.core.pg_ops:resolve_ops_pg_dsn",
+      "category": "pg_import",
+      "reason": "通用/消费模块直接 import PG 专有模块，应经 profile/provider 注入",
+      "owner": "platform-core",
+      "removal_phase": "Phase 7 (WP7.3)",
+      "line_at_snapshot": 462
+    },
+    {
+      "rule": "R1",
+      "file": "scripts/recover_db.py",
+      "key": "pg_import:meta.core.pg_rls:ROLE_MIGRATOR",
+      "category": "pg_import",
+      "reason": "通用/消费模块直接 import PG 专有模块，应经 profile/provider 注入",
+      "owner": "platform-core",
+      "removal_phase": "Phase 7 (WP7.3)",
+      "line_at_snapshot": 463
+    },
+    {
+      "rule": "R1",
+      "file": "scripts/service_manager.py",
+      "key": "pg_import:meta.core.pg_ops",
+      "category": "pg_import",
+      "reason": "通用/消费模块直接 import PG 专有模块，应经 profile/provider 注入",
+      "owner": "platform-core",
+      "removal_phase": "Phase 7 (WP7.3)",
+      "line_at_snapshot": 1931
+    },
+    {
+      "rule": "R3",
+      "file": "meta/core/app_builder.py",
+      "key": "backend_branch:1741ef0933:if self._backend == BACKEND_PG:",
+      "category": "backend_branch",
+      "reason": "白名单外后端字面量分支，应经 profile/provider/能力位分派",
+      "owner": "platform-core",
+      "removal_phase": "Phase 7 (WP7.1)",
+      "line_at_snapshot": 335
+    },
+    {
+      "rule": "R3",
+      "file": "meta/core/app_builder.py",
+      "key": "backend_branch:1741ef0933:if self._backend == BACKEND_PG:#2",
+      "category": "backend_branch",
+      "reason": "白名单外后端字面量分支，应经 profile/provider/能力位分派",
+      "owner": "platform-core",
+      "removal_phase": "Phase 7 (WP7.1)",
+      "line_at_snapshot": 757
+    },
+    {
+      "rule": "R3",
+      "file": "meta/core/app_builder.py",
+      "key": "backend_branch:1741ef0933:if self._backend == BACKEND_PG:#3",
+      "category": "backend_branch",
+      "reason": "白名单外后端字面量分支，应经 profile/provider/能力位分派",
+      "owner": "platform-core",
+      "removal_phase": "Phase 7 (WP7.1)",
+      "line_at_snapshot": 832
+    },
+    {
+      "rule": "R3",
+      "file": "meta/core/app_builder.py",
+      "key": "backend_branch:1741ef0933:if self._backend == BACKEND_PG:#4",
+      "category": "backend_branch",
+      "reason": "白名单外后端字面量分支，应经 profile/provider/能力位分派",
+      "owner": "platform-core",
+      "removal_phase": "Phase 7 (WP7.1)",
+      "line_at_snapshot": 852
+    },
+    {
+      "rule": "R3",
+      "file": "meta/core/app_builder.py",
+      "key": "backend_branch:bdd4e6cd28:db_path = None if self._backend == BACKEND_PG else self._db_path",
+      "category": "backend_branch",
+      "reason": "白名单外后端字面量分支，应经 profile/provider/能力位分派",
+      "owner": "platform-core",
+      "removal_phase": "Phase 7 (WP7.1)",
+      "line_at_snapshot": 182
+    },
+    {
+      "rule": "R3",
+      "file": "meta/core/app_builder.py",
+      "key": "backend_branch:d143abadf6:if backend == BACKEND_PG:",
+      "category": "backend_branch",
+      "reason": "白名单外后端字面量分支，应经 profile/provider/能力位分派",
+      "owner": "platform-core",
+      "removal_phase": "Phase 7 (WP7.1)",
+      "line_at_snapshot": 49
+    },
+    {
+      "rule": "R3",
+      "file": "meta/core/db_health_monitor.py",
+      "key": "backend_branch:3387336c5b:return resolve_runtime_backend() == BACKEND_PG",
+      "category": "backend_branch",
+      "reason": "白名单外后端字面量分支，应经 profile/provider/能力位分派",
+      "owner": "platform-core",
+      "removal_phase": "Phase 7 (WP7.1)",
+      "line_at_snapshot": 390
+    },
+    {
+      "rule": "R3",
+      "file": "meta/core/migration_runner.py",
+      "key": "backend_branch:170e5cfd67:if report[\"backend\"] != \"pg\":",
+      "category": "backend_branch",
+      "reason": "白名单外后端字面量分支，应经 profile/provider/能力位分派",
+      "owner": "platform-core",
+      "removal_phase": "Phase 6 (WP6.1)",
+      "line_at_snapshot": 1837
+    },
+    {
+      "rule": "R3",
+      "file": "meta/core/migration_runner.py",
+      "key": "backend_branch:98e13d774e:if backend == BACKEND_PG and args.rollback:",
+      "category": "backend_branch",
+      "reason": "白名单外后端字面量分支，应经 profile/provider/能力位分派",
+      "owner": "platform-core",
+      "removal_phase": "Phase 6 (WP6.1)",
+      "line_at_snapshot": 2004
+    },
+    {
+      "rule": "R3",
+      "file": "meta/core/migration_runner.py",
+      "key": "backend_branch:d143abadf6:if backend == BACKEND_PG:",
+      "category": "backend_branch",
+      "reason": "白名单外后端字面量分支，应经 profile/provider/能力位分派",
+      "owner": "platform-core",
+      "removal_phase": "Phase 6 (WP6.1)",
+      "line_at_snapshot": 2009
+    },
+    {
+      "rule": "R3",
+      "file": "meta/server.py",
+      "key": "backend_branch:0c292085f8:init_enum_services(data_source, None if _is_pg else db_path)",
+      "category": "backend_branch",
+      "reason": "白名单外后端字面量分支，应经 profile/provider/能力位分派",
+      "owner": "platform-core",
+      "removal_phase": "Phase 11 (WP11.4)",
+      "line_at_snapshot": 585
+    },
+    {
+      "rule": "R3",
+      "file": "meta/server.py",
+      "key": "backend_branch:17d5befa17:init_monitor(None if _is_pg else db_path, data_source=data_source)",
+      "category": "backend_branch",
+      "reason": "白名单外后端字面量分支，应经 profile/provider/能力位分派",
+      "owner": "platform-core",
+      "removal_phase": "Phase 11 (WP11.4)",
+      "line_at_snapshot": 572
+    },
+    {
+      "rule": "R3",
+      "file": "meta/server.py",
+      "key": "backend_branch:759c41029b:if db_path is None and not _is_pg:",
+      "category": "backend_branch",
+      "reason": "白名单外后端字面量分支，应经 profile/provider/能力位分派",
+      "owner": "platform-core",
+      "removal_phase": "Phase 11 (WP11.4)",
+      "line_at_snapshot": 510
+    },
+    {
+      "rule": "R3",
+      "file": "meta/server.py",
+      "key": "backend_branch:9442e3315a:if not _is_pg:",
+      "category": "backend_branch",
+      "reason": "白名单外后端字面量分支，应经 profile/provider/能力位分派",
+      "owner": "platform-core",
+      "removal_phase": "Phase 11 (WP11.4)",
+      "line_at_snapshot": 517
+    },
+    {
+      "rule": "R3",
+      "file": "meta/server.py",
+      "key": "backend_branch:9442e3315a:if not _is_pg:#2",
+      "category": "backend_branch",
+      "reason": "白名单外后端字面量分支，应经 profile/provider/能力位分派",
+      "owner": "platform-core",
+      "removal_phase": "Phase 11 (WP11.4)",
+      "line_at_snapshot": 577
+    },
+    {
+      "rule": "R3",
+      "file": "meta/server.py",
+      "key": "backend_branch:9442e3315a:if not _is_pg:#3",
+      "category": "backend_branch",
+      "reason": "白名单外后端字面量分支，应经 profile/provider/能力位分派",
+      "owner": "platform-core",
+      "removal_phase": "Phase 11 (WP11.4)",
+      "line_at_snapshot": 591
+    },
+    {
+      "rule": "R3",
+      "file": "meta/server.py",
+      "key": "backend_branch:9442e3315a:if not _is_pg:#4",
+      "category": "backend_branch",
+      "reason": "白名单外后端字面量分支，应经 profile/provider/能力位分派",
+      "owner": "platform-core",
+      "removal_phase": "Phase 11 (WP11.4)",
+      "line_at_snapshot": 597
+    },
+    {
+      "rule": "R3",
+      "file": "meta/server.py",
+      "key": "backend_branch:9442e3315a:if not _is_pg:#5",
+      "category": "backend_branch",
+      "reason": "白名单外后端字面量分支，应经 profile/provider/能力位分派",
+      "owner": "platform-core",
+      "removal_phase": "Phase 11 (WP11.4)",
+      "line_at_snapshot": 733
+    },
+    {
+      "rule": "R3",
+      "file": "meta/server.py",
+      "key": "backend_branch:b3bd79f96f:if _is_pg:",
+      "category": "backend_branch",
+      "reason": "白名单外后端字面量分支，应经 profile/provider/能力位分派",
+      "owner": "platform-core",
+      "removal_phase": "Phase 11 (WP11.4)",
+      "line_at_snapshot": 532
+    },
+    {
+      "rule": "R3",
+      "file": "meta/server.py",
+      "key": "backend_branch:b706673ca3:data_source = create_runtime_data_source(None if _is_pg else db_path)",
+      "category": "backend_branch",
+      "reason": "白名单外后端字面量分支，应经 profile/provider/能力位分派",
+      "owner": "platform-core",
+      "removal_phase": "Phase 11 (WP11.4)",
+      "line_at_snapshot": 530
+    },
+    {
+      "rule": "R3",
+      "file": "meta/server.py",
+      "key": "backend_branch:e699329380:_is_pg = _backend == BACKEND_PG",
+      "category": "backend_branch",
+      "reason": "白名单外后端字面量分支，应经 profile/provider/能力位分派",
+      "owner": "platform-core",
+      "removal_phase": "Phase 11 (WP11.4)",
+      "line_at_snapshot": 508
+    },
+    {
+      "rule": "R3",
+      "file": "meta/tools/pg_readiness_report.py",
+      "key": "backend_branch:5098ba92c1:elif isinstance(node, ast.ImportFrom) and node.module == \"sqlite3\":",
+      "category": "backend_branch",
+      "reason": "白名单外后端字面量分支，应经 profile/provider/能力位分派",
+      "owner": "platform-core",
+      "removal_phase": "Phase 11 (WP11.4)",
+      "line_at_snapshot": 273
+    },
+    {
+      "rule": "R3",
+      "file": "meta/tools/pg_readiness_report.py",
+      "key": "backend_branch:72d9ffd41d:if alias.name == \"sqlite3\":",
+      "category": "backend_branch",
+      "reason": "白名单外后端字面量分支，应经 profile/provider/能力位分派",
+      "owner": "platform-core",
+      "removal_phase": "Phase 11 (WP11.4)",
+      "line_at_snapshot": 271
+    },
+    {
+      "rule": "R3",
+      "file": "scripts/backup_db.py",
+      "key": "backend_branch:0c4734bda5:if backend != 'sqlite':",
+      "category": "backend_branch",
+      "reason": "白名单外后端字面量分支，应经 profile/provider/能力位分派",
+      "owner": "platform-core",
+      "removal_phase": "Phase 7 (WP7.3)",
+      "line_at_snapshot": 91
+    },
+    {
+      "rule": "R3",
+      "file": "scripts/backup_db.py",
+      "key": "backend_branch:4c270b17ed:if backend == 'pg':",
+      "category": "backend_branch",
+      "reason": "白名单外后端字面量分支，应经 profile/provider/能力位分派",
+      "owner": "platform-core",
+      "removal_phase": "Phase 7 (WP7.3)",
+      "line_at_snapshot": 242
+    },
+    {
+      "rule": "R3",
+      "file": "scripts/backup_db.py",
+      "key": "backend_branch:4c270b17ed:if backend == 'pg':#2",
+      "category": "backend_branch",
+      "reason": "白名单外后端字面量分支，应经 profile/provider/能力位分派",
+      "owner": "platform-core",
+      "removal_phase": "Phase 7 (WP7.3)",
+      "line_at_snapshot": 275
+    },
+    {
+      "rule": "R3",
+      "file": "scripts/backup_db.py",
+      "key": "backend_branch:dee542121a:if result.get('backend') == 'pg':",
+      "category": "backend_branch",
+      "reason": "白名单外后端字面量分支，应经 profile/provider/能力位分派",
+      "owner": "platform-core",
+      "removal_phase": "Phase 7 (WP7.3)",
+      "line_at_snapshot": 290
+    },
+    {
+      "rule": "R3",
+      "file": "scripts/pg_baseline_drift_screen.py",
+      "key": "backend_branch:4500435f76:if backend == 'sqlite':",
+      "category": "backend_branch",
+      "reason": "白名单外后端字面量分支，应经 profile/provider/能力位分派",
+      "owner": "platform-core",
+      "removal_phase": "Phase 11 (WP11.4)",
+      "line_at_snapshot": 202
+    },
+    {
+      "rule": "R3",
+      "file": "scripts/pg_baseline_drift_screen.py",
+      "key": "backend_branch:4c270b17ed:if backend == 'pg':",
+      "category": "backend_branch",
+      "reason": "白名单外后端字面量分支，应经 profile/provider/能力位分派",
+      "owner": "platform-core",
+      "removal_phase": "Phase 11 (WP11.4)",
+      "line_at_snapshot": 132
+    },
+    {
+      "rule": "R3",
+      "file": "scripts/recover_db.py",
+      "key": "backend_branch:4c270b17ed:if backend == 'pg':",
+      "category": "backend_branch",
+      "reason": "白名单外后端字面量分支，应经 profile/provider/能力位分派",
+      "owner": "platform-core",
+      "removal_phase": "Phase 7 (WP7.3)",
+      "line_at_snapshot": 608
+    },
+    {
+      "rule": "R3",
+      "file": "scripts/service_manager.py",
+      "key": "backend_branch:0a55b527de:if backend != BACKEND_PG:",
+      "category": "backend_branch",
+      "reason": "白名单外后端字面量分支，应经 profile/provider/能力位分派",
+      "owner": "platform-core",
+      "removal_phase": "Phase 7 (WP7.3)",
+      "line_at_snapshot": 1927
+    },
+    {
+      "rule": "R3",
+      "file": "scripts/service_manager.py",
+      "key": "backend_branch:1a120e052b:if backend_info.get(\"db_backend\") == \"pg\":",
+      "category": "backend_branch",
+      "reason": "白名单外后端字面量分支，应经 profile/provider/能力位分派",
+      "owner": "platform-core",
+      "removal_phase": "Phase 7 (WP7.3)",
+      "line_at_snapshot": 2114
+    },
+    {
+      "rule": "R5",
+      "file": "meta/api/auth_api.py",
+      "key": "env_literal:SQLITE_DB_PATH:e019e88b08",
+      "category": "env_literal",
+      "reason": "硬编码后端 env/DSN/租户键字面量，应从契约常量/profile 派生",
+      "owner": "platform-core",
+      "removal_phase": "Phase 8 (WP8.3)",
+      "line_at_snapshot": 51
+    },
+    {
+      "rule": "R5",
+      "file": "meta/api/intent_api.py",
+      "key": "env_literal:ARCH_DB_PATH:a839ad4b36",
+      "category": "env_literal",
+      "reason": "硬编码后端 env/DSN/租户键字面量，应从契约常量/profile 派生",
+      "owner": "platform-core",
+      "removal_phase": "Phase 8 (WP8.3)",
+      "line_at_snapshot": 44
+    },
+    {
+      "rule": "R5",
+      "file": "meta/api/intent_api.py",
+      "key": "env_literal:SQLITE_DB_PATH:a839ad4b36",
+      "category": "env_literal",
+      "reason": "硬编码后端 env/DSN/租户键字面量，应从契约常量/profile 派生",
+      "owner": "platform-core",
+      "removal_phase": "Phase 8 (WP8.3)",
+      "line_at_snapshot": 44
+    },
+    {
+      "rule": "R5",
+      "file": "meta/api/permission_set_dimension_scope_api.py",
+      "key": "env_literal:ARCH_DB_PATH:dd95c2be4d",
+      "category": "env_literal",
+      "reason": "硬编码后端 env/DSN/租户键字面量，应从契约常量/profile 派生",
+      "owner": "platform-core",
+      "removal_phase": "Phase 8 (WP8.3)",
+      "line_at_snapshot": 419
+    },
+    {
+      "rule": "R5",
+      "file": "meta/api/permission_set_dimension_scope_api.py",
+      "key": "env_literal:SQLITE_DB_PATH:eaaccd377a",
+      "category": "env_literal",
+      "reason": "硬编码后端 env/DSN/租户键字面量，应从契约常量/profile 派生",
+      "owner": "platform-core",
+      "removal_phase": "Phase 8 (WP8.3)",
+      "line_at_snapshot": 418
+    },
+    {
+      "rule": "R5",
+      "file": "meta/core/bo_framework.py",
+      "key": "env_literal:ARCH_DB_PATH:dd95c2be4d",
+      "category": "env_literal",
+      "reason": "硬编码后端 env/DSN/租户键字面量，应从契约常量/profile 派生",
+      "owner": "platform-core",
+      "removal_phase": "Phase 8 (WP8.3)",
+      "line_at_snapshot": 116
+    },
+    {
+      "rule": "R5",
+      "file": "meta/core/bo_framework.py",
+      "key": "env_literal:SQLITE_DB_PATH:eaaccd377a",
+      "category": "env_literal",
+      "reason": "硬编码后端 env/DSN/租户键字面量，应从契约常量/profile 派生",
+      "owner": "platform-core",
+      "removal_phase": "Phase 8 (WP8.3)",
+      "line_at_snapshot": 115
+    },
+    {
+      "rule": "R5",
+      "file": "meta/core/db_path.py",
+      "key": "env_literal:ARCH_DB_PATH:4b23bd99f7",
+      "category": "env_literal",
+      "reason": "硬编码后端 env/DSN/租户键字面量，应从契约常量/profile 派生",
+      "owner": "platform-core",
+      "removal_phase": "Phase 8 (WP8.1)",
+      "line_at_snapshot": 30
+    },
+    {
+      "rule": "R5",
+      "file": "meta/core/db_path.py",
+      "key": "env_literal:SQLITE_DB_DIR:1c949da743",
+      "category": "env_literal",
+      "reason": "硬编码后端 env/DSN/租户键字面量，应从契约常量/profile 派生",
+      "owner": "platform-core",
+      "removal_phase": "Phase 8 (WP8.1)",
+      "line_at_snapshot": 47
+    },
+    {
+      "rule": "R5",
+      "file": "meta/core/db_path.py",
+      "key": "env_literal:SQLITE_DB_PATH:4b23bd99f7",
+      "category": "env_literal",
+      "reason": "硬编码后端 env/DSN/租户键字面量，应从契约常量/profile 派生",
+      "owner": "platform-core",
+      "removal_phase": "Phase 8 (WP8.1)",
+      "line_at_snapshot": 30
+    },
+    {
+      "rule": "R5",
+      "file": "meta/core/item_location_contract.py",
+      "key": "env_literal:ARCH_DB_PATH:5f2549cc15",
+      "category": "env_literal",
+      "reason": "硬编码后端 env/DSN/租户键字面量，应从契约常量/profile 派生",
+      "owner": "platform-core",
+      "removal_phase": "Phase 8 (WP8.3)",
+      "line_at_snapshot": 744
+    },
+    {
+      "rule": "R5",
+      "file": "meta/core/item_location_contract.py",
+      "key": "env_literal:SQLITE_DB_PATH:5f2549cc15",
+      "category": "env_literal",
+      "reason": "硬编码后端 env/DSN/租户键字面量，应从契约常量/profile 派生",
+      "owner": "platform-core",
+      "removal_phase": "Phase 8 (WP8.3)",
+      "line_at_snapshot": 744
+    },
+    {
+      "rule": "R5",
+      "file": "meta/core/org_relation_contract.py",
+      "key": "env_literal:ARCH_DB_PATH:5056953fff",
+      "category": "env_literal",
+      "reason": "硬编码后端 env/DSN/租户键字面量，应从契约常量/profile 派生",
+      "owner": "platform-core",
+      "removal_phase": "Phase 8 (WP8.3)",
+      "line_at_snapshot": 816
+    },
+    {
+      "rule": "R5",
+      "file": "meta/core/org_relation_contract.py",
+      "key": "env_literal:SQLITE_DB_PATH:777b76f83c",
+      "category": "env_literal",
+      "reason": "硬编码后端 env/DSN/租户键字面量，应从契约常量/profile 派生",
+      "owner": "platform-core",
+      "removal_phase": "Phase 8 (WP8.3)",
+      "line_at_snapshot": 815
+    },
+    {
+      "rule": "R5",
+      "file": "meta/core/sql_config.py",
+      "key": "env_literal:SQLITE_DB_PATH:e25cb630b6",
+      "category": "env_literal",
+      "reason": "硬编码后端 env/DSN/租户键字面量，应从契约常量/profile 派生",
+      "owner": "platform-core",
+      "removal_phase": "Phase 8 (WP8.3)",
+      "line_at_snapshot": 100
+    },
+    {
+      "rule": "R5",
+      "file": "meta/core/tenant_context.py",
+      "key": "env_literal:TENANT_GUARD_STRICT:ddfbe60002",
+      "category": "env_literal",
+      "reason": "硬编码后端 env/DSN/租户键字面量，应从契约常量/profile 派生",
+      "owner": "platform-core",
+      "removal_phase": "Phase 8 (WP8.2)",
+      "line_at_snapshot": 102
+    },
+    {
+      "rule": "R5",
+      "file": "meta/core/tenant_context.py",
+      "key": "env_literal:TENANT_REQUIRE_CONTEXT:4186cd7751",
+      "category": "env_literal",
+      "reason": "硬编码后端 env/DSN/租户键字面量，应从契约常量/profile 派生",
+      "owner": "platform-core",
+      "removal_phase": "Phase 8 (WP8.2)",
+      "line_at_snapshot": 179
+    },
+    {
+      "rule": "R5",
+      "file": "meta/core/tenant_sql_rewriter.py",
+      "key": "env_literal:TENANT_SQL_REWRITE:10c3935864",
+      "category": "env_literal",
+      "reason": "硬编码后端 env/DSN/租户键字面量，应从契约常量/profile 派生",
+      "owner": "platform-core",
+      "removal_phase": "Phase 8 (WP8.2)",
+      "line_at_snapshot": 42
+    },
+    {
+      "rule": "R5",
+      "file": "meta/services/bo_pick_service.py",
+      "key": "env_literal:ARCH_DB_PATH:fe84dea7a6",
+      "category": "env_literal",
+      "reason": "硬编码后端 env/DSN/租户键字面量，应从契约常量/profile 派生",
+      "owner": "platform-core",
+      "removal_phase": "Phase 8 (WP8.3)",
+      "line_at_snapshot": 41
+    },
+    {
+      "rule": "R5",
+      "file": "meta/services/bo_pick_service.py",
+      "key": "env_literal:SQLITE_DB_PATH:45068ce5c6",
+      "category": "env_literal",
+      "reason": "硬编码后端 env/DSN/租户键字面量，应从契约常量/profile 派生",
+      "owner": "platform-core",
+      "removal_phase": "Phase 8 (WP8.3)",
+      "line_at_snapshot": 40
+    },
+    {
+      "rule": "R5",
+      "file": "meta/services/hu_consistency_service.py",
+      "key": "env_literal:ARCH_DB_PATH:4b23bd99f7",
+      "category": "env_literal",
+      "reason": "硬编码后端 env/DSN/租户键字面量，应从契约常量/profile 派生",
+      "owner": "platform-core",
+      "removal_phase": "Phase 8 (WP8.3)",
+      "line_at_snapshot": 445
+    },
+    {
+      "rule": "R5",
+      "file": "meta/services/hu_consistency_service.py",
+      "key": "env_literal:SQLITE_DB_PATH:4b23bd99f7",
+      "category": "env_literal",
+      "reason": "硬编码后端 env/DSN/租户键字面量，应从契约常量/profile 派生",
+      "owner": "platform-core",
+      "removal_phase": "Phase 8 (WP8.3)",
+      "line_at_snapshot": 445
+    },
+    {
+      "rule": "R5",
+      "file": "meta/services/user_authenticate.py",
+      "key": "env_literal:SQLITE_DB_PATH:e019e88b08",
+      "category": "env_literal",
+      "reason": "硬编码后端 env/DSN/租户键字面量，应从契约常量/profile 派生",
+      "owner": "platform-core",
+      "removal_phase": "Phase 8 (WP8.3)",
+      "line_at_snapshot": 43
+    },
+    {
+      "rule": "R5",
+      "file": "meta/tools/org_hierarchy.py",
+      "key": "env_literal:ARCH_DB_PATH:800f1bba5c",
+      "category": "env_literal",
+      "reason": "硬编码后端 env/DSN/租户键字面量，应从契约常量/profile 派生",
+      "owner": "platform-core",
+      "removal_phase": "Phase 8 (WP8.3)",
+      "line_at_snapshot": 25
+    },
+    {
+      "rule": "R5",
+      "file": "meta/tools/pg_readiness_report.py",
+      "key": "env_literal:TENANT_REQUIRE_CONTEXT:ddd0eccccf",
+      "category": "env_literal",
+      "reason": "硬编码后端 env/DSN/租户键字面量，应从契约常量/profile 派生",
+      "owner": "platform-core",
+      "removal_phase": "Phase 8 (WP8.3)",
+      "line_at_snapshot": 397
+    },
+    {
+      "rule": "R5",
+      "file": "meta/tools/pg_readiness_report.py",
+      "key": "env_literal:TENANT_SQL_REWRITE:6b94d2c812",
+      "category": "env_literal",
+      "reason": "硬编码后端 env/DSN/租户键字面量，应从契约常量/profile 派生",
+      "owner": "platform-core",
+      "removal_phase": "Phase 8 (WP8.3)",
+      "line_at_snapshot": 398
+    },
+    {
+      "rule": "R5",
+      "file": "scripts/lint_tests.py",
+      "key": "env_literal:TEST_DB_BACKEND:400dd647f9",
+      "category": "env_literal",
+      "reason": "硬编码后端 env/DSN/租户键字面量，应从契约常量/profile 派生",
+      "owner": "platform-core",
+      "removal_phase": "Phase 4/8 (WP4.3/WP8.3)",
+      "line_at_snapshot": 1517
+    },
+    {
+      "rule": "R5",
+      "file": "scripts/pg_baseline_drift_screen.py",
+      "key": "env_literal:PG_TEST_DSN:5343e47d81",
+      "category": "env_literal",
+      "reason": "硬编码后端 env/DSN/租户键字面量，应从契约常量/profile 派生",
+      "owner": "platform-core",
+      "removal_phase": "Phase 8 (WP8.3)",
+      "line_at_snapshot": 133
+    },
+    {
+      "rule": "R5",
+      "file": "scripts/pg_baseline_drift_screen.py",
+      "key": "env_literal:TEST_PG_DSN:5343e47d81",
+      "category": "env_literal",
+      "reason": "硬编码后端 env/DSN/租户键字面量，应从契约常量/profile 派生",
+      "owner": "platform-core",
+      "removal_phase": "Phase 8 (WP8.3)",
+      "line_at_snapshot": 133
+    },
+    {
+      "rule": "R5",
+      "file": "scripts/service_manager.py",
+      "key": "env_literal:ARCH_DB_PATH:f67537c1b6",
+      "category": "env_literal",
+      "reason": "硬编码后端 env/DSN/租户键字面量，应从契约常量/profile 派生",
+      "owner": "platform-core",
+      "removal_phase": "Phase 8 (WP8.3)",
+      "line_at_snapshot": 1687
+    },
+    {
+      "rule": "R5",
+      "file": "scripts/service_manager.py",
+      "key": "env_literal:ARCH_DB_PATH:f67537c1b6#2",
+      "category": "env_literal",
+      "reason": "硬编码后端 env/DSN/租户键字面量，应从契约常量/profile 派生",
+      "owner": "platform-core",
+      "removal_phase": "Phase 8 (WP8.3)",
+      "line_at_snapshot": 1757
+    },
+    {
+      "rule": "R5",
+      "file": "scripts/service_manager.py",
+      "key": "env_literal:ARCH_DB_PATH:f67537c1b6#3",
+      "category": "env_literal",
+      "reason": "硬编码后端 env/DSN/租户键字面量，应从契约常量/profile 派生",
+      "owner": "platform-core",
+      "removal_phase": "Phase 8 (WP8.3)",
+      "line_at_snapshot": 1806
+    },
+    {
+      "rule": "R5",
+      "file": "scripts/service_manager.py",
+      "key": "env_literal:ARCH_DB_PATH:f67537c1b6#4",
+      "category": "env_literal",
+      "reason": "硬编码后端 env/DSN/租户键字面量，应从契约常量/profile 派生",
+      "owner": "platform-core",
+      "removal_phase": "Phase 8 (WP8.3)",
+      "line_at_snapshot": 1849
+    },
+    {
+      "rule": "R5",
+      "file": "scripts/service_manager.py",
+      "key": "env_literal:DB_BACKEND:09970687b0",
+      "category": "env_literal",
+      "reason": "硬编码后端 env/DSN/租户键字面量，应从契约常量/profile 派生",
+      "owner": "platform-core",
+      "removal_phase": "Phase 8 (WP8.3)",
+      "line_at_snapshot": 278
+    },
+    {
+      "rule": "R5",
+      "file": "scripts/service_manager.py",
+      "key": "env_literal:SQLITE_DB_DIR:d07bc2ad42",
+      "category": "env_literal",
+      "reason": "硬编码后端 env/DSN/租户键字面量，应从契约常量/profile 派生",
+      "owner": "platform-core",
+      "removal_phase": "Phase 8 (WP8.3)",
+      "line_at_snapshot": 1951
+    },
+    {
+      "rule": "R5",
+      "file": "scripts/service_manager.py",
+      "key": "env_literal:SQLITE_DB_DIR:e69a1d9f17",
+      "category": "env_literal",
+      "reason": "硬编码后端 env/DSN/租户键字面量，应从契约常量/profile 派生",
+      "owner": "platform-core",
+      "removal_phase": "Phase 8 (WP8.3)",
+      "line_at_snapshot": 465
+    },
+    {
+      "rule": "R5",
+      "file": "scripts/service_manager.py",
+      "key": "env_literal:SQLITE_DB_PATH:279ef150bf",
+      "category": "env_literal",
+      "reason": "硬编码后端 env/DSN/租户键字面量，应从契约常量/profile 派生",
+      "owner": "platform-core",
+      "removal_phase": "Phase 8 (WP8.3)",
+      "line_at_snapshot": 464
+    },
+    {
+      "rule": "R5",
+      "file": "scripts/service_manager.py",
+      "key": "env_literal:SQLITE_DB_PATH:d07bc2ad42",
+      "category": "env_literal",
+      "reason": "硬编码后端 env/DSN/租户键字面量，应从契约常量/profile 派生",
+      "owner": "platform-core",
+      "removal_phase": "Phase 8 (WP8.3)",
+      "line_at_snapshot": 1951
+    },
+    {
+      "rule": "R5",
+      "file": "scripts/service_manager.py",
+      "key": "env_literal:SQLITE_DB_PATH:f67537c1b6",
+      "category": "env_literal",
+      "reason": "硬编码后端 env/DSN/租户键字面量，应从契约常量/profile 派生",
+      "owner": "platform-core",
+      "removal_phase": "Phase 8 (WP8.3)",
+      "line_at_snapshot": 1687
+    },
+    {
+      "rule": "R5",
+      "file": "scripts/service_manager.py",
+      "key": "env_literal:SQLITE_DB_PATH:f67537c1b6#2",
+      "category": "env_literal",
+      "reason": "硬编码后端 env/DSN/租户键字面量，应从契约常量/profile 派生",
+      "owner": "platform-core",
+      "removal_phase": "Phase 8 (WP8.3)",
+      "line_at_snapshot": 1757
+    },
+    {
+      "rule": "R5",
+      "file": "scripts/service_manager.py",
+      "key": "env_literal:SQLITE_DB_PATH:f67537c1b6#3",
+      "category": "env_literal",
+      "reason": "硬编码后端 env/DSN/租户键字面量，应从契约常量/profile 派生",
+      "owner": "platform-core",
+      "removal_phase": "Phase 8 (WP8.3)",
+      "line_at_snapshot": 1806
+    },
+    {
+      "rule": "R5",
+      "file": "scripts/service_manager.py",
+      "key": "env_literal:SQLITE_DB_PATH:f67537c1b6#4",
+      "category": "env_literal",
+      "reason": "硬编码后端 env/DSN/租户键字面量，应从契约常量/profile 派生",
+      "owner": "platform-core",
+      "removal_phase": "Phase 8 (WP8.3)",
+      "line_at_snapshot": 1849
+    },
+    {
+      "rule": "R5",
+      "file": "scripts/test_entry.py",
+      "key": "env_literal:ARCH_DB_PATH:87bfbd0e48",
+      "category": "env_literal",
+      "reason": "硬编码后端 env/DSN/租户键字面量，应从契约常量/profile 派生",
+      "owner": "platform-core",
+      "removal_phase": "Phase 8 (WP8.3)",
+      "line_at_snapshot": 924
+    },
+    {
+      "rule": "R5",
+      "file": "scripts/test_entry.py",
+      "key": "env_literal:ARCH_DB_PATH:a993788171",
+      "category": "env_literal",
+      "reason": "硬编码后端 env/DSN/租户键字面量，应从契约常量/profile 派生",
+      "owner": "platform-core",
+      "removal_phase": "Phase 8 (WP8.3)",
+      "line_at_snapshot": 1533
+    },
+    {
+      "rule": "R5",
+      "file": "scripts/test_entry.py",
+      "key": "env_literal:ARCH_DB_PATH:b5a4b523eb",
+      "category": "env_literal",
+      "reason": "硬编码后端 env/DSN/租户键字面量，应从契约常量/profile 派生",
+      "owner": "platform-core",
+      "removal_phase": "Phase 8 (WP8.3)",
+      "line_at_snapshot": 1484
+    },
+    {
+      "rule": "R5",
+      "file": "scripts/test_entry.py",
+      "key": "env_literal:SQLITE_DB_PATH:87bfbd0e48",
+      "category": "env_literal",
+      "reason": "硬编码后端 env/DSN/租户键字面量，应从契约常量/profile 派生",
+      "owner": "platform-core",
+      "removal_phase": "Phase 8 (WP8.3)",
+      "line_at_snapshot": 924
+    },
+    {
+      "rule": "R5",
+      "file": "scripts/test_entry.py",
+      "key": "env_literal:SQLITE_DB_PATH:9c003e0ed9",
+      "category": "env_literal",
+      "reason": "硬编码后端 env/DSN/租户键字面量，应从契约常量/profile 派生",
+      "owner": "platform-core",
+      "removal_phase": "Phase 8 (WP8.3)",
+      "line_at_snapshot": 1532
+    },
+    {
+      "rule": "R5",
+      "file": "scripts/test_entry.py",
+      "key": "env_literal:SQLITE_DB_PATH:b5a4b523eb",
+      "category": "env_literal",
+      "reason": "硬编码后端 env/DSN/租户键字面量，应从契约常量/profile 派生",
+      "owner": "platform-core",
+      "removal_phase": "Phase 8 (WP8.3)",
+      "line_at_snapshot": 1484
+    },
+    {
+      "rule": "R6",
+      "file": "meta/core/sql_adapters.py",
+      "key": "dialect_regex:assignment:PGBOUNCER_FORBIDDEN_SQL_PATTERNS:c31871302e",
+      "category": "dialect_regex",
+      "reason": "adapter 内正则/规则未登记到 DialectStrategy/manifest 单一来源",
+      "owner": "platform-core",
+      "removal_phase": "Phase 9 (WP9.1)",
+      "line_at_snapshot": 62
+    },
+    {
+      "rule": "R6",
+      "file": "meta/core/sql_adapters.py",
+      "key": "dialect_regex:re.compile:177ab31b6a",
+      "category": "dialect_regex",
+      "reason": "adapter 内正则/规则未登记到 DialectStrategy/manifest 单一来源",
+      "owner": "platform-core",
+      "removal_phase": "Phase 9 (WP9.1)",
+      "line_at_snapshot": 2101
+    },
+    {
+      "rule": "R6",
+      "file": "meta/core/sql_adapters.py",
+      "key": "dialect_regex:re.compile:20cda03cbf",
+      "category": "dialect_regex",
+      "reason": "adapter 内正则/规则未登记到 DialectStrategy/manifest 单一来源",
+      "owner": "platform-core",
+      "removal_phase": "Phase 9 (WP9.1)",
+      "line_at_snapshot": 67
+    },
+    {
+      "rule": "R6",
+      "file": "meta/core/sql_adapters.py",
+      "key": "dialect_regex:re.compile:2e19de047a",
+      "category": "dialect_regex",
+      "reason": "adapter 内正则/规则未登记到 DialectStrategy/manifest 单一来源",
+      "owner": "platform-core",
+      "removal_phase": "Phase 9 (WP9.1)",
+      "line_at_snapshot": 173
+    },
+    {
+      "rule": "R6",
+      "file": "meta/core/sql_adapters.py",
+      "key": "dialect_regex:re.compile:3af7119f32",
+      "category": "dialect_regex",
+      "reason": "adapter 内正则/规则未登记到 DialectStrategy/manifest 单一来源",
+      "owner": "platform-core",
+      "removal_phase": "Phase 9 (WP9.1)",
+      "line_at_snapshot": 2104
+    },
+    {
+      "rule": "R6",
+      "file": "meta/core/sql_adapters.py",
+      "key": "dialect_regex:re.compile:4c6a918d37",
+      "category": "dialect_regex",
+      "reason": "adapter 内正则/规则未登记到 DialectStrategy/manifest 单一来源",
+      "owner": "platform-core",
+      "removal_phase": "Phase 9 (WP9.1)",
+      "line_at_snapshot": 180
+    },
+    {
+      "rule": "R6",
+      "file": "meta/core/sql_adapters.py",
+      "key": "dialect_regex:re.compile:4cde4a87d3",
+      "category": "dialect_regex",
+      "reason": "adapter 内正则/规则未登记到 DialectStrategy/manifest 单一来源",
+      "owner": "platform-core",
+      "removal_phase": "Phase 9 (WP9.1)",
+      "line_at_snapshot": 63
+    },
+    {
+      "rule": "R6",
+      "file": "meta/core/sql_adapters.py",
+      "key": "dialect_regex:re.compile:607c85be1b",
+      "category": "dialect_regex",
+      "reason": "adapter 内正则/规则未登记到 DialectStrategy/manifest 单一来源",
+      "owner": "platform-core",
+      "removal_phase": "Phase 9 (WP9.1)",
+      "line_at_snapshot": 187
+    },
+    {
+      "rule": "R6",
+      "file": "meta/core/sql_adapters.py",
+      "key": "dialect_regex:re.compile:67cc6b9720",
+      "category": "dialect_regex",
+      "reason": "adapter 内正则/规则未登记到 DialectStrategy/manifest 单一来源",
+      "owner": "platform-core",
+      "removal_phase": "Phase 9 (WP9.1)",
+      "line_at_snapshot": 65
+    },
+    {
+      "rule": "R6",
+      "file": "meta/core/sql_adapters.py",
+      "key": "dialect_regex:re.compile:719ea8e9a1",
+      "category": "dialect_regex",
+      "reason": "adapter 内正则/规则未登记到 DialectStrategy/manifest 单一来源",
+      "owner": "platform-core",
+      "removal_phase": "Phase 9 (WP9.1)",
+      "line_at_snapshot": 170
+    },
+    {
+      "rule": "R6",
+      "file": "meta/core/sql_adapters.py",
+      "key": "dialect_regex:re.compile:82578b4c02",
+      "category": "dialect_regex",
+      "reason": "adapter 内正则/规则未登记到 DialectStrategy/manifest 单一来源",
+      "owner": "platform-core",
+      "removal_phase": "Phase 9 (WP9.1)",
+      "line_at_snapshot": 165
+    },
+    {
+      "rule": "R6",
+      "file": "meta/core/sql_adapters.py",
+      "key": "dialect_regex:re.compile:82953c90dd",
+      "category": "dialect_regex",
+      "reason": "adapter 内正则/规则未登记到 DialectStrategy/manifest 单一来源",
+      "owner": "platform-core",
+      "removal_phase": "Phase 9 (WP9.1)",
+      "line_at_snapshot": 181
+    },
+    {
+      "rule": "R6",
+      "file": "meta/core/sql_adapters.py",
+      "key": "dialect_regex:re.compile:85175ff316",
+      "category": "dialect_regex",
+      "reason": "adapter 内正则/规则未登记到 DialectStrategy/manifest 单一来源",
+      "owner": "platform-core",
+      "removal_phase": "Phase 9 (WP9.1)",
+      "line_at_snapshot": 31
+    },
+    {
+      "rule": "R6",
+      "file": "meta/core/sql_adapters.py",
+      "key": "dialect_regex:re.compile:88b0391be4",
+      "category": "dialect_regex",
+      "reason": "adapter 内正则/规则未登记到 DialectStrategy/manifest 单一来源",
+      "owner": "platform-core",
+      "removal_phase": "Phase 9 (WP9.1)",
+      "line_at_snapshot": 182
+    },
+    {
+      "rule": "R6",
+      "file": "meta/core/sql_adapters.py",
+      "key": "dialect_regex:re.compile:8a8a4b11f1",
+      "category": "dialect_regex",
+      "reason": "adapter 内正则/规则未登记到 DialectStrategy/manifest 单一来源",
+      "owner": "platform-core",
+      "removal_phase": "Phase 9 (WP9.1)",
+      "line_at_snapshot": 161
+    },
+    {
+      "rule": "R6",
+      "file": "meta/core/sql_adapters.py",
+      "key": "dialect_regex:re.compile:96170c64d2",
+      "category": "dialect_regex",
+      "reason": "adapter 内正则/规则未登记到 DialectStrategy/manifest 单一来源",
+      "owner": "platform-core",
+      "removal_phase": "Phase 9 (WP9.1)",
+      "line_at_snapshot": 186
+    },
+    {
+      "rule": "R6",
+      "file": "meta/core/sql_adapters.py",
+      "key": "dialect_regex:re.compile:a7bfba95b0",
+      "category": "dialect_regex",
+      "reason": "adapter 内正则/规则未登记到 DialectStrategy/manifest 单一来源",
+      "owner": "platform-core",
+      "removal_phase": "Phase 9 (WP9.1)",
+      "line_at_snapshot": 3056
+    },
+    {
+      "rule": "R6",
+      "file": "meta/core/sql_adapters.py",
+      "key": "dialect_regex:re.compile:c63d440d84",
+      "category": "dialect_regex",
+      "reason": "adapter 内正则/规则未登记到 DialectStrategy/manifest 单一来源",
+      "owner": "platform-core",
+      "removal_phase": "Phase 9 (WP9.1)",
+      "line_at_snapshot": 176
+    },
+    {
+      "rule": "R6",
+      "file": "meta/core/sql_adapters.py",
+      "key": "dialect_regex:re.compile:e432e0e7fd",
+      "category": "dialect_regex",
+      "reason": "adapter 内正则/规则未登记到 DialectStrategy/manifest 单一来源",
+      "owner": "platform-core",
+      "removal_phase": "Phase 9 (WP9.1)",
+      "line_at_snapshot": 53
+    }
+  ],
+  "evidence_anchors": [
+    {
+      "id": "S1",
+      "anchor": "meta/core/db_backends.py:33",
+      "rule": "R1",
+      "note": "通用契约核心反向 import PG 专有模块；PG env/角色 DSN 迁入 backend_profiles/pg.py"
+    },
+    {
+      "id": "S2",
+      "anchor": "meta/core/schema_generator.py:458-500",
+      "rule": "R3/R4",
+      "note": "双份类型映射与 dialect 分支、PG enum CHECK 静默省略；迁入 SchemaDDLProvider"
+    },
+    {
+      "id": "S3",
+      "anchor": "meta/core/sql_adapters.py:53-59",
+      "rule": "R6",
+      "note": "运行时/迁移禁用规则漂移（RESET/DISCARD）；合并为 DialectStrategy 单一规则源"
+    },
+    {
+      "id": "S4",
+      "anchor": "meta/core/datasource.py:754-759",
+      "rule": "R2/R7",
+      "note": "运行时工厂 import 测试包并读取 TEST_DB_BACKEND；改显式 override 注册"
+    },
+    {
+      "id": "S5",
+      "anchor": "meta/core/migration_runner.py:124-152",
+      "rule": "R4/R5",
+      "note": "迁移基线路径/锁 env/迁移表硬编码；迁入 MigrationProvider"
+    },
+    {
+      "id": "S6",
+      "anchor": "meta/core/db_path.py:30",
+      "rule": "R5",
+      "note": "SQLite 路径/租户 env 字面量多处重复；收口到 db_path/profile 常量"
+    },
+    {
+      "id": "S7",
+      "anchor": "meta/core/db_backends.py:637-15910",
+      "rule": "R6",
+      "note": "1.5 万行手工测试清单元组；改 per-backend manifest 生成物"
+    },
+    {
+      "id": "S8",
+      "anchor": "meta/core/pg_ops.py:628",
+      "rule": "R1/R4",
+      "note": "通用 dispatch_backend 位于 PG 命名模块；新增 db_ops 门面与 OpsProvider"
+    },
+    {
+      "id": "S9",
+      "anchor": "meta/tools/sync_schema.py:35-36",
+      "rule": "R4",
+      "note": "硬编码两份快照名；改 schema_snapshot_path 循环 active profile"
+    },
+    {
+      "id": "S10",
+      "anchor": ".github/workflows/tests.yml:178-234",
+      "rule": "R3",
+      "note": "strict job 非阻塞与手工清单；manifest 派生 + 转正计划"
+    }
+  ]
+}

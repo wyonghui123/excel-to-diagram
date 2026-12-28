@@ -256,8 +256,9 @@ def _pg_ready_set() -> set:
     try:
         if str(ROOT) not in sys.path:
             sys.path.insert(0, str(ROOT))
+        from meta.core import backend_manifests as _manifests
         from meta.core import db_backends as _db
-        return set(_db.ready_test_files(_db.BACKEND_PG))
+        return set(_manifests.ready_test_files(_db.BACKEND_PG))
     except Exception as exc:  # noqa: BLE001 - 白名单读取失败不阻断 SQLite 筛选
         print(f'[SCREEN] 无法读取 PG 白名单，跳过 PG 阶段: {exc}')
         return set()

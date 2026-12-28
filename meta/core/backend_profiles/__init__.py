@@ -1,0 +1,101 @@
+# -*- coding: utf-8 -*-
+"""后端 profile 包：懒加载并注册各后端 profile（WP2）。
+
+依据: docs/specs/spec-tenant-pg-rls-2026-12-16/spec.md §3.11.5.3 WP2.2/WP2.3
+
+职责:
+- 动态加载 ``pg`` / ``sqlite`` profile 模块（避免通用契约核心静态 import 后端专有模块）；
+- 聚合 profile 包导出名并登记 ``BACKEND_SPECIFIC_MODULE_ALLOWLIST``；
+- 向 ``meta.core.backend_contracts`` 注册 profile 并执行注册表自检。
+
+边界:
+- 通用契约核心不得静态 import 本包中的 PG profile；本包由契约模块加载期回调触发；
+- 后端专有 env 字面量只允许出现在本包/profile 与 provider 白名单文件。
+"""
+
+from __future__ import annotations
+
+import importlib
+from typing import Any, Dict, Tuple
+
+_contracts = importlib.import_module('meta.core.backend_contracts')
+
+_pg = importlib.import_module(__name__ + '.pg')
+_sqlite = importlib.import_module(__name__ + '.sqlite')
+
+PG_PROFILE = _pg.PROFILE
+SQLITE_PROFILE = _sqlite.PROFILE
+
+# 兼容旧 db_backends 模块级私有/派生名（到期 Phase 5，见 spec §3.11.5.3 WP2.6）
+_mask_dsn = _pg._mask_dsn
+MIN_PG_VERSION = _pg.MIN_PG_VERSION
+ROLE_APP = _pg.ROLE_APP
+ROLE_MIGRATOR = _pg.ROLE_MIGRATOR
+ROLE_OPS = _pg.ROLE_OPS
+
+# 后端专属模块白名单：新增带后端专有逻辑的模块必须在此登记（spec §3.10 #16）
+BACKEND_SPECIFIC_MODULE_ALLOWLIST: Tuple[Dict[str, str], ...] = (
+    {
+        'module': 'meta.core.pg_rls',
+        'backend': _contracts.BACKEND_PG,
+        'reason': 'PG 角色/策略/GUC/白名单/版本下限契约',
+    },
+    {
+        'module': 'meta.tests.pg_test_provider',
+        'backend': _contracts.BACKEND_PG,
+        'reason': 'PG 测试隔离 provider：每用例 schema、种子模板克隆、兼容对象与孤儿 schema 清扫',
+    },
+    {
+        'module': 'meta.tools.pg_readiness_report',
+        'backend': _contracts.BACKEND_PG,
+        'reason': 'PG 迁移就绪度报告与 --check 漂移门禁',
+    },
+    {
+        'module': 'meta.core.pg_ops',
+        'backend': _contracts.BACKEND_PG,
+        'reason': 'PG 备份/恢复/健康检查/恢复演练运维分派',
+    },
+    {
+        'module': 'meta.core.backend_profiles.pg',
+        'backend': _contracts.BACKEND_PG,
+        'reason': 'PG profile 与 PG env/角色 DSN/槽位常量声明处（Phase 1.6 WP2.2）',
+    },
+    {
+        'module': 'meta.core.backend_profiles.sqlite',
+        'backend': _contracts.BACKEND_SQLITE,
+        'reason': 'SQLite profile 与 SQLite 路径/env 常量声明处（Phase 1.6 WP2.3）',
+    },
+    {
+        'module': 'meta.core.schema_ddl.pg',
+        'backend': _contracts.BACKEND_PG,
+        'reason': 'PG DDL provider：类型/列/视图/索引/GIN/整库基线生成（Phase 1.6 WP5.1）',
+    },
+    {
+        'module': 'meta.core.schema_ddl.sqlite',
+        'backend': _contracts.BACKEND_SQLITE,
+        'reason': 'SQLite DDL provider：迁移内省/重建表/索引对齐（Phase 1.6 WP5.1）',
+    },
+)
+
+__all__ = [
+    'BACKEND_SPECIFIC_MODULE_ALLOWLIST',
+    'PG_PROFILE',
+    'SQLITE_PROFILE',
+]
+
+for _module in (_pg, _sqlite):
+    for _name in getattr(_module, '__all__', ()):
+        if _name == 'PROFILE':
+            continue
+        if _name not in __all__:
+            __all__.append(_name)
+        globals()[_name] = getattr(_module, _name)
+
+# 注册顺序固定（PG 先于 SQLite），注册表键顺序稳定可断言
+_contracts.register_profile(PG_PROFILE)
+_contracts.register_profile(SQLITE_PROFILE)
+_contracts.validate_profile_registry()
+
+# 适配器工厂随 profile 注册（WP3.3）：工厂内部懒加载 datasource，避免循环 import
+_contracts.register_adapter(_contracts.BACKEND_PG, _pg.create_adapter)
+_contracts.register_adapter(_contracts.BACKEND_SQLITE, _sqlite.create_adapter)

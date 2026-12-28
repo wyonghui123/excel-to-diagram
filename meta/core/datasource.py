@@ -723,12 +723,41 @@ def get_data_source(source_type: str, **kwargs) -> DataSource:
 # [Phase 1.5 §3.13] 运行时唯一数据源入口（DB_BACKEND 单入口）
 # ---------------------------------------------------------------------------
 
-_DIALECT_TO_BACKEND = {
-    'sqlite': 'sqlite',
-    'sqlite3': 'sqlite',
-    'postgresql': 'pg',
-    'pg': 'pg',
-}
+def _dialect_to_backend_map() -> Dict[str, str]:
+    """由已注册 profile 的 ``dialects`` 派生 dialect -> backend 映射。"""
+    from meta.core.db_backends import dialect_to_backend_map
+    return dict(dialect_to_backend_map())
+
+
+_DIALECT_TO_BACKEND = _dialect_to_backend_map()
+
+
+def evict_cached_data_source(source_type: str, database: str, *, expected=None) -> bool:
+    """中性缓存淘汰助手：移除并断连指定 ``(type, database)`` 的缓存实例。
+
+    ``expected`` 非空时仅当缓存实例与之一致才淘汰（避免误删并发重建的新实例）。
+    """
+    try:
+        dst = DataSourceType(str(source_type).lower())
+    except ValueError:
+        return False
+    cache_key = (dst, str(database))
+    removed = None
+    with _data_source_cache_lock:
+        cached = _data_source_cache.get(cache_key)
+        if cached is None:
+            return False
+        if expected is not None and cached is not expected:
+            return False
+        removed = _data_source_cache.pop(cache_key)
+        _data_source_cache_stats['instance_count'] = len(_data_source_cache)
+    if removed is not None:
+        try:
+            removed.disconnect()
+        except Exception:  # noqa: BLE001 - 清理失败的断连实例
+            pass
+        return True
+    return False
 
 
 def _force_runtime_profile_env(backend: str) -> None:
@@ -741,58 +770,26 @@ def _force_runtime_profile_env(backend: str) -> None:
 def create_runtime_data_source(db_path: Optional[str] = None) -> "DataSource":
     """运行时创建/复用数据源（唯一入口，按 ``DB_BACKEND`` 分派）。
 
-    - ``sqlite``: 走 ``get_meta_db_path()``（或显式 db_path）+ 缓存池；
-    - ``pg``: 强制 pg profile 默认值，用 ``PG_DSN``（唯一连接真源）建连；
-      连接失败 fail-fast（``BackendConfigError``），禁止静默回落 SQLite；
-    - 断言实际 ``dialect`` 与声明的 ``DB_BACKEND`` 一致。
+    - 显式注册的测试运行时钩子生效时，交由测试 provider 提供当前用例数据源；
+    - 否则按 ``DB_BACKEND`` 从适配器工厂注册表创建，并强制 profile 默认值；
+    - 断言实际 ``dialect`` 与声明的 ``DB_BACKEND`` 一致（profile ``dialects`` 派生）。
     """
     from meta.core.db_backends import (
-        BACKEND_PG, BACKEND_SQLITE, BackendConfigError,
-        resolve_runtime_backend, resolve_test_backend, validate_runtime_pg_dsn,
+        BackendConfigError, get_adapter, get_runtime_override,
+        resolve_backend_for_dialect, resolve_runtime_backend, resolve_test_backend,
     )
 
-    # [多后端 P1-1] 测试命名空间（TEST_DB_BACKEND 已声明且非 SQLite）：数据源由测试
-    # provider 提供（当前用例隔离环境），create_app() 不再回落 SQLite / 建本地库。
-    if os.environ.get('TEST_DB_BACKEND'):
-        if resolve_test_backend() != BACKEND_SQLITE:
-            from meta.tests import test_db_support
-            return test_db_support.app_data_source(db_path)
+    hook = get_runtime_override()
+    if hook is not None and hook.active():
+        return hook.create_data_source(resolve_test_backend(), db_path=db_path)
 
     backend = resolve_runtime_backend()
     _force_runtime_profile_env(backend)
+    factory = get_adapter(backend)
+    data_source = factory(db_path=db_path)
 
-    if backend == BACKEND_PG:
-        info = validate_runtime_pg_dsn()
-        data_source = get_data_source(
-            DataSourceType.POSTGRESQL.value,
-            database=info['database'],
-            dsn=info['dsn'],
-        )
-        if not getattr(data_source, 'is_connected', False):
-            try:
-                data_source.disconnect()
-            except Exception:  # noqa: BLE001 - 清理失败的断连实例
-                pass
-            with _data_source_cache_lock:
-                cache_key = (DataSourceType.POSTGRESQL, str(info['database']))
-                if _data_source_cache.get(cache_key) is data_source:
-                    del _data_source_cache[cache_key]
-                    _data_source_cache_stats['instance_count'] = len(_data_source_cache)
-            raise BackendConfigError(
-                'DB_BACKEND=pg 连接失败：请检查 PG_DSN、网络可达性与最低版本要求 '
-                '(database=%s)' % info['database']
-            )
-    else:
-        if db_path is None:
-            from meta.core.db_path import get_meta_db_path
-            db_path = get_meta_db_path()
-        data_source = get_data_source(DataSourceType.SQLITE.value, database=db_path)
-
-    actual = _DIALECT_TO_BACKEND.get(
-        str(getattr(data_source, 'dialect', '') or '').lower()
-    )
+    actual = resolve_backend_for_dialect(getattr(data_source, 'dialect', ''))
     if actual != backend:
-        from meta.core.db_backends import BackendConfigError
         raise BackendConfigError(
             '运行时数据源后端断言失败：声明 DB_BACKEND=%s，实际 dialect=%r'
             % (backend, getattr(data_source, 'dialect', None))
@@ -986,11 +983,7 @@ def get_platform_data_source():
             return data_source
     except Exception:  # noqa: BLE001 - 循环导入 / 未初始化, 走路径兜底
         pass
-    from meta.core.db_backends import BACKEND_PG, resolve_runtime_backend
-    if resolve_runtime_backend() == BACKEND_PG:
-        return create_runtime_data_source()
-    from meta.core.db_path import get_meta_db_path
-    return get_data_source('sqlite', database=get_meta_db_path())
+    return create_runtime_data_source()
 
 
 def resolve_audit_data_source(business_data_source):

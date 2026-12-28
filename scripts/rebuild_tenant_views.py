@@ -21,7 +21,12 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
-SQL_FILE = ROOT / 'meta' / 'schemas' / 'generated_schema.sql'
+from meta.core.backend_contracts import (  # noqa: E402
+    BACKEND_SQLITE,
+    schema_snapshot_file,
+    schema_snapshot_name,
+)
+SQL_FILE = schema_snapshot_file(BACKEND_SQLITE, root=ROOT)
 DEFAULT_DB = ROOT / 'meta' / 'architecture.db'
 
 VIEWS = (
@@ -51,7 +56,9 @@ def extract_view(sql_text: str, name: str) -> str:
             start = idx
             break
     if start is None:
-        raise SystemExit('view definition not found in generated_schema.sql: %s' % name)
+        raise SystemExit(
+            'view definition not found in %s: %s'
+            % (schema_snapshot_name(BACKEND_SQLITE), name))
 
     body = []
     for line in lines[start:]:

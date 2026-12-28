@@ -32,8 +32,10 @@ from meta.core.schema_generator import (
     is_write_anchor,
 )
 from meta.core.datasource import get_data_source
+from meta.core.backend_contracts import BACKEND_SQLITE, resolve_backend_for_dialect
 
 
+_SUPPORTED_BACKENDS = frozenset({BACKEND_SQLITE})
 DRIFT_REPORT_FILE = "meta/schemas/.drift_report.json"
 DRIFT_DB_PATH = "meta/architecture.db"
 DRIFT_BASELINE_FILE = "meta/tools/drift_check_baseline.json"
@@ -112,7 +114,7 @@ def check_all_objects(strict_mode: bool = False,
     if not registry.list_objects():
         register_from_directory(get_yaml_schema_dir())
 
-    ds = get_data_source("sqlite", database=str(db_path))
+    ds = get_data_source(BACKEND_SQLITE, database=str(db_path))
     comparator = SchemaComparator(ds)
 
     reports: List[Dict[str, Any]] = []
@@ -135,7 +137,7 @@ def check_all_objects(strict_mode: bool = False,
     violations = [report["object_id"] for report in drifted
                   if not _is_baselined(report, allowed_drift)]
     return {
-        "source": "sqlite",
+        "source": BACKEND_SQLITE,
         "local_db": str(db_path),
         "yaml_objects_scanned": len(reports),
         "yaml_objects_with_drift": len(drifted),
@@ -191,9 +193,10 @@ def save_report(drift: Dict[str, Any], path: str = DRIFT_REPORT_FILE):
 
 def main():
     parser = argparse.ArgumentParser(description="Schema drift 检查工具")
-    parser.add_argument("--source", default="sqlite", help="数据源 (当前仅支持 sqlite)")
+    parser.add_argument("--source", default=BACKEND_SQLITE,
+                        help="数据源后端（当前仅支持 sqlite）")
     parser.add_argument("--local", default=DRIFT_DB_PATH,
-                        help="SQLite 数据库路径（默认 meta/architecture.db）")
+                        help="本地数据库路径（默认 meta/architecture.db）")
     parser.add_argument("--json", default=DRIFT_REPORT_FILE, help="输出 JSON 路径")
     parser.add_argument("--strict", action="store_true",
                         help="严格模式 (存在基线外新增 drift 即 exit 1)")
@@ -201,7 +204,7 @@ def main():
                         help="不使用存量基线，所有 drift 均视为违规")
     args = parser.parse_args()
 
-    if str(args.source).lower() != "sqlite":
+    if resolve_backend_for_dialect(args.source) not in _SUPPORTED_BACKENDS:
         print("[ERROR] drift_check 当前仅支持 sqlite 数据源")
         sys.exit(2)
 

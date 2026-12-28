@@ -37,9 +37,18 @@ _table_columns_cache: Dict[str, frozenset] = {}
 _table_columns_lock = threading.Lock()
 
 from meta.core.datasource import DataSource, DataSourceType, DataSourceFactory
+from meta.core.backend_contracts import (
+    BACKEND_PG,
+    ENV_TENANT_SQL_REWRITE,
+    get_profile,
+)
 from meta.core.db_backends import SQLITE_AUTOINCREMENT_TOKEN
 from meta.core.models import FieldType
 from meta.core.table_name_validator import validate_table_name
+
+_PG_PROFILE = get_profile(BACKEND_PG)
+_PG_ENV = _PG_PROFILE.env_constants
+_PG_MIN_VERSION = int(_PG_PROFILE.min_version or 0)
 
 _DOLLAR_QUOTE_RE = re.compile(r'\$(?:[A-Za-z_][A-Za-z0-9_]*)?\$')
 
@@ -723,7 +732,8 @@ class SQLDataSource(DataSource):
     @staticmethod
     def _tenant_sql_rewrite_mode() -> str:
         """租户 SQL 改写模式（``TENANT_SQL_REWRITE``，默认 shadow）。"""
-        return os.environ.get('TENANT_SQL_REWRITE', 'shadow').strip().lower()
+        default_mode = _PG_PROFILE.env_defaults.get(ENV_TENANT_SQL_REWRITE, 'shadow')
+        return os.environ.get(ENV_TENANT_SQL_REWRITE, default_mode).strip().lower()
 
     def _tenant_rewrite_sql(self, command: str, params: Optional[tuple]):
         """执行入口统一改写租户谓词（T5.2 / T7.5，MySQL/PG 共用）。
@@ -2269,32 +2279,38 @@ class PostgreSQLAdapter(SQLDataSource):
             return False
 
         try:
-            from meta.core.pg_rls import MIN_PG_VERSION
-
+            min_pg_version = _PG_MIN_VERSION
             minconn = int(kwargs.pop("minconn", self.DEFAULT_POOL_MIN))
             maxconn = int(kwargs.pop("maxconn", self.DEFAULT_POOL_MAX))
-            dsn = kwargs.pop("dsn", None) or os.environ.get("PG_DSN") or ""
+            dsn = kwargs.pop("dsn", None) or os.environ.get(_PG_ENV["runtime_dsn"]) or ""
             conn_kwargs: Dict[str, Any] = {}
             if dsn:
                 # [Phase 1.5 §3.13] DSN 是唯一连接真源：只透传显式 kwargs 覆盖，
-                # 不再用 PGHOST/PGUSER/默认值填充，避免悄悄覆盖 DSN 内的角色/主机/库名。
+                # 不再用 libpq env/默认值填充，避免悄悄覆盖 DSN 内的角色/主机/库名。
                 for key in ("database", "dbname", "host", "port", "user", "password"):
                     if kwargs.get(key) is not None:
                         conn_kwargs[key] = kwargs.pop(key)
                 conn_kwargs["application_name"] = kwargs.pop(
-                    "application_name", os.environ.get("PG_APP_NAME", "meta-app")
+                    "application_name",
+                    os.environ.get(_PG_ENV["pg_app_name"], _PG_ENV["default_application_name"]),
                 )
             else:
                 if kwargs.get("database") is None and kwargs.get("dbname") is None:
-                    conn_kwargs["database"] = os.environ.get("PGDATABASE", "meta")
+                    conn_kwargs["database"] = os.environ.get(
+                        _PG_ENV["pgdatabase"], _PG_ENV["default_database"])
                 elif kwargs.get("database") is not None:
                     conn_kwargs["database"] = kwargs.pop("database")
-                conn_kwargs["host"] = kwargs.pop("host", os.environ.get("PGHOST", "localhost"))
-                conn_kwargs["port"] = int(kwargs.pop("port", os.environ.get("PGPORT", "5432")))
-                conn_kwargs["user"] = kwargs.pop("user", os.environ.get("PGUSER", "postgres"))
-                conn_kwargs["password"] = kwargs.pop("password", os.environ.get("PGPASSWORD", ""))
+                conn_kwargs["host"] = kwargs.pop(
+                    "host", os.environ.get(_PG_ENV["pghost"], _PG_ENV["default_host"]))
+                conn_kwargs["port"] = int(kwargs.pop(
+                    "port", os.environ.get(_PG_ENV["pgport"], _PG_ENV["default_port"])))
+                conn_kwargs["user"] = kwargs.pop(
+                    "user", os.environ.get(_PG_ENV["pguser"], _PG_ENV["default_user"]))
+                conn_kwargs["password"] = kwargs.pop(
+                    "password", os.environ.get(_PG_ENV["pgpassword"], _PG_ENV["default_password"]))
                 conn_kwargs["application_name"] = kwargs.pop(
-                    "application_name", os.environ.get("PG_APP_NAME", "meta-app")
+                    "application_name",
+                    os.environ.get(_PG_ENV["pg_app_name"], _PG_ENV["default_application_name"]),
                 )
                 if kwargs.get("dbname") is not None:
                     conn_kwargs["dbname"] = kwargs.pop("dbname")
@@ -2316,10 +2332,10 @@ class PostgreSQLAdapter(SQLDataSource):
                         cur.close()
                 finally:
                     new_pool.putconn(probe)
-                if version_num and version_num < MIN_PG_VERSION * 10000:
+                if version_num and version_num < min_pg_version * 10000:
                     raise RuntimeError(
                         "PostgreSQL >= {0} required, got server_version_num={1}".format(
-                            MIN_PG_VERSION, version_num
+                            min_pg_version, version_num
                         )
                     )
             except Exception:
@@ -3208,12 +3224,12 @@ class PostgreSQLAdapter(SQLDataSource):
     @staticmethod
     def _verify_context_clean(conn) -> bool:
         """归还连接前断言事务级租户上下文已清空（spec §3.2）。"""
-        from meta.core.pg_rls import GUC_TENANT_ID
+        guc_tenant_id = _PG_ENV["tenant_guc"]
 
         cur = None
         try:
             cur = conn.cursor()
-            cur.execute("SELECT current_setting(%s, true)", (GUC_TENANT_ID,))
+            cur.execute("SELECT current_setting(%s, true)", (guc_tenant_id,))
             row = cur.fetchone()
             value = row[0] if row else None
             return not value
@@ -3309,7 +3325,7 @@ class PostgreSQLAdapter(SQLDataSource):
         """
         if isinstance(tenant_id, bool) or not isinstance(tenant_id, int) or tenant_id < 0:
             raise ValueError("tenant_id must be a non-negative int, got %r" % (tenant_id,))
-        from meta.core.pg_rls import GUC_TENANT_ID
+        guc_tenant_id = _PG_ENV["tenant_guc"]
 
         if self._in_transaction:
             if self._tx_tenant_id is not None and self._tx_tenant_id != tenant_id:
@@ -3319,7 +3335,7 @@ class PostgreSQLAdapter(SQLDataSource):
                 )
             if self._tx_tenant_id is None:
                 self._cursor.execute(
-                    "SELECT set_config(%s, %s, true)", (GUC_TENANT_ID, str(tenant_id))
+                    "SELECT set_config(%s, %s, true)", (guc_tenant_id, str(tenant_id))
                 )
                 self._tx_tenant_id = tenant_id
             yield self._cursor
@@ -3328,7 +3344,7 @@ class PostgreSQLAdapter(SQLDataSource):
         self.begin_transaction()
         try:
             self._cursor.execute(
-                "SELECT set_config(%s, %s, true)", (GUC_TENANT_ID, str(tenant_id))
+                "SELECT set_config(%s, %s, true)", (guc_tenant_id, str(tenant_id))
             )
             self._tx_tenant_id = tenant_id
             yield self._cursor

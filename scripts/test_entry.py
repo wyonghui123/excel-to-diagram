@@ -84,6 +84,23 @@ def _db_backends():
                 pass
 
 
+def _backend_manifests():
+    """导入 per-backend manifest 只读加载器（Phase 1.6 WP4.2）。"""
+    root = str(PROJECT_ROOT)
+    added = root not in sys.path
+    if added:
+        sys.path.insert(0, root)
+    try:
+        import meta.core.backend_manifests as backend_manifests
+        return backend_manifests
+    finally:
+        if added:
+            try:
+                sys.path.remove(root)
+            except ValueError:
+                pass
+
+
 def _current_test_backend(args) -> str:
     """当前测试后端名（main 已解析进 args.db；缺省按契约默认 sqlite）。"""
     try:
@@ -1747,7 +1764,15 @@ def _preflight_schema_drift() -> None:
     别的会话改了 meta/schemas/*.yaml 而没重新生成 DDL。
     """
     schema_dir = PROJECT_ROOT / 'meta' / 'schemas'
-    generated = schema_dir / 'generated_schema.sql'
+    if str(PROJECT_ROOT) not in sys.path:
+        sys.path.insert(0, str(PROJECT_ROOT))
+    from meta.core.backend_contracts import (
+        BACKEND_SQLITE,
+        schema_snapshot_file,
+        schema_snapshot_name,
+    )
+    generated = schema_snapshot_file(BACKEND_SQLITE, root=PROJECT_ROOT)
+    snapshot_name = schema_snapshot_name(BACKEND_SQLITE)
     try:
         if not generated.exists():
             return
@@ -1757,7 +1782,7 @@ def _preflight_schema_drift() -> None:
         newest = max(sources, key=lambda p: p.stat().st_mtime)
         lag = newest.stat().st_mtime - generated.stat().st_mtime
         if lag > 60:
-            print(f'[SCHEMA-DRIFT] {newest.name} 比 generated_schema.sql 新 '
+            print(f'[SCHEMA-DRIFT] {newest.name} 比 {snapshot_name} 新 '
                   f'{int(lag / 60)} 分钟')
             dirty = ''
             try:
@@ -1778,18 +1803,18 @@ def _preflight_schema_drift() -> None:
 def _ready_scope_error(args) -> int:
     """非 SQLite 后端下校验选择范围属于该后端的就绪白名单；否则显式 unsupported 报错。
 
-    白名单来源 ``meta/core/db_backends.py::TEST_READY_FILES[backend]``（未登记后端为空集）。
+    就绪范围来源 ``meta/core/backend_manifests/<backend>.json``（scope_mode=all 的后端全量允许）。
     禁止"跑全量时静默跳过非就绪套件"造成假绿：宽范围 selector 直接拒绝，
     显式目标只要有一个不在白名单中就整体退出 2。
     日志前缀对 pg 保持 ``[PG-UNSUPPORTED] pg_unsupported`` 兼容既有约定。
     """
-    db = _db_backends()
+    manifests = _backend_manifests()
     backend = _current_test_backend(args)
-    if backend == db.BACKEND_SQLITE:
+    if manifests.scope_mode(backend) == manifests.SCOPE_ALL:
         return 0
     tag = backend.upper()
     token = f'{backend}_unsupported'
-    ready = tuple(db.ready_test_files(backend))
+    ready = tuple(manifests.ready_test_files(backend))
     broad = [f'--{flag}' for flag in ('all', 'unit', 'integration', 'fast', 'slow', 'skip', 'perf')
              if getattr(args, flag, False)]
     if getattr(args, 'profile', None):
@@ -1800,7 +1825,7 @@ def _ready_scope_error(args) -> int:
         print(f'[{tag}-UNSUPPORTED] {token}: %s 覆盖非就绪套件，--db={backend} 下禁止静默跳过'
               % ' '.join(broad))
         print(f'[{tag}-UNSUPPORTED] 请用 --file 显式运行 {backend} 就绪套件'
-              f'（meta/core/db_backends.py::TEST_READY_FILES[{backend!r}]）:')
+              f'（meta/core/backend_manifests/{backend}.json::ready_test_files）:')
         for rel in ready:
             print(f'  - {rel}')
         return 2
@@ -1825,7 +1850,7 @@ def _ready_scope_error(args) -> int:
     unsupported = []
     for target in targets:
         rel = _rel_to_root(str(target))
-        if rel not in ready:
+        if not manifests.is_ready(backend, rel):
             unsupported.append(rel)
     if unsupported:
         print(f'[{tag}-UNSUPPORTED] {token}: 以下套件尚未就绪（--db={backend} 不执行）:')
@@ -1834,7 +1859,7 @@ def _ready_scope_error(args) -> int:
         if len(unsupported) > 20:
             print(f'  ... 共 {len(unsupported)} 个文件')
         print(f'[{tag}-UNSUPPORTED] {backend} 就绪白名单见 '
-              f'meta/core/db_backends.py::TEST_READY_FILES[{backend!r}]')
+              f'meta/core/backend_manifests/{backend}.json::ready_test_files')
         return 2
     return 0
 

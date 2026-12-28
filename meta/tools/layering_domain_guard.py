@@ -13,7 +13,7 @@ import json
 import subprocess
 from pathlib import Path
 
-from meta.tests.shared import layering
+from meta.tools import layering_common as layering
 
 ROOT = Path(__file__).resolve().parents[1]
 SCHEMAS_DIR = ROOT / 'schemas'

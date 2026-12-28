@@ -494,12 +494,13 @@ def create_app(db_path=None):
     # [Phase 1.5 §3.13] 运行时按 DB_BACKEND 分支：SQLite 保留既有启动语义，
     #   PG 走统一工厂（强制 pg profile + PG_DSN）+ 迁移/RLS 前置检查，不做隐式 DDL。
     from meta.core.db_backends import (
-        BACKEND_PG, resolve_runtime_backend, resolve_test_backend,
+        BACKEND_PG, is_runtime_override_active,
+        resolve_runtime_backend, resolve_test_backend,
     )
-    # 测试命名空间（TEST_DB_BACKEND 非 SQLite）下数据源由测试 provider 提供，
+    # 测试命名空间（已显式注册测试运行时覆盖钩子且生效）下数据源由测试 provider 提供，
     # 启动分支必须与数据源方言一致，否则会跑 SQLite 专属预检（清理 _bak / WAL /
     # detect_runtime_config），既误伤 PG 隔离 schema，也会误关共享适配器连接。
-    _test_ns = bool(os.environ.get('TEST_DB_BACKEND'))
+    _test_ns = is_runtime_override_active()
     if _test_ns:
         _backend = resolve_test_backend()
     else:

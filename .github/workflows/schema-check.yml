@@ -25,6 +25,13 @@ on:
       - 'tools/gen_monitoring_targets.py'
       - 'config/monitoring/**'
       - 'meta/core/db_backends.py'
+      - 'meta/core/backend_contracts.py'
+      - 'meta/core/backend_profiles/**'
+      - 'meta/core/backend_test_registry.py'
+      - 'meta/core/backend_manifests.py'
+      - 'meta/core/backend_manifests/**'
+      - 'scripts/gen_backend_manifests.py'
+      - 'docs/specs/spec-tenant-pg-rls-2026-12-16/backend_manifest_baseline.json'
       - 'meta/core/pg_rls.py'
       - 'meta/migrations/**'
       - 'meta/core/migration_policy.py'
@@ -66,6 +73,13 @@ on:
       - 'tools/gen_monitoring_targets.py'
       - 'config/monitoring/**'
       - 'meta/core/db_backends.py'
+      - 'meta/core/backend_contracts.py'
+      - 'meta/core/backend_profiles/**'
+      - 'meta/core/backend_test_registry.py'
+      - 'meta/core/backend_manifests.py'
+      - 'meta/core/backend_manifests/**'
+      - 'scripts/gen_backend_manifests.py'
+      - 'docs/specs/spec-tenant-pg-rls-2026-12-16/backend_manifest_baseline.json'
       - 'meta/core/pg_rls.py'
       - 'meta/migrations/**'
       - 'meta/core/migration_policy.py'
@@ -124,6 +138,11 @@ jobs:
     - name: Check PG readiness frozen baseline
       run: |
         python meta/tools/pg_readiness_report.py --check
+
+    - name: Check per-backend manifest drift
+      # 生成物禁止手改：源注册表变更后须运行 scripts/gen_backend_manifests.py --write
+      run: |
+        python scripts/gen_backend_manifests.py --check
 
     - name: Check migration policy (version uniqueness / contract / migrate_pg / lint)
       run: |

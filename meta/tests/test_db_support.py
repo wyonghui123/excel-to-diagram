@@ -26,7 +26,9 @@ import logging
 import os
 import re
 import sqlite3
+from typing import Any, Optional, Protocol
 
+from meta.core import backend_manifests as _manifests
 from meta.core import db_backends as _db
 
 _PG_IDENTITY_RE = re.compile(
@@ -318,6 +320,31 @@ def require_backend(backend: str) -> None:
         raise RuntimeError('测试数据库后端为 %r，此操作需要 %r' % (current, expected))
 
 
+class BackendTestProvider(Protocol):
+    """测试 provider 协议（P0-1，静态类型约束；实现可为类实例或模块）。"""
+
+    def preflight(self) -> None:
+        ...
+
+    def make_ds(self, tmp_path, filename: str) -> Any:
+        ...
+
+    def make_seed(self, request=None) -> Any:
+        ...
+
+    def clone_seed(self, source, tmp_path) -> Any:
+        ...
+
+    def cleanup_all(self) -> None:
+        ...
+
+    def cleanup_case_state(self) -> None:
+        ...
+
+    def prepare_test_backend(self, profile, args) -> int:
+        ...
+
+
 class _SqliteTestProvider:
     """SQLite 测试 provider：本地临时文件 / 内存库，无需隔离清理。
 
@@ -326,6 +353,18 @@ class _SqliteTestProvider:
 
     def preflight(self) -> None:
         return None
+
+    def app_data_source(self, db_path=None):
+        from meta.core.datasource import DataSourceType, get_data_source
+
+        if db_path is None:
+            from meta.core.db_path import get_meta_db_path
+
+            db_path = get_meta_db_path()
+        return get_data_source(DataSourceType.SQLITE.value, database=db_path)
+
+    def app_scope_key(self) -> str:
+        return ''
 
     def make_ds(self, tmp_path, filename: str):
         from meta.core.datasource import get_data_source
@@ -357,7 +396,7 @@ class _SqliteTestProvider:
 _PROVIDERS = {}
 
 
-def get_provider(backend=None):
+def get_provider(backend=None) -> BackendTestProvider:
     """按后端取 provider（缓存）；未实现 provider 的新后端 fail-fast。"""
     name = current_backend() if backend is None else _db.normalize_backend_name(backend)
     provider = _PROVIDERS.get(name)
@@ -386,12 +425,13 @@ def require_sqlite_scaffold(symbol: str, api_name: str = None) -> None:
     if is_backend(_db.BACKEND_SQLITE):
         return
     label = api_name or symbol
-    reason = _db.sqlite_only_scaffold_reason(symbol)
+    reason = _manifests.excluded_scaffold_reason(current_backend(), symbol)
     if reason is None:
         raise RuntimeError(
-            '%s 仅支持 sqlite 测试后端（当前=%s）；该脚手架未登记 '
-            'db_backends.SQLITE_ONLY_SCAFFOLDS，请改造为后端无关或补登记'
-            % (label, current_backend())
+            '%s 仅支持 sqlite 测试后端（当前=%s）；该脚手架未登记 manifest '
+            'excluded_scaffolds（meta/core/backend_manifests/%s.json），'
+            '请改造为后端无关或补登记后重新生成 manifest'
+            % (label, current_backend(), current_backend())
         )
     raise RuntimeError(
         '%s 仅支持 sqlite 测试后端（当前=%s）：%s'
@@ -418,8 +458,40 @@ def current_data_scope_key() -> str:
     return str(hook()) if callable(hook) else ''
 
 
+class _TestRuntimeHook:
+    """测试运行时覆盖钩子：仅在测试入口设置的命名空间下生效。"""
+
+    def active(self) -> bool:
+        return bool(os.environ.get(_db.ENV_TEST_BACKEND))
+
+    def create_data_source(self, backend: str, db_path=None):
+        return app_data_source(db_path)
+
+
+_RUNTIME_HOOK: Optional[_TestRuntimeHook] = None
+
+
+def install_runtime_override():
+    """显式注册测试运行时覆盖钩子（conftest session 启动时调用）。"""
+    global _RUNTIME_HOOK
+    if _RUNTIME_HOOK is None:
+        _RUNTIME_HOOK = _TestRuntimeHook()
+    if _db.get_runtime_override() is not _RUNTIME_HOOK:
+        _db.register_runtime_override(_RUNTIME_HOOK, allow_override=True)
+    return _RUNTIME_HOOK
+
+
 def preflight(backend=None) -> None:
-    """启动预检（DSN/驱动/版本/孤儿隔离环境清扫）。"""
+    """启动预检（DSN/驱动/版本/孤儿隔离环境清扫）。
+
+    若测试命名空间 env 已设置但运行时覆盖钩子未注册，说明绕过了合法测试入口，
+    直接 fail-closed 报错，禁止静默走生产数据源路径造成假绿。
+    """
+    if os.environ.get(_db.ENV_TEST_BACKEND) and _db.get_runtime_override() is None:
+        raise RuntimeError(
+            '%s 已设置但未注册运行时覆盖钩子；请通过 scripts/test_entry.py 合法入口运行测试'
+            % _db.ENV_TEST_BACKEND
+        )
     provider = get_provider(backend)
     hook = getattr(provider, 'preflight', None)
     if callable(hook):
@@ -594,11 +666,34 @@ def install_runtime_guard(backend=None) -> None:
     _GUARD['installed'] = True
 
 
+def _platform_sqlite_redirect_enabled() -> bool:
+    """provider 是否声明启用平台 sqlite 驱动重定向（能力位由 provider 自描述）。"""
+    try:
+        provider = get_provider()
+    except Exception:  # noqa: BLE001 - provider 不可用时视为未启用
+        return False
+    hook = getattr(provider, 'platform_sqlite_redirect_enabled', None)
+    return bool(hook()) if callable(hook) else False
+
+
+def _provider_active_data_source():
+    """取 provider 声明的当前活动数据源（供平台 sqlite 重定向使用）。"""
+    provider = get_provider()
+    hook = getattr(provider, 'active_data_source', None)
+    return hook() if callable(hook) else None
+
+
+def _data_source_matches_current_backend(ds) -> bool:
+    """校验数据源 dialect 是否归属当前测试后端（由 profile dialects 派生）。"""
+    actual = _db.resolve_backend_for_dialect(getattr(ds, 'dialect', ''))
+    return actual is not None and actual == current_backend()
+
+
 def _redirect_platform_sqlite_connect(module_label, target):
-    """[P2 批 62] 把平台 meta 库路径的 sqlite3.connect 重定向到活动 PG 兼容连接。"""
+    """[P2 批 62] 把平台 meta 库路径的 sqlite3.connect 重定向到 provider 活动数据源。"""
     if module_label != 'sqlite3' or not target:
         return None
-    if _GUARD.get('backend') != 'pg':
+    if not _platform_sqlite_redirect_enabled():
         return None
     try:
         from meta.core.db_path import get_meta_db_path
@@ -606,14 +701,12 @@ def _redirect_platform_sqlite_connect(module_label, target):
         meta = os.path.normcase(os.path.abspath(str(get_meta_db_path())))
         if tgt != meta:
             return None
-        # 直接从 PG provider 取活动数据源，禁止经 get_platform_data_source()
+        # 直接从 provider 取活动数据源，禁止经 get_platform_data_source()
         # （启动期会重入 get_data_source 并触发 hook 递归/锁死锁）。
-        from meta.tests import pg_test_provider as _pgp
-        ds = getattr(_pgp, '_ACTIVE_PG_DS', None) or getattr(_pgp, '_SESSION_DS', None)
+        ds = _provider_active_data_source()
         if ds is None:
             return None
-        dialect = str(getattr(ds, 'dialect', '') or '').lower()
-        if dialect in ('postgresql', 'postgres', 'pg'):
+        if _data_source_matches_current_backend(ds):
             return _AdapterCompatConnection(ds)
     except Exception:  # noqa: BLE001 - 重定向失败回落真实 sqlite 并记入守卫
         return None
@@ -646,8 +739,7 @@ def _install_platform_sqlite_redirect(datasource_mod) -> None:
             ds = datasource_mod.get_platform_data_source()
         except Exception:  # noqa: BLE001 - 无绑定数据源时回落原路径
             return None
-        dialect = str(getattr(ds, 'dialect', '') or '').lower()
-        if dialect in ('postgresql', 'postgres', 'pg'):
+        if _data_source_matches_current_backend(ds):
             return ds
         return None
 

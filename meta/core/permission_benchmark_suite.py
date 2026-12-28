@@ -10,8 +10,8 @@ PerformanceBenchmarkSuite — 权限系统性能基准测试套件
   - JSON + Markdown 性能报告
 
 [复用]
-  - meta.tests.performance.performance_base.PerformanceTimer (高精度计时器)
-  - meta.tests.performance.performance_base.PerformanceMetric (指标数据结构)
+  - meta.core.performance_metrics.PerformanceTimer (高精度计时器)
+  - meta.core.performance_metrics.PerformanceMetric (指标数据结构)
   - meta.core.effective_intent_checker.EffectiveIntentChecker (求值引擎)
   - meta.core.derivation_pipeline.PermissionDerivationPipeline (推导管道)
   - meta.core.effective_intent_dao.EffectiveIntentDAO (事实表 CRUD)
@@ -25,7 +25,7 @@ from typing import Any, Dict, List, Optional
 from meta.core.derivation_pipeline import PermissionDerivationPipeline
 from meta.core.effective_intent_checker import EffectiveIntentChecker
 from meta.core.effective_intent_dao import EffectiveIntentDAO
-from meta.tests.performance.performance_base import (
+from meta.core.performance_metrics import (
     PerformanceMetric,
     PerformanceTimer,
 )

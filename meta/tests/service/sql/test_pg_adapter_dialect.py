@@ -287,11 +287,13 @@ def test_pg_execute_buffers_result_and_translates_placeholder(monkeypatch):
     adapter = PostgreSQLAdapter()
     adapter._pool = pool
     # 本用例只验证占位符翻译/游标缓冲；布尔列元数据探针由独立用例覆盖
-    adapter._bool_col_names = set()
+    # P2 批 109 起缓存挂在 _schema_meta_cache，注入空集合避免 information_schema 探针
+    adapter._schema_meta_cache = {'_bool_col_names': set()}
 
     cur = adapter.execute("SELECT * FROM t WHERE name LIKE ? AND id = ?", ("%a%", 1))
     assert conn.executed[-1][0] == "SELECT * FROM t WHERE name LIKE %s AND id = %s"
-    assert conn.executed[-1][1] == ("%a%", 1)
+    # c8fda9d43 起 PG 整型绑定参数统一转字符串，兼容多态字符串列比较
+    assert conn.executed[-1][1] == ("%a%", "1")
     assert conn.autocommit is True
     assert cur.fetchall() == [(1, "alpha")]
     assert cur.description == [("id",), ("name",)]
@@ -307,13 +309,14 @@ def test_pg_tenant_transaction_sets_guc_and_reuses_clean_conn():
     adapter = PostgreSQLAdapter()
     adapter._pool = pool
     # 本用例只验证 GUC/SAVEPOINT 序列；避免布尔列元数据探针插入执行序列
-    adapter._bool_col_names = set()
+    # P2 批 109 起缓存挂在 _schema_meta_cache，注入空集合避免 information_schema 探针
+    adapter._schema_meta_cache = {'_bool_col_names': set()}
 
     with adapter.tenant_transaction(7) as cur:
         adapter.execute("SELECT * FROM probe_table WHERE id = ?", (1,))
     assert conn.executed[0] == ("SELECT set_config(%s, %s, true)", ("app.tenant_id", "7"))
     assert conn.executed[1] == ("SAVEPOINT pgsave_1", None)
-    assert conn.executed[2] == ("SELECT * FROM probe_table WHERE id = %s", (1,))
+    assert conn.executed[2] == ("SELECT * FROM probe_table WHERE id = %s", ("1",))
     assert conn.executed[3] == ("RELEASE SAVEPOINT pgsave_1", None)
     assert conn.committed == 1
     assert conn.autocommit is True
@@ -469,6 +472,28 @@ def test_schema_generator_pg_fts_gin_index():
     assert "tenant_id" not in fts[0]
     sqlite_sqls = SchemaGenerator(dialect="sqlite").generate_create_index(obj)
     assert any("CREATE VIRTUAL TABLE" in s for s in sqlite_sqls)
+
+
+def test_schema_generator_pg_renders_enum_check_not_silently_skipped():
+    """[Phase 1.6 WP5.2] PG enum CHECK 必须真实渲染，不得静默省略。"""
+    fields = [
+        MetaField(id="id", name="ID", field_type=FieldType.INTEGER,
+                  db_column="id", required=True, unique=True),
+        MetaField(id="status", name="状态", field_type=FieldType.STRING,
+                  db_column="status",
+                  enum_values=[{"value": "draft"}, {"value": "done"}]),
+        MetaField(id="is_active", name="启用", field_type=FieldType.BOOLEAN,
+                  db_column="is_active",
+                  enum_values=[{"value": True}, {"value": False}]),
+    ]
+    obj = _probe_object(fields=fields)
+    pg_ddl = SchemaGenerator(dialect="postgresql").generate_create_table(obj)
+    assert "CHECK (status IN ('draft', 'done'))" in pg_ddl
+    assert "CHECK (is_active IN (TRUE, FALSE))" in pg_ddl
+    sqlite_ddl = SchemaGenerator(dialect="sqlite").generate_create_table(obj)
+    assert "CHECK (status IN ('draft', 'done'))" in sqlite_ddl
+    assert "CHECK (is_active IN (1, 0))" not in sqlite_ddl
+    assert "CHECK (is_active IN ('1', '0'))" in sqlite_ddl
 
 
 # --------------------------------------------------------------------------
