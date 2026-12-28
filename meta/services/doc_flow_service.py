@@ -23,7 +23,7 @@ from meta.core.doc_flow_conversion import (
 from meta.core.doc_flow_derive_engine import _num
 from meta.core.doc_flow_schema import DOC_FLOW_CONSUMED_VIEW
 from meta.core.models import registry
-from meta.core.rule_provider import get_doc_flow_rule, list_doc_flow_rules
+from meta.core.rule_provider import get_doc_flow_rule, get_scope_rule, list_doc_flow_rules
 from meta.core.tenant_sql_guard import apply_tenant_scope, tenant_condition
 
 logger = logging.getLogger(__name__)
@@ -227,7 +227,6 @@ class DocFlowService:
         """租户覆盖相对平台基线的来源/过期标记（只读）。"""
         from meta.core.doc_conversion_contract import (
             normalize_rule_declaration, rule_content_hash)
-        from meta.core.doc_flow_rule_store import get_scope_rule
         rid = rule.get("rule_id") or ""
         tenant_id = int(rule.get("tenant_id") or 0)
         base_version = rule.get("base_version")

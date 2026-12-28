@@ -245,7 +245,10 @@ def _explain_state_transition(object_type: str, state_field: str,
          and str(from_state) in (getattr(rule, 'from_states', None) or [])),
         None,
     )
-    rule_id = getattr(matched_rule, 'id', None) if matched_rule else None
+    rule_id = (
+        getattr(matched_rule, 'id', None)
+        or getattr(matched_rule, 'rule_id', None)
+    ) if matched_rule else None
 
     if str(to_state) in allowed:
         return _envelope(

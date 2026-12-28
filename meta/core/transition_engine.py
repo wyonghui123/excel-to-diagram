@@ -107,6 +107,8 @@ class Transition:
     applies_to_source_types: Tuple[str, ...] = ()
     #: [供应商生命周期] 状态轴列名；默认 status。第二条状态轴必须显式声明。
     state_field: str = 'status'
+    #: rules[state_transition] 回落时保留规则 id（explainer 展示用）
+    rule_id: str = ''
     source: str = ''
 
     def matches(self, from_state: Any, action: str) -> bool:
@@ -253,6 +255,7 @@ def _parse_item(object_id: str, where: str, item: Any) -> Transition:
         applies_to_channels=applies_to_channels,
         applies_to_source_types=applies_to_source_types,
         state_field=str(item.get('state_field') or 'status').strip(),
+        rule_id=str(item.get('id') or '').strip(),
         source=where,
     )
 
@@ -829,6 +832,7 @@ def _rules_as_transitions(object_type: str, data: Dict[str, Any],
             from_states=from_states or ('',), to_state=to_state,
             permission=str(getattr(rule, 'action_ref', '') or '') or None,
             state_field=state_field,
+            rule_id=str(getattr(rule, 'id', '') or ''),
             source='%s:rules[state_transition:%d]' % (object_type, index)))
     return result
 

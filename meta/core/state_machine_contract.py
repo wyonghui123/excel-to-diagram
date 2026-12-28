@@ -165,6 +165,14 @@ def _field_enum_states(raw_doc: Mapping[str, Any],
             continue
         codes: List[str] = []
         categories: Dict[str, str] = {}
+        # 部分对象（如 serial_number）未声明 document.state_field，但顶层 states
+        # 实际描述的就是该字段轴：同码状态继承 states 目录类别（terminal 等），
+        # 避免「已报废」终态因统一按 normal 处理被误报 missing_terminal_flag。
+        declared_categories = {
+            str(state.get('code') or '').strip(): str(state.get('category') or '').strip()
+            for state in (raw_doc.get('states') or ())
+            if isinstance(state, Mapping) and state.get('code')
+        }
         for entry in item.get('enum_values') or ():
             if isinstance(entry, Mapping):
                 value = entry.get('value')
@@ -176,7 +184,9 @@ def _field_enum_states(raw_doc: Mapping[str, Any],
             if not code or code in codes:
                 continue
             codes.append(code)
-            categories[code] = 'normal'
+            declared_category = declared_categories.get(code, '')
+            categories[code] = (
+                declared_category if declared_category in STATE_CATEGORIES else 'normal')
         return codes, categories
     return [], {}
 

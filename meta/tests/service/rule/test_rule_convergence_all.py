@@ -605,7 +605,8 @@ def test_org_scope_candidates_are_derived():
     assert required
     assert required.issubset(candidates)
     # [D14-15 回收] 锁定推导数量，禁止用 >= 放宽掩盖集合漂移
-    assert len(required) == 144
+    # 2026-12-27：新增绩效评估引擎 + 供应商品类授权对象 41 个后 144 → 185
+    assert len(required) == 185
     import meta.core.org_scope_validator as validator_module
     assert not hasattr(validator_module, 'REQUIRED_ORG_SCOPE_BOS')
 
