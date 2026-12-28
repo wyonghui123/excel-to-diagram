@@ -1,6 +1,6 @@
 # 供应商生命周期管理规格草案
 
-> **版本**：v0.2 | **日期**：2026-12-05 | **状态**：草案（P0/P1 已交付；P2-04 细化待评审）
+> **版本**：v0.3 | **日期**：2026-12-05 | **状态**：草案（P0/P1 已交付；P2-03 / P2-04 细化待评审）
 >
 > **上游研究**：[头部产品供应商生命周期管理能力横向研究](../../specs/research-supplier-lifecycle-landscape-2026-12-05.md)（SAP Ariba SLP、SAP S/4HANA BP、Oracle Fusion SLP、Coupa、金蝶云·星瀚、甄云 SRM、用友 BIP、企企通，S1–S24）
 >
@@ -16,14 +16,14 @@
 ## 实现契约摘要（实现期只读本节）
 
 1. **阶段落在关系层，不上 party**：新增 `party_relation.lifecycle_stage`（仅 `role='vendor'` 使用），`party` 只做身份锚。
-2. **双轴**：`lifecycle_stage` 是业务真源；`party_relation.status` 对 vendor 为派生投影（`qualified→active`，其余→`inactive`），对 customer 保持人工 `active/inactive`，`customer` 的 `lifecycle_stage` 恒为 `NULL`。
-3. **六态**：`registered → prospective → qualified ⇄ suspended`；任意 → `blacklisted` → `exited`；`exited → registered`（再准入）。
+2. **双轴**：`lifecycle_stage` 是业务真源；`party_relation.status` 对 vendor 为派生投影（`qualified/temporary→active`，其余→`inactive`），对 customer 保持人工 `active/inactive`，`customer` 的 `lifecycle_stage` 恒为 `NULL`。
+3. **七态（P2 起）**：`registered → prospective → temporary → qualified ⇄ suspended`；`temporary → prospective`（到期/撤销）；任意 → `blacklisted` → `exited`；`exited → registered`（再准入）。P0/P1 交付时为六态，P2 增加 `temporary`（§4.7）。
 4. **写保护**：vendor 关系的 `lifecycle_stage` / `status` 只能经动作修改，通用 CRUD 直改一律拒绝（`SupplierLifecycleGuardInterceptor`，优先级约 46）。
 5. **下游只卡新承诺**：`purchase_order`、`purchase_contract`、寻源授标在提交/确认时校验阶段；收货、发票、付款等结算类不受 `suspended/exited` 阻断。
 6. **黑名单是 party 级**：独立对象 `supplier_blacklist`，防止同主体换法人/换档案重进；到期只解除黑名单，不自动恢复 `qualified`。
 7. **P0**：状态机写保护 + 下游承诺闸门 + 停用/退出前置校验 + `vendor_account.restrict_on` 补齐 + 合同 `supplier_account_id` 外键。
 8. **P1**：准入审批、资质类型/证书 + 有效期、暂停/恢复/退出/再准入、party 级黑名单。
-9. **P2**：绩效评估与分级、临时供应商、site 薄绑定与生效期（§4.6）、风险雷达。
+9. **P2**：绩效评估与分级、临时供应商与有效期（第七态，§4.7）、site 薄绑定与生效期（§4.6）、风险雷达。
 10. **迁移**：新增列可空；`vendor+active→qualified`、`vendor+inactive→suspended`、`customer→NULL`；先 `warn` 后 `enforce`（配置开关 `supplier.lifecycle.enforcement`）。
 11. **单一事实**：阶段只在 `party_relation.lifecycle_stage` 声明；下游不得复制阶段列，只读投影后的 `status` 或调用 `SupplierGateService`（SSOT 审查见 §3.5）。
 12. **元数据驱动**：阶段、迁移、动作、权限、枚举全部在 YAML 声明，`rules` 为迁移真源，服务只做编排与前置校验；落地清单见 §3.6。
@@ -134,28 +134,36 @@ party（身份锚，party_archive）
 **派生规则（vendor）**：
 
 ```
-lifecycle_stage == 'qualified'  → status = 'active'
-lifecycle_stage in (其它五态)    → status = 'inactive'
-lifecycle_stage IS NULL          → 保持人工 status（迁移前存量行）
+lifecycle_stage in ('qualified', 'temporary') → status = 'active'
+lifecycle_stage in (其余五态)                 → status = 'inactive'
+lifecycle_stage IS NULL                       → 保持人工 status（迁移前存量行）
 ```
 
 - 投影在动作迁移成功后同步写入，禁止业务代码直接写 vendor 的 `status`。
 - customer 关系 `lifecycle_stage` 恒为 `NULL`，继续使用现有 `activate/deactivate`。
 
-### 3.2 六态状态机
+### 3.2 七态状态机（P2 起）
 
 ```mermaid
 stateDiagram-v2
     [*] --> registered: 注册/建档
     registered --> prospective: approve_registration
+    prospective --> temporary: grant_temporary（限时授权）
     prospective --> qualified: qualify（准入+资质）
+    temporary --> qualified: qualify（提前完成准入）
+    temporary --> prospective: revoke_temporary（撤销/到期共用边）
+    temporary --> suspended: suspend
+    suspended --> temporary: resume（临时未到期）
+    suspended --> prospective: resume（临时已到期）
     qualified --> suspended: suspend
     suspended --> qualified: resume
     qualified --> exited: exit
+    temporary --> exited: exit
     suspended --> exited: exit
     prospective --> exited: exit
     registered --> exited: exit
     qualified --> blacklisted: blacklist
+    temporary --> blacklisted: blacklist
     suspended --> blacklisted: blacklist
     prospective --> blacklisted: blacklist
     blacklisted --> exited: exit / 到期解除
@@ -166,6 +174,7 @@ stateDiagram-v2
 |---|---|---|---|---|
 | `registered` | 已注册，待审核 | 否 | 否 | 否 |
 | `prospective` | 潜在，审核通过 | 否 | 是 | 否 |
+| `temporary` | 临时授权，限时交易（§4.7） | 是（标记） | 是 | 是（有效期内；禁合同，见 §4.7.5） |
 | `qualified` | 合格，准入通过 | 是 | 是 | 是 |
 | `suspended` | 暂停/冻结，可恢复 | 是 | 可配置（默认是） | 否（仅结算类继续） |
 | `blacklisted` | 黑名单，party 级 | 是（标记） | 否 | 否（结算类在途见 §7/Q5） |
@@ -175,32 +184,36 @@ stateDiagram-v2
 
 - `registered → prospective` 必须存在已审批通过的准入单。
 - `prospective → qualified` 必须所有「准入强制资质」在有效期内。
+- `prospective → temporary` 需 `grant_temporary`：`temporary_valid_to` 必填、`valid_from ≤ valid_to` 且 `valid_to ≥ 当日`，原因必填。
+- `temporary → qualified` 走正常 `qualify` 并清空临时期；`temporary` 到期只能回 `prospective`，**不得**自动转 `qualified`。
+- `temporary` 到期不阻断在途收货 / 发票 / 付款；新承诺立即按 `prospective` 处理。
+- `suspended` 恢复时按临时期判定：未到期回 `temporary`，已到期回 `prospective`；无临时期回 `qualified`。
 - `suspended → qualified` 需 `resume` 动作并记录原因。
 - 任意 → `blacklisted` 需 party 级黑名单记录；`blacklisted → qualified` **不允许**，必须先 `exit` 再 `reapply`。
 - `blacklisted` 到期只解除黑名单记录，状态转为 `exited`，不自动回 `qualified`。
 
 ### 3.3 状态 × 业务动作矩阵
 
-| 业务动作 | registered | prospective | qualified | suspended | blacklisted | exited |
-|---|---|---|---|---|---|---|
-| 维护档案 / 上传资质 | 允许 | 允许 | 允许 | 允许 | 允许（只读优先） | 允许 |
-| 提交准入 | 允许 | — | — | — | — | 允许（再准入） |
-| 寻源邀请 / 投标 | 拒绝 | 允许 | 允许 | 允许（可配置） | 拒绝 | 拒绝 |
-| 采购订单（新承诺） | 拒绝 | 拒绝 | 允许 | 拒绝 | 拒绝 | 拒绝 |
-| 采购合同（新承诺） | 拒绝 | 拒绝 | 允许 | 拒绝 | 拒绝 | 拒绝 |
-| 寻源授标转合同 | 拒绝 | 拒绝 | 允许 | 拒绝 | 拒绝 | 拒绝 |
-| 收货 / 入库 | 拒绝 | 拒绝 | 允许 | 允许 | 在途允许 | 在途允许 |
-| 供应商发票 | 拒绝 | 拒绝 | 允许 | 允许 | 在途允许（付款另控） | 在途允许 |
-| 付款 | 拒绝 | 拒绝 | 允许 | 允许 | 需人工审批（Q5） | 允许 |
-| 寄售结算 / 消耗 | 拒绝 | 拒绝 | 允许 | 允许 | 在途允许 | 在途允许 |
+| 业务动作 | registered | prospective | temporary | qualified | suspended | blacklisted | exited |
+|---|---|---|---|---|---|---|---|
+| 维护档案 / 上传资质 | 允许 | 允许 | 允许 | 允许 | 允许 | 允许（只读优先） | 允许 |
+| 提交准入 | 允许 | — | — | — | — | — | 允许（再准入） |
+| 寻源邀请 / 投标 | 拒绝 | 允许 | 允许 | 允许 | 允许（可配置） | 拒绝 | 拒绝 |
+| 采购订单（新承诺） | 拒绝 | 拒绝 | 允许（有效期内） | 允许 | 拒绝 | 拒绝 | 拒绝 |
+| 采购合同（新承诺） | 拒绝 | 拒绝 | 拒绝（Q16） | 允许 | 拒绝 | 拒绝 | 拒绝 |
+| 寻源授标转合同 | 拒绝 | 拒绝 | 拒绝（Q16） | 允许 | 拒绝 | 拒绝 | 拒绝 |
+| 收货 / 入库 | 拒绝 | 拒绝 | 允许 | 允许 | 允许 | 在途允许 | 在途允许 |
+| 供应商发票 | 拒绝 | 拒绝 | 允许 | 允许 | 允许 | 在途允许（付款另控） | 在途允许 |
+| 付款 | 拒绝 | 拒绝 | 允许 | 允许 | 允许 | 需人工审批（Q5） | 允许 |
+| 寄售结算 / 消耗 | 拒绝 | 拒绝 | 允许 | 允许 | 允许 | 在途允许 | 在途允许 |
 
-> 原则：**承诺类按阶段硬卡，结算类只豁免 `suspended/exited`；`blacklisted` 的付款边界见 Q5。**
+> 原则：**承诺类按阶段硬卡，`temporary` 仅放行 PO 与结算类，合同 / 授标转合同仍按 `qualified`；结算类只豁免 `suspended/exited`；`blacklisted` 的付款边界见 Q5。**
 
 ### 3.4 对象总览（目标态）
 
 | 层 | 对象 | 分类 | 状态 | 复用/新建 |
 |---|---|---|---|---|
-| 关系 | `party_relation` | 既有 | 新增 `lifecycle_stage` | 扩展 |
+| 关系 | `party_relation` | 既有 | 新增 `lifecycle_stage` + 临时期 `temporary_valid_from/to` | 扩展 |
 | 档案 | `vendor_account` | 既有 | 无状态（阶段在关系层） | 扩展约束 |
 | 配置 | `supplier_qualification_type` | `configuration` | active/inactive | P1 新建 |
 | 主数据 | `supplier_qualification` | `master_data` | valid/expiring/expired | P1 新建 |
@@ -218,7 +231,8 @@ stateDiagram-v2
 |---|---|---|
 | 业务阶段 | `party_relation.lifecycle_stage`（仅 `role='vendor'`） | `vendor_account.status`、下游单据阶段列、`supplier_onboarding` 上的阶段字段 |
 | 供应商可用性 | vendor 由 `lifecycle_stage` 投影；customer 为 `party_relation.status` 人工维护 | vendor 独立维护 `status` 真源；档案层 `status` |
-| 阶段 → 可用性投影 | 阶段动作服务单点写入 `status`（`qualified→active`，其余→`inactive`） | 各业务代码各自写 `status`；以 `status` 反推阶段 |
+| 阶段 → 可用性投影 | 阶段动作服务单点写入 `status`（`qualified/temporary→active`，其余→`inactive`） | 各业务代码各自写 `status`；以 `status` 反推阶段 |
+| 临时有效期 | `party_relation.temporary_valid_from/to`（仅 `stage='temporary'` 有效） | 独立临时授权表；`is_temporary` 布尔；下游单据存过期日 |
 | 黑名单事实 | `supplier_blacklist`（party 级，`status=active` 为命中判定） | 关系行 `lifecycle_stage='blacklisted'` 作为判定源；档案 `is_blacklisted` 布尔列 |
 | 黑名单 → 阶段 | `blacklist` 动作投影阶段；到期任务投影为 `exited` | 业务代码直接写 `lifecycle_stage='blacklisted'` |
 | 准入过程 | `supplier_onboarding`（状态 + 审批留痕） | 关系行存 `approved_by/approved_at` 作为审批真源 |
@@ -232,8 +246,8 @@ stateDiagram-v2
 | 法人解析 | `resolve_legal_entity(org_id)` 单点 | 下游各自实现 org→legal_entity 上溯 |
 | 下游约束 | `SupplierGateService` 单点判定 | 各服务复制阶段判断 SQL/规则 |
 | 灰度开关 | `supplier.lifecycle.enforcement`（全局默认 + 按对象覆盖，按固定优先级解析） | 各服务读不同配置键 |
-| 枚举 | 平台字典（`value_help`）为动态真源，YAML `enum_values` 仅静态回退，登记 `meta/core/models_enums.py` | 代码裸字符串、前端硬编码枚举 |
-| 状态迁移声明 | `rules`（`type: state_transition`）为真源，`transitions` 仅派生批量 | `rules` 与 `transitions` 各写一套；只改 `transitions` 不改 `rules` |
+| 枚举 | 平台字典（`value_help`）为动态真源，YAML `enum_values` 仅静态回退，字典 seed 走 `migrate_enums.py`（不在 `meta/core/models_enums.py` 另建 Python 枚举） | 代码裸字符串、前端硬编码枚举 |
+| 状态迁移声明 | 顶层 `transitions` 为运行时单一真源（`load_transitions` 只读它），`rules` 须可由 `transitions` 派生（`platform_check` 校验）；新增迁移两处同步 | `rules` 与 `transitions` 各写一套且不一致 |
 | 对象语义分类 | 现有对象用 `semantics.category`；新增对象补 `bo_category` 受控枚举，二者不混用 | 自造分类值；把 `bo_category` 与 `semantics.category` 当同一枚举 |
 | 展示用阶段/资质状态 | 视图/查询派生（`v_vendor_account_lifecycle`） | `vendor_account` 新增派生存储列 |
 | 单据上的法人快照 | 执行快照（如 `purchase_legal_entity_id`），只回放不改写 | 以快照反推关系层 `le_org_id` |
@@ -264,8 +278,8 @@ stateDiagram-v2
 |---|---|---|
 | 分类与语义配对 | `bo_category`（transactional/master_data/analytical/configuration）与 `semantics.category`（core_entity/business_document/business_object/relationship…）分别取受控枚举 | 现有 `party_relation` 为 `relationship`、`vendor_account` 为 `core_entity`；新增对象按受控枚举补齐，不混用 |
 | 字段语义 | 字段需 `semantics.meaning`；可筛字段补 `filterable/filter_type/filter_label`；录入补 `ui.widget` | `lifecycle_stage` 补 `meaning` + `filterable` + `filter_type: enum`；原因码补 `ui.widget: select` |
-| 状态枚举 | `enum_values` 内联作静态回退 + `value_help` 指向平台字典作动态真源；枚举登记 `meta/core/models_enums.py` | 六态按双轨声明，新增 `PartyLifecycleStage` 枚举 |
-| 状态迁移 | `rules`（`type: state_transition`、`action_ref`、`state_field`、`from_states`、`to_state`、`triggers`）为单一真源，`transitions` 为派生批量 | 七条阶段迁移写 `rules`，不手写两套 |
+| 状态枚举 | `enum_values` 内联作静态回退 + `value_help` 指向平台字典作动态真源；字典 seed 走 `migrate_enums.py` | 七态（P2 起）按双轨声明；不新增 `models_enums` Python 枚举（避免三处声明） |
+| 状态迁移 | 顶层 `transitions` 为运行时真源（`load_transitions`），`rules`（`type: state_transition`）为派生产物，`platform_check` 校验两者一致 | 七条既有迁移 + 本次新增边在 `transitions` 与 `rules` 同步声明 |
 | 动作声明 | 简单迁移由 `rules` 派生按钮；复杂动作需 `actions` + `action_runtime`（`action_ref/service/method/arg_map/success_message`） | `qualify/suspend/resume/exit/blacklist/reapply` 走 `action_runtime`（含前置校验与 `status` 投影）；`approve_registration` 可纯迁移 |
 | 权限码 | `{object}:{verb}`（现有 `vendor_account:create`、`crm_opportunity:reopen`） | 阶段动作统一 `party_relation:{verb}`；准入单 `supplier_onboarding:{submit|approve|reject}`（修正 §6.3） |
 | 关系与外键 | `relations` 声明 `target/source_field/target_field/cardinality`，物理 FK 由生成器落到 `generated_schema.sql` | `supplier_qualification.party_relation_id → party_relations`；`purchase_contracts.supplier_account_id` 补 FK |
@@ -282,7 +296,7 @@ stateDiagram-v2
 
 | 对象 | schema 文件 | 关键声明 |
 |---|---|---|
-| `party_relation` | `party_relation.yaml`（改） | 字段 + `enum_values`/`value_help` + 7 条 `rules` + `action_runtime` + 索引 `(role, lifecycle_stage)` |
+| `party_relation` | `party_relation.yaml`（改） | 字段（含临时期）+ `enum_values`/`value_help`（七态）+ 9 条 `rules` + `action_runtime` + 索引 `(role, lifecycle_stage)`、`(lifecycle_stage, temporary_valid_to)` |
 | `vendor_account` | `vendor_account.yaml`（改） | `deletion_policy.restrict_on` 补齐；不加阶段/状态列 |
 | `supplier_qualification_type` | 新建 | `configuration` + `semantics.category: business_config` |
 | `supplier_qualification` | 新建 | `master_data` + `core_entity` + `audit_aspect` + `attachment` 引用 + `deletion_policy` |
@@ -302,7 +316,9 @@ stateDiagram-v2
 
 | 字段 | 类型 | 说明 |
 |---|---|---|
-| `lifecycle_stage` | string / enum | 六态；仅 `role='vendor'` 有值，customer 为 `NULL` |
+| `lifecycle_stage` | string / enum | 七态（P2 起）；仅 `role='vendor'` 有值，customer 为 `NULL` |
+| `temporary_valid_from` | date | 临时授权起始日（含当日）；仅 `stage='temporary'` 有效 |
+| `temporary_valid_to` | date | 临时授权截止日（含当日）；`temporary` 必填，不允许长期临时 |
 | `lifecycle_changed_at` | datetime | 最近一次阶段变更时间 |
 | `lifecycle_changed_by` | text | 操作人 |
 | `lifecycle_reason` | text | 变更原因（暂停/黑名单/退出必填） |
@@ -310,10 +326,10 @@ stateDiagram-v2
 
 同步修改：
 
-- `transitions` 增加 `approve_registration` / `qualify` / `suspend` / `resume` / `blacklist` / `exit` / `reapply` 七条，状态字段指向 `lifecycle_stage`；现有 `activate/deactivate` 继续作用于 `status`（仅 customer 或过渡期）。
+- `transitions` 为运行时唯一真源，`rules` 由 `transitions` 派生。为 `lifecycle_stage` 声明：`approve_registration` / `qualify` / `grant_temporary` / `renew_temporary`（`temporary` 自环）/ `revoke_temporary` / `resume` / `resume_temporary` / `resume_expired` / `suspend` / `blacklist` / `exit` / `reapply`；`expire_temporary_relations` 不单独建边，日任务复用 `revoke_temporary`。`renew_temporary` 虽为同态动作，仍按自环声明，保证 `rules` 可派生、按钮链完整；现有 `activate/deactivate` 继续作用于 `status`（仅 customer 或过渡期）。
 - `rules` 增加对应 `state_transition` 声明与 `ui_hints`，动作权限码见 §6.3。
-- 新增索引 `(role, lifecycle_stage)` 便于准入与闸门查询。
-- 校验：`role='customer'` 时 `lifecycle_stage` 必须为空；`role='vendor'` 时禁止通用 CRUD 写入（只允许动作）。
+- 新增索引 `(role, lifecycle_stage)` 便于准入与闸门查询；新增 `(lifecycle_stage, temporary_valid_to)` 供到期任务扫描。
+- 校验：`role='customer'` 时 `lifecycle_stage` 必须为空；`role='vendor'` 时禁止通用 CRUD 写入（只允许动作）；`stage='temporary'` 必须同时具备合法临时期，离开 `temporary` 时清空。
 
 ### 4.2 `vendor_account` 扩展
 
@@ -518,6 +534,144 @@ deletion_policy:
 3. `status` 用枚举而非布尔：布尔会触发 LINT-6（`is_` 前缀）且无法直接由 `rules` 状态迁移驱动。
 4. 平台后续若支持 formula 表达式，再将视图列迁移为 `storage: virtual + computation.formula`，本期不预埋（Q13）。
 
+### 4.7 临时供应商与有效期（FR-P2-03 细化）
+
+#### 4.7.1 结论：新增第七态 `temporary`，有效期落在关系行
+
+对标结论：金蝶等产品把「临时」作为与「潜在 / 合格」并列的供应商状态（研究 §5.1），临时状态可采购、入库、退货、应付，到期自动回潜在。本平台沿用该语义，新增第七态 `temporary`，把「有效期」作为关系行的两个日期字段，不新建对象、不加布尔标记。
+
+| 方案 | 做法 | 结论 |
+|---|---|---|
+| A. 第七态（推荐） | `lifecycle_stage='temporary'` + `temporary_valid_from/to` | 阶段仍是可用性唯一真源；到期是显式迁移；闸门矩阵可枚举；与对标一致 |
+| B. `qualified` + 临时标记 | 阶段保持 `qualified`，另存 `is_temporary` + 日期，到期任务降级 | 合格与临时混淆；合同/授标闸门需再读标记形成双判定；若后续转正式合格，到期任务可能误降级，还要记录「合格来源」 |
+| C. 独立授权对象、阶段不变 | 新建 `supplier_temporary_authorization`，阶段仍 `prospective` | 阶段与交易资格分叉（显示潜在但可交易），违反 §3.5「阶段是可用性唯一真源」；若回写 `status` 又破坏投影规则 |
+
+代价：六态扩七态，需同步更新枚举、投影、闸门矩阵与 P0/P1 既有测试（影响清单见 §4.7.8）。
+
+#### 4.7.2 模型
+
+`party_relation` 新增两个可空日期列（不新建表）：
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `temporary_valid_from` | date | 仅 `stage='temporary'` | 临时授权起始日（含当日），`grant_temporary` 默认当日 |
+| `temporary_valid_to` | date | 仅 `stage='temporary'` | 临时授权截止日（含当日）；**必填，不允许长期临时** |
+
+- 原因复用 `lifecycle_reason` / `lifecycle_reason_code`；操作人/时间复用 `lifecycle_changed_*`；历史由 `audit_aspect` 留痕。
+- 不新增 `is_temporary` 布尔、`temporary_status` 存储列、`supplier_temporary_*` 表、剩余天数存储列。
+- 离开 `temporary`（`qualify` / `revoke` / `expire` / `blacklist` / `exit`）必须清空两个日期；`suspend` 保留日期，用于 `resume` 判定。
+
+#### 4.7.3 状态机增量
+
+```mermaid
+stateDiagram-v2
+    prospective --> temporary: grant_temporary
+    temporary --> qualified: qualify
+    temporary --> prospective: revoke_temporary（撤销/到期共用边）
+    temporary --> suspended: suspend
+    suspended --> temporary: resume（未到期）
+    suspended --> prospective: resume（已到期）
+    temporary --> blacklisted: blacklist
+    temporary --> exited: exit
+```
+
+- `grant_temporary` 只允许从 `prospective` 出发；`qualified` 不能再降为临时，`registered / suspended / blacklisted / exited` 不可直接授权。
+- `renew_temporary` 是 `temporary → temporary` 的同态动作，只改 `temporary_valid_to`（必须大于原值且 ≥ 当日）。平台允许自环边，故仍按 `transitions` 声明自环（`extra_fields` 带日期），以保证 `rules` 可派生、UI 按钮不缺链；服务在动作入口做日期比较校验。
+- `expire_temporary_relations` 由日任务调用服务执行，复用 `revoke_temporary` 边，不暴露页面按钮。
+- `resume` 目标按临时期判定：有 `temporary_valid_to` 且未到期 → `temporary`；已到期 → `prospective`；无临时期 → `qualified`。目标动态无法用 YAML `applies_when` 表达（平台仅允许 `business_document` 且只支持等值/集合条件，不支持日期比较），故声明三条边 `resume`（`suspended→qualified`）、`resume_temporary`（`suspended→temporary`）、`resume_expired`（`suspended→prospective`）；后两条 `ui_hints.hidden: true`，由服务按日期选择，页面只保留一个「恢复」按钮。
+
+#### 4.7.4 规则
+
+1. **必须有到期日**：`temporary` 不允许空 `temporary_valid_to`；需要长期交易应走 `qualify`。
+2. **日期合法**：`valid_from ≤ valid_to`，且 `grant` 时 `valid_to ≥ 当日`；`renew` 后 `valid_to` 必须大于原值。
+3. **阶段投影**：`temporary` 与 `qualified` 一样投影 `status='active'`；由阶段动作服务单点写入（§3.5）。
+4. **闸门防滞后**：即使日任务尚未把过期临时关系转回 `prospective`，`SupplierGateService` 读到 `stage='temporary'` 且 `today > temporary_valid_to` 时必须按 `prospective` 处理新承诺，并返回 `SUPPLIER_TEMPORARY_EXPIRED`。
+5. **到期不回合格**：到期只回 `prospective`；不得因到期自动 `qualify`。
+6. **在途不受阻**：到期不阻断在途收货 / 发票 / 付款 / 寄售结算；只阻断新承诺（PO、合同、授标转合同）。
+7. **临时不签合同**：默认禁止临时供应商新建采购合同与授标转合同（Q16 可调整）；PO 与结算类允许。
+8. **到期任务幂等**：按 `stage='temporary' AND today > temporary_valid_to` 扫描，逐条 CAS 迁移；重复执行不报错、不重复写阶段。
+9. **到期提醒**：日任务附带 `expiring` 清单（`temporary_valid_to - today ≤ N`），`N` 读 `supplier.temporary.expiry_warn_days`，默认 7；只返回清单，不内建通知通道。
+10. **黑名单/退出清空临时期**：`blacklist` / `exit` 从 `temporary` 出发时清空日期，黑名单到期仍按既有规则转 `exited`，不回 `temporary`。
+
+#### 4.7.5 闸门矩阵增量
+
+| 业务动作 | `temporary` |
+|---|---|
+| 寻源邀请 / 投标 | 允许 |
+| 采购订单（新承诺） | 允许（有效期内） |
+| 采购合同（新承诺） | 拒绝（`SUPPLIER_TEMPORARY_CONTRACT_FORBIDDEN`，Q16） |
+| 寻源授标转合同 | 拒绝（同上） |
+| 收货 / 入库 | 允许 |
+| 供应商发票 | 允许 |
+| 付款 | 允许 |
+| 寄售结算 / 消耗 | 允许 |
+
+> 取舍：临时授权是「限时交易」，不是「限时合格」；合同与授标转合同会产生产期外的长期承诺，默认不放行。若业务确需临时签合同，按 Q16 以配置或审批放行，不改阶段语义。
+
+#### 4.7.6 验收标准
+
+| # | 场景 | 期望 |
+|---|---|---|
+| AC-1 | 潜在供应商 `grant_temporary`，有效期合法 | 阶段 `temporary`、`status=active`；可建 PO / 收货 / 发票 / 付款 |
+| AC-2 | `grant_temporary` 缺 `valid_to` 或日期倒置 | 拒绝，`SUPPLIER_TEMPORARY_VALIDITY_INVALID` |
+| AC-3 | 临时供应商新建采购合同 / 授标转合同 | 拒绝，`SUPPLIER_TEMPORARY_CONTRACT_FORBIDDEN` |
+| AC-4 | 有效期末日（`today = valid_to`）建 PO | 允许（截止日含当日） |
+| AC-5 | 有效期末日次日、日任务未跑时建 PO | 拒绝，`SUPPLIER_TEMPORARY_EXPIRED` |
+| AC-6 | 日任务处理后 | 阶段 `prospective`、临时期清空；在途收货 / 付款继续 |
+| AC-7 | 临时关系 `suspend` 后未到期 `resume` | 回 `temporary`；已到期 `resume` 回 `prospective` |
+| AC-8 | 临时关系 `revoke_temporary` | 回 `prospective`、日期清空、原因留痕 |
+| AC-9 | `renew_temporary` 延长有效期 | 阶段不变，新 `valid_to` 生效并留痕 |
+| AC-10 | 尝试把临时关系直接改为 `qualified` 或直改日期 | 拒绝，走动作；直改返回 `SUPPLIER_LIFECYCLE_WRITE_FORBIDDEN` |
+| AC-11 | 临时到期 | 只回 `prospective`，不得自动变 `qualified` |
+| AC-12 | 非 `prospective` 发起 `grant_temporary` | 拒绝，`SUPPLIER_LIFECYCLE_TRANSITION_INVALID` |
+
+#### 4.7.7 实施拆分
+
+1. **枚举与状态机**：`party_relation.yaml` 的 `lifecycle_stage` 增 `temporary` + `value_help`；`migrate_enums.py` 追加 `temporary`。不新增 `models_enums` Python 枚举（当前 `lifecycle_stage` 以字符串常量在服务中使用；再加 Python 枚举会形成 YAML / 字典 / 代码三处声明，违背 §4.7.8）。补 `grant_temporary` / `renew_temporary`（自环）/ `revoke_temporary` / 三条 `resume` 变体的 `transitions`，再由其派生 `rules`；到期复用 `revoke_temporary` 不另建边；并在 `_transition_actions.yaml` 登记新动词。
+2. **字段与动作**：`party_relation.yaml` 增 `temporary_valid_from/to`；`action_runtime` 增 `grant_temporary` / `renew_temporary` / `revoke_temporary`；索引补 `(lifecycle_stage, temporary_valid_to)`。
+3. **服务**：`SupplierLifecycleService` 增 `grant_temporary` / `renew_temporary` / `revoke_temporary` / `expire_temporary_relations` / `expiring_temporary_relations`；投影规则改为 `qualified/temporary→active`；`resume` 按临时期选择三条声明边之一；离开 `temporary` 的迁移统一清空日期（`suspend` 除外）。
+4. **到期任务**：在 `meta/jobs/supplier_lifecycle_jobs.py` 增 `run_temporary_expiry(now=None, data_source=None)`（与 P1 黑名单/资质到期作业同签名），注册运维调度器；幂等 + CAS。
+5. **闸门**：`SupplierGateService` 阶段矩阵加 `temporary`；新承诺前校验 `today ≤ temporary_valid_to`；新增错误码（§6.5）。
+6. **迁移**：新增 `v469__party_relation_temporary_validity.py`（两个可空列 + 索引），枚举 seed 走 `migrate_enums.py`；无存量回填。
+7. **UI**：供应商关系详情展示阶段、临时期、剩余天数（查询派生，不落列）；按阶段显示 `授权临时 / 续期 / 撤销` 按钮并绑权限码；列表筛选支持 `temporary`；不新增独立菜单。
+8. **测试**：服务（grant/renew/revoke/expire/resume 分支）、任务（到期、提醒、幂等）、闸门（PO 放行 / 合同拒绝 / 过期防滞后）、schema 守卫（直改拒绝）、P0/P1 六态用例更新为七态。
+9. **文档**：本节、§3 状态机/矩阵/SSOT/元数据审视、§6 闸门与权限、§7 下游矩阵、§10 验收同步；P0/P1 交付说明标注「六态，P2 扩为七态」。
+
+#### 4.7.8 单一事实源（SSOT）审视
+
+| 语义 | 唯一真源 | 禁止的重复声明 | 残差风险 / 处置 |
+|---|---|---|---|
+| 是否临时 | `party_relation.lifecycle_stage='temporary'` | `is_temporary` 布尔；`vendor_account.temporary`；下游单据阶段列 | 无 |
+| 临时有效期 | `party_relation.temporary_valid_from/to` | 独立授权表；下游单据存过期日；`temporary_status` 存储列 | 续期覆盖旧值，历史只在审计；频繁续期再评估 Q18 |
+| 到期事实 | `stage` + `valid_to` 派生；日任务只收敛数据 | 另建「到期记录」作为第二真源 | 任务滞后由闸门日期校验兜底（§4.7.4-4） |
+| 阶段 → 可用性 | `status` 单点投影（`qualified/temporary→active`） | 各业务自行判断 `lifecycle_stage` | §3.5 投影规则随本改动更新 |
+| 交易边界 | `SupplierGateService` | 各单据服务复制阶段/日期判断 | 合同边界默认值见 Q16 |
+| 临时原因 | `lifecycle_reason` / `lifecycle_reason_code`（`temporary_expired` / `temporary_revoked`） | 独立原因枚举表 | 报表按原因码聚合 |
+| 阶段历史 | `audit_aspect` + `lifecycle_changed_*` | 另建并行阶段历史表 | 续期历史依赖审计；Q18 |
+
+**判定**：`temporary` 不是「合格 + 标记」的派生值，而是与 `qualified` 并列的阶段事实；临时期只在 `temporary` 阶段有语义，其他阶段必须为空。阶段与临时期同表同行，避免跨表双写。
+
+#### 4.7.9 元数据模型驱动审视
+
+| 能力 | 平台现状 | 本设计处置 | 结论 |
+|---|---|---|---|
+| 枚举与字典 | `enum_values` + `value_help` + `migrate_enums.py` | 七态枚举双轨声明；`temporary` seed 注册 | 符合 |
+| 状态迁移 | `transitions` 为运行时真源（`rules` 派生） | `grant_temporary` / `revoke_temporary` / `renew_temporary`（自环）/ 三条 `resume` 变体均声明在 `transitions`；到期作业复用 `revoke_temporary`，不新增边 | 符合（续期不伪造语义；`resume` 动态目标用三条声明边表达） |
+| 字段与必填 | YAML 字段声明 | 两个日期字段可空；`stage='temporary'` 时的条件必填由服务守卫校验 | 部分符合（平台无条件必填） |
+| 日期窗口 | 无窗口计算类型 | 到期判定与剩余天数由服务/查询派生，不写 `computed: true` | 部分符合（同 §4.6 Q13） |
+| 权限 | `{object}:{verb}` | `party_relation:grant_temporary|renew_temporary|revoke_temporary` | 符合 |
+| UI | `ui_view_config` / `ui_hints` | 关系详情 + 阶段按钮；列表筛选；不挂独立菜单 | 符合 |
+| 索引 | `indexes` 声明 | `(role, lifecycle_stage)` + `(lifecycle_stage, temporary_valid_to)` | 符合 |
+| 审计 | `audit_aspect` | 阶段与日期变更留痕；续期历史由审计承载 | 符合 |
+| 删除约束 | `deletion_policy` | 不新建对象，无需新增 | 不适用 |
+
+**不符合项与修正**：
+
+1. 平台 `transition_engine` 允许自环边：`renew_temporary` 声明 `temporary→temporary`，`extra_fields` 更新到期日，服务入口做“新值 > 原值且 ≥ 当日”校验；`revoke_temporary` 与到期共用同一 `temporary→prospective` 边（到期任务以 `reason_code='temporary_expired'` 调用），避免同边多动作。
+2. 条件必填（仅 `stage='temporary'` 要求日期）不能用 YAML 表达：由 `SupplierLifecycleService.grant_temporary` 在动作入口校验，并由 `SupplierLifecycleGuardInterceptor` 把 `temporary_valid_from/to` 纳入保护字段（直写一律拒绝）。
+3. 剩余天数与「即将到期」不得落存储列，统一由查询/任务派生，避免与日期双真源。
+4. 新增 `temporary` 会改变 P0/P1 已交付的六态断言与闸门矩阵，属显式破坏性扩展；P2 实施时须一次性更新枚举、服务、闸门与测试，不做兼容分支。
+
 ---
 
 ## 5. 功能需求
@@ -558,7 +712,7 @@ deletion_policy:
 |---|---|
 | FR-P2-01 | 绩效评估模板与评分，结果可建议 `suspend`/降级 |
 | FR-P2-02 | 供应商分级（战略/优选/合格/待淘汰）与品类分类 |
-| FR-P2-03 | 临时供应商（有有效期，到期回退 `prospective`） |
+| FR-P2-03 | 临时供应商（第七态 `temporary` + 有效期，到期回退 `prospective`，详见 §4.7） |
 | FR-P2-04 | site 级档案与生效期（薄绑定模型，详见 §4.6） |
 | FR-P2-05 | 长期无交易自动降级策略（可配置） |
 | FR-P2-06 | 外部风险雷达/征信接入 |
@@ -593,11 +747,14 @@ deletion_policy:
 | 动作 | 权限码 | 允许状态 |
 |---|---|---|
 | `approve_registration` | `party_relation:approve_registration`（常规由 `supplier_onboarding:approve` 触发） | registered |
-| `qualify` | `party_relation:qualify` | prospective |
-| `suspend` | `party_relation:suspend` | qualified |
+| `grant_temporary` | `party_relation:grant_temporary` | prospective |
+| `renew_temporary` | `party_relation:renew_temporary` | temporary |
+| `revoke_temporary` | `party_relation:revoke_temporary` | temporary |
+| `qualify` | `party_relation:qualify` | prospective / temporary |
+| `suspend` | `party_relation:suspend` | qualified / temporary |
 | `resume` | `party_relation:resume` | suspended |
-| `blacklist` | `party_relation:blacklist` | registered/prospective/qualified/suspended |
-| `exit` | `party_relation:exit` | registered/prospective/qualified/suspended/blacklisted |
+| `blacklist` | `party_relation:blacklist` | registered/prospective/temporary/qualified/suspended |
+| `exit` | `party_relation:exit` | registered/prospective/temporary/qualified/suspended/blacklisted |
 | `reapply` | `party_relation:reapply` | exited |
 
 ### 6.4 `SupplierGateService`
@@ -608,8 +765,10 @@ def check_can_commit(party_id, account_id, org_id, context) -> GateResult:
     # 1) 解析法人：org_id → resolve_legal_entity → le_org_id
     # 2) 查 party 级黑名单（active）→ deny
     # 3) 查该法人下 vendor 关系 lifecycle_stage
-    # 4) qualified → allow；suspended/blacklisted/exited/registered/prospective → deny（附原因码）
-    # 5) enforcement=warn 时把 deny 降级为 warn
+    # 4) qualified → allow；temporary → 有效期内 allow（PO/结算），合同类 deny，
+    #    过期（today > temporary_valid_to）按 prospective 处理（防日任务滞后）
+    # 5) suspended/blacklisted/exited/registered/prospective → deny（附原因码）
+    # 6) enforcement=warn 时把 deny 降级为 warn
 ```
 
 - 复用 `resolve_legal_entity`（[purchase_order_guard_service.py](../../../meta/services/purchase_order_guard_service.py) L234–246 已有实现）。
@@ -626,6 +785,9 @@ def check_can_commit(party_id, account_id, org_id, context) -> GateResult:
 | `SUPPLIER_EXITED` | 供应商已退出 |
 | `SUPPLIER_LIFECYCLE_TRANSITION_INVALID` | 非法阶段迁移 |
 | `SUPPLIER_LIFECYCLE_WRITE_FORBIDDEN` | 绕过动作直改阶段/状态 |
+| `SUPPLIER_TEMPORARY_VALIDITY_INVALID` | 临时授权有效期缺失或非法 |
+| `SUPPLIER_TEMPORARY_EXPIRED` | 临时授权已过期（任务未收敛时由闸门兜底） |
+| `SUPPLIER_TEMPORARY_CONTRACT_FORBIDDEN` | 临时阶段不允许新建合同/授标转合同 |
 | `SUPPLIER_HAS_OPEN_COMMITMENTS` | 存在未关闭承诺类单据 |
 | `SUPPLIER_QUALIFICATION_EXPIRED` | 强制资质过期 |
 | `VENDOR_ACCOUNT_RELATION_INVALID` | 档案挂载关系非法 |
@@ -635,15 +797,15 @@ def check_can_commit(party_id, account_id, org_id, context) -> GateResult:
 
 ## 7. 下游硬闸矩阵
 
-| 对象 | 校验时点 | registered | prospective | qualified | suspended | blacklisted | exited |
-|---|---|---|---|---|---|---|---|
-| `purchase_order` | submitted / confirmed（草稿仅告警） | 拒 | 拒 | 放 | 拒 | 拒 | 拒 |
-| `purchase_contract` | submit / activate | 拒 | 拒 | 放 | 拒 | 拒 | 拒 |
-| `supplier_negotiation_supplier` / 授标 | 邀请 / 授标转合同 | 拒 | 放（寻源） | 放 | 放（可配置） | 拒 | 拒 |
-| `receipt` / `purchase_receipt_delivery` | 创建 / 过账 | 拒 | 拒 | 放 | 放 | 在途放 | 在途放 |
-| `vendor_invoice` | submitted / posted | 拒 | 拒 | 放 | 放 | 在途放（付款另控） | 在途放 |
-| `consignment_settlement` / `consignment_consumption` | 创建 / 结算 | 拒 | 拒 | 放 | 放 | 在途放 | 在途放 |
-| 付款 | 付款申请 | 拒 | 拒 | 放 | 放 | 人工审批（Q5） | 放 |
+| 对象 | 校验时点 | registered | prospective | temporary | qualified | suspended | blacklisted | exited |
+|---|---|---|---|---|---|---|---|---|
+| `purchase_order` | submitted / confirmed（草稿仅告警） | 拒 | 拒 | 放（有效期内） | 放 | 拒 | 拒 | 拒 |
+| `purchase_contract` | submit / activate | 拒 | 拒 | 拒（Q16） | 放 | 拒 | 拒 | 拒 |
+| `supplier_negotiation_supplier` / 授标 | 邀请 / 授标转合同 | 拒 | 放（寻源） | 邀请放 / 授标转合同拒 | 放 | 放（可配置） | 拒 | 拒 |
+| `receipt` / `purchase_receipt_delivery` | 创建 / 过账 | 拒 | 拒 | 放 | 放 | 放 | 在途放 | 在途放 |
+| `vendor_invoice` | submitted / posted | 拒 | 拒 | 放 | 放 | 放 | 在途放（付款另控） | 在途放 |
+| `consignment_settlement` / `consignment_consumption` | 创建 / 结算 | 拒 | 拒 | 放 | 放 | 放 | 在途放 | 在途放 |
+| 付款 | 付款申请 | 拒 | 拒 | 放 | 放 | 放 | 人工审批（Q5） | 放 |
 
 **硬闸规则**：
 
@@ -651,6 +813,7 @@ def check_can_commit(party_id, account_id, org_id, context) -> GateResult:
 2. `warn` 模式下，所有拦截降级为告警并记录 `supplier_lifecycle_warn` 事件。
 3. 拦截必须在服务层（守卫）实现，不得只靠前端。
 4. 法人匹配：以单据 `org_id`/`purchase_org_id` 解析出的 `le_org_id` 匹配关系行，不允许「任一法人合格即放行」。
+5. 临时阶段必须二次校验日期：`today <= temporary_valid_to`，否则按 `prospective` 拒绝；日任务只负责收敛数据，不作为闸门前置条件。
 
 ---
 
@@ -659,6 +822,9 @@ def check_can_commit(party_id, account_id, org_id, context) -> GateResult:
 | 操作 | 前置校验 | 违反处理 |
 |---|---|---|
 | `deactivate`（customer，既有） | 无（保持现状） | — |
+| `grant_temporary` / `renew_temporary` | ① 来源阶段正确 ② 有效期合法（`valid_to ≥ valid_from`、`valid_to ≥ 当日`；续期须大于原值）③ 原因必填 | `SUPPLIER_TEMPORARY_VALIDITY_INVALID` |
+| `revoke_temporary` | 阶段为 `temporary`；原因必填 | `SUPPLIER_LIFECYCLE_TRANSITION_INVALID` |
+| `expire_temporary_relations`（日任务，复用 `revoke_temporary` 边） | 阶段为 `temporary` 且 `today > temporary_valid_to` | 幂等跳过 |
 | `suspend`（vendor） | ① 存在未关闭 PO/采购合同 → 默认拒绝（可 `force` + 原因）② 存在未提交但需继续的寻源，仅告警 | `SUPPLIER_HAS_OPEN_COMMITMENTS` |
 | `exit`（vendor） | ① 存在未关闭承诺类单据 → 拒绝 ② 存在未结算发票/收货 → 拒绝或强制原因 ③ 黑名单未解除时需先处理 | 同上 |
 | `blacklist`（party） | ① 目标 party 存在 → 是 ② 存在在途业务 → 允许拉黑但提示「先处理在途」③ scope=legal_entity 时 `le_org_id` 必填 | `SUPPLIER_BLACKLIST_SCOPE_INVALID` |
@@ -717,6 +883,16 @@ def check_can_commit(party_id, account_id, org_id, context) -> GateResult:
 | 强制资质过期时 `qualify` | 拒绝，`SUPPLIER_QUALIFICATION_EXPIRED` |
 | `exited` 无准入单直接 `reapply` | 拒绝 |
 | `warn` 模式下前端 | 展示告警但允许提交 |
+| 潜在供应商 `grant_temporary` 且有效期合法 | 阶段 `temporary`、`status=active`，可建 PO / 收货 / 发票 / 付款 |
+| 临时供应商建采购合同 / 授标转合同 | 拒绝，`SUPPLIER_TEMPORARY_CONTRACT_FORBIDDEN` |
+| 临时有效期末日建 PO | 成功（`valid_to` 含当日） |
+| 临时有效期次日、日任务未跑时建 PO | 拒绝，`SUPPLIER_TEMPORARY_EXPIRED` |
+| 临时到期日任务处理后 | 阶段 `prospective`、临时期清空；在途收货 / 付款继续 |
+| `grant_temporary` 缺 `valid_to` 或日期倒置 | 拒绝，`SUPPLIER_TEMPORARY_VALIDITY_INVALID` |
+| 临时关系 `suspend` 后恢复 | 未到期回 `temporary`；已到期回 `prospective` |
+| 临时关系 `renew_temporary` | 阶段不变，新截止日生效并留痕 |
+| 通用 CRUD 直改 `temporary_valid_from/to` | 拒绝，`SUPPLIER_LIFECYCLE_WRITE_FORBIDDEN` |
+| 临时到期 | 只回 `prospective`，不自动转 `qualified` |
 | customer 关系 | 无法写入 `lifecycle_stage`，`activate/deactivate` 正常 |
 
 ---
@@ -732,6 +908,8 @@ def check_can_commit(party_id, account_id, org_id, context) -> GateResult:
 7. **禁止**黑名单到期自动恢复 `qualified`。
 8. **禁止**下游自行复制阶段列形成第二真源；统一调用 `SupplierGateService` 或读派生 `status`。
 9. **禁止**放宽 `layering_baseline.json` 或绕过 `cross_layer_exceptions` 实现本 spec。
+10. **禁止**临时供应商无到期日，或到期自动转 `qualified`；到期只能回 `prospective`。
+11. **禁止**临时阶段默认新建采购合同 / 授标转合同（需按 Q16 显式放行）。
 
 ---
 
@@ -742,7 +920,7 @@ def check_can_commit(party_id, account_id, org_id, context) -> GateResult:
 | Q1 | `registered` 与 `prospective` 是否合并 | 合并为一个「待准入」 | 保留两态，P1 准入单落地后再评估 |
 | Q2 | 黑名单范围：集团级 vs 法人级 | 仅集团 / 仅法人 / 两者 | 两者（`scope` 字段），默认集团 |
 | Q3 | 资质挂载点：关系层 vs 档案层 | `party_relation_id` / `vendor_account_id` | 关系层（与法人口径一致） |
-| Q4 | 是否做临时供应商（有有效期） | 做 / 不做 | P2 |
+| Q4 | 是否做临时供应商（有有效期） | 做 / 不做 | **已定：P2 做，采用第七态 `temporary`（§4.7）** |
 | Q5 | 黑名单下发票/付款豁免边界 | 全禁 / 发票放行付款审批 / 全放 | 发票放行、付款人工审批 |
 | Q6 | 供应商门户是否复用本 spec 的准入单 | 复用 / 独立 | 复用 `supplier_onboarding`，门户只做前端 |
 | Q7 | 分级模型：复用 `party_group` vs 新建 `supplier_segment` | — | P2 评审时定 |
@@ -754,6 +932,9 @@ def check_can_commit(party_id, account_id, org_id, context) -> GateResult:
 | Q13 | `effective_status` 派生方式 | 视图 + 服务 / 等待平台 formula | 视图 `v_vendor_site_effective`；平台能力缺口登记，不声明 `computed: true` |
 | Q14 | 同一 `(relation, location)` 是否允许多区段（多版本） | 单区间 / 多版本 | 一期单区间；多版本 P3 再评估 |
 | Q15 | 下游接入顺序 | PO / 合同 / 收货 | 同批接入，共用 `SupplierGateService`，避免「能下单不能收货」 |
+| Q16 | 临时供应商能否签采购合同 / 授标转合同 | 默认禁 / 允许 / 配置化 | 默认禁（限时授权不产生跨期长期承诺）；如需放行，用配置或审批，不改阶段语义 |
+| Q17 | 临时授权是否需要审批流 | 直接授权 / 审批后授权 | P2 先直接授权 + 权限码；审批流复用供应商门户（P3） |
+| Q18 | 临时续期是否需要独立历史表 | 审计留痕 / 独立表 | 先审计留痕；续期频繁或需追溯区间时再建表 |
 
 ---
 
@@ -768,7 +949,7 @@ def check_can_commit(party_id, account_id, org_id, context) -> GateResult:
 ## 14. 客户侧适用性评估（研究结论）
 
 > 问题：本 spec 的对象与能力，能否直接用于 customer 关系？
-> 结论：**机制层通用、语义层分向**。同一套「关系层阶段 + 承诺/结算双闸 + party 级名单 + 审计」可服务买卖两侧，但六态含义、资质内容、下游对象、权限码必须按角色画像区分，不能复制粘贴。
+> 结论：**机制层通用、语义层分向**。同一套「关系层阶段 + 承诺/结算双闸 + party 级名单 + 审计」可服务买卖两侧，但阶段含义（vendor 七态、customer 裁剪）、资质内容、下游对象、权限码必须按角色画像区分，不能复制粘贴。
 
 ### 14.1 三层结论
 
@@ -783,7 +964,7 @@ def check_can_commit(party_id, account_id, org_id, context) -> GateResult:
 | 对象 / 能力 | 客户侧 | 处置建议 |
 |---|---|---|
 | `party_relation.lifecycle_stage` | 适用 | 列设计为角色通用；P0 仅 vendor 启用，customer 预留空值 |
-| 六态枚举 | 基本适用 | 可一一映射（见 14.3），无需新枚举 |
+| 阶段枚举（七态，P2 起） | 基本适用 | customer 侧暂不启用 `temporary`，其余可映射（见 14.3） |
 | 阶段审计字段 | 适用 | 直接复用 |
 | `supplier_blacklist` | 适用且更应 party 级 | 改名 `party_blocklist`，增加 `applies_to`（purchase/sales/both） |
 | `supplier_qualification*` | 部分适用 | 供应商=证书有效期；客户=KYC/授信/合同资质，字段差异大，P2 再抽象 |
@@ -793,7 +974,7 @@ def check_can_commit(party_id, account_id, org_id, context) -> GateResult:
 | `SupplierGateService` | 适用 | 建议中性名 `PartyGateService`，按 role 路由闸门矩阵 |
 | 信用额度 / 信用冻结 | ❌ 不并入 | 独立第三轴（信用管理），不得塞进 lifecycle |
 
-### 14.3 六态在客户侧的映射
+### 14.3 阶段在客户侧的映射
 
 | 阶段 | 供应商语义 | 客户语义 |
 |---|---|---|
@@ -804,7 +985,7 @@ def check_can_commit(party_id, account_id, org_id, context) -> GateResult:
 | `blacklisted` | 黑名单 | 禁售/欺诈/制裁名单 |
 | `exited` | 退出 | 流失/停止合作，可再激活 |
 
-> 六态可完全复用；差异只在每个阶段的准入条件、审批角色与下游影响对象。
+> 阶段可完全复用；差异只在每个阶段的准入条件、审批角色与下游影响对象。customer 侧 P2 不启用 `temporary`；如需「账期试合作」，另建信用轴，不并入生命周期。
 
 ### 14.4 下游闸门对照
 
