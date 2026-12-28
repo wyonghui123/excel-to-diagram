@@ -2492,6 +2492,20 @@ TEST_READY_FILES: Mapping[str, Tuple[str, ...]] = MappingProxyType({
         # [P2 批 118] 待办池复判（collab 数据源桩补 _insert_returning_clause 钩子 + 迁移契约合并文件）。
         'meta/tests/service/collab/test_collab_source_uid.py',
         'meta/tests/service/migration/test_migrations_contracts.py',
+        # [P2 批 119] 待办池复判（toy DDL 补新列 / 契约漂移修订 / 状态派生合成夹具等测试侧修复后双绿）。
+        'meta/tests/service/fulfillment/test_fulfillment_templates.py',
+        'meta/tests/service/quality/test_inspection_plan_binding.py',
+        'meta/tests/tools/test_transaction_ops_check.py',
+        'meta/tests/tools/test_transaction_review_report.py',
+        'meta/tests/service/supplier/test_supplier_negotiation_all.py',
+        'meta/tests/service/action/test_action_registration_ratchet.py',
+        'meta/tests/service/test_activity_service.py',
+        'meta/tests/service/test_crm_lead_service.py',
+        'meta/tests/service/status/test_status_derivation.py',
+        'meta/tests/service/test_crm_opportunity_service.py',
+        'meta/tests/service/sales/test_sales_quotation_schema.py',
+        'meta/tests/declaration/test_metadata_lifecycle_contract.py',
+        'meta/tests/service/customer/test_customer_consignment_schema.py',
     ),
 
     BACKEND_SQLITE: (),
@@ -15599,6 +15613,47 @@ SQLITE_ONLY_TESTS: Tuple[Dict[str, str], ...] = (
     {
         'test': 'meta/tests/service/migration/test_migrations_contracts.py',
         'reason': '整文件以 sqlite3.connect 临时库重放 migration 并断言 sqlite_master/索引约束（SQLite 专有夹具；PG 终验按 SQLITE_ONLY 整文件 skipped）',
+        'removal_phase': 'P2/M3：改走 db fixture / make_ds 后移除',
+    },
+    # ---- P2 第一百一十九批（2026-12-28，待办池复判）：整文件 SQLite 专有夹具（8 条）----
+    {
+        'test': 'meta/tests/service/fulfillment/test_fulfillment_templates.py',
+        'reason': '整文件经 get_data_source("sqlite", database=tmp) 创建 SQLite 适配器验证履约模板发布/幂等（SQLite 专有夹具；PG 终验 E：pg profile 禁止 SQLiteAdapter）',
+        'removal_phase': 'P2/M3：改走 db fixture / make_ds 后移除',
+    },
+    {
+        'test': 'meta/tests/service/quality/test_inspection_plan_binding.py',
+        'reason': '整文件以 sqlite3.connect(:memory:) + 玩具表验证质检计划行绑定 resolver（SQLite 专有夹具；PG 终验 6E+6F：禁止驱动直连 + 方言语法差异）',
+        'removal_phase': 'P2/M3：改走 db fixture / make_ds 后移除',
+    },
+    {
+        'test': 'meta/tests/tools/test_transaction_ops_check.py',
+        'reason': '整文件以 sqlite3.connect 临时库 + 玩具 schema 验证 preflight/postcheck 门禁（SQLite 专有夹具；PG 终验 2E：禁止驱动直连）',
+        'removal_phase': 'P2/M3：改走 db fixture / make_ds 后移除',
+    },
+    {
+        'test': 'meta/tests/tools/test_transaction_review_report.py',
+        'reason': '整文件以 sqlite3.connect 临时库 + 玩具 schema 验证 handoff 聚合报告（SQLite 专有夹具；PG 终验 1E：禁止驱动直连）',
+        'removal_phase': 'P2/M3：改走 db fixture / make_ds 后移除',
+    },
+    {
+        'test': 'meta/tests/service/supplier/test_supplier_negotiation_all.py',
+        'reason': '整文件复用 test_supplier_sourcing_all 的 sqlite3 模板库夹具验证谈判迁移/守卫（SQLite 专有夹具；PG 终验 5E+4F：禁止驱动直连 + type_definitions 无 tenant_id）',
+        'removal_phase': 'P2/M3：改走 db fixture / make_ds 后移除',
+    },
+    {
+        'test': 'meta/tests/service/test_activity_service.py',
+        'reason': '整文件以 crm_p0_support.new_connection（sqlite3 :memory: + shared.schema_subset）验证 CRM 活动服务（SQLite 专有夹具；PG 终验 E：禁止驱动直连 + generated_schema_pg.sql 缺 CRM 表）',
+        'removal_phase': 'P2/M3：改走 db fixture / make_ds 后移除',
+    },
+    {
+        'test': 'meta/tests/service/test_crm_lead_service.py',
+        'reason': '整文件以 crm_p0_support.new_connection（sqlite3 :memory: + shared.schema_subset）验证线索转化服务（SQLite 专有夹具；PG 终验 E：禁止驱动直连 + generated_schema_pg.sql 缺 CRM 表）',
+        'removal_phase': 'P2/M3：改走 db fixture / make_ds 后移除',
+    },
+    {
+        'test': 'meta/tests/service/test_crm_opportunity_service.py',
+        'reason': '整文件以 crm_p0_support.new_connection（sqlite3 :memory: + shared.schema_subset）验证商机服务（SQLite 专有夹具；PG 终验 E：禁止驱动直连 + generated_schema_pg.sql 缺 CRM 表）',
         'removal_phase': 'P2/M3：改走 db fixture / make_ds 后移除',
     },
 )

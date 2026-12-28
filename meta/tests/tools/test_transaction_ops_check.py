@@ -28,7 +28,7 @@ def _schema(name: str, *, transitions: bool = True) -> str:
         'fields:', '  - {id: id}', '  - {id: status}',
     ]
     if transitions:
-        lines += ['transitions:', '  - {from: id, to: status}']
+        lines += ['transitions:', '  - {action: finish, from: id, to: status}']
     lines += ['audit: {enabled: true}', 'deletion_policy: restrict',
               'ui_view_config:', '  form:', '    sections: []']
     return '\n'.join(lines) + '\n'

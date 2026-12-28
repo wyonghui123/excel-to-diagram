@@ -135,4 +135,5 @@ def test_constants_cover_spec_vocabulary():
             'org_mirror', 'legal_entity_scope', 'party_anchor',
             'party_relation_party1', 'party_relation_party2', 'account_relation',
             'merge_redirect', 'sso_principal', 'cost_center_ref',
-            'external_worker_ref'} == set(SEMANTIC_ROLES)
+            'external_worker_ref', 'org_scope',
+            'position_reporting_projection'} == set(SEMANTIC_ROLES)

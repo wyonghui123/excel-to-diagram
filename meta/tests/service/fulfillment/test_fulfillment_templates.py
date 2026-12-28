@@ -36,7 +36,11 @@ EXPECTED_SYSTEM_ACTIONS = {
 @pytest.fixture()
 def ds(tmp_path):
     from meta.core.datasource import get_data_source
+    from meta.services.fulfillment_action_registrations import (
+        register_fulfillment_actions,
+    )
 
+    register_fulfillment_actions()
     source = get_data_source("sqlite", database=str(tmp_path / "b4b_templates.db"))
     with source.transaction():
         ensure_task_tables(source)
