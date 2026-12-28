@@ -22,7 +22,9 @@ from __future__ import annotations
 import importlib
 import json
 import os
+import re
 from dataclasses import dataclass, field
+from functools import cached_property
 from pathlib import Path
 from types import MappingProxyType
 from typing import Any, Callable, Dict, Mapping, Optional, Protocol, Tuple, runtime_checkable
@@ -52,6 +54,10 @@ __all__ = [
     'BackendProfile',
     'BACKEND_PROFILES',
     'DIALECT_DIFFS',
+    'ForbiddenSqlPattern',
+    'ColumnInfo',
+    'DialectStrategy',
+    'select_forbidden_patterns',
     'COMPAT_ALIASES',
     'validate_compat_aliases',
     'REQUIRED_SUPPORTED_CAPABILITIES',
@@ -473,6 +479,102 @@ DIALECT_DIFFS: Tuple[Dict[str, Any], ...] = (
 )
 
 
+
+# ---------------------------------------------------------------------------
+# 方言策略契约（WP9.1 / WP6.2）
+# ---------------------------------------------------------------------------
+
+@dataclass(frozen=True)
+class ForbiddenSqlPattern:
+    """禁用 SQL 规则（运行时 PgBouncer 约束与迁移兼容检查共用单一来源）。"""
+
+    id: str
+    regex: str
+    reason: str
+    scope: str
+    backend: str
+    removal_phase: str
+    label: str = ''
+    flags: int = 0
+
+    def __post_init__(self) -> None:
+        if self.scope not in ('runtime', 'migration', 'both'):
+            raise BackendConfigError(
+                'ForbiddenSqlPattern.scope 必须为 runtime/migration/both，收到: %r'
+                % (self.scope,)
+            )
+
+    @property
+    def display_label(self) -> str:
+        return self.label or self.id
+
+    @cached_property
+    def compiled(self) -> 're.Pattern[str]':
+        return re.compile(self.regex, self.flags)
+
+    def search(self, text: str):
+        return self.compiled.search(text)
+
+    def match(self, text: str):
+        return self.compiled.match(text)
+
+    def __iter__(self):
+        """兼容旧 ``for pattern, label in PATTERNS`` 解包形式。"""
+        yield self.compiled
+        yield self.display_label
+
+
+@dataclass(frozen=True)
+class ColumnInfo:
+    """列内省结果（PRAGMA table_info / information_schema 统一形状）。"""
+
+    cid: int
+    name: str
+    type: str
+    notnull: int
+    dflt_value: Any = None
+    pk: int = 0
+
+
+def select_forbidden_patterns(
+    patterns: Tuple[ForbiddenSqlPattern, ...],
+    scope: str = 'both',
+) -> Tuple[ForbiddenSqlPattern, ...]:
+    """按作用域筛选规则：both 返回全部；其余含显式 scope 与 both 规则。"""
+    if scope == 'both':
+        return tuple(patterns)
+    if scope not in ('runtime', 'migration'):
+        raise BackendConfigError(
+            'scope 必须为 runtime/migration/both，收到: %r' % (scope,)
+        )
+    return tuple(
+        item for item in patterns if item.scope in (scope, 'both')
+    )
+
+
+@runtime_checkable
+class DialectStrategy(Protocol):
+    """后端方言策略契约：翻译、参数归一、类型映射、内省与禁用规则。"""
+
+    backend: str
+
+    def normalize_sql(self, sql: str, has_params: bool = True) -> str:
+        ...
+
+    def forbidden_patterns(
+        self, scope: str = 'both'
+    ) -> Tuple[ForbiddenSqlPattern, ...]:
+        ...
+
+    def introspect_columns(self, conn: Any, table: str) -> Tuple[ColumnInfo, ...]:
+        ...
+
+    def type_mapping(self) -> Mapping[Any, str]:
+        ...
+
+    def translate_statement(self, sql: str, has_params: bool = True) -> str:
+        ...
+
 # ---------------------------------------------------------------------------
 # 兼容别名登记表（WP2.6）
 # ---------------------------------------------------------------------------
@@ -523,6 +625,22 @@ COMPAT_ALIASES: Tuple[Dict[str, str], ...] = (
         'target': 'meta.core.backend_test_registry',
         'kind': 'private_reexport',
         'reason': '旧私有正则元组兼容访问；WP4 manifest 化后删除',
+        'owner': 'platform-core',
+        'removal_phase': 'Phase 4',
+    },
+    {
+        'alias': 'meta.core.sql_adapters.PGBOUNCER_FORBIDDEN_SQL_PATTERNS',
+        'target': 'meta.core.dialect_strategies.pg.DialectStrategy.forbidden_patterns(runtime)',
+        'kind': 'derived_attribute',
+        'reason': 'PGBOUNCER 运行时禁用规则兼容视图，唯一规则源在 PG DialectStrategy（WP6.2）',
+        'owner': 'platform-core',
+        'removal_phase': 'Phase 4',
+    },
+    {
+        'alias': 'meta.core.db_backends.PG_INCOMPATIBLE_SQL_PATTERNS',
+        'target': 'meta.core.dialect_strategies.pg.DialectStrategy.forbidden_patterns(migration)',
+        'kind': 'derived_attribute',
+        'reason': '迁移兼容规则兼容视图，与运行时共用单一规则源（WP6.2）',
         'owner': 'platform-core',
         'removal_phase': 'Phase 4',
     },

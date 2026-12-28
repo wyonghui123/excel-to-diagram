@@ -156,7 +156,7 @@ def test_baseline_entries_cover_s1_s10_evidence_points():
     assert not has("R4", "meta/tools/sync_schema.py", "generated_schema")
     assert not has("R5", "meta/core/sql_adapters.py", "PG_DSN")
     assert has("R5", "meta/core/db_path.py", "SQLITE_DB_PATH")
-    assert has("R6", "meta/core/sql_adapters.py", "PGBOUNCER_FORBIDDEN_SQL_PATTERNS")
+    assert not has("R6", "meta/core/sql_adapters.py", "PGBOUNCER_FORBIDDEN_SQL_PATTERNS")
     # WP3.2 后测试命名空间 env 由测试入口/provider 读取，运行时核心不再直读
     assert not has("R7", "meta/core/datasource.py", "TEST_DB_BACKEND")
     assert not has("R7", "meta/server.py", "TEST_DB_BACKEND")

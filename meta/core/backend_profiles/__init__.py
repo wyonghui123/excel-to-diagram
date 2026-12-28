@@ -75,6 +75,16 @@ BACKEND_SPECIFIC_MODULE_ALLOWLIST: Tuple[Dict[str, str], ...] = (
         'backend': _contracts.BACKEND_SQLITE,
         'reason': 'SQLite DDL provider：迁移内省/重建表/索引对齐（Phase 1.6 WP5.1）',
     },
+    {
+        'module': 'meta.core.dialect_strategies.pg',
+        'backend': _contracts.BACKEND_PG,
+        'reason': 'PG 方言策略 provider：禁用 SQL 规则单一来源与 SQLite→PG 改写（Phase 1.6 WP6.2/WP9.1）',
+    },
+    {
+        'module': 'meta.core.dialect_strategies.sqlite',
+        'backend': _contracts.BACKEND_SQLITE,
+        'reason': 'SQLite 方言策略 provider：恒等翻译与表结构内省（Phase 1.6 WP9.1）',
+    },
 )
 
 __all__ = [
@@ -83,6 +93,12 @@ __all__ = [
     'SQLITE_PROFILE',
 ]
 
+# 注册顺序固定（PG 先于 SQLite），注册表键顺序稳定可断言
+_contracts.register_profile(PG_PROFILE)
+_contracts.register_profile(SQLITE_PROFILE)
+_contracts.validate_profile_registry()
+
+# 聚合子模块导出名（含 PG 惰性兼容名，需在 profile 注册完成后执行）
 for _module in (_pg, _sqlite):
     for _name in getattr(_module, '__all__', ()):
         if _name == 'PROFILE':
@@ -90,11 +106,6 @@ for _module in (_pg, _sqlite):
         if _name not in __all__:
             __all__.append(_name)
         globals()[_name] = getattr(_module, _name)
-
-# 注册顺序固定（PG 先于 SQLite），注册表键顺序稳定可断言
-_contracts.register_profile(PG_PROFILE)
-_contracts.register_profile(SQLITE_PROFILE)
-_contracts.validate_profile_registry()
 
 # 适配器工厂随 profile 注册（WP3.3）：工厂内部懒加载 datasource，避免循环 import
 _contracts.register_adapter(_contracts.BACKEND_PG, _pg.create_adapter)

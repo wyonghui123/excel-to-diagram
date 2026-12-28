@@ -17,7 +17,6 @@ from __future__ import annotations
 
 import importlib
 import os
-import re
 from types import MappingProxyType
 from typing import Any, Dict, Mapping, Optional, Tuple
 from urllib.parse import unquote, urlsplit
@@ -141,20 +140,17 @@ ENV_PG_MIGRATION_LOCK_TIMEOUT_MS = 'PG_MIGRATION_LOCK_TIMEOUT_MS'
 ENV_PG_MIGRATION_DDL_LOCK_TIMEOUT_MS = 'PG_MIGRATION_DDL_LOCK_TIMEOUT_MS'
 ENV_PG_MIGRATION_STATEMENT_TIMEOUT_MS = 'PG_MIGRATION_STATEMENT_TIMEOUT_MS'
 
-# 新迁移 PG 兼容检查：命中任一项即拒绝执行（migration_runner 消费）
-PG_INCOMPATIBLE_SQL_PATTERNS: Tuple[Tuple[Any, str], ...] = (
-    (re.compile(r"\bAUTOINCREMENT\b", re.I), "AUTOINCREMENT"),
-    (re.compile(r"\bPRAGMA\b", re.I), "PRAGMA"),
-    (re.compile(r"\bsqlite_master\b", re.I), "sqlite_master"),
-    (re.compile(r"\bINSERT\s+OR\s+(?:REPLACE|IGNORE)\b", re.I), "INSERT OR REPLACE/IGNORE"),
-    (re.compile(r"\bdatetime\s*\(\s*['\"]now['\"]", re.I), "datetime('now')"),
-    (re.compile(r"\bstrftime\s*\(", re.I), "strftime()"),
-    # [P1-7] PgBouncer transaction pooling 契约：新迁移禁止会话级 SET / advisory lock
-    (re.compile(r"^\s*SET\s+(?!LOCAL\b|TRANSACTION\b|CONSTRAINTS\b)", re.I | re.M),
-     "session-level SET (use SET LOCAL)"),
-    (re.compile(r"\bpg_(?:try_)?advisory_(?:un)?lock(?:_all)?\s*\(", re.I),
-     "session-level pg_advisory_lock() (use pg_advisory_xact_lock)"),
-)
+# 新迁移 PG 兼容检查规则已迁至 DialectStrategy 单一来源
+# （meta.core.dialect_strategies.pg）；此处保留惰性兼容导出（到期 Phase 5）。
+_INCOMPATIBLE_SQL_PATTERNS_NAMES = frozenset({'PG_INCOMPATIBLE_SQL_PATTERNS'})
+
+
+def __getattr__(name: str) -> Any:
+    if name in _INCOMPATIBLE_SQL_PATTERNS_NAMES:
+        strategy = importlib.import_module('meta.core.dialect_strategies.pg')
+        return getattr(strategy, name)
+    raise AttributeError('module %r has no attribute %r' % (__name__, name))
+
 
 # PG 测试 schema 兼容对象：让仅适配 SQLite 的历史服务 SQL 能在 PG 上跑通。
 # 生产 PG 化在 Phase 2/4 收敛；PG_TEST_COMPAT=0 时关闭（strict 模式）。

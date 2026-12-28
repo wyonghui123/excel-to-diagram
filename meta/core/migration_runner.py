@@ -33,8 +33,12 @@ from pathlib import Path
 from typing import List, Optional
 from datetime import datetime
 from meta.core.db_path import get_meta_db_path
-from meta.core.backend_contracts import BACKEND_PG, BACKEND_SQLITE, get_profile
-from meta.core.db_backends import PG_INCOMPATIBLE_SQL_PATTERNS
+from meta.core.backend_contracts import (
+    BACKEND_PG,
+    BACKEND_SQLITE,
+    get_profile,
+    resolve_provider,
+)
 from meta.core.migration_policy import (
     PG_LEGACY_MAX_VERSION,
     PG_NEW_MIGRATION_MIN_VERSION,
@@ -172,7 +176,7 @@ CREATE TABLE IF NOT EXISTS schema_migrations (
 );
 """
 
-# 新迁移 PG 兼容检查模式清单见 meta/core/backend_profiles/pg.py::PG_INCOMPATIBLE_SQL_PATTERNS
+# 新迁移 PG 兼容检查模式清单见 meta.core.dialect_strategies.pg (PGDialectStrategy.forbidden_patterns)
 # migration_version / PG_LEGACY_MAX_VERSION 唯一 owner = meta.core.migration_policy
 
 
@@ -260,14 +264,15 @@ def check_pg_migration_compatibility(file_path: str) -> List[str]:
     with open(file_path, "r", encoding="utf-8", errors="replace") as f:
         content = f.read()
     hits = []
+    patterns = resolve_provider(BACKEND_PG, 'dialect_strategy').forbidden_patterns('migration')
     if file_path.endswith(".sql"):
-        for pattern, label in PG_INCOMPATIBLE_SQL_PATTERNS:
+        for pattern, label in patterns:
             if pattern.search(content):
                 hits.append(label)
     else:
         pg_source = _pg_relevant_py_source(content)
         scan_text = content if pg_source is None else pg_source
-        for pattern, label in PG_INCOMPATIBLE_SQL_PATTERNS:
+        for pattern, label in patterns:
             if pattern.search(scan_text):
                 hits.append(label)
         if not re.search(r"^def\s+migrate_pg\s*\(", content, re.M):

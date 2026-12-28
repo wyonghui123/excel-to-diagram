@@ -9,8 +9,6 @@ SQL 数据源适配器
 - PostgreSQLAdapter: PostgreSQL 适配器（预留）
 """
 
-import datetime
-import re
 import sqlite3
 import threading
 import time
@@ -28,7 +26,6 @@ logger = logging.getLogger(__name__)
 # stripping, SQLite would treat ":1" as a parameter binding and resolve
 # the column name to "updated_at" (causing "no such column" errors for
 # virtual fields like updated_at from audit_aspect).
-_SORTABLE_INDEX_SUFFIX = re.compile(r':\d+$')
 
 # [FIX 2026-06-04] Per-thread cache for PRAGMA table_info results,
 # used to validate that ORDER BY fields exist in the table before
@@ -41,8 +38,8 @@ from meta.core.backend_contracts import (
     BACKEND_PG,
     ENV_TENANT_SQL_REWRITE,
     get_profile,
+    resolve_provider,
 )
-from meta.core.db_backends import SQLITE_AUTOINCREMENT_TOKEN
 from meta.core.models import FieldType
 from meta.core.table_name_validator import validate_table_name
 
@@ -50,506 +47,69 @@ _PG_PROFILE = get_profile(BACKEND_PG)
 _PG_ENV = _PG_PROFILE.env_constants
 _PG_MIN_VERSION = int(_PG_PROFILE.min_version or 0)
 
-_DOLLAR_QUOTE_RE = re.compile(r'\$(?:[A-Za-z_][A-Za-z0-9_]*)?\$')
+_DIALECT_STRATEGY = None
 
-# ---------------------------------------------------------------------------
-# [P1-7] PgBouncer transaction pooling 契约（静态 + 运行时检查）
-# 事务池下同一客户端连接会在事务间被复用/切换后端，以下会话级 SQL 一律禁止：
-# - 会话级 SET / RESET / DISCARD（允许 SET LOCAL / SET TRANSACTION / SET CONSTRAINTS）
-# - 会话级 pg_advisory_lock() / pg_advisory_unlock() / pg_try_advisory_lock() 等
-#   （迁移互斥必须用事务级 pg_advisory_xact_lock）
-# ---------------------------------------------------------------------------
-PGBOUNCER_FORBIDDEN_SQL_PATTERNS = (
-    (re.compile(r'^\s*SET\s+(?!LOCAL\b|TRANSACTION\b|CONSTRAINTS\b)', re.I),
-     'session-level SET'),
-    (re.compile(r'^\s*(?:RESET|DISCARD)\b', re.I),
-     'session-level RESET/DISCARD'),
-    (re.compile(r'\bpg_(?:try_)?advisory_(?:un)?lock(?:_all)?\s*\(', re.I),
-     'session-level pg_advisory_lock()'),
-)
+
+def _pg_strategy():
+    """懒加载 PG DialectStrategy（禁用规则/正则/改写逻辑的唯一来源）。"""
+    global _DIALECT_STRATEGY
+    if _DIALECT_STRATEGY is None:
+        _DIALECT_STRATEGY = resolve_provider(BACKEND_PG, 'dialect_strategy')
+    return _DIALECT_STRATEGY
 
 
 def pgbouncer_transaction_pooling_violation(sql: str) -> Optional[str]:
     """返回违反 PgBouncer 事务池契约的标签；合规返回 None。"""
     if not sql:
         return None
-    for pattern, label in PGBOUNCER_FORBIDDEN_SQL_PATTERNS:
-        if pattern.search(sql):
-            return label
+    for rule in _pg_strategy().forbidden_patterns('runtime'):
+        if rule.search(sql):
+            return rule.display_label
     return None
 
 
 def translate_sql_to_postgres(sql: str, has_params: bool = True) -> str:
-    """把 SQLite 风格 ``?`` 占位符 SQL 转为 psycopg2 可执行 SQL。
-
-    - ``has_params=False``：psycopg2 不做参数插值，原样返回；
-    - ``has_params=True``：psycopg2 走 Python ``%`` 插值：
-      1) 字符串 / 标识符 / 注释 / dollar-quote 内的 ``%`` 转义为 ``%%``；
-      2) 字面量之外的 ``%s`` 原生占位符保留，孤立 ``%`` 转义为 ``%%``；
-      3) 字面量之外的 ``?`` 替换为 ``%s``。
-    """
-    if not sql or not has_params:
-        return sql
-
-    out = []
-    i = 0
-    n = len(sql)
-    while i < n:
-        ch = sql[i]
-        if ch == "'":
-            j = i + 1
-            while j < n:
-                if sql[j] == "'":
-                    if j + 1 < n and sql[j + 1] == "'":
-                        j += 2
-                        continue
-                    j += 1
-                    break
-                j += 1
-            out.append(sql[i:j].replace('%', '%%'))
-            i = j
-            continue
-        if ch == '"':
-            j = i + 1
-            while j < n:
-                if sql[j] == '"':
-                    if j + 1 < n and sql[j + 1] == '"':
-                        j += 2
-                        continue
-                    j += 1
-                    break
-                j += 1
-            out.append(sql[i:j].replace('%', '%%'))
-            i = j
-            continue
-        if ch == '-' and sql.startswith('--', i):
-            j = sql.find('\n', i)
-            if j == -1:
-                j = n
-            out.append(sql[i:j].replace('%', '%%'))
-            i = j
-            continue
-        if ch == '/' and sql.startswith('/*', i):
-            j = sql.find('*/', i + 2)
-            j = n if j == -1 else j + 2
-            out.append(sql[i:j].replace('%', '%%'))
-            i = j
-            continue
-        if ch == '$':
-            m = _DOLLAR_QUOTE_RE.match(sql, i)
-            if m:
-                tag = m.group(0)
-                end = sql.find(tag, i + len(tag))
-                j = n if end == -1 else end + len(tag)
-                out.append(sql[i:j].replace('%', '%%'))
-                i = j
-                continue
-        if ch == '?':
-            out.append('%s')
-        elif ch == '%':
-            if i + 1 < n and sql[i + 1] == 's':
-                out.append('%s')
-                i += 2
-                continue
-            out.append('%%')
-        else:
-            out.append(ch)
-        i += 1
-    return ''.join(out)
-
-
-_PG_DDL_CREATE_TABLE_RE = re.compile(
-    r"^\s*CREATE\s+(?:TEMP(?:ORARY)?\s+)?TABLE\s+(?:IF\s+NOT\s+EXISTS\s+)?\"?([A-Za-z_]\w*)\"?",
-    re.IGNORECASE,
-)
-_PG_DDL_AUTO_PK_RE = re.compile(
-    r"(?P<col>\"?[A-Za-z_]\w*\"?)\s+INTEGER\s+PRIMARY\s+KEY(?:\s+"
-    + SQLITE_AUTOINCREMENT_TOKEN + r"){0,1}\b",
-    re.IGNORECASE,
-)
-_PG_INSERT_OR_RE = re.compile(
-    r"^\s*INSERT\s+OR\s+(IGNORE|REPLACE)\s+INTO\s+", re.IGNORECASE
-)
-_PG_INSERT_COLS_RE = re.compile(
-    r"^\s*INSERT\s+INTO\s+([A-Za-z_]\w*)\s*\(([^)]*)\)\s*VALUES\s*\(", re.IGNORECASE
-)
-_PG_INSERT_INTO_RE = re.compile(
-    r'^\s*INSERT\s+INTO\s+(?:"?\w+"?\.)?"?([A-Za-z_][A-Za-z0-9_]*)"?',
-    re.IGNORECASE,
-)
-_PG_SQLITE_NOW_RE = re.compile(r"\bdatetime\s*\(\s*'now'\s*\)", re.IGNORECASE)
-_PG_IFNULL_RE = re.compile(r"\bIFNULL\s*\(", re.IGNORECASE)
-_PG_INSERT_TABLE_COLS_RE = re.compile(
-    r'^\s*INSERT\s+INTO\s+(?:"?\w+"?\.)?"?([A-Za-z_][A-Za-z0-9_]*)"?\s*\(([^)]*)\)',
-    re.IGNORECASE,
-)
-_PG_CONFLICT_DO_UPDATE_RE = re.compile(r"\bDO\s+UPDATE\s+SET\b", re.IGNORECASE)
-_PG_PRAGMA_TABLE_INFO_RE = re.compile(
-    r'^\s*PRAGMA\s+table_info\s*\(\s*"{0,1}([A-Za-z_][A-Za-z0-9_]*)"{0,1}\s*\)\s*;{0,1}\s*$',
-    re.IGNORECASE,
-)
-_PG_PRAGMA_TABLE_INFO_SQL = (
-    "SELECT (a.attnum - 1) AS cid, a.attname AS name, "
-    "format_type(a.atttypid, a.atttypmod) AS type, "
-    "CASE WHEN a.attnotnull THEN 1 ELSE 0 END AS notnull, "
-    "pg_get_expr(d.adbin, d.adrelid) AS dflt_value, "
-    "CASE WHEN pk.attnum IS NOT NULL THEN 1 ELSE 0 END AS pk "
-    "FROM pg_attribute a "
-    "JOIN pg_class c ON c.oid = a.attrelid "
-    "JOIN pg_namespace n ON n.oid = c.relnamespace "
-    "LEFT JOIN pg_attrdef d ON d.adrelid = a.attrelid AND d.adnum = a.attnum "
-    "LEFT JOIN (SELECT con.conrelid, unnest(con.conkey) AS attnum "
-    "           FROM pg_constraint con WHERE con.contype = 'p') pk "
-    "  ON pk.conrelid = a.attrelid AND pk.attnum = a.attnum "
-    "WHERE n.nspname = current_schema() AND c.relname = %s "
-    "AND a.attnum > 0 AND NOT a.attisdropped "
-    "ORDER BY a.attnum"
-)
+    """把 SQLite 风格 ``?`` 占位符 SQL 转为 psycopg2 可执行 SQL（策略委托）。"""
+    return _pg_strategy().normalize_sql(sql, has_params=has_params)
 
 
 def translate_sqlite_ddl_to_postgres(sql: str) -> str:
-    """把 SQLite 风格 DDL 的自增主键改写为 PG 等价语义。
-
-    SQLite 的 ``INTEGER PRIMARY KEY [AUTOINCREMENT]`` 是 rowid 别名，缺省取
-    ``MAX(id)+1``（显式写 id 也合法且不回退）；PG 的 ``INTEGER PRIMARY KEY``
-    没有默认值，IDENTITY 序列又不会感知显式 id（会撞主键）。因此改为保留普通
-    PRIMARY KEY，并追加 BEFORE INSERT 触发器实现 ``MAX(col)+1``。
-    仅作用于 ``CREATE TABLE`` 语句；DDL 无参数时 psycopg2 支持多语句执行。
-    """
-    if not sql:
-        return sql
-    m = _PG_DDL_CREATE_TABLE_RE.match(sql)
-    if not m:
-        return sql
-    matches = list(_PG_DDL_AUTO_PK_RE.finditer(sql))
-    if not matches:
-        return sql
-    if re.search(r"\bGENERATED\s+(?:ALWAYS|BY\s+DEFAULT)\s+AS\s+IDENTITY\b", sql, re.I):
-        return sql
-    table = m.group(1)
-    col = matches[0].group('col').strip('"')
-    rewritten = _PG_DDL_AUTO_PK_RE.sub(
-        lambda mm: '%s INTEGER PRIMARY KEY' % mm.group('col'), sql
-    ).rstrip().rstrip(';')
-    func = 'pgaic_%s' % table.lower()
-    trig = 'pgaic_%s_trg' % table.lower()
-    trigger_sql = (
-        '; CREATE OR REPLACE FUNCTION %(f)s() RETURNS trigger AS $pgaic$ '
-        'BEGIN IF NEW."%(c)s" IS NULL THEN '
-        'SELECT COALESCE(MAX("%(c)s"), 0) + 1 INTO NEW."%(c)s" FROM "%(t)s"; '
-        'END IF; RETURN NEW; END $pgaic$ LANGUAGE plpgsql; '
-        'CREATE OR REPLACE TRIGGER %(tr)s BEFORE INSERT ON "%(t)s" '
-        'FOR EACH ROW EXECUTE FUNCTION %(f)s()'
-    ) % {'f': func, 'tr': trig, 'c': col, 't': table}
-    return rewritten + trigger_sql
+    """把 SQLite 风格 DDL 的自增主键改写为 PG 等价语义（策略委托）。"""
+    return _pg_strategy().translate_ddl(sql)
 
 
-def _pg_placeholders_to_question(sql: str) -> str:
-    """把字面量之外的 ``%s`` 占位符还原为 ``?``（供租户改写器/sqlglot 解析）。
-
-    仅改写引号/注释/dollar-quote 之外的 ``%s``；最终仍由
-    ``translate_sql_to_postgres`` 转回 ``%s`` 并转义字面量中的 ``%``。
-    """
-    if not sql or '%s' not in sql:
-        return sql
-    out = []
-    i = 0
-    n = len(sql)
-    while i < n:
-        ch = sql[i]
-        if ch == "'":
-            j = i + 1
-            while j < n:
-                if sql[j] == "'":
-                    if j + 1 < n and sql[j + 1] == "'":
-                        j += 2
-                        continue
-                    j += 1
-                    break
-                j += 1
-            out.append(sql[i:j])
-            i = j
-            continue
-        if ch == '"':
-            j = i + 1
-            while j < n:
-                if sql[j] == '"':
-                    if j + 1 < n and sql[j + 1] == '"':
-                        j += 2
-                        continue
-                    j += 1
-                    break
-                j += 1
-            out.append(sql[i:j])
-            i = j
-            continue
-        if ch == '-' and sql.startswith('--', i):
-            j = sql.find('\n', i)
-            if j == -1:
-                j = n
-            out.append(sql[i:j])
-            i = j
-            continue
-        if ch == '/' and sql.startswith('/*', i):
-            j = sql.find('*/', i + 2)
-            j = n if j == -1 else j + 2
-            out.append(sql[i:j])
-            i = j
-            continue
-        if ch == '$':
-            m = _DOLLAR_QUOTE_RE.match(sql, i)
-            if m:
-                tag = m.group(0)
-                end = sql.find(tag, i + len(tag))
-                j = n if end == -1 else end + len(tag)
-                out.append(sql[i:j])
-                i = j
-                continue
-        if ch == '%' and i + 1 < n and sql[i + 1] == 's':
-            out.append('?')
-            i += 2
-            continue
-        out.append(ch)
-        i += 1
-    return ''.join(out)
+# 旧模块级正则/规则常量兼容视图（到期 Phase 4/5，见 backend_contracts.COMPAT_ALIASES）
+_COMPAT_STRATEGY_ATTRS = {
+    '_SORTABLE_INDEX_SUFFIX': 'sortable_index_suffix',
+    '_DOLLAR_QUOTE_RE': 'dollar_quote_re',
+    '_PG_DDL_CREATE_TABLE_RE': 'ddl_create_table_re',
+    '_PG_DDL_AUTO_PK_RE': 'ddl_auto_pk_re',
+    '_PG_INSERT_OR_RE': 'insert_or_re',
+    '_PG_INSERT_COLS_RE': 'insert_cols_re',
+    '_PG_INSERT_INTO_RE': 'insert_into_re',
+    '_PG_SQLITE_NOW_RE': 'sqlite_now_re',
+    '_PG_IFNULL_RE': 'ifnull_re',
+    '_PG_INSERT_TABLE_COLS_RE': 'insert_table_cols_re',
+    '_PG_CONFLICT_DO_UPDATE_RE': 'conflict_do_update_re',
+    '_PG_PRAGMA_TABLE_INFO_RE': 'pragma_table_info_re',
+    '_PG_PRAGMA_TABLE_INFO_SQL': 'table_info_sql',
+    '_PGAD_INSERT_VALUES_RE': 'pgad_insert_values_re',
+    '_PGAD_UPDATE_SET_RE': 'pgad_update_set_re',
+}
+_COMPAT_PATTERN_SCOPES = {
+    'PGBOUNCER_FORBIDDEN_SQL_PATTERNS': 'runtime',
+    'PG_INCOMPATIBLE_SQL_PATTERNS': 'migration',
+}
 
 
-def _skip_sql_verbatim(sql: str, i: int) -> int:
-    """若 ``sql[i]`` 是字符串/标识符/注释/dollar-quote 起点，返回其结束位置。"""
-    n = len(sql)
-    ch = sql[i]
-    if ch in ("'", '"'):
-        quote = ch
-        j = i + 1
-        while j < n:
-            if sql[j] == quote:
-                if j + 1 < n and sql[j + 1] == quote:
-                    j += 2
-                    continue
-                return j + 1
-            j += 1
-        return n
-    if ch == '-' and sql.startswith('--', i):
-        j = sql.find('\n', i)
-        return n if j == -1 else j
-    if ch == '/' and sql.startswith('/*', i):
-        j = sql.find('*/', i + 2)
-        return n if j == -1 else j + 2
-    if ch == '$':
-        m = _DOLLAR_QUOTE_RE.match(sql, i)
-        if m:
-            tag = m.group(0)
-            end = sql.find(tag, i + len(tag))
-            return n if end == -1 else end + len(tag)
-    return -1
-
-
-def _find_matching_paren(sql: str, open_idx: int) -> int:
-    depth = 0
-    i = open_idx
-    n = len(sql)
-    while i < n:
-        end = _skip_sql_verbatim(sql, i)
-        if end != -1:
-            i = end
-            continue
-        ch = sql[i]
-        if ch == '(':
-            depth += 1
-        elif ch == ')':
-            depth -= 1
-            if depth == 0:
-                return i
-        i += 1
-    return -1
-
-
-def _split_top_level_args(text: str) -> List[str]:
-    args: List[str] = []
-    depth = 0
-    start = 0
-    i = 0
-    n = len(text)
-    while i < n:
-        end = _skip_sql_verbatim(text, i)
-        if end != -1:
-            i = end
-            continue
-        ch = text[i]
-        if ch == '(':
-            depth += 1
-        elif ch == ')':
-            depth -= 1
-        elif ch == ',' and depth == 0:
-            args.append(text[start:i].strip())
-            start = i + 1
-        i += 1
-    tail = text[start:].strip()
-    if tail or args:
-        args.append(tail)
-    return args
-
-
-def _pg_group_concat_sql(args: List[str]) -> str:
-    if not args or not args[0]:
-        return "string_agg('', '')"
-    first = args[0].strip()
-    distinct = False
-    m = re.match(r'^DISTINCT\s+(.*)$', first, re.IGNORECASE | re.DOTALL)
-    if m:
-        distinct = True
-        first = m.group(1).strip()
-    sep = args[1].strip() if len(args) > 1 and args[1].strip() else "','"
-    inner = 'CAST(%s AS TEXT)' % first
-    if distinct:
-        return 'string_agg(DISTINCT %s, %s)' % (inner, sep)
-    return 'string_agg(%s, %s)' % (inner, sep)
-
-
-def _pg_rewrite_sqlite_functions(sql: str) -> str:
-    """SQLite 方言函数 → PG 等价写法（GROUP_CONCAT / 标量 MIN/MAX）。"""
-    if not sql:
-        return sql
-    out: List[str] = []
-    i = 0
-    n = len(sql)
-    while i < n:
-        end = _skip_sql_verbatim(sql, i)
-        if end != -1:
-            out.append(sql[i:end])
-            i = end
-            continue
-        ch = sql[i]
-        if ch.isalpha() or ch == '_':
-            j = i + 1
-            while j < n and (sql[j].isalnum() or sql[j] == '_'):
-                j += 1
-            word = sql[i:j]
-            k = j
-            while k < n and sql[k] in ' \t\r\n':
-                k += 1
-            upper = word.upper()
-            if k < n and sql[k] == '(' and upper in (
-                'GROUP_CONCAT', 'MIN', 'MAX', 'JULIANDAY'
-            ):
-                close = _find_matching_paren(sql, k)
-                if close != -1:
-                    inner = _pg_rewrite_sqlite_functions(sql[k + 1:close])
-                    args = _split_top_level_args(inner)
-                    if upper == 'GROUP_CONCAT':
-                        out.append(_pg_group_concat_sql(args))
-                        i = close + 1
-                        continue
-                    if upper == 'JULIANDAY':
-                        out.append(
-                            '(EXTRACT(EPOCH FROM CAST(%s AS TIMESTAMP)) / 86400.0)'
-                            % inner
-                        )
-                        i = close + 1
-                        continue
-                    if len(args) >= 2:
-                        fn = 'LEAST' if upper == 'MIN' else 'GREATEST'
-                        out.append('%s(%s)' % (fn, inner))
-                        i = close + 1
-                        continue
-                    out.append('%s(%s)' % (word, inner))
-                    i = close + 1
-                    continue
-            out.append(word)
-            i = j
-            continue
-        out.append(ch)
-        i += 1
-    return ''.join(out)
-
-
-def _pg_qualify_on_conflict_columns(command: str) -> str:
-    """``ON CONFLICT DO UPDATE SET`` 中裸列名在 PG 下与 excluded 混淆，
-    为 SET/WHERE 表达式里的目标列补上表名前缀（赋值左侧除外）。"""
-    if not command or not _PG_CONFLICT_DO_UPDATE_RE.search(command):
-        return command
-    m = _PG_INSERT_TABLE_COLS_RE.match(command)
-    if not m:
-        return command
-    table = m.group(1)
-    cols = {
-        part.strip().strip('"').lower()
-        for part in m.group(2).split(',')
-        if part.strip()
-    }
-    if not cols:
-        return command
-    dm = _PG_CONFLICT_DO_UPDATE_RE.search(command)
-    prefix = command[:dm.end()]
-    suffix = command[dm.end():]
-    out: List[str] = []
-    i = 0
-    n = len(suffix)
-    while i < n:
-        end = _skip_sql_verbatim(suffix, i)
-        if end != -1:
-            out.append(suffix[i:end])
-            i = end
-            continue
-        ch = suffix[i]
-        if ch.isalpha() or ch == '_':
-            j = i + 1
-            while j < n and (suffix[j].isalnum() or suffix[j] == '_'):
-                j += 1
-            word = suffix[i:j]
-            prev = suffix[i - 1] if i > 0 else ' '
-            k = j
-            while k < n and suffix[k] in ' \t\r\n':
-                k += 1
-            is_lhs = (
-                k < n and suffix[k] == '='
-                and (k + 1 >= n or suffix[k + 1] != '=')
-            )
-            if word.lower() in cols and prev != '.' and not is_lhs:
-                out.append('%s.%s' % (table, word))
-            else:
-                out.append(word)
-            i = j
-            continue
-        out.append(ch)
-        i += 1
-    return prefix + ''.join(out)
-
-
-def _pg_rewrite_rowid(sql: str) -> str:
-    """把 SQLite 伪列 ``rowid`` 映射为 PG 主键 ``id``（字面量之外）。"""
-    if not sql or 'rowid' not in sql.lower():
-        return sql
-    out: List[str] = []
-    i = 0
-    n = len(sql)
-    while i < n:
-        end = _skip_sql_verbatim(sql, i)
-        if end != -1:
-            out.append(sql[i:end])
-            i = end
-            continue
-        ch = sql[i]
-        if ch.isalpha() or ch == '_':
-            j = i + 1
-            while j < n and (sql[j].isalnum() or sql[j] == '_'):
-                j += 1
-            word = sql[i:j]
-            out.append('id' if word.lower() == 'rowid' else word)
-            i = j
-            continue
-        out.append(ch)
-        i += 1
-    return ''.join(out)
-
-
-def _pg_normalize_value(value: Any) -> Any:
-    """把 PG 日期/时间对象归一为 SQLite 风格字符串，保持服务层语义一致。"""
-    if isinstance(value, datetime.datetime):
-        return value.strftime('%Y-%m-%d %H:%M:%S')
-    if isinstance(value, datetime.date):
-        return value.isoformat()
-    return value
+def __getattr__(name: str):
+    attr = _COMPAT_STRATEGY_ATTRS.get(name)
+    if attr is not None:
+        return getattr(_pg_strategy(), attr)
+    scope = _COMPAT_PATTERN_SCOPES.get(name)
+    if scope is not None:
+        return _pg_strategy().forbidden_patterns(scope)
+    raise AttributeError('module %r has no attribute %r' % (__name__, name))
 
 
 class SQLDataSource(DataSource):
@@ -1069,7 +629,7 @@ class SQLDataSource(DataSource):
                     field = part.lstrip('-')
 
                 # 去掉 Element Plus 可排序列索引后缀 ":N"
-                field = _SORTABLE_INDEX_SUFFIX.sub('', field)
+                field = _pg_strategy().sortable_index_suffix.sub('', field)
 
                 # 校验字段是否存在于表中
                 if available_columns and field not in available_columns:
@@ -2098,14 +1658,6 @@ class MySQLAdapter(SQLDataSource):
         )
 
 
-_PGAD_INSERT_VALUES_RE = re.compile(
-    r'^\s*INSERT\s+(?:OR\s+\w+\s+)?INTO\s+"?([A-Za-z_][A-Za-z0-9_]*)"?\s*'
-    r'\(([^)]*)\)\s*VALUES\s*(.*)$', re.I | re.S)
-_PGAD_UPDATE_SET_RE = re.compile(
-    r'^\s*UPDATE\s+"?([A-Za-z_][A-Za-z0-9_]*)"?\s+SET\s+(.*?)(?:\s+WHERE\s+.*)?$',
-    re.I | re.S)
-
-
 class _PGBufferedCursor:
     """单条语句结果缓冲游标：连接归还连接池后仍可读取结果。"""
 
@@ -2554,16 +2106,17 @@ class PostgreSQLAdapter(SQLDataSource):
 
     def _translate_sqlite_insert_or(self, command: str) -> str:
         """SQLite ``INSERT OR IGNORE/REPLACE`` → PG ``ON CONFLICT`` 等价写法。"""
-        m = _PG_INSERT_OR_RE.match(command or '')
+        strategy = _pg_strategy()
+        m = strategy.insert_or_re.match(command or '')
         if not m:
             return command
         verb = m.group(1).lower()
-        base = _PG_INSERT_OR_RE.sub("INSERT INTO ", command, count=1)
-        if re.search(r"\bON\s+CONFLICT\b", base, re.IGNORECASE):
+        base = strategy.insert_or_re.sub("INSERT INTO ", command, count=1)
+        if strategy.on_conflict_re.search(base):
             return base
         if verb == 'ignore':
             return self._append_pg_clause(base, "ON CONFLICT DO NOTHING")
-        cols_m = _PG_INSERT_COLS_RE.match(base)
+        cols_m = strategy.insert_cols_re.match(base)
         if not cols_m:
             return self._append_pg_clause(base, "ON CONFLICT DO NOTHING")
         table = cols_m.group(1)
@@ -2636,9 +2189,10 @@ class PostgreSQLAdapter(SQLDataSource):
 
     def _maybe_append_returning_id(self, command: str):
         """无 RETURNING 的 INSERT 自动追加 ``RETURNING id`` 以支持 lastrowid。"""
-        if not command or re.search(r"\bRETURNING\b", command, re.IGNORECASE):
+        strategy = _pg_strategy()
+        if not command or strategy.returning_re.search(command):
             return command, False
-        m = _PG_INSERT_INTO_RE.match(command)
+        m = strategy.insert_into_re.match(command)
         if not m:
             return command, False
         body = command.strip()
@@ -2783,7 +2337,7 @@ class PostgreSQLAdapter(SQLDataSource):
             rows = cursor.fetchall()
             columns = [desc[0] for desc in (cursor.description or [])]
             return [
-                dict(zip(columns, (_pg_normalize_value(v) for v in row)))
+                dict(zip(columns, (_pg_strategy().normalize_value(v) for v in row)))
                 for row in rows
             ]
         finally:
@@ -2971,7 +2525,8 @@ class PostgreSQLAdapter(SQLDataSource):
                 return
             out[index] = self._coerce_pg_value(out[index], dtype)
 
-        match = _PGAD_INSERT_VALUES_RE.match(sql or '')
+        strategy = _pg_strategy()
+        match = strategy.pgad_insert_values_re.match(sql or '')
         if match:
             table = match.group(1)
             columns = [c.strip().strip('"') for c in match.group(2).split(',')]
@@ -3015,13 +2570,13 @@ class PostgreSQLAdapter(SQLDataSource):
                 if columns:
                     _conv(pos, columns[pos % len(columns)], types)
             return self._stringify_int_params(out)
-        match = _PGAD_UPDATE_SET_RE.match(sql or '')
+        match = strategy.pgad_update_set_re.match(sql or '')
         if match:
             table = match.group(1)
             types = self._pg_table_types(table)
             pidx = 0
-            for segment in re.split(r',(?![^()]*\))', match.group(2)):
-                assign = re.match(r'\s*"?(\w+)"?\s*=\s*(?:\?|%s)', segment)
+            for segment in strategy.update_set_split_re.split(match.group(2)):
+                assign = strategy.update_assign_re.match(segment)
                 if assign:
                     _conv(pidx, assign.group(1), types)
                     pidx += 1
@@ -3031,10 +2586,9 @@ class PostgreSQLAdapter(SQLDataSource):
         bool_names = self._pg_bool_column_names()
         if bool_names and '?' in (sql or ''):
             pidx = 0
-            for hit in re.finditer(r'\?', sql):
+            for hit in strategy.placeholder_re.finditer(sql):
                 prefix = sql[:hit.start()]
-                cm = re.search(
-                    r'"?([A-Za-z_][A-Za-z0-9_]*)"?\s*(?:=|<>|!=|<=|>=|<|>)\s*$', prefix)
+                cm = strategy.param_col_compare_re.search(prefix)
                 if cm and pidx < len(out):
                     out[pidx] = self._coerce_pg_value(out[pidx], 'BOOLEAN') \
                         if cm.group(1).lower() in bool_names else out[pidx]
@@ -3046,24 +2600,15 @@ class PostgreSQLAdapter(SQLDataSource):
         """把布尔列 ``= 0/1`` 字面量比较改写为 ``= FALSE/TRUE``（SQLite 写法兼容）。"""
         if not sql or '=' not in sql or '(' in sql and sql.lstrip().startswith('('):
             return sql
+        strategy = _pg_strategy()
         # 仅当 SQL 含 `= 0/1` 字面量比较时才需要查布尔列元数据；避免普通参数化
         # 查询（WHERE id = ?）也打一次 information_schema 并占用额外连接。
-        if not re.search(r'=\s*[01](?![\w.])', sql):
+        if not strategy.bool_literal_precheck_re.search(sql):
             return sql
         names = self._pg_bool_column_names()
         if not names:
             return sql
-        pattern = re.compile(
-            # [P2 批 109] 左侧断言 (?<![\w"])：布尔集合按「列名」收集且允许后缀
-            # 子串共存（print_bindings.is_active 是 INTEGER，同名集合剔除后仍可能有
-            # 别表的 active/is_active 等超集名），无边界的正则会从标识符中间命中
-            # （is_active 被当作 active 改写 = 1 → TRUE，PG 报 integer = boolean）。
-            r'(?<![\w"])("?(?:%s)"?)\s*=\s*([01])(?![\w.])'
-            % '|'.join(re.escape(n) for n in sorted(names, key=len, reverse=True)),
-            re.I)
-        return pattern.sub(
-            lambda m: '%s = %s' % (m.group(1), 'TRUE' if m.group(2) == '1' else 'FALSE'),
-            sql)
+        return strategy.rewrite_bool_compare(sql, names)
 
     def execute(self, command: str, params: Optional[tuple] = None) -> Any:
         # [DTBO §13.20.1 M-E3 2026-12-27] 状态列写入守卫：绕过 apply_state 的直写拦截
@@ -3075,29 +2620,25 @@ class PostgreSQLAdapter(SQLDataSource):
                 "PgBouncer transaction pooling 契约禁止 %s: %s"
                 % (violation, (command or '').strip()[:120])
             )
-        pragma_table = None
-        if command:
-            pm = _PG_PRAGMA_TABLE_INFO_RE.match(command)
-            if pm:
-                pragma_table = pm.group(1)
+        strategy = _pg_strategy()
+        pragma_table = strategy.parse_pragma_table_info(command)
         if pragma_table is not None:
-            command = _PG_PRAGMA_TABLE_INFO_SQL
+            command = strategy.table_info_sql
             params = (pragma_table,)
         elif params:
             # 原生 %s 占位符先还原为 ? 供租户改写器解析（sqlglot 不认 %s），
             # 随后 translate_sql_to_postgres 统一转回 %s。
-            command = _pg_placeholders_to_question(command)
+            command = strategy.placeholders_to_question(command)
         if pragma_table is None:
             # [T7.5] 与 SQLiteAdapter 同一改写入口（fail-closed + system_scope 白名单）
             command, params = self._tenant_rewrite_sql(command, params)
-        command = translate_sqlite_ddl_to_postgres(command)
-        command = _PG_SQLITE_NOW_RE.sub("CURRENT_TIMESTAMP", command)
-        command = _PG_IFNULL_RE.sub("COALESCE(", command)
+        command = strategy.translate_ddl(command)
+        command = strategy.rewrite_now_and_ifnull(command)
         command = self._translate_sqlite_insert_or(command)
-        command = _pg_qualify_on_conflict_columns(command)
-        command = _pg_rewrite_rowid(command)
-        command = _pg_rewrite_sqlite_functions(command)
-        if not re.match(r'\s*(?:CREATE|ALTER|DROP|TRUNCATE)\b', command or '', re.I):
+        command = strategy.qualify_on_conflict_columns(command)
+        command = strategy.rewrite_rowid(command)
+        command = strategy.rewrite_sqlite_functions(command)
+        if not strategy.ddl_prefix_re.match(command or ''):
             command = self._rewrite_pg_bool_compare(command)
         command, want_id = self._maybe_append_returning_id(command)
         if not params:
@@ -3106,7 +2647,7 @@ class PostgreSQLAdapter(SQLDataSource):
             params = self._coerce_pg_params(command, params)
         sql = translate_sql_to_postgres(command, has_params=params is not None)
         args = tuple(params) if params is not None else None
-        if sql and re.match(r'\s*(?:CREATE|ALTER|DROP|TRUNCATE)\b', sql, re.I):
+        if sql and strategy.ddl_prefix_re.match(sql):
             # [P2 批 109] _bool_col_names 随 _schema_meta_cache 同生同灭
             # （缓存已迁入该 dict，无需单独清理；保留属性本身兼容旧引用）。
             self._schema_meta_cache = None

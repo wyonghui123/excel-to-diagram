@@ -29,7 +29,7 @@
     },
     "R6": {
       "description": "adapter 内未登记翻译/正则项",
-      "count": 19
+      "count": 0
     },
     "R7": {
       "description": "运行时读取测试命名空间 env 字面量",
@@ -45,7 +45,7 @@
       "reason": "通用/消费模块直接 import PG 专有模块，应经 profile/provider 注入",
       "owner": "platform-core",
       "removal_phase": "Phase 6 (WP6.1)",
-      "line_at_snapshot": 2011
+      "line_at_snapshot": 2016
     },
     {
       "rule": "R1",
@@ -175,7 +175,7 @@
       "reason": "白名单外后端字面量分支，应经 profile/provider/能力位分派",
       "owner": "platform-core",
       "removal_phase": "Phase 7 (WP7.1)",
-      "line_at_snapshot": 757
+      "line_at_snapshot": 762
     },
     {
       "rule": "R3",
@@ -185,7 +185,7 @@
       "reason": "白名单外后端字面量分支，应经 profile/provider/能力位分派",
       "owner": "platform-core",
       "removal_phase": "Phase 7 (WP7.1)",
-      "line_at_snapshot": 832
+      "line_at_snapshot": 837
     },
     {
       "rule": "R3",
@@ -195,7 +195,7 @@
       "reason": "白名单外后端字面量分支，应经 profile/provider/能力位分派",
       "owner": "platform-core",
       "removal_phase": "Phase 7 (WP7.1)",
-      "line_at_snapshot": 852
+      "line_at_snapshot": 857
     },
     {
       "rule": "R3",
@@ -235,7 +235,7 @@
       "reason": "白名单外后端字面量分支，应经 profile/provider/能力位分派",
       "owner": "platform-core",
       "removal_phase": "Phase 6 (WP6.1)",
-      "line_at_snapshot": 1837
+      "line_at_snapshot": 1842
     },
     {
       "rule": "R3",
@@ -245,7 +245,7 @@
       "reason": "白名单外后端字面量分支，应经 profile/provider/能力位分派",
       "owner": "platform-core",
       "removal_phase": "Phase 6 (WP6.1)",
-      "line_at_snapshot": 2004
+      "line_at_snapshot": 2009
     },
     {
       "rule": "R3",
@@ -255,7 +255,7 @@
       "reason": "白名单外后端字面量分支，应经 profile/provider/能力位分派",
       "owner": "platform-core",
       "removal_phase": "Phase 6 (WP6.1)",
-      "line_at_snapshot": 2009
+      "line_at_snapshot": 2014
     },
     {
       "rule": "R3",
@@ -956,196 +956,6 @@
       "owner": "platform-core",
       "removal_phase": "Phase 8 (WP8.3)",
       "line_at_snapshot": 1484
-    },
-    {
-      "rule": "R6",
-      "file": "meta/core/sql_adapters.py",
-      "key": "dialect_regex:assignment:PGBOUNCER_FORBIDDEN_SQL_PATTERNS:c31871302e",
-      "category": "dialect_regex",
-      "reason": "adapter 内正则/规则未登记到 DialectStrategy/manifest 单一来源",
-      "owner": "platform-core",
-      "removal_phase": "Phase 9 (WP9.1)",
-      "line_at_snapshot": 62
-    },
-    {
-      "rule": "R6",
-      "file": "meta/core/sql_adapters.py",
-      "key": "dialect_regex:re.compile:177ab31b6a",
-      "category": "dialect_regex",
-      "reason": "adapter 内正则/规则未登记到 DialectStrategy/manifest 单一来源",
-      "owner": "platform-core",
-      "removal_phase": "Phase 9 (WP9.1)",
-      "line_at_snapshot": 2101
-    },
-    {
-      "rule": "R6",
-      "file": "meta/core/sql_adapters.py",
-      "key": "dialect_regex:re.compile:20cda03cbf",
-      "category": "dialect_regex",
-      "reason": "adapter 内正则/规则未登记到 DialectStrategy/manifest 单一来源",
-      "owner": "platform-core",
-      "removal_phase": "Phase 9 (WP9.1)",
-      "line_at_snapshot": 67
-    },
-    {
-      "rule": "R6",
-      "file": "meta/core/sql_adapters.py",
-      "key": "dialect_regex:re.compile:2e19de047a",
-      "category": "dialect_regex",
-      "reason": "adapter 内正则/规则未登记到 DialectStrategy/manifest 单一来源",
-      "owner": "platform-core",
-      "removal_phase": "Phase 9 (WP9.1)",
-      "line_at_snapshot": 173
-    },
-    {
-      "rule": "R6",
-      "file": "meta/core/sql_adapters.py",
-      "key": "dialect_regex:re.compile:3af7119f32",
-      "category": "dialect_regex",
-      "reason": "adapter 内正则/规则未登记到 DialectStrategy/manifest 单一来源",
-      "owner": "platform-core",
-      "removal_phase": "Phase 9 (WP9.1)",
-      "line_at_snapshot": 2104
-    },
-    {
-      "rule": "R6",
-      "file": "meta/core/sql_adapters.py",
-      "key": "dialect_regex:re.compile:4c6a918d37",
-      "category": "dialect_regex",
-      "reason": "adapter 内正则/规则未登记到 DialectStrategy/manifest 单一来源",
-      "owner": "platform-core",
-      "removal_phase": "Phase 9 (WP9.1)",
-      "line_at_snapshot": 180
-    },
-    {
-      "rule": "R6",
-      "file": "meta/core/sql_adapters.py",
-      "key": "dialect_regex:re.compile:4cde4a87d3",
-      "category": "dialect_regex",
-      "reason": "adapter 内正则/规则未登记到 DialectStrategy/manifest 单一来源",
-      "owner": "platform-core",
-      "removal_phase": "Phase 9 (WP9.1)",
-      "line_at_snapshot": 63
-    },
-    {
-      "rule": "R6",
-      "file": "meta/core/sql_adapters.py",
-      "key": "dialect_regex:re.compile:607c85be1b",
-      "category": "dialect_regex",
-      "reason": "adapter 内正则/规则未登记到 DialectStrategy/manifest 单一来源",
-      "owner": "platform-core",
-      "removal_phase": "Phase 9 (WP9.1)",
-      "line_at_snapshot": 187
-    },
-    {
-      "rule": "R6",
-      "file": "meta/core/sql_adapters.py",
-      "key": "dialect_regex:re.compile:67cc6b9720",
-      "category": "dialect_regex",
-      "reason": "adapter 内正则/规则未登记到 DialectStrategy/manifest 单一来源",
-      "owner": "platform-core",
-      "removal_phase": "Phase 9 (WP9.1)",
-      "line_at_snapshot": 65
-    },
-    {
-      "rule": "R6",
-      "file": "meta/core/sql_adapters.py",
-      "key": "dialect_regex:re.compile:719ea8e9a1",
-      "category": "dialect_regex",
-      "reason": "adapter 内正则/规则未登记到 DialectStrategy/manifest 单一来源",
-      "owner": "platform-core",
-      "removal_phase": "Phase 9 (WP9.1)",
-      "line_at_snapshot": 170
-    },
-    {
-      "rule": "R6",
-      "file": "meta/core/sql_adapters.py",
-      "key": "dialect_regex:re.compile:82578b4c02",
-      "category": "dialect_regex",
-      "reason": "adapter 内正则/规则未登记到 DialectStrategy/manifest 单一来源",
-      "owner": "platform-core",
-      "removal_phase": "Phase 9 (WP9.1)",
-      "line_at_snapshot": 165
-    },
-    {
-      "rule": "R6",
-      "file": "meta/core/sql_adapters.py",
-      "key": "dialect_regex:re.compile:82953c90dd",
-      "category": "dialect_regex",
-      "reason": "adapter 内正则/规则未登记到 DialectStrategy/manifest 单一来源",
-      "owner": "platform-core",
-      "removal_phase": "Phase 9 (WP9.1)",
-      "line_at_snapshot": 181
-    },
-    {
-      "rule": "R6",
-      "file": "meta/core/sql_adapters.py",
-      "key": "dialect_regex:re.compile:85175ff316",
-      "category": "dialect_regex",
-      "reason": "adapter 内正则/规则未登记到 DialectStrategy/manifest 单一来源",
-      "owner": "platform-core",
-      "removal_phase": "Phase 9 (WP9.1)",
-      "line_at_snapshot": 31
-    },
-    {
-      "rule": "R6",
-      "file": "meta/core/sql_adapters.py",
-      "key": "dialect_regex:re.compile:88b0391be4",
-      "category": "dialect_regex",
-      "reason": "adapter 内正则/规则未登记到 DialectStrategy/manifest 单一来源",
-      "owner": "platform-core",
-      "removal_phase": "Phase 9 (WP9.1)",
-      "line_at_snapshot": 182
-    },
-    {
-      "rule": "R6",
-      "file": "meta/core/sql_adapters.py",
-      "key": "dialect_regex:re.compile:8a8a4b11f1",
-      "category": "dialect_regex",
-      "reason": "adapter 内正则/规则未登记到 DialectStrategy/manifest 单一来源",
-      "owner": "platform-core",
-      "removal_phase": "Phase 9 (WP9.1)",
-      "line_at_snapshot": 161
-    },
-    {
-      "rule": "R6",
-      "file": "meta/core/sql_adapters.py",
-      "key": "dialect_regex:re.compile:96170c64d2",
-      "category": "dialect_regex",
-      "reason": "adapter 内正则/规则未登记到 DialectStrategy/manifest 单一来源",
-      "owner": "platform-core",
-      "removal_phase": "Phase 9 (WP9.1)",
-      "line_at_snapshot": 186
-    },
-    {
-      "rule": "R6",
-      "file": "meta/core/sql_adapters.py",
-      "key": "dialect_regex:re.compile:a7bfba95b0",
-      "category": "dialect_regex",
-      "reason": "adapter 内正则/规则未登记到 DialectStrategy/manifest 单一来源",
-      "owner": "platform-core",
-      "removal_phase": "Phase 9 (WP9.1)",
-      "line_at_snapshot": 3056
-    },
-    {
-      "rule": "R6",
-      "file": "meta/core/sql_adapters.py",
-      "key": "dialect_regex:re.compile:c63d440d84",
-      "category": "dialect_regex",
-      "reason": "adapter 内正则/规则未登记到 DialectStrategy/manifest 单一来源",
-      "owner": "platform-core",
-      "removal_phase": "Phase 9 (WP9.1)",
-      "line_at_snapshot": 176
-    },
-    {
-      "rule": "R6",
-      "file": "meta/core/sql_adapters.py",
-      "key": "dialect_regex:re.compile:e432e0e7fd",
-      "category": "dialect_regex",
-      "reason": "adapter 内正则/规则未登记到 DialectStrategy/manifest 单一来源",
-      "owner": "platform-core",
-      "removal_phase": "Phase 9 (WP9.1)",
-      "line_at_snapshot": 53
     }
   ],
   "evidence_anchors": [
