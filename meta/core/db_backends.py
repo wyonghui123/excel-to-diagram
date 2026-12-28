@@ -2506,6 +2506,13 @@ TEST_READY_FILES: Mapping[str, Tuple[str, ...]] = MappingProxyType({
         'meta/tests/service/sales/test_sales_quotation_schema.py',
         'meta/tests/declaration/test_metadata_lifecycle_contract.py',
         'meta/tests/service/customer/test_customer_consignment_schema.py',
+        # [P2 批 120] 待办池复判（test_app_db_routing 测试侧修复：平台库回落桩
+        # 改打到 `meta.core.datasource.get_platform_data_source`，原模块级
+        # `_data_source` 已被 `resolve_data_source` 取代后不再参与解析）。
+        'meta/tests/service/app/test_app_db_routing.py',
+        'meta/tests/api/test_crm_lead_convert_api.py',
+        'meta/tests/service/demand/test_demand_trace_graph.py',
+        'meta/tests/service/sales/test_sales_order_expand.py',
     ),
 
     BACKEND_SQLITE: (),
@@ -15654,6 +15661,22 @@ SQLITE_ONLY_TESTS: Tuple[Dict[str, str], ...] = (
     {
         'test': 'meta/tests/service/test_crm_opportunity_service.py',
         'reason': '整文件以 crm_p0_support.new_connection（sqlite3 :memory: + shared.schema_subset）验证商机服务（SQLite 专有夹具；PG 终验 E：禁止驱动直连 + generated_schema_pg.sql 缺 CRM 表）',
+        'removal_phase': 'P2/M3：改走 db fixture / make_ds 后移除',
+    },
+    # ---- P2 第一百二十批（2026-12-28，PG 适配）：待办池复判，SQLite 基线全绿但整文件开 SQLite app 库（1 条）----
+    {
+        'test': 'meta/tests/service/app/test_app_db_routing.py',
+        'reason': '整文件经 open_app_data_source 打开 SQLite app 库（test_temp 文件）验证 app 库路由开关/回落语义（app 库按设计为 SQLite；PG 终验 9F：pg profile 禁止 SQLiteAdapter）',
+        'removal_phase': 'P2/M3：app 库路由用例改为经 db fixture / PG 侧 app schema 后移除',
+    },
+    {
+        'test': 'meta/tests/api/test_crm_lead_convert_api.py',
+        'reason': '整文件以 crm_p0_support.new_connection（sqlite3 :memory: + shared.schema_subset）验证线索转化 API（SQLite 专有夹具；PG 终验 E：禁止驱动直连 + generated_schema_pg.sql 缺 CRM 表）',
+        'removal_phase': 'P2/M3：改走 db fixture / make_ds 后移除',
+    },
+    {
+        'test': 'meta/tests/service/demand/test_demand_trace_graph.py',
+        'reason': '整文件以 sqlite3.connect(":memory:") 自建 doc_flow_edges / demand_trace 视图夹具验证追溯图服务与视图降级（SQLite 专有夹具；PG 终验 8E：pg profile 禁止驱动直连）',
         'removal_phase': 'P2/M3：改走 db fixture / make_ds 后移除',
     },
 )
