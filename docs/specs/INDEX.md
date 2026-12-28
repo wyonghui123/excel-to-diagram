@@ -7,6 +7,10 @@
 ## （根目录） (521)
 
 - [头部产品供应商生命周期管理能力横向研究（2026-12-05）](research-supplier-lifecycle-landscape-2026-12-05.md) · 261 行 · 2026-12-28
+- [SAP 税务模块研究（S/4HANA 核心税 + Global Tax Management）](research-sap-tax-module-2026-12-19.md) · 312 行 · 2026-12-28
+- [其他头部产品“供应商信用”能力研究报告](research-other-head-products-supplier-credit-2026-12-19.md) · 200 行 · 2026-12-28
+- [Oracle Fusion 税务模块研究（ERP Tax / Financials）](research-fusion-tax-module-2026-12-19.md) · 415 行 · 2026-12-28
+- [Oracle Fusion Cloud 供应商信用与供应商风险管理研究报告](research-fusion-supplier-credit-2026-12-19.md) · 275 行 · 2026-12-28
 - [领域事务/业务流程级 BO 层单一事实收口规格（DTBO，v1，2026-12-24）](spec-domain-transaction-bo-ssot-2026-12-24.md) · 1785 行 · 2026-12-27
 - [智能体迭代效率治理规格（AIE-01..AIE-08，2026-12-27）](spec-agent-iteration-efficiency-2026-12-27.md) · 420 行 · 2026-12-27
 - [平台流程/任务/案例/事件对象模型单一事实规格（PTOM，v1，2026-12-24）](spec-platform-task-case-workflow-model-2026-12-24.md) · 2109 行 · 2026-12-26
@@ -32,12 +36,8 @@
 - [企业级主数据治理与跨域边界实施规格（EM-P0 / EM-P1）](spec-masterdata-enterprise-followup-2026-12-18.md) · 696 行 · 2026-12-22
 - [单据流单一事实模型规格（DOC_FLOW Single-Fact Model）](spec-doc-flow-single-fact-model-2026-11-05.md) — 提案（待评审） · 415 行 · 2026-12-22
 - [DocFlow 元数据驱动与平台能力补齐细化规格（2026-12-22）](spec-doc-flow-metadata-platform-2026-12-22.md) · 498 行 · 2026-12-22
-- [SAP 税务模块研究（S/4HANA 核心税 + Global Tax Management）](research-sap-tax-module-2026-12-19.md) · 312 行 · 2026-12-22
 - [研究：项目管理（PS）主数据与治理 —— 头部产品对比](research-ps-masterdata-head-products-2026-12-21.md) · 190 行 · 2026-12-22
-- [其他头部产品“供应商信用”能力研究报告](research-other-head-products-supplier-credit-2026-12-19.md) · 200 行 · 2026-12-22
 - [研究：主数据身份与角色分层 —— 头部产品对标（2026-12-22）](research-masterdata-identity-role-head-products-2026-12-22.md) · 303 行 · 2026-12-22
-- [Oracle Fusion 税务模块研究（ERP Tax / Financials）](research-fusion-tax-module-2026-12-19.md) · 415 行 · 2026-12-22
-- [Oracle Fusion Cloud 供应商信用与供应商风险管理研究报告](research-fusion-supplier-credit-2026-12-19.md) · 275 行 · 2026-12-22
 - [DocFlow S8 评估备忘：尾差 / 单位换算与 translator / 集团组织作用域 / 全链路可视化](research-doc-flow-s8-evaluation-2026-12-22.md) · 98 行 · 2026-12-22
 - [头部 ERP 推拉生单 / 追加来源 / 拆单分组交互研究（2026-12-22）](research-doc-flow-push-pull-ux-2026-12-22.md) · 93 行 · 2026-12-22
 - [DocFlow `create_from_*` 盘点与 CAP-10 试点（L25 S6）](research-doc-flow-create-from-inventory-2026-12-22.md) · 76 行 · 2026-12-22
