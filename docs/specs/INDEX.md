@@ -1,11 +1,12 @@
 # docs/specs 索引
 
 > **由 `scripts/gen_specs_index.py` 生成，请勿手工编辑。**
-> 共 651 篇 / 45 个分组；日期取自最近一次提交（不可用时退回文件 mtime），行数取自当前文件，状态取自正文「状态：」行。
+> 共 652 篇 / 45 个分组；日期取自最近一次提交（不可用时退回文件 mtime），行数取自当前文件，状态取自正文「状态：」行。
 > 校验：`python scripts/gen_specs_index.py --check`（不一致时重新生成即可）。
 
-## （根目录） (516)
+## （根目录） (517)
 
+- [头部产品供应商生命周期管理能力横向研究（2026-12-05）](research-supplier-lifecycle-landscape-2026-12-05.md) · 261 行 · 2026-12-28
 - [领域事务/业务流程级 BO 层单一事实收口规格（DTBO，v1，2026-12-24）](spec-domain-transaction-bo-ssot-2026-12-24.md) · 1785 行 · 2026-12-27
 - [智能体迭代效率治理规格（AIE-01..AIE-08，2026-12-27）](spec-agent-iteration-efficiency-2026-12-27.md) · 420 行 · 2026-12-27
 - [平台流程/任务/案例/事件对象模型单一事实规格（PTOM，v1，2026-12-24）](spec-platform-task-case-workflow-model-2026-12-24.md) · 2109 行 · 2026-12-26
