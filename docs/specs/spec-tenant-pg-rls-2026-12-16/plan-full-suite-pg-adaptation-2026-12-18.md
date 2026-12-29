@@ -1949,6 +1949,7 @@
 | 2026-12-29 | 全量登记门禁补齐（批 124） | `lint_tests.py` 的 `unregistered-new-test` 扩展到全量模式（CI push 兜底），87 个存量未登记文件冻结进 `lint_baseline.json`；全量 `--fail-on high --sqlite-patterns` exit 0，`--changed HEAD` 探针确认新增未登记文件会被拦，见 §11 |
 | 2026-12-29 | SQLite-only 债回收（批 125） | 审计回收 33 条误登记/可适配用例（rebase 主线 81d927f3 后 `SQLITE_ONLY_TESTS` 2454 → **2421**；旧基线 2451 → 2418）：`source_line_id` 改字符串（YAML + 双快照 + v721 + CAST join）；`menu_permission_service` 返回业务主键 `menu_code`；`database_api` / `db_admin_api` 增加 PG 方言分支与显式 501 unsupported；4 处测试后端感知/夹具修复；生产 SQLite 直连依赖与迁移 providerize 登记见 retro §10，见 §11 |
 | 2026-12-29 | SQLite-only 债回收试点（批 126） | 选取 top 存量文件 `test_pricing_determination_service.py` 33 条做夹具后端中性化试点：`_pricing_w1_helpers` 支持连接对象 + 玩具表补 `tenant_id` 与最小 `currencies`/`customer_accounts`/`party_relations`；SQLite 33P / PG 33P 双绿；`SQLITE_ONLY_TESTS` 2421 → **2388**（manifest 同步），见 §11 |
+| 2026-12-29 | SQLite-only 债回收（批 127） | 3 文件夹具后端中性化：`test_item_barcode_service.py`（23 条）、`test_signature_sign_page.py`（25 条登记 + 1 条新绿）、`test_job_ledger_all.py`（29 条登记 + 2 条新绿，保留 1 条文件库迁移专项 sqlite-only）改 `new_compat_conn`；SQLite 81P / PG 80P+1S 双绿；`SQLITE_ONLY_TESTS` 2388 → **2311**（manifest 同步），见 §11 |
 
 ### P2 批 125 批次记录（2026-12-29，SQLite-only 债审计回收 33 条 + 运维端点能力 provider 化）
 
@@ -1971,3 +1972,11 @@
 - **回收范围（33 条，`SQLITE_ONLY_TESTS` 2421 → 2388，manifest `excluded_tests` 同步 -33，`ready_test_files` 不变）**：`meta/tests/service/pricing/test_pricing_determination_service.py` 整文件 33 条用例，夹具由 `sqlite3.connect` + `SQLiteAdapter().connect(path=...)` 改为 `meta.tests.test_db_support.new_compat_conn('pricing.db')`（SQLite 临时文件 / PG 用例级隔离 schema），业务断言保持不变。
 - **测试助手改动**：`meta/tests/factories/_pricing_w1_helpers.py` 新增 `_use_conn(target)`（`hasattr(target, 'execute')` 时复用连接，否则按路径新开 sqlite3 连接，兼容既有按路径调用的测试），`seed_row` / `update_row` / `delete_row` 支持连接对象；`PRICING_DDL` 为 5 张玩具表补 `tenant_id INTEGER NOT NULL DEFAULT 1`，并补最小 `currencies` / `customer_accounts` / `party_relations` 表（含 `tenant_id`），满足 PG 严格租户守卫 `TenantScopeMisuseError`（`TenantEnforcementError` 继承 `BaseException`，不会被 `except Exception` 吞掉）并保持双后端行为一致（无种子行 → 元数据回落 `None`）。
 - **验证**：SQLite 33P / PG 33P 双绿（PG 首轮 31F：玩具表缺 `tenant_id`；二轮 8F：缺 `currencies`；三轮 1F：缺 `customer_accounts`/`party_relations`；补齐后全绿）；`gen_backend_manifests.py --check` ok；`lint_tests.py --changed HEAD --fail-on medium --sqlite-patterns` high=0/medium=0（仅 2 条 low 重复 fixture 提示）。
+
+### P2 批 127 批次记录（2026-12-29，SQLite-only 债回收 · 夹具后端中性化 3 文件，登记回收 77 条）
+
+- **回收范围（登记条目 77 条，`SQLITE_ONLY_TESTS` 2388 → 2311，manifest `excluded_tests` 同步 -77；3 文件原有 3 条未登记用例一并 PG 转绿，实际双绿用例 80 条）**：
+  - `meta/tests/service/item/test_item_barcode_service.py`（23 条）：夹具 `sqlite3.connect(':memory:')` → `new_compat_conn('item_barcode.db')`；`_create_item_barcode_indexes` 改按 `snapshot_path()` 当前后端快照行执行（保留部分唯一索引 `WHERE` 语义），`MemDataSource(conn)` 兼容 compat conn；
+  - `meta/tests/service/signature/test_signature_sign_page.py`（25 条登记 + 1 条新绿 = 26 用例）：去掉 `sqlite3` 文件库 + `v437.migrate(path)` + `get_data_source('sqlite', ...)` 夹具，改 `new_compat_conn('signature.db')` + `create_tables(conn, list(v437.TABLES))` + `MemDataSource(conn)`；
+  - `meta/tests/service/job/test_job_ledger_all.py`（29 条登记 + 2 条新绿 = 31 用例双绿，保留 1 条 sqlite-only）：`conn` / `pl_conn` 两个夹具改 `new_compat_conn`；v246 玩具 DDL 不带 `tenant_id`（真实 PG 由生成器注入），沿用批 82/114 先例加文件级 autouse fixture 清 `TENANT_GUARD_STRICT` 回到兼容口径（不放宽生产守卫）；保留 `test_v246_migrate_and_verify_on_file_db`（`v246.migrate(str(db))` 文件库入口，留待迁移 providerize）。
+- **验证**：SQLite 3 文件合并 81P（23+26+32）；PG 同 3 文件合并 80P+1S（23P / 26P / 31P+1S，S 为保留的文件库迁移专项）；`gen_backend_manifests.py --check` ok（pg/sqlite 均 ok，sqlite.json 无噪音变更）；`lint_tests.py --changed HEAD --fail-on medium --sqlite-patterns` 结果见提交记录。

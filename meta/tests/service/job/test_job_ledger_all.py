@@ -13,7 +13,6 @@
 """
 
 import os
-import sqlite3
 import threading
 
 os.environ.setdefault('ALLOW_RAW_SQL', '1')
@@ -37,15 +36,30 @@ from meta.migrations.v270__task_runs_progress import (
 from meta.migrations.v271__export_cascade_job import _seed_export_job
 from meta.services.import_export_types import ExportResult
 from meta.tests import inventory_test_doubles as inv
+from meta.tests.shared.db_introspection import (
+    table_indexes as inv_table_indexes,
+    table_names as inv_table_names,
+)
 
 T0 = 1_800_000_000.0
+
+
+@pytest.fixture(autouse=True)
+def _legacy_toy_schema_without_tenant_columns(monkeypatch):
+    """v246 玩具 DDL 不带 tenant_id（真实 PG 由生成器注入该列）。
+
+    沿用批 82/114 先例：仅在本文件清 TENANT_GUARD_STRICT 回到兼容口径，
+    不放宽生产守卫。
+    """
+    monkeypatch.delenv('TENANT_GUARD_STRICT', raising=False)
 
 
 # ── 来源：test_job_run_store.py ───────────────────────────────────────
 
 @pytest.fixture()
 def conn():
-    c = sqlite3.connect(':memory:', isolation_level=None)
+    from meta.tests.test_db_support import new_compat_conn
+    c = new_compat_conn('job.db')
     v246._do_tables(c)
     v246._do_indexes(c)
     v246._do_job_definitions(c)
@@ -70,12 +84,11 @@ def _run(store, now=T0, job_code='audit_failure_retry', **kwargs):
 
 def test_v246_installs_tables_indexes_and_seeds(conn):
     ds = inv.MemDS(conn)
-    tables = {r['name'] for r in ds.query(
-        "SELECT name FROM sqlite_master WHERE type='table'")}
+    tables = inv_table_names(ds)
     assert {'job_definitions', 'job_triggers', 'task_runs'} <= tables
 
-    indexes = {r['name'] for r in ds.query(
-        "SELECT name FROM sqlite_master WHERE type='index'")}
+    indexes = (inv_table_indexes(ds, 'job_triggers')
+               | inv_table_indexes(ds, 'task_runs'))
     assert {'ix_job_triggers_due', 'ix_task_runs_status_lease',
             'ix_task_runs_job_time'} <= indexes
 
@@ -318,7 +331,7 @@ def test_list_runs_filters_and_validates(conn):
 def test_v246_migrate_and_verify_on_file_db(tmp_path):
     """migration_runner 的真实入口：文件库上 migrate + verify，且可重复执行。"""
     db = tmp_path / 'job.db'
-    sqlite3.connect(str(db)).close()
+    db.touch()
 
     assert v246.migrate(str(db)) is True
     assert v246.verify(str(db)) is True
@@ -433,7 +446,8 @@ def test_overview_by_job_aggregates_trigger_and_run(conn):
 
 @pytest.fixture()
 def pl_conn():
-    c = sqlite3.connect(':memory:', isolation_level=None)
+    from meta.tests.test_db_support import new_compat_conn
+    c = new_compat_conn('job_progress.db')
     v246._do_tables(c)
     v246._do_indexes(c)
     v246._do_job_definitions(c)

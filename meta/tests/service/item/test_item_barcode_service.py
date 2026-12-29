@@ -10,8 +10,6 @@
   - 调用方传入 items_barcode（派生列）被剥离
 """
 
-import sqlite3
-
 import pytest
 
 pytestmark = pytest.mark.unit
@@ -22,21 +20,22 @@ from meta.services.item_barcode_service import (  # noqa: E402
 )
 from meta.tests.shared.mocks import MemDataSource  # noqa: E402
 from meta.tests.shared.schema_subset import (  # noqa: E402
-    SNAPSHOT_PATH,
     create_tables,
+    snapshot_path,
 )
+from meta.tests.test_db_support import new_compat_conn  # noqa: E402
 
 
 def _create_item_barcode_indexes(conn):
     """按行创建 item_barcodes 索引（含 WHERE，保留部分唯一语义）。
 
     schema_subset.create_tables 的索引解析在列括号处截断，会丢掉 WHERE，
-    导致部分唯一退化为全表唯一；本测试改为按快照行原样执行。
+    导致部分唯一退化为全表唯一；本测试改为按当前后端快照行原样执行。
     """
-    for line in SNAPSHOT_PATH.read_text(encoding='utf-8').splitlines():
+    for line in snapshot_path().read_text(encoding='utf-8').splitlines():
         if line.startswith('CREATE ') and 'INDEX' in line \
                 and ' ON item_barcodes' in line:
-            conn.execute(line)
+            conn.execute(line.rstrip(';'))
 
 
 class _AuditSpy:
@@ -60,7 +59,7 @@ def _gtin(body: str) -> str:
 
 @pytest.fixture
 def env():
-    conn = sqlite3.connect(':memory:', isolation_level=None)
+    conn = new_compat_conn('item_barcode.db')
     create_tables(conn, [
         'item_groups', 'items', 'item_uom_conversions',
         'item_barcodes', 'locations'])
