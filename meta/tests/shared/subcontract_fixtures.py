@@ -29,7 +29,7 @@ TABLES = (
     'inventory_transactions', 'inventory_balances', 'number_sequences',
     'control_parameter_defs', 'control_parameter_values', 'tasks',
     'vendor_invoices', 'vendor_invoice_lines',
-    'rate_tables', 'rate_types', 'rate_records',
+    'rate_tables', 'rate_types', 'rate_records', 'vendor_sites',
     'inspections', 'inspection_lines', 'inspection_plans',
     'inspection_plan_lines', 'inspection_characteristics',
     'serial_numbers',
@@ -107,6 +107,10 @@ def _seed_master(conn, subcontract_fee, supplier_location_type='supplier_site',
     _insert(conn, 'vendor_accounts', id=VENDOR_ACCOUNT_ID,
             relation_id=RELATION_ID, name='供应商A账户',
             default_outsourcing_location_id=SUPPLIER_LOCATION_ID, tenant_id=1)
+    # [SASS B3] 默认地点须在 vendor_sites 有 active 绑定（D-SS-3）
+    _insert(conn, 'vendor_sites', party_relation_id=RELATION_ID,
+            location_id=SUPPLIER_LOCATION_ID, site_type='warehouse',
+            valid_from='2026-01-01', status='active', tenant_id=1)
     _insert(conn, 'type_definitions', id=LINE_TYPE_ID, code='SC_OS',
             name='委外加工', scope_bo='purchase_order', level='line',
             line_category='subcontract', status='active')

@@ -174,6 +174,12 @@ class VendorSiteService:
         relation_id = relation_id or account.get('relation_id')
         if relation_id in (None, ''):
             return None
+        location = self._load_location(location_id)
+        if location is not None:
+            if not location:
+                return None
+            if str(location.get('location_type') or '').strip() != 'supplier_site':
+                return None
         rows = self.ds.query(
             'SELECT * FROM vendor_sites '
             'WHERE party_relation_id = ? AND location_id = ? LIMIT 1',
@@ -184,7 +190,109 @@ class VendorSiteService:
         row['effective_status'] = self.effective_status(row)
         return row
 
+    # ── 存量默认地点只读巡检（SASS B3）──
+
+    def find_invalid_default_sites(self, on_date: Any = None
+                                   ) -> List[Dict[str, Any]]:
+        """扫描 default_outsourcing_location_id 非空但已失效的供应商档案。
+
+        只读、不阻断；返回每条的 account_id / relation_id / supplier_id /
+        default_outsourcing_location_id 及原因（reason_code + reason）。
+        """
+        try:
+            accounts = list(self.ds.query(
+                'SELECT va.id AS account_id, va.relation_id AS relation_id, '
+                'va.default_outsourcing_location_id AS pointer, '
+                'pr.party2_id AS supplier_id '
+                'FROM vendor_accounts va '
+                'LEFT JOIN party_relations pr ON pr.id = va.relation_id '
+                'WHERE va.default_outsourcing_location_id IS NOT NULL '
+                "AND va.default_outsourcing_location_id <> '' "
+                'ORDER BY va.id') or [])
+        except Exception as error:  # noqa: BLE001 - 精简夹具/旧库无表
+            logger.debug('[vendor_site] 默认地点巡检读取失败: %s', error)
+            return []
+
+        invalid: List[Dict[str, Any]] = []
+        for account in accounts:
+            item = dict(account)
+            relation_id = item.get('relation_id')
+            supplier_id = item.get('supplier_id')
+            pointer = item.get('pointer')
+            reason_code = ''
+            reason = ''
+            effective = None
+
+            location = self._load_location(pointer)
+            if not supplier_id:
+                reason_code = 'party_relation_missing'
+                reason = '供应商档案关联的 party_relation 不存在（id=%s）' % relation_id
+            elif location is None:
+                continue  # locations 表不可用时不误报
+            elif not location:
+                reason_code = 'location_not_found'
+                reason = '默认委外地点（库位 %s）不存在' % pointer
+            elif str(location.get('location_type') or '').strip() != 'supplier_site':
+                reason_code = 'location_not_supplier_site'
+                reason = ("默认委外地点必须为 location_type='supplier_site' 的库位"
+                          '（当前：%s）' % (location.get('location_type') or '空'))
+            elif str(location.get('party_id')) != str(supplier_id):
+                reason_code = 'location_party_mismatch'
+                reason = ('默认委外地点（库位 %s）归属主体 %s 与该档案供应商 %s 不一致'
+                          % (pointer, location.get('party_id'), supplier_id))
+            else:
+                binding = self._load_binding(relation_id, pointer)
+                if binding is None:
+                    continue  # vendor_sites 表不可用时不误报
+                if not binding:
+                    reason_code = 'vendor_site_binding_missing'
+                    reason = ('默认委外地点（库位 %s）尚未绑定到该供应商的 vendor_sites'
+                              % pointer)
+                else:
+                    effective = self.effective_status(binding, on_date)
+                    if effective != EFFECTIVE_ACTIVE:
+                        reason_code = 'vendor_site_not_effective'
+                        reason = ('默认委外地点绑定当前未生效（effective_status=%s）'
+                                  % effective)
+
+            if not reason_code:
+                continue
+            item.update({
+                'location_id': pointer,
+                'effective_status': effective,
+                'reason_code': reason_code,
+                'reason': reason,
+            })
+            invalid.append(item)
+        return invalid
+
     # ── 内部 ──
+
+    def _load_location(self, location_id: Any) -> Optional[Dict[str, Any]]:
+        """返回 location dict；不存在返回 {}；读取异常（无表）返回 None。"""
+        if location_id in (None, ''):
+            return {}
+        try:
+            rows = self.ds.query(
+                'SELECT id, location_type, party_id FROM locations '
+                'WHERE id = ? LIMIT 1', [location_id])
+        except Exception as error:  # noqa: BLE001
+            logger.debug('[vendor_site] 读取库位失败: %s', error)
+            return None
+        return dict(rows[0]) if rows else {}
+
+    def _load_binding(self, relation_id: Any, location_id: Any
+                      ) -> Optional[Dict[str, Any]]:
+        """返回 vendor_sites 绑定行；不存在返回 {}；读取异常（无表）返回 None。"""
+        try:
+            rows = self.ds.query(
+                'SELECT * FROM vendor_sites '
+                'WHERE party_relation_id = ? AND location_id = ? LIMIT 1',
+                [relation_id, location_id])
+        except Exception as error:  # noqa: BLE001
+            logger.debug('[vendor_site] 读取绑定失败: %s', error)
+            return None
+        return dict(rows[0]) if rows else {}
 
     def _load_site(self, site_id: Any) -> Optional[Dict[str, Any]]:
         if site_id in (None, ''):

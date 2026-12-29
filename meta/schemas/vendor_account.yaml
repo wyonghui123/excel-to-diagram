@@ -407,7 +407,7 @@ fields:
     type: integer
     db_column: default_outsourcing_location_id
     nullable: true
-    description: 该供应商的默认委外收货地点（须为 location_type=supplier_site 且 party_id 与本档案供应商一致）
+    description: 该供应商的默认委外收货地点（须为 location_type=supplier_site、party_id 与本档案供应商一致，且已在 vendor_sites 绑定；守卫 vendor_default_site_valid）
     semantics:
       meaning: 默认委外地点引用
       display:
@@ -691,6 +691,10 @@ guards:
     actions: [crud_create, crud_update]
     params:
       relation_fields: [relation_id]
+  # [SASS B3 2026-12-29] 默认委外地点合法性（D-SS-3：非空指针须已绑定 vendor_sites）
+  - name: vendor_default_site_valid
+    actions: [crud_create, crud_update]
+    fields: [default_outsourcing_location_id]
 
 # ============================================
 # [分区落点 2026-10-22] 与customer_account 严格对称：同样不作独立菜单，

@@ -3983,6 +3983,13 @@ def _parse_guard_items(raw: Any, object_id: str, source_file: str = "",
                         "[S3] {0}: {1}[{2}].actions 必须是非空动作数组{3}".format(
                             object_id, where, index, suffix))
                 declaration['actions'] = [str(value) for value in actions]
+            fields = item.get('fields')
+            if fields is not None:
+                if not isinstance(fields, list) or not fields:
+                    raise ValueError(
+                        "[S3] {0}: {1}[{2}].fields 必须是非空字段数组{3}".format(
+                            object_id, where, index, suffix))
+                declaration['fields'] = [str(value) for value in fields]
         else:
             raise ValueError(
                 "[S3] {0}: {1}[{2}] 必须是守卫名字符串或映射{3}".format(
@@ -3995,6 +4002,7 @@ def _parse_guard_items(raw: Any, object_id: str, source_file: str = "",
         signature = (
             declaration.get('when'),
             tuple(declaration.get('actions') or ()),
+            tuple(declaration.get('fields') or ()),
             tuple(sorted((str(key), repr(value))
                          for key, value in params.items())),
         )

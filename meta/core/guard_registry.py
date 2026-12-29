@@ -3232,6 +3232,79 @@ from meta.core import org_guards  # noqa: E402,F401  (注册副作用)
 from meta.core import journey_guards  # noqa: E402,F401  (注册副作用)
 
 # ---------------------------------------------------------------- 供应商地点（P2-04 2026-12-05）
+_ERROR_VENDOR_DEFAULT_SITE = 'VENDOR_DEFAULT_SITE_INVALID'
+
+
+@register('vendor_default_site_valid')
+def vendor_default_site_valid(ctx: GuardContext) -> GuardResult:
+    """vendor_account.default_outsourcing_location_id 合法性（SASS B3 / D-SS-3）。
+
+    空值通过；非空时校验：库位存在、location_type='supplier_site'、
+    locations.party_id 与关系供应商 party2_id 一致、且存在 vendor_sites 绑定
+    （party_relation_id = 当前档案 relation_id 且 location_id = 指针）。
+    生效期不在守卫内重复校验（真源 = VendorSiteService.effective_status / v711 视图）。
+    """
+    data = ctx.effective_data
+    field = 'default_outsourcing_location_id'
+    raw = data.get(field)
+    if raw in (None, ''):
+        return GuardResult.pass_()
+    location_id = _to_int(raw)
+    if not location_id:
+        return GuardResult.fail(
+            '默认委外地点必须为有效库位 ID', field,
+            _ERROR_VENDOR_DEFAULT_SITE)
+
+    relation_id = _to_int(data.get('relation_id'))
+    relation = _load_one(
+        ctx,
+        'SELECT id, party2_id FROM party_relations WHERE id = ?',
+        [relation_id]) if relation_id else None
+    if relation is None:
+        return GuardResult.pass_()  # 精简夹具缺表：fail-open
+    if not relation:
+        return GuardResult.fail(
+            '供应商档案关联的 party_relation 不存在（id=%s）' % relation_id,
+            field, _ERROR_VENDOR_DEFAULT_SITE)
+    supplier_id = _to_int(relation.get('party2_id'))
+
+    location = _load_one(
+        ctx,
+        'SELECT id, location_type, party_id FROM locations WHERE id = ?',
+        [location_id])
+    if location is None:
+        return GuardResult.pass_()
+    if not location:
+        return GuardResult.fail(
+            '默认委外地点（库位 %s）不存在' % location_id, field,
+            _ERROR_VENDOR_DEFAULT_SITE)
+    location_type = str(location.get('location_type') or '').strip()
+    if location_type != 'supplier_site':
+        return GuardResult.fail(
+            "默认委外地点必须为 location_type='supplier_site' 的库位（当前：%s）"
+            % (location_type or '空'),
+            field, _ERROR_VENDOR_DEFAULT_SITE)
+    location_party = _to_int(location.get('party_id'))
+    if supplier_id and location_party != supplier_id:
+        return GuardResult.fail(
+            '默认委外地点（库位 %s）归属主体 %s 与该档案供应商 %s 不一致'
+            % (location_id, location_party, supplier_id),
+            field, _ERROR_VENDOR_DEFAULT_SITE)
+
+    site = _load_one(
+        ctx,
+        'SELECT id FROM vendor_sites '
+        'WHERE party_relation_id = ? AND location_id = ? LIMIT 1',
+        [relation_id, location_id])
+    if site is None:
+        return GuardResult.pass_()
+    if not site:
+        return GuardResult.fail(
+            '默认委外地点（库位 %s）尚未绑定到该供应商的 vendor_sites'
+            % location_id, field, _ERROR_VENDOR_DEFAULT_SITE)
+    return GuardResult.pass_()
+
+
 @register('vendor_site_binding_valid')
 def vendor_site_binding_valid(ctx: GuardContext) -> GuardResult:
     """供应商地点绑定合法性（Spec §4.6 FR-P2-04 AC-4）。

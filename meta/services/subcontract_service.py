@@ -36,6 +36,7 @@ from meta.core.asset_rule_params import (
     PARAM_OVER_ISSUE_TOLERANCE_PCT,
 )
 from meta.services.control_parameter_service import ControlParameterResolver
+from meta.services.vendor_site_service import VendorSiteService
 from meta.services.document_number_service import DocumentNumberService
 from meta.core.inventory_errors import InventoryError
 from meta.core.line_sequence import next_line_no
@@ -994,18 +995,56 @@ class SubcontractService:
                 {'supplier_id': supplier_id})
         return supplier_id
 
-    def _supplier_location(self, supplier_id: int) -> Dict[str, Any]:
-        rows = tenant_scoped_query(self.ds, 
-            'SELECT l.* FROM vendor_accounts va '
+    def _supplier_account(self, supplier_id: int) -> Optional[Dict[str, Any]]:
+        rows = tenant_scoped_query(self.ds,
+            'SELECT va.id, va.relation_id, '
+            'va.default_outsourcing_location_id, pr.party2_id '
+            'FROM vendor_accounts va '
             'JOIN party_relations pr ON pr.id = va.relation_id '
-            'JOIN locations l ON l.id = va.default_outsourcing_location_id '
             "WHERE pr.party2_id = ? AND pr.role = 'vendor' "
-            "AND pr.status = 'active' ORDER BY l.id LIMIT 1", [supplier_id])
-        if not rows:
+            "AND pr.status = 'active' ORDER BY va.id LIMIT 1", [supplier_id])
+        return dict(rows[0]) if rows else None
+
+    def _supplier_location(self, supplier_id: int) -> Dict[str, Any]:
+        """默认委外地点解析（SASS B3 / D-SS-3）：真源 vendor_account → vendor_sites。
+
+        不再直联 locations 取默认地点；先经 VendorSiteService.resolve_default_site
+        解析绑定并要求 effective_status='active'，再做库位类型/主体校验。
+        """
+        account = self._supplier_account(supplier_id)
+        pointer = account.get('default_outsourcing_location_id') if account else None
+        if not account or _blank(pointer):
             raise SubcontractError(
                 'OS_ISSUE_LOCATION_INVALID', '供应商未配置默认委外库位',
                 {'supplier_id': supplier_id})
-        location = rows[0]
+
+        site = VendorSiteService(self.ds).resolve_default_site(
+            account_row=account, relation_id=account.get('relation_id'))
+        if site is None:
+            raise SubcontractError(
+                'OS_ISSUE_LOCATION_INVALID',
+                '默认委外地点未绑定到该供应商的 vendor_sites',
+                {'supplier_id': supplier_id,
+                 'vendor_account_id': account.get('id'),
+                 'location_id': pointer})
+        if site.get('effective_status') != 'active':
+            raise SubcontractError(
+                'OS_ISSUE_LOCATION_INVALID',
+                '默认委外地点绑定当前未生效（effective_status=%s）'
+                % site.get('effective_status'),
+                {'supplier_id': supplier_id,
+                 'vendor_account_id': account.get('id'),
+                 'location_id': pointer,
+                 'vendor_site_id': site.get('id'),
+                 'effective_status': site.get('effective_status')})
+
+        rows = tenant_scoped_query(
+            self.ds, 'SELECT * FROM locations WHERE id = ? LIMIT 1', [pointer])
+        if not rows:
+            raise SubcontractError(
+                'OS_ISSUE_LOCATION_INVALID', '供应商未配置默认委外库位',
+                {'supplier_id': supplier_id, 'location_id': pointer})
+        location = dict(rows[0])
         if location.get('location_type') != 'supplier_site' \
                 or location.get('status') != 'active':
             raise SubcontractError(
@@ -1022,6 +1061,35 @@ class SubcontractService:
                  'party_id': location.get('party_id'),
                  'supplier_id': supplier_id})
         return location
+
+    # ── 既有单据只读告警（SASS B3：不阻断）──
+
+    def default_location_warning(self, supplier_id: Any) -> Optional[str]:
+        """返回供应商默认委外地点告警文本；合法返回 None（不抛异常）。"""
+        supplier = _int(supplier_id)
+        if not supplier:
+            return '未指定委外供应商'
+        try:
+            self._supplier_location(supplier)
+        except SubcontractError as error:
+            return error.message
+        return None
+
+    def default_location_status(self, operation_id: Any) -> Dict[str, Any]:
+        """既有委外单据只读查询：附带 default_location_warning 派生字段。"""
+        operation, _work_order = self._operation(operation_id)
+        supplier_id = _int(operation.get('planned_subcontractor_party_id'))
+        account = self._supplier_account(supplier_id) if supplier_id else None
+        pointer = account.get('default_outsourcing_location_id') if account else None
+        warning = self.default_location_warning(supplier_id)
+        return {
+            'operation_id': _int(operation.get('id')),
+            'supplier_id': supplier_id,
+            'vendor_account_id': account.get('id') if account else None,
+            'default_outsourcing_location_id': pointer,
+            'location_id': pointer if warning is None else None,
+            'default_location_warning': warning,
+        }
 
     def _plant_location(self, org_id: int, override: Any = None) -> Dict[str, Any]:
         if not _blank(override):

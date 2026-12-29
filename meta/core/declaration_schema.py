@@ -249,7 +249,8 @@ KNOWN_KEYS: Dict[str, frozenset] = {
         "code", "label", "category", "seq", "is_system_locked", "guards",
     }),
     # [C5 2026-11-21] 守卫项：name 必填；when/actions 选作用域；params 透传实现
-    'guard_item': frozenset({"name", "when", "params", "actions"}),
+    # [SASS B3 2026-12-29] fields: 守卫作用字段（yaml_loader._parse_guard_items 消费）
+    'guard_item': frozenset({"name", "when", "params", "actions", "fields"}),
     # [DTBO-09 M5 2026-12-25] 业务不变量登记项（yaml_loader.parse_validation_guards 消费）
     'validation_guard_item': frozenset({
         "id", "type", "handler", "trigger", "severity", "message", "previous_ids",
