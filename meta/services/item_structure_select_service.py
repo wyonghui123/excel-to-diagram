@@ -25,12 +25,17 @@
 """
 
 import logging
-from datetime import date
 from typing import Any, Dict, List, Mapping, Optional, Sequence
 
+from meta.services.item_structure_effectivity_resolver import (
+    REASON_CONTEXT_MISSING,
+    EffectivityError,
+    EffectivityResolver,
+    covers,
+    normalize_context,
+)
 from meta.services.item_structure_guard_service import (
     _is_blank,
-    _to_date_text,
     _to_decimal,
 )
 
@@ -39,7 +44,6 @@ logger = logging.getLogger(__name__)
 _STRUCTURE_TABLE = 'item_structures'
 _LINE_TABLE = 'item_structure_lines'
 _ATTRIBUTE_TABLE = 'item_structure_attributes'
-_FAR_FUTURE = '9999-12-31'
 
 # 物料查询失败的哨兵（区别于「物料不存在」的 None）
 _QUERY_FAILED = object()
@@ -55,13 +59,8 @@ class ItemStructureSelectError(ValueError):
 
 
 def _covers(as_of: str, valid_from: Any, valid_to: Any) -> bool:
-    start = _to_date_text(valid_from)
-    end = _to_date_text(valid_to) or _FAR_FUTURE
-    if start and start > as_of:
-        return False
-    if end < as_of:
-        return False
-    return True
+    """保留本地导出：统一日期闸门口径委托解析器 `covers`。"""
+    return covers(as_of, valid_from, valid_to)
 
 
 def _coerce_line_key(value: Any) -> Any:
@@ -96,13 +95,25 @@ class ItemStructureSelectService:
     def __init__(self, data_source):
         self.ds = data_source
 
+    @staticmethod
+    def _resolve_context(as_of: Optional[str],
+                         effectivity_context: Optional[Mapping[str, Any]]) -> Dict[str, Any]:
+        try:
+            return normalize_context(effectivity_context, as_of)
+        except EffectivityError as e:
+            raise ItemStructureSelectError(
+                str(e), rule=e.code,
+                field_name=e.field_name or 'effectivity_context') from e
+
     # ---------- 公开入口 ----------
 
     def select(self, structure_id: Any, selections: Any = None,
                quantities: Optional[Mapping[Any, Any]] = None,
                attribute_values: Optional[Mapping[str, Any]] = None,
                qty: Any = 1, as_of: Optional[str] = None,
-               max_depth: int = 20) -> Dict[str, Any]:
+               max_depth: int = 20,
+               effectivity_context: Optional[Mapping[str, Any]] = None
+               ) -> Dict[str, Any]:
         """按显式选择产出组件集合。
 
         Args:
@@ -111,8 +122,12 @@ class ItemStructureSelectService:
             quantities: {结构行 id: 显式数量}，仅可选行生效。
             attribute_values: {特征编码: 取值}，仅模型结构生效。
             qty: 根节点需求量，默认 1。
+            as_of: 生效日期（显式 effectivity_context.as_of 优先）。
+            effectivity_context: 统一 effectivity 上下文（serial/msn/block/lot/variant）。
         """
-        as_of = _to_date_text(as_of) or date.today().isoformat()
+        context = self._resolve_context(as_of, effectivity_context)
+        as_of = context['as_of']
+        resolver = EffectivityResolver(self.ds)
         root = self._fetch_structure(structure_id)
         if not root:
             raise ItemStructureSelectError(
@@ -151,6 +166,8 @@ class ItemStructureSelectService:
             level=1,
             max_depth=max_depth,
             result=result,
+            resolver=resolver,
+            context=context,
         )
 
         unknown = [line_id for line_id in selected if line_id not in consumed]
@@ -178,7 +195,9 @@ class ItemStructureSelectService:
                           item_chain: Sequence[Any], selected: Dict[Any, bool],
                           quantities: Mapping[Any, Any], consumed: set,
                           as_of: str, level: int, max_depth: int,
-                          result: Dict[str, Any]) -> None:
+                          result: Dict[str, Any],
+                          resolver: Optional[EffectivityResolver] = None,
+                          context: Optional[Dict[str, Any]] = None) -> None:
         if level > max_depth:
             raise ItemStructureSelectError(
                 f'选择深度超过 {max_depth} 层，疑似结构异常',
@@ -188,9 +207,37 @@ class ItemStructureSelectService:
         parent_role = self._fetch_item_role(structure.get('item_id'))
         base_qty = _to_decimal(structure.get('base_qty') or 1)
 
-        lines = [
-            line for line in self._fetch_lines(structure.get('id'))
-            if _covers(as_of, line.get('valid_from'), line.get('valid_to'))]
+        resolver = resolver or EffectivityResolver(self.ds)
+        eval_context = context or normalize_context(None, as_of)
+        raw_lines = self._fetch_lines(structure.get('id'))
+        try:
+            evaluated = resolver.evaluate_lines(raw_lines, eval_context)
+        except EffectivityError as e:
+            raise ItemStructureSelectError(
+                str(e), rule=e.code,
+                field_name=e.field_name or 'structure_id') from e
+
+        active_ids = set()
+        for item in evaluated['lines']:
+            if item['included']:
+                active_ids.add(item['line_id'])
+                continue
+            for warning in item.get('warnings') or []:
+                if warning.get('code') != REASON_CONTEXT_MISSING:
+                    continue
+                line_no = item.get('line_no')
+                line_key = f'{key_prefix}.L{int(line_no or 0):04d}' \
+                    if key_prefix else f'L{int(line_no or 0):04d}'
+                result['warnings'].append({
+                    'rule': warning.get('code'),
+                    'component_key': line_key,
+                    'line_no': line_no,
+                    'component_item_id': item.get('component_item_id'),
+                    'effectivity_type': warning.get('effectivity_type'),
+                    'message': warning.get('message'),
+                })
+        lines = [line for line in raw_lines
+                 if line.get('id') in active_ids]
 
         judged: List[Dict[str, Any]] = []
         for line in lines:
@@ -230,7 +277,7 @@ class ItemStructureSelectService:
             if item['role'] == 'option_class':
                 child = self._find_active_structure(
                     component_id, structure.get('usage'),
-                    structure.get('alternative_no'), as_of)
+                    structure.get('alternative_no'), as_of, resolver=resolver)
                 if not child:
                     raise ItemStructureSelectError(
                         f'选项类物料 {component_id} 没有生效结构，无法解析其子项',
@@ -248,7 +295,9 @@ class ItemStructureSelectService:
                     as_of=as_of,
                     level=level + 1,
                     max_depth=max_depth,
-                    result=result)
+                    result=result,
+                    resolver=resolver,
+                    context=eval_context)
                 continue
 
             warning = self._component_warning(line, item['key'])
@@ -444,24 +493,14 @@ class ItemStructureSelectService:
 
     def _find_active_structure(self, item_id: Any, usage: Any,
                                alternative_no: Any,
-                               as_of: str) -> Optional[Dict[str, Any]]:
+                               as_of: str,
+                               resolver: Optional[EffectivityResolver] = None
+                               ) -> Optional[Dict[str, Any]]:
+        resolver = resolver or EffectivityResolver(self.ds)
         try:
-            rows = self.ds.query(
-                "SELECT id, item_id, usage, alternative_no, revision, status, "
-                "base_qty, min_select, max_select, valid_from, valid_to "
-                f"FROM {_STRUCTURE_TABLE} "
-                "WHERE item_id = ? AND usage = ? AND alternative_no = ? "
-                "AND status = 'active' ORDER BY valid_from DESC, id DESC",
-                [item_id, usage, alternative_no])
-        except Exception as e:
-            logger.warning(f'[item_structure_select] 解析生效结构失败: {e}')
-            raise
-        matched = [row for row in (rows or [])
-                   if _covers(as_of, row.get('valid_from'), row.get('valid_to'))]
-        if len(matched) > 1:
+            return resolver.find_active_structure(
+                item_id, usage, alternative_no, as_of)
+        except EffectivityError as e:
             raise ItemStructureSelectError(
-                f'物料 {item_id} 在 {as_of} 命中 {len(matched)} 个生效结构版本，'
-                '生效区间重叠（数据异常）',
-                rule='item_structure_version_ambiguous',
-                field_name='structure_id')
-        return matched[0] if matched else None
+                str(e), rule=e.code,
+                field_name=e.field_name or 'structure_id') from e

@@ -16,8 +16,8 @@ PYTHON_BIN="${PYTHON_BIN:-python3}"
 BACKUP_OPS="${APP_DIR}/tools/lib/backup_ops.py"
 TOPOLOGY_ENV="${BACKUP_ENV:-production}"
 
-# 公共 helper: 后端分派 / pg_ops CLI（唯一入口）
-source "${SCRIPT_DIR}/lib/pg_ops_common.sh"
+# 公共 helper: 后端分派 / db_ops CLI（唯一入口）
+source "${SCRIPT_DIR}/lib/db_ops_common.sh"
 
 # [A9] 环境事实（备份目录/异地目录/状态目录/DB 路径/后端）统一来自拓扑
 if command -v "$PYTHON_BIN" >/dev/null 2>&1 && [[ -f "$BACKUP_OPS" ]]; then
@@ -209,7 +209,7 @@ backup_database_pg() {
     vlog "开始备份 PostgreSQL 数据库 (backend=pg)"
 
     local result=""
-    if ! result=$(pg_ops_cli backup --output "$db_backup_path" 2>&1); then
+    if ! result=$(db_ops_cli backup --output "$db_backup_path" 2>&1); then
         log_error "PostgreSQL 备份失败: $result"
         return 1
     fi

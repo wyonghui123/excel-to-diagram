@@ -108,17 +108,9 @@ class BOFramework:
     """
 
     def __init__(self, data_source=None):
-        import os as _os
-        # [DECORATIVE] v3.18 P0: 优先尊重 SQLITE_DB_PATH / ARCH_DB_PATH 环境变量
+        # [DECORATIVE] v3.18 P0: get_meta_db_path() 已优先读取 SQLITE_DB_PATH / ARCH_DB_PATH
         # (test.py 创建的 snapshot DB 通过该环境变量指定, 之前被忽略)
-        env_db_path = (
-            _os.environ.get('SQLITE_DB_PATH')
-            or _os.environ.get('ARCH_DB_PATH')
-        )
-        if env_db_path:
-            default_db_path = env_db_path
-        else:
-            default_db_path = get_meta_db_path()
+        default_db_path = get_meta_db_path()
         self._data_source = data_source or get_data_source('sqlite', database=default_db_path)
         self._interceptors: List[Interceptor] = []
         self._user_context: Dict[str, Any] = {}

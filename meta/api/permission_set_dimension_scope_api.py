@@ -413,12 +413,7 @@ def _get_db_path(ds=None):
         if db_path:
             return db_path
     # fallback: 环境变量或默认路径
-    import os as _os
-    return (
-        _os.environ.get('SQLITE_DB_PATH')
-        or _os.environ.get('ARCH_DB_PATH')
-        or get_meta_db_path()
-    )
+    return get_meta_db_path()
 
 
 def admin_required(f):

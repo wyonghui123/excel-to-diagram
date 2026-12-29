@@ -1,0 +1,143 @@
+# 测试套件 PG 适配复盘（2026-12-28）
+
+> 状态：已完成
+> 日期：2026-12-28
+> 关联文档：
+> - [全量测试套件 PG 适配改造清单（基础设施 → 写法 → 套件）](./plan-full-suite-pg-adaptation-2026-12-18.md)（执行真源，§11 批记录 / §12 变更记录）
+> - [P2 待办池剩余 58 文件交接单](./handover-p2-remaining-pool-2026-12-28.md)
+> - [Spec：PostgreSQL + RLS FORCE 迁移与租户护栏收敛（路线 B）](./spec.md)
+
+## 1. 复盘目标与判定口径
+
+目标：回答「额外支持 PG 的测试用例适配整体做到哪一步、质量如何、下一步做什么」。
+
+判定口径（唯一真源：`meta/core/db_backends.py`）：
+
+- **文件级**：`meta/tests/**/test_*.py` 共 **1854** 个。
+- **纳入白名单**：文件登记在 `TEST_READY_FILES['pg']`，表示 SQLite 基线绿且 PG 侧全绿（或其中 SQLite 专有用例已逐条登记 skip）。
+- **SQLITE_ONLY_TESTS**：用例级登记（`test` / `reason` / `removal_phase`），PG 下显式 skip，记录技术债去向。
+- **SQLITE_ONLY_SCAFFOLDS**：脚手架级登记（18 条），旧 SQLite 专用脚手架按 D-3 显式拒绝。
+- **豁免前缀**：`e2e` / `performance` / `bo_action` 等不在双后端口径内的目录。
+
+## 2. 成果数字（截至批 122，commit `ce8dcdd`）
+
+| 指标 | 数值 | 说明 |
+|---|---|---|
+| 测试文件总数 | 1854 | `meta/tests/**/test_*.py` |
+| PG 白名单（`TEST_READY_FILES['pg']`） | **1741** | 覆盖率 93.9%；其中 487 文件含局部 sqlite-only 用例，10 个属豁免前缀 |
+| `SQLITE_ONLY_TESTS` | **2449** | 用例级登记（含迁移/文件直连/开发库依赖等） |
+| `SQLITE_ONLY_SCAFFOLDS` | 18 | 脚手架级拒绝 |
+| 仅 sqlite-only 文件（整文件登记） | 26 | 文件级不在白名单，PG 侧全部 skip |
+| 豁免前缀文件 | 33 | e2e/performance/bo_action 减去已入白名单 10 个 |
+| 待办池剩余 | 54 | 53 个已复判 ★（归因剔除）+ `test_db_support.py`（helper，非测试用例） |
+
+批 119 → 批 122 增量：`TEST_READY_FILES['pg']` 1736 → **1741**（+5 文件），`SQLITE_ONLY_TESTS` 2446 → **2449**（+3 条）。
+
+## 3. 四条主线
+
+1. **PG 侧基础设施**：`PostgreSQLAdapter`（布尔 0/1 改写、参数类型归一、`information_schema` 元数据缓存与失效、JSONB/文本兼容）、租户严格守卫、PG 参考种子 `pg_reference_seed.json` + `--check` 漂移自检、克隆窗口 `statement_timeout` 放宽、schema 双基线（`generated_schema.sql` / `generated_schema_pg.sql`）。
+2. **测试写法改造**：`make_ds` 后端无关化、替身补齐 `tenant_id` / `dialect` / `information_schema` 分支、`P2_NO_SESSION_TENANT` 模块级 opt-out、`system_scope` / `tenant_scope` 夹具、JSONB 返回值归一文本、日期断言 `[:10]` 归一。
+3. **批量纳白**：按目录/文件池分批「SQLite 基线 → PG 试跑 → 双绿登记」；平台期后转入待办池复判（批 116–122），对剩余文件做测试侧漂移修复或归因剔除。
+4. **登记与门禁**：`lint_tests.py --sqlite-patterns`（含 `unregistered-new-test` 新门禁）、pre-commit 校验、`gen_pg_reference_seed.py --check`、CI `backend-pg`（5 个核心租户/契约文件）与 `backend-pg-strict` 观察 job。
+
+## 4. 踩坑与教训
+
+- **布尔列同名冲突（批 109 / 115 / 122）**：`is_active` 等列在不同表里既有 BOOLEAN 又有 INTEGER。全局「同名非布尔即剔除」会屏蔽 boolean 表的改写，于是引入按 SQL 引用表的表级判定；但表级判定此前只 `add` 不 `discard`，且 `_pg_table_types` 会把过期快照中的缺表缓存成 `{}`（表克隆走管理连接直连，不经过 `adapter.execute` 的 DDL 失效），最终导致批 122 `doc_flow_lookup.is_active`（INTEGER）被改写为 `= FALSE` 报 `integer = boolean`。本次已修（见 §6）。
+- **租户守卫方言别名（本次修）**：`_probe_column_exists` 只认 `postgresql` / `pg`，`dialect='postgres'` 会回退 SQLite `PRAGMA`，在 PG 连接上直接报错。
+- **会话种子与无上下文用例（批 84）**：`P2_SESSION_SEED=1` 会预绑定 `tenant_scope(1)`，无租户上下文用例需模块级 `P2_NO_SESSION_TENANT` 显式退出。
+- **超时与冷 seed（批 108）**：`.platform_seed_cache` 冷启动可触发 600s 卡死守卫；长超时复判需单文件独跑，避免并发放大。
+- **陈旧候选（批 102 / 116+）**：跨会话删除/迁移会造成候选文件消失，复判前先做存在性核查；工具类脚本型测试（直连 dev 库 / 依赖开发数据）归因剔除，不硬改。
+- **测试入口纪律**：统一 `scripts/test_entry.py`，先 `mkdir -p test_temp`；`--json` 传入的文件名会再拼 `test_temp/` 前缀；SQLite 与 PG 环境变量集合不同，跑前务必清理对方残留变量。
+
+## 5. 遗留风险与 Backlog
+
+> 2026-12-28 补充盘点（DB 中性化 + 新增测试合规）见 §8；正式要求已细化进 [spec.md](./spec.md) §3.10 #17–#23、§3.11.2、§3.12.1，本节不重复登记。
+
+| 优先级 | 项 | 说明 |
+|---|---|---|
+| P0（本次已执行） | 布尔改写表级 `discard` + 过期 schema 快照刷新 | 生产侧 `meta/core/sql_adapters.py`，附契约单测 |
+| P0（本次已执行） | 租户守卫 `'postgres'` 方言别名 | 生产侧 `meta/core/tenant_sql_guard.py`，附单测 |
+| P1 | 51 个 ★ 文件定性 | 已复判但均归因剔除（evaluation_plan 漂移 / schema 元模型漂移 / ON CONFLICT 不兼容 / 守卫分层漂移 / 开发库数据依赖 / 缺失脚本）；建议逐类开专项或正式标注「不纳入 PG 口径」，避免长期挂在待办池 |
+| P1 | `SQLITE_ONLY_TESTS` 2449 条债治理 | 按 `removal_phase` 聚合（迁移直连 / 文件系统模板库 / `:memory:` 手写 DDL / 开发库依赖），分批转 `make_ds` 或随对应模块退役 |
+| P2 | CI 扩面 | `backend-pg` 目前仅跑 5 个核心文件；白名单 1741 文件未在 CI 常态回归，建议按目录抽样或夜间全量 |
+| P2 | 批 122 `doc_flow_lookup` 测试侧绕回 | 生产修复落地后，可将 `test_rule_package_delivery_service.py` 中「查列值判定」恢复为原 `is_active = 0` 断言（需在 PG 终验通过后） |
+| P3 | 复用测试替身漂移清理 | `test_db_support.py::_AdapterCompatConnection._pg_bool_column_names` 仍为独立全局实现（无表级判定），后续按需收敛到 adapter 单点 |
+
+## 6. 本次执行记录（2026-12-28）
+
+### 6.1 生产侧修复
+
+1. `meta/core/sql_adapters.py::_pg_bool_columns_for_sql`：表级判定由「只增」改为「按引用表真实列类型增删」——已知全布尔列 `add`，已知非布尔列 `discard`，避免过期全局集合或同名 boolean 列误改写 INTEGER 列。
+2. `meta/core/sql_adapters.py::_pg_table_types`：元数据快照缺表时（克隆走管理连接直连，不触发 `adapter.execute` 的 DDL 失效）失效 `_schema_meta_cache` / `_pg_col_types_cache` / `_bool_col_names` 并重载一次；新增重入保护 `_pg_meta_refreshing`。
+3. `meta/core/tenant_sql_guard.py::_probe_column_exists`：方言判定补 `'postgres'` 别名，统一走 `information_schema.columns`。
+
+### 6.2 测试与验证
+
+- 新增契约单测：
+  - `meta/tests/service/sql/test_pg_adapter_dialect.py`：表级非布尔列剔除、过期快照刷新且二次命中缓存。
+  - `meta/tests/service/tenant/test_tenant_guard_strict.py`：`dialect='postgres'` 走 `information_schema`。
+- 顺带修复同文件既有测试漂移：两处「避免布尔探针插入执行序列」由失效属性 `_bool_col_names` 改为 `_schema_meta_cache = {'_bool_col_names': set()}`；两处参数断言对齐 `_stringify_int_params`（整型参数转字符串）。
+- 验证结果：
+  - `lint_tests.py --changed --baseline meta/tests/lint_baseline.json --fail-on medium --sqlite-patterns`：high=0 / medium=0 / low=0，门禁通过。
+  - SQLite 基线：`test_pg_adapter_dialect.py` + `test_tenant_guard_strict.py` **41 passed**。
+  - PG 终验：同两文件 **41 passed**（`meta_test`，`P2_SESSION_SEED=1`）。
+
+## 7. 结论
+
+PG 适配在文件级已覆盖 93.9%（1741/1854），剩余项均已定性或登记为显式技术债；本次修复了两处生产侧隐患（布尔改写表级判定/元数据过期、租户守卫方言别名）并补齐契约单测。后续工作重心从「批量纳白」转向「债治理与 CI 扩面」。
+
+---
+
+## 8. 补充：DB 中性化与新增测试合规缺口（2026-12-28）
+
+> 方法：重读本复盘与 [plan §10](./plan-full-suite-pg-adaptation-2026-12-18.md)，对当前代码做静态盘点，并对照行业机制（Django DatabaseFeatures、SQLAlchemy/Alembic 方言一致性套件、sqlglot/sqlfluff、Testcontainers、CI service matrix）。**正式要求以 [spec.md](./spec.md) §3.10 #17–#23 / §3.11.2 / §3.12.1 为准**，本节仅保留盘点证据与优先级。
+
+### 8.1 DB 中性化（接入新 DB 的效率）
+
+| # | 缺口（证据） | 影响 | 补充方向 |
+|---|---|---|---|
+| G-1 | 存在两套 PG 方言实现：生产 `PostgreSQLAdapter` 与测试 `_AdapterCompatConnection`（约 500 行 PG 专属改写：布尔/日期归一、`PRAGMA`→`information_schema`、`sqlite_master` 兼容视图、`INSERT OR IGNORE`、触发器、DDL/索引/FK 改写） | 新 DB 需写第三套兼容层或重构；两套实现已发生漂移（本次只修了生产侧） | 抽共享方言兼容模块，生产适配器与测试兼容层共用；兼容层只保留 sqlite3 API 形状 |
+| G-2 | 后端分派残留硬编码：`datasource.create_runtime_data_source` 的 `if backend == PG ... else sqlite`（未知后端静默降级）；`test_db_support._ds_redirect_hook` 直接 import `pg_test_provider`；`conftest.py` session seed 按 `!= BACKEND_PG` 判断；`MySQLAdapter` 有类无 profile/provider/迁移/CI | 新后端行为不可预测，需改散落核心代码 | `BackendSpec` 注册表统一绑定 adapter/provider/schema/migration/seed/readiness/CI；未知后端 fail-fast；契约测试遍历注册表 |
+| G-3 | 迁移契约只认 PG：`migration_policy` 必需函数写死 `('migrate', 'migrate_pg')`；721 个 Python 迁移中 121 个有 `migrate_pg`，其余靠 PG 基线快照 | 新后端需重做基线快照，且后续迁移漏写钩子不会被策略发现 | 必需迁移函数集由注册表派生；新迁移优先可移植 `migrate(ds)`；CI 全新实例从 YAML + 基线 + 迁移 + 种子重建 |
+| G-4 | schema/seed/readiness 为 PG 专用资产：`schema_generator` 硬编码 `is_postgres` 与 PG/SQLite 类型映射；`generated_schema_pg.sql`、`pg_readiness_report`、`sync_schema --source postgresql`、`pg_reference_seed.json` 单后端 | 接第三 DB 需改生成器核心、再造 readiness 与种子 | 类型映射数据化入注册表；`backend_readiness_report --backend X` 通用化；种子 = 逻辑源 + 每后端 loader + 跨后端一致性校验（表/行数/关键列 checksum） |
+| G-5 | `TestProvider` 接口是隐式约定：`get_provider()` 按模块名约定动态 import，契约测试只校验 6 个 hook，其余 `getattr` 可选回退 | 新 provider 缺实现要运行到具体路径才暴露 | 显式 Protocol/ABC + provider 一致性套件（隔离、seed 克隆独立、cleanup 幂等、禁直连驱动、失败路径） |
+| G-6 | 方言字符串分支散落：`meta/core|services|api` 仍有 10 处 `dialect ==/in '...'` 比较（本次修 `tenant_sql_guard` 别名即同类） | 新后端需逐处补字符串，易漏 | 统一 `normalize_dialect()`/`Dialect` 能力对象；新增字面量分支棘轮（白名单除外） |
+| G-7 | CI/本地供给未模板化：`backend-pg` 仅固定 5 文件且直调 pytest；新后端需手改 workflow/脚本 | 接入成本高、无法复用 | reusable workflow + 从注册表生成 matrix；Testcontainers 类本地/CI 供给并锁定生产同大版本 |
+
+### 8.2 新增测试“自然合规”
+
+| # | 缺口（证据） | 影响 | 补充方向 |
+|---|---|---|---|
+| N-1 | **CI 未开 `--sqlite-patterns`**：pre-commit 带了，但 `lint.yml` 的 changed/full lint 与测试模板 DoD 命令都没带 | 绕过 pre-commit 的提交可落地 SQLite 专属写法 | CI changed/full lint 均启用 `--sqlite-patterns`；模板 DoD 同步 |
+| N-2 | 模式面窄（7 条）且 `ALLOW_SQLITE_SYNTAX` 仅子串判断，不要求原因/owner/移除阶段/登记一致（已有 20 文件使用） | 逃生口无成本，债不可追踪 | 扩充模式（`IFNULL`/`strftime`/`INSERT OR REPLACE`/`GROUP_CONCAT` 等）；豁免头强制元数据并与登记一致；`SQLITE_ONLY_TESTS`/`SCAFFOLDS`/豁免文件数只降不升棘轮 |
+| N-3 | 登记是自声明，CI 从不运行新登记文件：`unregistered-new-test` 只要求加入 `TEST_READY_FILES['pg']`，但 PG job 仅跑 5 个固定文件；已登记文件内新增用例更完全绕过 PG CI | “已 PG 就绪”无法被验证，易假绿 | changed-test job 对新增/修改的测试文件实际跑全部 supported 测试后端；全量放夜间/分片；登记仅作元数据，执行通过才是准入 |
+| N-4 | 模板未教双后端写法：`test_file_template.py.tpl` 无中性夹具/禁直连/登记说明 | 照模板写的新测试不天然合规 | 模板展示 `db`/`make_ds`/`new_compat_conn` 用法与禁止项；DoD 含 lint + 登记；禁 `sqlite3` import（banned-api 风格） |
+| N-5 | 兼容层/差异表可能假通过：`TEST_COMPAT_OBJECTS`（6 项，如 `sqlite_master` 视图）兜住 SQLite 风格查询；`PG_TEST_COMPAT=0` 仅观察 job；`DIALECT_DIFFS` 18 条只按 sqlite/pg 两键声明 | 新测试可依赖兼容对象；新后端无差异声明契约 | 新/改测试在 strict 模式下运行；禁止新增依赖 compat 对象；`DIALECT_DIFFS` 按后端能力矩阵声明并加覆盖契约；用例级排除逐步迁 `@pytest.mark.backend_only(reason, removal_phase)` |
+| N-6 | 原始 SQL 可移植性缺语义检查：正则只查表层特征，`IFNULL` 等经适配器改写后 PG 能过、第三后端会挂；种子数据也可能跨后端不一致 | 新用例换后端才暴露 | 对新增/修改 SQL 做方言感知解析/lint（sqlglot/sqlfluff，注意 sqlglot 是 transpiler 非完整语义校验器）；种子跨后端一致性校验；session seed/隔离策略按能力分派并统一超时指引 |
+
+### 8.3 行业机制映射
+
+| 行业机制 | 做法 | 本仓映射 |
+|---|---|---|
+| Django 能力标志 | `DatabaseFeatures.supports_*` + `skipUnlessDBFeature`，测试不写 `if backend ==`；tox 分后端矩阵 | 能力矩阵替代 `is_pg_backend`/中心化 skip 清单；每后端 CI 矩阵 |
+| SQLAlchemy / Alembic 方言一致性套件 | 第三方方言必须通过共享 compliance suite 并声明不支持项 | 新后端准入套件：provider 契约 + 租户隔离 + 迁移/建表/种子 + 适配器方言 + readiness，全绿才 `supported` |
+| sqlglot / sqlfluff | 方言感知解析、lint、转译 | 逐步用 AST 改写替代脆弱正则；CI 对新增/修改 SQL 做多方言解析检查 |
+| Testcontainers / 服务容器 | 测试拉起生产同大版本真实 DB；模板库克隆做快速隔离 | 本地/CI 统一 `--db X` 自动供给；session seed 优化通用化 |
+| 架构适应度函数 | import-linter / ruff banned-api / 自定义守卫 | 本仓已有分层守卫，增加“新增后端名分支/直连驱动/豁免头”棘轮 |
+
+### 8.4 优先级（正式条款见 spec）
+
+- **P0**：CI lint 启用 `--sqlite-patterns` + 模板 DoD；changed-test 双后端实际执行；未知后端 fail-fast、`_ds_redirect_hook`/session seed 去硬编码、方言归一 helper；豁免头强制元数据 + 只降不升棘轮。
+- **P1**：`BackendSpec` 注册表 + `TestProvider` Protocol/一致性套件；合并两套 PG 方言兼容实现；迁移钩子派生、类型映射数据化、种子一致性校验、通用 readiness；`DIALECT_DIFFS` 多后端覆盖契约与用例级 marker 迁移。
+- **P2**：新后端准入套件 + Testcontainers 化 CI 矩阵 + 夜间全量 PG；sqlglot/sqlfluff 方言感知 SQL lint/改写；`PG_TEST_COMPAT=0` 转阻塞并收缩 compat 对象；分片/模板库克隆通用化。
+
+### 8.5 行业参考
+
+- [Django Testing tools — skipUnlessDBFeature / database features](https://docs.djangoproject.com/en/2.1/topics/testing/tools/)
+- [Django Unit tests — tox database backends](https://docs.djangoproject.com/en/5.1/internals/contributing/writing-code/unit-tests/)
+- [SQLAlchemy 2.0 Changelog — dialect compliance test suite](https://docs.sqlalchemy.org/en/latest/changelog/changelog_20.html)
+- [Alembic Changelog — third-party dialect test suite](https://alembic.sqlalchemy.org/en/latest/changelog.html)
+- [sqlglot on PyPI](https://pypi.org/project/sqlglot/)
+- [sqlfluff on PyPI](https://pypi.org/project/sqlfluff/)
+- [pytest-testcontainers on PyPI](https://pypi.org/project/pytest-testcontainers/)
+- [Integration Tests in CI: Real Databases and Service Containers](https://kindatechnical.com/continuous-integration-continuous-deployment/docker-compose-for-integration-testing.html)

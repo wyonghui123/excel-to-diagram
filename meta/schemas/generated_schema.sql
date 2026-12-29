@@ -1,5 +1,5 @@
 -- 自动生成的 Schema
--- 生成时间: 2026-12-28 09:45:53.297189
+-- 生成时间: 2026-12-29 11:55:58.815075
 
 -- 应计规则: 假期应计规则（频率、授予量、基数、工龄分档、折算、年度上限）
 CREATE TABLE IF NOT EXISTS absence_accrual_rules (
@@ -22,26 +22,6 @@ CREATE TABLE IF NOT EXISTS absence_accrual_rules (
     updated_at DATETIME,
     tenant_id INTEGER NOT NULL DEFAULT 1,
     uid TEXT(40),
-    FOREIGN KEY (org_id) REFERENCES orgs(id)
-)
-
--- 请假证明: 请假证明材料要求与提交状态
-CREATE TABLE IF NOT EXISTS absence_certifications (
-    created_by VARCHAR(200),
-    updated_by VARCHAR(200),
-    id INTEGER PRIMARY KEY AUTOINCREMENT,
-    request_id INTEGER NOT NULL,
-    is_required INTEGER NOT NULL DEFAULT 1,
-    due_date DATETIME,
-    document_id INTEGER,
-    status VARCHAR(16) NOT NULL DEFAULT 'PENDING' CHECK (status IN ('PENDING', 'SUBMITTED', 'OVERDUE', 'WAIVED')),
-    org_id INTEGER,
-    created_at DATETIME,
-    updated_at DATETIME,
-    tenant_id INTEGER NOT NULL DEFAULT 1,
-    uid TEXT(40),
-    FOREIGN KEY (request_id) REFERENCES absence_requests(id),
-    FOREIGN KEY (document_id) REFERENCES person_documents(id),
     FOREIGN KEY (org_id) REFERENCES orgs(id)
 )
 
@@ -146,36 +126,6 @@ CREATE TABLE IF NOT EXISTS absence_reasons (
     FOREIGN KEY (org_id) REFERENCES orgs(id)
 )
 
--- 请假申请: 请假申请单（明细按日拆分，总量为明细汇总）
-CREATE TABLE IF NOT EXISTS absence_requests (
-    created_by VARCHAR(200),
-    updated_by VARCHAR(200),
-    id INTEGER PRIMARY KEY AUTOINCREMENT,
-    employee_id INTEGER NOT NULL,
-    absence_type_id INTEGER NOT NULL,
-    plan_id INTEGER,
-    start_at DATETIME NOT NULL,
-    end_at DATETIME NOT NULL,
-    total_quantity REAL NOT NULL,
-    unit VARCHAR(16) NOT NULL CHECK (unit IN ('DAY', 'HOUR')),
-    reason_id INTEGER,
-    reason VARCHAR(500),
-    approver_id INTEGER,
-    approved_at DATETIME,
-    org_id INTEGER,
-    status VARCHAR(16) NOT NULL CHECK (status IN ('draft', 'submitted', 'approved', 'rejected', 'cancelled')),
-    created_at DATETIME,
-    updated_at DATETIME,
-    tenant_id INTEGER NOT NULL DEFAULT 1,
-    uid TEXT(40),
-    FOREIGN KEY (employee_id) REFERENCES employees(id),
-    FOREIGN KEY (absence_type_id) REFERENCES absence_types(id),
-    FOREIGN KEY (plan_id) REFERENCES absence_plans(id),
-    FOREIGN KEY (reason_id) REFERENCES absence_reasons(id),
-    FOREIGN KEY (approver_id) REFERENCES employees(id),
-    FOREIGN KEY (org_id) REFERENCES orgs(id)
-)
-
 -- 请假按日明细: 请假申请的按日明细（逐日数量与日期类型）
 CREATE TABLE IF NOT EXISTS absence_request_days (
     created_by VARCHAR(200),
@@ -221,41 +171,6 @@ CREATE TABLE IF NOT EXISTS absence_types (
     tenant_id INTEGER NOT NULL DEFAULT 1,
     uid TEXT(40),
     UNIQUE (tenant_id, code),
-    FOREIGN KEY (org_id) REFERENCES orgs(id)
-)
-
--- 活动: 客户/供应商活动（拜访、电话、邮件、会议等）
-CREATE TABLE IF NOT EXISTS activities (
-    created_at DATETIME,
-    created_by VARCHAR(200),
-    updated_by VARCHAR(200),
-    id INTEGER PRIMARY KEY AUTOINCREMENT,
-    activity_no VARCHAR(32) NOT NULL,
-    activity_type VARCHAR(20) NOT NULL,
-    subject VARCHAR(200) NOT NULL,
-    content TEXT,
-    scheduled_at DATETIME,
-    occurred_at DATETIME,
-    duration_min INTEGER,
-    direction VARCHAR(20),
-    result VARCHAR(200),
-    next_step TEXT,
-    lead_id INTEGER,
-    opportunity_id INTEGER,
-    contact_id INTEGER,
-    account_id INTEGER,
-    case_id INTEGER,
-    owner_user_id INTEGER,
-    org_id INTEGER,
-    status VARCHAR(20) NOT NULL DEFAULT 'planned',
-    tenant_id INTEGER NOT NULL DEFAULT 1,
-    UNIQUE (tenant_id, activity_no),
-    FOREIGN KEY (lead_id) REFERENCES crm_leads(id),
-    FOREIGN KEY (opportunity_id) REFERENCES crm_opportunities(id),
-    FOREIGN KEY (contact_id) REFERENCES contacts(id),
-    FOREIGN KEY (account_id) REFERENCES customer_accounts(id),
-    FOREIGN KEY (case_id) REFERENCES cases(id),
-    FOREIGN KEY (owner_user_id) REFERENCES employees(id),
     FOREIGN KEY (org_id) REFERENCES orgs(id)
 )
 
@@ -344,62 +259,6 @@ CREATE TABLE IF NOT EXISTS alert_type_profiles (
     created_at DATETIME,
     tenant_id INTEGER NOT NULL DEFAULT 1,
     UNIQUE (tenant_id, alert_type)
-)
-
--- 分摊结果: 分摊结果留痕——头记待摊总额、行记各行摊得额，含来源单据与分摊规则
-CREATE TABLE IF NOT EXISTS allocation_results (
-    created_by VARCHAR(200),
-    updated_by VARCHAR(200),
-    id INTEGER PRIMARY KEY AUTOINCREMENT,
-    code VARCHAR(50) NOT NULL,
-    document_type VARCHAR(50) NOT NULL,
-    document_id INTEGER NOT NULL,
-    document_line_id INTEGER,
-    parent_id INTEGER NOT NULL,
-    level VARCHAR(200) NOT NULL CHECK (level IN ('header', 'line')),
-    sequence INTEGER NOT NULL DEFAULT 0,
-    amount REAL NOT NULL,
-    net_amount REAL NOT NULL,
-    currency VARCHAR(10) DEFAULT 'CNY',
-    sign VARCHAR(200) NOT NULL DEFAULT '+' CHECK (sign IN ('+', '-')),
-    allocation_rule_id INTEGER NOT NULL,
-    allocation_basis VARCHAR(200) NOT NULL CHECK (allocation_basis IN ('equal', 'value', 'quantity', 'weight', 'volume', 'manual')),
-    allocation_basis_field VARCHAR(100),
-    group_by VARCHAR(100),
-    rounding VARCHAR(20) CHECK (rounding IN ('none', 'round', 'ceil', 'floor')),
-    floor_value REAL,
-    origin VARCHAR(200) NOT NULL DEFAULT 'unplanned' CHECK (origin IN ('planned', 'unplanned')),
-    charge_source VARCHAR(50),
-    source_document_type VARCHAR(50),
-    source_document_id INTEGER,
-    target VARCHAR(20) CHECK (target IN ('cost', 'expense')),
-    status VARCHAR(200) NOT NULL DEFAULT 'active' CHECK (status IN ('active', 'invalid')),
-    created_at DATETIME,
-    updated_at DATETIME,
-    tenant_id INTEGER NOT NULL DEFAULT 1,
-    uid TEXT(40),
-    UNIQUE (tenant_id, code),
-    FOREIGN KEY (allocation_rule_id) REFERENCES allocation_rules(id)
-)
-
--- 分摊规则: 分摊规则——把一个金额按配置基数摊到多行（1→N）
-CREATE TABLE IF NOT EXISTS allocation_rules (
-    created_by VARCHAR(200),
-    updated_by VARCHAR(200),
-    id INTEGER PRIMARY KEY AUTOINCREMENT,
-    code VARCHAR(50) NOT NULL,
-    name VARCHAR(100) NOT NULL,
-    basis VARCHAR(200) NOT NULL DEFAULT 'equal' CHECK (basis IN ('equal', 'value', 'quantity', 'weight', 'volume', 'manual')),
-    manual_factor REAL,
-    group_by VARCHAR(100),
-    rounding VARCHAR(20) CHECK (rounding IN ('none', 'round', 'ceil', 'floor')),
-    floor REAL,
-    target VARCHAR(200) NOT NULL DEFAULT 'cost' CHECK (target IN ('cost', 'expense')),
-    description TEXT,
-    created_at DATETIME,
-    updated_at DATETIME,
-    tenant_id INTEGER NOT NULL DEFAULT 1,
-    UNIQUE (tenant_id, code)
 )
 
 -- 备注信息: 为架构对象添加的业务备注信息，支持一个对象关联多条备注。
@@ -672,33 +531,6 @@ CREATE TABLE IF NOT EXISTS attendance_daily_results (
     FOREIGN KEY (org_id) REFERENCES orgs(id)
 )
 
--- 考勤异常申诉: 考勤异常（迟到 / 早退）申诉单（审批通过后当日该类异常整类免罚并重算日结果）
-CREATE TABLE IF NOT EXISTS attendance_exception_appeals (
-    created_by VARCHAR(200),
-    updated_by VARCHAR(200),
-    id INTEGER PRIMARY KEY AUTOINCREMENT,
-    employee_id INTEGER NOT NULL,
-    work_date DATETIME NOT NULL,
-    exception_type VARCHAR(16) NOT NULL CHECK (exception_type IN ('LATE', 'EARLY')),
-    group_id INTEGER,
-    reason VARCHAR(500) NOT NULL,
-    evidence_document_id INTEGER,
-    status VARCHAR(16) NOT NULL CHECK (status IN ('draft', 'submitted', 'approved', 'rejected', 'cancelled')),
-    approver_id INTEGER,
-    decided_at DATETIME,
-    decision_note VARCHAR(500),
-    org_id INTEGER,
-    created_at DATETIME,
-    updated_at DATETIME,
-    tenant_id INTEGER NOT NULL DEFAULT 1,
-    uid TEXT(40),
-    FOREIGN KEY (employee_id) REFERENCES employees(id),
-    FOREIGN KEY (group_id) REFERENCES attendance_groups(id),
-    FOREIGN KEY (approver_id) REFERENCES employees(id),
-    FOREIGN KEY (evidence_document_id) REFERENCES person_documents(id),
-    FOREIGN KEY (org_id) REFERENCES orgs(id)
-)
-
 -- 考勤组: 员工考勤组（类型、工时制度、默认班次、日历与打卡规则绑定）
 CREATE TABLE IF NOT EXISTS attendance_groups (
     created_by VARCHAR(200),
@@ -749,60 +581,6 @@ CREATE TABLE IF NOT EXISTS attendance_group_members (
     FOREIGN KEY (org_id) REFERENCES orgs(id)
 )
 
--- 补签申请: 缺卡补签申请单（审批通过后落人工打卡并重算日结果）
-CREATE TABLE IF NOT EXISTS attendance_makeup_requests (
-    created_by VARCHAR(200),
-    updated_by VARCHAR(200),
-    id INTEGER PRIMARY KEY AUTOINCREMENT,
-    employee_id INTEGER NOT NULL,
-    work_date DATETIME NOT NULL,
-    punch_type VARCHAR(16) NOT NULL CHECK (punch_type IN ('IN', 'OUT')),
-    requested_punch_time DATETIME NOT NULL,
-    group_id INTEGER,
-    duration_minutes INTEGER NOT NULL DEFAULT 0,
-    reason VARCHAR(500),
-    evidence_document_id INTEGER,
-    punch_record_id INTEGER,
-    status VARCHAR(16) NOT NULL CHECK (status IN ('draft', 'submitted', 'approved', 'rejected', 'cancelled')),
-    approver_id INTEGER,
-    decided_at DATETIME,
-    decision_note VARCHAR(500),
-    org_id INTEGER,
-    created_at DATETIME,
-    updated_at DATETIME,
-    tenant_id INTEGER NOT NULL DEFAULT 1,
-    uid TEXT(40),
-    FOREIGN KEY (employee_id) REFERENCES employees(id),
-    FOREIGN KEY (group_id) REFERENCES attendance_groups(id),
-    FOREIGN KEY (approver_id) REFERENCES employees(id),
-    FOREIGN KEY (evidence_document_id) REFERENCES person_documents(id),
-    FOREIGN KEY (punch_record_id) REFERENCES attendance_punch_records(id),
-    FOREIGN KEY (org_id) REFERENCES orgs(id)
-)
-
--- 薪资输入批次: 考勤薪资输入批次（周期、考勤组、版本、导出状态）
-CREATE TABLE IF NOT EXISTS attendance_payroll_inputs (
-    created_by VARCHAR(200),
-    updated_by VARCHAR(200),
-    id INTEGER PRIMARY KEY AUTOINCREMENT,
-    period_start DATETIME NOT NULL,
-    period_end DATETIME NOT NULL,
-    group_id INTEGER,
-    version INTEGER NOT NULL DEFAULT 1,
-    exported_at DATETIME,
-    exported_by INTEGER,
-    org_id INTEGER,
-    status VARCHAR(16) NOT NULL CHECK (status IN ('DRAFT', 'READY', 'EXPORTED')),
-    remark VARCHAR(2000),
-    warning_json TEXT,
-    created_at DATETIME,
-    updated_at DATETIME,
-    tenant_id INTEGER NOT NULL DEFAULT 1,
-    uid TEXT(40),
-    FOREIGN KEY (group_id) REFERENCES attendance_groups(id),
-    FOREIGN KEY (org_id) REFERENCES orgs(id)
-)
-
 -- 薪资输入明细: 薪资输入明细行（员工、薪资项、数量、单位、固定金额）
 CREATE TABLE IF NOT EXISTS attendance_payroll_input_lines (
     created_by VARCHAR(200),
@@ -826,37 +604,6 @@ CREATE TABLE IF NOT EXISTS attendance_payroll_input_lines (
     tenant_id INTEGER NOT NULL DEFAULT 1,
     uid TEXT(40),
     FOREIGN KEY (batch_id) REFERENCES attendance_payroll_inputs(id),
-    FOREIGN KEY (employee_id) REFERENCES employees(id),
-    FOREIGN KEY (org_id) REFERENCES orgs(id)
-)
-
--- 考勤周期汇总: 考勤周期关账快照（出勤天数、工时、异常次数、调休与加班上限预警）
-CREATE TABLE IF NOT EXISTS attendance_period_summaries (
-    created_by VARCHAR(200),
-    updated_by VARCHAR(200),
-    id INTEGER PRIMARY KEY AUTOINCREMENT,
-    employee_id INTEGER NOT NULL,
-    period_start DATETIME NOT NULL,
-    period_end DATETIME NOT NULL,
-    period_type VARCHAR(16) NOT NULL DEFAULT 'MONTHLY' CHECK (period_type IN ('MONTHLY', 'PAYROLL_PERIOD', 'CUSTOM')),
-    scheduled_days INTEGER NOT NULL DEFAULT 0,
-    attended_days INTEGER NOT NULL DEFAULT 0,
-    worked_minutes INTEGER NOT NULL DEFAULT 0,
-    ot_minutes INTEGER NOT NULL DEFAULT 0,
-    late_count INTEGER NOT NULL DEFAULT 0,
-    early_count INTEGER NOT NULL DEFAULT 0,
-    absent_days INTEGER NOT NULL DEFAULT 0,
-    leave_days REAL NOT NULL DEFAULT 0,
-    comp_time_earned INTEGER NOT NULL DEFAULT 0,
-    comp_time_used INTEGER NOT NULL DEFAULT 0,
-    is_ot_cap_exceeded INTEGER NOT NULL DEFAULT 0,
-    closed_at DATETIME,
-    org_id INTEGER,
-    status VARCHAR(16) NOT NULL CHECK (status IN ('OPEN', 'CLOSED', 'EXPORTED')),
-    created_at DATETIME,
-    updated_at DATETIME,
-    tenant_id INTEGER NOT NULL DEFAULT 1,
-    uid TEXT(40),
     FOREIGN KEY (employee_id) REFERENCES employees(id),
     FOREIGN KEY (org_id) REFERENCES orgs(id)
 )
@@ -937,35 +684,6 @@ CREATE TABLE IF NOT EXISTS attendance_punch_rules (
     FOREIGN KEY (org_id) REFERENCES orgs(id)
 )
 
--- 日排班: 员工逐日排班（班次、循环模式、计划时段与状态）
-CREATE TABLE IF NOT EXISTS attendance_schedules (
-    created_by VARCHAR(200),
-    updated_by VARCHAR(200),
-    id INTEGER PRIMARY KEY AUTOINCREMENT,
-    employee_id INTEGER NOT NULL,
-    work_date DATETIME NOT NULL,
-    group_id INTEGER NOT NULL,
-    shift_id INTEGER NOT NULL,
-    seq INTEGER NOT NULL DEFAULT 1,
-    pattern_id INTEGER,
-    planned_start DATETIME,
-    planned_end DATETIME,
-    break_minutes INTEGER NOT NULL DEFAULT 0,
-    source VARCHAR(16) NOT NULL DEFAULT 'PATTERN' CHECK (source IN ('PATTERN', 'MANUAL', 'TEMPLATE', 'IMPORT', 'SWAP')),
-    published_at DATETIME,
-    org_id INTEGER,
-    status VARCHAR(16) NOT NULL DEFAULT 'DRAFT' CHECK (status IN ('DRAFT', 'PUBLISHED', 'CANCELLED', 'COMPLETED')),
-    created_at DATETIME,
-    updated_at DATETIME,
-    tenant_id INTEGER NOT NULL DEFAULT 1,
-    uid TEXT(40),
-    FOREIGN KEY (employee_id) REFERENCES employees(id),
-    FOREIGN KEY (group_id) REFERENCES attendance_groups(id),
-    FOREIGN KEY (shift_id) REFERENCES shifts(id),
-    FOREIGN KEY (pattern_id) REFERENCES attendance_shift_patterns(id),
-    FOREIGN KEY (org_id) REFERENCES orgs(id)
-)
-
 -- 轮班模式: 考勤组轮班模式（循环天数、每日班次编排、生效区间）
 CREATE TABLE IF NOT EXISTS attendance_shift_patterns (
     created_by VARCHAR(200),
@@ -986,39 +704,6 @@ CREATE TABLE IF NOT EXISTS attendance_shift_patterns (
     tenant_id INTEGER NOT NULL DEFAULT 1,
     uid TEXT(40),
     FOREIGN KEY (group_id) REFERENCES attendance_groups(id),
-    FOREIGN KEY (org_id) REFERENCES orgs(id)
-)
-
--- 换班申请: 换班 / 开放班次申请单（审批通过后改写排班并标记 source=SWAP）
-CREATE TABLE IF NOT EXISTS attendance_shift_swaps (
-    created_by VARCHAR(200),
-    updated_by VARCHAR(200),
-    id INTEGER PRIMARY KEY AUTOINCREMENT,
-    request_type VARCHAR(16) NOT NULL DEFAULT 'SWAP' CHECK (request_type IN ('SWAP', 'OPEN')),
-    requester_employee_id INTEGER NOT NULL,
-    target_employee_id INTEGER,
-    work_date DATETIME NOT NULL,
-    shift_id INTEGER NOT NULL,
-    seq INTEGER NOT NULL DEFAULT 1,
-    source_schedule_id INTEGER NOT NULL,
-    target_schedule_id INTEGER,
-    reason VARCHAR(500),
-    status VARCHAR(16) NOT NULL CHECK (status IN ('draft', 'pending_peer', 'pending_approval', 'applied', 'rejected', 'cancelled')),
-    peer_confirmed_at DATETIME,
-    approver_id INTEGER,
-    approved_at DATETIME,
-    applied_at DATETIME,
-    org_id INTEGER,
-    created_at DATETIME,
-    updated_at DATETIME,
-    tenant_id INTEGER NOT NULL DEFAULT 1,
-    uid TEXT(40),
-    FOREIGN KEY (requester_employee_id) REFERENCES employees(id),
-    FOREIGN KEY (target_employee_id) REFERENCES employees(id),
-    FOREIGN KEY (source_schedule_id) REFERENCES attendance_schedules(id),
-    FOREIGN KEY (target_schedule_id) REFERENCES attendance_schedules(id),
-    FOREIGN KEY (shift_id) REFERENCES shifts(id),
-    FOREIGN KEY (approver_id) REFERENCES employees(id),
     FOREIGN KEY (org_id) REFERENCES orgs(id)
 )
 
@@ -1054,30 +739,6 @@ CREATE TABLE IF NOT EXISTS attendance_work_time_systems (
     tenant_id INTEGER NOT NULL DEFAULT 1,
     uid TEXT(40),
     FOREIGN KEY (org_id) REFERENCES orgs(id)
-)
-
--- 属性定义: 属性字典定义层——租户级/平台级可扩展属性的类型、值域与使用分级
-CREATE TABLE IF NOT EXISTS attribute_definitions (
-    created_by VARCHAR(200),
-    updated_by VARCHAR(200),
-    id INTEGER PRIMARY KEY AUTOINCREMENT,
-    tenant_id INTEGER NOT NULL DEFAULT 0,
-    code VARCHAR(60) NOT NULL,
-    name VARCHAR(100) NOT NULL,
-    data_type VARCHAR(20) NOT NULL DEFAULT 'string' CHECK (data_type IN ('string', 'number', 'integer', 'boolean', 'date', 'datetime')),
-    usage_class VARCHAR(20) NOT NULL DEFAULT 'descriptive' CHECK (usage_class IN ('descriptive', 'analytic', 'indexed', 'computed', 'referential', 'stateful', 'secured')),
-    value_domain_type VARCHAR(20) NOT NULL DEFAULT 'none' CHECK (value_domain_type IN ('none', 'list', 'table', 'range')),
-    value_domain_ref VARCHAR(200),
-    multi_value_flag INTEGER NOT NULL DEFAULT 0,
-    uom_code VARCHAR(30),
-    is_configurable INTEGER NOT NULL DEFAULT 0,
-    status VARCHAR(20) NOT NULL DEFAULT 'active' CHECK (status IN ('active', 'inactive', 'deprecated')),
-    revision INTEGER NOT NULL DEFAULT 1,
-    description TEXT,
-    origin VARCHAR(20) NOT NULL DEFAULT 'tenant',
-    source_package_code VARCHAR(128) NOT NULL DEFAULT '',
-    source_package_version VARCHAR(40) NOT NULL DEFAULT '',
-    created_at DATETIME
 )
 
 -- 属性适用范围: 属性适用范围——属性作用于哪些对象或物料分类，以及是否必填
@@ -1137,86 +798,6 @@ CREATE TABLE IF NOT EXISTS audit_logs (
     tenant_id INTEGER NOT NULL DEFAULT 1
 )
 
--- 自动化任务: 设备可执行指令（7 态，task_no 为对外幂等键）
-CREATE TABLE IF NOT EXISTS automation_tasks (
-    created_at DATETIME,
-    created_by VARCHAR(200),
-    updated_by VARCHAR(200),
-    id INTEGER PRIMARY KEY AUTOINCREMENT,
-    task_no VARCHAR(32) NOT NULL,
-    task_type VARCHAR(20) NOT NULL DEFAULT 'MOVE' CHECK (task_type IN ('MOVE', 'RETRIEVE', 'STORE', 'SORT', 'CHARGE', 'PROCESS', 'OTHER')),
-    equipment_id INTEGER,
-    external_system VARCHAR(40) CHECK (external_system IN ('WCS', 'MES', 'PLC', 'WMS', 'OTHER')),
-    external_ref VARCHAR(64),
-    status VARCHAR(16) NOT NULL DEFAULT 'created' CHECK (status IN ('created', 'dispatched', 'accepted', 'in_progress', 'completed', 'failed', 'cancelled')),
-    payload TEXT,
-    is_retryable INTEGER NOT NULL DEFAULT 0,
-    attempt_count INTEGER NOT NULL DEFAULT 0,
-    fail_reason_code VARCHAR(30),
-    dispatched_at DATETIME,
-    accepted_at DATETIME,
-    started_at DATETIME,
-    completed_at DATETIME,
-    source_ref VARCHAR(64),
-    note VARCHAR(500),
-    tenant_id INTEGER NOT NULL DEFAULT 1,
-    uid TEXT(40),
-    UNIQUE (tenant_id, task_no),
-    FOREIGN KEY (equipment_id) REFERENCES equipment(id)
-)
-
--- 背景调查: 背景调查报告与结论（事实记录）
-CREATE TABLE IF NOT EXISTS background_checks (
-    created_by VARCHAR(200),
-    updated_by VARCHAR(200),
-    id INTEGER PRIMARY KEY AUTOINCREMENT,
-    holder_party_id INTEGER NOT NULL,
-    compliance_code VARCHAR(64) NOT NULL,
-    provider VARCHAR(128),
-    status VARCHAR(16) DEFAULT 'requested' CHECK (status IN ('requested', 'in_progress', 'completed', 'cancelled')),
-    result VARCHAR(16) CHECK (result IN ('pass', 'conditional', 'fail')),
-    conditions VARCHAR(512),
-    requested_at DATETIME,
-    completed_at DATETIME,
-    valid_until DATETIME,
-    document_id INTEGER,
-    process_instance_id INTEGER,
-    remark VARCHAR(512),
-    created_at DATETIME,
-    updated_at DATETIME,
-    tenant_id INTEGER NOT NULL DEFAULT 1,
-    uid TEXT(40)
-)
-
--- 批次: 批次主数据——最小批次身份、生命周期、质量状态与单父亲来源
-CREATE TABLE IF NOT EXISTS batches (
-    created_by VARCHAR(200),
-    updated_by VARCHAR(200),
-    id INTEGER PRIMARY KEY AUTOINCREMENT,
-    batch_no VARCHAR(60) NOT NULL,
-    item_id INTEGER NOT NULL,
-    org_id INTEGER NOT NULL,
-    qty REAL NOT NULL,
-    qty_uom_id INTEGER NOT NULL,
-    parent_batch_id INTEGER,
-    status VARCHAR(20) NOT NULL DEFAULT 'planned' CHECK (status IN ('planned', 'in_process', 'closed')),
-    quality_status VARCHAR(20) NOT NULL DEFAULT 'unrestricted' CHECK (quality_status IN ('unrestricted', 'inspection', 'blocked')),
-    source VARCHAR(20) NOT NULL DEFAULT 'manual' CHECK (source IN ('production', 'purchase', 'manual', 'adjustment')),
-    produced_at DATETIME,
-    expiry_date DATETIME,
-    potency_pct REAL,
-    grade_code VARCHAR(20),
-    description VARCHAR(255),
-    created_at DATETIME,
-    updated_at DATETIME,
-    tenant_id INTEGER NOT NULL DEFAULT 1,
-    uid TEXT(40),
-    FOREIGN KEY (item_id) REFERENCES items(id),
-    FOREIGN KEY (org_id) REFERENCES orgs(id),
-    FOREIGN KEY (qty_uom_id) REFERENCES uoms(id),
-    FOREIGN KEY (parent_batch_id) REFERENCES batches(id)
-)
-
 -- 批次特性值: 批次特性值——按属性字典定义承载的类型化值（一行一列非空，多值用 seq 区分）
 CREATE TABLE IF NOT EXISTS batch_attribute_values (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -1252,6 +833,35 @@ CREATE TABLE IF NOT EXISTS batch_selection_policies (
     updated_at DATETIME,
     tenant_id INTEGER NOT NULL DEFAULT 1,
     UNIQUE (tenant_id, code)
+)
+
+-- 批次: 批次主数据——最小批次身份、生命周期、质量状态与单父亲来源
+CREATE TABLE IF NOT EXISTS batches (
+    created_by VARCHAR(200),
+    updated_by VARCHAR(200),
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    batch_no VARCHAR(60) NOT NULL,
+    item_id INTEGER NOT NULL,
+    org_id INTEGER NOT NULL,
+    qty REAL NOT NULL,
+    qty_uom_id INTEGER NOT NULL,
+    parent_batch_id INTEGER,
+    status VARCHAR(20) NOT NULL DEFAULT 'planned' CHECK (status IN ('planned', 'in_process', 'closed')),
+    quality_status VARCHAR(20) NOT NULL DEFAULT 'unrestricted' CHECK (quality_status IN ('unrestricted', 'inspection', 'blocked')),
+    source VARCHAR(20) NOT NULL DEFAULT 'manual' CHECK (source IN ('production', 'purchase', 'manual', 'adjustment')),
+    produced_at DATETIME,
+    expiry_date DATETIME,
+    potency_pct REAL,
+    grade_code VARCHAR(20),
+    description VARCHAR(255),
+    created_at DATETIME,
+    updated_at DATETIME,
+    tenant_id INTEGER NOT NULL DEFAULT 1,
+    uid TEXT(40),
+    FOREIGN KEY (item_id) REFERENCES items(id),
+    FOREIGN KEY (org_id) REFERENCES orgs(id),
+    FOREIGN KEY (qty_uom_id) REFERENCES uoms(id),
+    FOREIGN KEY (parent_batch_id) REFERENCES batches(id)
 )
 
 -- 福利缴费: 福利缴费过账行（员工 / 雇主金额 + 过账与作废状态机）
@@ -1345,51 +955,6 @@ CREATE TABLE IF NOT EXISTS benefit_eligibility_profiles (
     FOREIGN KEY (benefit_plan_id) REFERENCES benefit_plans(id)
 )
 
--- 参保记录: 员工福利参保记录（冻结薪资口径与计算结果，含参保状态机）
-CREATE TABLE IF NOT EXISTS benefit_enrollments (
-    created_by VARCHAR(200),
-    updated_by VARCHAR(200),
-    id INTEGER PRIMARY KEY AUTOINCREMENT,
-    employee_id INTEGER NOT NULL,
-    employment_id INTEGER NOT NULL,
-    payroll_profile_id INTEGER NOT NULL,
-    benefit_group_id INTEGER NOT NULL,
-    plan_id INTEGER NOT NULL,
-    option_id INTEGER,
-    plan_year_id INTEGER,
-    coverage_tier VARCHAR(16) NOT NULL DEFAULT 'EE' CHECK (coverage_tier IN ('EE', 'EE_SP', 'EE_CH', 'FAMILY')),
-    deduction_start_period_id INTEGER,
-    deduction_end_period_id INTEGER,
-    coverage_amount REAL,
-    employee_contribution REAL,
-    employer_contribution REAL,
-    currency_id INTEGER,
-    calc_snapshot_json TEXT,
-    status VARCHAR(16) NOT NULL DEFAULT 'DRAFT' CHECK (status IN ('DRAFT', 'SUBMITTED', 'APPROVED', 'ACTIVE', 'ENDED', 'REJECTED', 'CANCELLED', 'WAIVED')),
-    source VARCHAR(16) NOT NULL DEFAULT 'ADMIN' CHECK (source IN ('SELF_SERVICE', 'ADMIN', 'AUTO_ENROLL')),
-    window_id INTEGER,
-    eoi_status VARCHAR(16) NOT NULL DEFAULT 'NOT_REQUIRED' CHECK (eoi_status IN ('NOT_REQUIRED', 'PENDING', 'APPROVED', 'REJECTED')),
-    billing_required INTEGER NOT NULL DEFAULT 0,
-    effective_from DATETIME NOT NULL,
-    effective_to DATETIME,
-    change_reason VARCHAR(200),
-    created_at DATETIME,
-    updated_at DATETIME,
-    tenant_id INTEGER NOT NULL DEFAULT 1,
-    uid TEXT(40),
-    FOREIGN KEY (employee_id) REFERENCES employees(id),
-    FOREIGN KEY (employment_id) REFERENCES employment(id),
-    FOREIGN KEY (payroll_profile_id) REFERENCES employee_payroll_profiles(id),
-    FOREIGN KEY (benefit_group_id) REFERENCES benefit_groups(id),
-    FOREIGN KEY (plan_id) REFERENCES benefit_plans(id),
-    FOREIGN KEY (option_id) REFERENCES benefit_options(id),
-    FOREIGN KEY (plan_year_id) REFERENCES benefit_plan_years(id),
-    FOREIGN KEY (deduction_start_period_id) REFERENCES payroll_periods(id),
-    FOREIGN KEY (deduction_end_period_id) REFERENCES payroll_periods(id),
-    FOREIGN KEY (currency_id) REFERENCES currencies(id),
-    FOREIGN KEY (window_id) REFERENCES benefit_enrollment_windows(id)
-)
-
 -- 参保家属: 参保家属关联（只存 FK，不复制家属 PII）
 CREATE TABLE IF NOT EXISTS benefit_enrollment_dependents (
     created_by VARCHAR(200),
@@ -1406,26 +971,6 @@ CREATE TABLE IF NOT EXISTS benefit_enrollment_dependents (
     uid TEXT(40),
     FOREIGN KEY (enrollment_id) REFERENCES benefit_enrollments(id),
     FOREIGN KEY (dependent_id) REFERENCES dependents(id)
-)
-
--- 参保窗口: 福利参保窗口（时间段 + 类型 + 开放/关闭状态机）
-CREATE TABLE IF NOT EXISTS benefit_enrollment_windows (
-    created_by VARCHAR(200),
-    updated_by VARCHAR(200),
-    id INTEGER PRIMARY KEY AUTOINCREMENT,
-    code VARCHAR(64) NOT NULL,
-    name VARCHAR(200) NOT NULL,
-    window_type VARCHAR(32) NOT NULL DEFAULT 'OPEN_ENROLLMENT' CHECK (window_type IN ('NEW_HIRE', 'OPEN_ENROLLMENT', 'EVENT')),
-    benefit_group_id INTEGER,
-    starts_at DATETIME NOT NULL,
-    ends_at DATETIME NOT NULL,
-    allow_changes INTEGER NOT NULL DEFAULT 1,
-    status VARCHAR(16) NOT NULL DEFAULT 'PLANNED' CHECK (status IN ('PLANNED', 'OPEN', 'CLOSED')),
-    created_at DATETIME,
-    updated_at DATETIME,
-    tenant_id INTEGER NOT NULL DEFAULT 1,
-    uid TEXT(40),
-    FOREIGN KEY (benefit_group_id) REFERENCES benefit_groups(id)
 )
 
 -- 福利组: 福利组（组织范围 + 等待期 + 薪资口径缺省值）
@@ -1793,44 +1338,6 @@ CREATE TABLE IF NOT EXISTS calibration_sessions (
     FOREIGN KEY (cycle_id) REFERENCES performance_cycles(id)
 )
 
--- 候选人: 候选人主档（PII 查重键 + 同意/保留期 + 重复标记，不存明文证件号）
-CREATE TABLE IF NOT EXISTS candidates (
-    created_by VARCHAR(200),
-    updated_by VARCHAR(200),
-    id INTEGER PRIMARY KEY AUTOINCREMENT,
-    candidate_no VARCHAR(40) NOT NULL,
-    name VARCHAR(100) NOT NULL,
-    gender VARCHAR(10) CHECK (gender IN ('M', 'F', 'UNKNOWN')),
-    birth_date DATETIME,
-    phone VARCHAR(40) NOT NULL,
-    email VARCHAR(120),
-    highest_education VARCHAR(40),
-    current_company VARCHAR(120),
-    current_title VARCHAR(100),
-    years_experience REAL,
-    source_channel VARCHAR(20) NOT NULL CHECK (source_channel IN ('AGENCY', 'REFERRAL', 'JOB_BOARD', 'CAMPUS', 'WALK_IN', 'INTERNAL', 'OTHER')),
-    source_detail VARCHAR(200),
-    referrer_user_id INTEGER,
-    consent_obtained_at DATETIME,
-    consent_reference VARCHAR(200),
-    consent_scope VARCHAR(20) NOT NULL DEFAULT 'CURRENT_ONLY' CHECK (consent_scope IN ('CURRENT_ONLY', 'FUTURE_OK')),
-    recontact_allowed INTEGER NOT NULL DEFAULT 0,
-    opt_out_at DATETIME,
-    candidate_key_hash VARCHAR(64) NOT NULL,
-    retention_until DATETIME NOT NULL,
-    email_key_hash VARCHAR(64),
-    id_card_hash VARCHAR(64),
-    duplicate_of_candidate_id INTEGER,
-    anonymized_at DATETIME,
-    created_at DATETIME,
-    updated_at DATETIME,
-    tenant_id INTEGER NOT NULL DEFAULT 1,
-    uid TEXT(40),
-    UNIQUE (tenant_id, candidate_no),
-    FOREIGN KEY (referrer_user_id) REFERENCES users(id),
-    FOREIGN KEY (duplicate_of_candidate_id) REFERENCES candidates(id)
-)
-
 -- 承运商: 承运商档案（关联 party 身份，一承运商一条）
 CREATE TABLE IF NOT EXISTS carriers (
     created_by VARCHAR(200),
@@ -1918,61 +1425,6 @@ CREATE TABLE IF NOT EXISTS carrier_transport_modes (
     tenant_id INTEGER NOT NULL DEFAULT 1,
     FOREIGN KEY (carrier_id) REFERENCES carriers(id),
     FOREIGN KEY (transport_mode_id) REFERENCES transport_modes(id)
-)
-
--- 案例: 平台级案例头（问题 / 风险 / 事件 → 责任方 → 处置 → 闭环）
-CREATE TABLE IF NOT EXISTS cases (
-    created_at DATETIME,
-    created_by VARCHAR(200),
-    updated_by VARCHAR(200),
-    id INTEGER PRIMARY KEY AUTOINCREMENT,
-    case_no VARCHAR(40) NOT NULL,
-    case_type_id INTEGER NOT NULL,
-    case_type_code VARCHAR(40) NOT NULL,
-    source_object_type VARCHAR(60) NOT NULL,
-    source_object_id VARCHAR(64) NOT NULL,
-    source_doc_no VARCHAR(40),
-    channel VARCHAR(16) CHECK (channel IN ('PORTAL', 'AGENT', 'IMPORT', 'API')),
-    title VARCHAR(200) NOT NULL,
-    description TEXT,
-    reason_code VARCHAR(40),
-    reason_text TEXT,
-    severity VARCHAR(20) NOT NULL DEFAULT 'minor' CHECK (severity IN ('minor', 'major', 'critical')),
-    confidential INTEGER NOT NULL DEFAULT 0,
-    status VARCHAR(20) NOT NULL DEFAULT 'draft' CHECK (status IN ('draft', 'open', 'in_progress', 'resolved', 'closed', 'cancelled')),
-    stage VARCHAR(40) NOT NULL DEFAULT 'triage',
-    liability_party_type VARCHAR(20) CHECK (liability_party_type IN ('supplier', 'customer', 'carrier', 'internal', 'insurer', 'none')),
-    liability_party_id INTEGER,
-    owner_user_id VARCHAR(64),
-    org_id INTEGER,
-    currency VARCHAR(10),
-    total_qty REAL DEFAULT 0,
-    total_amount REAL DEFAULT 0,
-    detected_at DATETIME NOT NULL,
-    opened_at DATETIME NOT NULL,
-    opened_by VARCHAR(64) NOT NULL,
-    due_at DATETIME,
-    first_response_due_at DATETIME,
-    first_responded_at DATETIME,
-    resolved_at DATETIME,
-    resolved_by VARCHAR(64),
-    closed_at DATETIME,
-    closed_by VARCHAR(64),
-    close_code VARCHAR(40) CHECK (close_code IN ('resolved_no_action', 'accepted', 'repaired', 'scrapped', 'returned', 'other', 'answered', 'transferred', 'no_response', 'resolved', 'compensated', 'escalated', 'submitted', 'guided', 'refused', 'completed', 'cancelled', 'arbitrated')),
-    resolution_note TEXT,
-    root_cause TEXT,
-    containment_summary TEXT,
-    reopen_count INTEGER NOT NULL DEFAULT 0,
-    csat_score INTEGER,
-    csat_comment TEXT,
-    csat_submitted_at DATETIME,
-    parent_case_id INTEGER,
-    external_ref VARCHAR(100),
-    doc_version INTEGER NOT NULL DEFAULT 1,
-    remark VARCHAR(200),
-    updated_at DATETIME,
-    tenant_id INTEGER NOT NULL DEFAULT 1,
-    uid TEXT(40)
 )
 
 -- 案例处置动作: 案例处置 / 措施动作（提出 → 审批 → 执行 → 完成）
@@ -2126,29 +1578,6 @@ CREATE TABLE IF NOT EXISTS case_types (
     tenant_id INTEGER NOT NULL DEFAULT 1,
     uid TEXT(40),
     UNIQUE (tenant_id, code)
-)
-
--- 钱箱会话: 钱箱会话（开箱、备用金派生快照、实点与应有现金、差异）
-CREATE TABLE IF NOT EXISTS cash_drawer_sessions (
-    created_at DATETIME,
-    created_by VARCHAR(200),
-    updated_by VARCHAR(200),
-    id INTEGER PRIMARY KEY AUTOINCREMENT,
-    store_id INTEGER NOT NULL,
-    shift_id INTEGER NOT NULL,
-    opened_by_employee_id INTEGER NOT NULL,
-    opened_at DATETIME NOT NULL,
-    opening_float REAL NOT NULL DEFAULT 0,
-    closing_count REAL,
-    expected_cash REAL,
-    status VARCHAR(20) NOT NULL DEFAULT 'open' CHECK (status IN ('open', 'closed')),
-    is_forced_open INTEGER NOT NULL DEFAULT 0,
-    force_reason TEXT,
-    tenant_id INTEGER NOT NULL DEFAULT 1,
-    uid TEXT(40),
-    FOREIGN KEY (store_id) REFERENCES locations(id),
-    FOREIGN KEY (shift_id) REFERENCES store_shifts(id),
-    FOREIGN KEY (opened_by_employee_id) REFERENCES employees(id)
 )
 
 -- 变更事件: 变更事件记录所有业务对象的变更事件，支持事件驱动架构和通知分发
@@ -2515,24 +1944,6 @@ CREATE TABLE IF NOT EXISTS classification_reviews (
     UNIQUE (tenant_id, review_no)
 )
 
--- 分级方案: 评估结果分级方案：分值分档 / 累计占比 / 矩阵象限
-CREATE TABLE IF NOT EXISTS classification_schemes (
-    created_at DATETIME,
-    created_by VARCHAR(200),
-    updated_by VARCHAR(200),
-    id INTEGER PRIMARY KEY AUTOINCREMENT,
-    code VARCHAR(50) NOT NULL,
-    name VARCHAR(120) NOT NULL,
-    object_type VARCHAR(20) NOT NULL CHECK (object_type IN ('supplier', 'customer', 'item')),
-    strategy VARCHAR(30) NOT NULL CHECK (strategy IN ('score_band', 'cumulative_share', 'matrix')),
-    rules TEXT,
-    version INTEGER NOT NULL DEFAULT 1,
-    status VARCHAR(20) NOT NULL DEFAULT 'draft' CHECK (status IN ('draft', 'active', 'retired')),
-    description TEXT,
-    tenant_id INTEGER NOT NULL DEFAULT 1,
-    UNIQUE (tenant_id, code)
-)
-
 -- 跨实例身份别名: 外部身份 / 合并别名到本地 uid 的解析表（单跳，禁止链式）
 CREATE TABLE IF NOT EXISTS collab_identity_alias (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -2566,6 +1977,28 @@ CREATE TABLE IF NOT EXISTS collab_inbound_hold (
     last_error TEXT,
     created_at DATETIME NOT NULL,
     tenant_id INTEGER NOT NULL DEFAULT 1
+)
+
+-- 调休台账: 调休额度流水（只追加；正负号表达方向；状态读时派生）
+CREATE TABLE IF NOT EXISTS comp_time_ledgers (
+    created_by VARCHAR(200),
+    updated_by VARCHAR(200),
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    employee_id INTEGER NOT NULL,
+    event_type VARCHAR(16) NOT NULL CHECK (event_type IN ('EARN', 'USE', 'EXPIRE', 'ADJUST', 'REVERSE')),
+    minutes INTEGER NOT NULL,
+    effective_date DATETIME NOT NULL,
+    expire_date DATETIME,
+    source_type VARCHAR(16) NOT NULL CHECK (source_type IN ('OVERTIME', 'REQUEST', 'JOB', 'MANUAL')),
+    source_id INTEGER NOT NULL,
+    remark VARCHAR(200),
+    org_id INTEGER,
+    created_at DATETIME,
+    updated_at DATETIME,
+    tenant_id INTEGER NOT NULL DEFAULT 1,
+    uid TEXT(40),
+    FOREIGN KEY (employee_id) REFERENCES employees(id),
+    FOREIGN KEY (org_id) REFERENCES orgs(id)
 )
 
 -- 合规定义: 合规类型码表：背景调查 / 职业健康危害因素 / 安全作业许可
@@ -2610,54 +2043,46 @@ CREATE TABLE IF NOT EXISTS compliance_requirements (
     uid TEXT(40)
 )
 
--- 调休台账: 调休额度流水（只追加；正负号表达方向；状态读时派生）
-CREATE TABLE IF NOT EXISTS comp_time_ledgers (
+-- 配置规则: 模型版本的配置规则头（类型 / 严重度 / 优先级 / 解释文案）
+CREATE TABLE IF NOT EXISTS config_rules (
+    created_at DATETIME,
     created_by VARCHAR(200),
     updated_by VARCHAR(200),
     id INTEGER PRIMARY KEY AUTOINCREMENT,
-    employee_id INTEGER NOT NULL,
-    event_type VARCHAR(16) NOT NULL CHECK (event_type IN ('EARN', 'USE', 'EXPIRE', 'ADJUST', 'REVERSE')),
-    minutes INTEGER NOT NULL,
-    effective_date DATETIME NOT NULL,
-    expire_date DATETIME,
-    source_type VARCHAR(16) NOT NULL CHECK (source_type IN ('OVERTIME', 'REQUEST', 'JOB', 'MANUAL')),
-    source_id INTEGER NOT NULL,
-    remark VARCHAR(200),
-    org_id INTEGER,
-    created_at DATETIME,
-    updated_at DATETIME,
+    structure_id INTEGER NOT NULL,
+    code VARCHAR(40),
+    rule_type VARCHAR(200) NOT NULL CHECK (rule_type IN ('require', 'bind', 'exclude', 'negate', 'default', 'condition')),
+    severity VARCHAR(200) NOT NULL DEFAULT 'blocking' CHECK (severity IN ('blocking', 'warning')),
+    priority INTEGER NOT NULL DEFAULT 100,
+    message VARCHAR(255) NOT NULL,
+    status VARCHAR(200) NOT NULL DEFAULT 'draft' CHECK (status IN ('draft', 'active', 'inactive')),
+    description TEXT,
     tenant_id INTEGER NOT NULL DEFAULT 1,
-    uid TEXT(40),
-    FOREIGN KEY (employee_id) REFERENCES employees(id),
-    FOREIGN KEY (org_id) REFERENCES orgs(id)
+    FOREIGN KEY (structure_id) REFERENCES item_structures(id)
 )
 
--- 配置实例: 配置实例头（模型版本 / 状态 / hash / 求解上下文）
-CREATE TABLE IF NOT EXISTS configurations (
+-- 配置规则条件项: 规则的条件项（if / then，目标 + 算子 + 取值）
+CREATE TABLE IF NOT EXISTS config_rule_terms (
     created_at DATETIME,
     created_by VARCHAR(200),
     updated_by VARCHAR(200),
     id INTEGER PRIMARY KEY AUTOINCREMENT,
-    model_item_id INTEGER NOT NULL,
-    structure_id INTEGER NOT NULL,
-    project_id INTEGER,
-    status VARCHAR(200) NOT NULL DEFAULT 'draft' CHECK (status IN ('draft', 'solved', 'invalid', 'frozen', 'superseded')),
-    config_hash VARCHAR(64),
-    revision INTEGER NOT NULL DEFAULT 1,
-    reused_from_id INTEGER,
-    match_policy_used VARCHAR(200) NOT NULL DEFAULT 'no' CHECK (match_policy_used IN ('no', 'one_time_standard', 'one_time_user_defined')),
-    source_level VARCHAR(200) NOT NULL DEFAULT 'L2' CHECK (source_level IN ('L0', 'L1', 'L2', 'L3')),
-    context_json TEXT,
-    validation_result_json TEXT,
-    solved_at DATETIME,
-    frozen_at DATETIME,
-    variant_item_id INTEGER,
+    rule_id INTEGER NOT NULL,
+    seq INTEGER NOT NULL DEFAULT 1,
+    clause VARCHAR(200) NOT NULL CHECK (clause IN ('if', 'then')),
+    target_type VARCHAR(200) NOT NULL CHECK (target_type IN ('structure_line', 'option_class', 'characteristic')),
+    target_line_id INTEGER,
+    target_class_item_id INTEGER,
+    attribute_code VARCHAR(60),
+    operator VARCHAR(200) NOT NULL CHECK (operator IN ('selected', 'not_selected', 'equals', 'not_equals', 'in', 'qty_ge', 'qty_le', 'qty_between', 'enabled', 'disabled')),
+    value_text VARCHAR(255),
+    value_number REAL,
+    value_number_to REAL,
+    value_list TEXT,
     tenant_id INTEGER NOT NULL DEFAULT 1,
-    uid TEXT(40),
-    FOREIGN KEY (model_item_id) REFERENCES items(id),
-    FOREIGN KEY (structure_id) REFERENCES item_structures(id),
-    FOREIGN KEY (reused_from_id) REFERENCES configurations(id),
-    FOREIGN KEY (variant_item_id) REFERENCES items(id)
+    FOREIGN KEY (rule_id) REFERENCES config_rules(id),
+    FOREIGN KEY (target_line_id) REFERENCES item_structure_lines(id),
+    FOREIGN KEY (target_class_item_id) REFERENCES items(id)
 )
 
 -- 配置组件: 一次配置展开出的组件（键 / 来源行 / 用量 / 来源规则）
@@ -2703,48 +2128,6 @@ CREATE TABLE IF NOT EXISTS configuration_values (
     tenant_id INTEGER NOT NULL DEFAULT 1,
     FOREIGN KEY (configuration_id) REFERENCES configurations(id),
     FOREIGN KEY (source_rule_id) REFERENCES config_rules(id)
-)
-
--- 配置规则: 模型版本的配置规则头（类型 / 严重度 / 优先级 / 解释文案）
-CREATE TABLE IF NOT EXISTS config_rules (
-    created_at DATETIME,
-    created_by VARCHAR(200),
-    updated_by VARCHAR(200),
-    id INTEGER PRIMARY KEY AUTOINCREMENT,
-    structure_id INTEGER NOT NULL,
-    code VARCHAR(40),
-    rule_type VARCHAR(200) NOT NULL CHECK (rule_type IN ('require', 'bind', 'exclude', 'negate', 'default', 'condition')),
-    severity VARCHAR(200) NOT NULL DEFAULT 'blocking' CHECK (severity IN ('blocking', 'warning')),
-    priority INTEGER NOT NULL DEFAULT 100,
-    message VARCHAR(255) NOT NULL,
-    status VARCHAR(200) NOT NULL DEFAULT 'draft' CHECK (status IN ('draft', 'active', 'inactive')),
-    description TEXT,
-    tenant_id INTEGER NOT NULL DEFAULT 1,
-    FOREIGN KEY (structure_id) REFERENCES item_structures(id)
-)
-
--- 配置规则条件项: 规则的条件项（if / then，目标 + 算子 + 取值）
-CREATE TABLE IF NOT EXISTS config_rule_terms (
-    created_at DATETIME,
-    created_by VARCHAR(200),
-    updated_by VARCHAR(200),
-    id INTEGER PRIMARY KEY AUTOINCREMENT,
-    rule_id INTEGER NOT NULL,
-    seq INTEGER NOT NULL DEFAULT 1,
-    clause VARCHAR(200) NOT NULL CHECK (clause IN ('if', 'then')),
-    target_type VARCHAR(200) NOT NULL CHECK (target_type IN ('structure_line', 'option_class', 'characteristic')),
-    target_line_id INTEGER,
-    target_class_item_id INTEGER,
-    attribute_code VARCHAR(60),
-    operator VARCHAR(200) NOT NULL CHECK (operator IN ('selected', 'not_selected', 'equals', 'not_equals', 'in', 'qty_ge', 'qty_le', 'qty_between', 'enabled', 'disabled')),
-    value_text VARCHAR(255),
-    value_number REAL,
-    value_number_to REAL,
-    value_list TEXT,
-    tenant_id INTEGER NOT NULL DEFAULT 1,
-    FOREIGN KEY (rule_id) REFERENCES config_rules(id),
-    FOREIGN KEY (target_line_id) REFERENCES item_structure_lines(id),
-    FOREIGN KEY (target_class_item_id) REFERENCES items(id)
 )
 
 -- 供应商寄售消耗: 供应商寄售消耗（事件级；确认时转移所有权并快照价格）
@@ -2839,34 +2222,6 @@ CREATE TABLE IF NOT EXISTS consignment_settlement_lines (
     FOREIGN KEY (consumption_line_id) REFERENCES consignment_consumption_lines(id)
 )
 
--- 联系人: 客商联系人档案（客户 / 供应商共用）
-CREATE TABLE IF NOT EXISTS contacts (
-    created_at DATETIME,
-    created_by VARCHAR(200),
-    updated_by VARCHAR(200),
-    id INTEGER PRIMARY KEY AUTOINCREMENT,
-    contact_no VARCHAR(32) NOT NULL,
-    party_relation_id INTEGER NOT NULL,
-    party_id INTEGER,
-    name VARCHAR(100) NOT NULL,
-    title VARCHAR(100),
-    department VARCHAR(100),
-    decision_role VARCHAR(20) CHECK (decision_role IN ('economic', 'technical', 'user', 'coach')),
-    is_primary INTEGER NOT NULL DEFAULT 0,
-    mobile VARCHAR(32),
-    email VARCHAR(200),
-    owner_user_id INTEGER,
-    org_id INTEGER,
-    status VARCHAR(20) NOT NULL DEFAULT 'active' CHECK (status IN ('active', 'inactive')),
-    tenant_id INTEGER NOT NULL DEFAULT 1,
-    uid TEXT(40),
-    UNIQUE (tenant_id, contact_no),
-    FOREIGN KEY (party_relation_id) REFERENCES party_relations(id),
-    FOREIGN KEY (party_id) REFERENCES parties(id),
-    FOREIGN KEY (owner_user_id) REFERENCES employees(id),
-    FOREIGN KEY (org_id) REFERENCES orgs(id)
-)
-
 -- 容器类型: 物理容器规格模板（类别 / 尺寸 / 自重 / 承重 / 容积）
 CREATE TABLE IF NOT EXISTS container_types (
     created_by VARCHAR(200),
@@ -2931,25 +2286,6 @@ CREATE TABLE IF NOT EXISTS contracts (
     FOREIGN KEY (org_id) REFERENCES orgs(id),
     FOREIGN KEY (owner_id) REFERENCES users(id),
     FOREIGN KEY (currency_id) REFERENCES currencies(id)
-)
-
--- 合同条款: 合同条款库（按 clause_code + version_no 版本化）
-CREATE TABLE IF NOT EXISTS contract_clauses (
-    created_at DATETIME,
-    created_by VARCHAR(200),
-    updated_by VARCHAR(200),
-    id INTEGER PRIMARY KEY AUTOINCREMENT,
-    clause_code VARCHAR(40) NOT NULL,
-    title VARCHAR(200) NOT NULL,
-    category_code VARCHAR(40),
-    body_text TEXT NOT NULL,
-    version_no INTEGER NOT NULL,
-    effective_from DATETIME NOT NULL,
-    effective_to DATETIME,
-    is_mandatory INTEGER NOT NULL DEFAULT 0,
-    status VARCHAR(20) NOT NULL DEFAULT 'draft',
-    tenant_id INTEGER NOT NULL DEFAULT 1,
-    uid TEXT(40)
 )
 
 -- 合同条款规则: 合同条款触发规则（租户级：平台种子 tenant 0 + 租户覆盖 tenant N）
@@ -3018,68 +2354,6 @@ CREATE TABLE IF NOT EXISTS contract_links (
     FOREIGN KEY (synced_version_id) REFERENCES contract_versions(id)
 )
 
--- 合同义务: 战略合同义务/里程碑（P2，按类型开关）
-CREATE TABLE IF NOT EXISTS contract_obligations (
-    created_at DATETIME,
-    created_by VARCHAR(200),
-    updated_by VARCHAR(200),
-    id INTEGER PRIMARY KEY AUTOINCREMENT,
-    contract_id INTEGER NOT NULL,
-    obligation_type VARCHAR(24) NOT NULL,
-    title VARCHAR(240) NOT NULL,
-    due_date DATETIME NOT NULL,
-    amount REAL,
-    responsible_id INTEGER,
-    status VARCHAR(20) NOT NULL DEFAULT 'pending',
-    source_snapshot_id INTEGER,
-    completed_at DATETIME,
-    tenant_id INTEGER NOT NULL DEFAULT 1,
-    uid TEXT(40),
-    FOREIGN KEY (contract_id) REFERENCES contracts(id),
-    FOREIGN KEY (source_snapshot_id) REFERENCES contract_clause_snapshots(id)
-)
-
--- 合同修订: 战略合同修订单（四类分流）
-CREATE TABLE IF NOT EXISTS contract_revisions (
-    created_at DATETIME,
-    created_by VARCHAR(200),
-    updated_by VARCHAR(200),
-    id INTEGER PRIMARY KEY AUTOINCREMENT,
-    contract_id INTEGER NOT NULL,
-    revision_type VARCHAR(24) NOT NULL,
-    from_version_id INTEGER,
-    to_version_id INTEGER,
-    payload_json TEXT,
-    reason VARCHAR(400) NOT NULL,
-    effective_date DATETIME NOT NULL,
-    requested_by INTEGER NOT NULL,
-    approved_by INTEGER,
-    approved_at DATETIME,
-    status VARCHAR(20) NOT NULL DEFAULT 'draft',
-    applied_at DATETIME,
-    tenant_id INTEGER NOT NULL DEFAULT 1,
-    uid TEXT(40),
-    FOREIGN KEY (contract_id) REFERENCES contracts(id)
-)
-
--- 合同模板: 战略合同模板头（版本见 contract_template_version）
-CREATE TABLE IF NOT EXISTS contract_templates (
-    created_at DATETIME,
-    created_by VARCHAR(200),
-    updated_by VARCHAR(200),
-    id INTEGER PRIMARY KEY AUTOINCREMENT,
-    code VARCHAR(40) NOT NULL,
-    name VARCHAR(120) NOT NULL,
-    contract_type_id INTEGER NOT NULL,
-    status VARCHAR(20) NOT NULL DEFAULT 'draft',
-    current_version_id INTEGER,
-    description TEXT,
-    tenant_id INTEGER NOT NULL DEFAULT 1,
-    uid TEXT(40),
-    UNIQUE (tenant_id, code),
-    FOREIGN KEY (contract_type_id) REFERENCES contract_types(id)
-)
-
 -- 模板条款: 合同模板版本包含的条款（引用条款库的指定版本）
 CREATE TABLE IF NOT EXISTS contract_template_clauses (
     created_at DATETIME,
@@ -3094,26 +2368,6 @@ CREATE TABLE IF NOT EXISTS contract_template_clauses (
     tenant_id INTEGER NOT NULL DEFAULT 1,
     FOREIGN KEY (template_version_id) REFERENCES contract_template_versions(id),
     FOREIGN KEY (clause_id) REFERENCES contract_clauses(id)
-)
-
--- 合同模板版本: 战略合同模板版本（正文附件 + 条款清单）
-CREATE TABLE IF NOT EXISTS contract_template_versions (
-    created_at DATETIME,
-    created_by VARCHAR(200),
-    updated_by VARCHAR(200),
-    id INTEGER PRIMARY KEY AUTOINCREMENT,
-    template_id INTEGER NOT NULL,
-    version_no INTEGER NOT NULL,
-    attachment_id INTEGER NOT NULL,
-    effective_from DATETIME NOT NULL,
-    effective_to DATETIME,
-    status VARCHAR(20) NOT NULL DEFAULT 'draft',
-    published_at DATETIME,
-    published_by INTEGER,
-    tenant_id INTEGER NOT NULL DEFAULT 1,
-    uid TEXT(40),
-    FOREIGN KEY (template_id) REFERENCES contract_templates(id),
-    FOREIGN KEY (attachment_id) REFERENCES attachments(id)
 )
 
 -- 战略合同类型: 战略合同类型（配置对象）：承载释放/签署/续约/义务等行为默认值，创建合同时下沉。
@@ -3140,31 +2394,6 @@ CREATE TABLE IF NOT EXISTS contract_types (
     tenant_id INTEGER NOT NULL DEFAULT 1,
     uid TEXT(40),
     UNIQUE (tenant_id, code)
-)
-
--- 合同版本: 战略合同版本（发布后不可变）
-CREATE TABLE IF NOT EXISTS contract_versions (
-    created_at DATETIME,
-    created_by VARCHAR(200),
-    updated_by VARCHAR(200),
-    id INTEGER PRIMARY KEY AUTOINCREMENT,
-    contract_id INTEGER NOT NULL,
-    version_no INTEGER NOT NULL,
-    revision_id INTEGER,
-    status VARCHAR(20) NOT NULL DEFAULT 'draft',
-    effective_from DATETIME NOT NULL,
-    effective_to DATETIME,
-    main_attachment_id INTEGER NOT NULL,
-    content_hash VARCHAR(64) NOT NULL,
-    rule_snapshot TEXT,
-    change_summary VARCHAR(400),
-    published_at DATETIME,
-    published_by INTEGER,
-    signed_at DATETIME,
-    tenant_id INTEGER NOT NULL DEFAULT 1,
-    uid TEXT(40),
-    FOREIGN KEY (contract_id) REFERENCES contracts(id),
-    FOREIGN KEY (main_attachment_id) REFERENCES attachments(id)
 )
 
 -- 控制参数定义: 控制参数定义（参数名字典，含值类型与兜底默认值）
@@ -3227,96 +2456,6 @@ CREATE TABLE IF NOT EXISTS cost_allocations (
     updated_at DATETIME,
     tenant_id INTEGER NOT NULL DEFAULT 1,
     uid TEXT(40)
-)
-
--- 销售线索: 销售线索（未转化的潜在客户）
-CREATE TABLE IF NOT EXISTS crm_leads (
-    created_at DATETIME,
-    created_by VARCHAR(200),
-    updated_by VARCHAR(200),
-    id INTEGER PRIMARY KEY AUTOINCREMENT,
-    lead_no VARCHAR(32) NOT NULL,
-    name VARCHAR(200) NOT NULL,
-    contact_name VARCHAR(100),
-    mobile VARCHAR(32),
-    email VARCHAR(200),
-    source VARCHAR(20) NOT NULL CHECK (source IN ('web', 'phone', 'referral', 'exhibition', 'partner', 'advertisement', 'other')),
-    industry VARCHAR(100),
-    region VARCHAR(100),
-    estimated_amount REAL,
-    currency_id INTEGER,
-    owner_user_id INTEGER,
-    pool_status VARCHAR(20) NOT NULL DEFAULT 'private' CHECK (pool_status IN ('private', 'public')),
-    next_follow_at DATETIME,
-    last_activity_at DATETIME,
-    converted_account_id INTEGER,
-    converted_contact_id INTEGER,
-    converted_opportunity_id INTEGER,
-    org_id INTEGER,
-    status VARCHAR(20) NOT NULL DEFAULT 'new',
-    tenant_id INTEGER NOT NULL DEFAULT 1,
-    UNIQUE (tenant_id, lead_no),
-    FOREIGN KEY (owner_user_id) REFERENCES employees(id),
-    FOREIGN KEY (org_id) REFERENCES orgs(id),
-    FOREIGN KEY (converted_account_id) REFERENCES customer_accounts(id),
-    FOREIGN KEY (converted_contact_id) REFERENCES contacts(id),
-    FOREIGN KEY (converted_opportunity_id) REFERENCES crm_opportunities(id)
-)
-
--- 商机: 销售商机
-CREATE TABLE IF NOT EXISTS crm_opportunities (
-    created_at DATETIME,
-    created_by VARCHAR(200),
-    updated_by VARCHAR(200),
-    id INTEGER PRIMARY KEY AUTOINCREMENT,
-    opp_no VARCHAR(32) NOT NULL,
-    name VARCHAR(200) NOT NULL,
-    account_id INTEGER NOT NULL,
-    primary_contact_id INTEGER,
-    stage VARCHAR(20) NOT NULL DEFAULT 'qualify',
-    amount REAL,
-    currency_id INTEGER,
-    probability INTEGER,
-    expected_close_date DATETIME,
-    actual_close_date DATETIME,
-    source_lead_id INTEGER,
-    owner_user_id INTEGER NOT NULL,
-    org_id INTEGER,
-    sales_org_id INTEGER,
-    salesperson_id INTEGER,
-    competitor VARCHAR(200),
-    win_reason TEXT,
-    loss_reason TEXT,
-    forecast_category VARCHAR(20) CHECK (forecast_category IN ('pipeline', 'best_case', 'commit', 'omitted')),
-    close_reason TEXT,
-    status VARCHAR(20) NOT NULL DEFAULT 'open',
-    tenant_id INTEGER NOT NULL DEFAULT 1,
-    UNIQUE (tenant_id, opp_no),
-    FOREIGN KEY (account_id) REFERENCES customer_accounts(id),
-    FOREIGN KEY (primary_contact_id) REFERENCES contacts(id),
-    FOREIGN KEY (source_lead_id) REFERENCES crm_leads(id),
-    FOREIGN KEY (owner_user_id) REFERENCES employees(id),
-    FOREIGN KEY (org_id) REFERENCES orgs(id),
-    FOREIGN KEY (salesperson_id) REFERENCES salespersons(id)
-)
-
--- 商机行: 商机产品/服务明细行
-CREATE TABLE IF NOT EXISTS crm_opportunity_lines (
-    created_at DATETIME,
-    created_by VARCHAR(200),
-    updated_by VARCHAR(200),
-    id INTEGER PRIMARY KEY AUTOINCREMENT,
-    opportunity_id INTEGER NOT NULL,
-    line_no INTEGER NOT NULL,
-    product_id INTEGER,
-    item_name_text VARCHAR(200),
-    quantity REAL NOT NULL,
-    uom_id INTEGER,
-    unit_price REAL NOT NULL,
-    discount_rate REAL DEFAULT 0,
-    amount REAL,
-    tenant_id INTEGER NOT NULL DEFAULT 1,
-    FOREIGN KEY (opportunity_id) REFERENCES crm_opportunities(id)
 )
 
 -- 客服工作台案例: 只读查询投影：客服工作台案例列表与详情（来源 cases + case_links + channel_after_sales + 客户脱敏）
@@ -3731,55 +2870,6 @@ CREATE TABLE IF NOT EXISTS customer_credit_release_requests (
     FOREIGN KEY (check_log_id) REFERENCES customer_credit_check_logs(id)
 )
 
--- 销售发票: 销售发票头（行见 customer_invoice_line，期次见 customer_invoice_schedule）
-CREATE TABLE IF NOT EXISTS customer_invoices (
-    created_by VARCHAR(200),
-    updated_by VARCHAR(200),
-    id INTEGER PRIMARY KEY AUTOINCREMENT,
-    invoice_no VARCHAR(30) NOT NULL,
-    document_type_id INTEGER NOT NULL,
-    document_category VARCHAR(20) NOT NULL DEFAULT 'invoice' CHECK (document_category IN ('invoice', 'credit_memo', 'debit_memo', 'cancellation')),
-    direction INTEGER NOT NULL DEFAULT 1,
-    invoice_date DATETIME NOT NULL,
-    posting_date DATETIME,
-    status VARCHAR(200) NOT NULL DEFAULT 'draft' CHECK (status IN ('draft', 'submitted', 'posted', 'cancelled', 'reversed')),
-    customer_account_id INTEGER NOT NULL,
-    bill_to_account_id INTEGER,
-    payer_account_id INTEGER,
-    bill_to_address_text VARCHAR(512),
-    tax_registration_no VARCHAR(64),
-    currency_id INTEGER NOT NULL,
-    exchange_rate REAL,
-    exchange_rate_type VARCHAR(20),
-    exchange_rate_date DATETIME,
-    payment_term_id INTEGER,
-    incoterm_code VARCHAR(16),
-    net_amount REAL NOT NULL DEFAULT 0,
-    tax_amount REAL NOT NULL DEFAULT 0,
-    gross_amount REAL NOT NULL DEFAULT 0,
-    billing_pricing_mode VARCHAR(48) NOT NULL DEFAULT 'copy_frozen_redetermine_tax' CHECK (billing_pricing_mode IN ('copy_frozen', 'copy_scale_update', 'copy_reprice_all', 'copy_manual_reprice_rest', 'copy_frozen_redetermine_tax', 'legacy')),
-    pricing_date DATETIME,
-    rounding_diff REAL NOT NULL DEFAULT 0,
-    header_discount_amount REAL NOT NULL DEFAULT 0,
-    header_surcharge_amount REAL NOT NULL DEFAULT 0,
-    org_id INTEGER NOT NULL,
-    sales_org_id INTEGER,
-    project_id INTEGER,
-    reversal_of_invoice_id INTEGER,
-    reversal_reason VARCHAR(256),
-    remark VARCHAR(500),
-    created_at DATETIME,
-    updated_at DATETIME,
-    version INTEGER NOT NULL DEFAULT 0,
-    tenant_id INTEGER NOT NULL DEFAULT 1,
-    uid TEXT(40),
-    FOREIGN KEY (document_type_id) REFERENCES type_definitions(id),
-    FOREIGN KEY (customer_account_id) REFERENCES parties(id),
-    FOREIGN KEY (currency_id) REFERENCES currencies(id),
-    FOREIGN KEY (org_id) REFERENCES orgs(id),
-    FOREIGN KEY (reversal_of_invoice_id) REFERENCES customer_invoices(id)
-)
-
 -- 销售发票行: 销售发票行（来源：发货行 / 订单行 / 手工）
 CREATE TABLE IF NOT EXISTS customer_invoice_lines (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -3845,27 +2935,6 @@ CREATE TABLE IF NOT EXISTS customer_invoice_schedules (
     FOREIGN KEY (payment_term_line_id) REFERENCES payment_term_lines(id)
 )
 
--- 客户销售员分配: 客户与销售员的分配关系（可按销售组织区分，可设主销售员）
-CREATE TABLE IF NOT EXISTS customer_salesperson_assignments (
-    created_by VARCHAR(200),
-    updated_by VARCHAR(200),
-    id INTEGER PRIMARY KEY AUTOINCREMENT,
-    customer_account_id INTEGER NOT NULL,
-    sales_org_id INTEGER,
-    salesperson_id INTEGER NOT NULL,
-    is_primary INTEGER NOT NULL DEFAULT 0,
-    valid_from DATETIME,
-    valid_to DATETIME,
-    status VARCHAR(200) NOT NULL DEFAULT 'active' CHECK (status IN ('active', 'inactive')),
-    created_at DATETIME,
-    updated_at DATETIME,
-    tenant_id INTEGER NOT NULL DEFAULT 1,
-    uid TEXT(40),
-    FOREIGN KEY (customer_account_id) REFERENCES customer_accounts(id),
-    FOREIGN KEY (sales_org_id) REFERENCES orgs(id),
-    FOREIGN KEY (salesperson_id) REFERENCES salespersons(id)
-)
-
 -- 客户销售组织: 客户在特定销售组织下的商务条件差异（覆盖账户级默认值）
 CREATE TABLE IF NOT EXISTS customer_sales_orgs (
     created_by VARCHAR(200),
@@ -3890,6 +2959,27 @@ CREATE TABLE IF NOT EXISTS customer_sales_orgs (
     FOREIGN KEY (payment_term_id) REFERENCES payment_terms(id),
     FOREIGN KEY (currency_id) REFERENCES currencies(id),
     FOREIGN KEY (rate_table_id) REFERENCES rate_tables(id)
+)
+
+-- 客户销售员分配: 客户与销售员的分配关系（可按销售组织区分，可设主销售员）
+CREATE TABLE IF NOT EXISTS customer_salesperson_assignments (
+    created_by VARCHAR(200),
+    updated_by VARCHAR(200),
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    customer_account_id INTEGER NOT NULL,
+    sales_org_id INTEGER,
+    salesperson_id INTEGER NOT NULL,
+    is_primary INTEGER NOT NULL DEFAULT 0,
+    valid_from DATETIME,
+    valid_to DATETIME,
+    status VARCHAR(200) NOT NULL DEFAULT 'active' CHECK (status IN ('active', 'inactive')),
+    created_at DATETIME,
+    updated_at DATETIME,
+    tenant_id INTEGER NOT NULL DEFAULT 1,
+    uid TEXT(40),
+    FOREIGN KEY (customer_account_id) REFERENCES customer_accounts(id),
+    FOREIGN KEY (sales_org_id) REFERENCES orgs(id),
+    FOREIGN KEY (salesperson_id) REFERENCES salespersons(id)
 )
 
 -- 危险品信息: 物料危险品属性：UN 编号 / 危险类别 / 包装类别 / 隔离组
@@ -4015,81 +3105,6 @@ CREATE TABLE IF NOT EXISTS decision_variants (
     version VARCHAR(40),
     previous_ids TEXT,
     tenant_id INTEGER NOT NULL DEFAULT 1
-)
-
--- 交付单: 统一交付头（出站 / 入站 / 内部调拨）
-CREATE TABLE IF NOT EXISTS deliveries (
-    created_by VARCHAR(200),
-    updated_by VARCHAR(200),
-    id INTEGER PRIMARY KEY AUTOINCREMENT,
-    delivery_no VARCHAR(40) NOT NULL,
-    doc_type VARCHAR(32) NOT NULL,
-    direction VARCHAR(10) NOT NULL,
-    document_type_id INTEGER,
-    document_category VARCHAR(20) DEFAULT 'standard',
-    source VARCHAR(20) DEFAULT 'order',
-    staged_at DATETIME,
-    inventory_org_id INTEGER,
-    return_to VARCHAR(20),
-    order_id INTEGER,
-    order_no VARCHAR(40),
-    from_party_id INTEGER,
-    from_location_id INTEGER,
-    supplier_site_id INTEGER,
-    to_party_id INTEGER,
-    to_location_id INTEGER,
-    to_address_text VARCHAR(200),
-    carrier_id INTEGER,
-    carrier_name VARCHAR(80),
-    tracking_no VARCHAR(80),
-    waybill_no VARCHAR(40),
-    asn_no VARCHAR(40),
-    title_transfer_point VARCHAR(16) NOT NULL DEFAULT 'departure',
-    planned_date DATETIME,
-    delivery_slot_id INTEGER,
-    shipped_at DATETIME,
-    arrived_at DATETIME,
-    posted_at DATETIME,
-    posted_out_at DATETIME,
-    posted_in_at DATETIME,
-    pod_ref VARCHAR(200),
-    pod_received_at DATETIME,
-    status VARCHAR(20) NOT NULL DEFAULT 'draft' CHECK (status IN ('draft', 'released', 'shipped', 'arrived', 'posted', 'closed', 'reversed', 'cancelled')),
-    org_id INTEGER,
-    purchase_org_id INTEGER,
-    project_id INTEGER,
-    source_doc_type VARCHAR(32),
-    source_doc_id INTEGER,
-    source_doc_no VARCHAR(40),
-    reversal_of_id INTEGER,
-    reversed_at DATETIME,
-    reversal_reason VARCHAR(200),
-    reason_code VARCHAR(32),
-    received_by VARCHAR(40),
-    linked_delivery_id INTEGER,
-    released_at DATETIME,
-    closed_at DATETIME,
-    cancelled_at DATETIME,
-    doc_version INTEGER NOT NULL DEFAULT 0,
-    dispatch_source VARCHAR(20),
-    shipped_by VARCHAR(40),
-    transit_mode VARCHAR(16) NOT NULL DEFAULT 'none',
-    transit_location_id INTEGER,
-    transit_org_id INTEGER,
-    chargeable_weight REAL,
-    trip_count INTEGER,
-    estimated_freight_amount REAL,
-    reopen_of_id INTEGER,
-    external_system VARCHAR(40),
-    external_ref VARCHAR(80),
-    remark TEXT,
-    created_at DATETIME,
-    updated_at DATETIME,
-    version INTEGER NOT NULL DEFAULT 0,
-    tenant_id INTEGER NOT NULL DEFAULT 1,
-    uid TEXT(40),
-    UNIQUE (tenant_id, delivery_no),
-    FOREIGN KEY (carrier_id) REFERENCES carriers(id)
 )
 
 -- 交付台账: 只读统一交付台账：出站交货 / 入站收货 / 内部调拨三方向行级投影
@@ -4295,39 +3310,6 @@ CREATE TABLE IF NOT EXISTS delivery_slots (
     FOREIGN KEY (location_id) REFERENCES locations(id)
 )
 
--- 需求分配: 需求分配行（需求行与执行行之间的数量分配与成本归属）
-CREATE TABLE IF NOT EXISTS demand_allocations (
-    created_by VARCHAR(200),
-    updated_by VARCHAR(200),
-    id INTEGER PRIMARY KEY AUTOINCREMENT,
-    demand_bo VARCHAR(40) NOT NULL CHECK (demand_bo IN ('requisition', 'service_request', 'sales_order_schedule', 'project_task')),
-    demand_id INTEGER NOT NULL,
-    demand_line_id INTEGER NOT NULL,
-    demand_line_no VARCHAR(10),
-    demand_need_date DATETIME,
-    project_id INTEGER,
-    project_task_id INTEGER,
-    target_bo VARCHAR(40) NOT NULL CHECK (target_bo IN ('purchase_order', 'receipt', 'transfer_order', 'work_order', 'sales_order', 'inventory_issue')),
-    target_id INTEGER NOT NULL,
-    target_line_id INTEGER NOT NULL,
-    target_schedule_id INTEGER,
-    qty REAL NOT NULL,
-    uom_id INTEGER,
-    allocated_amount REAL,
-    cost_center_id INTEGER,
-    expense_account_code VARCHAR(32),
-    asset_category_code VARCHAR(20),
-    charge_basis VARCHAR(20) NOT NULL DEFAULT 'inventory' CHECK (charge_basis IN ('inventory', 'project', 'expense', 'asset')),
-    status VARCHAR(20) NOT NULL DEFAULT 'active' CHECK (status IN ('active', 'reversed')),
-    reversed_at DATETIME,
-    created_at DATETIME,
-    updated_at DATETIME,
-    tenant_id INTEGER NOT NULL DEFAULT 1,
-    uid TEXT(40),
-    FOREIGN KEY (project_id) REFERENCES projects(id),
-    FOREIGN KEY (uom_id) REFERENCES uoms(id)
-)
-
 -- 统一追溯图谱: 只读统一追溯面：执行层取 doc_flow_edges，计划层取 demand_trace_links
 CREATE VIEW IF NOT EXISTS v_demand_trace_graph AS SELECT
   'execution' AS layer,
@@ -4482,6 +3464,27 @@ CREATE TABLE IF NOT EXISTS divisions (
     UNIQUE (tenant_id, code)
 )
 
+-- 不再录用名单: 人员 / 外部人员的不再录用登记（原因、适用范围、复核日期与状态）
+CREATE TABLE IF NOT EXISTS do_not_rehires (
+    created_by VARCHAR(200),
+    updated_by VARCHAR(200),
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    record_no VARCHAR(64) NOT NULL,
+    person_id INTEGER,
+    external_worker_id INTEGER,
+    reason_code VARCHAR(32) NOT NULL CHECK (reason_code IN ('performance', 'misconduct', 'safety_violation', 'compliance', 'contract_breach', 'other')),
+    reason_detail TEXT,
+    scope VARCHAR(16) NOT NULL DEFAULT 'group' CHECK (scope IN ('group', 'legal_entity', 'site', 'supplier', 'engagement')),
+    scope_ref VARCHAR(128),
+    review_date DATETIME NOT NULL,
+    status VARCHAR(16) NOT NULL DEFAULT 'active' CHECK (status IN ('active', 'released', 'expired')),
+    created_at DATETIME,
+    updated_at DATETIME,
+    tenant_id INTEGER NOT NULL DEFAULT 1,
+    uid TEXT(40),
+    UNIQUE (tenant_id, record_no)
+)
+
 -- 单据容器关系: 单据行与包装容器的关系清单——收货 / 发运 / 调拨统一登记
 CREATE TABLE IF NOT EXISTS document_hu_links (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -4560,27 +3563,6 @@ CREATE VIEW IF NOT EXISTS document_types AS SELECT id, code, name,
 FROM type_definitions
 WHERE level = 'header'
 
-
--- 不再录用名单: 人员 / 外部人员的不再录用登记（原因、适用范围、复核日期与状态）
-CREATE TABLE IF NOT EXISTS do_not_rehires (
-    created_by VARCHAR(200),
-    updated_by VARCHAR(200),
-    id INTEGER PRIMARY KEY AUTOINCREMENT,
-    record_no VARCHAR(64) NOT NULL,
-    person_id INTEGER,
-    external_worker_id INTEGER,
-    reason_code VARCHAR(32) NOT NULL CHECK (reason_code IN ('performance', 'misconduct', 'safety_violation', 'compliance', 'contract_breach', 'other')),
-    reason_detail TEXT,
-    scope VARCHAR(16) NOT NULL DEFAULT 'group' CHECK (scope IN ('group', 'legal_entity', 'site', 'supplier', 'engagement')),
-    scope_ref VARCHAR(128),
-    review_date DATETIME NOT NULL,
-    status VARCHAR(16) NOT NULL DEFAULT 'active' CHECK (status IN ('active', 'released', 'expired')),
-    created_at DATETIME,
-    updated_at DATETIME,
-    tenant_id INTEGER NOT NULL DEFAULT 1,
-    uid TEXT(40),
-    UNIQUE (tenant_id, record_no)
-)
 
 -- 员工: 员工薄主数据——person_profile 之上的雇佣关系（组织/地点/岗位/在职区间）
 CREATE TABLE IF NOT EXISTS employees (
@@ -4743,37 +3725,6 @@ CREATE TABLE IF NOT EXISTS engineering_changes (
     tenant_id INTEGER NOT NULL DEFAULT 1,
     uid TEXT(40),
     UNIQUE (tenant_id, change_no)
-)
-
--- 工程变更明细: 工程变更单明细行（add / modify / remove）
-CREATE TABLE IF NOT EXISTS engineering_change_lines (
-    created_at DATETIME,
-    created_by VARCHAR(200),
-    updated_by VARCHAR(200),
-    id INTEGER PRIMARY KEY AUTOINCREMENT,
-    change_id INTEGER NOT NULL,
-    line_no INTEGER NOT NULL,
-    line_type VARCHAR(20) NOT NULL CHECK (line_type IN ('add', 'modify', 'remove')),
-    target_structure_id INTEGER NOT NULL,
-    source_structure_id INTEGER,
-    source_structure_line_id INTEGER,
-    structure_line_id INTEGER,
-    component_item_id INTEGER NOT NULL,
-    operation_seq INTEGER,
-    substitute_group_code VARCHAR(40),
-    match_key VARCHAR(120),
-    target_revision VARCHAR(200),
-    source_revision VARCHAR(200),
-    old_qty_per REAL,
-    new_qty_per REAL,
-    old_fixed_qty REAL,
-    new_fixed_qty REAL,
-    old_optional_flag INTEGER,
-    new_optional_flag INTEGER,
-    old_valid_to DATETIME,
-    new_valid_to DATETIME,
-    note TEXT,
-    tenant_id INTEGER NOT NULL DEFAULT 1
 )
 
 -- 枚举类型: 枚举类型定义，支持系统枚举和业务枚举的分层管理，支持多维枚举值。
@@ -4987,191 +3938,6 @@ CREATE TABLE IF NOT EXISTS equipment_installations (
     uid TEXT(40)
 )
 
--- 评估动作: 评估结果驱动的业务动作（建议、审批、执行与回滚留痕）
-CREATE TABLE IF NOT EXISTS evaluation_actions (
-    created_at DATETIME,
-    created_by VARCHAR(200),
-    updated_by VARCHAR(200),
-    id INTEGER PRIMARY KEY AUTOINCREMENT,
-    result_id INTEGER NOT NULL,
-    action_code VARCHAR(50) NOT NULL,
-    target_type VARCHAR(20) NOT NULL CHECK (target_type IN ('supplier', 'customer', 'item')),
-    supplier_relation_id INTEGER,
-    vendor_category_id INTEGER,
-    customer_relation_id INTEGER,
-    item_id INTEGER,
-    payload TEXT,
-    mode VARCHAR(20) NOT NULL DEFAULT 'recommend' CHECK (mode IN ('recommend', 'blocking')),
-    status VARCHAR(20) NOT NULL DEFAULT 'suggested' CHECK (status IN ('suggested', 'approved', 'executed', 'failed', 'rejected', 'expired')),
-    idempotency_key VARCHAR(100) NOT NULL,
-    executed_by INTEGER,
-    executed_at DATETIME,
-    before_snapshot TEXT,
-    after_snapshot TEXT,
-    rollback_ref VARCHAR(100),
-    error_message TEXT,
-    tenant_id INTEGER NOT NULL DEFAULT 1,
-    uid TEXT(40),
-    UNIQUE (tenant_id, idempotency_key)
-)
-
--- 评估调整: 评估结果的人工调整记录（原值/新值、原因、审批与有效期）
-CREATE TABLE IF NOT EXISTS evaluation_adjustments (
-    created_at DATETIME,
-    created_by VARCHAR(200),
-    updated_by VARCHAR(200),
-    id INTEGER PRIMARY KEY AUTOINCREMENT,
-    result_id INTEGER NOT NULL,
-    target_field VARCHAR(30) NOT NULL CHECK (target_field IN ('total_score', 'grade', 'classification', 'indicator_score')),
-    indicator_id INTEGER,
-    original_value VARCHAR(200) NOT NULL,
-    adjusted_value VARCHAR(200) NOT NULL,
-    reason_code VARCHAR(50) NOT NULL,
-    reason TEXT NOT NULL,
-    expires_at DATETIME,
-    approved_by INTEGER,
-    approved_at DATETIME,
-    status VARCHAR(20) NOT NULL DEFAULT 'pending' CHECK (status IN ('pending', 'approved', 'rejected', 'expired')),
-    tenant_id INTEGER NOT NULL DEFAULT 1,
-    uid TEXT(40)
-)
-
--- 评估指标: 评估模板下的指标定义（权重、取数器、缺失策略、否决规则）
-CREATE TABLE IF NOT EXISTS evaluation_indicators (
-    created_at DATETIME,
-    created_by VARCHAR(200),
-    updated_by VARCHAR(200),
-    id INTEGER PRIMARY KEY AUTOINCREMENT,
-    template_id INTEGER NOT NULL,
-    code VARCHAR(50) NOT NULL,
-    name VARCHAR(120) NOT NULL,
-    dimension VARCHAR(30) NOT NULL,
-    weight REAL NOT NULL,
-    direction VARCHAR(20) NOT NULL DEFAULT 'higher_better' CHECK (direction IN ('higher_better', 'lower_better')),
-    metric_type VARCHAR(20) NOT NULL DEFAULT 'quantitative' CHECK (metric_type IN ('quantitative', 'qualitative', 'gate')),
-    provider_code VARCHAR(100),
-    source_params TEXT,
-    score_min REAL,
-    score_target REAL,
-    score_max REAL,
-    missing_policy VARCHAR(30) NOT NULL DEFAULT 'exclude_renormalize' CHECK (missing_policy IN ('exclude_renormalize', 'zero', 'fail', 'manual')),
-    veto_scope VARCHAR(20) NOT NULL DEFAULT 'none' CHECK (veto_scope IN ('none', 'indicator', 'dimension', 'overall')),
-    veto_threshold REAL,
-    sort_order INTEGER NOT NULL DEFAULT 0,
-    tenant_id INTEGER NOT NULL DEFAULT 1
-)
-
--- 评估计划: 绩效评估计划：固化模板版本、评估范围与统计周期
-CREATE TABLE IF NOT EXISTS evaluation_plans (
-    created_at DATETIME,
-    created_by VARCHAR(200),
-    updated_by VARCHAR(200),
-    id INTEGER PRIMARY KEY AUTOINCREMENT,
-    code VARCHAR(50) NOT NULL,
-    name VARCHAR(120) NOT NULL,
-    template_id INTEGER NOT NULL,
-    template_version INTEGER NOT NULL,
-    object_type VARCHAR(20) NOT NULL CHECK (object_type IN ('supplier', 'customer', 'item')),
-    scope_type VARCHAR(20) NOT NULL DEFAULT 'all' CHECK (scope_type IN ('all', 'category', 'segment', 'selected')),
-    scope_filter TEXT,
-    period_type VARCHAR(20) NOT NULL DEFAULT 'quarter' CHECK (period_type IN ('month', 'quarter', 'year', 'custom')),
-    period_start DATETIME NOT NULL,
-    period_end DATETIME NOT NULL,
-    status VARCHAR(20) NOT NULL DEFAULT 'draft' CHECK (status IN ('draft', 'running', 'scoring', 'reviewing', 'approved', 'closed', 'cancelled')),
-    owner_employee_id INTEGER,
-    reviewer_employee_id INTEGER,
-    run_at DATETIME,
-    closed_at DATETIME,
-    tenant_id INTEGER NOT NULL DEFAULT 1,
-    uid TEXT(40),
-    UNIQUE (tenant_id, code)
-)
-
--- 评估对象: 评估计划下的单个被评估对象行
-CREATE TABLE IF NOT EXISTS evaluation_plan_subjects (
-    created_at DATETIME,
-    created_by VARCHAR(200),
-    updated_by VARCHAR(200),
-    id INTEGER PRIMARY KEY AUTOINCREMENT,
-    plan_id INTEGER NOT NULL,
-    object_type VARCHAR(20) NOT NULL CHECK (object_type IN ('supplier', 'customer', 'item')),
-    supplier_relation_id INTEGER,
-    customer_relation_id INTEGER,
-    item_id INTEGER,
-    subject_snapshot TEXT,
-    status VARCHAR(20) NOT NULL DEFAULT 'pending' CHECK (status IN ('pending', 'scoring', 'reviewing', 'done', 'skipped')),
-    skip_reason VARCHAR(200),
-    tenant_id INTEGER NOT NULL DEFAULT 1,
-    uid TEXT(40)
-)
-
--- 评估结果: 评估对象的汇总结果（总分、等级、分类、计算版本）
-CREATE TABLE IF NOT EXISTS evaluation_results (
-    created_at DATETIME,
-    created_by VARCHAR(200),
-    updated_by VARCHAR(200),
-    id INTEGER PRIMARY KEY AUTOINCREMENT,
-    plan_subject_id INTEGER NOT NULL,
-    total_score REAL NOT NULL,
-    grade VARCHAR(30),
-    classification TEXT,
-    grade_scheme_id INTEGER,
-    as_of DATETIME NOT NULL,
-    calc_version VARCHAR(50) NOT NULL,
-    status VARCHAR(20) NOT NULL DEFAULT 'draft' CHECK (status IN ('draft', 'confirmed', 'superseded')),
-    confirmed_by INTEGER,
-    confirmed_at DATETIME,
-    tenant_id INTEGER NOT NULL DEFAULT 1,
-    uid TEXT(40)
-)
-
--- 评估评分: 评估对象逐指标评分（原始值、归一化分、权重快照与加权分）
-CREATE TABLE IF NOT EXISTS evaluation_scores (
-    created_at DATETIME,
-    created_by VARCHAR(200),
-    updated_by VARCHAR(200),
-    id INTEGER PRIMARY KEY AUTOINCREMENT,
-    plan_subject_id INTEGER NOT NULL,
-    indicator_id INTEGER NOT NULL,
-    raw_value REAL,
-    normalized_score REAL,
-    weight_snapshot REAL NOT NULL,
-    weighted_score REAL,
-    value_source VARCHAR(20) NOT NULL DEFAULT 'auto' CHECK (value_source IN ('auto', 'manual', 'adjusted')),
-    as_of DATETIME NOT NULL,
-    quality_flag VARCHAR(20) NOT NULL DEFAULT 'ok' CHECK (quality_flag IN ('ok', 'estimated', 'missing', 'out_of_range')),
-    source_doc_type VARCHAR(50),
-    source_doc_id INTEGER,
-    source_doc_no VARCHAR(64),
-    evaluator_id INTEGER,
-    evaluated_at DATETIME,
-    comment VARCHAR(500),
-    tenant_id INTEGER NOT NULL DEFAULT 1,
-    uid TEXT(40)
-)
-
--- 评估模板: 通用绩效评估模板：评估维度、指标权重、取数策略与分级方案
-CREATE TABLE IF NOT EXISTS evaluation_templates (
-    created_at DATETIME,
-    created_by VARCHAR(200),
-    updated_by VARCHAR(200),
-    id INTEGER PRIMARY KEY AUTOINCREMENT,
-    code VARCHAR(50) NOT NULL,
-    name VARCHAR(120) NOT NULL,
-    object_type VARCHAR(20) NOT NULL CHECK (object_type IN ('supplier', 'customer', 'item')),
-    category_id INTEGER,
-    version INTEGER NOT NULL DEFAULT 1,
-    status VARCHAR(20) NOT NULL DEFAULT 'draft' CHECK (status IN ('draft', 'active', 'retired')),
-    effective_from DATETIME,
-    effective_to DATETIME,
-    scoring_policy TEXT,
-    grade_scheme_id INTEGER,
-    owner_employee_id INTEGER,
-    description TEXT,
-    tenant_id INTEGER NOT NULL DEFAULT 1,
-    UNIQUE (tenant_id, code)
-)
-
 -- 排斥组: 排斥组——同组内多候选命中时的消解规则（多候选取优）
 CREATE TABLE IF NOT EXISTS exclusion_groups (
     created_by VARCHAR(200),
@@ -5186,38 +3952,6 @@ CREATE TABLE IF NOT EXISTS exclusion_groups (
     updated_at DATETIME,
     tenant_id INTEGER NOT NULL DEFAULT 1,
     UNIQUE (tenant_id, code)
-)
-
--- 现金预支: 员工现金预支主单（审批、支付、核销余额派生）
-CREATE TABLE IF NOT EXISTS expense_advances (
-    created_by VARCHAR(200),
-    updated_by VARCHAR(200),
-    id INTEGER PRIMARY KEY AUTOINCREMENT,
-    advance_no VARCHAR(40) NOT NULL,
-    document_type_id INTEGER,
-    employee_id INTEGER NOT NULL,
-    request_id INTEGER,
-    org_id INTEGER NOT NULL,
-    amount REAL NOT NULL,
-    currency_id INTEGER NOT NULL,
-    purpose TEXT,
-    expected_settlement_date DATETIME,
-    status VARCHAR(24) NOT NULL DEFAULT 'draft' CHECK (status IN ('draft', 'submitted', 'pending_approval', 'approved', 'rejected', 'paid', 'partially_settled', 'settled', 'cancelled')),
-    settled_amount REAL NOT NULL DEFAULT 0,
-    outstanding_amount REAL NOT NULL DEFAULT 0,
-    paid_at DATETIME,
-    approval_task_id INTEGER,
-    payment_id INTEGER,
-    version INTEGER NOT NULL DEFAULT 0,
-    created_at DATETIME,
-    updated_at DATETIME,
-    tenant_id INTEGER NOT NULL DEFAULT 1,
-    uid TEXT(40),
-    UNIQUE (tenant_id, advance_no),
-    FOREIGN KEY (employee_id) REFERENCES employees(id),
-    FOREIGN KEY (request_id) REFERENCES expense_requests(id),
-    FOREIGN KEY (org_id) REFERENCES orgs(id),
-    FOREIGN KEY (currency_id) REFERENCES currencies(id)
 )
 
 -- 预支核销: 预支核销关联（预支 ↔ 报销单）
@@ -5240,64 +3974,31 @@ CREATE TABLE IF NOT EXISTS expense_advance_applications (
     FOREIGN KEY (currency_id) REFERENCES currencies(id)
 )
 
--- 费用预算: 费用预算定义（组织/项目/类别/期间/币种/额度；用量动态派生不落库）
-CREATE TABLE IF NOT EXISTS expense_budgets (
+-- 供应商准入单: 供应商准入/再准入审批单
+CREATE TABLE IF NOT EXISTS supplier_onboardings (
+    created_at DATETIME,
     created_by VARCHAR(200),
     updated_by VARCHAR(200),
     id INTEGER PRIMARY KEY AUTOINCREMENT,
-    budget_code VARCHAR(32) NOT NULL,
-    name VARCHAR(120) NOT NULL,
-    budget_type VARCHAR(24) NOT NULL DEFAULT 'global' CHECK (budget_type IN ('global', 'legal_entity', 'org', 'project', 'category')),
-    legal_entity_id INTEGER,
-    org_id INTEGER,
-    project_id INTEGER,
-    category_id INTEGER,
-    period_start DATETIME NOT NULL,
-    period_end DATETIME NOT NULL,
-    currency_id INTEGER NOT NULL,
-    budget_amount REAL NOT NULL DEFAULT 0,
-    warning_threshold_pct REAL NOT NULL DEFAULT 80,
-    status VARCHAR(16) NOT NULL DEFAULT 'draft' CHECK (status IN ('draft', 'active', 'closed')),
-    description TEXT,
-    created_at DATETIME,
-    updated_at DATETIME,
+    onboarding_no VARCHAR(40) NOT NULL,
+    apply_date DATETIME,
+    party_relation_id INTEGER NOT NULL,
+    party_id INTEGER NOT NULL,
+    onboarding_type VARCHAR(20) NOT NULL DEFAULT 'initial' CHECK (onboarding_type IN ('initial', 'change', 'readmit')),
+    status VARCHAR(20) NOT NULL DEFAULT 'draft' CHECK (status IN ('draft', 'submitted', 'approved', 'rejected')),
+    submitted_at DATETIME,
+    submitted_by VARCHAR(64),
+    approved_at DATETIME,
+    approved_by VARCHAR(64),
+    rejected_at DATETIME,
+    rejected_by VARCHAR(64),
+    reject_reason TEXT,
+    remark TEXT,
     tenant_id INTEGER NOT NULL DEFAULT 1,
     uid TEXT(40),
-    UNIQUE (tenant_id, budget_code),
-    FOREIGN KEY (org_id) REFERENCES orgs(id),
-    FOREIGN KEY (project_id) REFERENCES projects(id),
-    FOREIGN KEY (category_id) REFERENCES expense_categories(id),
-    FOREIGN KEY (currency_id) REFERENCES currencies(id)
-)
-
--- 公司卡流水: 公司卡消费流水（幂等导入、匹配、认领、争议）
-CREATE TABLE IF NOT EXISTS expense_card_transactions (
-    created_by VARCHAR(200),
-    updated_by VARCHAR(200),
-    id INTEGER PRIMARY KEY AUTOINCREMENT,
-    card_id INTEGER,
-    provider VARCHAR(24) NOT NULL DEFAULT 'other' CHECK (provider IN ('amex', 'visa', 'mastercard', 'other')),
-    transaction_ref VARCHAR(128) NOT NULL,
-    transaction_date DATETIME NOT NULL,
-    posting_date DATETIME,
-    merchant_name VARCHAR(160),
-    original_amount REAL NOT NULL,
-    original_currency_id INTEGER NOT NULL,
-    description VARCHAR(255),
-    status VARCHAR(16) NOT NULL DEFAULT 'imported' CHECK (status IN ('imported', 'matched', 'claimed', 'ignored', 'disputed', 'reversed')),
-    matched_claim_id INTEGER,
-    matched_line_id INTEGER,
-    receipt_attachment_id INTEGER,
-    raw_payload TEXT,
-    imported_at DATETIME,
-    created_at DATETIME,
-    updated_at DATETIME,
-    tenant_id INTEGER NOT NULL DEFAULT 1,
-    uid TEXT(40),
-    FOREIGN KEY (card_id) REFERENCES expense_corporate_cards(id),
-    FOREIGN KEY (original_currency_id) REFERENCES currencies(id),
-    FOREIGN KEY (matched_claim_id) REFERENCES expense_claims(id),
-    FOREIGN KEY (matched_line_id) REFERENCES expense_claim_lines(id)
+    UNIQUE (tenant_id, onboarding_no),
+    FOREIGN KEY (party_relation_id) REFERENCES party_relations(id),
+    FOREIGN KEY (party_id) REFERENCES parties(id)
 )
 
 -- 费用类别: 费用类别主数据（政策匹配、票据要求与会计映射的基础字典）
@@ -5322,54 +4023,6 @@ CREATE TABLE IF NOT EXISTS expense_categories (
     tenant_id INTEGER NOT NULL DEFAULT 1,
     UNIQUE (tenant_id, code),
     FOREIGN KEY (parent_id) REFERENCES expense_categories(id)
-)
-
--- 费用报销单: 员工费用报销单聚合根（表头、冻结政策快照、派生汇总、审批/审计/付款状态）
-CREATE TABLE IF NOT EXISTS expense_claims (
-    created_by VARCHAR(200),
-    updated_by VARCHAR(200),
-    document_type_id INTEGER,
-    id INTEGER PRIMARY KEY AUTOINCREMENT,
-    claim_no VARCHAR(40) NOT NULL,
-    title VARCHAR(160),
-    requester_employee_id INTEGER NOT NULL,
-    org_id INTEGER NOT NULL,
-    provider_org_id INTEGER,
-    catalog_item_id INTEGER,
-    request_id INTEGER,
-    currency_id INTEGER NOT NULL,
-    policy_id INTEGER,
-    policy_snapshot TEXT,
-    business_purpose TEXT,
-    source VARCHAR(16) NOT NULL DEFAULT 'self' CHECK (source IN ('self', 'proxy', 'agent', 'import')),
-    status VARCHAR(24) NOT NULL DEFAULT 'draft' CHECK (status IN ('draft', 'submitted', 'pending_approval', 'audit_pending', 'approved', 'ready_for_payment', 'paid', 'closed', 'returned', 'rejected', 'withdrawn', 'cancelled')),
-    approval_status VARCHAR(16) NOT NULL DEFAULT 'not_required' CHECK (approval_status IN ('not_required', 'pending', 'approved', 'rejected', 'withdrawn')),
-    audit_status VARCHAR(16) NOT NULL DEFAULT 'pending' CHECK (audit_status IN ('pending', 'in_review', 'completed', 'waived')),
-    total_claimed_amount REAL NOT NULL DEFAULT 0,
-    total_approved_amount REAL NOT NULL DEFAULT 0,
-    total_short_paid_amount REAL NOT NULL DEFAULT 0,
-    employee_payable_amount REAL NOT NULL DEFAULT 0,
-    card_issuer_payable_amount REAL NOT NULL DEFAULT 0,
-    corporate_paid_amount REAL NOT NULL DEFAULT 0,
-    advance_applied_amount REAL NOT NULL DEFAULT 0,
-    net_payable_amount REAL NOT NULL DEFAULT 0,
-    total_paid_amount REAL NOT NULL DEFAULT 0,
-    audit_required INTEGER NOT NULL DEFAULT 0,
-    submitted_at DATETIME,
-    approved_at DATETIME,
-    paid_at DATETIME,
-    closed_at DATETIME,
-    version INTEGER NOT NULL DEFAULT 0,
-    created_at DATETIME,
-    updated_at DATETIME,
-    tenant_id INTEGER NOT NULL DEFAULT 1,
-    uid TEXT(40),
-    UNIQUE (tenant_id, claim_no),
-    FOREIGN KEY (requester_employee_id) REFERENCES employees(id),
-    FOREIGN KEY (org_id) REFERENCES orgs(id),
-    FOREIGN KEY (request_id) REFERENCES expense_requests(id),
-    FOREIGN KEY (currency_id) REFERENCES currencies(id),
-    FOREIGN KEY (policy_id) REFERENCES expense_policies(id)
 )
 
 -- 费用分摊: 报销明细行的费用分摊（组织 / 项目 / 任务 / 成本 / 科目占位）
@@ -5500,92 +4153,43 @@ CREATE TABLE IF NOT EXISTS expense_corporate_cards (
     FOREIGN KEY (currency_id) REFERENCES currencies(id)
 )
 
--- 票据查验记录: 票据验真/查重/归档结果（第三方发票服务适配器落库）
-CREATE TABLE IF NOT EXISTS expense_document_verifications (
+-- 供应商资质证书: 供应商资质证书：类型、证书号、有效期与有效状态。
+CREATE TABLE IF NOT EXISTS supplier_qualifications (
+    created_at DATETIME,
     created_by VARCHAR(200),
     updated_by VARCHAR(200),
     id INTEGER PRIMARY KEY AUTOINCREMENT,
-    attachment_id INTEGER NOT NULL,
-    claim_id INTEGER,
-    line_id INTEGER,
-    document_type VARCHAR(24) NOT NULL DEFAULT 'receipt' CHECK (document_type IN ('vat_invoice', 'e_invoice', 'itinerary', 'train_ticket', 'receipt', 'other')),
-    invoice_code VARCHAR(32),
-    invoice_no VARCHAR(32),
-    invoice_date DATETIME,
-    amount REAL,
-    currency_id INTEGER,
-    document_fingerprint VARCHAR(128),
-    verification_type VARCHAR(24) NOT NULL CHECK (verification_type IN ('authenticity', 'duplicate', 'archive')),
-    provider VARCHAR(32) NOT NULL DEFAULT 'manual',
-    result VARCHAR(16) NOT NULL CHECK (result IN ('passed', 'failed', 'unknown')),
-    result_json TEXT,
+    party_relation_id INTEGER NOT NULL,
+    qualification_type_id INTEGER NOT NULL,
+    cert_no VARCHAR(100),
+    valid_from DATETIME,
+    valid_to DATETIME,
+    attachment_id INTEGER,
+    status VARCHAR(20) NOT NULL DEFAULT 'valid' CHECK (status IN ('valid', 'expiring', 'expired')),
+    verified_by VARCHAR(64),
     verified_at DATETIME,
-    note TEXT,
-    created_at DATETIME,
-    updated_at DATETIME,
+    remark TEXT,
     tenant_id INTEGER NOT NULL DEFAULT 1,
-    FOREIGN KEY (claim_id) REFERENCES expense_claims(id),
-    FOREIGN KEY (line_id) REFERENCES expense_claim_lines(id),
-    FOREIGN KEY (currency_id) REFERENCES currencies(id)
+    FOREIGN KEY (party_relation_id) REFERENCES party_relations(id),
+    FOREIGN KEY (qualification_type_id) REFERENCES supplier_qualification_types(id)
 )
 
--- 报销付款: 报销付款指令与回执（员工 / 发卡行两类收款方）
-CREATE TABLE IF NOT EXISTS expense_payments (
+-- 供应商资质类型: 供应商资质类型配置：准入强制标记、有效期月数、到期提醒天数、附件要求。
+CREATE TABLE IF NOT EXISTS supplier_qualification_types (
+    created_at DATETIME,
     created_by VARCHAR(200),
     updated_by VARCHAR(200),
     id INTEGER PRIMARY KEY AUTOINCREMENT,
-    payment_no VARCHAR(40) NOT NULL,
-    claim_id INTEGER,
-    provider_org_id INTEGER,
-    catalog_item_id INTEGER,
-    payee_type VARCHAR(16) NOT NULL CHECK (payee_type IN ('employee', 'card_issuer')),
-    payee_employee_id INTEGER,
-    card_issuer_party_id INTEGER,
-    payment_amount REAL NOT NULL DEFAULT 0,
-    currency_id INTEGER NOT NULL,
-    advance_applied_amount REAL NOT NULL DEFAULT 0,
-    status VARCHAR(16) NOT NULL DEFAULT 'pending' CHECK (status IN ('pending', 'exported', 'paid', 'failed', 'cancelled')),
-    export_batch_no VARCHAR(64),
-    exported_at DATETIME,
-    paid_at DATETIME,
-    payment_reference VARCHAR(128),
-    bank_account_snapshot TEXT,
-    created_at DATETIME,
-    updated_at DATETIME,
+    code VARCHAR(40) NOT NULL,
+    name VARCHAR(120) NOT NULL,
+    is_required_for_qualify INTEGER NOT NULL DEFAULT 1,
+    validity_months INTEGER,
+    reminder_days INTEGER NOT NULL DEFAULT 30,
+    is_attachment_required INTEGER NOT NULL DEFAULT 0,
+    status VARCHAR(20) NOT NULL DEFAULT 'active' CHECK (status IN ('active', 'inactive')),
     tenant_id INTEGER NOT NULL DEFAULT 1,
     uid TEXT(40),
-    UNIQUE (tenant_id, payment_no),
-    FOREIGN KEY (claim_id) REFERENCES expense_claims(id),
-    FOREIGN KEY (payee_employee_id) REFERENCES employees(id),
-    FOREIGN KEY (card_issuer_party_id) REFERENCES parties(id),
-    FOREIGN KEY (currency_id) REFERENCES currencies(id)
-)
-
--- 费用政策: 费用政策头（按 scope + 生效期匹配，规则由 expense_policy_rule 承载）
-CREATE TABLE IF NOT EXISTS expense_policies (
-    created_by VARCHAR(200),
-    updated_by VARCHAR(200),
-    id INTEGER PRIMARY KEY AUTOINCREMENT,
-    code VARCHAR(32) NOT NULL,
-    name VARCHAR(120) NOT NULL,
-    scope_type VARCHAR(24) NOT NULL DEFAULT 'global' CHECK (scope_type IN ('global', 'legal_entity', 'org', 'position')),
-    scope_id INTEGER,
-    org_id INTEGER,
-    position_id INTEGER,
-    currency_id INTEGER,
-    effective_from DATETIME NOT NULL,
-    effective_to DATETIME,
-    status VARCHAR(16) NOT NULL DEFAULT 'draft' CHECK (status IN ('draft', 'active', 'retired')),
-    audit_required INTEGER NOT NULL DEFAULT 0,
-    receipt_threshold_amount REAL,
-    description TEXT,
-    created_at DATETIME,
-    updated_at DATETIME,
-    tenant_id INTEGER NOT NULL DEFAULT 1,
-    UNIQUE (tenant_id, code),
-    FOREIGN KEY (org_id) REFERENCES orgs(id),
-    FOREIGN KEY (position_id) REFERENCES position(id),
-    FOREIGN KEY (currency_id) REFERENCES currencies(id)
+    UNIQUE (tenant_id, code)
 )
 
 -- 费用政策规则: 费用政策规则子表（限额、票据、等级、严重度与扩展参数）
@@ -5612,42 +4216,6 @@ CREATE TABLE IF NOT EXISTS expense_policy_rules (
     FOREIGN KEY (currency_id) REFERENCES currencies(id)
 )
 
--- 事前申请: 事前申请/差旅授权（预审批与关联报销）
-CREATE TABLE IF NOT EXISTS expense_requests (
-    created_by VARCHAR(200),
-    updated_by VARCHAR(200),
-    id INTEGER PRIMARY KEY AUTOINCREMENT,
-    request_no VARCHAR(40) NOT NULL,
-    document_type_id INTEGER,
-    title VARCHAR(200) NOT NULL,
-    purpose TEXT,
-    destination VARCHAR(160),
-    start_date DATETIME,
-    end_date DATETIME,
-    estimated_amount REAL NOT NULL DEFAULT 0,
-    currency_id INTEGER NOT NULL,
-    requester_employee_id INTEGER NOT NULL,
-    org_id INTEGER NOT NULL,
-    project_id INTEGER,
-    cost_owner_org_id INTEGER,
-    status VARCHAR(24) NOT NULL DEFAULT 'draft' CHECK (status IN ('draft', 'submitted', 'pending_approval', 'approved', 'rejected', 'withdrawn', 'closed', 'cancelled')),
-    policy_snapshot TEXT,
-    check_result TEXT,
-    approval_task_id INTEGER,
-    submitted_at DATETIME,
-    approved_at DATETIME,
-    version INTEGER NOT NULL DEFAULT 0,
-    created_at DATETIME,
-    updated_at DATETIME,
-    tenant_id INTEGER NOT NULL DEFAULT 1,
-    uid TEXT(40),
-    UNIQUE (tenant_id, request_no),
-    FOREIGN KEY (requester_employee_id) REFERENCES employees(id),
-    FOREIGN KEY (org_id) REFERENCES orgs(id),
-    FOREIGN KEY (currency_id) REFERENCES currencies(id),
-    FOREIGN KEY (project_id) REFERENCES projects(id)
-)
-
 -- 外部价格源: 外部价格源——外部行情 / 指数取价来源定义
 CREATE TABLE IF NOT EXISTS external_rate_sources (
     created_by VARCHAR(200),
@@ -5669,6 +4237,26 @@ CREATE TABLE IF NOT EXISTS external_rate_sources (
     tenant_id INTEGER NOT NULL DEFAULT 1,
     UNIQUE (tenant_id, code),
     FOREIGN KEY (calendar_id) REFERENCES calendars(id)
+)
+
+-- 外部派工单: 对外部人员的派工（需求、人员、在岗期间、费率卡与周工时上限）
+CREATE TABLE IF NOT EXISTS external_work_orders (
+    created_by VARCHAR(200),
+    updated_by VARCHAR(200),
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    engagement_id INTEGER NOT NULL,
+    work_order_no VARCHAR(64) NOT NULL,
+    external_worker_id INTEGER NOT NULL,
+    start_date DATETIME NOT NULL,
+    end_date DATETIME,
+    rate_card_id INTEGER,
+    max_hours_per_week REAL,
+    status VARCHAR(16) NOT NULL DEFAULT 'open' CHECK (status IN ('open', 'active', 'closed', 'cancelled')),
+    created_at DATETIME,
+    updated_at DATETIME,
+    tenant_id INTEGER NOT NULL DEFAULT 1,
+    uid TEXT(40),
+    UNIQUE (tenant_id, work_order_no)
 )
 
 -- 外部人员: 外部劳动力人员（供应商派驻 / 独立承包商；身份锚 party(person)，无 employment 结构）
@@ -5742,26 +4330,6 @@ CREATE TABLE IF NOT EXISTS external_worker_invoices (
     uid TEXT(40)
 )
 
--- 外部派工单: 对外部人员的派工（需求、人员、在岗期间、费率卡与周工时上限）
-CREATE TABLE IF NOT EXISTS external_work_orders (
-    created_by VARCHAR(200),
-    updated_by VARCHAR(200),
-    id INTEGER PRIMARY KEY AUTOINCREMENT,
-    engagement_id INTEGER NOT NULL,
-    work_order_no VARCHAR(64) NOT NULL,
-    external_worker_id INTEGER NOT NULL,
-    start_date DATETIME NOT NULL,
-    end_date DATETIME,
-    rate_card_id INTEGER,
-    max_hours_per_week REAL,
-    status VARCHAR(16) NOT NULL DEFAULT 'open' CHECK (status IN ('open', 'active', 'closed', 'cancelled')),
-    created_at DATETIME,
-    updated_at DATETIME,
-    tenant_id INTEGER NOT NULL DEFAULT 1,
-    uid TEXT(40),
-    UNIQUE (tenant_id, work_order_no)
-)
-
 -- 因子目录: 定价因子目录（业务别名：字段目录）——哪些字段可当定价因子、事实源分类、是否影响价格
 CREATE TABLE IF NOT EXISTS factor_catalogs (
     created_by VARCHAR(200),
@@ -5791,39 +4359,6 @@ CREATE TABLE IF NOT EXISTS filter_variants (
     tenant_id INTEGER NOT NULL DEFAULT 1
 )
 
--- 运费结算单: 运费结算单（承运商计费 / 发票匹配锚点）
-CREATE TABLE IF NOT EXISTS freight_orders (
-    created_by VARCHAR(200),
-    updated_by VARCHAR(200),
-    id INTEGER PRIMARY KEY AUTOINCREMENT,
-    freight_no VARCHAR(40) NOT NULL,
-    org_id INTEGER,
-    carrier_id INTEGER,
-    carrier_party_id INTEGER,
-    carrier_name VARCHAR(120),
-    delivery_id INTEGER,
-    currency_id INTEGER,
-    freight_date DATETIME,
-    chargeable_weight REAL,
-    trip_count INTEGER,
-    total_amount REAL NOT NULL DEFAULT 0,
-    status VARCHAR(20) NOT NULL DEFAULT 'draft' CHECK (status IN ('draft', 'rated', 'invoiced', 'closed')),
-    rated_at DATETIME,
-    invoiced_at DATETIME,
-    closed_at DATETIME,
-    remark VARCHAR(500),
-    created_at DATETIME,
-    updated_at DATETIME,
-    tenant_id INTEGER NOT NULL DEFAULT 1,
-    uid TEXT(40),
-    UNIQUE (tenant_id, freight_no),
-    FOREIGN KEY (org_id) REFERENCES orgs(id),
-    FOREIGN KEY (delivery_id) REFERENCES deliveries(id),
-    FOREIGN KEY (carrier_id) REFERENCES carriers(id),
-    FOREIGN KEY (carrier_party_id) REFERENCES parties(id),
-    FOREIGN KEY (currency_id) REFERENCES currencies(id)
-)
-
 -- 运费结算行: 运费结算行（费率快照 + 发票匹配键）
 CREATE TABLE IF NOT EXISTS freight_order_lines (
     created_by VARCHAR(200),
@@ -5845,38 +4380,6 @@ CREATE TABLE IF NOT EXISTS freight_order_lines (
     tenant_id INTEGER NOT NULL DEFAULT 1,
     FOREIGN KEY (freight_order_id) REFERENCES freight_orders(id),
     FOREIGN KEY (rate_record_id) REFERENCES rate_records(id)
-)
-
--- 履约单: 履约业务分组单据（按客户 / 站点 / 交付方式分组；执行由 workflow_run 驱动）
-CREATE TABLE IF NOT EXISTS fulfillment_orders (
-    created_by VARCHAR(200),
-    updated_by VARCHAR(200),
-    document_type_id INTEGER,
-    id INTEGER PRIMARY KEY AUTOINCREMENT,
-    fulfillment_no VARCHAR(32) NOT NULL,
-    order_id INTEGER NOT NULL,
-    customer_account_id INTEGER,
-    site_id INTEGER,
-    project_id INTEGER,
-    source_object_type VARCHAR(200) CHECK (source_object_type IN ('sales_order', 'transfer_order', 'sales_return', 'service_order')),
-    source_object_id INTEGER,
-    execution_channel VARCHAR(200) CHECK (execution_channel IN ('ship', 'pickup', 'receipt', 'acceptance', 'onsite', 'remote')),
-    direction VARCHAR(200) CHECK (direction IN ('outbound', 'inbound')),
-    source_profile_key VARCHAR(80),
-    fulfillment_type VARCHAR(200) NOT NULL DEFAULT 'delivery' CHECK (fulfillment_type IN ('delivery', 'pickup', 'onsite', 'remote')),
-    status VARCHAR(200) NOT NULL DEFAULT 'draft' CHECK (status IN ('draft', 'planned', 'in_progress', 'completed', 'exception', 'cancelled')),
-    fulfillment_derived_at DATETIME,
-    workflow_run_id VARCHAR(200),
-    planned_date DATETIME,
-    notes VARCHAR(500),
-    created_at DATETIME,
-    updated_at DATETIME,
-    tenant_id INTEGER NOT NULL DEFAULT 1,
-    uid TEXT(40),
-    UNIQUE (tenant_id, fulfillment_no),
-    FOREIGN KEY (document_type_id) REFERENCES type_definitions(id),
-    FOREIGN KEY (order_id) REFERENCES sales_orders(id),
-    FOREIGN KEY (customer_account_id) REFERENCES customer_accounts(id)
 )
 
 -- 履约行: 履约行（可独立分配 / 发运 / 核销的最小执行单位）
@@ -5934,31 +4437,6 @@ CREATE TABLE IF NOT EXISTS fulfillment_order_lines (
     FOREIGN KEY (uom_id) REFERENCES uoms(id),
     FOREIGN KEY (location_id) REFERENCES locations(id),
     FOREIGN KEY (packing_unit_id) REFERENCES handling_units(id)
-)
-
--- 提货单: 履约单 1:1 提货头（一次性提货码 + 授权代提 + 提货时段）
-CREATE TABLE IF NOT EXISTS fulfillment_pickups (
-    created_by VARCHAR(200),
-    updated_by VARCHAR(200),
-    id INTEGER PRIMARY KEY AUTOINCREMENT,
-    fulfillment_order_id INTEGER NOT NULL,
-    pickup_code VARCHAR(40) NOT NULL,
-    pickup_mode VARCHAR(20) NOT NULL DEFAULT 'in_store' CHECK (pickup_mode IN ('in_store', 'curbside', 'locker')),
-    pickup_location_id INTEGER,
-    authorized_pickup_name VARCHAR(60),
-    authorized_pickup_phone VARCHAR(30),
-    ready_at DATETIME,
-    pickup_expires_at DATETIME,
-    picked_up_at DATETIME,
-    pickup_operator_id VARCHAR(60),
-    status VARCHAR(20) NOT NULL DEFAULT 'pending' CHECK (status IN ('pending', 'ready', 'completed', 'expired', 'cancelled')),
-    created_at DATETIME,
-    updated_at DATETIME,
-    tenant_id INTEGER NOT NULL DEFAULT 1,
-    uid TEXT(40),
-    UNIQUE (tenant_id, pickup_code),
-    FOREIGN KEY (fulfillment_order_id) REFERENCES fulfillment_orders(id),
-    FOREIGN KEY (pickup_location_id) REFERENCES locations(id)
 )
 
 -- 提货核销明细: 提货核销流水（多次部分提货逐行插入）
@@ -6019,6 +4497,26 @@ CREATE TABLE IF NOT EXISTS fulfillment_source_profiles (
     UNIQUE (tenant_id, profile_key)
 )
 
+-- 供应商品类授权事件: 单据提交时的供应商品类授权结论（append-only 历史真源）
+CREATE TABLE IF NOT EXISTS vendor_category_authorization_events (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    vendor_relation_id INTEGER NOT NULL,
+    supplier_category_id INTEGER,
+    asl_id INTEGER,
+    decision VARCHAR(200) NOT NULL CHECK (decision IN ('allow', 'deny')),
+    reason_code VARCHAR(64),
+    gate_mode VARCHAR(200) NOT NULL CHECK (gate_mode IN ('off', 'warn', 'enforce')),
+    as_of DATETIME NOT NULL,
+    document_type VARCHAR(40) NOT NULL,
+    document_id INTEGER,
+    document_no VARCHAR(64),
+    document_line_id INTEGER,
+    item_id INTEGER,
+    org_id INTEGER,
+    created_at DATETIME,
+    tenant_id INTEGER NOT NULL DEFAULT 1
+)
+
 -- Gig 承接: 内部机会承接记录（承接人、状态、匹配快照与起止日期）
 CREATE TABLE IF NOT EXISTS gig_assignments (
     created_by VARCHAR(200),
@@ -6040,35 +4538,6 @@ CREATE TABLE IF NOT EXISTS gig_assignments (
     tenant_id INTEGER NOT NULL DEFAULT 1,
     uid TEXT(40),
     UNIQUE (tenant_id, assignment_no)
-)
-
--- 外派主记录: 全球外派主记录（短期派驻 / 长期派遣 / 本地化 / 通勤；关联 home/host 两段雇佣）
-CREATE TABLE IF NOT EXISTS global_assignments (
-    created_by VARCHAR(200),
-    updated_by VARCHAR(200),
-    id INTEGER PRIMARY KEY AUTOINCREMENT,
-    person_id INTEGER NOT NULL,
-    home_employment_id INTEGER NOT NULL,
-    host_employment_id INTEGER,
-    assignment_type VARCHAR(16) NOT NULL CHECK (assignment_type IN ('short_term', 'long_term', 'localization', 'commuter')),
-    host_legal_entity_id INTEGER NOT NULL,
-    host_country VARCHAR(3) NOT NULL,
-    host_org_id INTEGER,
-    host_position_id INTEGER,
-    start_date DATETIME NOT NULL,
-    expected_end_date DATETIME,
-    actual_end_date DATETIME,
-    status VARCHAR(16) NOT NULL DEFAULT 'draft' CHECK (status IN ('draft', 'pending_approval', 'approved', 'pending_start', 'active', 'pending_return', 'completed', 'rejected', 'cancelled', 'failed', 'extended')),
-    headcount_treatment VARCHAR(16) NOT NULL DEFAULT 'home_only' CHECK (headcount_treatment IN ('home_only', 'host_only', 'split', 'excluded')),
-    is_keep_home_payroll INTEGER DEFAULT 1,
-    currency_code VARCHAR(3),
-    policy_ref VARCHAR(128),
-    is_tax_equalization INTEGER DEFAULT 0,
-    is_shadow_payroll INTEGER DEFAULT 0,
-    created_at DATETIME,
-    updated_at DATETIME,
-    tenant_id INTEGER NOT NULL DEFAULT 1,
-    uid TEXT(40)
 )
 
 -- 目标: 统一目标（组织/岗位/员工目标树 + 进度 + 可见性）
@@ -6157,47 +4626,6 @@ CREATE TABLE IF NOT EXISTS group_data_permissions (
     inherit_to_children INTEGER DEFAULT 1,
     created_at DATETIME,
     tenant_id INTEGER NOT NULL DEFAULT 1
-)
-
--- 包装容器: 包装容器（HU/LPN）——托盘、箱、料箱的当前状态与内容归属
-CREATE TABLE IF NOT EXISTS handling_units (
-    created_by VARCHAR(200),
-    updated_by VARCHAR(200),
-    id INTEGER PRIMARY KEY AUTOINCREMENT,
-    hu_no VARCHAR(40) NOT NULL,
-    hu_type VARCHAR(20) NOT NULL DEFAULT 'carton' CHECK (hu_type IN ('pallet', 'carton', 'bin', 'container', 'other')),
-    container_type_id INTEGER,
-    packaging_item_id INTEGER,
-    org_id INTEGER NOT NULL,
-    location_id INTEGER,
-    parent_hu_id INTEGER,
-    root_hu_id INTEGER,
-    status VARCHAR(20) NOT NULL DEFAULT 'open' CHECK (status IN ('planned', 'open', 'sealed', 'in_transit', 'shipped', 'void')),
-    is_reusable INTEGER DEFAULT 0,
-    cycle_no INTEGER DEFAULT 1,
-    sealed_at DATETIME,
-    shipped_at DATETIME,
-    voided_at DATETIME,
-    gross_weight REAL,
-    tare_weight REAL,
-    net_weight REAL,
-    volume REAL,
-    uom_id INTEGER,
-    source_doc_type VARCHAR(50),
-    source_doc_id INTEGER,
-    remark VARCHAR(255),
-    delivery_id INTEGER,
-    tracking_no VARCHAR(64),
-    carrier_name VARCHAR(80),
-    created_at DATETIME,
-    updated_at DATETIME,
-    tenant_id INTEGER NOT NULL DEFAULT 1,
-    uid TEXT(40),
-    FOREIGN KEY (org_id) REFERENCES orgs(id),
-    FOREIGN KEY (location_id) REFERENCES locations(id),
-    FOREIGN KEY (packaging_item_id) REFERENCES items(id),
-    FOREIGN KEY (container_type_id) REFERENCES container_types(id),
-    FOREIGN KEY (parent_hu_id) REFERENCES handling_units(id)
 )
 
 -- 包装容器内容: 容器内容投影——装了什么（物料 / 包装物 / 子容器）
@@ -6521,35 +4949,6 @@ CREATE TABLE IF NOT EXISTS internal_opportunities (
     tenant_id INTEGER NOT NULL DEFAULT 1,
     uid TEXT(40),
     UNIQUE (tenant_id, opportunity_no)
-)
-
--- 面试: 面试轮次（主面试官汇总评分 + 改期计数 + 取消原因）
-CREATE TABLE IF NOT EXISTS interviews (
-    created_by VARCHAR(200),
-    updated_by VARCHAR(200),
-    id INTEGER PRIMARY KEY AUTOINCREMENT,
-    application_id INTEGER NOT NULL,
-    org_unit_id INTEGER NOT NULL,
-    round_no INTEGER NOT NULL,
-    mode VARCHAR(20) NOT NULL DEFAULT 'ONSITE' CHECK (mode IN ('VIDEO', 'ONSITE', 'PHONE')),
-    scheduled_start DATETIME NOT NULL,
-    scheduled_end DATETIME NOT NULL,
-    interviewer_id INTEGER NOT NULL,
-    status VARCHAR(20) NOT NULL DEFAULT 'SCHEDULED' CHECK (status IN ('SCHEDULED', 'COMPLETED', 'CANCELLED', 'NO_SHOW')),
-    score INTEGER,
-    recommendation VARCHAR(20) CHECK (recommendation IN ('STRONG_YES', 'YES', 'NO', 'STRONG_NO')),
-    feedback TEXT,
-    submitted_at DATETIME,
-    location VARCHAR(200),
-    cancel_reason_code VARCHAR(30) CHECK (cancel_reason_code IN ('CANDIDATE_REQUEST', 'INTERVIEWER_UNAVAILABLE', 'SCHEDULE_CONFLICT', 'POSITION_CHANGED', 'OTHER')),
-    reschedule_count INTEGER NOT NULL DEFAULT 0,
-    created_at DATETIME,
-    updated_at DATETIME,
-    tenant_id INTEGER NOT NULL DEFAULT 1,
-    uid TEXT(40),
-    FOREIGN KEY (application_id) REFERENCES job_applications(id),
-    FOREIGN KEY (org_unit_id) REFERENCES orgs(id),
-    FOREIGN KEY (interviewer_id) REFERENCES users(id)
 )
 
 -- 面试官参与: 面试轮次的参与面试官明细（panel / observer 个人评分与建议）
@@ -6876,49 +5275,6 @@ CREATE TABLE IF NOT EXISTS inventory_quota_ledger (
     tenant_id INTEGER NOT NULL DEFAULT 1
 )
 
--- 库存预留: 库存预留与 ATP 占用（需求节点 × 库存段 × 硬软钉）
-CREATE TABLE IF NOT EXISTS inventory_reservations (
-    id INTEGER PRIMARY KEY AUTOINCREMENT,
-    reservation_no VARCHAR(32) NOT NULL,
-    org_id INTEGER NOT NULL,
-    item_id INTEGER NOT NULL,
-    uom_id INTEGER NOT NULL,
-    demand_object_type VARCHAR(30) NOT NULL CHECK (demand_object_type IN ('sales_order_line', 'project_task', 'work_order', 'service_order', 'forecast', 'sales_order_schedule', 'fulfillment_line', 'stock_display', 'stock_safety', 'quality_hold')),
-    demand_object_id INTEGER NOT NULL,
-    demand_line_id INTEGER NOT NULL DEFAULT 0,
-    location_id INTEGER,
-    batch_id INTEGER,
-    stock_segment_type VARCHAR(20) NOT NULL DEFAULT 'owned' CHECK (stock_segment_type IN ('owned', 'project_task', 'sales_order_line', 'supplier_consignment', 'customer_owned')),
-    project_id INTEGER NOT NULL DEFAULT 0,
-    project_task_id INTEGER NOT NULL DEFAULT 0,
-    sales_order_line_id INTEGER NOT NULL DEFAULT 0,
-    owner_party_id INTEGER NOT NULL DEFAULT 0,
-    qty_reserved REAL NOT NULL,
-    qty_fulfilled REAL NOT NULL DEFAULT 0,
-    peg_type VARCHAR(10) NOT NULL DEFAULT 'soft' CHECK (peg_type IN ('hard', 'soft')),
-    status VARCHAR(20) NOT NULL DEFAULT 'open' CHECK (status IN ('open', 'partially_fulfilled', 'fulfilled', 'closed', 'cancelled', 'expired')),
-    valid_from DATETIME,
-    valid_to DATETIME,
-    source_doc_type VARCHAR(50),
-    source_doc_id INTEGER,
-    source_line_id INTEGER,
-    reservation_key VARCHAR(200) NOT NULL,
-    remark VARCHAR(255),
-    created_by VARCHAR(200),
-    created_at DATETIME,
-    updated_by VARCHAR(200),
-    updated_at DATETIME,
-    wave_line_id INTEGER,
-    tenant_id INTEGER NOT NULL DEFAULT 1,
-    uid TEXT(40),
-    UNIQUE (tenant_id, reservation_no),
-    FOREIGN KEY (org_id) REFERENCES orgs(id),
-    FOREIGN KEY (item_id) REFERENCES items(id),
-    FOREIGN KEY (uom_id) REFERENCES uoms(id),
-    FOREIGN KEY (location_id) REFERENCES locations(id),
-    FOREIGN KEY (batch_id) REFERENCES batches(id)
-)
-
 -- 库存事务: 追加式库存数量事件账——所有库存变化的唯一真相
 CREATE TABLE IF NOT EXISTS inventory_transactions (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -6959,72 +5315,6 @@ CREATE TABLE IF NOT EXISTS inventory_transactions (
     FOREIGN KEY (reversal_of_transaction_id) REFERENCES inventory_transactions(id)
 )
 
--- 物料: 物料主数据（foundation 物料锚）
-CREATE TABLE IF NOT EXISTS items (
-    created_by VARCHAR(200),
-    updated_by VARCHAR(200),
-    id INTEGER PRIMARY KEY AUTOINCREMENT,
-    code VARCHAR(40) NOT NULL,
-    name VARCHAR(120) NOT NULL,
-    spec VARCHAR(120),
-    description TEXT,
-    item_type VARCHAR(200) NOT NULL DEFAULT 'goods' CHECK (item_type IN ('goods', 'service')),
-    inspection_required INTEGER NOT NULL DEFAULT 0,
-    billing_method_default VARCHAR(30) CHECK (billing_method_default IN ('fixed_price', 'time_and_material', 'milestone')),
-    required_resource_type VARCHAR(30) CHECK (required_resource_type IN ('technician', 'engineer', 'consultant')),
-    standard_duration REAL,
-    duration_type VARCHAR(10) CHECK (duration_type IN ('hour', 'day', 'week')),
-    is_field_service INTEGER DEFAULT 0,
-    structure_role VARCHAR(20) NOT NULL DEFAULT 'none' CHECK (structure_role IN ('none', 'model', 'option_class')),
-    config_match_policy VARCHAR(30) NOT NULL DEFAULT 'no' CHECK (config_match_policy IN ('no', 'one_time_standard', 'one_time_user_defined')),
-    config_materialize_policy VARCHAR(20) NOT NULL DEFAULT 'off' CHECK (config_materialize_policy IN ('off', 'manual', 'auto')),
-    variant_of_item_id INTEGER,
-    variant_config_hash VARCHAR(64),
-    item_group_id INTEGER NOT NULL,
-    tax_classification_id INTEGER,
-    base_uom INTEGER NOT NULL,
-    sales_uom INTEGER,
-    purchase_uom_id INTEGER,
-    min_order_qty REAL,
-    order_multiple REAL,
-    is_weighted INTEGER NOT NULL DEFAULT 0,
-    net_weight REAL,
-    gross_weight REAL,
-    serial_tracked INTEGER DEFAULT 0,
-    require_on_receipt INTEGER DEFAULT 0,
-    require_on_issue INTEGER DEFAULT 0,
-    batch_tracked INTEGER NOT NULL DEFAULT 0,
-    shelf_life_days INTEGER,
-    near_expiry_days INTEGER,
-    min_remaining_shelf_life_days INTEGER,
-    is_returnable INTEGER NOT NULL DEFAULT 1,
-    storage_condition_id INTEGER,
-    abc_class VARCHAR(200) CHECK (abc_class IN ('A', 'B', 'C')),
-    volume REAL,
-    so_segment_enabled INTEGER NOT NULL DEFAULT 0,
-    consignment_enabled INTEGER NOT NULL DEFAULT 0,
-    hard_peg_default INTEGER NOT NULL DEFAULT 0,
-    valuation_relevant INTEGER NOT NULL DEFAULT 1,
-    allow_unordered_receipt INTEGER NOT NULL DEFAULT 0,
-    asset_managed INTEGER NOT NULL DEFAULT 0,
-    asset_category_code VARCHAR(40),
-    requires_installation INTEGER NOT NULL DEFAULT 0,
-    maintainable INTEGER NOT NULL DEFAULT 0,
-    barcode VARCHAR(30),
-    style_code VARCHAR(40),
-    status VARCHAR(200) NOT NULL DEFAULT 'draft' CHECK (status IN ('draft', 'active', 'frozen', 'inactive')),
-    revision_no INTEGER NOT NULL DEFAULT 1,
-    created_at DATETIME,
-    tenant_id INTEGER NOT NULL DEFAULT 1,
-    uid TEXT(40),
-    UNIQUE (tenant_id, code),
-    FOREIGN KEY (item_group_id) REFERENCES item_groups(id),
-    FOREIGN KEY (base_uom) REFERENCES uoms(id),
-    FOREIGN KEY (sales_uom) REFERENCES uoms(id),
-    FOREIGN KEY (tax_classification_id) REFERENCES tax_classifications(id),
-    FOREIGN KEY (storage_condition_id) REFERENCES storage_conditions(id)
-)
-
 -- 物料分层参数值: 物料分层参数值（L0/L2 因子列 + 类型化值列 value_text/number/boolean，hybrid 参数；2026-10-07：L1 职能域层砍除 + 值列形态收口）
 CREATE TABLE IF NOT EXISTS item_attribute_values (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -7061,26 +5351,6 @@ CREATE TABLE IF NOT EXISTS item_barcodes (
     FOREIGN KEY (item_id) REFERENCES items(id),
     FOREIGN KEY (uom_id) REFERENCES uoms(id),
     FOREIGN KEY (location_id) REFERENCES locations(id)
-)
-
--- 物料组: 物料组（树形分类对象，被物料引用）
-CREATE TABLE IF NOT EXISTS item_groups (
-    created_by VARCHAR(200),
-    updated_by VARCHAR(200),
-    id INTEGER PRIMARY KEY AUTOINCREMENT,
-    code VARCHAR(50) NOT NULL,
-    name VARCHAR(100) NOT NULL,
-    status VARCHAR(200) NOT NULL DEFAULT 'active' CHECK (status IN ('active', 'inactive')),
-    default_charge_basis VARCHAR(200) NOT NULL DEFAULT 'INVENTORY' CHECK (default_charge_basis IN ('INVENTORY', 'ASSET', 'EXPENSE')),
-    default_asset_category_code VARCHAR(40),
-    parent_id INTEGER,
-    supplier_category_id INTEGER,
-    description TEXT,
-    created_at DATETIME,
-    tenant_id INTEGER NOT NULL DEFAULT 1,
-    uid TEXT(40),
-    UNIQUE (tenant_id, code),
-    FOREIGN KEY (parent_id) REFERENCES item_groups(id)
 )
 
 -- 物料组属性模板: 物料组（类目）级属性模板（必填 / 默认值 / 排序；沿父类目继承）
@@ -7162,37 +5432,6 @@ CREATE TABLE IF NOT EXISTS item_structure_attributes (
     tenant_id INTEGER NOT NULL DEFAULT 1,
     uid TEXT(40),
     FOREIGN KEY (structure_id) REFERENCES item_structures(id)
-)
-
--- 物料结构行: 物料结构行（组件 / 用量 / 可选性 / 有效期）
-CREATE TABLE IF NOT EXISTS item_structure_lines (
-    created_at DATETIME,
-    created_by VARCHAR(200),
-    updated_by VARCHAR(200),
-    id INTEGER PRIMARY KEY AUTOINCREMENT,
-    structure_id INTEGER NOT NULL,
-    line_no INTEGER NOT NULL,
-    component_item_id INTEGER NOT NULL,
-    qty_per REAL,
-    fixed_qty REAL,
-    scrap_rate REAL NOT NULL DEFAULT 0,
-    optional_flag INTEGER NOT NULL DEFAULT 0,
-    default_flag INTEGER NOT NULL DEFAULT 0,
-    default_qty REAL,
-    min_qty REAL,
-    max_qty REAL,
-    valid_from DATETIME,
-    valid_to DATETIME,
-    operation_seq INTEGER,
-    phantom_flag INTEGER NOT NULL DEFAULT 0,
-    substitute_group_code VARCHAR(40),
-    included_in_base_price INTEGER NOT NULL DEFAULT 0,
-    bom_price REAL,
-    note VARCHAR(255),
-    tenant_id INTEGER NOT NULL DEFAULT 1,
-    uid TEXT(40),
-    FOREIGN KEY (structure_id) REFERENCES item_structures(id),
-    FOREIGN KEY (component_item_id) REFERENCES items(id)
 )
 
 -- 物料单位换算: 物料单位换算（基本单位与其它单位的换算率）
@@ -7926,20 +6165,22 @@ CREATE TABLE IF NOT EXISTS message_occurrences (
     tenant_id INTEGER NOT NULL DEFAULT 1
 )
 
--- 外派文书: 外派行政文书（派遣函 / 任职函 / 完税证明 / 许可回执；不含签证与许可证件本身）
-CREATE TABLE IF NOT EXISTS mobility_documents (
+-- 评估结果: 评估对象的汇总结果（总分、等级、分类、计算版本）
+CREATE TABLE IF NOT EXISTS evaluation_results (
+    created_at DATETIME,
     created_by VARCHAR(200),
     updated_by VARCHAR(200),
     id INTEGER PRIMARY KEY AUTOINCREMENT,
-    global_assignment_id INTEGER NOT NULL,
-    doc_type VARCHAR(16) NOT NULL CHECK (doc_type IN ('secondment_letter', 'assignment_letter', 'tax_clearance', 'permit_receipt')),
-    country_code VARCHAR(3),
-    doc_no VARCHAR(128),
-    issue_date DATETIME,
-    expiry_date DATETIME,
-    status VARCHAR(16) NOT NULL DEFAULT 'pending' CHECK (status IN ('pending', 'valid', 'expiring', 'expired', 'rejected')),
-    created_at DATETIME,
-    updated_at DATETIME,
+    plan_subject_id INTEGER NOT NULL,
+    total_score REAL NOT NULL,
+    grade VARCHAR(30),
+    classification TEXT,
+    grade_scheme_id INTEGER,
+    as_of DATETIME NOT NULL,
+    calc_version VARCHAR(50) NOT NULL,
+    status VARCHAR(20) NOT NULL DEFAULT 'draft' CHECK (status IN ('draft', 'confirmed', 'superseded')),
+    confirmed_by INTEGER,
+    confirmed_at DATETIME,
     tenant_id INTEGER NOT NULL DEFAULT 1,
     uid TEXT(40)
 )
@@ -8055,47 +6296,6 @@ CREATE TABLE IF NOT EXISTS occupational_health_exam_factors (
     updated_at DATETIME,
     tenant_id INTEGER NOT NULL DEFAULT 1,
     uid TEXT(40)
-)
-
--- Offer: 录用通知（Offer 审批/签发/接受/拒绝/过期/撤回 + 修订版本链）
-CREATE TABLE IF NOT EXISTS offers (
-    created_by VARCHAR(200),
-    updated_by VARCHAR(200),
-    id INTEGER PRIMARY KEY AUTOINCREMENT,
-    offer_no VARCHAR(40) NOT NULL,
-    application_id INTEGER NOT NULL,
-    candidate_id INTEGER NOT NULL,
-    position_id INTEGER NOT NULL,
-    org_unit_id INTEGER NOT NULL,
-    legal_entity_id INTEGER,
-    employment_type VARCHAR(20) NOT NULL DEFAULT 'full_time' CHECK (employment_type IN ('full_time', 'part_time', 'intern', 'contractor', 'dispatch')),
-    probation_months INTEGER NOT NULL DEFAULT 3,
-    proposed_start_date DATETIME NOT NULL,
-    base_salary REAL NOT NULL,
-    currency_id INTEGER NOT NULL,
-    status VARCHAR(20) NOT NULL DEFAULT 'DRAFT' CHECK (status IN ('DRAFT', 'PENDING_APPROVAL', 'ISSUED', 'ACCEPTED', 'DECLINED', 'EXPIRED', 'WITHDRAWN')),
-    current_revision_no INTEGER NOT NULL DEFAULT 1,
-    expires_on DATETIME NOT NULL,
-    template_code VARCHAR(40),
-    issued_at DATETIME,
-    responded_at DATETIME,
-    responded_via VARCHAR(20) DEFAULT 'OFFLINE' CHECK (responded_via IN ('EMAIL', 'PHONE', 'OFFLINE')),
-    decline_reason_code VARCHAR(30) CHECK (decline_reason_code IN ('SALARY_MISMATCH', 'LOCATION_MISMATCH', 'COMPETING_OFFER', 'START_DATE_CONFLICT', 'CANDIDATE_WITHDREW', 'OTHER')),
-    decline_reason_note VARCHAR(500),
-    withdraw_reason_code VARCHAR(30) CHECK (withdraw_reason_code IN ('HEADCOUNT_REVOKED', 'BUDGET_CUT', 'POSITION_CLOSED', 'PROCESS_ERROR', 'OTHER')),
-    hire_employee_id INTEGER,
-    version INTEGER NOT NULL DEFAULT 1,
-    created_at DATETIME,
-    updated_at DATETIME,
-    tenant_id INTEGER NOT NULL DEFAULT 1,
-    uid TEXT(40),
-    UNIQUE (tenant_id, offer_no),
-    FOREIGN KEY (application_id) REFERENCES job_applications(id),
-    FOREIGN KEY (candidate_id) REFERENCES candidates(id),
-    FOREIGN KEY (position_id) REFERENCES position(id),
-    FOREIGN KEY (org_unit_id) REFERENCES orgs(id),
-    FOREIGN KEY (currency_id) REFERENCES currencies(id),
-    FOREIGN KEY (hire_employee_id) REFERENCES employees(id)
 )
 
 -- Offer 修订: Offer 版本快照（append-only，审批以该快照为准）
@@ -8468,25 +6668,29 @@ CREATE TABLE IF NOT EXISTS overtime_records (
     FOREIGN KEY (org_id) REFERENCES orgs(id)
 )
 
--- 加班申请: 加班申请单（日期、申请时长、加班类型、事由、补偿方式、审批状态）
-CREATE TABLE IF NOT EXISTS overtime_requests (
+-- 评估评分: 评估对象逐指标评分（原始值、归一化分、权重快照与加权分）
+CREATE TABLE IF NOT EXISTS evaluation_scores (
+    created_at DATETIME,
     created_by VARCHAR(200),
     updated_by VARCHAR(200),
     id INTEGER PRIMARY KEY AUTOINCREMENT,
-    employee_id INTEGER NOT NULL,
-    work_date DATETIME NOT NULL,
-    planned_minutes INTEGER NOT NULL,
-    ot_type VARCHAR(16) NOT NULL CHECK (ot_type IN ('WEEKDAY', 'REST_DAY', 'HOLIDAY')),
-    comp_type VARCHAR(16) NOT NULL DEFAULT 'PAY' CHECK (comp_type IN ('PAY', 'COMP_TIME')),
-    reason VARCHAR(500),
-    org_id INTEGER,
-    status VARCHAR(16) NOT NULL CHECK (status IN ('draft', 'submitted', 'approved', 'rejected', 'cancelled')),
-    created_at DATETIME,
-    updated_at DATETIME,
+    plan_subject_id INTEGER NOT NULL,
+    indicator_id INTEGER NOT NULL,
+    raw_value REAL,
+    normalized_score REAL,
+    weight_snapshot REAL NOT NULL,
+    weighted_score REAL,
+    value_source VARCHAR(20) NOT NULL DEFAULT 'auto' CHECK (value_source IN ('auto', 'manual', 'adjusted')),
+    as_of DATETIME NOT NULL,
+    quality_flag VARCHAR(20) NOT NULL DEFAULT 'ok' CHECK (quality_flag IN ('ok', 'estimated', 'missing', 'out_of_range')),
+    source_doc_type VARCHAR(50),
+    source_doc_id INTEGER,
+    source_doc_no VARCHAR(64),
+    evaluator_id INTEGER,
+    evaluated_at DATETIME,
+    comment VARCHAR(500),
     tenant_id INTEGER NOT NULL DEFAULT 1,
-    uid TEXT(40),
-    FOREIGN KEY (employee_id) REFERENCES employees(id),
-    FOREIGN KEY (org_id) REFERENCES orgs(id)
+    uid TEXT(40)
 )
 
 -- 包装规格: 包装层级规格模板（层级×数量×容器）
@@ -8617,31 +6821,6 @@ WHERE p.source = 'org'
   )
 
 
--- 业务伙伴关系: 客户 / 供应商关系实例（party₁ 我方 — party₂ 对手；单表 + role，一实例一角色）
-CREATE TABLE IF NOT EXISTS party_relations (
-    id INTEGER PRIMARY KEY AUTOINCREMENT,
-    party1_id INTEGER NOT NULL,
-    party2_id INTEGER NOT NULL,
-    role VARCHAR(30) NOT NULL CHECK (role IN ('customer', 'vendor')),
-    internal_mark VARCHAR(30) NOT NULL CHECK (internal_mark IN ('internal', 'external')),
-    le_org_id INTEGER,
-    group_id INTEGER,
-    status VARCHAR(200) NOT NULL DEFAULT 'active' CHECK (status IN ('active', 'inactive')),
-    lifecycle_stage VARCHAR(20) CHECK (lifecycle_stage IN ('registered', 'prospective', 'temporary', 'qualified', 'suspended', 'blacklisted', 'exited')),
-    lifecycle_changed_at DATETIME,
-    lifecycle_changed_by VARCHAR(64),
-    lifecycle_reason TEXT,
-    lifecycle_reason_code VARCHAR(40),
-    temporary_valid_from DATETIME,
-    temporary_valid_to DATETIME,
-    tenant_id INTEGER NOT NULL DEFAULT 1,
-    uid TEXT(40),
-    FOREIGN KEY (party1_id) REFERENCES parties(id),
-    FOREIGN KEY (party2_id) REFERENCES parties(id),
-    FOREIGN KEY (le_org_id) REFERENCES orgs(id),
-    FOREIGN KEY (group_id) REFERENCES party_groups(id)
-)
-
 -- 税务登记: 业务伙伴税务登记号（按国家 + 税种，至多一个主号）
 CREATE TABLE IF NOT EXISTS party_tax_registrations (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -8736,57 +6915,22 @@ CREATE TABLE IF NOT EXISTS payroll_items (
     uid TEXT(40)
 )
 
--- 薪资周期: 薪资周期（发薪周期区间、发薪日与锁定/导出状态机）
-CREATE TABLE IF NOT EXISTS payroll_periods (
+-- 评估对象: 评估计划下的单个被评估对象行
+CREATE TABLE IF NOT EXISTS evaluation_plan_subjects (
+    created_at DATETIME,
     created_by VARCHAR(200),
     updated_by VARCHAR(200),
     id INTEGER PRIMARY KEY AUTOINCREMENT,
-    period_code VARCHAR(40) NOT NULL,
-    pay_frequency VARCHAR(16) NOT NULL DEFAULT 'MONTHLY' CHECK (pay_frequency IN ('MONTHLY', 'SEMI_MONTHLY', 'BIWEEKLY', 'WEEKLY', 'HOURLY')),
-    period_start DATETIME NOT NULL,
-    period_end DATETIME NOT NULL,
-    pay_date DATETIME,
-    org_id INTEGER,
-    status VARCHAR(16) NOT NULL DEFAULT 'OPEN' CHECK (status IN ('OPEN', 'LOCKED', 'EXPORTED', 'CLOSED')),
-    closed_at DATETIME,
-    exported_at DATETIME,
-    created_at DATETIME,
-    updated_at DATETIME,
+    plan_id INTEGER NOT NULL,
+    object_type VARCHAR(20) NOT NULL CHECK (object_type IN ('supplier', 'customer', 'item')),
+    supplier_relation_id INTEGER,
+    customer_relation_id INTEGER,
+    item_id INTEGER,
+    subject_snapshot TEXT,
+    status VARCHAR(20) NOT NULL DEFAULT 'pending' CHECK (status IN ('pending', 'scoring', 'reviewing', 'done', 'skipped')),
+    skip_reason VARCHAR(200),
     tenant_id INTEGER NOT NULL DEFAULT 1,
-    uid TEXT(40),
-    FOREIGN KEY (org_id) REFERENCES orgs(id)
-)
-
--- 薪资结果批次: 外部薪资系统结果回传批次（对账、发布与撤销的状态机头）
-CREATE TABLE IF NOT EXISTS payroll_result_batches (
-    created_by VARCHAR(200),
-    updated_by VARCHAR(200),
-    id INTEGER PRIMARY KEY AUTOINCREMENT,
-    code VARCHAR(40) NOT NULL,
-    payroll_period_id INTEGER NOT NULL,
-    source_system VARCHAR(20) NOT NULL CHECK (source_system IN ('GENERIC_CSV', 'SAP_HCM', 'WORKDAY', 'YONYOU', 'KINGDEE')),
-    source_batch_no VARCHAR(64) NOT NULL,
-    attendance_payroll_input_id INTEGER,
-    currency_id INTEGER NOT NULL,
-    employee_count INTEGER NOT NULL DEFAULT 0,
-    gross_total REAL NOT NULL DEFAULT 0,
-    deduction_total REAL NOT NULL DEFAULT 0,
-    net_total REAL NOT NULL DEFAULT 0,
-    status VARCHAR(16) NOT NULL DEFAULT 'IMPORTED' CHECK (status IN ('IMPORTED', 'RECONCILED', 'PUBLISHED', 'REVOKED')),
-    reconcile_summary_json TEXT,
-    override_reason VARCHAR(200),
-    source_file_hash VARCHAR(64),
-    imported_at DATETIME NOT NULL,
-    published_at DATETIME,
-    org_id INTEGER,
-    created_at DATETIME,
-    updated_at DATETIME,
-    tenant_id INTEGER NOT NULL DEFAULT 1,
-    uid TEXT(40),
-    FOREIGN KEY (payroll_period_id) REFERENCES payroll_periods(id),
-    FOREIGN KEY (attendance_payroll_input_id) REFERENCES attendance_payroll_inputs(id),
-    FOREIGN KEY (currency_id) REFERENCES currencies(id),
-    FOREIGN KEY (org_id) REFERENCES orgs(id)
+    uid TEXT(40)
 )
 
 -- 薪资结果明细: 薪资结果批次的工资项明细（外部口径快照，金额唯一源）
@@ -8814,32 +6958,6 @@ CREATE TABLE IF NOT EXISTS payroll_result_lines (
     FOREIGN KEY (batch_id) REFERENCES payroll_result_batches(id),
     FOREIGN KEY (employee_id) REFERENCES employees(id),
     FOREIGN KEY (payslip_id) REFERENCES payslips(id)
-)
-
--- 工资条: 员工工资条发布快照（周期/币种/三额快照，批次状态投影）
-CREATE TABLE IF NOT EXISTS payslips (
-    created_by VARCHAR(200),
-    updated_by VARCHAR(200),
-    id INTEGER PRIMARY KEY AUTOINCREMENT,
-    batch_id INTEGER NOT NULL,
-    employee_id INTEGER NOT NULL,
-    period_code VARCHAR(40) NOT NULL,
-    period_start DATETIME NOT NULL,
-    period_end DATETIME NOT NULL,
-    currency VARCHAR(3) NOT NULL,
-    gross_amount REAL NOT NULL DEFAULT 0,
-    deduction_amount REAL NOT NULL DEFAULT 0,
-    net_amount REAL NOT NULL DEFAULT 0,
-    status VARCHAR(16) NOT NULL DEFAULT 'PUBLISHED' CHECK (status IN ('PUBLISHED', 'REVOKED')),
-    published_at DATETIME NOT NULL,
-    org_id INTEGER,
-    created_at DATETIME,
-    updated_at DATETIME,
-    tenant_id INTEGER NOT NULL DEFAULT 1,
-    uid TEXT(40),
-    FOREIGN KEY (batch_id) REFERENCES payroll_result_batches(id),
-    FOREIGN KEY (employee_id) REFERENCES employees(id),
-    FOREIGN KEY (org_id) REFERENCES orgs(id)
 )
 
 -- 评估周期: 绩效评估周期（时间范围/模板/组织范围/状态）
@@ -8989,27 +7107,26 @@ CREATE TABLE IF NOT EXISTS performance_review_ratings (
     FOREIGN KEY (item_id) REFERENCES performance_review_items(id)
 )
 
--- 评估模板: 绩效评估模板（量表 + 计分方式 + 流程开关）
-CREATE TABLE IF NOT EXISTS performance_templates (
+-- 评估模板: 通用绩效评估模板：评估维度、指标权重、取数策略与分级方案
+CREATE TABLE IF NOT EXISTS evaluation_templates (
+    created_at DATETIME,
     created_by VARCHAR(200),
     updated_by VARCHAR(200),
     id INTEGER PRIMARY KEY AUTOINCREMENT,
-    code VARCHAR(40) NOT NULL,
+    code VARCHAR(50) NOT NULL,
     name VARCHAR(120) NOT NULL,
+    object_type VARCHAR(20) NOT NULL CHECK (object_type IN ('supplier', 'customer', 'item')),
+    category_id INTEGER,
+    version INTEGER NOT NULL DEFAULT 1,
+    status VARCHAR(20) NOT NULL DEFAULT 'draft' CHECK (status IN ('draft', 'active', 'retired')),
+    effective_from DATETIME,
+    effective_to DATETIME,
+    scoring_policy TEXT,
+    grade_scheme_id INTEGER,
+    owner_employee_id INTEGER,
     description TEXT,
-    template_type VARCHAR(20) NOT NULL CHECK (template_type IN ('ANNUAL', 'SEMI_ANNUAL', 'QUARTERLY', 'PROBATION', 'PROJECT', 'CUSTOM')),
-    scale_id INTEGER NOT NULL,
-    calc_method VARCHAR(20) NOT NULL DEFAULT 'WEIGHTED_AVERAGE' CHECK (calc_method IN ('WEIGHTED_AVERAGE', 'MANUAL')),
-    is_self_eval_enabled INTEGER NOT NULL DEFAULT 1,
-    is_participant_enabled INTEGER NOT NULL DEFAULT 0,
-    is_approval_required INTEGER NOT NULL DEFAULT 0,
-    is_employee_ack_required INTEGER NOT NULL DEFAULT 1,
-    status VARCHAR(20) NOT NULL DEFAULT 'DRAFT' CHECK (status IN ('DRAFT', 'ACTIVE', 'ARCHIVED')),
-    created_at DATETIME,
-    updated_at DATETIME,
     tenant_id INTEGER NOT NULL DEFAULT 1,
-    uid TEXT(40),
-    FOREIGN KEY (scale_id) REFERENCES rating_scales(id)
+    UNIQUE (tenant_id, code)
 )
 
 -- 模板分区: 绩效模板分区（目标/能力/总体评语 + 权重）
@@ -9215,32 +7332,6 @@ CREATE TABLE IF NOT EXISTS person_contacts (
     uid TEXT(40)
 )
 
--- 人员文档: 自然人通用证明性文书（可配置类型 + 附件引用）
-CREATE TABLE IF NOT EXISTS person_documents (
-    created_by VARCHAR(200),
-    updated_by VARCHAR(200),
-    id INTEGER PRIMARY KEY AUTOINCREMENT,
-    person_id INTEGER NOT NULL,
-    document_type_code VARCHAR(64) NOT NULL,
-    document_no VARCHAR(128),
-    issue_date DATETIME,
-    expiry_date DATETIME,
-    issuing_authority VARCHAR(200),
-    document_ref VARCHAR(512) NOT NULL,
-    status VARCHAR(16) DEFAULT 'active' CHECK (status IN ('draft', 'active', 'expired', 'revoked')),
-    approval_instance_id INTEGER,
-    is_sensitive INTEGER DEFAULT 0,
-    verify_code VARCHAR(32),
-    template_code VARCHAR(64),
-    source_request_id INTEGER,
-    issued_for_purpose VARCHAR(64),
-    created_at DATETIME,
-    updated_at DATETIME,
-    tenant_id INTEGER NOT NULL DEFAULT 1,
-    uid TEXT(40),
-    UNIQUE (tenant_id, source_request_id)
-)
-
 -- 人员文档类型: 人员文档类型注册表（编号前缀 / 有效期 / 模板 / 分类 / 自助可用性）
 CREATE TABLE IF NOT EXISTS person_document_types (
     created_by VARCHAR(200),
@@ -9261,29 +7352,29 @@ CREATE TABLE IF NOT EXISTS person_document_types (
     UNIQUE (tenant_id, code)
 )
 
--- 人员证件: 自然人专用证件（加密存储 + 到期管理）
-CREATE TABLE IF NOT EXISTS person_identifications (
+-- 供应商黑名单: 供应商黑名单（party 级，支持集团/法人范围与到期释放）。
+CREATE TABLE IF NOT EXISTS supplier_blacklists (
+    created_at DATETIME,
     created_by VARCHAR(200),
     updated_by VARCHAR(200),
     id INTEGER PRIMARY KEY AUTOINCREMENT,
-    person_id INTEGER NOT NULL,
-    id_type VARCHAR(32) NOT NULL CHECK (id_type IN ('national_id', 'passport', 'driver_license', 'work_permit', 'residence_permit', 'visa')),
-    id_number_encrypted TEXT NOT NULL,
-    id_number_hash VARCHAR(64) NOT NULL,
-    id_number_last4 VARCHAR(8),
-    issuing_country VARCHAR(3) NOT NULL,
-    issue_date DATETIME NOT NULL,
-    expiry_date DATETIME,
-    issue_place VARCHAR(200),
-    is_multi_entry INTEGER DEFAULT 0,
-    status VARCHAR(16) DEFAULT 'active' CHECK (status IN ('active', 'expired', 'revoked', 'lost')),
-    verified_at DATETIME,
-    verified_by INTEGER,
-    created_at DATETIME,
-    updated_at DATETIME,
+    party_id INTEGER NOT NULL,
+    scope VARCHAR(20) NOT NULL DEFAULT 'group' CHECK (scope IN ('group', 'legal_entity')),
+    le_org_id INTEGER,
+    reason_code VARCHAR(40),
+    reason TEXT NOT NULL,
+    effective_from DATETIME,
+    effective_to DATETIME,
+    status VARCHAR(20) NOT NULL DEFAULT 'active' CHECK (status IN ('active', 'released', 'expired')),
+    blacklisted_by VARCHAR(64),
+    blacklisted_at DATETIME,
+    released_by VARCHAR(64),
+    released_at DATETIME,
+    release_reason TEXT,
+    origin_relation_id INTEGER,
     tenant_id INTEGER NOT NULL DEFAULT 1,
-    uid TEXT(40),
-    UNIQUE (tenant_id, id_number_hash)
+    FOREIGN KEY (party_id) REFERENCES parties(id),
+    FOREIGN KEY (le_org_id) REFERENCES orgs(id)
 )
 
 -- 个人档案: person 私有档案（PII 专属载体）：party_type='person' 的 1:1 扩展档案；独立权限域
@@ -9353,43 +7444,51 @@ CREATE TABLE IF NOT EXISTS person_skill_evidences (
     uid TEXT(40)
 )
 
--- 计件记录: 计件产量事实（单价快照 + 服务端计算金额；期间计件工资率读时派生）
-CREATE TABLE IF NOT EXISTS piece_rate_records (
+-- 评估指标: 评估模板下的指标定义（权重、取数器、缺失策略、否决规则）
+CREATE TABLE IF NOT EXISTS evaluation_indicators (
+    created_at DATETIME,
     created_by VARCHAR(200),
     updated_by VARCHAR(200),
     id INTEGER PRIMARY KEY AUTOINCREMENT,
-    employee_id INTEGER NOT NULL,
-    work_date DATETIME NOT NULL,
-    org_id INTEGER,
-    item_id INTEGER,
-    process_code VARCHAR(64),
-    work_order_id INTEGER,
-    work_order_operation_id INTEGER,
-    time_entry_id INTEGER,
-    source_type VARCHAR(16) NOT NULL DEFAULT 'MANUAL' CHECK (source_type IN ('MES', 'WORK_REPORT', 'MANUAL')),
-    origin_key VARCHAR(120) NOT NULL,
-    good_qty REAL NOT NULL,
-    defect_qty REAL NOT NULL DEFAULT 0,
-    unit_price REAL NOT NULL,
-    amount REAL NOT NULL,
-    price_origin VARCHAR(16) NOT NULL DEFAULT 'INPUT' CHECK (price_origin IN ('RULE', 'INPUT')),
-    rule_id INTEGER,
-    rule_version INTEGER,
-    rule_snapshot_json TEXT,
-    minutes INTEGER,
-    status VARCHAR(16) NOT NULL DEFAULT 'DRAFT' CHECK (status IN ('DRAFT', 'CONFIRMED', 'REVERSED')),
-    reversal_of_id INTEGER,
-    retro_of_id INTEGER,
+    template_id INTEGER NOT NULL,
+    code VARCHAR(50) NOT NULL,
+    name VARCHAR(120) NOT NULL,
+    dimension VARCHAR(30) NOT NULL,
+    weight REAL NOT NULL,
+    direction VARCHAR(20) NOT NULL DEFAULT 'higher_better' CHECK (direction IN ('higher_better', 'lower_better')),
+    metric_type VARCHAR(20) NOT NULL DEFAULT 'quantitative' CHECK (metric_type IN ('quantitative', 'qualitative', 'gate')),
+    provider_code VARCHAR(100),
+    source_params TEXT,
+    score_min REAL,
+    score_target REAL,
+    score_max REAL,
+    missing_policy VARCHAR(30) NOT NULL DEFAULT 'exclude_renormalize' CHECK (missing_policy IN ('exclude_renormalize', 'zero', 'fail', 'manual')),
+    veto_scope VARCHAR(20) NOT NULL DEFAULT 'none' CHECK (veto_scope IN ('none', 'indicator', 'dimension', 'overall')),
+    veto_threshold REAL,
+    sort_order INTEGER NOT NULL DEFAULT 0,
+    tenant_id INTEGER NOT NULL DEFAULT 1
+)
+
+-- 采购品类: 采购品类树（独立主数据，被 ASL / 物料组映射 / 品类策略引用）
+CREATE TABLE IF NOT EXISTS supplier_categories (
+    created_by VARCHAR(200),
+    updated_by VARCHAR(200),
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    code VARCHAR(50) NOT NULL,
+    name VARCHAR(100) NOT NULL,
+    parent_id INTEGER,
+    path VARCHAR(500) NOT NULL,
+    status VARCHAR(200) NOT NULL DEFAULT 'active' CHECK (status IN ('active', 'inactive')),
+    category_type VARCHAR(200) NOT NULL CHECK (category_type IN ('direct', 'indirect', 'service', 'capex')),
+    is_contract_required INTEGER NOT NULL DEFAULT 0,
+    is_temporary_vendor_allowed INTEGER NOT NULL DEFAULT 1,
+    category_manager_employee_id INTEGER,
+    description TEXT,
     created_at DATETIME,
-    updated_at DATETIME,
     tenant_id INTEGER NOT NULL DEFAULT 1,
     uid TEXT(40),
-    FOREIGN KEY (employee_id) REFERENCES employees(id),
-    FOREIGN KEY (org_id) REFERENCES orgs(id),
-    FOREIGN KEY (item_id) REFERENCES items(id),
-    FOREIGN KEY (work_order_id) REFERENCES work_orders(id),
-    FOREIGN KEY (work_order_operation_id) REFERENCES work_order_operations(id),
-    FOREIGN KEY (time_entry_id) REFERENCES time_entries(id)
+    UNIQUE (tenant_id, code),
+    FOREIGN KEY (parent_id) REFERENCES supplier_categories(id)
 )
 
 -- 计件单价规则: 计件单价规则（工序优先 > 物料，组织优先，有效期不覆盖即不命中；阶梯按件分段计价）
@@ -9528,25 +7627,6 @@ CREATE TABLE IF NOT EXISTS pricing_determinations (
     FOREIGN KEY (lookup_sequence_id) REFERENCES lookup_sequences(id)
 )
 
--- 计价期: 计价期——按单据日期或固定区间取均价的期间定义
-CREATE TABLE IF NOT EXISTS pricing_periods (
-    created_by VARCHAR(200),
-    updated_by VARCHAR(200),
-    id INTEGER PRIMARY KEY AUTOINCREMENT,
-    code VARCHAR(50) NOT NULL,
-    name VARCHAR(100) NOT NULL,
-    period_type VARCHAR(200) NOT NULL DEFAULT 'shipment_date' CHECK (period_type IN ('shipment_date', 'receipt_date', 'invoice_date', 'fixed_range')),
-    start_offset INTEGER NOT NULL DEFAULT 0,
-    end_offset INTEGER NOT NULL DEFAULT 0,
-    average_basis VARCHAR(200) NOT NULL DEFAULT 'average' CHECK (average_basis IN ('close', 'average', 'first', 'last')),
-    rounding VARCHAR(20) CHECK (rounding IN ('none', 'round', 'ceil', 'floor')),
-    description TEXT,
-    created_at DATETIME,
-    updated_at DATETIME,
-    tenant_id INTEGER NOT NULL DEFAULT 1,
-    UNIQUE (tenant_id, code)
-)
-
 -- 打印绑定: 单据类型 × 作用域 × 条件 → 模板（默认 + 优先级；不引入规则引擎）
 CREATE TABLE IF NOT EXISTS print_bindings (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -9639,27 +7719,41 @@ CREATE TABLE IF NOT EXISTS probation (
     tenant_id INTEGER NOT NULL DEFAULT 1
 )
 
--- 业务流程实例: 业务可见的流程实例（审批、待生效、执行、失败恢复的业务状态机）
-CREATE TABLE IF NOT EXISTS process_instances (
+-- 商机: 销售商机
+CREATE TABLE IF NOT EXISTS crm_opportunities (
+    created_at DATETIME,
     created_by VARCHAR(200),
     updated_by VARCHAR(200),
     id INTEGER PRIMARY KEY AUTOINCREMENT,
-    process_no VARCHAR(64) NOT NULL,
-    process_type VARCHAR(24) NOT NULL DEFAULT 'onboarding' CHECK (process_type IN ('onboarding', 'offboarding', 'transfer', 'mobility', 'external_onboarding', 'external_offboarding', 'other')),
-    title VARCHAR(200) NOT NULL,
-    subject_party_id INTEGER,
-    state VARCHAR(24) NOT NULL DEFAULT 'draft' CHECK (state IN ('draft', 'in_progress', 'pending_approval', 'approved', 'approved_waiting', 'processing', 'failed', 'completed', 'rejected', 'withdrawn', 'reactivated', 'corrected', 'reversed')),
-    effective_date DATETIME,
-    failed_step VARCHAR(128),
-    is_retryable INTEGER DEFAULT 0,
-    state_changed_at DATETIME,
-    completed_at DATETIME,
-    remark TEXT,
-    created_at DATETIME,
-    updated_at DATETIME,
+    opp_no VARCHAR(32) NOT NULL,
+    name VARCHAR(200) NOT NULL,
+    account_id INTEGER NOT NULL,
+    primary_contact_id INTEGER,
+    stage VARCHAR(20) NOT NULL DEFAULT 'qualify',
+    amount REAL,
+    currency_id INTEGER,
+    probability INTEGER,
+    expected_close_date DATETIME,
+    actual_close_date DATETIME,
+    source_lead_id INTEGER,
+    owner_user_id INTEGER NOT NULL,
+    org_id INTEGER,
+    sales_org_id INTEGER,
+    salesperson_id INTEGER,
+    competitor VARCHAR(200),
+    win_reason TEXT,
+    loss_reason TEXT,
+    forecast_category VARCHAR(20) CHECK (forecast_category IN ('pipeline', 'best_case', 'commit', 'omitted')),
+    close_reason TEXT,
+    status VARCHAR(20) NOT NULL DEFAULT 'open',
     tenant_id INTEGER NOT NULL DEFAULT 1,
-    uid TEXT(40),
-    UNIQUE (tenant_id, process_no)
+    UNIQUE (tenant_id, opp_no),
+    FOREIGN KEY (account_id) REFERENCES customer_accounts(id),
+    FOREIGN KEY (primary_contact_id) REFERENCES contacts(id),
+    FOREIGN KEY (source_lead_id) REFERENCES crm_leads(id),
+    FOREIGN KEY (owner_user_id) REFERENCES employees(id),
+    FOREIGN KEY (org_id) REFERENCES orgs(id),
+    FOREIGN KEY (salesperson_id) REFERENCES salespersons(id)
 )
 
 -- 过程指令: 工序的过程指令（文本指令 / 结构化操作参数，单表双形态）
@@ -9756,35 +7850,6 @@ CREATE TABLE IF NOT EXISTS production_versions (
     FOREIGN KEY (work_definition_id) REFERENCES work_definitions(id)
 )
 
--- 项目: 项目（商务层归集对象；挂载销售订单 / 订单行 / 计划行）
-CREATE TABLE IF NOT EXISTS projects (
-    created_by VARCHAR(200),
-    updated_by VARCHAR(200),
-    id INTEGER PRIMARY KEY AUTOINCREMENT,
-    project_no VARCHAR(30) NOT NULL,
-    name VARCHAR(200) NOT NULL,
-    project_type_id INTEGER NOT NULL,
-    status VARCHAR(200) NOT NULL DEFAULT 'draft' CHECK (status IN ('draft', 'active', 'inactive', 'pending_close', 'closed', 'cancelled')),
-    org_id INTEGER NOT NULL,
-    customer_account_id INTEGER,
-    manager_user_id INTEGER,
-    start_date DATETIME,
-    end_date DATETIME,
-    budget_amount REAL,
-    design_mode VARCHAR(200) NOT NULL DEFAULT 'standard' CHECK (design_mode IN ('standard', 'engineered')),
-    currency_id INTEGER,
-    description TEXT,
-    created_at DATETIME,
-    updated_at DATETIME,
-    tenant_id INTEGER NOT NULL DEFAULT 1,
-    uid TEXT(40),
-    UNIQUE (tenant_id, project_no),
-    FOREIGN KEY (project_type_id) REFERENCES type_definitions(id),
-    FOREIGN KEY (org_id) REFERENCES orgs(id),
-    FOREIGN KEY (customer_account_id) REFERENCES customer_accounts(id),
-    FOREIGN KEY (manager_user_id) REFERENCES users(id)
-)
-
 -- 项目结构基线: 项目结构基线指针（项目 × 物料 × 用途 × 替代号 → 结构版本 + 哈希）
 CREATE TABLE IF NOT EXISTS project_structure_baselines (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -9802,28 +7867,30 @@ CREATE TABLE IF NOT EXISTS project_structure_baselines (
     FOREIGN KEY (item_id) REFERENCES items(id)
 )
 
--- 项目活动: 项目活动（计划层 WBS 节点；只产需求不产动作）
-CREATE TABLE IF NOT EXISTS project_tasks (
+-- 评估计划: 绩效评估计划：固化模板版本、评估范围与统计周期
+CREATE TABLE IF NOT EXISTS evaluation_plans (
+    created_at DATETIME,
     created_by VARCHAR(200),
     updated_by VARCHAR(200),
     id INTEGER PRIMARY KEY AUTOINCREMENT,
-    project_id INTEGER NOT NULL,
-    parent_task_id INTEGER,
-    task_no VARCHAR(30) NOT NULL,
-    name VARCHAR(200) NOT NULL,
-    task_type VARCHAR(200) NOT NULL DEFAULT 'activity' CHECK (task_type IN ('phase', 'work_package', 'activity')),
-    status VARCHAR(200) NOT NULL DEFAULT 'draft' CHECK (status IN ('draft', 'planned', 'in_progress', 'done', 'cancelled')),
-    planned_start DATETIME,
-    planned_end DATETIME,
-    percent_complete REAL DEFAULT 0,
-    owner_user_id INTEGER,
-    description TEXT,
-    created_at DATETIME,
-    updated_at DATETIME,
+    code VARCHAR(50) NOT NULL,
+    name VARCHAR(120) NOT NULL,
+    template_id INTEGER NOT NULL,
+    template_version INTEGER NOT NULL,
+    object_type VARCHAR(20) NOT NULL CHECK (object_type IN ('supplier', 'customer', 'item')),
+    scope_type VARCHAR(20) NOT NULL DEFAULT 'all' CHECK (scope_type IN ('all', 'category', 'segment', 'selected')),
+    scope_filter TEXT,
+    period_type VARCHAR(20) NOT NULL DEFAULT 'quarter' CHECK (period_type IN ('month', 'quarter', 'year', 'custom')),
+    period_start DATETIME NOT NULL,
+    period_end DATETIME NOT NULL,
+    status VARCHAR(20) NOT NULL DEFAULT 'draft' CHECK (status IN ('draft', 'running', 'scoring', 'reviewing', 'approved', 'closed', 'cancelled')),
+    owner_employee_id INTEGER,
+    reviewer_employee_id INTEGER,
+    run_at DATETIME,
+    closed_at DATETIME,
     tenant_id INTEGER NOT NULL DEFAULT 1,
     uid TEXT(40),
-    FOREIGN KEY (project_id) REFERENCES projects(id),
-    FOREIGN KEY (parent_task_id) REFERENCES project_tasks(id)
+    UNIQUE (tenant_id, code)
 )
 
 -- 项目活动依赖: 项目活动依赖边（FS / SS / FF / SF + lag）
@@ -9843,22 +7910,18 @@ CREATE TABLE IF NOT EXISTS project_task_dependencies (
     FOREIGN KEY (successor_task_id) REFERENCES project_tasks(id)
 )
 
--- 促销活动: 促销活动头（编码、名称、渠道、时间窗、状态、审批单引用）
-CREATE TABLE IF NOT EXISTS promotions (
+-- 促销规则绑定: 促销活动 × 促销规则绑定（优先级、启停状态）
+CREATE TABLE IF NOT EXISTS promotion_rule_bindings (
     created_at DATETIME,
     created_by VARCHAR(200),
     updated_by VARCHAR(200),
     id INTEGER PRIMARY KEY AUTOINCREMENT,
-    code VARCHAR(40) NOT NULL,
-    name VARCHAR(200) NOT NULL,
-    channel VARCHAR(20) NOT NULL DEFAULT 'all' CHECK (channel IN ('all', 'pos', 'online_pickup', 'marketplace')),
-    status VARCHAR(20) NOT NULL DEFAULT 'draft' CHECK (status IN ('draft', 'approved', 'active', 'expired', 'revoked')),
-    valid_from DATETIME NOT NULL,
-    valid_to DATETIME NOT NULL,
-    approval_request_id INTEGER,
+    promotion_id INTEGER NOT NULL,
+    promotion_rule_id INTEGER NOT NULL,
+    priority INTEGER NOT NULL DEFAULT 100,
+    status VARCHAR(20) NOT NULL DEFAULT 'active',
     tenant_id INTEGER NOT NULL DEFAULT 1,
-    uid TEXT(40),
-    FOREIGN KEY (approval_request_id) REFERENCES process_instances(id)
+    FOREIGN KEY (promotion_id) REFERENCES promotions(id)
 )
 
 -- 促销规则: 促销规则（规则类型、并发模式、优先级、门槛/优惠 JSON、参数契约版本、规则版本）
@@ -9876,20 +7939,6 @@ CREATE TABLE IF NOT EXISTS promotion_rules (
     version INTEGER NOT NULL DEFAULT 1,
     tenant_id INTEGER NOT NULL DEFAULT 1,
     uid TEXT(40)
-)
-
--- 促销规则绑定: 促销活动 × 促销规则绑定（优先级、启停状态）
-CREATE TABLE IF NOT EXISTS promotion_rule_bindings (
-    created_at DATETIME,
-    created_by VARCHAR(200),
-    updated_by VARCHAR(200),
-    id INTEGER PRIMARY KEY AUTOINCREMENT,
-    promotion_id INTEGER NOT NULL,
-    promotion_rule_id INTEGER NOT NULL,
-    priority INTEGER NOT NULL DEFAULT 100,
-    status VARCHAR(20) NOT NULL DEFAULT 'active',
-    tenant_id INTEGER NOT NULL DEFAULT 1,
-    FOREIGN KEY (promotion_id) REFERENCES promotions(id)
 )
 
 -- 促销适用范围: 促销适用范围（范围类型 + 引用值；门店 / 商品 / 商品组外键为解析落地列）
@@ -9912,55 +7961,44 @@ CREATE TABLE IF NOT EXISTS promotion_scopes (
     FOREIGN KEY (item_group_id) REFERENCES item_groups(id)
 )
 
--- 采购合同: 采购合同头（承诺单据；行见 purchase_contract_line）
-CREATE TABLE IF NOT EXISTS purchase_contracts (
+-- 分级方案: 评估结果分级方案：分值分档 / 累计占比 / 矩阵象限
+CREATE TABLE IF NOT EXISTS classification_schemes (
     created_at DATETIME,
     created_by VARCHAR(200),
     updated_by VARCHAR(200),
     id INTEGER PRIMARY KEY AUTOINCREMENT,
-    contract_no VARCHAR(30) NOT NULL,
-    contract_title VARCHAR(200),
-    supplier_party_id INTEGER NOT NULL,
-    supplier_account_id INTEGER,
-    supplier_site_id INTEGER,
-    purchase_org_id INTEGER NOT NULL,
-    purchase_legal_entity_id INTEGER,
-    org_id INTEGER NOT NULL,
-    project_id INTEGER,
-    document_type_id INTEGER NOT NULL,
-    contract_date DATETIME NOT NULL,
-    effective_from DATETIME NOT NULL,
-    effective_to DATETIME NOT NULL,
-    currency_id INTEGER NOT NULL,
-    exchange_rate REAL,
-    exchange_rate_type VARCHAR(20),
-    exchange_rate_date DATETIME,
-    payment_term_id INTEGER,
-    incoterm_code VARCHAR(10),
-    net_amount REAL,
-    tax_amount REAL,
-    gross_amount REAL,
-    amount_limit REAL,
-    min_release_amount REAL DEFAULT 0,
-    status VARCHAR(200) NOT NULL DEFAULT 'draft' CHECK (status IN ('draft', 'active', 'closed', 'terminated')),
+    code VARCHAR(50) NOT NULL,
+    name VARCHAR(120) NOT NULL,
+    object_type VARCHAR(20) NOT NULL CHECK (object_type IN ('supplier', 'customer', 'item')),
+    strategy VARCHAR(30) NOT NULL CHECK (strategy IN ('score_band', 'cumulative_share', 'matrix')),
+    rules TEXT,
+    version INTEGER NOT NULL DEFAULT 1,
+    status VARCHAR(20) NOT NULL DEFAULT 'draft' CHECK (status IN ('draft', 'active', 'retired')),
+    description TEXT,
+    tenant_id INTEGER NOT NULL DEFAULT 1,
+    UNIQUE (tenant_id, code)
+)
+
+-- 供应商品类授权: 供应商 × 采购品类的带状态授权关系（ASL，唯一授权真源）
+CREATE TABLE IF NOT EXISTS vendor_categories (
+    created_by VARCHAR(200),
+    updated_by VARCHAR(200),
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    vendor_relation_id INTEGER NOT NULL,
+    supplier_category_id INTEGER NOT NULL,
+    status VARCHAR(200) NOT NULL DEFAULT 'pending' CHECK (status IN ('pending', 'approved', 'suspended', 'expired', 'revoked', 'rejected')),
+    valid_from DATETIME NOT NULL,
+    valid_to DATETIME,
+    source VARCHAR(200) NOT NULL DEFAULT 'manual' CHECK (source IN ('manual', 'sourcing', 'qualification', 'temporary_grant', 'import')),
+    is_preferred INTEGER NOT NULL DEFAULT 0,
+    status_reason VARCHAR(500),
     approved_by INTEGER,
     approved_at DATETIME,
-    approval_status VARCHAR(20) NOT NULL DEFAULT 'not_required' CHECK (approval_status IN ('not_required', 'pending', 'approved', 'rejected')),
-    over_release_mode VARCHAR(10) NOT NULL DEFAULT 'warn' CHECK (over_release_mode IN ('warn', 'block')),
-    is_frozen INTEGER NOT NULL DEFAULT 0,
-    terminated_reason VARCHAR(200),
-    reopen_reason VARCHAR(200),
-    previous_contract_id INTEGER,
-    source_negotiation_id INTEGER,
     remark VARCHAR(500),
-    version INTEGER NOT NULL DEFAULT 0,
-    strategic_contract_id INTEGER,
+    created_at DATETIME,
     tenant_id INTEGER NOT NULL DEFAULT 1,
-    uid TEXT(40),
-    FOREIGN KEY (supplier_party_id) REFERENCES parties(id),
-    FOREIGN KEY (supplier_account_id) REFERENCES vendor_accounts(id),
-    FOREIGN KEY (previous_contract_id) REFERENCES purchase_contracts(id),
-    FOREIGN KEY (strategic_contract_id) REFERENCES contracts(id)
+    FOREIGN KEY (vendor_relation_id) REFERENCES party_relations(id),
+    FOREIGN KEY (supplier_category_id) REFERENCES supplier_categories(id)
 )
 
 -- 采购合同行: 采购合同行（承诺量 / 价格 / 有效期的载体）
@@ -10024,71 +8062,24 @@ CREATE TABLE IF NOT EXISTS purchase_contract_schedules (
     FOREIGN KEY (contract_line_id) REFERENCES purchase_contract_lines(id)
 )
 
--- 采购订单: 采购订单头（行见 purchase_order_line）
-CREATE TABLE IF NOT EXISTS purchase_orders (
+-- 供应商地点: 供应商地点绑定（关系 × 地点 + 生效期；site 主数据在 locations）
+CREATE TABLE IF NOT EXISTS vendor_sites (
+    created_at DATETIME,
     created_by VARCHAR(200),
     updated_by VARCHAR(200),
-    document_type_id INTEGER,
     id INTEGER PRIMARY KEY AUTOINCREMENT,
-    order_no VARCHAR(30) NOT NULL,
-    order_date DATETIME NOT NULL,
-    project_id INTEGER,
-    status VARCHAR(200) NOT NULL DEFAULT 'draft' CHECK (status IN ('draft', 'submitted', 'confirmed', 'closed', 'cancelled')),
-    supplier_party_id INTEGER NOT NULL,
-    supplier_account_id INTEGER,
-    supplier_site_id INTEGER,
-    supplier_reference_no VARCHAR(40),
-    contact_party_id INTEGER,
-    contact_name_text VARCHAR(80),
-    contact_phone_text VARCHAR(40),
-    org_id INTEGER NOT NULL,
-    purchase_org_id INTEGER NOT NULL,
-    purchase_legal_entity_id INTEGER,
-    division_code VARCHAR(20),
-    deliver_to_location_id INTEGER,
-    currency_id INTEGER NOT NULL,
-    exchange_rate REAL NOT NULL DEFAULT 1,
-    exchange_rate_type VARCHAR(200) NOT NULL DEFAULT 'spot' CHECK (exchange_rate_type IN ('spot', 'corporate', 'user', 'fixed')),
-    exchange_rate_date DATETIME,
-    payment_term_id INTEGER,
-    incoterm_code VARCHAR(10),
-    requested_date DATETIME,
-    confirmed_date DATETIME,
-    price_date DATETIME,
-    header_discount_percent REAL NOT NULL DEFAULT 0,
-    header_surcharge_percent REAL NOT NULL DEFAULT 0,
-    header_discount_amount REAL NOT NULL DEFAULT 0,
-    header_surcharge_amount REAL NOT NULL DEFAULT 0,
-    price_list_id INTEGER,
-    pricing_procedure_id INTEGER,
-    net_amount REAL NOT NULL DEFAULT 0,
-    tax_amount REAL NOT NULL DEFAULT 0,
-    gross_amount REAL NOT NULL DEFAULT 0,
-    approval_status VARCHAR(20) NOT NULL DEFAULT 'not_required' CHECK (approval_status IN ('not_required', 'pending', 'approved', 'rejected', 'withdrawn')),
-    fulfillment_status VARCHAR(20) CHECK (fulfillment_status IN ('open', 'partially_received', 'received', 'closed')),
-    fulfillment_derived_at DATETIME,
-    description TEXT,
-    contract_id INTEGER,
-    origin_purchase_order_id INTEGER,
-    origin_delivery_id INTEGER,
-    return_reason TEXT,
-    revision_no INTEGER NOT NULL DEFAULT 1,
-    created_at DATETIME,
-    updated_at DATETIME,
-    version INTEGER NOT NULL DEFAULT 0,
+    party_relation_id INTEGER NOT NULL,
+    location_id INTEGER NOT NULL,
+    site_type VARCHAR(20) CHECK (site_type IN ('factory', 'warehouse', 'office', 'receiving')),
+    valid_from DATETIME NOT NULL,
+    valid_to DATETIME,
+    status VARCHAR(20) NOT NULL DEFAULT 'active' CHECK (status IN ('active', 'inactive')),
+    contact_name VARCHAR(100),
+    contact_phone VARCHAR(50),
+    contact_email VARCHAR(200),
     tenant_id INTEGER NOT NULL DEFAULT 1,
-    uid TEXT(40),
-    UNIQUE (tenant_id, order_no),
-    FOREIGN KEY (document_type_id) REFERENCES type_definitions(id),
-    FOREIGN KEY (supplier_party_id) REFERENCES parties(id),
-    FOREIGN KEY (supplier_account_id) REFERENCES vendor_accounts(id),
-    FOREIGN KEY (org_id) REFERENCES orgs(id),
-    FOREIGN KEY (purchase_org_id) REFERENCES orgs(id),
-    FOREIGN KEY (deliver_to_location_id) REFERENCES locations(id),
-    FOREIGN KEY (currency_id) REFERENCES currencies(id),
-    FOREIGN KEY (payment_term_id) REFERENCES payment_terms(id),
-    FOREIGN KEY (project_id) REFERENCES projects(id),
-    FOREIGN KEY (contract_id) REFERENCES purchase_contracts(id)
+    FOREIGN KEY (party_relation_id) REFERENCES party_relations(id),
+    FOREIGN KEY (location_id) REFERENCES locations(id)
 )
 
 -- 采购订单行: 采购订单行（物料 / 服务 / 资产 / 费用 / 委外行）
@@ -10214,6 +8205,40 @@ CREATE TABLE IF NOT EXISTS purchase_pricing_determinations (
     FOREIGN KEY (document_type_id) REFERENCES type_definitions(id),
     FOREIGN KEY (supplier_party_id) REFERENCES parties(id),
     FOREIGN KEY (rate_table_id) REFERENCES rate_tables(id)
+)
+
+-- 销售线索: 销售线索（未转化的潜在客户）
+CREATE TABLE IF NOT EXISTS crm_leads (
+    created_at DATETIME,
+    created_by VARCHAR(200),
+    updated_by VARCHAR(200),
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    lead_no VARCHAR(32) NOT NULL,
+    name VARCHAR(200) NOT NULL,
+    contact_name VARCHAR(100),
+    mobile VARCHAR(32),
+    email VARCHAR(200),
+    source VARCHAR(20) NOT NULL CHECK (source IN ('web', 'phone', 'referral', 'exhibition', 'partner', 'advertisement', 'other')),
+    industry VARCHAR(100),
+    region VARCHAR(100),
+    estimated_amount REAL,
+    currency_id INTEGER,
+    owner_user_id INTEGER,
+    pool_status VARCHAR(20) NOT NULL DEFAULT 'private' CHECK (pool_status IN ('private', 'public')),
+    next_follow_at DATETIME,
+    last_activity_at DATETIME,
+    converted_account_id INTEGER,
+    converted_contact_id INTEGER,
+    converted_opportunity_id INTEGER,
+    org_id INTEGER,
+    status VARCHAR(20) NOT NULL DEFAULT 'new',
+    tenant_id INTEGER NOT NULL DEFAULT 1,
+    UNIQUE (tenant_id, lead_no),
+    FOREIGN KEY (owner_user_id) REFERENCES employees(id),
+    FOREIGN KEY (org_id) REFERENCES orgs(id),
+    FOREIGN KEY (converted_account_id) REFERENCES customer_accounts(id),
+    FOREIGN KEY (converted_contact_id) REFERENCES contacts(id),
+    FOREIGN KEY (converted_opportunity_id) REFERENCES crm_opportunities(id)
 )
 
 -- 资质品类: 供应商资质范围品类（参考主数据）
@@ -10431,34 +8456,6 @@ CREATE TABLE IF NOT EXISTS rate_tables (
     FOREIGN KEY (party_id) REFERENCES parties(id)
 )
 
--- 费率类型: 费率类型（业务别名：条件类型，配置对象）——决定一条费率怎么算
-CREATE TABLE IF NOT EXISTS rate_types (
-    created_by VARCHAR(200),
-    updated_by VARCHAR(200),
-    id INTEGER PRIMARY KEY AUTOINCREMENT,
-    code VARCHAR(50) NOT NULL,
-    name VARCHAR(100) NOT NULL,
-    rate_class VARCHAR(200) NOT NULL CHECK (rate_class IN ('price', 'discount_surcharge', 'tax', 'freight', 'statistical')),
-    calc_type VARCHAR(200) NOT NULL DEFAULT 'percent' CHECK (calc_type IN ('percent', 'fixed', 'quantity', 'formula')),
-    rate_source VARCHAR(200) NOT NULL DEFAULT 'rate_record' CHECK (rate_source IN ('rate_record', 'external_quote', 'formula')),
-    sign VARCHAR(200) NOT NULL DEFAULT '+' CHECK (sign IN ('+', '-')),
-    rounding VARCHAR(20) CHECK (rounding IN ('none', 'round', 'ceil', 'floor')),
-    numeric_field VARCHAR(50),
-    display_scale VARCHAR(10),
-    exclusion_group_id INTEGER,
-    manual_allowed INTEGER NOT NULL DEFAULT 0,
-    mandatory INTEGER NOT NULL DEFAULT 0,
-    statistical INTEGER NOT NULL DEFAULT 0,
-    lower_limit REAL,
-    upper_limit REAL,
-    lookup_sequence_id INTEGER,
-    description TEXT,
-    created_at DATETIME,
-    updated_at DATETIME,
-    tenant_id INTEGER NOT NULL DEFAULT 1,
-    UNIQUE (tenant_id, code)
-)
-
 -- 评分量表: 评分量表主档（code/name/status）
 CREATE TABLE IF NOT EXISTS rating_scales (
     created_by VARCHAR(200),
@@ -10509,36 +8506,6 @@ CREATE TABLE IF NOT EXISTS reason_codes (
     updated_at DATETIME
 )
 
--- Rebate Accrual: 返利应计台账：已发生未兑现的返利余额；posted 仅表示计入余额台账，不代表总账过账。
-CREATE TABLE IF NOT EXISTS rebate_accrual (
-    id INTEGER PRIMARY KEY AUTOINCREMENT,
-    contract_id INTEGER NOT NULL,
-    contract_version INTEGER NOT NULL,
-    period VARCHAR(16) NOT NULL,
-    accrual_type VARCHAR(16) NOT NULL CHECK (accrual_type IN ('periodic', 'delta', 'manual', 'initial', 'reversal')),
-    amount REAL NOT NULL,
-    currency VARCHAR(8) NOT NULL,
-    status VARCHAR(16) NOT NULL DEFAULT 'pending' CHECK (status IN ('pending', 'posted', 'reversed', 'cancelled')),
-    posted_at DATETIME,
-    reversed_at DATETIME,
-    gl_batch_id VARCHAR(64),
-    reversal_of_accrual_id INTEGER,
-    calendar_id INTEGER,
-    settlement_id INTEGER,
-    fact_hash VARCHAR(64) NOT NULL,
-    manual_reason TEXT,
-    manual_by VARCHAR(64),
-    remark TEXT,
-    created_at DATETIME,
-    updated_at DATETIME,
-    created_by VARCHAR(64),
-    updated_by VARCHAR(64),
-    tenant_id INTEGER NOT NULL DEFAULT 1,
-    uid TEXT(40),
-    FOREIGN KEY (contract_id) REFERENCES rebate_contract(id),
-    FOREIGN KEY (settlement_id) REFERENCES rebate_settlement(id)
-)
-
 -- Rebate Accrual Calendar: 返利应计日历：按合同 accrual_frequency 生成期间行；计提任务按 execution_date 挑单（TBD-11）。
 CREATE TABLE IF NOT EXISTS rebate_accrual_calendars (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -10583,105 +8550,22 @@ CREATE TABLE IF NOT EXISTS rebate_condition (
     FOREIGN KEY (rate_record_id) REFERENCES rate_records(id)
 )
 
--- Rebate Contract: 返利合同（计划对象 / 主数据）：承载返给谁、按什么量、按什么价、何时结；不挂 doc_flow、不参与单据链。
-CREATE TABLE IF NOT EXISTS rebate_contract (
-    id INTEGER PRIMARY KEY AUTOINCREMENT,
-    code VARCHAR(64) NOT NULL,
-    contract_type_id INTEGER NOT NULL,
-    direction VARCHAR(16) NOT NULL CHECK (direction IN ('customer', 'supplier')),
-    name VARCHAR(200) NOT NULL,
-    partner_id INTEGER NOT NULL,
-    currency VARCHAR(8) NOT NULL,
-    valid_from DATETIME NOT NULL,
-    valid_to DATETIME NOT NULL,
-    settlement_basis VARCHAR(24) NOT NULL CHECK (settlement_basis IN ('invoice_date', 'actual_ship_date', 'order_date', 'requested_ship_date')),
-    accrual_basis VARCHAR(24) NOT NULL CHECK (accrual_basis IN ('invoice_date', 'receipt_date', 'actual_ship_date', 'order_date')),
-    accrual_frequency VARCHAR(16) NOT NULL CHECK (accrual_frequency IN ('day', 'week', 'month', 'quarter', 'year')),
-    tier_mode VARCHAR(16) NOT NULL CHECK (tier_mode IN ('whole_band', 'progressive')),
-    achievement_mode VARCHAR(16) NOT NULL CHECK (achievement_mode IN ('retrospective', 'incremental')),
-    partial_mode VARCHAR(16) NOT NULL CHECK (partial_mode IN ('cumulative', 'separate')),
-    settlement_method VARCHAR(16) NOT NULL CHECK (settlement_method IN ('credit_note', 'ap_offset', 'cash')),
-    rounding_mode VARCHAR(16) NOT NULL CHECK (rounding_mode IN ('half_up', 'half_even', 'down')),
-    rounding_scale INTEGER NOT NULL DEFAULT 2,
-    approval_required INTEGER NOT NULL DEFAULT 0,
-    conversion_date_type VARCHAR(24) NOT NULL DEFAULT 'document_date' CHECK (conversion_date_type IN ('document_date', 'posting_date', 'settlement_date', 'fixed')),
-    fixed_rate REAL,
-    tax_inclusive INTEGER NOT NULL DEFAULT 0,
-    tax_code_id INTEGER,
-    status VARCHAR(16) NOT NULL DEFAULT 'draft' CHECK (status IN ('draft', 'approved', 'released', 'locked', 'closed', 'expired', 'cancelled')),
-    version INTEGER NOT NULL DEFAULT 1,
-    parent_version_id INTEGER,
-    approved_at DATETIME,
-    released_at DATETIME,
-    closed_at DATETIME,
-    remark TEXT,
+-- 物料结构行生效性: 结构行的非日期生效区间（序列号 / 制造商序列号 / 块 / 批次 / 变型）
+CREATE TABLE IF NOT EXISTS item_structure_line_effectivities (
     created_at DATETIME,
-    updated_at DATETIME,
-    created_by VARCHAR(64),
-    updated_by VARCHAR(64),
+    created_by VARCHAR(200),
+    updated_by VARCHAR(200),
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    line_id INTEGER NOT NULL,
+    effectivity_type VARCHAR(30) NOT NULL CHECK (effectivity_type IN ('serial', 'msn', 'block', 'lot', 'variant')),
+    range_from VARCHAR(60) NOT NULL,
+    range_to VARCHAR(60),
+    variant_expr TEXT,
+    seq INTEGER NOT NULL DEFAULT 1,
+    note VARCHAR(255),
     tenant_id INTEGER NOT NULL DEFAULT 1,
     uid TEXT(40),
-    FOREIGN KEY (contract_type_id) REFERENCES rebate_contract_type(id),
-    FOREIGN KEY (partner_id) REFERENCES customer_accounts(id)
-)
-
--- Rebate Contract Type: 返利合同类型（配置对象）：承载默认口径、默认算法、兑现方式与审批阈值；仅在创建合同时下沉，运行时不回读。
-CREATE TABLE IF NOT EXISTS rebate_contract_type (
-    id INTEGER PRIMARY KEY AUTOINCREMENT,
-    code VARCHAR(32) NOT NULL,
-    name VARCHAR(128) NOT NULL,
-    description TEXT,
-    direction VARCHAR(16) NOT NULL CHECK (direction IN ('customer', 'supplier')),
-    default_conversion_date_type VARCHAR(24) NOT NULL DEFAULT 'document_date' CHECK (default_conversion_date_type IN ('document_date', 'posting_date', 'settlement_date', 'fixed')),
-    default_fixed_rate REAL,
-    default_tax_code_id INTEGER,
-    default_settlement_basis VARCHAR(24) NOT NULL CHECK (default_settlement_basis IN ('invoice_date', 'actual_ship_date', 'order_date', 'requested_ship_date')),
-    default_accrual_basis VARCHAR(24) NOT NULL CHECK (default_accrual_basis IN ('invoice_date', 'receipt_date', 'actual_ship_date', 'order_date')),
-    default_accrual_frequency VARCHAR(16) NOT NULL CHECK (default_accrual_frequency IN ('day', 'week', 'month', 'quarter', 'year')),
-    default_tier_mode VARCHAR(16) NOT NULL CHECK (default_tier_mode IN ('whole_band', 'progressive')),
-    default_partial_mode VARCHAR(16) NOT NULL CHECK (default_partial_mode IN ('cumulative', 'separate')),
-    default_settlement_method VARCHAR(16) NOT NULL CHECK (default_settlement_method IN ('credit_note', 'ap_offset', 'cash')),
-    default_rounding_mode VARCHAR(16) NOT NULL CHECK (default_rounding_mode IN ('half_up', 'half_even', 'down')),
-    default_rounding_scale INTEGER NOT NULL DEFAULT 2,
-    allow_negative_rebate INTEGER NOT NULL DEFAULT 1,
-    allow_clawback INTEGER NOT NULL DEFAULT 0,
-    approval_required INTEGER NOT NULL DEFAULT 0,
-    approval_threshold REAL,
-    number_sequence_id INTEGER,
-    calendar_template TEXT,
-    status VARCHAR(16) NOT NULL DEFAULT 'draft' CHECK (status IN ('draft', 'active', 'inactive')),
-    created_at DATETIME,
-    updated_at DATETIME,
-    created_by VARCHAR(64),
-    updated_by VARCHAR(64),
-    tenant_id INTEGER NOT NULL DEFAULT 1,
-    uid TEXT(40),
-    UNIQUE (tenant_id, code)
-)
-
--- Rebate Eligibility: 返利资格：合同下的业务量匹配规则，按 key_schema 复用键表匹配伙伴/商品/区域等维度。
-CREATE TABLE IF NOT EXISTS rebate_eligibility (
-    id INTEGER PRIMARY KEY AUTOINCREMENT,
-    contract_id INTEGER NOT NULL,
-    seq INTEGER NOT NULL,
-    match_level VARCHAR(16) NOT NULL CHECK (match_level IN ('item', 'category', 'all')),
-    key_schema_id INTEGER,
-    match_values TEXT,
-    include_exclude VARCHAR(16) NOT NULL DEFAULT 'include' CHECK (include_exclude IN ('include', 'exclude')),
-    amount_basis VARCHAR(24) NOT NULL CHECK (amount_basis IN ('net_value', 'list_value', 'quantity', 'weight', 'volume')),
-    uom VARCHAR(16),
-    uom_factor REAL,
-    date_basis_override VARCHAR(24) CHECK (date_basis_override IN ('invoice_date', 'receipt_date', 'actual_ship_date', 'order_date', 'requested_ship_date')),
-    priority INTEGER NOT NULL DEFAULT 0,
-    status VARCHAR(16) NOT NULL DEFAULT 'active' CHECK (status IN ('active', 'inactive')),
-    created_at DATETIME,
-    updated_at DATETIME,
-    created_by VARCHAR(64),
-    updated_by VARCHAR(64),
-    tenant_id INTEGER NOT NULL DEFAULT 1,
-    uid TEXT(40),
-    FOREIGN KEY (contract_id) REFERENCES rebate_contract(id),
-    FOREIGN KEY (key_schema_id) REFERENCES key_schemas(id)
+    FOREIGN KEY (line_id) REFERENCES item_structure_lines(id)
 )
 
 -- Rebate Settlement: 返利结算单（单据）：独立成单、独立计算，不产出 pricing_result；过账经 doc_effect 生成贷项，不新建凭证表。
@@ -10844,43 +8728,6 @@ CREATE TABLE IF NOT EXISTS rebate_volume_snapshot (
     FOREIGN KEY (contract_id) REFERENCES rebate_contract(id)
 )
 
--- 收货单: 收货单头（收货行见 receipt_line）
-CREATE VIEW IF NOT EXISTS receipts AS SELECT d.id,
-       d.delivery_no AS receipt_no,
-       d.document_type_id,
-       d.planned_date AS receipt_date,
-       d.arrived_at AS actual_arrival_date,
-       d.source_doc_type,
-       d.source_doc_id,
-       d.source_doc_no,
-       CASE WHEN d.source_doc_type = 'unordered'
-            THEN d.from_party_id END AS received_from_party_id,
-       d.reason_code,
-       CASE WHEN COALESCE(d.source_doc_type, '') <> 'unordered'
-            THEN d.from_party_id END AS supplier_party_id,
-       d.asn_no AS supplier_delivery_no,
-       d.supplier_site_id,
-       d.org_id,
-       d.purchase_org_id,
-       d.inventory_org_id,
-       d.to_location_id AS deliver_to_location_id,
-       d.project_id,
-       d.received_by,
-       d.status,
-       d.reversal_of_id AS reversal_of_receipt_id,
-       COALESCE(d.return_to, 'supplier') AS return_to,
-       d.reversed_at,
-       d.remark,
-       d.created_at,
-       d.updated_at,
-       d.tenant_id
-FROM deliveries d
-WHERE (d.doc_type IN ('purchase_delivery', 'purchase_return', 'retail_return')
-       OR (d.doc_type = 'sales_return' AND d.source_doc_type = 'sales_return')
-       OR (d.doc_type = 'internal_transfer'
-           AND d.title_transfer_point = 'arrival'))
-
-
 -- 收货行: 收货单行（挂载到货计划行）
 CREATE VIEW IF NOT EXISTS receipt_lines AS SELECT l.id,
        l.delivery_id AS receipt_id,
@@ -10940,34 +8787,23 @@ CREATE TABLE IF NOT EXISTS recertification_tasks (
     uid TEXT(40)
 )
 
--- 招聘需求: 招聘需求单（编制申请、审批、开放、冻结与关闭）
-CREATE TABLE IF NOT EXISTS recruiting_requisitions (
+-- 商机行: 商机产品/服务明细行
+CREATE TABLE IF NOT EXISTS crm_opportunity_lines (
+    created_at DATETIME,
     created_by VARCHAR(200),
     updated_by VARCHAR(200),
     id INTEGER PRIMARY KEY AUTOINCREMENT,
-    requisition_no VARCHAR(40) NOT NULL,
-    position_id INTEGER,
-    org_unit_id INTEGER NOT NULL,
-    job_title VARCHAR(100) NOT NULL,
-    headcount_planned INTEGER NOT NULL DEFAULT 1,
-    requisition_type VARCHAR(20) NOT NULL DEFAULT 'NEW' CHECK (requisition_type IN ('NEW', 'REPLACEMENT', 'POOL')),
-    employment_type VARCHAR(20) NOT NULL DEFAULT 'full_time' CHECK (employment_type IN ('full_time', 'part_time', 'intern', 'contractor', 'dispatch')),
-    budgeted_fte REAL,
-    target_start_date DATETIME,
-    priority VARCHAR(10) CHECK (priority IN ('HIGH', 'NORMAL', 'LOW')),
-    requester_id INTEGER NOT NULL,
-    reason VARCHAR(500),
-    status VARCHAR(20) NOT NULL DEFAULT 'DRAFT' CHECK (status IN ('DRAFT', 'PENDING_APPROVAL', 'OPEN', 'ON_HOLD', 'CLOSED', 'CANCELLED')),
-    closed_at DATETIME,
-    version INTEGER NOT NULL DEFAULT 1,
-    created_at DATETIME,
-    updated_at DATETIME,
+    opportunity_id INTEGER NOT NULL,
+    line_no INTEGER NOT NULL,
+    product_id INTEGER,
+    item_name_text VARCHAR(200),
+    quantity REAL NOT NULL,
+    uom_id INTEGER,
+    unit_price REAL NOT NULL,
+    discount_rate REAL DEFAULT 0,
+    amount REAL,
     tenant_id INTEGER NOT NULL DEFAULT 1,
-    uid TEXT(40),
-    UNIQUE (tenant_id, requisition_no),
-    FOREIGN KEY (position_id) REFERENCES position(id),
-    FOREIGN KEY (org_unit_id) REFERENCES orgs(id),
-    FOREIGN KEY (requester_id) REFERENCES users(id)
+    FOREIGN KEY (opportunity_id) REFERENCES crm_opportunities(id)
 )
 
 -- 行政区划: 行政区划字典（国/省/市/区四级，单表自引用树；address 四 FK 的引用目标）
@@ -10999,34 +8835,6 @@ CREATE TABLE IF NOT EXISTS repatriation_plans (
     updated_at DATETIME,
     tenant_id INTEGER NOT NULL DEFAULT 1,
     uid TEXT(40)
-)
-
--- 采购申请: 采购申请头（承诺型需求单；行见 requisition_line）
-CREATE TABLE IF NOT EXISTS requisitions (
-    created_by VARCHAR(200),
-    updated_by VARCHAR(200),
-    document_type_id INTEGER,
-    id INTEGER PRIMARY KEY AUTOINCREMENT,
-    requisition_no VARCHAR(40),
-    status VARCHAR(200) NOT NULL DEFAULT 'draft' CHECK (status IN ('draft', 'submitted', 'approved', 'rejected', 'closed', 'cancelled')),
-    priority VARCHAR(20) NOT NULL DEFAULT 'medium' CHECK (priority IN ('low', 'medium', 'high', 'urgent')),
-    requester_org_id INTEGER NOT NULL,
-    deliver_to_org_id INTEGER NOT NULL,
-    deliver_to_location_id INTEGER,
-    need_date DATETIME NOT NULL,
-    requested_by_party_id INTEGER,
-    description TEXT,
-    closed_at DATETIME,
-    created_at DATETIME,
-    updated_at DATETIME,
-    tenant_id INTEGER NOT NULL DEFAULT 1,
-    uid TEXT(40),
-    UNIQUE (tenant_id, requisition_no),
-    FOREIGN KEY (document_type_id) REFERENCES type_definitions(id),
-    FOREIGN KEY (requester_org_id) REFERENCES orgs(id),
-    FOREIGN KEY (deliver_to_org_id) REFERENCES orgs(id),
-    FOREIGN KEY (deliver_to_location_id) REFERENCES locations(id),
-    FOREIGN KEY (requested_by_party_id) REFERENCES parties(id)
 )
 
 -- 采购申请行: 采购申请行（实物 / 服务需求项）
@@ -11315,45 +9123,6 @@ CREATE TABLE IF NOT EXISTS retail_payments (
     FOREIGN KEY (retail_return_id) REFERENCES retail_returns(id)
 )
 
--- POS 退货单: POS 退货单（原交易、原门店、营业日、退款合计、退货类型、状态与退款方式）
-CREATE TABLE IF NOT EXISTS retail_returns (
-    created_at DATETIME,
-    created_by VARCHAR(200),
-    updated_by VARCHAR(200),
-    id INTEGER PRIMARY KEY AUTOINCREMENT,
-    store_id INTEGER NOT NULL,
-    original_store_id INTEGER,
-    register_id INTEGER NOT NULL,
-    shift_id INTEGER NOT NULL,
-    business_date DATETIME NOT NULL,
-    return_no VARCHAR(40) NOT NULL,
-    device_id VARCHAR(64) NOT NULL,
-    local_seq INTEGER NOT NULL,
-    original_transaction_id INTEGER,
-    return_type VARCHAR(20) NOT NULL DEFAULT 'customer' CHECK (return_type IN ('customer', 'price_adjust', 'damage')),
-    status VARCHAR(20) NOT NULL DEFAULT 'draft' CHECK (status IN ('draft', 'pending_approval', 'approved', 'posted', 'rejected', 'reversed')),
-    refund_tender_mode VARCHAR(20) NOT NULL DEFAULT 'same_as_original' CHECK (refund_tender_mode IN ('same_as_original', 'override')),
-    refund_total REAL NOT NULL DEFAULT 0,
-    approval_request_id INTEGER,
-    exchange_transaction_id INTEGER,
-    reversal_of_return_id INTEGER,
-    is_offline INTEGER NOT NULL DEFAULT 0,
-    occurred_at DATETIME NOT NULL,
-    submitted_at DATETIME NOT NULL,
-    operated_by_employee_id INTEGER NOT NULL,
-    tenant_id INTEGER NOT NULL DEFAULT 1,
-    uid TEXT(40),
-    FOREIGN KEY (store_id) REFERENCES locations(id),
-    FOREIGN KEY (original_store_id) REFERENCES locations(id),
-    FOREIGN KEY (register_id) REFERENCES store_cash_registers(id),
-    FOREIGN KEY (shift_id) REFERENCES store_shifts(id),
-    FOREIGN KEY (original_transaction_id) REFERENCES retail_transactions(id),
-    FOREIGN KEY (operated_by_employee_id) REFERENCES employees(id),
-    FOREIGN KEY (approval_request_id) REFERENCES process_instances(id),
-    FOREIGN KEY (exchange_transaction_id) REFERENCES retail_transactions(id),
-    FOREIGN KEY (reversal_of_return_id) REFERENCES retail_returns(id)
-)
-
 -- POS 退货行: POS 退货行（原交易行、商品、数量、退款金额、原因与库存处置）
 CREATE TABLE IF NOT EXISTS retail_return_lines (
     created_at DATETIME,
@@ -11380,47 +9149,6 @@ CREATE TABLE IF NOT EXISTS retail_return_lines (
     FOREIGN KEY (item_id) REFERENCES items(id),
     FOREIGN KEY (uom_id) REFERENCES uoms(id),
     FOREIGN KEY (tax_code_id) REFERENCES tax_codes(id)
-)
-
--- POS 交易: POS 交易（门店、收银台、班次、营业日、小票号、离线幂等键、金额与过账状态）
-CREATE TABLE IF NOT EXISTS retail_transactions (
-    created_at DATETIME,
-    created_by VARCHAR(200),
-    updated_by VARCHAR(200),
-    id INTEGER PRIMARY KEY AUTOINCREMENT,
-    store_id INTEGER NOT NULL,
-    register_id INTEGER NOT NULL,
-    shift_id INTEGER NOT NULL,
-    business_date DATETIME NOT NULL,
-    receipt_no VARCHAR(40) NOT NULL,
-    device_id VARCHAR(64) NOT NULL,
-    local_seq INTEGER NOT NULL,
-    is_offline INTEGER NOT NULL DEFAULT 0,
-    occurred_at DATETIME NOT NULL,
-    submitted_at DATETIME NOT NULL,
-    channel VARCHAR(20) NOT NULL DEFAULT 'pos' CHECK (channel IN ('pos', 'online_pickup', 'marketplace')),
-    external_order_ref VARCHAR(64),
-    currency VARCHAR(3) NOT NULL DEFAULT 'CNY',
-    gross_amount REAL NOT NULL,
-    discount_amount REAL NOT NULL DEFAULT 0,
-    net_amount REAL NOT NULL,
-    tax_amount REAL NOT NULL DEFAULT 0,
-    rounding_amount REAL NOT NULL DEFAULT 0,
-    paid_amount REAL NOT NULL,
-    change_amount REAL NOT NULL DEFAULT 0,
-    member_ref VARCHAR(64),
-    status VARCHAR(20) NOT NULL DEFAULT 'draft' CHECK (status IN ('draft', 'suspended', 'posted', 'voided')),
-    posting_state VARCHAR(20) NOT NULL DEFAULT 'pending' CHECK (posting_state IN ('pending', 'posted', 'failed')),
-    posting_error TEXT,
-    operated_by_employee_id INTEGER NOT NULL,
-    reversal_of_transaction_id INTEGER,
-    tenant_id INTEGER NOT NULL DEFAULT 1,
-    uid TEXT(40),
-    FOREIGN KEY (store_id) REFERENCES locations(id),
-    FOREIGN KEY (register_id) REFERENCES store_cash_registers(id),
-    FOREIGN KEY (shift_id) REFERENCES store_shifts(id),
-    FOREIGN KEY (operated_by_employee_id) REFERENCES employees(id),
-    FOREIGN KEY (reversal_of_transaction_id) REFERENCES retail_transactions(id)
 )
 
 -- POS 交易折扣: POS 交易折扣（折扣类型、金额、分摊行、促销引用与审批人）
@@ -11476,6 +9204,34 @@ CREATE TABLE IF NOT EXISTS retail_transaction_lines (
     FOREIGN KEY (uom_id) REFERENCES uoms(id),
     FOREIGN KEY (tax_code_id) REFERENCES tax_codes(id),
     FOREIGN KEY (approved_by_employee_id) REFERENCES employees(id)
+)
+
+-- 评估动作: 评估结果驱动的业务动作（建议、审批、执行与回滚留痕）
+CREATE TABLE IF NOT EXISTS evaluation_actions (
+    created_at DATETIME,
+    created_by VARCHAR(200),
+    updated_by VARCHAR(200),
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    result_id INTEGER NOT NULL,
+    action_code VARCHAR(50) NOT NULL,
+    target_type VARCHAR(20) NOT NULL CHECK (target_type IN ('supplier', 'customer', 'item')),
+    supplier_relation_id INTEGER,
+    vendor_category_id INTEGER,
+    customer_relation_id INTEGER,
+    item_id INTEGER,
+    payload TEXT,
+    mode VARCHAR(20) NOT NULL DEFAULT 'recommend' CHECK (mode IN ('recommend', 'blocking')),
+    status VARCHAR(20) NOT NULL DEFAULT 'suggested' CHECK (status IN ('suggested', 'approved', 'executed', 'failed', 'rejected', 'expired')),
+    idempotency_key VARCHAR(100) NOT NULL,
+    executed_by INTEGER,
+    executed_at DATETIME,
+    before_snapshot TEXT,
+    after_snapshot TEXT,
+    rollback_ref VARCHAR(100),
+    error_message TEXT,
+    tenant_id INTEGER NOT NULL DEFAULT 1,
+    uid TEXT(40),
+    UNIQUE (tenant_id, idempotency_key)
 )
 
 -- 自定义字段: 规则事实目录的自定义字段元数据（对象级、租户隔离）
@@ -11577,82 +9333,6 @@ CREATE TABLE IF NOT EXISTS safety_permits (
     uid TEXT(40)
 )
 
--- 销售员: 销售员字典——编码、姓名及可选的人员 / 账号绑定
-CREATE TABLE IF NOT EXISTS salespersons (
-    created_by VARCHAR(200),
-    updated_by VARCHAR(200),
-    id INTEGER PRIMARY KEY AUTOINCREMENT,
-    code VARCHAR(30) NOT NULL,
-    name VARCHAR(100) NOT NULL,
-    party_id INTEGER,
-    user_id INTEGER,
-    status VARCHAR(200) NOT NULL DEFAULT 'active' CHECK (status IN ('active', 'inactive')),
-    description TEXT,
-    created_at DATETIME,
-    updated_at DATETIME,
-    tenant_id INTEGER NOT NULL DEFAULT 1,
-    uid TEXT(40),
-    UNIQUE (tenant_id, code),
-    FOREIGN KEY (party_id) REFERENCES parties(id),
-    FOREIGN KEY (user_id) REFERENCES users(id)
-)
-
--- 销售员区域分配: 销售员与区域的分配关系（按生效日期区分，可设主区域）
-CREATE TABLE IF NOT EXISTS salesperson_territory_assignments (
-    created_by VARCHAR(200),
-    updated_by VARCHAR(200),
-    id INTEGER PRIMARY KEY AUTOINCREMENT,
-    salesperson_id INTEGER NOT NULL,
-    territory_id INTEGER NOT NULL,
-    effective_from DATETIME,
-    effective_to DATETIME,
-    is_primary INTEGER NOT NULL DEFAULT 0,
-    created_at DATETIME,
-    updated_at DATETIME,
-    tenant_id INTEGER NOT NULL DEFAULT 1,
-    uid TEXT(40),
-    FOREIGN KEY (salesperson_id) REFERENCES salespersons(id),
-    FOREIGN KEY (territory_id) REFERENCES territories(id)
-)
-
--- 销售合同: 销售合同头（承诺单据；行见 sales_contract_line）
-CREATE TABLE IF NOT EXISTS sales_contracts (
-    created_at DATETIME,
-    created_by VARCHAR(200),
-    updated_by VARCHAR(200),
-    id INTEGER PRIMARY KEY AUTOINCREMENT,
-    contract_no VARCHAR(30) NOT NULL,
-    contract_title VARCHAR(200),
-    customer_account_id INTEGER NOT NULL,
-    sales_org_id INTEGER NOT NULL,
-    org_id INTEGER NOT NULL,
-    document_type_id INTEGER NOT NULL,
-    contract_date DATETIME NOT NULL,
-    effective_from DATETIME NOT NULL,
-    effective_to DATETIME NOT NULL,
-    currency_id INTEGER NOT NULL,
-    exchange_rate REAL,
-    exchange_rate_type VARCHAR(20),
-    exchange_rate_date DATETIME,
-    payment_term_id INTEGER,
-    net_amount REAL,
-    tax_amount REAL,
-    gross_amount REAL,
-    status VARCHAR(200) NOT NULL DEFAULT 'draft' CHECK (status IN ('draft', 'active', 'closed', 'terminated')),
-    approved_by INTEGER,
-    approved_at DATETIME,
-    approval_status VARCHAR(20) NOT NULL DEFAULT 'not_required' CHECK (approval_status IN ('not_required', 'pending', 'approved', 'rejected')),
-    terminated_reason VARCHAR(200),
-    previous_contract_id INTEGER,
-    remark VARCHAR(500),
-    strategic_contract_id INTEGER,
-    tenant_id INTEGER NOT NULL DEFAULT 1,
-    uid TEXT(40),
-    FOREIGN KEY (customer_account_id) REFERENCES customer_accounts(id),
-    FOREIGN KEY (previous_contract_id) REFERENCES sales_contracts(id),
-    FOREIGN KEY (strategic_contract_id) REFERENCES contracts(id)
-)
-
 -- 销售合同行: 销售合同行（承诺量 / 价格 / 有效期的载体）
 CREATE TABLE IF NOT EXISTS sales_contract_lines (
     created_at DATETIME,
@@ -11704,94 +9384,6 @@ CREATE TABLE IF NOT EXISTS sales_contract_schedules (
     updated_at DATETIME,
     tenant_id INTEGER NOT NULL DEFAULT 1,
     FOREIGN KEY (contract_line_id) REFERENCES sales_contract_lines(id)
-)
-
--- 销售订单: 销售订单头（行见 sales_order_line）
-CREATE TABLE IF NOT EXISTS sales_orders (
-    created_by VARCHAR(200),
-    updated_by VARCHAR(200),
-    id INTEGER PRIMARY KEY AUTOINCREMENT,
-    order_no VARCHAR(30) NOT NULL,
-    document_type_id INTEGER NOT NULL,
-    order_date DATETIME NOT NULL,
-    project_id INTEGER,
-    contract_id INTEGER,
-    quote_id INTEGER,
-    source_purchase_order_id INTEGER,
-    status VARCHAR(200) NOT NULL DEFAULT 'draft' CHECK (status IN ('draft', 'submitted', 'confirmed', 'closed', 'cancelled')),
-    approval_status VARCHAR(20) NOT NULL DEFAULT 'not_required' CHECK (approval_status IN ('not_required', 'pending', 'approved', 'rejected', 'withdrawn')),
-    reject_reason TEXT,
-    customer_account_id INTEGER NOT NULL,
-    bill_to_account_id INTEGER,
-    payer_account_id INTEGER,
-    ship_to_party_id INTEGER,
-    ship_to_address_id INTEGER,
-    bill_to_address_id INTEGER,
-    ship_to_address_text TEXT,
-    bill_to_address_text TEXT,
-    contact_party_id INTEGER,
-    contact_name_text VARCHAR(200),
-    contact_phone_text VARCHAR(32),
-    salesperson_id INTEGER,
-    territory_id INTEGER,
-    org_id INTEGER NOT NULL,
-    sales_org_id INTEGER NOT NULL,
-    division_code VARCHAR(10),
-    currency_id INTEGER NOT NULL,
-    exchange_rate REAL NOT NULL DEFAULT 1,
-    exchange_rate_type VARCHAR(200) NOT NULL DEFAULT 'spot' CHECK (exchange_rate_type IN ('spot', 'corporate', 'user', 'fixed')),
-    exchange_rate_date DATETIME,
-    header_discount_percent REAL,
-    header_surcharge_percent REAL,
-    header_discount_amount REAL NOT NULL DEFAULT 0,
-    header_surcharge_amount REAL NOT NULL DEFAULT 0,
-    payment_term_id INTEGER,
-    incoterm_code VARCHAR(10),
-    customer_po_no VARCHAR(50),
-    requested_date DATETIME,
-    confirmed_date DATETIME,
-    price_date DATETIME,
-    pricing_status VARCHAR(200) NOT NULL DEFAULT 'pending' CHECK (pricing_status IN ('pending', 'determined', 'manual', 'failed')),
-    price_list_id INTEGER,
-    pricing_procedure_id INTEGER,
-    net_amount REAL NOT NULL DEFAULT 0,
-    tax_amount REAL NOT NULL DEFAULT 0,
-    gross_amount REAL NOT NULL DEFAULT 0,
-    description TEXT,
-    created_at DATETIME,
-    updated_at DATETIME,
-    fulfillment_status VARCHAR(20) NOT NULL DEFAULT 'not_started' CHECK (fulfillment_status IN ('not_applicable', 'not_started', 'partial', 'fulfilled', 'voided')),
-    fulfillment_derived_at DATETIME,
-    billing_status VARCHAR(16) NOT NULL DEFAULT 'none' CHECK (billing_status IN ('none', 'partial', 'full')),
-    billing_derived_at DATETIME,
-    revision_no INTEGER NOT NULL DEFAULT 1,
-    version INTEGER NOT NULL DEFAULT 0,
-    channel VARCHAR(20) CHECK (channel IN ('b2b', 'retail', 'ecommerce')),
-    order_source VARCHAR(40),
-    source_order_no VARCHAR(64),
-    source_order_id INTEGER,
-    refund_mode VARCHAR(20) CHECK (refund_mode IN ('physical', 'credit_only')),
-    refund_channel VARCHAR(30) CHECK (refund_channel IN ('original_payment', 'store_credit', 'none')),
-    exchange_mode VARCHAR(20) CHECK (exchange_mode IN ('advance', 'after_receipt')),
-    tenant_id INTEGER NOT NULL DEFAULT 1,
-    uid TEXT(40),
-    FOREIGN KEY (document_type_id) REFERENCES type_definitions(id),
-    FOREIGN KEY (customer_account_id) REFERENCES customer_accounts(id),
-    FOREIGN KEY (bill_to_account_id) REFERENCES customer_accounts(id),
-    FOREIGN KEY (payer_account_id) REFERENCES customer_accounts(id),
-    FOREIGN KEY (ship_to_party_id) REFERENCES parties(id),
-    FOREIGN KEY (ship_to_address_id) REFERENCES addresses(id),
-    FOREIGN KEY (bill_to_address_id) REFERENCES addresses(id),
-    FOREIGN KEY (salesperson_id) REFERENCES salespersons(id),
-    FOREIGN KEY (territory_id) REFERENCES territories(id),
-    FOREIGN KEY (org_id) REFERENCES orgs(id),
-    FOREIGN KEY (sales_org_id) REFERENCES orgs(id),
-    FOREIGN KEY (currency_id) REFERENCES currencies(id),
-    FOREIGN KEY (payment_term_id) REFERENCES payment_terms(id),
-    FOREIGN KEY (price_list_id) REFERENCES rate_tables(id),
-    FOREIGN KEY (pricing_procedure_id) REFERENCES calc_procedures(id),
-    FOREIGN KEY (contract_id) REFERENCES sales_contracts(id),
-    FOREIGN KEY (quote_id) REFERENCES sales_quotations(id)
 )
 
 -- 开票计划: 销售订单行开票计划（按行净额比例或固定金额分期；billed_amount 只读投影）
@@ -11933,70 +9525,6 @@ CREATE TABLE IF NOT EXISTS sales_order_schedules (
     FOREIGN KEY (plant_location_id) REFERENCES locations(id)
 )
 
--- 销售报价单: 销售报价单头（行见 sales_quotation_line）
-CREATE TABLE IF NOT EXISTS sales_quotations (
-    created_by VARCHAR(200),
-    updated_by VARCHAR(200),
-    id INTEGER PRIMARY KEY AUTOINCREMENT,
-    quote_no VARCHAR(30) NOT NULL,
-    document_type_id INTEGER NOT NULL,
-    quote_date DATETIME NOT NULL,
-    valid_from DATETIME,
-    valid_to DATETIME NOT NULL,
-    status VARCHAR(200) NOT NULL DEFAULT 'draft' CHECK (status IN ('draft', 'submitted', 'accepted', 'rejected', 'expired', 'revised', 'cancelled')),
-    approval_status VARCHAR(200) NOT NULL DEFAULT 'not_required' CHECK (approval_status IN ('not_required', 'pending', 'approved', 'rejected', 'withdrawn')),
-    reject_reason TEXT,
-    order_probability INTEGER,
-    customer_account_id INTEGER NOT NULL,
-    contact_party_id INTEGER,
-    salesperson_id INTEGER,
-    territory_id INTEGER,
-    org_id INTEGER NOT NULL,
-    sales_org_id INTEGER NOT NULL,
-    division_code VARCHAR(10),
-    currency_id INTEGER NOT NULL,
-    exchange_rate REAL NOT NULL DEFAULT 1,
-    exchange_rate_type VARCHAR(20) CHECK (exchange_rate_type IN ('spot', 'corporate', 'user', 'fixed')),
-    exchange_rate_date DATETIME,
-    payment_term_id INTEGER,
-    incoterm_code VARCHAR(10),
-    project_id INTEGER,
-    customer_reference_no VARCHAR(40),
-    opportunity_id INTEGER,
-    source_inquiry_no VARCHAR(40),
-    price_date DATETIME,
-    price_list_id INTEGER,
-    pricing_procedure_id INTEGER,
-    pricing_status VARCHAR(200) NOT NULL DEFAULT 'pending' CHECK (pricing_status IN ('pending', 'determined', 'manual', 'failed')),
-    header_discount_percent REAL,
-    header_surcharge_percent REAL,
-    net_amount REAL NOT NULL DEFAULT 0,
-    tax_amount REAL NOT NULL DEFAULT 0,
-    gross_amount REAL NOT NULL DEFAULT 0,
-    revision_no INTEGER NOT NULL DEFAULT 1,
-    revised_from_id INTEGER,
-    revised_at DATETIME,
-    description TEXT,
-    created_at DATETIME,
-    updated_at DATETIME,
-    version INTEGER NOT NULL DEFAULT 0,
-    tenant_id INTEGER NOT NULL DEFAULT 1,
-    uid TEXT(40),
-    FOREIGN KEY (document_type_id) REFERENCES type_definitions(id),
-    FOREIGN KEY (customer_account_id) REFERENCES customer_accounts(id),
-    FOREIGN KEY (contact_party_id) REFERENCES parties(id),
-    FOREIGN KEY (salesperson_id) REFERENCES salespersons(id),
-    FOREIGN KEY (territory_id) REFERENCES territories(id),
-    FOREIGN KEY (org_id) REFERENCES orgs(id),
-    FOREIGN KEY (sales_org_id) REFERENCES orgs(id),
-    FOREIGN KEY (currency_id) REFERENCES currencies(id),
-    FOREIGN KEY (payment_term_id) REFERENCES payment_terms(id),
-    FOREIGN KEY (project_id) REFERENCES projects(id),
-    FOREIGN KEY (price_list_id) REFERENCES rate_tables(id),
-    FOREIGN KEY (pricing_procedure_id) REFERENCES calc_procedures(id),
-    FOREIGN KEY (revised_from_id) REFERENCES sales_quotations(id)
-)
-
 -- 销售报价转化记录: 报价转订单的转化事实（权威源）
 CREATE TABLE IF NOT EXISTS sales_quotation_conversions (
     created_by VARCHAR(200),
@@ -12063,6 +9591,44 @@ CREATE TABLE IF NOT EXISTS sales_quotation_lines (
     FOREIGN KEY (tax_code_id) REFERENCES tax_codes(id),
     FOREIGN KEY (parent_line_id) REFERENCES sales_quotation_lines(id),
     FOREIGN KEY (source_equipment_id) REFERENCES equipment(id)
+)
+
+-- 销售员: 销售员字典——编码、姓名及可选的人员 / 账号绑定
+CREATE TABLE IF NOT EXISTS salespersons (
+    created_by VARCHAR(200),
+    updated_by VARCHAR(200),
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    code VARCHAR(30) NOT NULL,
+    name VARCHAR(100) NOT NULL,
+    party_id INTEGER,
+    user_id INTEGER,
+    status VARCHAR(200) NOT NULL DEFAULT 'active' CHECK (status IN ('active', 'inactive')),
+    description TEXT,
+    created_at DATETIME,
+    updated_at DATETIME,
+    tenant_id INTEGER NOT NULL DEFAULT 1,
+    uid TEXT(40),
+    UNIQUE (tenant_id, code),
+    FOREIGN KEY (party_id) REFERENCES parties(id),
+    FOREIGN KEY (user_id) REFERENCES users(id)
+)
+
+-- 销售员区域分配: 销售员与区域的分配关系（按生效日期区分，可设主区域）
+CREATE TABLE IF NOT EXISTS salesperson_territory_assignments (
+    created_by VARCHAR(200),
+    updated_by VARCHAR(200),
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    salesperson_id INTEGER NOT NULL,
+    territory_id INTEGER NOT NULL,
+    effective_from DATETIME,
+    effective_to DATETIME,
+    is_primary INTEGER NOT NULL DEFAULT 0,
+    created_at DATETIME,
+    updated_at DATETIME,
+    tenant_id INTEGER NOT NULL DEFAULT 1,
+    uid TEXT(40),
+    FOREIGN KEY (salesperson_id) REFERENCES salespersons(id),
+    FOREIGN KEY (territory_id) REFERENCES territories(id)
 )
 
 -- AQL 抽样方案: AQL 抽样标准表行（标准/版本/检验水平/AQL/批量区间 → 码字、样本量、Ac/Re）
@@ -12207,33 +9773,25 @@ CREATE TABLE IF NOT EXISTS serial_transactions (
     FOREIGN KEY (batch_to_id) REFERENCES batches(id)
 )
 
--- 服务目录项: 服务目录项——服务台可申请清单（分类 / 默认承接组织 / 审批策略）
-CREATE TABLE IF NOT EXISTS service_catalog_items (
+-- 评估调整: 评估结果的人工调整记录（原值/新值、原因、审批与有效期）
+CREATE TABLE IF NOT EXISTS evaluation_adjustments (
+    created_at DATETIME,
     created_by VARCHAR(200),
     updated_by VARCHAR(200),
     id INTEGER PRIMARY KEY AUTOINCREMENT,
-    code VARCHAR(50) NOT NULL,
-    name VARCHAR(100) NOT NULL,
-    status VARCHAR(200) NOT NULL DEFAULT 'draft' CHECK (status IN ('draft', 'active', 'inactive')),
-    default_priority VARCHAR(20) NOT NULL DEFAULT 'medium' CHECK (default_priority IN ('low', 'medium', 'high', 'urgent')),
-    default_provider_org_id INTEGER,
-    requires_approval INTEGER NOT NULL DEFAULT 0,
-    approval_policy TEXT,
-    payload_schema TEXT,
-    request_mode VARCHAR(24) NOT NULL DEFAULT 'service_request' CHECK (request_mode IN ('service_request', 'business_document')),
-    request_kind VARCHAR(16) NOT NULL DEFAULT 'service' CHECK (request_kind IN ('service', 'inquiry', 'exception')),
-    source_object_type VARCHAR(80),
-    default_queue_id INTEGER,
-    sla_policy TEXT,
-    workflow_code VARCHAR(80),
-    related_snapshot_fields TEXT,
-    description TEXT,
-    created_at DATETIME,
-    updated_at DATETIME,
+    result_id INTEGER NOT NULL,
+    target_field VARCHAR(30) NOT NULL CHECK (target_field IN ('total_score', 'grade', 'classification', 'indicator_score')),
+    indicator_id INTEGER,
+    original_value VARCHAR(200) NOT NULL,
+    adjusted_value VARCHAR(200) NOT NULL,
+    reason_code VARCHAR(50) NOT NULL,
+    reason TEXT NOT NULL,
+    expires_at DATETIME,
+    approved_by INTEGER,
+    approved_at DATETIME,
+    status VARCHAR(20) NOT NULL DEFAULT 'pending' CHECK (status IN ('pending', 'approved', 'rejected', 'expired')),
     tenant_id INTEGER NOT NULL DEFAULT 1,
-    uid TEXT(40),
-    UNIQUE (tenant_id, code),
-    FOREIGN KEY (default_provider_org_id) REFERENCES orgs(id)
+    uid TEXT(40)
 )
 
 -- 服务事件: 服务事件流（只追加，驱动 SLA 里程碑）
@@ -12257,62 +9815,77 @@ CREATE TABLE IF NOT EXISTS service_events (
     FOREIGN KEY (work_order_id) REFERENCES work_orders(id)
 )
 
--- 共享服务质检计划: 共享服务中心质检抽检计划（抽样方式 / 质检模式 / 质检点 / 整改时效）
-CREATE TABLE IF NOT EXISTS service_quality_plans (
+-- 物料结构行: 物料结构行（组件 / 用量 / 可选性 / 有效期）
+CREATE TABLE IF NOT EXISTS item_structure_lines (
+    created_at DATETIME,
     created_by VARCHAR(200),
     updated_by VARCHAR(200),
     id INTEGER PRIMARY KEY AUTOINCREMENT,
-    code VARCHAR(50) NOT NULL,
-    name VARCHAR(120) NOT NULL,
-    catalog_item_id INTEGER NOT NULL,
-    provider_org_id INTEGER NOT NULL,
-    sample_method VARCHAR(24) NOT NULL DEFAULT 'random' CHECK (sample_method IN ('random', 'risk_stratified', 'llm_risk')),
-    sample_ratio REAL,
-    sample_size INTEGER,
-    inspection_mode VARCHAR(16) NOT NULL DEFAULT 'manual' CHECK (inspection_mode IN ('manual', 'auto', 'hybrid')),
-    checklist TEXT,
-    rectification_hours INTEGER NOT NULL DEFAULT 24,
-    effective_from DATETIME NOT NULL,
-    effective_to DATETIME NOT NULL,
-    active INTEGER NOT NULL DEFAULT 1,
-    description TEXT,
-    created_at DATETIME,
-    updated_at DATETIME,
+    structure_id INTEGER NOT NULL,
+    line_no INTEGER NOT NULL,
+    component_item_id INTEGER NOT NULL,
+    qty_per REAL,
+    fixed_qty REAL,
+    scrap_rate REAL NOT NULL DEFAULT 0,
+    optional_flag INTEGER NOT NULL DEFAULT 0,
+    default_flag INTEGER NOT NULL DEFAULT 0,
+    default_qty REAL,
+    min_qty REAL,
+    max_qty REAL,
+    valid_from DATETIME,
+    valid_to DATETIME,
+    operation_seq INTEGER,
+    phantom_flag INTEGER NOT NULL DEFAULT 0,
+    substitute_group_code VARCHAR(40),
+    included_in_base_price INTEGER NOT NULL DEFAULT 0,
+    bom_price REAL,
+    note VARCHAR(255),
     tenant_id INTEGER NOT NULL DEFAULT 1,
     uid TEXT(40),
-    UNIQUE (tenant_id, code),
-    FOREIGN KEY (catalog_item_id) REFERENCES service_catalog_items(id),
-    FOREIGN KEY (provider_org_id) REFERENCES orgs(id)
+    FOREIGN KEY (structure_id) REFERENCES item_structures(id),
+    FOREIGN KEY (component_item_id) REFERENCES items(id)
 )
 
--- 服务请求: 服务请求头（事件型需求单；行见 service_request_line）
-CREATE TABLE IF NOT EXISTS service_requests (
-    created_by VARCHAR(200),
-    updated_by VARCHAR(200),
-    document_type_id INTEGER,
+-- Rebate Contract: 返利合同（计划对象 / 主数据）：承载返给谁、按什么量、按什么价、何时结；不挂 doc_flow、不参与单据链。
+CREATE TABLE IF NOT EXISTS rebate_contract (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
-    request_no VARCHAR(40),
-    title VARCHAR(200) NOT NULL,
-    status VARCHAR(200) NOT NULL DEFAULT 'draft' CHECK (status IN ('draft', 'submitted', 'approved', 'rejected', 'completed', 'closed', 'cancelled')),
-    priority VARCHAR(20) NOT NULL DEFAULT 'medium' CHECK (priority IN ('low', 'medium', 'high', 'urgent')),
-    requester_org_id INTEGER NOT NULL,
-    provider_org_id INTEGER NOT NULL,
-    requester_party_id INTEGER,
-    need_date DATETIME,
-    related_source_type VARCHAR(80),
-    related_source_id INTEGER,
-    description TEXT,
+    code VARCHAR(64) NOT NULL,
+    contract_type_id INTEGER NOT NULL,
+    direction VARCHAR(16) NOT NULL CHECK (direction IN ('customer', 'supplier')),
+    name VARCHAR(200) NOT NULL,
+    partner_id INTEGER NOT NULL,
+    currency VARCHAR(8) NOT NULL,
+    valid_from DATETIME NOT NULL,
+    valid_to DATETIME NOT NULL,
+    settlement_basis VARCHAR(24) NOT NULL CHECK (settlement_basis IN ('invoice_date', 'actual_ship_date', 'order_date', 'requested_ship_date')),
+    accrual_basis VARCHAR(24) NOT NULL CHECK (accrual_basis IN ('invoice_date', 'receipt_date', 'actual_ship_date', 'order_date')),
+    accrual_frequency VARCHAR(16) NOT NULL CHECK (accrual_frequency IN ('day', 'week', 'month', 'quarter', 'year')),
+    tier_mode VARCHAR(16) NOT NULL CHECK (tier_mode IN ('whole_band', 'progressive')),
+    achievement_mode VARCHAR(16) NOT NULL CHECK (achievement_mode IN ('retrospective', 'incremental')),
+    partial_mode VARCHAR(16) NOT NULL CHECK (partial_mode IN ('cumulative', 'separate')),
+    settlement_method VARCHAR(16) NOT NULL CHECK (settlement_method IN ('credit_note', 'ap_offset', 'cash')),
+    rounding_mode VARCHAR(16) NOT NULL CHECK (rounding_mode IN ('half_up', 'half_even', 'down')),
+    rounding_scale INTEGER NOT NULL DEFAULT 2,
+    approval_required INTEGER NOT NULL DEFAULT 0,
+    conversion_date_type VARCHAR(24) NOT NULL DEFAULT 'document_date' CHECK (conversion_date_type IN ('document_date', 'posting_date', 'settlement_date', 'fixed')),
+    fixed_rate REAL,
+    tax_inclusive INTEGER NOT NULL DEFAULT 0,
+    tax_code_id INTEGER,
+    status VARCHAR(16) NOT NULL DEFAULT 'draft' CHECK (status IN ('draft', 'approved', 'released', 'locked', 'closed', 'expired', 'cancelled')),
+    version INTEGER NOT NULL DEFAULT 1,
+    parent_version_id INTEGER,
+    approved_at DATETIME,
+    released_at DATETIME,
     closed_at DATETIME,
+    remark TEXT,
     created_at DATETIME,
     updated_at DATETIME,
-    version INTEGER NOT NULL DEFAULT 0,
+    created_by VARCHAR(64),
+    updated_by VARCHAR(64),
     tenant_id INTEGER NOT NULL DEFAULT 1,
     uid TEXT(40),
-    UNIQUE (tenant_id, request_no),
-    FOREIGN KEY (document_type_id) REFERENCES type_definitions(id),
-    FOREIGN KEY (requester_org_id) REFERENCES orgs(id),
-    FOREIGN KEY (provider_org_id) REFERENCES orgs(id),
-    FOREIGN KEY (requester_party_id) REFERENCES parties(id)
+    FOREIGN KEY (contract_type_id) REFERENCES rebate_contract_type(id),
+    FOREIGN KEY (partner_id) REFERENCES customer_accounts(id)
 )
 
 -- 服务请求行: 服务请求行（服务 / 实物请求项）
@@ -12365,46 +9938,41 @@ CREATE TABLE IF NOT EXISTS shifts (
     FOREIGN KEY (org_id) REFERENCES orgs(id)
 )
 
--- 交货单: 交货单头（交货行见 shipment_line）
-CREATE VIEW IF NOT EXISTS shipments AS SELECT d.id,
-       d.delivery_no,
+-- 收货单: 收货单头（收货行见 receipt_line）
+CREATE VIEW IF NOT EXISTS receipts AS SELECT d.id,
+       d.delivery_no AS receipt_no,
        d.document_type_id,
-       d.order_id,
-       d.project_id,
-       d.from_location_id AS ship_from_location_id,
-       d.to_party_id AS ship_to_party_id,
-       d.to_address_text AS ship_to_address_text,
-       d.carrier_id,
-       d.carrier_name,
-       d.tracking_no,
-       d.waybill_no,
-       d.planned_date AS planned_ship_date,
-       d.shipped_at AS actual_ship_date,
+       d.planned_date AS receipt_date,
        d.arrived_at AS actual_arrival_date,
-       d.pod_ref AS signature_ref,
-       CASE d.status
-            WHEN 'released' THEN
-                 CASE WHEN d.staged_at IS NOT NULL THEN 'staged' ELSE 'released' END
-            WHEN 'arrived' THEN 'delivered'
-            ELSE d.status END AS status,
-       d.source,
-       CASE WHEN (COALESCE(NULLIF((SELECT td.document_category
-                                   FROM type_definitions td
-                                   WHERE td.id = d.document_type_id), ''),
-                           d.document_category, 'standard')) = 'return'
-            THEN 'return' ELSE 'standard' END AS document_category,
+       d.source_doc_type,
+       d.source_doc_id,
+       d.source_doc_no,
+       CASE WHEN d.source_doc_type = 'unordered'
+            THEN d.from_party_id END AS received_from_party_id,
+       d.reason_code,
+       CASE WHEN COALESCE(d.source_doc_type, '') <> 'unordered'
+            THEN d.from_party_id END AS supplier_party_id,
+       d.asn_no AS supplier_delivery_no,
+       d.supplier_site_id,
+       d.org_id,
+       d.purchase_org_id,
+       d.inventory_org_id,
+       d.to_location_id AS deliver_to_location_id,
+       d.project_id,
+       d.received_by,
+       d.status,
+       d.reversal_of_id AS reversal_of_receipt_id,
+       COALESCE(d.return_to, 'supplier') AS return_to,
        d.reversed_at,
-       d.reversal_reason,
        d.remark,
-       d.external_system,
-       d.external_ref,
        d.created_at,
        d.updated_at,
        d.tenant_id
 FROM deliveries d
-WHERE d.doc_type = 'sales_delivery'
-   OR (d.doc_type = 'sales_return'
-       AND COALESCE(d.source_doc_type, '') <> 'sales_return')
+WHERE (d.doc_type IN ('purchase_delivery', 'purchase_return', 'retail_return')
+       OR (d.doc_type = 'sales_return' AND d.source_doc_type = 'sales_return')
+       OR (d.doc_type = 'internal_transfer'
+           AND d.title_transfer_point = 'arrival'))
 
 
 -- 交货行: 交货单行（挂载计划行）
@@ -12523,30 +10091,24 @@ CREATE TABLE IF NOT EXISTS signature_providers (
     tenant_id INTEGER NOT NULL DEFAULT 1
 )
 
--- 签署请求: 业务单据的签署编排对象（1 行 = 1 次签署请求）
-CREATE TABLE IF NOT EXISTS signature_requests (
-    created_at DATETIME,
+-- 分摊规则: 分摊规则——把一个金额按配置基数摊到多行（1→N）
+CREATE TABLE IF NOT EXISTS allocation_rules (
     created_by VARCHAR(200),
     updated_by VARCHAR(200),
     id INTEGER PRIMARY KEY AUTOINCREMENT,
-    request_no VARCHAR(32) NOT NULL,
-    scene VARCHAR(60) NOT NULL,
-    origin VARCHAR(20) NOT NULL DEFAULT 'platform',
-    business_object_type VARCHAR(60) NOT NULL,
-    business_object_id INTEGER NOT NULL,
-    provider_id INTEGER,
-    provider_request_id VARCHAR(128),
-    subject VARCHAR(200) NOT NULL,
-    status VARCHAR(20) NOT NULL DEFAULT 'draft',
-    auth_level_required VARCHAR(20) NOT NULL DEFAULT 'none',
-    expires_at DATETIME,
-    submitted_at DATETIME,
-    completed_at DATETIME,
-    idempotency_key VARCHAR(64),
-    requested_by VARCHAR(80),
-    remark VARCHAR(500),
+    code VARCHAR(50) NOT NULL,
+    name VARCHAR(100) NOT NULL,
+    basis VARCHAR(200) NOT NULL DEFAULT 'equal' CHECK (basis IN ('equal', 'value', 'quantity', 'weight', 'volume', 'manual')),
+    manual_factor REAL,
+    group_by VARCHAR(100),
+    rounding VARCHAR(20) CHECK (rounding IN ('none', 'round', 'ceil', 'floor', 'half_up', 'half_even', 'toward_zero', 'away_from_zero')),
+    floor REAL,
+    target VARCHAR(200) NOT NULL DEFAULT 'cost' CHECK (target IN ('cost', 'expense')),
+    description TEXT,
+    created_at DATETIME,
+    updated_at DATETIME,
     tenant_id INTEGER NOT NULL DEFAULT 1,
-    uid TEXT(40)
+    UNIQUE (tenant_id, code)
 )
 
 -- 签署任务: 签署任务（1 行 = 1 参与方对 1 个文件的一次动作）
@@ -12916,28 +10478,6 @@ CREATE TABLE IF NOT EXISTS store_cash_registers (
     FOREIGN KEY (store_id) REFERENCES locations(id)
 )
 
--- 门店日结: 门店日结（门店、营业日、四个头级汇总、关账人/关账时间）
-CREATE TABLE IF NOT EXISTS store_day_closes (
-    created_at DATETIME,
-    created_by VARCHAR(200),
-    updated_by VARCHAR(200),
-    id INTEGER PRIMARY KEY AUTOINCREMENT,
-    store_id INTEGER NOT NULL,
-    business_date DATETIME NOT NULL,
-    status VARCHAR(20) NOT NULL DEFAULT 'open' CHECK (status IN ('open', 'counting', 'balanced', 'diff_pending', 'closed')),
-    transaction_count INTEGER NOT NULL,
-    sales_net_amount REAL NOT NULL,
-    refund_amount REAL NOT NULL,
-    discount_amount REAL NOT NULL,
-    closed_by_employee_id INTEGER,
-    closed_at DATETIME,
-    note TEXT,
-    tenant_id INTEGER NOT NULL DEFAULT 1,
-    uid TEXT(40),
-    FOREIGN KEY (store_id) REFERENCES locations(id),
-    FOREIGN KEY (closed_by_employee_id) REFERENCES employees(id)
-)
-
 -- 门店日结行: 门店日结行（按支付方式的系统应收、声明实收与差异）
 CREATE TABLE IF NOT EXISTS store_day_close_lines (
     created_at DATETIME,
@@ -12955,6 +10495,38 @@ CREATE TABLE IF NOT EXISTS store_day_close_lines (
     tenant_id INTEGER NOT NULL DEFAULT 1,
     uid TEXT(40),
     FOREIGN KEY (store_day_close_id) REFERENCES store_day_closes(id)
+)
+
+-- 履约单: 履约业务分组单据（按客户 / 站点 / 交付方式分组；执行由 workflow_run 驱动）
+CREATE TABLE IF NOT EXISTS fulfillment_orders (
+    created_by VARCHAR(200),
+    updated_by VARCHAR(200),
+    document_type_id INTEGER,
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    fulfillment_no VARCHAR(32) NOT NULL,
+    order_id INTEGER NOT NULL,
+    customer_account_id INTEGER,
+    site_id INTEGER,
+    project_id INTEGER,
+    source_object_type VARCHAR(200) CHECK (source_object_type IN ('sales_order', 'transfer_order', 'sales_return', 'service_order')),
+    source_object_id INTEGER,
+    execution_channel VARCHAR(200) CHECK (execution_channel IN ('ship', 'pickup', 'receipt', 'acceptance', 'onsite', 'remote')),
+    direction VARCHAR(200) CHECK (direction IN ('outbound', 'inbound')),
+    source_profile_key VARCHAR(80),
+    fulfillment_type VARCHAR(200) NOT NULL DEFAULT 'delivery' CHECK (fulfillment_type IN ('delivery', 'pickup', 'onsite', 'remote')),
+    status VARCHAR(200) NOT NULL DEFAULT 'draft' CHECK (status IN ('draft', 'planned', 'in_progress', 'completed', 'exception', 'cancelled')),
+    fulfillment_derived_at DATETIME,
+    workflow_run_id VARCHAR(200),
+    planned_date DATETIME,
+    notes VARCHAR(500),
+    created_at DATETIME,
+    updated_at DATETIME,
+    tenant_id INTEGER NOT NULL DEFAULT 1,
+    uid TEXT(40),
+    UNIQUE (tenant_id, fulfillment_no),
+    FOREIGN KEY (document_type_id) REFERENCES type_definitions(id),
+    FOREIGN KEY (order_id) REFERENCES sales_orders(id),
+    FOREIGN KEY (customer_account_id) REFERENCES customer_accounts(id)
 )
 
 -- 门店经营属性: 门店经营属性（1:1 挂 location；价格管控、营业日切点、门店状态）
@@ -12984,51 +10556,6 @@ CREATE TABLE IF NOT EXISTS store_profiles (
     FOREIGN KEY (default_tax_classification_id) REFERENCES tax_classifications(id)
 )
 
--- 门店收货确认: 门店收货确认（收货单、门店、收货人、差异数量/金额、确认状态、差异处理任务）
-CREATE TABLE IF NOT EXISTS store_receipt_notes (
-    created_at DATETIME,
-    created_by VARCHAR(200),
-    updated_by VARCHAR(200),
-    id INTEGER PRIMARY KEY AUTOINCREMENT,
-    receipt_id INTEGER NOT NULL,
-    store_id INTEGER NOT NULL,
-    received_by_employee_id INTEGER NOT NULL,
-    received_at DATETIME NOT NULL,
-    variance_qty REAL NOT NULL DEFAULT 0,
-    variance_amount REAL NOT NULL DEFAULT 0,
-    status VARCHAR(20) NOT NULL DEFAULT 'draft' CHECK (status IN ('draft', 'confirmed', 'disputed')),
-    dispute_task_id VARCHAR(200),
-    tenant_id INTEGER NOT NULL DEFAULT 1,
-    uid TEXT(40),
-    FOREIGN KEY (store_id) REFERENCES locations(id),
-    FOREIGN KEY (received_by_employee_id) REFERENCES employees(id),
-    FOREIGN KEY (dispute_task_id) REFERENCES tasks(id)
-)
-
--- 收银班次: 收银班次（门店、收银台、收银员、营业日、开班/盲关/关账）
-CREATE TABLE IF NOT EXISTS store_shifts (
-    created_at DATETIME,
-    created_by VARCHAR(200),
-    updated_by VARCHAR(200),
-    id INTEGER PRIMARY KEY AUTOINCREMENT,
-    store_id INTEGER NOT NULL,
-    register_id INTEGER NOT NULL,
-    business_date DATETIME NOT NULL,
-    shift_no VARCHAR(20) NOT NULL,
-    opened_by_employee_id INTEGER NOT NULL,
-    opened_at DATETIME NOT NULL,
-    blind_closed_at DATETIME,
-    closed_at DATETIME,
-    closed_by_employee_id INTEGER,
-    status VARCHAR(20) NOT NULL DEFAULT 'open' CHECK (status IN ('open', 'suspended', 'blind_closed', 'closed', 'voided')),
-    tenant_id INTEGER NOT NULL DEFAULT 1,
-    uid TEXT(40),
-    FOREIGN KEY (store_id) REFERENCES locations(id),
-    FOREIGN KEY (register_id) REFERENCES store_cash_registers(id),
-    FOREIGN KEY (opened_by_employee_id) REFERENCES employees(id),
-    FOREIGN KEY (closed_by_employee_id) REFERENCES employees(id)
-)
-
 -- 班次金额声明: 班次金额声明（起始金额 / 支付方式声明；盲关后可补录）
 CREATE TABLE IF NOT EXISTS store_shift_declarations (
     created_at DATETIME,
@@ -13049,19 +10576,92 @@ CREATE TABLE IF NOT EXISTS store_shift_declarations (
     FOREIGN KEY (declared_by_employee_id) REFERENCES employees(id)
 )
 
--- 门店日清单: 门店日清单（门店、营业日、日清基准时刻、状态；明细见 store_stock_clearance_line）
-CREATE TABLE IF NOT EXISTS store_stock_clearances (
-    created_at DATETIME,
+-- 销售订单: 销售订单头（行见 sales_order_line）
+CREATE TABLE IF NOT EXISTS sales_orders (
     created_by VARCHAR(200),
     updated_by VARCHAR(200),
     id INTEGER PRIMARY KEY AUTOINCREMENT,
-    store_id INTEGER NOT NULL,
-    business_date DATETIME NOT NULL,
-    cutoff_time VARCHAR(8) NOT NULL,
-    status VARCHAR(20) NOT NULL DEFAULT 'draft' CHECK (status IN ('draft', 'approved', 'executed', 'cancelled')),
+    order_no VARCHAR(30) NOT NULL,
+    document_type_id INTEGER NOT NULL,
+    order_date DATETIME NOT NULL,
+    project_id INTEGER,
+    contract_id INTEGER,
+    quote_id INTEGER,
+    source_purchase_order_id INTEGER,
+    status VARCHAR(200) NOT NULL DEFAULT 'draft' CHECK (status IN ('draft', 'submitted', 'confirmed', 'closed', 'cancelled')),
+    approval_status VARCHAR(20) NOT NULL DEFAULT 'not_required' CHECK (approval_status IN ('not_required', 'pending', 'approved', 'rejected', 'withdrawn')),
+    reject_reason TEXT,
+    customer_account_id INTEGER NOT NULL,
+    bill_to_account_id INTEGER,
+    payer_account_id INTEGER,
+    ship_to_party_id INTEGER,
+    ship_to_address_id INTEGER,
+    bill_to_address_id INTEGER,
+    ship_to_address_text TEXT,
+    bill_to_address_text TEXT,
+    contact_party_id INTEGER,
+    contact_name_text VARCHAR(200),
+    contact_phone_text VARCHAR(32),
+    salesperson_id INTEGER,
+    territory_id INTEGER,
+    org_id INTEGER NOT NULL,
+    sales_org_id INTEGER NOT NULL,
+    division_code VARCHAR(10),
+    currency_id INTEGER NOT NULL,
+    exchange_rate REAL NOT NULL DEFAULT 1,
+    exchange_rate_type VARCHAR(200) NOT NULL DEFAULT 'spot' CHECK (exchange_rate_type IN ('spot', 'corporate', 'user', 'fixed')),
+    exchange_rate_date DATETIME,
+    header_discount_percent REAL,
+    header_surcharge_percent REAL,
+    header_discount_amount REAL NOT NULL DEFAULT 0,
+    header_surcharge_amount REAL NOT NULL DEFAULT 0,
+    payment_term_id INTEGER,
+    incoterm_code VARCHAR(10),
+    customer_po_no VARCHAR(50),
+    requested_date DATETIME,
+    confirmed_date DATETIME,
+    price_date DATETIME,
+    pricing_status VARCHAR(200) NOT NULL DEFAULT 'pending' CHECK (pricing_status IN ('pending', 'determined', 'manual', 'failed')),
+    price_list_id INTEGER,
+    pricing_procedure_id INTEGER,
+    net_amount REAL NOT NULL DEFAULT 0,
+    tax_amount REAL NOT NULL DEFAULT 0,
+    gross_amount REAL NOT NULL DEFAULT 0,
+    description TEXT,
+    created_at DATETIME,
+    updated_at DATETIME,
+    fulfillment_status VARCHAR(20) NOT NULL DEFAULT 'not_started' CHECK (fulfillment_status IN ('not_applicable', 'not_started', 'partial', 'fulfilled', 'voided')),
+    fulfillment_derived_at DATETIME,
+    billing_status VARCHAR(16) NOT NULL DEFAULT 'none' CHECK (billing_status IN ('none', 'partial', 'full')),
+    billing_derived_at DATETIME,
+    revision_no INTEGER NOT NULL DEFAULT 1,
+    version INTEGER NOT NULL DEFAULT 0,
+    channel VARCHAR(20) CHECK (channel IN ('b2b', 'retail', 'ecommerce')),
+    order_source VARCHAR(40),
+    source_order_no VARCHAR(64),
+    source_order_id INTEGER,
+    refund_mode VARCHAR(20) CHECK (refund_mode IN ('physical', 'credit_only')),
+    refund_channel VARCHAR(30) CHECK (refund_channel IN ('original_payment', 'store_credit', 'none')),
+    exchange_mode VARCHAR(20) CHECK (exchange_mode IN ('advance', 'after_receipt')),
     tenant_id INTEGER NOT NULL DEFAULT 1,
     uid TEXT(40),
-    FOREIGN KEY (store_id) REFERENCES locations(id)
+    FOREIGN KEY (document_type_id) REFERENCES type_definitions(id),
+    FOREIGN KEY (customer_account_id) REFERENCES customer_accounts(id),
+    FOREIGN KEY (bill_to_account_id) REFERENCES customer_accounts(id),
+    FOREIGN KEY (payer_account_id) REFERENCES customer_accounts(id),
+    FOREIGN KEY (ship_to_party_id) REFERENCES parties(id),
+    FOREIGN KEY (ship_to_address_id) REFERENCES addresses(id),
+    FOREIGN KEY (bill_to_address_id) REFERENCES addresses(id),
+    FOREIGN KEY (salesperson_id) REFERENCES salespersons(id),
+    FOREIGN KEY (territory_id) REFERENCES territories(id),
+    FOREIGN KEY (org_id) REFERENCES orgs(id),
+    FOREIGN KEY (sales_org_id) REFERENCES orgs(id),
+    FOREIGN KEY (currency_id) REFERENCES currencies(id),
+    FOREIGN KEY (payment_term_id) REFERENCES payment_terms(id),
+    FOREIGN KEY (price_list_id) REFERENCES rate_tables(id),
+    FOREIGN KEY (pricing_procedure_id) REFERENCES calc_procedures(id),
+    FOREIGN KEY (contract_id) REFERENCES sales_contracts(id),
+    FOREIGN KEY (quote_id) REFERENCES sales_quotations(id)
 )
 
 -- 日清行: 日清行（商品、批次、清零前数量、清零数量、报损数量、废弃方式、折价档位）
@@ -13086,74 +10686,6 @@ CREATE TABLE IF NOT EXISTS store_stock_clearance_lines (
     FOREIGN KEY (batch_id) REFERENCES batches(id)
 )
 
--- 供应商黑名单: 供应商黑名单（party 级，支持集团/法人范围与到期释放）。
-CREATE TABLE IF NOT EXISTS supplier_blacklists (
-    created_at DATETIME,
-    created_by VARCHAR(200),
-    updated_by VARCHAR(200),
-    id INTEGER PRIMARY KEY AUTOINCREMENT,
-    party_id INTEGER NOT NULL,
-    scope VARCHAR(20) NOT NULL DEFAULT 'group' CHECK (scope IN ('group', 'legal_entity')),
-    le_org_id INTEGER,
-    reason_code VARCHAR(40),
-    reason TEXT NOT NULL,
-    effective_from DATETIME,
-    effective_to DATETIME,
-    status VARCHAR(20) NOT NULL DEFAULT 'active' CHECK (status IN ('active', 'released', 'expired')),
-    blacklisted_by VARCHAR(64),
-    blacklisted_at DATETIME,
-    released_by VARCHAR(64),
-    released_at DATETIME,
-    release_reason TEXT,
-    origin_relation_id INTEGER,
-    tenant_id INTEGER NOT NULL DEFAULT 1,
-    FOREIGN KEY (party_id) REFERENCES parties(id),
-    FOREIGN KEY (le_org_id) REFERENCES orgs(id)
-)
-
--- 采购品类: 采购品类树（独立主数据，被 ASL / 物料组映射 / 品类策略引用）
-CREATE TABLE IF NOT EXISTS supplier_categories (
-    created_by VARCHAR(200),
-    updated_by VARCHAR(200),
-    id INTEGER PRIMARY KEY AUTOINCREMENT,
-    code VARCHAR(50) NOT NULL,
-    name VARCHAR(100) NOT NULL,
-    parent_id INTEGER,
-    path VARCHAR(500) NOT NULL,
-    status VARCHAR(200) NOT NULL DEFAULT 'active' CHECK (status IN ('active', 'inactive')),
-    category_type VARCHAR(200) NOT NULL CHECK (category_type IN ('direct', 'indirect', 'service', 'capex')),
-    is_contract_required INTEGER NOT NULL DEFAULT 0,
-    is_temporary_vendor_allowed INTEGER NOT NULL DEFAULT 1,
-    category_manager_employee_id INTEGER,
-    description TEXT,
-    created_at DATETIME,
-    tenant_id INTEGER NOT NULL DEFAULT 1,
-    uid TEXT(40),
-    UNIQUE (tenant_id, code),
-    FOREIGN KEY (parent_id) REFERENCES supplier_categories(id)
-)
-
--- 供应商资质证书: 供应商资质证书：类型、证书号、有效期与有效状态。
-CREATE TABLE IF NOT EXISTS supplier_qualifications (
-    created_at DATETIME,
-    created_by VARCHAR(200),
-    updated_by VARCHAR(200),
-    id INTEGER PRIMARY KEY AUTOINCREMENT,
-    party_relation_id INTEGER NOT NULL,
-    qualification_type_id INTEGER NOT NULL,
-    cert_no VARCHAR(100),
-    valid_from DATETIME,
-    valid_to DATETIME,
-    attachment_id INTEGER,
-    status VARCHAR(20) NOT NULL DEFAULT 'valid' CHECK (status IN ('valid', 'expiring', 'expired')),
-    verified_by VARCHAR(64),
-    verified_at DATETIME,
-    remark TEXT,
-    tenant_id INTEGER NOT NULL DEFAULT 1,
-    FOREIGN KEY (party_relation_id) REFERENCES party_relations(id),
-    FOREIGN KEY (qualification_type_id) REFERENCES supplier_qualification_types(id)
-)
-
 -- 供应商问卷答案: 供应商问卷单题答案
 CREATE TABLE IF NOT EXISTS supplier_form_answer (
     created_by VARCHAR(200),
@@ -13174,62 +10706,179 @@ CREATE TABLE IF NOT EXISTS supplier_form_answer (
     FOREIGN KEY (attachment_id) REFERENCES attachments(id)
 )
 
--- 供应商问卷应答: 供应商问卷应答（一次填报实例）
-CREATE TABLE IF NOT EXISTS supplier_form_response (
-    created_by VARCHAR(200),
-    updated_by VARCHAR(200),
+-- 业务伙伴关系: 客户 / 供应商关系实例（party₁ 我方 — party₂ 对手；单表 + role，一实例一角色）
+CREATE TABLE IF NOT EXISTS party_relations (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
-    response_no VARCHAR(40) NOT NULL,
-    process_id INTEGER NOT NULL,
-    template_version_id INTEGER NOT NULL,
-    status VARCHAR(200) NOT NULL DEFAULT 'draft' CHECK (status IN ('draft', 'submitted', 'returned', 'accepted', 'rejected')),
-    revision_no INTEGER NOT NULL DEFAULT 1,
-    total_score REAL,
-    submitted_at DATETIME,
-    accepted_at DATETIME,
-    created_at DATETIME,
-    updated_at DATETIME,
+    party1_id INTEGER NOT NULL,
+    party2_id INTEGER NOT NULL,
+    role VARCHAR(30) NOT NULL CHECK (role IN ('customer', 'vendor')),
+    internal_mark VARCHAR(30) NOT NULL CHECK (internal_mark IN ('internal', 'external')),
+    le_org_id INTEGER,
+    group_id INTEGER,
+    status VARCHAR(200) NOT NULL DEFAULT 'active' CHECK (status IN ('active', 'inactive')),
+    lifecycle_stage VARCHAR(20) CHECK (lifecycle_stage IN ('registered', 'prospective', 'temporary', 'qualified', 'suspended', 'blacklisted', 'exited')),
+    lifecycle_changed_at DATETIME,
+    lifecycle_changed_by VARCHAR(64),
+    lifecycle_reason TEXT,
+    lifecycle_reason_code VARCHAR(40),
+    temporary_valid_from DATETIME,
+    temporary_valid_to DATETIME,
     tenant_id INTEGER NOT NULL DEFAULT 1,
     uid TEXT(40),
-    UNIQUE (tenant_id, response_no),
-    FOREIGN KEY (process_id) REFERENCES supplier_lifecycle_process(id),
-    FOREIGN KEY (template_version_id) REFERENCES supplier_form_template_version(id)
+    FOREIGN KEY (party1_id) REFERENCES parties(id),
+    FOREIGN KEY (party2_id) REFERENCES parties(id),
+    FOREIGN KEY (le_org_id) REFERENCES orgs(id),
+    FOREIGN KEY (group_id) REFERENCES party_groups(id)
 )
 
--- 供应商表单模板: 供应商注册/资格/变更/绩效问卷模板
-CREATE TABLE IF NOT EXISTS supplier_form_template (
+-- 计价期: 计价期——按单据日期或固定区间取均价的期间定义
+CREATE TABLE IF NOT EXISTS pricing_periods (
     created_by VARCHAR(200),
     updated_by VARCHAR(200),
     id INTEGER PRIMARY KEY AUTOINCREMENT,
-    template_code VARCHAR(40) NOT NULL,
-    template_type VARCHAR(200) NOT NULL CHECK (template_type IN ('registration', 'qualification', 'change', 'performance_survey')),
-    name VARCHAR(120) NOT NULL,
+    code VARCHAR(50) NOT NULL,
+    name VARCHAR(100) NOT NULL,
+    period_type VARCHAR(200) NOT NULL DEFAULT 'shipment_date' CHECK (period_type IN ('shipment_date', 'receipt_date', 'invoice_date', 'fixed_range')),
+    start_offset INTEGER NOT NULL DEFAULT 0,
+    end_offset INTEGER NOT NULL DEFAULT 0,
+    average_basis VARCHAR(200) NOT NULL DEFAULT 'average' CHECK (average_basis IN ('close', 'average', 'first', 'last')),
+    rounding VARCHAR(20) CHECK (rounding IN ('none', 'round', 'ceil', 'floor', 'half_up', 'half_even', 'toward_zero', 'away_from_zero')),
     description TEXT,
-    category_id INTEGER,
-    country_code VARCHAR(2),
-    status VARCHAR(200) NOT NULL DEFAULT 'draft' CHECK (status IN ('draft', 'published', 'retired')),
     created_at DATETIME,
     updated_at DATETIME,
     tenant_id INTEGER NOT NULL DEFAULT 1,
-    uid TEXT(40),
-    UNIQUE (tenant_id, template_code)
+    UNIQUE (tenant_id, code)
 )
 
--- 供应商表单模板版本: 供应商表单模板版本（题目 / 评分规则）
-CREATE TABLE IF NOT EXISTS supplier_form_template_version (
+-- 采购订单: 采购订单头（行见 purchase_order_line）
+CREATE TABLE IF NOT EXISTS purchase_orders (
+    created_by VARCHAR(200),
+    updated_by VARCHAR(200),
+    document_type_id INTEGER,
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    order_no VARCHAR(30) NOT NULL,
+    order_date DATETIME NOT NULL,
+    project_id INTEGER,
+    status VARCHAR(200) NOT NULL DEFAULT 'draft' CHECK (status IN ('draft', 'submitted', 'confirmed', 'closed', 'cancelled')),
+    supplier_party_id INTEGER NOT NULL,
+    supplier_account_id INTEGER,
+    supplier_site_id INTEGER,
+    supplier_reference_no VARCHAR(40),
+    contact_party_id INTEGER,
+    contact_name_text VARCHAR(80),
+    contact_phone_text VARCHAR(40),
+    org_id INTEGER NOT NULL,
+    purchase_org_id INTEGER NOT NULL,
+    purchase_legal_entity_id INTEGER,
+    division_code VARCHAR(20),
+    deliver_to_location_id INTEGER,
+    currency_id INTEGER NOT NULL,
+    exchange_rate REAL NOT NULL DEFAULT 1,
+    exchange_rate_type VARCHAR(200) NOT NULL DEFAULT 'spot' CHECK (exchange_rate_type IN ('spot', 'corporate', 'user', 'fixed')),
+    exchange_rate_date DATETIME,
+    payment_term_id INTEGER,
+    incoterm_code VARCHAR(10),
+    requested_date DATETIME,
+    confirmed_date DATETIME,
+    price_date DATETIME,
+    header_discount_percent REAL NOT NULL DEFAULT 0,
+    header_surcharge_percent REAL NOT NULL DEFAULT 0,
+    header_discount_amount REAL NOT NULL DEFAULT 0,
+    header_surcharge_amount REAL NOT NULL DEFAULT 0,
+    price_list_id INTEGER,
+    pricing_procedure_id INTEGER,
+    net_amount REAL NOT NULL DEFAULT 0,
+    tax_amount REAL NOT NULL DEFAULT 0,
+    gross_amount REAL NOT NULL DEFAULT 0,
+    approval_status VARCHAR(20) NOT NULL DEFAULT 'not_required' CHECK (approval_status IN ('not_required', 'pending', 'approved', 'rejected', 'withdrawn')),
+    fulfillment_status VARCHAR(20) CHECK (fulfillment_status IN ('open', 'partially_received', 'received', 'closed')),
+    fulfillment_derived_at DATETIME,
+    description TEXT,
+    contract_id INTEGER,
+    origin_purchase_order_id INTEGER,
+    origin_delivery_id INTEGER,
+    return_reason TEXT,
+    revision_no INTEGER NOT NULL DEFAULT 1,
+    created_at DATETIME,
+    updated_at DATETIME,
+    version INTEGER NOT NULL DEFAULT 0,
+    tenant_id INTEGER NOT NULL DEFAULT 1,
+    uid TEXT(40),
+    UNIQUE (tenant_id, order_no),
+    FOREIGN KEY (document_type_id) REFERENCES type_definitions(id),
+    FOREIGN KEY (supplier_party_id) REFERENCES parties(id),
+    FOREIGN KEY (supplier_account_id) REFERENCES vendor_accounts(id),
+    FOREIGN KEY (org_id) REFERENCES orgs(id),
+    FOREIGN KEY (purchase_org_id) REFERENCES orgs(id),
+    FOREIGN KEY (deliver_to_location_id) REFERENCES locations(id),
+    FOREIGN KEY (currency_id) REFERENCES currencies(id),
+    FOREIGN KEY (payment_term_id) REFERENCES payment_terms(id),
+    FOREIGN KEY (project_id) REFERENCES projects(id),
+    FOREIGN KEY (contract_id) REFERENCES purchase_contracts(id)
+)
+
+-- 销售报价单: 销售报价单头（行见 sales_quotation_line）
+CREATE TABLE IF NOT EXISTS sales_quotations (
     created_by VARCHAR(200),
     updated_by VARCHAR(200),
     id INTEGER PRIMARY KEY AUTOINCREMENT,
-    template_id INTEGER NOT NULL,
-    version_no INTEGER NOT NULL,
-    schema_json TEXT NOT NULL,
-    scoring_mode VARCHAR(200) NOT NULL DEFAULT 'none' CHECK (scoring_mode IN ('none', 'sum', 'weighted')),
-    status VARCHAR(200) NOT NULL DEFAULT 'draft' CHECK (status IN ('draft', 'published', 'retired')),
-    published_at DATETIME,
-    published_by VARCHAR(80),
+    quote_no VARCHAR(30) NOT NULL,
+    document_type_id INTEGER NOT NULL,
+    quote_date DATETIME NOT NULL,
+    valid_from DATETIME,
+    valid_to DATETIME NOT NULL,
+    status VARCHAR(200) NOT NULL DEFAULT 'draft' CHECK (status IN ('draft', 'submitted', 'accepted', 'rejected', 'expired', 'revised', 'cancelled')),
+    approval_status VARCHAR(200) NOT NULL DEFAULT 'not_required' CHECK (approval_status IN ('not_required', 'pending', 'approved', 'rejected', 'withdrawn')),
+    reject_reason TEXT,
+    order_probability INTEGER,
+    customer_account_id INTEGER NOT NULL,
+    contact_party_id INTEGER,
+    salesperson_id INTEGER,
+    territory_id INTEGER,
+    org_id INTEGER NOT NULL,
+    sales_org_id INTEGER NOT NULL,
+    division_code VARCHAR(10),
+    currency_id INTEGER NOT NULL,
+    exchange_rate REAL NOT NULL DEFAULT 1,
+    exchange_rate_type VARCHAR(20) CHECK (exchange_rate_type IN ('spot', 'corporate', 'user', 'fixed')),
+    exchange_rate_date DATETIME,
+    payment_term_id INTEGER,
+    incoterm_code VARCHAR(10),
+    project_id INTEGER,
+    customer_reference_no VARCHAR(40),
+    opportunity_id INTEGER,
+    source_inquiry_no VARCHAR(40),
+    price_date DATETIME,
+    price_list_id INTEGER,
+    pricing_procedure_id INTEGER,
+    pricing_status VARCHAR(200) NOT NULL DEFAULT 'pending' CHECK (pricing_status IN ('pending', 'determined', 'manual', 'failed')),
+    header_discount_percent REAL,
+    header_surcharge_percent REAL,
+    net_amount REAL NOT NULL DEFAULT 0,
+    tax_amount REAL NOT NULL DEFAULT 0,
+    gross_amount REAL NOT NULL DEFAULT 0,
+    revision_no INTEGER NOT NULL DEFAULT 1,
+    revised_from_id INTEGER,
+    revised_at DATETIME,
+    description TEXT,
     created_at DATETIME,
     updated_at DATETIME,
-    FOREIGN KEY (template_id) REFERENCES supplier_form_template(id)
+    version INTEGER NOT NULL DEFAULT 0,
+    tenant_id INTEGER NOT NULL DEFAULT 1,
+    uid TEXT(40),
+    FOREIGN KEY (document_type_id) REFERENCES type_definitions(id),
+    FOREIGN KEY (customer_account_id) REFERENCES customer_accounts(id),
+    FOREIGN KEY (contact_party_id) REFERENCES parties(id),
+    FOREIGN KEY (salesperson_id) REFERENCES salespersons(id),
+    FOREIGN KEY (territory_id) REFERENCES territories(id),
+    FOREIGN KEY (org_id) REFERENCES orgs(id),
+    FOREIGN KEY (sales_org_id) REFERENCES orgs(id),
+    FOREIGN KEY (currency_id) REFERENCES currencies(id),
+    FOREIGN KEY (payment_term_id) REFERENCES payment_terms(id),
+    FOREIGN KEY (project_id) REFERENCES projects(id),
+    FOREIGN KEY (price_list_id) REFERENCES rate_tables(id),
+    FOREIGN KEY (pricing_procedure_id) REFERENCES calc_procedures(id),
+    FOREIGN KEY (revised_from_id) REFERENCES sales_quotations(id)
 )
 
 -- 供应商物料信息: 供应商-物料采购信息记录（采购单位 / 提前期 / 起订量 / 采购倍数 / 默认采购价目表 / 有效期）
@@ -13258,82 +10907,48 @@ CREATE TABLE IF NOT EXISTS supplier_item_infos (
     UNIQUE (tenant_id, code)
 )
 
--- 供应商生命周期流程: 供应商生命周期流程聚合根（请求/注册/资格/首选/淘汰/变更共用单根）
-CREATE TABLE IF NOT EXISTS supplier_lifecycle_process (
+-- 物料组: 物料组（树形分类对象，被物料引用）
+CREATE TABLE IF NOT EXISTS item_groups (
     created_by VARCHAR(200),
     updated_by VARCHAR(200),
     id INTEGER PRIMARY KEY AUTOINCREMENT,
-    process_no VARCHAR(40) NOT NULL,
-    document_type_id INTEGER NOT NULL,
-    status VARCHAR(200) NOT NULL DEFAULT 'draft' CHECK (status IN ('draft', 'invited', 'in_progress', 'submitted', 'in_review', 'approved', 'rejected', 'completed', 'cancelled', 'expired')),
-    subject_party_id INTEGER,
-    relation_id INTEGER,
-    vendor_account_id INTEGER,
-    category_id INTEGER,
-    org_id INTEGER NOT NULL,
-    site_id INTEGER,
-    parent_process_id INTEGER,
-    source VARCHAR(200) NOT NULL DEFAULT 'internal' CHECK (source IN ('internal', 'supplier_self', 'import', 'system')),
-    owner_user_id INTEGER,
-    reason TEXT,
-    reason_code VARCHAR(200) CHECK (reason_code IN ('quality', 'compliance', 'risk', 'fraud', 'performance', 'supplier_exit', 'other')),
-    change_type VARCHAR(200) CHECK (change_type IN ('contact', 'address', 'bank', 'tax', 'legal_name', 'category_add', 'category_remove', 'reactivate')),
-    decision VARCHAR(200) NOT NULL DEFAULT 'none' CHECK (decision IN ('none', 'registered', 'qualified', 'conditionally_qualified', 'not_qualified', 'preferred', 'disqualified', 'approved', 'rejected')),
-    decision_note TEXT,
-    conditions TEXT,
-    valid_from DATETIME,
-    valid_to DATETIME,
-    approval_status VARCHAR(200) NOT NULL DEFAULT 'not_required' CHECK (approval_status IN ('not_required', 'pending', 'approved', 'rejected')),
-    submitted_at DATETIME,
-    decided_at DATETIME,
-    closed_at DATETIME,
-    error_log TEXT,
+    code VARCHAR(50) NOT NULL,
+    name VARCHAR(100) NOT NULL,
+    status VARCHAR(200) NOT NULL DEFAULT 'active' CHECK (status IN ('active', 'inactive')),
+    default_charge_basis VARCHAR(200) NOT NULL DEFAULT 'INVENTORY' CHECK (default_charge_basis IN ('INVENTORY', 'ASSET', 'EXPENSE')),
+    default_asset_category_code VARCHAR(40),
+    parent_id INTEGER,
+    supplier_category_id INTEGER,
+    description TEXT,
     created_at DATETIME,
-    updated_at DATETIME,
     tenant_id INTEGER NOT NULL DEFAULT 1,
     uid TEXT(40),
-    UNIQUE (tenant_id, process_no)
+    UNIQUE (tenant_id, code),
+    FOREIGN KEY (parent_id) REFERENCES item_groups(id)
 )
 
--- 供应商谈判: 供应商寻源谈判（询价 / 信息征询）
-CREATE TABLE IF NOT EXISTS supplier_negotiations (
+-- 税码: 税码字典（税种 / 方向 / 税务处理方式 / 税率取数方式 / 舍入方式）
+CREATE TABLE IF NOT EXISTS tax_codes (
     created_by VARCHAR(200),
     updated_by VARCHAR(200),
     id INTEGER PRIMARY KEY AUTOINCREMENT,
-    negotiation_no VARCHAR(200) NOT NULL,
-    title VARCHAR(200) NOT NULL,
-    negotiation_type VARCHAR(200) NOT NULL DEFAULT 'rfq' CHECK (negotiation_type IN ('rfq', 'rfi')),
-    status VARCHAR(200) NOT NULL DEFAULT 'draft' CHECK (status IN ('draft', 'published', 'bidding_closed', 'evaluating', 'awarded', 'cancelled')),
-    purchase_org_id INTEGER NOT NULL,
-    buyer_user_id INTEGER NOT NULL,
-    currency_id INTEGER,
-    due_at DATETIME NOT NULL,
-    published_at DATETIME,
-    closed_at DATETIME,
-    awarded_at DATETIME,
-    visibility_mode VARCHAR(200) NOT NULL DEFAULT 'sealed' CHECK (visibility_mode IN ('open', 'blind', 'sealed')),
-    allow_late_response INTEGER DEFAULT 0,
-    allow_over_award INTEGER DEFAULT 0,
-    allow_multi_currency INTEGER DEFAULT 0,
-    award_outcome VARCHAR(200) NOT NULL DEFAULT 'po' CHECK (award_outcome IN ('po', 'price_only', 'contract')),
-    requisition_id INTEGER,
-    parent_negotiation_id INTEGER,
-    revision_no INTEGER DEFAULT 1,
-    style_code VARCHAR(200),
-    approval_status VARCHAR(200) DEFAULT 'none' CHECK (approval_status IN ('none', 'pending', 'approved', 'rejected')),
-    default_payment_term_id INTEGER,
-    incoterm_code VARCHAR(200),
-    remarks TEXT,
+    code VARCHAR(30) NOT NULL,
+    name VARCHAR(100) NOT NULL,
+    country_id INTEGER,
+    tax_type VARCHAR(200) NOT NULL CHECK (tax_type IN ('vat', 'gst', 'sales_tax', 'excise', 'customs_duty', 'other', 'none')),
+    direction VARCHAR(200) NOT NULL DEFAULT 'both' CHECK (direction IN ('sales', 'purchase', 'both')),
+    tax_treatment VARCHAR(200) NOT NULL DEFAULT 'standard' CHECK (tax_treatment IN ('standard', 'zero_rated', 'exempt', 'out_of_scope')),
+    rate_source VARCHAR(200) NOT NULL DEFAULT 'internal' CHECK (rate_source IN ('internal', 'external')),
+    rounding VARCHAR(200) NOT NULL DEFAULT 'round' CHECK (rounding IN ('none', 'round', 'ceil', 'floor', 'half_up', 'half_even', 'toward_zero', 'away_from_zero')),
+    exemption_reason TEXT,
+    external_tax_system VARCHAR(60),
+    description TEXT,
+    status VARCHAR(200) NOT NULL DEFAULT 'active' CHECK (status IN ('active', 'inactive')),
     created_at DATETIME,
-    updated_at DATETIME,
     tenant_id INTEGER NOT NULL DEFAULT 1,
     uid TEXT(40),
-    UNIQUE (tenant_id, negotiation_no),
-    FOREIGN KEY (purchase_org_id) REFERENCES orgs(id),
-    FOREIGN KEY (buyer_user_id) REFERENCES users(id),
-    FOREIGN KEY (currency_id) REFERENCES currencies(id),
-    FOREIGN KEY (requisition_id) REFERENCES requisitions(id),
-    FOREIGN KEY (parent_negotiation_id) REFERENCES supplier_negotiations(id)
+    UNIQUE (tenant_id, code),
+    FOREIGN KEY (country_id) REFERENCES regions(id)
 )
 
 -- 供应商谈判需求行: 供应商询价谈判需求行（物料 / 服务）
@@ -13384,33 +10999,6 @@ CREATE TABLE IF NOT EXISTS supplier_negotiation_suppliers (
     FOREIGN KEY (supplier_party_id) REFERENCES parties(id),
     FOREIGN KEY (vendor_account_id) REFERENCES vendor_accounts(id),
     FOREIGN KEY (sourcing_rule_line_id) REFERENCES sourcing_rule_lines(id)
-)
-
--- 供应商准入单: 供应商准入/再准入审批单
-CREATE TABLE IF NOT EXISTS supplier_onboardings (
-    created_at DATETIME,
-    created_by VARCHAR(200),
-    updated_by VARCHAR(200),
-    id INTEGER PRIMARY KEY AUTOINCREMENT,
-    onboarding_no VARCHAR(40) NOT NULL,
-    apply_date DATETIME,
-    party_relation_id INTEGER NOT NULL,
-    party_id INTEGER NOT NULL,
-    onboarding_type VARCHAR(20) NOT NULL DEFAULT 'initial' CHECK (onboarding_type IN ('initial', 'change', 'readmit')),
-    status VARCHAR(20) NOT NULL DEFAULT 'draft' CHECK (status IN ('draft', 'submitted', 'approved', 'rejected')),
-    submitted_at DATETIME,
-    submitted_by VARCHAR(64),
-    approved_at DATETIME,
-    approved_by VARCHAR(64),
-    rejected_at DATETIME,
-    rejected_by VARCHAR(64),
-    reject_reason TEXT,
-    remark TEXT,
-    tenant_id INTEGER NOT NULL DEFAULT 1,
-    uid TEXT(40),
-    UNIQUE (tenant_id, onboarding_no),
-    FOREIGN KEY (party_relation_id) REFERENCES party_relations(id),
-    FOREIGN KEY (party_id) REFERENCES parties(id)
 )
 
 -- 供应商流程参与人: 供应商生命周期流程参与人（联系人 / 评审 / 负责人 / 观察者）
@@ -13465,54 +11053,6 @@ CREATE TABLE IF NOT EXISTS supplier_qualification (
     FOREIGN KEY (relation_id) REFERENCES party_relations(id),
     FOREIGN KEY (vendor_account_id) REFERENCES vendor_accounts(id),
     FOREIGN KEY (org_id) REFERENCES orgs(id)
-)
-
--- 供应商资质类型: 供应商资质类型配置：准入强制标记、有效期月数、到期提醒天数、附件要求。
-CREATE TABLE IF NOT EXISTS supplier_qualification_types (
-    created_at DATETIME,
-    created_by VARCHAR(200),
-    updated_by VARCHAR(200),
-    id INTEGER PRIMARY KEY AUTOINCREMENT,
-    code VARCHAR(40) NOT NULL,
-    name VARCHAR(120) NOT NULL,
-    is_required_for_qualify INTEGER NOT NULL DEFAULT 1,
-    validity_months INTEGER,
-    reminder_days INTEGER NOT NULL DEFAULT 30,
-    is_attachment_required INTEGER NOT NULL DEFAULT 0,
-    status VARCHAR(20) NOT NULL DEFAULT 'active' CHECK (status IN ('active', 'inactive')),
-    tenant_id INTEGER NOT NULL DEFAULT 1,
-    uid TEXT(40),
-    UNIQUE (tenant_id, code)
-)
-
--- 供应商报价: 供应商报价（按轮次修订；授标真源在报价行）
-CREATE TABLE IF NOT EXISTS supplier_responses (
-    created_by VARCHAR(200),
-    updated_by VARCHAR(200),
-    id INTEGER PRIMARY KEY AUTOINCREMENT,
-    response_no VARCHAR(64) NOT NULL,
-    negotiation_id INTEGER NOT NULL,
-    supplier_party_id INTEGER NOT NULL,
-    revision_no INTEGER NOT NULL DEFAULT 1,
-    status VARCHAR(200) NOT NULL DEFAULT 'submitted' CHECK (status IN ('submitted', 'shortlisted', 'awarded', 'partially_awarded', 'lost', 'disqualified', 'withdrawn', 'expired')),
-    submitted_at DATETIME,
-    currency_id INTEGER,
-    fx_rate REAL,
-    incoterm_code VARCHAR(16),
-    payment_term_id INTEGER,
-    valid_from DATETIME,
-    valid_to DATETIME,
-    awarded_at DATETIME,
-    remarks TEXT,
-    created_at DATETIME,
-    updated_at DATETIME,
-    tenant_id INTEGER NOT NULL DEFAULT 1,
-    uid TEXT(40),
-    UNIQUE (tenant_id, response_no),
-    FOREIGN KEY (negotiation_id) REFERENCES supplier_negotiations(id),
-    FOREIGN KEY (supplier_party_id) REFERENCES parties(id),
-    FOREIGN KEY (currency_id) REFERENCES currencies(id),
-    FOREIGN KEY (payment_term_id) REFERENCES payment_terms(id)
 )
 
 -- 供应商报价行: 供应商报价行（阶梯价分段 + 行级授标真源）
@@ -13705,55 +11245,59 @@ CREATE TABLE IF NOT EXISTS task_events (
     tenant_id INTEGER NOT NULL DEFAULT 1
 )
 
--- 作业异常: 作业执行异常（短拣/破损/错料/空位/数量不符/容器不符）
-CREATE TABLE IF NOT EXISTS task_exceptions (
+-- Rebate Accrual: 返利应计台账：已发生未兑现的返利余额；posted 仅表示计入余额台账，不代表总账过账。
+CREATE TABLE IF NOT EXISTS rebate_accrual (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
-    task_id VARCHAR(200) NOT NULL,
-    seq INTEGER NOT NULL,
-    exception_type VARCHAR(30) NOT NULL,
-    status VARCHAR(20) NOT NULL DEFAULT 'open',
-    expected_qty REAL,
-    actual_qty REAL,
-    reason_code VARCHAR(40),
-    resolution VARCHAR(30),
-    case_id INTEGER,
-    resolved_by VARCHAR(200),
-    resolved_at DATETIME,
-    attachment_ref VARCHAR(255),
-    note VARCHAR(255),
-    created_at DATETIME NOT NULL,
-    tenant_id INTEGER NOT NULL DEFAULT 1,
-    uid TEXT(40)
-)
-
--- 派工包: 任务分组与派工单元（不产账、不存进度）
-CREATE TABLE IF NOT EXISTS task_groups (
-    updated_by VARCHAR(200),
-    id INTEGER PRIMARY KEY AUTOINCREMENT,
-    group_no VARCHAR(30) NOT NULL,
-    group_type VARCHAR(30) NOT NULL CHECK (group_type IN ('warehouse_order', 'pick_batch', 'count_batch', 'production_dispatch', 'vas_batch', 'transport_trip', 'load_batch')),
-    title VARCHAR(100),
-    status VARCHAR(20) NOT NULL DEFAULT 'draft' CHECK (status IN ('draft', 'released', 'assigned', 'in_progress', 'closed', 'cancelled')),
-    priority INTEGER,
-    work_area_id INTEGER,
-    executor_type VARCHAR(20) CHECK (executor_type IN ('user', 'team', 'device')),
-    executor_assignee VARCHAR(200),
-    executor_candidates VARCHAR(500),
-    executor_resource_id INTEGER,
-    planned_start_at DATETIME,
-    released_at DATETIME,
-    closed_at DATETIME,
-    parent_group_id INTEGER,
-    org_id INTEGER NOT NULL,
-    doc_ref_type VARCHAR(50),
-    doc_ref_id INTEGER,
-    remark VARCHAR(255),
-    created_by VARCHAR(200),
-    created_at DATETIME NOT NULL,
+    contract_id INTEGER NOT NULL,
+    contract_version INTEGER NOT NULL,
+    period VARCHAR(16) NOT NULL,
+    accrual_type VARCHAR(16) NOT NULL CHECK (accrual_type IN ('periodic', 'delta', 'manual', 'initial', 'reversal')),
+    amount REAL NOT NULL,
+    currency VARCHAR(8) NOT NULL,
+    status VARCHAR(16) NOT NULL DEFAULT 'pending' CHECK (status IN ('pending', 'posted', 'reversed', 'cancelled')),
+    posted_at DATETIME,
+    reversed_at DATETIME,
+    gl_batch_id VARCHAR(64),
+    reversal_of_accrual_id INTEGER,
+    calendar_id INTEGER,
+    settlement_id INTEGER,
+    fact_hash VARCHAR(64) NOT NULL,
+    manual_reason TEXT,
+    manual_by VARCHAR(64),
+    remark TEXT,
+    created_at DATETIME,
     updated_at DATETIME,
+    created_by VARCHAR(64),
+    updated_by VARCHAR(64),
     tenant_id INTEGER NOT NULL DEFAULT 1,
     uid TEXT(40),
-    UNIQUE (tenant_id, group_no)
+    FOREIGN KEY (contract_id) REFERENCES rebate_contract(id),
+    FOREIGN KEY (settlement_id) REFERENCES rebate_settlement(id)
+)
+
+-- 供应商档案: 供应商档案（我方与某 party 的供应商关系侧商务属性；挂在 party_relation(role='vendor') 之上 1:1）
+CREATE TABLE IF NOT EXISTS vendor_accounts (
+    created_by VARCHAR(200),
+    updated_by VARCHAR(200),
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    relation_id INTEGER NOT NULL,
+    name VARCHAR(200) NOT NULL,
+    description TEXT,
+    supplier_type VARCHAR(16) CHECK (supplier_type IN ('staffing_agency', 'consulting', 'sow_vendor', 'individual')),
+    performance_score REAL,
+    tax_classification_id INTEGER,
+    default_payment_term_id INTEGER,
+    default_outsourcing_location_id INTEGER,
+    invoice_match_mode VARCHAR(20) CHECK (invoice_match_mode IN ('po_based', 'gr_based', 'shipment_based', 'consignment_based')),
+    invoice_price_tolerance_override REAL,
+    invoice_qty_tolerance_override REAL,
+    created_at DATETIME,
+    tenant_id INTEGER NOT NULL DEFAULT 1,
+    uid TEXT(40),
+    UNIQUE (tenant_id, relation_id),
+    FOREIGN KEY (tax_classification_id) REFERENCES tax_classifications(id),
+    FOREIGN KEY (default_payment_term_id) REFERENCES payment_terms(id),
+    FOREIGN KEY (default_outsourcing_location_id) REFERENCES locations(id)
 )
 
 -- 作业类型配置: 作业动作行为配置（是否需要 WT / 事务模式 / 允许来源）
@@ -13877,28 +11421,39 @@ CREATE TABLE IF NOT EXISTS tax_classifications (
     FOREIGN KEY (country_id) REFERENCES regions(id)
 )
 
--- 税码: 税码字典（税种 / 方向 / 税务处理方式 / 税率取数方式 / 舍入方式）
-CREATE TABLE IF NOT EXISTS tax_codes (
+-- 活动: 客户/供应商活动（拜访、电话、邮件、会议等）
+CREATE TABLE IF NOT EXISTS activities (
+    created_at DATETIME,
     created_by VARCHAR(200),
     updated_by VARCHAR(200),
     id INTEGER PRIMARY KEY AUTOINCREMENT,
-    code VARCHAR(30) NOT NULL,
-    name VARCHAR(100) NOT NULL,
-    country_id INTEGER,
-    tax_type VARCHAR(200) NOT NULL CHECK (tax_type IN ('vat', 'gst', 'sales_tax', 'excise', 'customs_duty', 'other', 'none')),
-    direction VARCHAR(200) NOT NULL DEFAULT 'both' CHECK (direction IN ('sales', 'purchase', 'both')),
-    tax_treatment VARCHAR(200) NOT NULL DEFAULT 'standard' CHECK (tax_treatment IN ('standard', 'zero_rated', 'exempt', 'out_of_scope')),
-    rate_source VARCHAR(200) NOT NULL DEFAULT 'internal' CHECK (rate_source IN ('internal', 'external')),
-    rounding VARCHAR(200) NOT NULL DEFAULT 'round' CHECK (rounding IN ('none', 'round', 'ceil', 'floor')),
-    exemption_reason TEXT,
-    external_tax_system VARCHAR(60),
-    description TEXT,
-    status VARCHAR(200) NOT NULL DEFAULT 'active' CHECK (status IN ('active', 'inactive')),
-    created_at DATETIME,
+    activity_no VARCHAR(32) NOT NULL,
+    activity_type VARCHAR(20) NOT NULL,
+    subject VARCHAR(200) NOT NULL,
+    content TEXT,
+    scheduled_at DATETIME,
+    occurred_at DATETIME,
+    duration_min INTEGER,
+    direction VARCHAR(20),
+    result VARCHAR(200),
+    next_step TEXT,
+    lead_id INTEGER,
+    opportunity_id INTEGER,
+    contact_id INTEGER,
+    account_id INTEGER,
+    case_id INTEGER,
+    owner_user_id INTEGER,
+    org_id INTEGER,
+    status VARCHAR(20) NOT NULL DEFAULT 'planned',
     tenant_id INTEGER NOT NULL DEFAULT 1,
-    uid TEXT(40),
-    UNIQUE (tenant_id, code),
-    FOREIGN KEY (country_id) REFERENCES regions(id)
+    UNIQUE (tenant_id, activity_no),
+    FOREIGN KEY (lead_id) REFERENCES crm_leads(id),
+    FOREIGN KEY (opportunity_id) REFERENCES crm_opportunities(id),
+    FOREIGN KEY (contact_id) REFERENCES contacts(id),
+    FOREIGN KEY (account_id) REFERENCES customer_accounts(id),
+    FOREIGN KEY (case_id) REFERENCES cases(id),
+    FOREIGN KEY (owner_user_id) REFERENCES employees(id),
+    FOREIGN KEY (org_id) REFERENCES orgs(id)
 )
 
 -- 税率: 税率（税码的生效期切片，半开区间 [effective_from, effective_to)）
@@ -13995,43 +11550,6 @@ CREATE TABLE IF NOT EXISTS test_table (
     status VARCHAR(200) DEFAULT 'pending'
 )
 
--- 工时单: 外部人员工时单（按派工与结算周期汇总工时，含审批与开票状态）
-CREATE TABLE IF NOT EXISTS timesheets (
-    created_by VARCHAR(200),
-    updated_by VARCHAR(200),
-    id INTEGER PRIMARY KEY AUTOINCREMENT,
-    timesheet_no VARCHAR(64) NOT NULL,
-    external_work_order_id INTEGER NOT NULL,
-    period_start DATETIME NOT NULL,
-    period_end DATETIME NOT NULL,
-    status VARCHAR(16) NOT NULL DEFAULT 'draft' CHECK (status IN ('draft', 'submitted', 'approved', 'rejected', 'invoiced')),
-    total_hours REAL,
-    created_at DATETIME,
-    updated_at DATETIME,
-    tenant_id INTEGER NOT NULL DEFAULT 1,
-    uid TEXT(40),
-    UNIQUE (tenant_id, timesheet_no)
-)
-
--- 工时明细: 工时单逐日明细（工作日期、正常/加班工时、任务说明与审批人）
-CREATE TABLE IF NOT EXISTS timesheet_lines (
-    created_by VARCHAR(200),
-    updated_by VARCHAR(200),
-    id INTEGER PRIMARY KEY AUTOINCREMENT,
-    timesheet_id INTEGER NOT NULL,
-    work_date DATETIME NOT NULL,
-    hours REAL NOT NULL DEFAULT 0,
-    ot_hours REAL DEFAULT 0,
-    labor_type VARCHAR(200) NOT NULL DEFAULT 'work' CHECK (labor_type IN ('work', 'travel', 'standby', 'training')),
-    time_entry_id INTEGER,
-    task_desc TEXT,
-    approver_id INTEGER,
-    created_at DATETIME,
-    updated_at DATETIME,
-    tenant_id INTEGER NOT NULL DEFAULT 1,
-    uid TEXT(40)
-)
-
 -- 工时记录: 实际工时记录（资源 × 日期 × 分钟 + 任务/作业步骤锚点）
 CREATE TABLE IF NOT EXISTS time_entries (
     created_by VARCHAR(200),
@@ -14087,6 +11605,43 @@ CREATE TABLE IF NOT EXISTS time_entry_codes (
     tenant_id INTEGER NOT NULL DEFAULT 1,
     uid TEXT(40),
     UNIQUE (tenant_id, code)
+)
+
+-- 工时单: 外部人员工时单（按派工与结算周期汇总工时，含审批与开票状态）
+CREATE TABLE IF NOT EXISTS timesheets (
+    created_by VARCHAR(200),
+    updated_by VARCHAR(200),
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    timesheet_no VARCHAR(64) NOT NULL,
+    external_work_order_id INTEGER NOT NULL,
+    period_start DATETIME NOT NULL,
+    period_end DATETIME NOT NULL,
+    status VARCHAR(16) NOT NULL DEFAULT 'draft' CHECK (status IN ('draft', 'submitted', 'approved', 'rejected', 'invoiced')),
+    total_hours REAL,
+    created_at DATETIME,
+    updated_at DATETIME,
+    tenant_id INTEGER NOT NULL DEFAULT 1,
+    uid TEXT(40),
+    UNIQUE (tenant_id, timesheet_no)
+)
+
+-- 工时明细: 工时单逐日明细（工作日期、正常/加班工时、任务说明与审批人）
+CREATE TABLE IF NOT EXISTS timesheet_lines (
+    created_by VARCHAR(200),
+    updated_by VARCHAR(200),
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    timesheet_id INTEGER NOT NULL,
+    work_date DATETIME NOT NULL,
+    hours REAL NOT NULL DEFAULT 0,
+    ot_hours REAL DEFAULT 0,
+    labor_type VARCHAR(200) NOT NULL DEFAULT 'work' CHECK (labor_type IN ('work', 'travel', 'standby', 'training')),
+    time_entry_id INTEGER,
+    task_desc TEXT,
+    approver_id INTEGER,
+    created_at DATETIME,
+    updated_at DATETIME,
+    tenant_id INTEGER NOT NULL DEFAULT 1,
+    uid TEXT(40)
 )
 
 -- 调拨单: 调拨单头（行见 transfer_order_line）
@@ -14192,31 +11747,32 @@ WHERE l.delivery_id IN (
       AND title_transfer_point = 'departure')
 
 
--- 月台预约: 月台门与时段预约（P2；不产账、不建任务、不改单据状态）
-CREATE TABLE IF NOT EXISTS transport_appointments (
+-- 费率类型: 费率类型（业务别名：条件类型，配置对象）——决定一条费率怎么算
+CREATE TABLE IF NOT EXISTS rate_types (
+    created_by VARCHAR(200),
     updated_by VARCHAR(200),
     id INTEGER PRIMARY KEY AUTOINCREMENT,
-    appointment_no VARCHAR(30) NOT NULL,
-    doc_ref_type VARCHAR(50) NOT NULL,
-    doc_ref_id INTEGER NOT NULL,
-    handover_type VARCHAR(20) NOT NULL,
-    dock_resource_id INTEGER,
-    scheduled_start_at DATETIME NOT NULL,
-    scheduled_end_at DATETIME,
-    status VARCHAR(20) NOT NULL DEFAULT 'requested',
-    checked_in_at DATETIME,
-    completed_at DATETIME,
-    cancelled_reason VARCHAR(255),
-    org_id INTEGER NOT NULL,
-    note VARCHAR(255),
-    created_by VARCHAR(200),
-    created_at DATETIME NOT NULL,
+    code VARCHAR(50) NOT NULL,
+    name VARCHAR(100) NOT NULL,
+    rate_class VARCHAR(200) NOT NULL CHECK (rate_class IN ('price', 'discount_surcharge', 'tax', 'freight', 'statistical')),
+    calc_type VARCHAR(200) NOT NULL DEFAULT 'percent' CHECK (calc_type IN ('percent', 'fixed', 'quantity', 'formula')),
+    rate_source VARCHAR(200) NOT NULL DEFAULT 'rate_record' CHECK (rate_source IN ('rate_record', 'external_quote', 'formula')),
+    sign VARCHAR(200) NOT NULL DEFAULT '+' CHECK (sign IN ('+', '-')),
+    rounding VARCHAR(20) CHECK (rounding IN ('none', 'round', 'ceil', 'floor', 'half_up', 'half_even', 'toward_zero', 'away_from_zero')),
+    numeric_field VARCHAR(50),
+    display_scale VARCHAR(10),
+    exclusion_group_id INTEGER,
+    manual_allowed INTEGER NOT NULL DEFAULT 0,
+    mandatory INTEGER NOT NULL DEFAULT 0,
+    statistical INTEGER NOT NULL DEFAULT 0,
+    lower_limit REAL,
+    upper_limit REAL,
+    lookup_sequence_id INTEGER,
+    description TEXT,
+    created_at DATETIME,
     updated_at DATETIME,
     tenant_id INTEGER NOT NULL DEFAULT 1,
-    uid TEXT(40),
-    UNIQUE (tenant_id, appointment_no),
-    FOREIGN KEY (org_id) REFERENCES orgs(id),
-    FOREIGN KEY (dock_resource_id) REFERENCES resources(id)
+    UNIQUE (tenant_id, code)
 )
 
 -- 运输设备组: 运输设备组（设备规格与容量约束主数据）
@@ -14524,73 +12080,6 @@ CREATE TABLE IF NOT EXISTS users (
     UNIQUE (tenant_id, username)
 )
 
--- 供应商档案: 供应商档案（我方与某 party 的供应商关系侧商务属性；挂在 party_relation(role='vendor') 之上 1:1）
-CREATE TABLE IF NOT EXISTS vendor_accounts (
-    created_by VARCHAR(200),
-    updated_by VARCHAR(200),
-    id INTEGER PRIMARY KEY AUTOINCREMENT,
-    relation_id INTEGER NOT NULL,
-    name VARCHAR(200) NOT NULL,
-    description TEXT,
-    supplier_type VARCHAR(16) CHECK (supplier_type IN ('staffing_agency', 'consulting', 'sow_vendor', 'individual')),
-    performance_score REAL,
-    tax_classification_id INTEGER,
-    default_payment_term_id INTEGER,
-    default_outsourcing_location_id INTEGER,
-    invoice_match_mode VARCHAR(20) CHECK (invoice_match_mode IN ('po_based', 'gr_based', 'shipment_based', 'consignment_based')),
-    invoice_price_tolerance_override REAL,
-    invoice_qty_tolerance_override REAL,
-    created_at DATETIME,
-    tenant_id INTEGER NOT NULL DEFAULT 1,
-    uid TEXT(40),
-    UNIQUE (tenant_id, relation_id),
-    FOREIGN KEY (tax_classification_id) REFERENCES tax_classifications(id),
-    FOREIGN KEY (default_payment_term_id) REFERENCES payment_terms(id),
-    FOREIGN KEY (default_outsourcing_location_id) REFERENCES locations(id)
-)
-
--- 供应商品类授权: 供应商 × 采购品类的带状态授权关系（ASL，唯一授权真源）
-CREATE TABLE IF NOT EXISTS vendor_categories (
-    created_by VARCHAR(200),
-    updated_by VARCHAR(200),
-    id INTEGER PRIMARY KEY AUTOINCREMENT,
-    vendor_relation_id INTEGER NOT NULL,
-    supplier_category_id INTEGER NOT NULL,
-    status VARCHAR(200) NOT NULL DEFAULT 'pending' CHECK (status IN ('pending', 'approved', 'suspended', 'expired', 'revoked', 'rejected')),
-    valid_from DATETIME NOT NULL,
-    valid_to DATETIME,
-    source VARCHAR(200) NOT NULL DEFAULT 'manual' CHECK (source IN ('manual', 'sourcing', 'qualification', 'temporary_grant', 'import')),
-    is_preferred INTEGER NOT NULL DEFAULT 0,
-    status_reason VARCHAR(500),
-    approved_by INTEGER,
-    approved_at DATETIME,
-    remark VARCHAR(500),
-    created_at DATETIME,
-    tenant_id INTEGER NOT NULL DEFAULT 1,
-    FOREIGN KEY (vendor_relation_id) REFERENCES party_relations(id),
-    FOREIGN KEY (supplier_category_id) REFERENCES supplier_categories(id)
-)
-
--- 供应商品类授权事件: 单据提交时的供应商品类授权结论（append-only 历史真源）
-CREATE TABLE IF NOT EXISTS vendor_category_authorization_events (
-    id INTEGER PRIMARY KEY AUTOINCREMENT,
-    vendor_relation_id INTEGER NOT NULL,
-    supplier_category_id INTEGER,
-    asl_id INTEGER,
-    decision VARCHAR(200) NOT NULL CHECK (decision IN ('allow', 'deny')),
-    reason_code VARCHAR(64),
-    gate_mode VARCHAR(200) NOT NULL CHECK (gate_mode IN ('off', 'warn', 'enforce')),
-    as_of DATETIME NOT NULL,
-    document_type VARCHAR(40) NOT NULL,
-    document_id INTEGER,
-    document_no VARCHAR(64),
-    document_line_id INTEGER,
-    item_id INTEGER,
-    org_id INTEGER,
-    created_at DATETIME,
-    tenant_id INTEGER NOT NULL DEFAULT 1
-)
-
 -- 采购发票: 采购发票头（供应商来票 / 贷项 / 借项 / 取消单）
 CREATE TABLE IF NOT EXISTS vendor_invoices (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -14651,6 +12140,34 @@ CREATE TABLE IF NOT EXISTS vendor_invoices (
     FOREIGN KEY (reversal_of_invoice_id) REFERENCES vendor_invoices(id),
     FOREIGN KEY (adjustment_of_invoice_id) REFERENCES vendor_invoices(id),
     FOREIGN KEY (contract_id) REFERENCES purchase_contracts(id)
+)
+
+-- 联系人: 客商联系人档案（客户 / 供应商共用）
+CREATE TABLE IF NOT EXISTS contacts (
+    created_at DATETIME,
+    created_by VARCHAR(200),
+    updated_by VARCHAR(200),
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    contact_no VARCHAR(32) NOT NULL,
+    party_relation_id INTEGER NOT NULL,
+    party_id INTEGER,
+    name VARCHAR(100) NOT NULL,
+    title VARCHAR(100),
+    department VARCHAR(100),
+    decision_role VARCHAR(20) CHECK (decision_role IN ('economic', 'technical', 'user', 'coach')),
+    is_primary INTEGER NOT NULL DEFAULT 0,
+    mobile VARCHAR(32),
+    email VARCHAR(200),
+    owner_user_id INTEGER,
+    org_id INTEGER,
+    status VARCHAR(20) NOT NULL DEFAULT 'active' CHECK (status IN ('active', 'inactive')),
+    tenant_id INTEGER NOT NULL DEFAULT 1,
+    uid TEXT(40),
+    UNIQUE (tenant_id, contact_no),
+    FOREIGN KEY (party_relation_id) REFERENCES party_relations(id),
+    FOREIGN KEY (party_id) REFERENCES parties(id),
+    FOREIGN KEY (owner_user_id) REFERENCES employees(id),
+    FOREIGN KEY (org_id) REFERENCES orgs(id)
 )
 
 -- 采购发票行: 采购发票行（来源：采购订单计划行 / 收货行 / 原发票行 / 退货行 / 手工）
@@ -14724,26 +12241,6 @@ CREATE TABLE IF NOT EXISTS vendor_invoice_schedules (
     FOREIGN KEY (payment_term_line_id) REFERENCES payment_term_lines(id)
 )
 
--- 供应商地点: 供应商地点绑定（关系 × 地点 + 生效期；site 主数据在 locations）
-CREATE TABLE IF NOT EXISTS vendor_sites (
-    created_at DATETIME,
-    created_by VARCHAR(200),
-    updated_by VARCHAR(200),
-    id INTEGER PRIMARY KEY AUTOINCREMENT,
-    party_relation_id INTEGER NOT NULL,
-    location_id INTEGER NOT NULL,
-    site_type VARCHAR(20) CHECK (site_type IN ('factory', 'warehouse', 'office', 'receiving')),
-    valid_from DATETIME NOT NULL,
-    valid_to DATETIME,
-    status VARCHAR(20) NOT NULL DEFAULT 'active' CHECK (status IN ('active', 'inactive')),
-    contact_name VARCHAR(100),
-    contact_phone VARCHAR(50),
-    contact_email VARCHAR(200),
-    tenant_id INTEGER NOT NULL DEFAULT 1,
-    FOREIGN KEY (party_relation_id) REFERENCES party_relations(id),
-    FOREIGN KEY (location_id) REFERENCES locations(id)
-)
-
 -- 仓储任务物理事实: 移动类任务的源/目标/物料/数量/HU 物理事实（1:1 扩展 task）
 CREATE TABLE IF NOT EXISTS warehouse_tasks (
     task_id VARCHAR(200) NOT NULL,
@@ -14764,32 +12261,6 @@ CREATE TABLE IF NOT EXISTS warehouse_tasks (
     tenant_id INTEGER NOT NULL DEFAULT 1,
     uid TEXT(40),
     UNIQUE (tenant_id, task_id)
-)
-
--- 波次: 需求分批与分配入口（不产账）
-CREATE TABLE IF NOT EXISTS waves (
-    updated_by VARCHAR(200),
-    id INTEGER PRIMARY KEY AUTOINCREMENT,
-    wave_no VARCHAR(30) NOT NULL,
-    status VARCHAR(20) NOT NULL DEFAULT 'draft',
-    strategy_sequence_id INTEGER,
-    planned_start_at DATETIME,
-    released_at DATETIME,
-    closed_at DATETIME,
-    org_id INTEGER NOT NULL,
-    wave_template_id INTEGER,
-    allocation_mode VARCHAR(20) NOT NULL DEFAULT 'fefo' CHECK (allocation_mode IN ('fefo', 'fifo', 'lifo', 'lefo', 'qty_desc', 'qty_asc', 'location_seq')),
-    is_prefer_full_hu INTEGER NOT NULL DEFAULT 0,
-    is_clear_location INTEGER NOT NULL DEFAULT 0,
-    min_remaining_shelf_life_days INTEGER,
-    task_split_rule_json TEXT,
-    remark VARCHAR(255),
-    created_by VARCHAR(200),
-    created_at DATETIME NOT NULL,
-    updated_at DATETIME,
-    tenant_id INTEGER NOT NULL DEFAULT 1,
-    uid TEXT(40),
-    UNIQUE (tenant_id, wave_no)
 )
 
 -- 波次需求行: 波次需求行（只存需求，不存分配量）
@@ -14826,48 +12297,6 @@ CREATE TABLE IF NOT EXISTS wave_templates (
     updated_at DATETIME,
     tenant_id INTEGER NOT NULL DEFAULT 1,
     UNIQUE (tenant_id, code)
-)
-
--- 工作流定义: 编排定义层（版本化；定义层无状态——节点/边只描述主干与分支块）
-CREATE TABLE IF NOT EXISTS workflows (
-    id VARCHAR(200) PRIMARY KEY,
-    workflow_key VARCHAR(200) NOT NULL,
-    version INTEGER NOT NULL,
-    name VARCHAR(200) NOT NULL,
-    description TEXT,
-    owner VARCHAR(200),
-    trigger_kind VARCHAR(200) DEFAULT 'manual',
-    trigger_expr VARCHAR(200),
-    edges TEXT,
-    sla TEXT,
-    meta TEXT,
-    created_by VARCHAR(200),
-    created_at DATETIME,
-    updated_at DATETIME,
-    tenant_id INTEGER NOT NULL DEFAULT 1
-)
-
--- 工作流运行实例: 编排实例层（无独立状态列；进度由子任务状态派生聚合）
-CREATE TABLE IF NOT EXISTS workflow_runs (
-    id VARCHAR(200) PRIMARY KEY,
-    workflow_id VARCHAR(200) NOT NULL,
-    workflow_key VARCHAR(200),
-    workflow_version INTEGER NOT NULL,
-    name VARCHAR(200),
-    trigger_kind VARCHAR(200),
-    idempotency_key VARCHAR(200),
-    definition_snapshot TEXT,
-    variables TEXT,
-    inputs TEXT,
-    outputs TEXT,
-    created_by VARCHAR(200),
-    created_at DATETIME,
-    started_at DATETIME,
-    finished_at DATETIME,
-    meta TEXT,
-    updated_at DATETIME,
-    tenant_id INTEGER NOT NULL DEFAULT 1,
-    uid TEXT(40)
 )
 
 -- 作业区: 仓内作业区（按作业动作聚合库位；不承载库存结构）
@@ -15327,34 +12756,6 @@ CREATE TABLE IF NOT EXISTS work_plans (
     UNIQUE (tenant_id, plan_no)
 )
 
--- 到期预测: 作业计划行到期预测（计划转工单的幂等入口）
-CREATE TABLE IF NOT EXISTS work_plan_forecasts (
-    created_by VARCHAR(200),
-    updated_by VARCHAR(200),
-    id INTEGER PRIMARY KEY AUTOINCREMENT,
-    work_plan_line_id INTEGER NOT NULL,
-    due_at DATETIME NOT NULL,
-    due_reading REAL,
-    forecast_type VARCHAR(16) NOT NULL CHECK (forecast_type IN ('CALENDAR', 'METER', 'SEASON', 'MANUAL')),
-    status VARCHAR(16) NOT NULL DEFAULT 'PLANNED' CHECK (status IN ('PLANNED', 'CONVERTED', 'SKIPPED', 'CANCELLED')),
-    work_order_id INTEGER,
-    generated_at DATETIME NOT NULL,
-    window_start DATETIME,
-    window_end DATETIME,
-    is_extended INTEGER NOT NULL DEFAULT 0,
-    extended_due_at DATETIME,
-    note VARCHAR(500),
-    org_id INTEGER NOT NULL,
-    created_at DATETIME,
-    updated_at DATETIME,
-    tenant_id INTEGER NOT NULL DEFAULT 1,
-    uid TEXT(40),
-    UNIQUE (tenant_id, work_order_id),
-    FOREIGN KEY (work_plan_line_id) REFERENCES work_plan_lines(id),
-    FOREIGN KEY (work_order_id) REFERENCES work_orders(id),
-    FOREIGN KEY (org_id) REFERENCES orgs(id)
-)
-
 -- 作业计划行: 作业计划行——作业内容与周期/计量器调度参数
 CREATE TABLE IF NOT EXISTS work_plan_lines (
     created_at DATETIME,
@@ -15399,6 +12800,2623 @@ CREATE TABLE IF NOT EXISTS work_plan_targets (
     include_children INTEGER NOT NULL DEFAULT 0,
     note TEXT,
     tenant_id INTEGER NOT NULL DEFAULT 1
+)
+
+-- 工作流定义: 编排定义层（版本化；定义层无状态——节点/边只描述主干与分支块）
+CREATE TABLE IF NOT EXISTS workflows (
+    id VARCHAR(200) PRIMARY KEY,
+    workflow_key VARCHAR(200) NOT NULL,
+    version INTEGER NOT NULL,
+    name VARCHAR(200) NOT NULL,
+    description TEXT,
+    owner VARCHAR(200),
+    trigger_kind VARCHAR(200) DEFAULT 'manual',
+    trigger_expr VARCHAR(200),
+    edges TEXT,
+    sla TEXT,
+    meta TEXT,
+    created_by VARCHAR(200),
+    created_at DATETIME,
+    updated_at DATETIME,
+    tenant_id INTEGER NOT NULL DEFAULT 1
+)
+
+-- 工作流运行实例: 编排实例层（无独立状态列；进度由子任务状态派生聚合）
+CREATE TABLE IF NOT EXISTS workflow_runs (
+    id VARCHAR(200) PRIMARY KEY,
+    workflow_id VARCHAR(200) NOT NULL,
+    workflow_key VARCHAR(200),
+    workflow_version INTEGER NOT NULL,
+    name VARCHAR(200),
+    trigger_kind VARCHAR(200),
+    idempotency_key VARCHAR(200),
+    definition_snapshot TEXT,
+    variables TEXT,
+    inputs TEXT,
+    outputs TEXT,
+    created_by VARCHAR(200),
+    created_at DATETIME,
+    started_at DATETIME,
+    finished_at DATETIME,
+    meta TEXT,
+    updated_at DATETIME,
+    tenant_id INTEGER NOT NULL DEFAULT 1,
+    uid TEXT(40)
+)
+
+-- 请假证明: 请假证明材料要求与提交状态
+CREATE TABLE IF NOT EXISTS absence_certifications (
+    created_by VARCHAR(200),
+    updated_by VARCHAR(200),
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    request_id INTEGER NOT NULL,
+    is_required INTEGER NOT NULL DEFAULT 1,
+    due_date DATETIME,
+    document_id INTEGER,
+    status VARCHAR(16) NOT NULL DEFAULT 'PENDING' CHECK (status IN ('PENDING', 'SUBMITTED', 'OVERDUE', 'WAIVED')),
+    org_id INTEGER,
+    created_at DATETIME,
+    updated_at DATETIME,
+    tenant_id INTEGER NOT NULL DEFAULT 1,
+    uid TEXT(40),
+    FOREIGN KEY (request_id) REFERENCES absence_requests(id),
+    FOREIGN KEY (document_id) REFERENCES person_documents(id),
+    FOREIGN KEY (org_id) REFERENCES orgs(id)
+)
+
+-- 请假申请: 请假申请单（明细按日拆分，总量为明细汇总）
+CREATE TABLE IF NOT EXISTS absence_requests (
+    created_by VARCHAR(200),
+    updated_by VARCHAR(200),
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    employee_id INTEGER NOT NULL,
+    absence_type_id INTEGER NOT NULL,
+    plan_id INTEGER,
+    start_at DATETIME NOT NULL,
+    end_at DATETIME NOT NULL,
+    total_quantity REAL NOT NULL,
+    unit VARCHAR(16) NOT NULL CHECK (unit IN ('DAY', 'HOUR')),
+    reason_id INTEGER,
+    reason VARCHAR(500),
+    approver_id INTEGER,
+    approved_at DATETIME,
+    org_id INTEGER,
+    status VARCHAR(16) NOT NULL CHECK (status IN ('draft', 'submitted', 'approved', 'rejected', 'cancelled')),
+    created_at DATETIME,
+    updated_at DATETIME,
+    tenant_id INTEGER NOT NULL DEFAULT 1,
+    uid TEXT(40),
+    FOREIGN KEY (employee_id) REFERENCES employees(id),
+    FOREIGN KEY (absence_type_id) REFERENCES absence_types(id),
+    FOREIGN KEY (plan_id) REFERENCES absence_plans(id),
+    FOREIGN KEY (reason_id) REFERENCES absence_reasons(id),
+    FOREIGN KEY (approver_id) REFERENCES employees(id),
+    FOREIGN KEY (org_id) REFERENCES orgs(id)
+)
+
+-- 考勤异常申诉: 考勤异常（迟到 / 早退）申诉单（审批通过后当日该类异常整类免罚并重算日结果）
+CREATE TABLE IF NOT EXISTS attendance_exception_appeals (
+    created_by VARCHAR(200),
+    updated_by VARCHAR(200),
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    employee_id INTEGER NOT NULL,
+    work_date DATETIME NOT NULL,
+    exception_type VARCHAR(16) NOT NULL CHECK (exception_type IN ('LATE', 'EARLY')),
+    group_id INTEGER,
+    reason VARCHAR(500) NOT NULL,
+    evidence_document_id INTEGER,
+    status VARCHAR(16) NOT NULL CHECK (status IN ('draft', 'submitted', 'approved', 'rejected', 'cancelled')),
+    approver_id INTEGER,
+    decided_at DATETIME,
+    decision_note VARCHAR(500),
+    org_id INTEGER,
+    created_at DATETIME,
+    updated_at DATETIME,
+    tenant_id INTEGER NOT NULL DEFAULT 1,
+    uid TEXT(40),
+    FOREIGN KEY (employee_id) REFERENCES employees(id),
+    FOREIGN KEY (group_id) REFERENCES attendance_groups(id),
+    FOREIGN KEY (approver_id) REFERENCES employees(id),
+    FOREIGN KEY (evidence_document_id) REFERENCES person_documents(id),
+    FOREIGN KEY (org_id) REFERENCES orgs(id)
+)
+
+-- 补签申请: 缺卡补签申请单（审批通过后落人工打卡并重算日结果）
+CREATE TABLE IF NOT EXISTS attendance_makeup_requests (
+    created_by VARCHAR(200),
+    updated_by VARCHAR(200),
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    employee_id INTEGER NOT NULL,
+    work_date DATETIME NOT NULL,
+    punch_type VARCHAR(16) NOT NULL CHECK (punch_type IN ('IN', 'OUT')),
+    requested_punch_time DATETIME NOT NULL,
+    group_id INTEGER,
+    duration_minutes INTEGER NOT NULL DEFAULT 0,
+    reason VARCHAR(500),
+    evidence_document_id INTEGER,
+    punch_record_id INTEGER,
+    status VARCHAR(16) NOT NULL CHECK (status IN ('draft', 'submitted', 'approved', 'rejected', 'cancelled')),
+    approver_id INTEGER,
+    decided_at DATETIME,
+    decision_note VARCHAR(500),
+    org_id INTEGER,
+    created_at DATETIME,
+    updated_at DATETIME,
+    tenant_id INTEGER NOT NULL DEFAULT 1,
+    uid TEXT(40),
+    FOREIGN KEY (employee_id) REFERENCES employees(id),
+    FOREIGN KEY (group_id) REFERENCES attendance_groups(id),
+    FOREIGN KEY (approver_id) REFERENCES employees(id),
+    FOREIGN KEY (evidence_document_id) REFERENCES person_documents(id),
+    FOREIGN KEY (punch_record_id) REFERENCES attendance_punch_records(id),
+    FOREIGN KEY (org_id) REFERENCES orgs(id)
+)
+
+-- 薪资输入批次: 考勤薪资输入批次（周期、考勤组、版本、导出状态）
+CREATE TABLE IF NOT EXISTS attendance_payroll_inputs (
+    created_by VARCHAR(200),
+    updated_by VARCHAR(200),
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    period_start DATETIME NOT NULL,
+    period_end DATETIME NOT NULL,
+    group_id INTEGER,
+    version INTEGER NOT NULL DEFAULT 1,
+    exported_at DATETIME,
+    exported_by INTEGER,
+    org_id INTEGER,
+    status VARCHAR(16) NOT NULL CHECK (status IN ('DRAFT', 'READY', 'EXPORTED')),
+    remark VARCHAR(2000),
+    warning_json TEXT,
+    created_at DATETIME,
+    updated_at DATETIME,
+    tenant_id INTEGER NOT NULL DEFAULT 1,
+    uid TEXT(40),
+    FOREIGN KEY (group_id) REFERENCES attendance_groups(id),
+    FOREIGN KEY (org_id) REFERENCES orgs(id)
+)
+
+-- 考勤周期汇总: 考勤周期关账快照（出勤天数、工时、异常次数、调休与加班上限预警）
+CREATE TABLE IF NOT EXISTS attendance_period_summaries (
+    created_by VARCHAR(200),
+    updated_by VARCHAR(200),
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    employee_id INTEGER NOT NULL,
+    period_start DATETIME NOT NULL,
+    period_end DATETIME NOT NULL,
+    period_type VARCHAR(16) NOT NULL DEFAULT 'MONTHLY' CHECK (period_type IN ('MONTHLY', 'PAYROLL_PERIOD', 'CUSTOM')),
+    scheduled_days INTEGER NOT NULL DEFAULT 0,
+    attended_days INTEGER NOT NULL DEFAULT 0,
+    worked_minutes INTEGER NOT NULL DEFAULT 0,
+    ot_minutes INTEGER NOT NULL DEFAULT 0,
+    late_count INTEGER NOT NULL DEFAULT 0,
+    early_count INTEGER NOT NULL DEFAULT 0,
+    absent_days INTEGER NOT NULL DEFAULT 0,
+    leave_days REAL NOT NULL DEFAULT 0,
+    comp_time_earned INTEGER NOT NULL DEFAULT 0,
+    comp_time_used INTEGER NOT NULL DEFAULT 0,
+    is_ot_cap_exceeded INTEGER NOT NULL DEFAULT 0,
+    closed_at DATETIME,
+    org_id INTEGER,
+    status VARCHAR(16) NOT NULL CHECK (status IN ('OPEN', 'CLOSED', 'EXPORTED')),
+    created_at DATETIME,
+    updated_at DATETIME,
+    tenant_id INTEGER NOT NULL DEFAULT 1,
+    uid TEXT(40),
+    FOREIGN KEY (employee_id) REFERENCES employees(id),
+    FOREIGN KEY (org_id) REFERENCES orgs(id)
+)
+
+-- 日排班: 员工逐日排班（班次、循环模式、计划时段与状态）
+CREATE TABLE IF NOT EXISTS attendance_schedules (
+    created_by VARCHAR(200),
+    updated_by VARCHAR(200),
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    employee_id INTEGER NOT NULL,
+    work_date DATETIME NOT NULL,
+    group_id INTEGER NOT NULL,
+    shift_id INTEGER NOT NULL,
+    seq INTEGER NOT NULL DEFAULT 1,
+    pattern_id INTEGER,
+    planned_start DATETIME,
+    planned_end DATETIME,
+    break_minutes INTEGER NOT NULL DEFAULT 0,
+    source VARCHAR(16) NOT NULL DEFAULT 'PATTERN' CHECK (source IN ('PATTERN', 'MANUAL', 'TEMPLATE', 'IMPORT', 'SWAP')),
+    published_at DATETIME,
+    org_id INTEGER,
+    status VARCHAR(16) NOT NULL DEFAULT 'DRAFT' CHECK (status IN ('DRAFT', 'PUBLISHED', 'CANCELLED', 'COMPLETED')),
+    created_at DATETIME,
+    updated_at DATETIME,
+    tenant_id INTEGER NOT NULL DEFAULT 1,
+    uid TEXT(40),
+    FOREIGN KEY (employee_id) REFERENCES employees(id),
+    FOREIGN KEY (group_id) REFERENCES attendance_groups(id),
+    FOREIGN KEY (shift_id) REFERENCES shifts(id),
+    FOREIGN KEY (pattern_id) REFERENCES attendance_shift_patterns(id),
+    FOREIGN KEY (org_id) REFERENCES orgs(id)
+)
+
+-- 换班申请: 换班 / 开放班次申请单（审批通过后改写排班并标记 source=SWAP）
+CREATE TABLE IF NOT EXISTS attendance_shift_swaps (
+    created_by VARCHAR(200),
+    updated_by VARCHAR(200),
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    request_type VARCHAR(16) NOT NULL DEFAULT 'SWAP' CHECK (request_type IN ('SWAP', 'OPEN')),
+    requester_employee_id INTEGER NOT NULL,
+    target_employee_id INTEGER,
+    work_date DATETIME NOT NULL,
+    shift_id INTEGER NOT NULL,
+    seq INTEGER NOT NULL DEFAULT 1,
+    source_schedule_id INTEGER NOT NULL,
+    target_schedule_id INTEGER,
+    reason VARCHAR(500),
+    status VARCHAR(16) NOT NULL CHECK (status IN ('draft', 'pending_peer', 'pending_approval', 'applied', 'rejected', 'cancelled')),
+    peer_confirmed_at DATETIME,
+    approver_id INTEGER,
+    approved_at DATETIME,
+    applied_at DATETIME,
+    org_id INTEGER,
+    created_at DATETIME,
+    updated_at DATETIME,
+    tenant_id INTEGER NOT NULL DEFAULT 1,
+    uid TEXT(40),
+    FOREIGN KEY (requester_employee_id) REFERENCES employees(id),
+    FOREIGN KEY (target_employee_id) REFERENCES employees(id),
+    FOREIGN KEY (source_schedule_id) REFERENCES attendance_schedules(id),
+    FOREIGN KEY (target_schedule_id) REFERENCES attendance_schedules(id),
+    FOREIGN KEY (shift_id) REFERENCES shifts(id),
+    FOREIGN KEY (approver_id) REFERENCES employees(id),
+    FOREIGN KEY (org_id) REFERENCES orgs(id)
+)
+
+-- 属性定义: 属性字典定义层——租户级/平台级可扩展属性的类型、值域与使用分级
+CREATE TABLE IF NOT EXISTS attribute_definitions (
+    created_by VARCHAR(200),
+    updated_by VARCHAR(200),
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    tenant_id INTEGER NOT NULL DEFAULT 0,
+    code VARCHAR(60) NOT NULL,
+    name VARCHAR(100) NOT NULL,
+    data_type VARCHAR(20) NOT NULL DEFAULT 'string' CHECK (data_type IN ('string', 'number', 'integer', 'boolean', 'date', 'datetime')),
+    usage_class VARCHAR(20) NOT NULL DEFAULT 'descriptive' CHECK (usage_class IN ('descriptive', 'analytic', 'indexed', 'computed', 'referential', 'stateful', 'secured')),
+    value_domain_type VARCHAR(20) NOT NULL DEFAULT 'none' CHECK (value_domain_type IN ('none', 'list', 'table', 'range')),
+    value_domain_ref VARCHAR(200),
+    multi_value_flag INTEGER NOT NULL DEFAULT 0,
+    uom_code VARCHAR(30),
+    is_configurable INTEGER NOT NULL DEFAULT 0,
+    status VARCHAR(20) NOT NULL DEFAULT 'active' CHECK (status IN ('active', 'inactive', 'deprecated')),
+    revision INTEGER NOT NULL DEFAULT 1,
+    description TEXT,
+    origin VARCHAR(20) NOT NULL DEFAULT 'tenant',
+    source_package_code VARCHAR(128) NOT NULL DEFAULT '',
+    source_package_version VARCHAR(40) NOT NULL DEFAULT '',
+    created_at DATETIME
+)
+
+-- 自动化任务: 设备可执行指令（7 态，task_no 为对外幂等键）
+CREATE TABLE IF NOT EXISTS automation_tasks (
+    created_at DATETIME,
+    created_by VARCHAR(200),
+    updated_by VARCHAR(200),
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    task_no VARCHAR(32) NOT NULL,
+    task_type VARCHAR(20) NOT NULL DEFAULT 'MOVE' CHECK (task_type IN ('MOVE', 'RETRIEVE', 'STORE', 'SORT', 'CHARGE', 'PROCESS', 'OTHER')),
+    equipment_id INTEGER,
+    external_system VARCHAR(40) CHECK (external_system IN ('WCS', 'MES', 'PLC', 'WMS', 'OTHER')),
+    external_ref VARCHAR(64),
+    status VARCHAR(16) NOT NULL DEFAULT 'created' CHECK (status IN ('created', 'dispatched', 'accepted', 'in_progress', 'completed', 'failed', 'cancelled')),
+    payload TEXT,
+    is_retryable INTEGER NOT NULL DEFAULT 0,
+    attempt_count INTEGER NOT NULL DEFAULT 0,
+    fail_reason_code VARCHAR(30),
+    dispatched_at DATETIME,
+    accepted_at DATETIME,
+    started_at DATETIME,
+    completed_at DATETIME,
+    source_ref VARCHAR(64),
+    note VARCHAR(500),
+    tenant_id INTEGER NOT NULL DEFAULT 1,
+    uid TEXT(40),
+    UNIQUE (tenant_id, task_no),
+    FOREIGN KEY (equipment_id) REFERENCES equipment(id)
+)
+
+-- 背景调查: 背景调查报告与结论（事实记录）
+CREATE TABLE IF NOT EXISTS background_checks (
+    created_by VARCHAR(200),
+    updated_by VARCHAR(200),
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    holder_party_id INTEGER NOT NULL,
+    compliance_code VARCHAR(64) NOT NULL,
+    provider VARCHAR(128),
+    status VARCHAR(16) DEFAULT 'requested' CHECK (status IN ('requested', 'in_progress', 'completed', 'cancelled')),
+    result VARCHAR(16) CHECK (result IN ('pass', 'conditional', 'fail')),
+    conditions VARCHAR(512),
+    requested_at DATETIME,
+    completed_at DATETIME,
+    valid_until DATETIME,
+    document_id INTEGER,
+    process_instance_id INTEGER,
+    remark VARCHAR(512),
+    created_at DATETIME,
+    updated_at DATETIME,
+    tenant_id INTEGER NOT NULL DEFAULT 1,
+    uid TEXT(40)
+)
+
+-- 参保记录: 员工福利参保记录（冻结薪资口径与计算结果，含参保状态机）
+CREATE TABLE IF NOT EXISTS benefit_enrollments (
+    created_by VARCHAR(200),
+    updated_by VARCHAR(200),
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    employee_id INTEGER NOT NULL,
+    employment_id INTEGER NOT NULL,
+    payroll_profile_id INTEGER NOT NULL,
+    benefit_group_id INTEGER NOT NULL,
+    plan_id INTEGER NOT NULL,
+    option_id INTEGER,
+    plan_year_id INTEGER,
+    coverage_tier VARCHAR(16) NOT NULL DEFAULT 'EE' CHECK (coverage_tier IN ('EE', 'EE_SP', 'EE_CH', 'FAMILY')),
+    deduction_start_period_id INTEGER,
+    deduction_end_period_id INTEGER,
+    coverage_amount REAL,
+    employee_contribution REAL,
+    employer_contribution REAL,
+    currency_id INTEGER,
+    calc_snapshot_json TEXT,
+    status VARCHAR(16) NOT NULL DEFAULT 'DRAFT' CHECK (status IN ('DRAFT', 'SUBMITTED', 'APPROVED', 'ACTIVE', 'ENDED', 'REJECTED', 'CANCELLED', 'WAIVED')),
+    source VARCHAR(16) NOT NULL DEFAULT 'ADMIN' CHECK (source IN ('SELF_SERVICE', 'ADMIN', 'AUTO_ENROLL')),
+    window_id INTEGER,
+    eoi_status VARCHAR(16) NOT NULL DEFAULT 'NOT_REQUIRED' CHECK (eoi_status IN ('NOT_REQUIRED', 'PENDING', 'APPROVED', 'REJECTED')),
+    billing_required INTEGER NOT NULL DEFAULT 0,
+    effective_from DATETIME NOT NULL,
+    effective_to DATETIME,
+    change_reason VARCHAR(200),
+    created_at DATETIME,
+    updated_at DATETIME,
+    tenant_id INTEGER NOT NULL DEFAULT 1,
+    uid TEXT(40),
+    FOREIGN KEY (employee_id) REFERENCES employees(id),
+    FOREIGN KEY (employment_id) REFERENCES employment(id),
+    FOREIGN KEY (payroll_profile_id) REFERENCES employee_payroll_profiles(id),
+    FOREIGN KEY (benefit_group_id) REFERENCES benefit_groups(id),
+    FOREIGN KEY (plan_id) REFERENCES benefit_plans(id),
+    FOREIGN KEY (option_id) REFERENCES benefit_options(id),
+    FOREIGN KEY (plan_year_id) REFERENCES benefit_plan_years(id),
+    FOREIGN KEY (deduction_start_period_id) REFERENCES payroll_periods(id),
+    FOREIGN KEY (deduction_end_period_id) REFERENCES payroll_periods(id),
+    FOREIGN KEY (currency_id) REFERENCES currencies(id),
+    FOREIGN KEY (window_id) REFERENCES benefit_enrollment_windows(id)
+)
+
+-- 参保窗口: 福利参保窗口（时间段 + 类型 + 开放/关闭状态机）
+CREATE TABLE IF NOT EXISTS benefit_enrollment_windows (
+    created_by VARCHAR(200),
+    updated_by VARCHAR(200),
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    code VARCHAR(64) NOT NULL,
+    name VARCHAR(200) NOT NULL,
+    window_type VARCHAR(32) NOT NULL DEFAULT 'OPEN_ENROLLMENT' CHECK (window_type IN ('NEW_HIRE', 'OPEN_ENROLLMENT', 'EVENT')),
+    benefit_group_id INTEGER,
+    starts_at DATETIME NOT NULL,
+    ends_at DATETIME NOT NULL,
+    allow_changes INTEGER NOT NULL DEFAULT 1,
+    status VARCHAR(16) NOT NULL DEFAULT 'PLANNED' CHECK (status IN ('PLANNED', 'OPEN', 'CLOSED')),
+    created_at DATETIME,
+    updated_at DATETIME,
+    tenant_id INTEGER NOT NULL DEFAULT 1,
+    uid TEXT(40),
+    FOREIGN KEY (benefit_group_id) REFERENCES benefit_groups(id)
+)
+
+-- 候选人: 候选人主档（PII 查重键 + 同意/保留期 + 重复标记，不存明文证件号）
+CREATE TABLE IF NOT EXISTS candidates (
+    created_by VARCHAR(200),
+    updated_by VARCHAR(200),
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    candidate_no VARCHAR(40) NOT NULL,
+    name VARCHAR(100) NOT NULL,
+    gender VARCHAR(10) CHECK (gender IN ('M', 'F', 'UNKNOWN')),
+    birth_date DATETIME,
+    phone VARCHAR(40) NOT NULL,
+    email VARCHAR(120),
+    highest_education VARCHAR(40),
+    current_company VARCHAR(120),
+    current_title VARCHAR(100),
+    years_experience REAL,
+    source_channel VARCHAR(20) NOT NULL CHECK (source_channel IN ('AGENCY', 'REFERRAL', 'JOB_BOARD', 'CAMPUS', 'WALK_IN', 'INTERNAL', 'OTHER')),
+    source_detail VARCHAR(200),
+    referrer_user_id INTEGER,
+    consent_obtained_at DATETIME,
+    consent_reference VARCHAR(200),
+    consent_scope VARCHAR(20) NOT NULL DEFAULT 'CURRENT_ONLY' CHECK (consent_scope IN ('CURRENT_ONLY', 'FUTURE_OK')),
+    recontact_allowed INTEGER NOT NULL DEFAULT 0,
+    opt_out_at DATETIME,
+    candidate_key_hash VARCHAR(64) NOT NULL,
+    retention_until DATETIME NOT NULL,
+    email_key_hash VARCHAR(64),
+    id_card_hash VARCHAR(64),
+    duplicate_of_candidate_id INTEGER,
+    anonymized_at DATETIME,
+    created_at DATETIME,
+    updated_at DATETIME,
+    tenant_id INTEGER NOT NULL DEFAULT 1,
+    uid TEXT(40),
+    UNIQUE (tenant_id, candidate_no),
+    FOREIGN KEY (referrer_user_id) REFERENCES users(id),
+    FOREIGN KEY (duplicate_of_candidate_id) REFERENCES candidates(id)
+)
+
+-- 案例: 平台级案例头（问题 / 风险 / 事件 → 责任方 → 处置 → 闭环）
+CREATE TABLE IF NOT EXISTS cases (
+    created_at DATETIME,
+    created_by VARCHAR(200),
+    updated_by VARCHAR(200),
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    case_no VARCHAR(40) NOT NULL,
+    case_type_id INTEGER NOT NULL,
+    case_type_code VARCHAR(40) NOT NULL,
+    source_object_type VARCHAR(60) NOT NULL,
+    source_object_id VARCHAR(64) NOT NULL,
+    source_doc_no VARCHAR(40),
+    channel VARCHAR(16) CHECK (channel IN ('PORTAL', 'AGENT', 'IMPORT', 'API')),
+    title VARCHAR(200) NOT NULL,
+    description TEXT,
+    reason_code VARCHAR(40),
+    reason_text TEXT,
+    severity VARCHAR(20) NOT NULL DEFAULT 'minor' CHECK (severity IN ('minor', 'major', 'critical')),
+    confidential INTEGER NOT NULL DEFAULT 0,
+    status VARCHAR(20) NOT NULL DEFAULT 'draft' CHECK (status IN ('draft', 'open', 'in_progress', 'resolved', 'closed', 'cancelled')),
+    stage VARCHAR(40) NOT NULL DEFAULT 'triage',
+    liability_party_type VARCHAR(20) CHECK (liability_party_type IN ('supplier', 'customer', 'carrier', 'internal', 'insurer', 'none')),
+    liability_party_id INTEGER,
+    owner_user_id VARCHAR(64),
+    org_id INTEGER,
+    currency VARCHAR(10),
+    total_qty REAL DEFAULT 0,
+    total_amount REAL DEFAULT 0,
+    detected_at DATETIME NOT NULL,
+    opened_at DATETIME NOT NULL,
+    opened_by VARCHAR(64) NOT NULL,
+    due_at DATETIME,
+    first_response_due_at DATETIME,
+    first_responded_at DATETIME,
+    resolved_at DATETIME,
+    resolved_by VARCHAR(64),
+    closed_at DATETIME,
+    closed_by VARCHAR(64),
+    close_code VARCHAR(40) CHECK (close_code IN ('resolved_no_action', 'accepted', 'repaired', 'scrapped', 'returned', 'other', 'answered', 'transferred', 'no_response', 'resolved', 'compensated', 'escalated', 'submitted', 'guided', 'refused', 'completed', 'cancelled', 'arbitrated')),
+    resolution_note TEXT,
+    root_cause TEXT,
+    containment_summary TEXT,
+    reopen_count INTEGER NOT NULL DEFAULT 0,
+    csat_score INTEGER,
+    csat_comment TEXT,
+    csat_submitted_at DATETIME,
+    parent_case_id INTEGER,
+    external_ref VARCHAR(100),
+    doc_version INTEGER NOT NULL DEFAULT 1,
+    remark VARCHAR(200),
+    updated_at DATETIME,
+    tenant_id INTEGER NOT NULL DEFAULT 1,
+    uid TEXT(40)
+)
+
+-- 钱箱会话: 钱箱会话（开箱、备用金派生快照、实点与应有现金、差异）
+CREATE TABLE IF NOT EXISTS cash_drawer_sessions (
+    created_at DATETIME,
+    created_by VARCHAR(200),
+    updated_by VARCHAR(200),
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    store_id INTEGER NOT NULL,
+    shift_id INTEGER NOT NULL,
+    opened_by_employee_id INTEGER NOT NULL,
+    opened_at DATETIME NOT NULL,
+    opening_float REAL NOT NULL DEFAULT 0,
+    closing_count REAL,
+    expected_cash REAL,
+    status VARCHAR(20) NOT NULL DEFAULT 'open' CHECK (status IN ('open', 'closed')),
+    is_forced_open INTEGER NOT NULL DEFAULT 0,
+    force_reason TEXT,
+    tenant_id INTEGER NOT NULL DEFAULT 1,
+    uid TEXT(40),
+    FOREIGN KEY (store_id) REFERENCES locations(id),
+    FOREIGN KEY (shift_id) REFERENCES store_shifts(id),
+    FOREIGN KEY (opened_by_employee_id) REFERENCES employees(id)
+)
+
+-- 配置实例: 配置实例头（模型版本 / 状态 / hash / 求解上下文）
+CREATE TABLE IF NOT EXISTS configurations (
+    created_at DATETIME,
+    created_by VARCHAR(200),
+    updated_by VARCHAR(200),
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    model_item_id INTEGER NOT NULL,
+    structure_id INTEGER NOT NULL,
+    project_id INTEGER,
+    status VARCHAR(200) NOT NULL DEFAULT 'draft' CHECK (status IN ('draft', 'solved', 'invalid', 'frozen', 'superseded')),
+    config_hash VARCHAR(64),
+    revision INTEGER NOT NULL DEFAULT 1,
+    reused_from_id INTEGER,
+    match_policy_used VARCHAR(200) NOT NULL DEFAULT 'no' CHECK (match_policy_used IN ('no', 'one_time_standard', 'one_time_user_defined')),
+    source_level VARCHAR(200) NOT NULL DEFAULT 'L2' CHECK (source_level IN ('L0', 'L1', 'L2', 'L3')),
+    context_json TEXT,
+    validation_result_json TEXT,
+    solved_at DATETIME,
+    frozen_at DATETIME,
+    variant_item_id INTEGER,
+    tenant_id INTEGER NOT NULL DEFAULT 1,
+    uid TEXT(40),
+    FOREIGN KEY (model_item_id) REFERENCES items(id),
+    FOREIGN KEY (structure_id) REFERENCES item_structures(id),
+    FOREIGN KEY (reused_from_id) REFERENCES configurations(id),
+    FOREIGN KEY (variant_item_id) REFERENCES items(id)
+)
+
+-- 合同条款: 合同条款库（按 clause_code + version_no 版本化）
+CREATE TABLE IF NOT EXISTS contract_clauses (
+    created_at DATETIME,
+    created_by VARCHAR(200),
+    updated_by VARCHAR(200),
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    clause_code VARCHAR(40) NOT NULL,
+    title VARCHAR(200) NOT NULL,
+    category_code VARCHAR(40),
+    body_text TEXT NOT NULL,
+    version_no INTEGER NOT NULL,
+    effective_from DATETIME NOT NULL,
+    effective_to DATETIME,
+    is_mandatory INTEGER NOT NULL DEFAULT 0,
+    status VARCHAR(20) NOT NULL DEFAULT 'draft',
+    tenant_id INTEGER NOT NULL DEFAULT 1,
+    uid TEXT(40)
+)
+
+-- 合同义务: 战略合同义务/里程碑（P2，按类型开关）
+CREATE TABLE IF NOT EXISTS contract_obligations (
+    created_at DATETIME,
+    created_by VARCHAR(200),
+    updated_by VARCHAR(200),
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    contract_id INTEGER NOT NULL,
+    obligation_type VARCHAR(24) NOT NULL,
+    title VARCHAR(240) NOT NULL,
+    due_date DATETIME NOT NULL,
+    amount REAL,
+    responsible_id INTEGER,
+    status VARCHAR(20) NOT NULL DEFAULT 'pending',
+    source_snapshot_id INTEGER,
+    completed_at DATETIME,
+    tenant_id INTEGER NOT NULL DEFAULT 1,
+    uid TEXT(40),
+    FOREIGN KEY (contract_id) REFERENCES contracts(id),
+    FOREIGN KEY (source_snapshot_id) REFERENCES contract_clause_snapshots(id)
+)
+
+-- 合同修订: 战略合同修订单（四类分流）
+CREATE TABLE IF NOT EXISTS contract_revisions (
+    created_at DATETIME,
+    created_by VARCHAR(200),
+    updated_by VARCHAR(200),
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    contract_id INTEGER NOT NULL,
+    revision_type VARCHAR(24) NOT NULL,
+    from_version_id INTEGER,
+    to_version_id INTEGER,
+    payload_json TEXT,
+    reason VARCHAR(400) NOT NULL,
+    effective_date DATETIME NOT NULL,
+    requested_by INTEGER NOT NULL,
+    approved_by INTEGER,
+    approved_at DATETIME,
+    status VARCHAR(20) NOT NULL DEFAULT 'draft',
+    applied_at DATETIME,
+    tenant_id INTEGER NOT NULL DEFAULT 1,
+    uid TEXT(40),
+    FOREIGN KEY (contract_id) REFERENCES contracts(id)
+)
+
+-- 合同模板: 战略合同模板头（版本见 contract_template_version）
+CREATE TABLE IF NOT EXISTS contract_templates (
+    created_at DATETIME,
+    created_by VARCHAR(200),
+    updated_by VARCHAR(200),
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    code VARCHAR(40) NOT NULL,
+    name VARCHAR(120) NOT NULL,
+    contract_type_id INTEGER NOT NULL,
+    status VARCHAR(20) NOT NULL DEFAULT 'draft',
+    current_version_id INTEGER,
+    description TEXT,
+    tenant_id INTEGER NOT NULL DEFAULT 1,
+    uid TEXT(40),
+    UNIQUE (tenant_id, code),
+    FOREIGN KEY (contract_type_id) REFERENCES contract_types(id)
+)
+
+-- 合同模板版本: 战略合同模板版本（正文附件 + 条款清单）
+CREATE TABLE IF NOT EXISTS contract_template_versions (
+    created_at DATETIME,
+    created_by VARCHAR(200),
+    updated_by VARCHAR(200),
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    template_id INTEGER NOT NULL,
+    version_no INTEGER NOT NULL,
+    attachment_id INTEGER NOT NULL,
+    effective_from DATETIME NOT NULL,
+    effective_to DATETIME,
+    status VARCHAR(20) NOT NULL DEFAULT 'draft',
+    published_at DATETIME,
+    published_by INTEGER,
+    tenant_id INTEGER NOT NULL DEFAULT 1,
+    uid TEXT(40),
+    FOREIGN KEY (template_id) REFERENCES contract_templates(id),
+    FOREIGN KEY (attachment_id) REFERENCES attachments(id)
+)
+
+-- 合同版本: 战略合同版本（发布后不可变）
+CREATE TABLE IF NOT EXISTS contract_versions (
+    created_at DATETIME,
+    created_by VARCHAR(200),
+    updated_by VARCHAR(200),
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    contract_id INTEGER NOT NULL,
+    version_no INTEGER NOT NULL,
+    revision_id INTEGER,
+    status VARCHAR(20) NOT NULL DEFAULT 'draft',
+    effective_from DATETIME NOT NULL,
+    effective_to DATETIME,
+    main_attachment_id INTEGER NOT NULL,
+    content_hash VARCHAR(64) NOT NULL,
+    rule_snapshot TEXT,
+    change_summary VARCHAR(400),
+    published_at DATETIME,
+    published_by INTEGER,
+    signed_at DATETIME,
+    tenant_id INTEGER NOT NULL DEFAULT 1,
+    uid TEXT(40),
+    FOREIGN KEY (contract_id) REFERENCES contracts(id),
+    FOREIGN KEY (main_attachment_id) REFERENCES attachments(id)
+)
+
+-- 销售发票: 销售发票头（行见 customer_invoice_line，期次见 customer_invoice_schedule）
+CREATE TABLE IF NOT EXISTS customer_invoices (
+    created_by VARCHAR(200),
+    updated_by VARCHAR(200),
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    invoice_no VARCHAR(30) NOT NULL,
+    document_type_id INTEGER NOT NULL,
+    document_category VARCHAR(20) NOT NULL DEFAULT 'invoice' CHECK (document_category IN ('invoice', 'credit_memo', 'debit_memo', 'cancellation')),
+    direction INTEGER NOT NULL DEFAULT 1,
+    invoice_date DATETIME NOT NULL,
+    posting_date DATETIME,
+    status VARCHAR(200) NOT NULL DEFAULT 'draft' CHECK (status IN ('draft', 'submitted', 'posted', 'cancelled', 'reversed')),
+    customer_account_id INTEGER NOT NULL,
+    bill_to_account_id INTEGER,
+    payer_account_id INTEGER,
+    bill_to_address_text VARCHAR(512),
+    tax_registration_no VARCHAR(64),
+    currency_id INTEGER NOT NULL,
+    exchange_rate REAL,
+    exchange_rate_type VARCHAR(20),
+    exchange_rate_date DATETIME,
+    payment_term_id INTEGER,
+    incoterm_code VARCHAR(16),
+    net_amount REAL NOT NULL DEFAULT 0,
+    tax_amount REAL NOT NULL DEFAULT 0,
+    gross_amount REAL NOT NULL DEFAULT 0,
+    billing_pricing_mode VARCHAR(48) NOT NULL DEFAULT 'copy_frozen_redetermine_tax' CHECK (billing_pricing_mode IN ('copy_frozen', 'copy_scale_update', 'copy_reprice_all', 'copy_manual_reprice_rest', 'copy_frozen_redetermine_tax', 'legacy')),
+    pricing_date DATETIME,
+    rounding_diff REAL NOT NULL DEFAULT 0,
+    header_discount_amount REAL NOT NULL DEFAULT 0,
+    header_surcharge_amount REAL NOT NULL DEFAULT 0,
+    org_id INTEGER NOT NULL,
+    sales_org_id INTEGER,
+    project_id INTEGER,
+    reversal_of_invoice_id INTEGER,
+    reversal_reason VARCHAR(256),
+    remark VARCHAR(500),
+    created_at DATETIME,
+    updated_at DATETIME,
+    version INTEGER NOT NULL DEFAULT 0,
+    tenant_id INTEGER NOT NULL DEFAULT 1,
+    uid TEXT(40),
+    FOREIGN KEY (document_type_id) REFERENCES type_definitions(id),
+    FOREIGN KEY (customer_account_id) REFERENCES parties(id),
+    FOREIGN KEY (currency_id) REFERENCES currencies(id),
+    FOREIGN KEY (org_id) REFERENCES orgs(id),
+    FOREIGN KEY (reversal_of_invoice_id) REFERENCES customer_invoices(id)
+)
+
+-- 交付单: 统一交付头（出站 / 入站 / 内部调拨）
+CREATE TABLE IF NOT EXISTS deliveries (
+    created_by VARCHAR(200),
+    updated_by VARCHAR(200),
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    delivery_no VARCHAR(40) NOT NULL,
+    doc_type VARCHAR(32) NOT NULL,
+    direction VARCHAR(10) NOT NULL,
+    document_type_id INTEGER,
+    document_category VARCHAR(20) DEFAULT 'standard',
+    source VARCHAR(20) DEFAULT 'order',
+    staged_at DATETIME,
+    inventory_org_id INTEGER,
+    return_to VARCHAR(20),
+    order_id INTEGER,
+    order_no VARCHAR(40),
+    from_party_id INTEGER,
+    from_location_id INTEGER,
+    supplier_site_id INTEGER,
+    to_party_id INTEGER,
+    to_location_id INTEGER,
+    to_address_text VARCHAR(200),
+    carrier_id INTEGER,
+    carrier_name VARCHAR(80),
+    tracking_no VARCHAR(80),
+    waybill_no VARCHAR(40),
+    asn_no VARCHAR(40),
+    title_transfer_point VARCHAR(16) NOT NULL DEFAULT 'departure',
+    planned_date DATETIME,
+    delivery_slot_id INTEGER,
+    shipped_at DATETIME,
+    arrived_at DATETIME,
+    posted_at DATETIME,
+    posted_out_at DATETIME,
+    posted_in_at DATETIME,
+    pod_ref VARCHAR(200),
+    pod_received_at DATETIME,
+    status VARCHAR(20) NOT NULL DEFAULT 'draft' CHECK (status IN ('draft', 'released', 'shipped', 'arrived', 'posted', 'closed', 'reversed', 'cancelled')),
+    org_id INTEGER,
+    purchase_org_id INTEGER,
+    project_id INTEGER,
+    source_doc_type VARCHAR(32),
+    source_doc_id INTEGER,
+    source_doc_no VARCHAR(40),
+    reversal_of_id INTEGER,
+    reversed_at DATETIME,
+    reversal_reason VARCHAR(200),
+    reason_code VARCHAR(32),
+    received_by VARCHAR(40),
+    linked_delivery_id INTEGER,
+    released_at DATETIME,
+    closed_at DATETIME,
+    cancelled_at DATETIME,
+    doc_version INTEGER NOT NULL DEFAULT 0,
+    dispatch_source VARCHAR(20),
+    shipped_by VARCHAR(40),
+    transit_mode VARCHAR(16) NOT NULL DEFAULT 'none',
+    transit_location_id INTEGER,
+    transit_org_id INTEGER,
+    chargeable_weight REAL,
+    trip_count INTEGER,
+    estimated_freight_amount REAL,
+    reopen_of_id INTEGER,
+    external_system VARCHAR(40),
+    external_ref VARCHAR(80),
+    remark TEXT,
+    created_at DATETIME,
+    updated_at DATETIME,
+    version INTEGER NOT NULL DEFAULT 0,
+    tenant_id INTEGER NOT NULL DEFAULT 1,
+    uid TEXT(40),
+    UNIQUE (tenant_id, delivery_no),
+    FOREIGN KEY (carrier_id) REFERENCES carriers(id)
+)
+
+-- 需求分配: 需求分配行（需求行与执行行之间的数量分配与成本归属）
+CREATE TABLE IF NOT EXISTS demand_allocations (
+    created_by VARCHAR(200),
+    updated_by VARCHAR(200),
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    demand_bo VARCHAR(40) NOT NULL CHECK (demand_bo IN ('requisition', 'service_request', 'sales_order_schedule', 'project_task')),
+    demand_id INTEGER NOT NULL,
+    demand_line_id INTEGER NOT NULL,
+    demand_line_no VARCHAR(10),
+    demand_need_date DATETIME,
+    project_id INTEGER,
+    project_task_id INTEGER,
+    target_bo VARCHAR(40) NOT NULL CHECK (target_bo IN ('purchase_order', 'receipt', 'transfer_order', 'work_order', 'sales_order', 'inventory_issue')),
+    target_id INTEGER NOT NULL,
+    target_line_id INTEGER NOT NULL,
+    target_schedule_id INTEGER,
+    qty REAL NOT NULL,
+    uom_id INTEGER,
+    allocated_amount REAL,
+    cost_center_id INTEGER,
+    expense_account_code VARCHAR(32),
+    asset_category_code VARCHAR(20),
+    charge_basis VARCHAR(20) NOT NULL DEFAULT 'inventory' CHECK (charge_basis IN ('inventory', 'project', 'expense', 'asset')),
+    status VARCHAR(20) NOT NULL DEFAULT 'active' CHECK (status IN ('active', 'reversed')),
+    reversed_at DATETIME,
+    created_at DATETIME,
+    updated_at DATETIME,
+    tenant_id INTEGER NOT NULL DEFAULT 1,
+    uid TEXT(40),
+    FOREIGN KEY (project_id) REFERENCES projects(id),
+    FOREIGN KEY (uom_id) REFERENCES uoms(id)
+)
+
+-- 工程变更明细: 工程变更单明细行（add / modify / remove）
+CREATE TABLE IF NOT EXISTS engineering_change_lines (
+    created_at DATETIME,
+    created_by VARCHAR(200),
+    updated_by VARCHAR(200),
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    change_id INTEGER NOT NULL,
+    line_no INTEGER NOT NULL,
+    line_type VARCHAR(20) NOT NULL CHECK (line_type IN ('add', 'modify', 'remove')),
+    target_structure_id INTEGER NOT NULL,
+    source_structure_id INTEGER,
+    source_structure_line_id INTEGER,
+    structure_line_id INTEGER,
+    component_item_id INTEGER NOT NULL,
+    operation_seq INTEGER,
+    substitute_group_code VARCHAR(40),
+    match_key VARCHAR(120),
+    target_revision VARCHAR(200),
+    source_revision VARCHAR(200),
+    old_qty_per REAL,
+    new_qty_per REAL,
+    old_fixed_qty REAL,
+    new_fixed_qty REAL,
+    old_optional_flag INTEGER,
+    new_optional_flag INTEGER,
+    old_valid_to DATETIME,
+    new_valid_to DATETIME,
+    note TEXT,
+    tenant_id INTEGER NOT NULL DEFAULT 1
+)
+
+-- 现金预支: 员工现金预支主单（审批、支付、核销余额派生）
+CREATE TABLE IF NOT EXISTS expense_advances (
+    created_by VARCHAR(200),
+    updated_by VARCHAR(200),
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    advance_no VARCHAR(40) NOT NULL,
+    document_type_id INTEGER,
+    employee_id INTEGER NOT NULL,
+    request_id INTEGER,
+    org_id INTEGER NOT NULL,
+    amount REAL NOT NULL,
+    currency_id INTEGER NOT NULL,
+    purpose TEXT,
+    expected_settlement_date DATETIME,
+    status VARCHAR(24) NOT NULL DEFAULT 'draft' CHECK (status IN ('draft', 'submitted', 'pending_approval', 'approved', 'rejected', 'paid', 'partially_settled', 'settled', 'cancelled')),
+    settled_amount REAL NOT NULL DEFAULT 0,
+    outstanding_amount REAL NOT NULL DEFAULT 0,
+    paid_at DATETIME,
+    approval_task_id INTEGER,
+    payment_id INTEGER,
+    version INTEGER NOT NULL DEFAULT 0,
+    created_at DATETIME,
+    updated_at DATETIME,
+    tenant_id INTEGER NOT NULL DEFAULT 1,
+    uid TEXT(40),
+    UNIQUE (tenant_id, advance_no),
+    FOREIGN KEY (employee_id) REFERENCES employees(id),
+    FOREIGN KEY (request_id) REFERENCES expense_requests(id),
+    FOREIGN KEY (org_id) REFERENCES orgs(id),
+    FOREIGN KEY (currency_id) REFERENCES currencies(id)
+)
+
+-- 费用预算: 费用预算定义（组织/项目/类别/期间/币种/额度；用量动态派生不落库）
+CREATE TABLE IF NOT EXISTS expense_budgets (
+    created_by VARCHAR(200),
+    updated_by VARCHAR(200),
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    budget_code VARCHAR(32) NOT NULL,
+    name VARCHAR(120) NOT NULL,
+    budget_type VARCHAR(24) NOT NULL DEFAULT 'global' CHECK (budget_type IN ('global', 'legal_entity', 'org', 'project', 'category')),
+    legal_entity_id INTEGER,
+    org_id INTEGER,
+    project_id INTEGER,
+    category_id INTEGER,
+    period_start DATETIME NOT NULL,
+    period_end DATETIME NOT NULL,
+    currency_id INTEGER NOT NULL,
+    budget_amount REAL NOT NULL DEFAULT 0,
+    warning_threshold_pct REAL NOT NULL DEFAULT 80,
+    status VARCHAR(16) NOT NULL DEFAULT 'draft' CHECK (status IN ('draft', 'active', 'closed')),
+    description TEXT,
+    created_at DATETIME,
+    updated_at DATETIME,
+    tenant_id INTEGER NOT NULL DEFAULT 1,
+    uid TEXT(40),
+    UNIQUE (tenant_id, budget_code),
+    FOREIGN KEY (org_id) REFERENCES orgs(id),
+    FOREIGN KEY (project_id) REFERENCES projects(id),
+    FOREIGN KEY (category_id) REFERENCES expense_categories(id),
+    FOREIGN KEY (currency_id) REFERENCES currencies(id)
+)
+
+-- 公司卡流水: 公司卡消费流水（幂等导入、匹配、认领、争议）
+CREATE TABLE IF NOT EXISTS expense_card_transactions (
+    created_by VARCHAR(200),
+    updated_by VARCHAR(200),
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    card_id INTEGER,
+    provider VARCHAR(24) NOT NULL DEFAULT 'other' CHECK (provider IN ('amex', 'visa', 'mastercard', 'other')),
+    transaction_ref VARCHAR(128) NOT NULL,
+    transaction_date DATETIME NOT NULL,
+    posting_date DATETIME,
+    merchant_name VARCHAR(160),
+    original_amount REAL NOT NULL,
+    original_currency_id INTEGER NOT NULL,
+    description VARCHAR(255),
+    status VARCHAR(16) NOT NULL DEFAULT 'imported' CHECK (status IN ('imported', 'matched', 'claimed', 'ignored', 'disputed', 'reversed')),
+    matched_claim_id INTEGER,
+    matched_line_id INTEGER,
+    receipt_attachment_id INTEGER,
+    raw_payload TEXT,
+    imported_at DATETIME,
+    created_at DATETIME,
+    updated_at DATETIME,
+    tenant_id INTEGER NOT NULL DEFAULT 1,
+    uid TEXT(40),
+    FOREIGN KEY (card_id) REFERENCES expense_corporate_cards(id),
+    FOREIGN KEY (original_currency_id) REFERENCES currencies(id),
+    FOREIGN KEY (matched_claim_id) REFERENCES expense_claims(id),
+    FOREIGN KEY (matched_line_id) REFERENCES expense_claim_lines(id)
+)
+
+-- 费用报销单: 员工费用报销单聚合根（表头、冻结政策快照、派生汇总、审批/审计/付款状态）
+CREATE TABLE IF NOT EXISTS expense_claims (
+    created_by VARCHAR(200),
+    updated_by VARCHAR(200),
+    document_type_id INTEGER,
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    claim_no VARCHAR(40) NOT NULL,
+    title VARCHAR(160),
+    requester_employee_id INTEGER NOT NULL,
+    org_id INTEGER NOT NULL,
+    provider_org_id INTEGER,
+    catalog_item_id INTEGER,
+    request_id INTEGER,
+    currency_id INTEGER NOT NULL,
+    policy_id INTEGER,
+    policy_snapshot TEXT,
+    business_purpose TEXT,
+    source VARCHAR(16) NOT NULL DEFAULT 'self' CHECK (source IN ('self', 'proxy', 'agent', 'import')),
+    status VARCHAR(24) NOT NULL DEFAULT 'draft' CHECK (status IN ('draft', 'submitted', 'pending_approval', 'audit_pending', 'approved', 'ready_for_payment', 'paid', 'closed', 'returned', 'rejected', 'withdrawn', 'cancelled')),
+    approval_status VARCHAR(16) NOT NULL DEFAULT 'not_required' CHECK (approval_status IN ('not_required', 'pending', 'approved', 'rejected', 'withdrawn')),
+    audit_status VARCHAR(16) NOT NULL DEFAULT 'pending' CHECK (audit_status IN ('pending', 'in_review', 'completed', 'waived')),
+    total_claimed_amount REAL NOT NULL DEFAULT 0,
+    total_approved_amount REAL NOT NULL DEFAULT 0,
+    total_short_paid_amount REAL NOT NULL DEFAULT 0,
+    employee_payable_amount REAL NOT NULL DEFAULT 0,
+    card_issuer_payable_amount REAL NOT NULL DEFAULT 0,
+    corporate_paid_amount REAL NOT NULL DEFAULT 0,
+    advance_applied_amount REAL NOT NULL DEFAULT 0,
+    net_payable_amount REAL NOT NULL DEFAULT 0,
+    total_paid_amount REAL NOT NULL DEFAULT 0,
+    audit_required INTEGER NOT NULL DEFAULT 0,
+    submitted_at DATETIME,
+    approved_at DATETIME,
+    paid_at DATETIME,
+    closed_at DATETIME,
+    version INTEGER NOT NULL DEFAULT 0,
+    created_at DATETIME,
+    updated_at DATETIME,
+    tenant_id INTEGER NOT NULL DEFAULT 1,
+    uid TEXT(40),
+    UNIQUE (tenant_id, claim_no),
+    FOREIGN KEY (requester_employee_id) REFERENCES employees(id),
+    FOREIGN KEY (org_id) REFERENCES orgs(id),
+    FOREIGN KEY (request_id) REFERENCES expense_requests(id),
+    FOREIGN KEY (currency_id) REFERENCES currencies(id),
+    FOREIGN KEY (policy_id) REFERENCES expense_policies(id)
+)
+
+-- 票据查验记录: 票据验真/查重/归档结果（第三方发票服务适配器落库）
+CREATE TABLE IF NOT EXISTS expense_document_verifications (
+    created_by VARCHAR(200),
+    updated_by VARCHAR(200),
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    attachment_id INTEGER NOT NULL,
+    claim_id INTEGER,
+    line_id INTEGER,
+    document_type VARCHAR(24) NOT NULL DEFAULT 'receipt' CHECK (document_type IN ('vat_invoice', 'e_invoice', 'itinerary', 'train_ticket', 'receipt', 'other')),
+    invoice_code VARCHAR(32),
+    invoice_no VARCHAR(32),
+    invoice_date DATETIME,
+    amount REAL,
+    currency_id INTEGER,
+    document_fingerprint VARCHAR(128),
+    verification_type VARCHAR(24) NOT NULL CHECK (verification_type IN ('authenticity', 'duplicate', 'archive')),
+    provider VARCHAR(32) NOT NULL DEFAULT 'manual',
+    result VARCHAR(16) NOT NULL CHECK (result IN ('passed', 'failed', 'unknown')),
+    result_json TEXT,
+    verified_at DATETIME,
+    note TEXT,
+    created_at DATETIME,
+    updated_at DATETIME,
+    tenant_id INTEGER NOT NULL DEFAULT 1,
+    FOREIGN KEY (claim_id) REFERENCES expense_claims(id),
+    FOREIGN KEY (line_id) REFERENCES expense_claim_lines(id),
+    FOREIGN KEY (currency_id) REFERENCES currencies(id)
+)
+
+-- 报销付款: 报销付款指令与回执（员工 / 发卡行两类收款方）
+CREATE TABLE IF NOT EXISTS expense_payments (
+    created_by VARCHAR(200),
+    updated_by VARCHAR(200),
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    payment_no VARCHAR(40) NOT NULL,
+    claim_id INTEGER,
+    provider_org_id INTEGER,
+    catalog_item_id INTEGER,
+    payee_type VARCHAR(16) NOT NULL CHECK (payee_type IN ('employee', 'card_issuer')),
+    payee_employee_id INTEGER,
+    card_issuer_party_id INTEGER,
+    payment_amount REAL NOT NULL DEFAULT 0,
+    currency_id INTEGER NOT NULL,
+    advance_applied_amount REAL NOT NULL DEFAULT 0,
+    status VARCHAR(16) NOT NULL DEFAULT 'pending' CHECK (status IN ('pending', 'exported', 'paid', 'failed', 'cancelled')),
+    export_batch_no VARCHAR(64),
+    exported_at DATETIME,
+    paid_at DATETIME,
+    payment_reference VARCHAR(128),
+    bank_account_snapshot TEXT,
+    created_at DATETIME,
+    updated_at DATETIME,
+    tenant_id INTEGER NOT NULL DEFAULT 1,
+    uid TEXT(40),
+    UNIQUE (tenant_id, payment_no),
+    FOREIGN KEY (claim_id) REFERENCES expense_claims(id),
+    FOREIGN KEY (payee_employee_id) REFERENCES employees(id),
+    FOREIGN KEY (card_issuer_party_id) REFERENCES parties(id),
+    FOREIGN KEY (currency_id) REFERENCES currencies(id)
+)
+
+-- 费用政策: 费用政策头（按 scope + 生效期匹配，规则由 expense_policy_rule 承载）
+CREATE TABLE IF NOT EXISTS expense_policies (
+    created_by VARCHAR(200),
+    updated_by VARCHAR(200),
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    code VARCHAR(32) NOT NULL,
+    name VARCHAR(120) NOT NULL,
+    scope_type VARCHAR(24) NOT NULL DEFAULT 'global' CHECK (scope_type IN ('global', 'legal_entity', 'org', 'position')),
+    scope_id INTEGER,
+    org_id INTEGER,
+    position_id INTEGER,
+    currency_id INTEGER,
+    effective_from DATETIME NOT NULL,
+    effective_to DATETIME,
+    status VARCHAR(16) NOT NULL DEFAULT 'draft' CHECK (status IN ('draft', 'active', 'retired')),
+    audit_required INTEGER NOT NULL DEFAULT 0,
+    receipt_threshold_amount REAL,
+    description TEXT,
+    created_at DATETIME,
+    updated_at DATETIME,
+    tenant_id INTEGER NOT NULL DEFAULT 1,
+    UNIQUE (tenant_id, code),
+    FOREIGN KEY (org_id) REFERENCES orgs(id),
+    FOREIGN KEY (position_id) REFERENCES position(id),
+    FOREIGN KEY (currency_id) REFERENCES currencies(id)
+)
+
+-- 事前申请: 事前申请/差旅授权（预审批与关联报销）
+CREATE TABLE IF NOT EXISTS expense_requests (
+    created_by VARCHAR(200),
+    updated_by VARCHAR(200),
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    request_no VARCHAR(40) NOT NULL,
+    document_type_id INTEGER,
+    title VARCHAR(200) NOT NULL,
+    purpose TEXT,
+    destination VARCHAR(160),
+    start_date DATETIME,
+    end_date DATETIME,
+    estimated_amount REAL NOT NULL DEFAULT 0,
+    currency_id INTEGER NOT NULL,
+    requester_employee_id INTEGER NOT NULL,
+    org_id INTEGER NOT NULL,
+    project_id INTEGER,
+    cost_owner_org_id INTEGER,
+    status VARCHAR(24) NOT NULL DEFAULT 'draft' CHECK (status IN ('draft', 'submitted', 'pending_approval', 'approved', 'rejected', 'withdrawn', 'closed', 'cancelled')),
+    policy_snapshot TEXT,
+    check_result TEXT,
+    approval_task_id INTEGER,
+    submitted_at DATETIME,
+    approved_at DATETIME,
+    version INTEGER NOT NULL DEFAULT 0,
+    created_at DATETIME,
+    updated_at DATETIME,
+    tenant_id INTEGER NOT NULL DEFAULT 1,
+    uid TEXT(40),
+    UNIQUE (tenant_id, request_no),
+    FOREIGN KEY (requester_employee_id) REFERENCES employees(id),
+    FOREIGN KEY (org_id) REFERENCES orgs(id),
+    FOREIGN KEY (currency_id) REFERENCES currencies(id),
+    FOREIGN KEY (project_id) REFERENCES projects(id)
+)
+
+-- 运费结算单: 运费结算单（承运商计费 / 发票匹配锚点）
+CREATE TABLE IF NOT EXISTS freight_orders (
+    created_by VARCHAR(200),
+    updated_by VARCHAR(200),
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    freight_no VARCHAR(40) NOT NULL,
+    org_id INTEGER,
+    carrier_id INTEGER,
+    carrier_party_id INTEGER,
+    carrier_name VARCHAR(120),
+    delivery_id INTEGER,
+    currency_id INTEGER,
+    freight_date DATETIME,
+    chargeable_weight REAL,
+    trip_count INTEGER,
+    total_amount REAL NOT NULL DEFAULT 0,
+    status VARCHAR(20) NOT NULL DEFAULT 'draft' CHECK (status IN ('draft', 'rated', 'invoiced', 'closed')),
+    rated_at DATETIME,
+    invoiced_at DATETIME,
+    closed_at DATETIME,
+    remark VARCHAR(500),
+    created_at DATETIME,
+    updated_at DATETIME,
+    tenant_id INTEGER NOT NULL DEFAULT 1,
+    uid TEXT(40),
+    UNIQUE (tenant_id, freight_no),
+    FOREIGN KEY (org_id) REFERENCES orgs(id),
+    FOREIGN KEY (delivery_id) REFERENCES deliveries(id),
+    FOREIGN KEY (carrier_id) REFERENCES carriers(id),
+    FOREIGN KEY (carrier_party_id) REFERENCES parties(id),
+    FOREIGN KEY (currency_id) REFERENCES currencies(id)
+)
+
+-- 提货单: 履约单 1:1 提货头（一次性提货码 + 授权代提 + 提货时段）
+CREATE TABLE IF NOT EXISTS fulfillment_pickups (
+    created_by VARCHAR(200),
+    updated_by VARCHAR(200),
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    fulfillment_order_id INTEGER NOT NULL,
+    pickup_code VARCHAR(40) NOT NULL,
+    pickup_mode VARCHAR(20) NOT NULL DEFAULT 'in_store' CHECK (pickup_mode IN ('in_store', 'curbside', 'locker')),
+    pickup_location_id INTEGER,
+    authorized_pickup_name VARCHAR(60),
+    authorized_pickup_phone VARCHAR(30),
+    ready_at DATETIME,
+    pickup_expires_at DATETIME,
+    picked_up_at DATETIME,
+    pickup_operator_id VARCHAR(60),
+    status VARCHAR(20) NOT NULL DEFAULT 'pending' CHECK (status IN ('pending', 'ready', 'completed', 'expired', 'cancelled')),
+    created_at DATETIME,
+    updated_at DATETIME,
+    tenant_id INTEGER NOT NULL DEFAULT 1,
+    uid TEXT(40),
+    UNIQUE (tenant_id, pickup_code),
+    FOREIGN KEY (fulfillment_order_id) REFERENCES fulfillment_orders(id),
+    FOREIGN KEY (pickup_location_id) REFERENCES locations(id)
+)
+
+-- 外派主记录: 全球外派主记录（短期派驻 / 长期派遣 / 本地化 / 通勤；关联 home/host 两段雇佣）
+CREATE TABLE IF NOT EXISTS global_assignments (
+    created_by VARCHAR(200),
+    updated_by VARCHAR(200),
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    person_id INTEGER NOT NULL,
+    home_employment_id INTEGER NOT NULL,
+    host_employment_id INTEGER,
+    assignment_type VARCHAR(16) NOT NULL CHECK (assignment_type IN ('short_term', 'long_term', 'localization', 'commuter')),
+    host_legal_entity_id INTEGER NOT NULL,
+    host_country VARCHAR(3) NOT NULL,
+    host_org_id INTEGER,
+    host_position_id INTEGER,
+    start_date DATETIME NOT NULL,
+    expected_end_date DATETIME,
+    actual_end_date DATETIME,
+    status VARCHAR(16) NOT NULL DEFAULT 'draft' CHECK (status IN ('draft', 'pending_approval', 'approved', 'pending_start', 'active', 'pending_return', 'completed', 'rejected', 'cancelled', 'failed', 'extended')),
+    headcount_treatment VARCHAR(16) NOT NULL DEFAULT 'home_only' CHECK (headcount_treatment IN ('home_only', 'host_only', 'split', 'excluded')),
+    is_keep_home_payroll INTEGER DEFAULT 1,
+    currency_code VARCHAR(3),
+    policy_ref VARCHAR(128),
+    is_tax_equalization INTEGER DEFAULT 0,
+    is_shadow_payroll INTEGER DEFAULT 0,
+    created_at DATETIME,
+    updated_at DATETIME,
+    tenant_id INTEGER NOT NULL DEFAULT 1,
+    uid TEXT(40)
+)
+
+-- 包装容器: 包装容器（HU/LPN）——托盘、箱、料箱的当前状态与内容归属
+CREATE TABLE IF NOT EXISTS handling_units (
+    created_by VARCHAR(200),
+    updated_by VARCHAR(200),
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    hu_no VARCHAR(40) NOT NULL,
+    hu_type VARCHAR(20) NOT NULL DEFAULT 'carton' CHECK (hu_type IN ('pallet', 'carton', 'bin', 'container', 'other')),
+    container_type_id INTEGER,
+    packaging_item_id INTEGER,
+    org_id INTEGER NOT NULL,
+    location_id INTEGER,
+    parent_hu_id INTEGER,
+    root_hu_id INTEGER,
+    status VARCHAR(20) NOT NULL DEFAULT 'open' CHECK (status IN ('planned', 'open', 'sealed', 'in_transit', 'shipped', 'void')),
+    is_reusable INTEGER DEFAULT 0,
+    cycle_no INTEGER DEFAULT 1,
+    sealed_at DATETIME,
+    shipped_at DATETIME,
+    voided_at DATETIME,
+    gross_weight REAL,
+    tare_weight REAL,
+    net_weight REAL,
+    volume REAL,
+    uom_id INTEGER,
+    source_doc_type VARCHAR(50),
+    source_doc_id INTEGER,
+    remark VARCHAR(255),
+    delivery_id INTEGER,
+    tracking_no VARCHAR(64),
+    carrier_name VARCHAR(80),
+    created_at DATETIME,
+    updated_at DATETIME,
+    tenant_id INTEGER NOT NULL DEFAULT 1,
+    uid TEXT(40),
+    FOREIGN KEY (org_id) REFERENCES orgs(id),
+    FOREIGN KEY (location_id) REFERENCES locations(id),
+    FOREIGN KEY (packaging_item_id) REFERENCES items(id),
+    FOREIGN KEY (container_type_id) REFERENCES container_types(id),
+    FOREIGN KEY (parent_hu_id) REFERENCES handling_units(id)
+)
+
+-- 面试: 面试轮次（主面试官汇总评分 + 改期计数 + 取消原因）
+CREATE TABLE IF NOT EXISTS interviews (
+    created_by VARCHAR(200),
+    updated_by VARCHAR(200),
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    application_id INTEGER NOT NULL,
+    org_unit_id INTEGER NOT NULL,
+    round_no INTEGER NOT NULL,
+    mode VARCHAR(20) NOT NULL DEFAULT 'ONSITE' CHECK (mode IN ('VIDEO', 'ONSITE', 'PHONE')),
+    scheduled_start DATETIME NOT NULL,
+    scheduled_end DATETIME NOT NULL,
+    interviewer_id INTEGER NOT NULL,
+    status VARCHAR(20) NOT NULL DEFAULT 'SCHEDULED' CHECK (status IN ('SCHEDULED', 'COMPLETED', 'CANCELLED', 'NO_SHOW')),
+    score INTEGER,
+    recommendation VARCHAR(20) CHECK (recommendation IN ('STRONG_YES', 'YES', 'NO', 'STRONG_NO')),
+    feedback TEXT,
+    submitted_at DATETIME,
+    location VARCHAR(200),
+    cancel_reason_code VARCHAR(30) CHECK (cancel_reason_code IN ('CANDIDATE_REQUEST', 'INTERVIEWER_UNAVAILABLE', 'SCHEDULE_CONFLICT', 'POSITION_CHANGED', 'OTHER')),
+    reschedule_count INTEGER NOT NULL DEFAULT 0,
+    created_at DATETIME,
+    updated_at DATETIME,
+    tenant_id INTEGER NOT NULL DEFAULT 1,
+    uid TEXT(40),
+    FOREIGN KEY (application_id) REFERENCES job_applications(id),
+    FOREIGN KEY (org_unit_id) REFERENCES orgs(id),
+    FOREIGN KEY (interviewer_id) REFERENCES users(id)
+)
+
+-- 库存预留: 库存预留与 ATP 占用（需求节点 × 库存段 × 硬软钉）
+CREATE TABLE IF NOT EXISTS inventory_reservations (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    reservation_no VARCHAR(32) NOT NULL,
+    org_id INTEGER NOT NULL,
+    item_id INTEGER NOT NULL,
+    uom_id INTEGER NOT NULL,
+    demand_object_type VARCHAR(30) NOT NULL CHECK (demand_object_type IN ('sales_order_line', 'project_task', 'work_order', 'service_order', 'forecast', 'sales_order_schedule', 'fulfillment_line', 'stock_display', 'stock_safety', 'quality_hold')),
+    demand_object_id INTEGER NOT NULL,
+    demand_line_id INTEGER NOT NULL DEFAULT 0,
+    location_id INTEGER,
+    batch_id INTEGER,
+    stock_segment_type VARCHAR(20) NOT NULL DEFAULT 'owned' CHECK (stock_segment_type IN ('owned', 'project_task', 'sales_order_line', 'supplier_consignment', 'customer_owned')),
+    project_id INTEGER NOT NULL DEFAULT 0,
+    project_task_id INTEGER NOT NULL DEFAULT 0,
+    sales_order_line_id INTEGER NOT NULL DEFAULT 0,
+    owner_party_id INTEGER NOT NULL DEFAULT 0,
+    qty_reserved REAL NOT NULL,
+    qty_fulfilled REAL NOT NULL DEFAULT 0,
+    peg_type VARCHAR(10) NOT NULL DEFAULT 'soft' CHECK (peg_type IN ('hard', 'soft')),
+    status VARCHAR(20) NOT NULL DEFAULT 'open' CHECK (status IN ('open', 'partially_fulfilled', 'fulfilled', 'closed', 'cancelled', 'expired')),
+    valid_from DATETIME,
+    valid_to DATETIME,
+    source_doc_type VARCHAR(50),
+    source_doc_id INTEGER,
+    source_line_id INTEGER,
+    reservation_key VARCHAR(200) NOT NULL,
+    remark VARCHAR(255),
+    created_by VARCHAR(200),
+    created_at DATETIME,
+    updated_by VARCHAR(200),
+    updated_at DATETIME,
+    wave_line_id INTEGER,
+    tenant_id INTEGER NOT NULL DEFAULT 1,
+    uid TEXT(40),
+    UNIQUE (tenant_id, reservation_no),
+    FOREIGN KEY (org_id) REFERENCES orgs(id),
+    FOREIGN KEY (item_id) REFERENCES items(id),
+    FOREIGN KEY (uom_id) REFERENCES uoms(id),
+    FOREIGN KEY (location_id) REFERENCES locations(id),
+    FOREIGN KEY (batch_id) REFERENCES batches(id)
+)
+
+-- 物料: 物料主数据（foundation 物料锚）
+CREATE TABLE IF NOT EXISTS items (
+    created_by VARCHAR(200),
+    updated_by VARCHAR(200),
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    code VARCHAR(40) NOT NULL,
+    name VARCHAR(120) NOT NULL,
+    spec VARCHAR(120),
+    description TEXT,
+    item_type VARCHAR(200) NOT NULL DEFAULT 'goods' CHECK (item_type IN ('goods', 'service')),
+    inspection_required INTEGER NOT NULL DEFAULT 0,
+    billing_method_default VARCHAR(30) CHECK (billing_method_default IN ('fixed_price', 'time_and_material', 'milestone')),
+    required_resource_type VARCHAR(30) CHECK (required_resource_type IN ('technician', 'engineer', 'consultant')),
+    standard_duration REAL,
+    duration_type VARCHAR(10) CHECK (duration_type IN ('hour', 'day', 'week')),
+    is_field_service INTEGER DEFAULT 0,
+    structure_role VARCHAR(20) NOT NULL DEFAULT 'none' CHECK (structure_role IN ('none', 'model', 'option_class')),
+    config_match_policy VARCHAR(30) NOT NULL DEFAULT 'no' CHECK (config_match_policy IN ('no', 'one_time_standard', 'one_time_user_defined')),
+    config_materialize_policy VARCHAR(20) NOT NULL DEFAULT 'off' CHECK (config_materialize_policy IN ('off', 'manual', 'auto')),
+    variant_of_item_id INTEGER,
+    variant_config_hash VARCHAR(64),
+    item_group_id INTEGER NOT NULL,
+    tax_classification_id INTEGER,
+    base_uom INTEGER NOT NULL,
+    sales_uom INTEGER,
+    purchase_uom_id INTEGER,
+    min_order_qty REAL,
+    order_multiple REAL,
+    is_weighted INTEGER NOT NULL DEFAULT 0,
+    net_weight REAL,
+    gross_weight REAL,
+    serial_tracked INTEGER DEFAULT 0,
+    require_on_receipt INTEGER DEFAULT 0,
+    require_on_issue INTEGER DEFAULT 0,
+    batch_tracked INTEGER NOT NULL DEFAULT 0,
+    shelf_life_days INTEGER,
+    near_expiry_days INTEGER,
+    min_remaining_shelf_life_days INTEGER,
+    is_returnable INTEGER NOT NULL DEFAULT 1,
+    storage_condition_id INTEGER,
+    abc_class VARCHAR(200) CHECK (abc_class IN ('A', 'B', 'C')),
+    volume REAL,
+    so_segment_enabled INTEGER NOT NULL DEFAULT 0,
+    consignment_enabled INTEGER NOT NULL DEFAULT 0,
+    hard_peg_default INTEGER NOT NULL DEFAULT 0,
+    valuation_relevant INTEGER NOT NULL DEFAULT 1,
+    allow_unordered_receipt INTEGER NOT NULL DEFAULT 0,
+    asset_managed INTEGER NOT NULL DEFAULT 0,
+    asset_category_code VARCHAR(40),
+    requires_installation INTEGER NOT NULL DEFAULT 0,
+    maintainable INTEGER NOT NULL DEFAULT 0,
+    barcode VARCHAR(30),
+    style_code VARCHAR(40),
+    status VARCHAR(200) NOT NULL DEFAULT 'draft' CHECK (status IN ('draft', 'active', 'frozen', 'inactive')),
+    revision_no INTEGER NOT NULL DEFAULT 1,
+    created_at DATETIME,
+    tenant_id INTEGER NOT NULL DEFAULT 1,
+    uid TEXT(40),
+    UNIQUE (tenant_id, code),
+    FOREIGN KEY (item_group_id) REFERENCES item_groups(id),
+    FOREIGN KEY (base_uom) REFERENCES uoms(id),
+    FOREIGN KEY (sales_uom) REFERENCES uoms(id),
+    FOREIGN KEY (tax_classification_id) REFERENCES tax_classifications(id),
+    FOREIGN KEY (storage_condition_id) REFERENCES storage_conditions(id)
+)
+
+-- 外派文书: 外派行政文书（派遣函 / 任职函 / 完税证明 / 许可回执；不含签证与许可证件本身）
+CREATE TABLE IF NOT EXISTS mobility_documents (
+    created_by VARCHAR(200),
+    updated_by VARCHAR(200),
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    global_assignment_id INTEGER NOT NULL,
+    doc_type VARCHAR(16) NOT NULL CHECK (doc_type IN ('secondment_letter', 'assignment_letter', 'tax_clearance', 'permit_receipt')),
+    country_code VARCHAR(3),
+    doc_no VARCHAR(128),
+    issue_date DATETIME,
+    expiry_date DATETIME,
+    status VARCHAR(16) NOT NULL DEFAULT 'pending' CHECK (status IN ('pending', 'valid', 'expiring', 'expired', 'rejected')),
+    created_at DATETIME,
+    updated_at DATETIME,
+    tenant_id INTEGER NOT NULL DEFAULT 1,
+    uid TEXT(40)
+)
+
+-- Offer: 录用通知（Offer 审批/签发/接受/拒绝/过期/撤回 + 修订版本链）
+CREATE TABLE IF NOT EXISTS offers (
+    created_by VARCHAR(200),
+    updated_by VARCHAR(200),
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    offer_no VARCHAR(40) NOT NULL,
+    application_id INTEGER NOT NULL,
+    candidate_id INTEGER NOT NULL,
+    position_id INTEGER NOT NULL,
+    org_unit_id INTEGER NOT NULL,
+    legal_entity_id INTEGER,
+    employment_type VARCHAR(20) NOT NULL DEFAULT 'full_time' CHECK (employment_type IN ('full_time', 'part_time', 'intern', 'contractor', 'dispatch')),
+    probation_months INTEGER NOT NULL DEFAULT 3,
+    proposed_start_date DATETIME NOT NULL,
+    base_salary REAL NOT NULL,
+    currency_id INTEGER NOT NULL,
+    status VARCHAR(20) NOT NULL DEFAULT 'DRAFT' CHECK (status IN ('DRAFT', 'PENDING_APPROVAL', 'ISSUED', 'ACCEPTED', 'DECLINED', 'EXPIRED', 'WITHDRAWN')),
+    current_revision_no INTEGER NOT NULL DEFAULT 1,
+    expires_on DATETIME NOT NULL,
+    template_code VARCHAR(40),
+    issued_at DATETIME,
+    responded_at DATETIME,
+    responded_via VARCHAR(20) DEFAULT 'OFFLINE' CHECK (responded_via IN ('EMAIL', 'PHONE', 'OFFLINE')),
+    decline_reason_code VARCHAR(30) CHECK (decline_reason_code IN ('SALARY_MISMATCH', 'LOCATION_MISMATCH', 'COMPETING_OFFER', 'START_DATE_CONFLICT', 'CANDIDATE_WITHDREW', 'OTHER')),
+    decline_reason_note VARCHAR(500),
+    withdraw_reason_code VARCHAR(30) CHECK (withdraw_reason_code IN ('HEADCOUNT_REVOKED', 'BUDGET_CUT', 'POSITION_CLOSED', 'PROCESS_ERROR', 'OTHER')),
+    hire_employee_id INTEGER,
+    version INTEGER NOT NULL DEFAULT 1,
+    created_at DATETIME,
+    updated_at DATETIME,
+    tenant_id INTEGER NOT NULL DEFAULT 1,
+    uid TEXT(40),
+    UNIQUE (tenant_id, offer_no),
+    FOREIGN KEY (application_id) REFERENCES job_applications(id),
+    FOREIGN KEY (candidate_id) REFERENCES candidates(id),
+    FOREIGN KEY (position_id) REFERENCES position(id),
+    FOREIGN KEY (org_unit_id) REFERENCES orgs(id),
+    FOREIGN KEY (currency_id) REFERENCES currencies(id),
+    FOREIGN KEY (hire_employee_id) REFERENCES employees(id)
+)
+
+-- 加班申请: 加班申请单（日期、申请时长、加班类型、事由、补偿方式、审批状态）
+CREATE TABLE IF NOT EXISTS overtime_requests (
+    created_by VARCHAR(200),
+    updated_by VARCHAR(200),
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    employee_id INTEGER NOT NULL,
+    work_date DATETIME NOT NULL,
+    planned_minutes INTEGER NOT NULL,
+    ot_type VARCHAR(16) NOT NULL CHECK (ot_type IN ('WEEKDAY', 'REST_DAY', 'HOLIDAY')),
+    comp_type VARCHAR(16) NOT NULL DEFAULT 'PAY' CHECK (comp_type IN ('PAY', 'COMP_TIME')),
+    reason VARCHAR(500),
+    org_id INTEGER,
+    status VARCHAR(16) NOT NULL CHECK (status IN ('draft', 'submitted', 'approved', 'rejected', 'cancelled')),
+    created_at DATETIME,
+    updated_at DATETIME,
+    tenant_id INTEGER NOT NULL DEFAULT 1,
+    uid TEXT(40),
+    FOREIGN KEY (employee_id) REFERENCES employees(id),
+    FOREIGN KEY (org_id) REFERENCES orgs(id)
+)
+
+-- 薪资周期: 薪资周期（发薪周期区间、发薪日与锁定/导出状态机）
+CREATE TABLE IF NOT EXISTS payroll_periods (
+    created_by VARCHAR(200),
+    updated_by VARCHAR(200),
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    period_code VARCHAR(40) NOT NULL,
+    pay_frequency VARCHAR(16) NOT NULL DEFAULT 'MONTHLY' CHECK (pay_frequency IN ('MONTHLY', 'SEMI_MONTHLY', 'BIWEEKLY', 'WEEKLY', 'HOURLY')),
+    period_start DATETIME NOT NULL,
+    period_end DATETIME NOT NULL,
+    pay_date DATETIME,
+    org_id INTEGER,
+    status VARCHAR(16) NOT NULL DEFAULT 'OPEN' CHECK (status IN ('OPEN', 'LOCKED', 'EXPORTED', 'CLOSED')),
+    closed_at DATETIME,
+    exported_at DATETIME,
+    created_at DATETIME,
+    updated_at DATETIME,
+    tenant_id INTEGER NOT NULL DEFAULT 1,
+    uid TEXT(40),
+    FOREIGN KEY (org_id) REFERENCES orgs(id)
+)
+
+-- 薪资结果批次: 外部薪资系统结果回传批次（对账、发布与撤销的状态机头）
+CREATE TABLE IF NOT EXISTS payroll_result_batches (
+    created_by VARCHAR(200),
+    updated_by VARCHAR(200),
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    code VARCHAR(40) NOT NULL,
+    payroll_period_id INTEGER NOT NULL,
+    source_system VARCHAR(20) NOT NULL CHECK (source_system IN ('GENERIC_CSV', 'SAP_HCM', 'WORKDAY', 'YONYOU', 'KINGDEE')),
+    source_batch_no VARCHAR(64) NOT NULL,
+    attendance_payroll_input_id INTEGER,
+    currency_id INTEGER NOT NULL,
+    employee_count INTEGER NOT NULL DEFAULT 0,
+    gross_total REAL NOT NULL DEFAULT 0,
+    deduction_total REAL NOT NULL DEFAULT 0,
+    net_total REAL NOT NULL DEFAULT 0,
+    status VARCHAR(16) NOT NULL DEFAULT 'IMPORTED' CHECK (status IN ('IMPORTED', 'RECONCILED', 'PUBLISHED', 'REVOKED')),
+    reconcile_summary_json TEXT,
+    override_reason VARCHAR(200),
+    source_file_hash VARCHAR(64),
+    imported_at DATETIME NOT NULL,
+    published_at DATETIME,
+    org_id INTEGER,
+    created_at DATETIME,
+    updated_at DATETIME,
+    tenant_id INTEGER NOT NULL DEFAULT 1,
+    uid TEXT(40),
+    FOREIGN KEY (payroll_period_id) REFERENCES payroll_periods(id),
+    FOREIGN KEY (attendance_payroll_input_id) REFERENCES attendance_payroll_inputs(id),
+    FOREIGN KEY (currency_id) REFERENCES currencies(id),
+    FOREIGN KEY (org_id) REFERENCES orgs(id)
+)
+
+-- 工资条: 员工工资条发布快照（周期/币种/三额快照，批次状态投影）
+CREATE TABLE IF NOT EXISTS payslips (
+    created_by VARCHAR(200),
+    updated_by VARCHAR(200),
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    batch_id INTEGER NOT NULL,
+    employee_id INTEGER NOT NULL,
+    period_code VARCHAR(40) NOT NULL,
+    period_start DATETIME NOT NULL,
+    period_end DATETIME NOT NULL,
+    currency VARCHAR(3) NOT NULL,
+    gross_amount REAL NOT NULL DEFAULT 0,
+    deduction_amount REAL NOT NULL DEFAULT 0,
+    net_amount REAL NOT NULL DEFAULT 0,
+    status VARCHAR(16) NOT NULL DEFAULT 'PUBLISHED' CHECK (status IN ('PUBLISHED', 'REVOKED')),
+    published_at DATETIME NOT NULL,
+    org_id INTEGER,
+    created_at DATETIME,
+    updated_at DATETIME,
+    tenant_id INTEGER NOT NULL DEFAULT 1,
+    uid TEXT(40),
+    FOREIGN KEY (batch_id) REFERENCES payroll_result_batches(id),
+    FOREIGN KEY (employee_id) REFERENCES employees(id),
+    FOREIGN KEY (org_id) REFERENCES orgs(id)
+)
+
+-- 评估模板: 绩效评估模板（量表 + 计分方式 + 流程开关）
+CREATE TABLE IF NOT EXISTS performance_templates (
+    created_by VARCHAR(200),
+    updated_by VARCHAR(200),
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    code VARCHAR(40) NOT NULL,
+    name VARCHAR(120) NOT NULL,
+    description TEXT,
+    template_type VARCHAR(20) NOT NULL CHECK (template_type IN ('ANNUAL', 'SEMI_ANNUAL', 'QUARTERLY', 'PROBATION', 'PROJECT', 'CUSTOM')),
+    scale_id INTEGER NOT NULL,
+    calc_method VARCHAR(20) NOT NULL DEFAULT 'WEIGHTED_AVERAGE' CHECK (calc_method IN ('WEIGHTED_AVERAGE', 'MANUAL')),
+    is_self_eval_enabled INTEGER NOT NULL DEFAULT 1,
+    is_participant_enabled INTEGER NOT NULL DEFAULT 0,
+    is_approval_required INTEGER NOT NULL DEFAULT 0,
+    is_employee_ack_required INTEGER NOT NULL DEFAULT 1,
+    status VARCHAR(20) NOT NULL DEFAULT 'DRAFT' CHECK (status IN ('DRAFT', 'ACTIVE', 'ARCHIVED')),
+    created_at DATETIME,
+    updated_at DATETIME,
+    tenant_id INTEGER NOT NULL DEFAULT 1,
+    uid TEXT(40),
+    FOREIGN KEY (scale_id) REFERENCES rating_scales(id)
+)
+
+-- 人员文档: 自然人通用证明性文书（可配置类型 + 附件引用）
+CREATE TABLE IF NOT EXISTS person_documents (
+    created_by VARCHAR(200),
+    updated_by VARCHAR(200),
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    person_id INTEGER NOT NULL,
+    document_type_code VARCHAR(64) NOT NULL,
+    document_no VARCHAR(128),
+    issue_date DATETIME,
+    expiry_date DATETIME,
+    issuing_authority VARCHAR(200),
+    document_ref VARCHAR(512) NOT NULL,
+    status VARCHAR(16) DEFAULT 'active' CHECK (status IN ('draft', 'active', 'expired', 'revoked')),
+    approval_instance_id INTEGER,
+    is_sensitive INTEGER DEFAULT 0,
+    verify_code VARCHAR(32),
+    template_code VARCHAR(64),
+    source_request_id INTEGER,
+    issued_for_purpose VARCHAR(64),
+    created_at DATETIME,
+    updated_at DATETIME,
+    tenant_id INTEGER NOT NULL DEFAULT 1,
+    uid TEXT(40),
+    UNIQUE (tenant_id, source_request_id)
+)
+
+-- 人员证件: 自然人专用证件（加密存储 + 到期管理）
+CREATE TABLE IF NOT EXISTS person_identifications (
+    created_by VARCHAR(200),
+    updated_by VARCHAR(200),
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    person_id INTEGER NOT NULL,
+    id_type VARCHAR(32) NOT NULL CHECK (id_type IN ('national_id', 'passport', 'driver_license', 'work_permit', 'residence_permit', 'visa')),
+    id_number_encrypted TEXT NOT NULL,
+    id_number_hash VARCHAR(64) NOT NULL,
+    id_number_last4 VARCHAR(8),
+    issuing_country VARCHAR(3) NOT NULL,
+    issue_date DATETIME NOT NULL,
+    expiry_date DATETIME,
+    issue_place VARCHAR(200),
+    is_multi_entry INTEGER DEFAULT 0,
+    status VARCHAR(16) DEFAULT 'active' CHECK (status IN ('active', 'expired', 'revoked', 'lost')),
+    verified_at DATETIME,
+    verified_by INTEGER,
+    created_at DATETIME,
+    updated_at DATETIME,
+    tenant_id INTEGER NOT NULL DEFAULT 1,
+    uid TEXT(40),
+    UNIQUE (tenant_id, id_number_hash)
+)
+
+-- 计件记录: 计件产量事实（单价快照 + 服务端计算金额；期间计件工资率读时派生）
+CREATE TABLE IF NOT EXISTS piece_rate_records (
+    created_by VARCHAR(200),
+    updated_by VARCHAR(200),
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    employee_id INTEGER NOT NULL,
+    work_date DATETIME NOT NULL,
+    org_id INTEGER,
+    item_id INTEGER,
+    process_code VARCHAR(64),
+    work_order_id INTEGER,
+    work_order_operation_id INTEGER,
+    time_entry_id INTEGER,
+    source_type VARCHAR(16) NOT NULL DEFAULT 'MANUAL' CHECK (source_type IN ('MES', 'WORK_REPORT', 'MANUAL')),
+    origin_key VARCHAR(120) NOT NULL,
+    good_qty REAL NOT NULL,
+    defect_qty REAL NOT NULL DEFAULT 0,
+    unit_price REAL NOT NULL,
+    amount REAL NOT NULL,
+    price_origin VARCHAR(16) NOT NULL DEFAULT 'INPUT' CHECK (price_origin IN ('RULE', 'INPUT')),
+    rule_id INTEGER,
+    rule_version INTEGER,
+    rule_snapshot_json TEXT,
+    minutes INTEGER,
+    status VARCHAR(16) NOT NULL DEFAULT 'DRAFT' CHECK (status IN ('DRAFT', 'CONFIRMED', 'REVERSED')),
+    reversal_of_id INTEGER,
+    retro_of_id INTEGER,
+    created_at DATETIME,
+    updated_at DATETIME,
+    tenant_id INTEGER NOT NULL DEFAULT 1,
+    uid TEXT(40),
+    FOREIGN KEY (employee_id) REFERENCES employees(id),
+    FOREIGN KEY (org_id) REFERENCES orgs(id),
+    FOREIGN KEY (item_id) REFERENCES items(id),
+    FOREIGN KEY (work_order_id) REFERENCES work_orders(id),
+    FOREIGN KEY (work_order_operation_id) REFERENCES work_order_operations(id),
+    FOREIGN KEY (time_entry_id) REFERENCES time_entries(id)
+)
+
+-- 业务流程实例: 业务可见的流程实例（审批、待生效、执行、失败恢复的业务状态机）
+CREATE TABLE IF NOT EXISTS process_instances (
+    created_by VARCHAR(200),
+    updated_by VARCHAR(200),
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    process_no VARCHAR(64) NOT NULL,
+    process_type VARCHAR(24) NOT NULL DEFAULT 'onboarding' CHECK (process_type IN ('onboarding', 'offboarding', 'transfer', 'mobility', 'external_onboarding', 'external_offboarding', 'other')),
+    title VARCHAR(200) NOT NULL,
+    subject_party_id INTEGER,
+    state VARCHAR(24) NOT NULL DEFAULT 'draft' CHECK (state IN ('draft', 'in_progress', 'pending_approval', 'approved', 'approved_waiting', 'processing', 'failed', 'completed', 'rejected', 'withdrawn', 'reactivated', 'corrected', 'reversed')),
+    effective_date DATETIME,
+    failed_step VARCHAR(128),
+    is_retryable INTEGER DEFAULT 0,
+    state_changed_at DATETIME,
+    completed_at DATETIME,
+    remark TEXT,
+    created_at DATETIME,
+    updated_at DATETIME,
+    tenant_id INTEGER NOT NULL DEFAULT 1,
+    uid TEXT(40),
+    UNIQUE (tenant_id, process_no)
+)
+
+-- 项目: 项目（商务层归集对象；挂载销售订单 / 订单行 / 计划行）
+CREATE TABLE IF NOT EXISTS projects (
+    created_by VARCHAR(200),
+    updated_by VARCHAR(200),
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    project_no VARCHAR(30) NOT NULL,
+    name VARCHAR(200) NOT NULL,
+    project_type_id INTEGER NOT NULL,
+    status VARCHAR(200) NOT NULL DEFAULT 'draft' CHECK (status IN ('draft', 'active', 'inactive', 'pending_close', 'closed', 'cancelled')),
+    org_id INTEGER NOT NULL,
+    customer_account_id INTEGER,
+    manager_user_id INTEGER,
+    start_date DATETIME,
+    end_date DATETIME,
+    budget_amount REAL,
+    design_mode VARCHAR(200) NOT NULL DEFAULT 'standard' CHECK (design_mode IN ('standard', 'engineered')),
+    currency_id INTEGER,
+    description TEXT,
+    created_at DATETIME,
+    updated_at DATETIME,
+    tenant_id INTEGER NOT NULL DEFAULT 1,
+    uid TEXT(40),
+    UNIQUE (tenant_id, project_no),
+    FOREIGN KEY (project_type_id) REFERENCES type_definitions(id),
+    FOREIGN KEY (org_id) REFERENCES orgs(id),
+    FOREIGN KEY (customer_account_id) REFERENCES customer_accounts(id),
+    FOREIGN KEY (manager_user_id) REFERENCES users(id)
+)
+
+-- 项目活动: 项目活动（计划层 WBS 节点；只产需求不产动作）
+CREATE TABLE IF NOT EXISTS project_tasks (
+    created_by VARCHAR(200),
+    updated_by VARCHAR(200),
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    project_id INTEGER NOT NULL,
+    parent_task_id INTEGER,
+    task_no VARCHAR(30) NOT NULL,
+    name VARCHAR(200) NOT NULL,
+    task_type VARCHAR(200) NOT NULL DEFAULT 'activity' CHECK (task_type IN ('phase', 'work_package', 'activity')),
+    status VARCHAR(200) NOT NULL DEFAULT 'draft' CHECK (status IN ('draft', 'planned', 'in_progress', 'done', 'cancelled')),
+    planned_start DATETIME,
+    planned_end DATETIME,
+    percent_complete REAL DEFAULT 0,
+    owner_user_id INTEGER,
+    description TEXT,
+    created_at DATETIME,
+    updated_at DATETIME,
+    tenant_id INTEGER NOT NULL DEFAULT 1,
+    uid TEXT(40),
+    FOREIGN KEY (project_id) REFERENCES projects(id),
+    FOREIGN KEY (parent_task_id) REFERENCES project_tasks(id)
+)
+
+-- 促销活动: 促销活动头（编码、名称、渠道、时间窗、状态、审批单引用）
+CREATE TABLE IF NOT EXISTS promotions (
+    created_at DATETIME,
+    created_by VARCHAR(200),
+    updated_by VARCHAR(200),
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    code VARCHAR(40) NOT NULL,
+    name VARCHAR(200) NOT NULL,
+    channel VARCHAR(20) NOT NULL DEFAULT 'all' CHECK (channel IN ('all', 'pos', 'online_pickup', 'marketplace')),
+    status VARCHAR(20) NOT NULL DEFAULT 'draft' CHECK (status IN ('draft', 'approved', 'active', 'expired', 'revoked')),
+    valid_from DATETIME NOT NULL,
+    valid_to DATETIME NOT NULL,
+    approval_request_id INTEGER,
+    tenant_id INTEGER NOT NULL DEFAULT 1,
+    uid TEXT(40),
+    FOREIGN KEY (approval_request_id) REFERENCES process_instances(id)
+)
+
+-- 采购合同: 采购合同头（承诺单据；行见 purchase_contract_line）
+CREATE TABLE IF NOT EXISTS purchase_contracts (
+    created_at DATETIME,
+    created_by VARCHAR(200),
+    updated_by VARCHAR(200),
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    contract_no VARCHAR(30) NOT NULL,
+    contract_title VARCHAR(200),
+    supplier_party_id INTEGER NOT NULL,
+    supplier_account_id INTEGER,
+    supplier_site_id INTEGER,
+    purchase_org_id INTEGER NOT NULL,
+    purchase_legal_entity_id INTEGER,
+    org_id INTEGER NOT NULL,
+    project_id INTEGER,
+    document_type_id INTEGER NOT NULL,
+    contract_date DATETIME NOT NULL,
+    effective_from DATETIME NOT NULL,
+    effective_to DATETIME NOT NULL,
+    currency_id INTEGER NOT NULL,
+    exchange_rate REAL,
+    exchange_rate_type VARCHAR(20),
+    exchange_rate_date DATETIME,
+    payment_term_id INTEGER,
+    incoterm_code VARCHAR(10),
+    net_amount REAL,
+    tax_amount REAL,
+    gross_amount REAL,
+    amount_limit REAL,
+    min_release_amount REAL DEFAULT 0,
+    status VARCHAR(200) NOT NULL DEFAULT 'draft' CHECK (status IN ('draft', 'active', 'closed', 'terminated')),
+    approved_by INTEGER,
+    approved_at DATETIME,
+    approval_status VARCHAR(20) NOT NULL DEFAULT 'not_required' CHECK (approval_status IN ('not_required', 'pending', 'approved', 'rejected')),
+    over_release_mode VARCHAR(10) NOT NULL DEFAULT 'warn' CHECK (over_release_mode IN ('warn', 'block')),
+    is_frozen INTEGER NOT NULL DEFAULT 0,
+    terminated_reason VARCHAR(200),
+    reopen_reason VARCHAR(200),
+    previous_contract_id INTEGER,
+    source_negotiation_id INTEGER,
+    remark VARCHAR(500),
+    version INTEGER NOT NULL DEFAULT 0,
+    strategic_contract_id INTEGER,
+    tenant_id INTEGER NOT NULL DEFAULT 1,
+    uid TEXT(40),
+    FOREIGN KEY (supplier_party_id) REFERENCES parties(id),
+    FOREIGN KEY (supplier_account_id) REFERENCES vendor_accounts(id),
+    FOREIGN KEY (previous_contract_id) REFERENCES purchase_contracts(id),
+    FOREIGN KEY (strategic_contract_id) REFERENCES contracts(id)
+)
+
+-- Rebate Contract Type: 返利合同类型（配置对象）：承载默认口径、默认算法、兑现方式与审批阈值；仅在创建合同时下沉，运行时不回读。
+CREATE TABLE IF NOT EXISTS rebate_contract_type (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    code VARCHAR(32) NOT NULL,
+    name VARCHAR(128) NOT NULL,
+    description TEXT,
+    direction VARCHAR(16) NOT NULL CHECK (direction IN ('customer', 'supplier')),
+    default_conversion_date_type VARCHAR(24) NOT NULL DEFAULT 'document_date' CHECK (default_conversion_date_type IN ('document_date', 'posting_date', 'settlement_date', 'fixed')),
+    default_fixed_rate REAL,
+    default_tax_code_id INTEGER,
+    default_settlement_basis VARCHAR(24) NOT NULL CHECK (default_settlement_basis IN ('invoice_date', 'actual_ship_date', 'order_date', 'requested_ship_date')),
+    default_accrual_basis VARCHAR(24) NOT NULL CHECK (default_accrual_basis IN ('invoice_date', 'receipt_date', 'actual_ship_date', 'order_date')),
+    default_accrual_frequency VARCHAR(16) NOT NULL CHECK (default_accrual_frequency IN ('day', 'week', 'month', 'quarter', 'year')),
+    default_tier_mode VARCHAR(16) NOT NULL CHECK (default_tier_mode IN ('whole_band', 'progressive')),
+    default_partial_mode VARCHAR(16) NOT NULL CHECK (default_partial_mode IN ('cumulative', 'separate')),
+    default_settlement_method VARCHAR(16) NOT NULL CHECK (default_settlement_method IN ('credit_note', 'ap_offset', 'cash')),
+    default_rounding_mode VARCHAR(16) NOT NULL CHECK (default_rounding_mode IN ('half_up', 'half_even', 'down')),
+    default_rounding_scale INTEGER NOT NULL DEFAULT 2,
+    allow_negative_rebate INTEGER NOT NULL DEFAULT 1,
+    allow_clawback INTEGER NOT NULL DEFAULT 0,
+    approval_required INTEGER NOT NULL DEFAULT 0,
+    approval_threshold REAL,
+    number_sequence_id INTEGER,
+    calendar_template TEXT,
+    status VARCHAR(16) NOT NULL DEFAULT 'draft' CHECK (status IN ('draft', 'active', 'inactive')),
+    created_at DATETIME,
+    updated_at DATETIME,
+    created_by VARCHAR(64),
+    updated_by VARCHAR(64),
+    tenant_id INTEGER NOT NULL DEFAULT 1,
+    uid TEXT(40),
+    UNIQUE (tenant_id, code)
+)
+
+-- Rebate Eligibility: 返利资格：合同下的业务量匹配规则，按 key_schema 复用键表匹配伙伴/商品/区域等维度。
+CREATE TABLE IF NOT EXISTS rebate_eligibility (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    contract_id INTEGER NOT NULL,
+    seq INTEGER NOT NULL,
+    match_level VARCHAR(16) NOT NULL CHECK (match_level IN ('item', 'category', 'all')),
+    key_schema_id INTEGER,
+    match_values TEXT,
+    include_exclude VARCHAR(16) NOT NULL DEFAULT 'include' CHECK (include_exclude IN ('include', 'exclude')),
+    amount_basis VARCHAR(24) NOT NULL CHECK (amount_basis IN ('net_value', 'list_value', 'quantity', 'weight', 'volume')),
+    uom VARCHAR(16),
+    uom_factor REAL,
+    date_basis_override VARCHAR(24) CHECK (date_basis_override IN ('invoice_date', 'receipt_date', 'actual_ship_date', 'order_date', 'requested_ship_date')),
+    priority INTEGER NOT NULL DEFAULT 0,
+    status VARCHAR(16) NOT NULL DEFAULT 'active' CHECK (status IN ('active', 'inactive')),
+    created_at DATETIME,
+    updated_at DATETIME,
+    created_by VARCHAR(64),
+    updated_by VARCHAR(64),
+    tenant_id INTEGER NOT NULL DEFAULT 1,
+    uid TEXT(40),
+    FOREIGN KEY (contract_id) REFERENCES rebate_contract(id),
+    FOREIGN KEY (key_schema_id) REFERENCES key_schemas(id)
+)
+
+-- 招聘需求: 招聘需求单（编制申请、审批、开放、冻结与关闭）
+CREATE TABLE IF NOT EXISTS recruiting_requisitions (
+    created_by VARCHAR(200),
+    updated_by VARCHAR(200),
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    requisition_no VARCHAR(40) NOT NULL,
+    position_id INTEGER,
+    org_unit_id INTEGER NOT NULL,
+    job_title VARCHAR(100) NOT NULL,
+    headcount_planned INTEGER NOT NULL DEFAULT 1,
+    requisition_type VARCHAR(20) NOT NULL DEFAULT 'NEW' CHECK (requisition_type IN ('NEW', 'REPLACEMENT', 'POOL')),
+    employment_type VARCHAR(20) NOT NULL DEFAULT 'full_time' CHECK (employment_type IN ('full_time', 'part_time', 'intern', 'contractor', 'dispatch')),
+    budgeted_fte REAL,
+    target_start_date DATETIME,
+    priority VARCHAR(10) CHECK (priority IN ('HIGH', 'NORMAL', 'LOW')),
+    requester_id INTEGER NOT NULL,
+    reason VARCHAR(500),
+    status VARCHAR(20) NOT NULL DEFAULT 'DRAFT' CHECK (status IN ('DRAFT', 'PENDING_APPROVAL', 'OPEN', 'ON_HOLD', 'CLOSED', 'CANCELLED')),
+    closed_at DATETIME,
+    version INTEGER NOT NULL DEFAULT 1,
+    created_at DATETIME,
+    updated_at DATETIME,
+    tenant_id INTEGER NOT NULL DEFAULT 1,
+    uid TEXT(40),
+    UNIQUE (tenant_id, requisition_no),
+    FOREIGN KEY (position_id) REFERENCES position(id),
+    FOREIGN KEY (org_unit_id) REFERENCES orgs(id),
+    FOREIGN KEY (requester_id) REFERENCES users(id)
+)
+
+-- 采购申请: 采购申请头（承诺型需求单；行见 requisition_line）
+CREATE TABLE IF NOT EXISTS requisitions (
+    created_by VARCHAR(200),
+    updated_by VARCHAR(200),
+    document_type_id INTEGER,
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    requisition_no VARCHAR(40),
+    status VARCHAR(200) NOT NULL DEFAULT 'draft' CHECK (status IN ('draft', 'submitted', 'approved', 'rejected', 'closed', 'cancelled')),
+    priority VARCHAR(20) NOT NULL DEFAULT 'medium' CHECK (priority IN ('low', 'medium', 'high', 'urgent')),
+    requester_org_id INTEGER NOT NULL,
+    deliver_to_org_id INTEGER NOT NULL,
+    deliver_to_location_id INTEGER,
+    need_date DATETIME NOT NULL,
+    requested_by_party_id INTEGER,
+    description TEXT,
+    closed_at DATETIME,
+    created_at DATETIME,
+    updated_at DATETIME,
+    tenant_id INTEGER NOT NULL DEFAULT 1,
+    uid TEXT(40),
+    UNIQUE (tenant_id, requisition_no),
+    FOREIGN KEY (document_type_id) REFERENCES type_definitions(id),
+    FOREIGN KEY (requester_org_id) REFERENCES orgs(id),
+    FOREIGN KEY (deliver_to_org_id) REFERENCES orgs(id),
+    FOREIGN KEY (deliver_to_location_id) REFERENCES locations(id),
+    FOREIGN KEY (requested_by_party_id) REFERENCES parties(id)
+)
+
+-- POS 退货单: POS 退货单（原交易、原门店、营业日、退款合计、退货类型、状态与退款方式）
+CREATE TABLE IF NOT EXISTS retail_returns (
+    created_at DATETIME,
+    created_by VARCHAR(200),
+    updated_by VARCHAR(200),
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    store_id INTEGER NOT NULL,
+    original_store_id INTEGER,
+    register_id INTEGER NOT NULL,
+    shift_id INTEGER NOT NULL,
+    business_date DATETIME NOT NULL,
+    return_no VARCHAR(40) NOT NULL,
+    device_id VARCHAR(64) NOT NULL,
+    local_seq INTEGER NOT NULL,
+    original_transaction_id INTEGER,
+    return_type VARCHAR(20) NOT NULL DEFAULT 'customer' CHECK (return_type IN ('customer', 'price_adjust', 'damage')),
+    status VARCHAR(20) NOT NULL DEFAULT 'draft' CHECK (status IN ('draft', 'pending_approval', 'approved', 'posted', 'rejected', 'reversed')),
+    refund_tender_mode VARCHAR(20) NOT NULL DEFAULT 'same_as_original' CHECK (refund_tender_mode IN ('same_as_original', 'override')),
+    refund_total REAL NOT NULL DEFAULT 0,
+    approval_request_id INTEGER,
+    exchange_transaction_id INTEGER,
+    reversal_of_return_id INTEGER,
+    is_offline INTEGER NOT NULL DEFAULT 0,
+    occurred_at DATETIME NOT NULL,
+    submitted_at DATETIME NOT NULL,
+    operated_by_employee_id INTEGER NOT NULL,
+    tenant_id INTEGER NOT NULL DEFAULT 1,
+    uid TEXT(40),
+    FOREIGN KEY (store_id) REFERENCES locations(id),
+    FOREIGN KEY (original_store_id) REFERENCES locations(id),
+    FOREIGN KEY (register_id) REFERENCES store_cash_registers(id),
+    FOREIGN KEY (shift_id) REFERENCES store_shifts(id),
+    FOREIGN KEY (original_transaction_id) REFERENCES retail_transactions(id),
+    FOREIGN KEY (operated_by_employee_id) REFERENCES employees(id),
+    FOREIGN KEY (approval_request_id) REFERENCES process_instances(id),
+    FOREIGN KEY (exchange_transaction_id) REFERENCES retail_transactions(id),
+    FOREIGN KEY (reversal_of_return_id) REFERENCES retail_returns(id)
+)
+
+-- POS 交易: POS 交易（门店、收银台、班次、营业日、小票号、离线幂等键、金额与过账状态）
+CREATE TABLE IF NOT EXISTS retail_transactions (
+    created_at DATETIME,
+    created_by VARCHAR(200),
+    updated_by VARCHAR(200),
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    store_id INTEGER NOT NULL,
+    register_id INTEGER NOT NULL,
+    shift_id INTEGER NOT NULL,
+    business_date DATETIME NOT NULL,
+    receipt_no VARCHAR(40) NOT NULL,
+    device_id VARCHAR(64) NOT NULL,
+    local_seq INTEGER NOT NULL,
+    is_offline INTEGER NOT NULL DEFAULT 0,
+    occurred_at DATETIME NOT NULL,
+    submitted_at DATETIME NOT NULL,
+    channel VARCHAR(20) NOT NULL DEFAULT 'pos' CHECK (channel IN ('pos', 'online_pickup', 'marketplace')),
+    external_order_ref VARCHAR(64),
+    currency VARCHAR(3) NOT NULL DEFAULT 'CNY',
+    gross_amount REAL NOT NULL,
+    discount_amount REAL NOT NULL DEFAULT 0,
+    net_amount REAL NOT NULL,
+    tax_amount REAL NOT NULL DEFAULT 0,
+    rounding_amount REAL NOT NULL DEFAULT 0,
+    paid_amount REAL NOT NULL,
+    change_amount REAL NOT NULL DEFAULT 0,
+    member_ref VARCHAR(64),
+    status VARCHAR(20) NOT NULL DEFAULT 'draft' CHECK (status IN ('draft', 'suspended', 'posted', 'voided')),
+    posting_state VARCHAR(20) NOT NULL DEFAULT 'pending' CHECK (posting_state IN ('pending', 'posted', 'failed')),
+    posting_error TEXT,
+    operated_by_employee_id INTEGER NOT NULL,
+    reversal_of_transaction_id INTEGER,
+    tenant_id INTEGER NOT NULL DEFAULT 1,
+    uid TEXT(40),
+    FOREIGN KEY (store_id) REFERENCES locations(id),
+    FOREIGN KEY (register_id) REFERENCES store_cash_registers(id),
+    FOREIGN KEY (shift_id) REFERENCES store_shifts(id),
+    FOREIGN KEY (operated_by_employee_id) REFERENCES employees(id),
+    FOREIGN KEY (reversal_of_transaction_id) REFERENCES retail_transactions(id)
+)
+
+-- 销售合同: 销售合同头（承诺单据；行见 sales_contract_line）
+CREATE TABLE IF NOT EXISTS sales_contracts (
+    created_at DATETIME,
+    created_by VARCHAR(200),
+    updated_by VARCHAR(200),
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    contract_no VARCHAR(30) NOT NULL,
+    contract_title VARCHAR(200),
+    customer_account_id INTEGER NOT NULL,
+    sales_org_id INTEGER NOT NULL,
+    org_id INTEGER NOT NULL,
+    document_type_id INTEGER NOT NULL,
+    contract_date DATETIME NOT NULL,
+    effective_from DATETIME NOT NULL,
+    effective_to DATETIME NOT NULL,
+    currency_id INTEGER NOT NULL,
+    exchange_rate REAL,
+    exchange_rate_type VARCHAR(20),
+    exchange_rate_date DATETIME,
+    payment_term_id INTEGER,
+    net_amount REAL,
+    tax_amount REAL,
+    gross_amount REAL,
+    status VARCHAR(200) NOT NULL DEFAULT 'draft' CHECK (status IN ('draft', 'active', 'closed', 'terminated')),
+    approved_by INTEGER,
+    approved_at DATETIME,
+    approval_status VARCHAR(20) NOT NULL DEFAULT 'not_required' CHECK (approval_status IN ('not_required', 'pending', 'approved', 'rejected')),
+    terminated_reason VARCHAR(200),
+    previous_contract_id INTEGER,
+    remark VARCHAR(500),
+    strategic_contract_id INTEGER,
+    tenant_id INTEGER NOT NULL DEFAULT 1,
+    uid TEXT(40),
+    FOREIGN KEY (customer_account_id) REFERENCES customer_accounts(id),
+    FOREIGN KEY (previous_contract_id) REFERENCES sales_contracts(id),
+    FOREIGN KEY (strategic_contract_id) REFERENCES contracts(id)
+)
+
+-- 服务目录项: 服务目录项——服务台可申请清单（分类 / 默认承接组织 / 审批策略）
+CREATE TABLE IF NOT EXISTS service_catalog_items (
+    created_by VARCHAR(200),
+    updated_by VARCHAR(200),
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    code VARCHAR(50) NOT NULL,
+    name VARCHAR(100) NOT NULL,
+    status VARCHAR(200) NOT NULL DEFAULT 'draft' CHECK (status IN ('draft', 'active', 'inactive')),
+    default_priority VARCHAR(20) NOT NULL DEFAULT 'medium' CHECK (default_priority IN ('low', 'medium', 'high', 'urgent')),
+    default_provider_org_id INTEGER,
+    requires_approval INTEGER NOT NULL DEFAULT 0,
+    approval_policy TEXT,
+    payload_schema TEXT,
+    request_mode VARCHAR(24) NOT NULL DEFAULT 'service_request' CHECK (request_mode IN ('service_request', 'business_document')),
+    request_kind VARCHAR(16) NOT NULL DEFAULT 'service' CHECK (request_kind IN ('service', 'inquiry', 'exception')),
+    source_object_type VARCHAR(80),
+    default_queue_id INTEGER,
+    sla_policy TEXT,
+    workflow_code VARCHAR(80),
+    related_snapshot_fields TEXT,
+    description TEXT,
+    created_at DATETIME,
+    updated_at DATETIME,
+    tenant_id INTEGER NOT NULL DEFAULT 1,
+    uid TEXT(40),
+    UNIQUE (tenant_id, code),
+    FOREIGN KEY (default_provider_org_id) REFERENCES orgs(id)
+)
+
+-- 共享服务质检计划: 共享服务中心质检抽检计划（抽样方式 / 质检模式 / 质检点 / 整改时效）
+CREATE TABLE IF NOT EXISTS service_quality_plans (
+    created_by VARCHAR(200),
+    updated_by VARCHAR(200),
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    code VARCHAR(50) NOT NULL,
+    name VARCHAR(120) NOT NULL,
+    catalog_item_id INTEGER NOT NULL,
+    provider_org_id INTEGER NOT NULL,
+    sample_method VARCHAR(24) NOT NULL DEFAULT 'random' CHECK (sample_method IN ('random', 'risk_stratified', 'llm_risk')),
+    sample_ratio REAL,
+    sample_size INTEGER,
+    inspection_mode VARCHAR(16) NOT NULL DEFAULT 'manual' CHECK (inspection_mode IN ('manual', 'auto', 'hybrid')),
+    checklist TEXT,
+    rectification_hours INTEGER NOT NULL DEFAULT 24,
+    effective_from DATETIME NOT NULL,
+    effective_to DATETIME NOT NULL,
+    active INTEGER NOT NULL DEFAULT 1,
+    description TEXT,
+    created_at DATETIME,
+    updated_at DATETIME,
+    tenant_id INTEGER NOT NULL DEFAULT 1,
+    uid TEXT(40),
+    UNIQUE (tenant_id, code),
+    FOREIGN KEY (catalog_item_id) REFERENCES service_catalog_items(id),
+    FOREIGN KEY (provider_org_id) REFERENCES orgs(id)
+)
+
+-- 服务请求: 服务请求头（事件型需求单；行见 service_request_line）
+CREATE TABLE IF NOT EXISTS service_requests (
+    created_by VARCHAR(200),
+    updated_by VARCHAR(200),
+    document_type_id INTEGER,
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    request_no VARCHAR(40),
+    title VARCHAR(200) NOT NULL,
+    status VARCHAR(200) NOT NULL DEFAULT 'draft' CHECK (status IN ('draft', 'submitted', 'approved', 'rejected', 'completed', 'closed', 'cancelled')),
+    priority VARCHAR(20) NOT NULL DEFAULT 'medium' CHECK (priority IN ('low', 'medium', 'high', 'urgent')),
+    requester_org_id INTEGER NOT NULL,
+    provider_org_id INTEGER NOT NULL,
+    requester_party_id INTEGER,
+    need_date DATETIME,
+    related_source_type VARCHAR(80),
+    related_source_id INTEGER,
+    description TEXT,
+    closed_at DATETIME,
+    created_at DATETIME,
+    updated_at DATETIME,
+    version INTEGER NOT NULL DEFAULT 0,
+    tenant_id INTEGER NOT NULL DEFAULT 1,
+    uid TEXT(40),
+    UNIQUE (tenant_id, request_no),
+    FOREIGN KEY (document_type_id) REFERENCES type_definitions(id),
+    FOREIGN KEY (requester_org_id) REFERENCES orgs(id),
+    FOREIGN KEY (provider_org_id) REFERENCES orgs(id),
+    FOREIGN KEY (requester_party_id) REFERENCES parties(id)
+)
+
+-- 交货单: 交货单头（交货行见 shipment_line）
+CREATE VIEW IF NOT EXISTS shipments AS SELECT d.id,
+       d.delivery_no,
+       d.document_type_id,
+       d.order_id,
+       d.project_id,
+       d.from_location_id AS ship_from_location_id,
+       d.to_party_id AS ship_to_party_id,
+       d.to_address_text AS ship_to_address_text,
+       d.carrier_id,
+       d.carrier_name,
+       d.tracking_no,
+       d.waybill_no,
+       d.planned_date AS planned_ship_date,
+       d.shipped_at AS actual_ship_date,
+       d.arrived_at AS actual_arrival_date,
+       d.pod_ref AS signature_ref,
+       CASE d.status
+            WHEN 'released' THEN
+                 CASE WHEN d.staged_at IS NOT NULL THEN 'staged' ELSE 'released' END
+            WHEN 'arrived' THEN 'delivered'
+            ELSE d.status END AS status,
+       d.source,
+       CASE WHEN (COALESCE(NULLIF((SELECT td.document_category
+                                   FROM type_definitions td
+                                   WHERE td.id = d.document_type_id), ''),
+                           d.document_category, 'standard')) = 'return'
+            THEN 'return' ELSE 'standard' END AS document_category,
+       d.reversed_at,
+       d.reversal_reason,
+       d.remark,
+       d.external_system,
+       d.external_ref,
+       d.created_at,
+       d.updated_at,
+       d.tenant_id
+FROM deliveries d
+WHERE d.doc_type = 'sales_delivery'
+   OR (d.doc_type = 'sales_return'
+       AND COALESCE(d.source_doc_type, '') <> 'sales_return')
+
+
+-- 签署请求: 业务单据的签署编排对象（1 行 = 1 次签署请求）
+CREATE TABLE IF NOT EXISTS signature_requests (
+    created_at DATETIME,
+    created_by VARCHAR(200),
+    updated_by VARCHAR(200),
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    request_no VARCHAR(32) NOT NULL,
+    scene VARCHAR(60) NOT NULL,
+    origin VARCHAR(20) NOT NULL DEFAULT 'platform',
+    business_object_type VARCHAR(60) NOT NULL,
+    business_object_id INTEGER NOT NULL,
+    provider_id INTEGER,
+    provider_request_id VARCHAR(128),
+    subject VARCHAR(200) NOT NULL,
+    status VARCHAR(20) NOT NULL DEFAULT 'draft',
+    auth_level_required VARCHAR(20) NOT NULL DEFAULT 'none',
+    expires_at DATETIME,
+    submitted_at DATETIME,
+    completed_at DATETIME,
+    idempotency_key VARCHAR(64),
+    requested_by VARCHAR(80),
+    remark VARCHAR(500),
+    tenant_id INTEGER NOT NULL DEFAULT 1,
+    uid TEXT(40)
+)
+
+-- 门店日结: 门店日结（门店、营业日、四个头级汇总、关账人/关账时间）
+CREATE TABLE IF NOT EXISTS store_day_closes (
+    created_at DATETIME,
+    created_by VARCHAR(200),
+    updated_by VARCHAR(200),
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    store_id INTEGER NOT NULL,
+    business_date DATETIME NOT NULL,
+    status VARCHAR(20) NOT NULL DEFAULT 'open' CHECK (status IN ('open', 'counting', 'balanced', 'diff_pending', 'closed')),
+    transaction_count INTEGER NOT NULL,
+    sales_net_amount REAL NOT NULL,
+    refund_amount REAL NOT NULL,
+    discount_amount REAL NOT NULL,
+    closed_by_employee_id INTEGER,
+    closed_at DATETIME,
+    note TEXT,
+    tenant_id INTEGER NOT NULL DEFAULT 1,
+    uid TEXT(40),
+    FOREIGN KEY (store_id) REFERENCES locations(id),
+    FOREIGN KEY (closed_by_employee_id) REFERENCES employees(id)
+)
+
+-- 门店收货确认: 门店收货确认（收货单、门店、收货人、差异数量/金额、确认状态、差异处理任务）
+CREATE TABLE IF NOT EXISTS store_receipt_notes (
+    created_at DATETIME,
+    created_by VARCHAR(200),
+    updated_by VARCHAR(200),
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    receipt_id INTEGER NOT NULL,
+    store_id INTEGER NOT NULL,
+    received_by_employee_id INTEGER NOT NULL,
+    received_at DATETIME NOT NULL,
+    variance_qty REAL NOT NULL DEFAULT 0,
+    variance_amount REAL NOT NULL DEFAULT 0,
+    status VARCHAR(20) NOT NULL DEFAULT 'draft' CHECK (status IN ('draft', 'confirmed', 'disputed')),
+    dispute_task_id VARCHAR(200),
+    tenant_id INTEGER NOT NULL DEFAULT 1,
+    uid TEXT(40),
+    FOREIGN KEY (store_id) REFERENCES locations(id),
+    FOREIGN KEY (received_by_employee_id) REFERENCES employees(id),
+    FOREIGN KEY (dispute_task_id) REFERENCES tasks(id)
+)
+
+-- 收银班次: 收银班次（门店、收银台、收银员、营业日、开班/盲关/关账）
+CREATE TABLE IF NOT EXISTS store_shifts (
+    created_at DATETIME,
+    created_by VARCHAR(200),
+    updated_by VARCHAR(200),
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    store_id INTEGER NOT NULL,
+    register_id INTEGER NOT NULL,
+    business_date DATETIME NOT NULL,
+    shift_no VARCHAR(20) NOT NULL,
+    opened_by_employee_id INTEGER NOT NULL,
+    opened_at DATETIME NOT NULL,
+    blind_closed_at DATETIME,
+    closed_at DATETIME,
+    closed_by_employee_id INTEGER,
+    status VARCHAR(20) NOT NULL DEFAULT 'open' CHECK (status IN ('open', 'suspended', 'blind_closed', 'closed', 'voided')),
+    tenant_id INTEGER NOT NULL DEFAULT 1,
+    uid TEXT(40),
+    FOREIGN KEY (store_id) REFERENCES locations(id),
+    FOREIGN KEY (register_id) REFERENCES store_cash_registers(id),
+    FOREIGN KEY (opened_by_employee_id) REFERENCES employees(id),
+    FOREIGN KEY (closed_by_employee_id) REFERENCES employees(id)
+)
+
+-- 门店日清单: 门店日清单（门店、营业日、日清基准时刻、状态；明细见 store_stock_clearance_line）
+CREATE TABLE IF NOT EXISTS store_stock_clearances (
+    created_at DATETIME,
+    created_by VARCHAR(200),
+    updated_by VARCHAR(200),
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    store_id INTEGER NOT NULL,
+    business_date DATETIME NOT NULL,
+    cutoff_time VARCHAR(8) NOT NULL,
+    status VARCHAR(20) NOT NULL DEFAULT 'draft' CHECK (status IN ('draft', 'approved', 'executed', 'cancelled')),
+    tenant_id INTEGER NOT NULL DEFAULT 1,
+    uid TEXT(40),
+    FOREIGN KEY (store_id) REFERENCES locations(id)
+)
+
+-- 供应商问卷应答: 供应商问卷应答（一次填报实例）
+CREATE TABLE IF NOT EXISTS supplier_form_response (
+    created_by VARCHAR(200),
+    updated_by VARCHAR(200),
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    response_no VARCHAR(40) NOT NULL,
+    process_id INTEGER NOT NULL,
+    template_version_id INTEGER NOT NULL,
+    status VARCHAR(200) NOT NULL DEFAULT 'draft' CHECK (status IN ('draft', 'submitted', 'returned', 'accepted', 'rejected')),
+    revision_no INTEGER NOT NULL DEFAULT 1,
+    total_score REAL,
+    submitted_at DATETIME,
+    accepted_at DATETIME,
+    created_at DATETIME,
+    updated_at DATETIME,
+    tenant_id INTEGER NOT NULL DEFAULT 1,
+    uid TEXT(40),
+    UNIQUE (tenant_id, response_no),
+    FOREIGN KEY (process_id) REFERENCES supplier_lifecycle_process(id),
+    FOREIGN KEY (template_version_id) REFERENCES supplier_form_template_version(id)
+)
+
+-- 供应商表单模板: 供应商注册/资格/变更/绩效问卷模板
+CREATE TABLE IF NOT EXISTS supplier_form_template (
+    created_by VARCHAR(200),
+    updated_by VARCHAR(200),
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    template_code VARCHAR(40) NOT NULL,
+    template_type VARCHAR(200) NOT NULL CHECK (template_type IN ('registration', 'qualification', 'change', 'performance_survey')),
+    name VARCHAR(120) NOT NULL,
+    description TEXT,
+    category_id INTEGER,
+    country_code VARCHAR(2),
+    status VARCHAR(200) NOT NULL DEFAULT 'draft' CHECK (status IN ('draft', 'published', 'retired')),
+    created_at DATETIME,
+    updated_at DATETIME,
+    tenant_id INTEGER NOT NULL DEFAULT 1,
+    uid TEXT(40),
+    UNIQUE (tenant_id, template_code)
+)
+
+-- 供应商表单模板版本: 供应商表单模板版本（题目 / 评分规则）
+CREATE TABLE IF NOT EXISTS supplier_form_template_version (
+    created_by VARCHAR(200),
+    updated_by VARCHAR(200),
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    template_id INTEGER NOT NULL,
+    version_no INTEGER NOT NULL,
+    schema_json TEXT NOT NULL,
+    scoring_mode VARCHAR(200) NOT NULL DEFAULT 'none' CHECK (scoring_mode IN ('none', 'sum', 'weighted')),
+    status VARCHAR(200) NOT NULL DEFAULT 'draft' CHECK (status IN ('draft', 'published', 'retired')),
+    published_at DATETIME,
+    published_by VARCHAR(80),
+    created_at DATETIME,
+    updated_at DATETIME,
+    FOREIGN KEY (template_id) REFERENCES supplier_form_template(id)
+)
+
+-- 供应商生命周期流程: 供应商生命周期流程聚合根（请求/注册/资格/首选/淘汰/变更共用单根）
+CREATE TABLE IF NOT EXISTS supplier_lifecycle_process (
+    created_by VARCHAR(200),
+    updated_by VARCHAR(200),
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    process_no VARCHAR(40) NOT NULL,
+    document_type_id INTEGER NOT NULL,
+    status VARCHAR(200) NOT NULL DEFAULT 'draft' CHECK (status IN ('draft', 'invited', 'in_progress', 'submitted', 'in_review', 'approved', 'rejected', 'completed', 'cancelled', 'expired')),
+    subject_party_id INTEGER,
+    relation_id INTEGER,
+    vendor_account_id INTEGER,
+    category_id INTEGER,
+    org_id INTEGER NOT NULL,
+    site_id INTEGER,
+    parent_process_id INTEGER,
+    source VARCHAR(200) NOT NULL DEFAULT 'internal' CHECK (source IN ('internal', 'supplier_self', 'import', 'system')),
+    owner_user_id INTEGER,
+    reason TEXT,
+    reason_code VARCHAR(200) CHECK (reason_code IN ('quality', 'compliance', 'risk', 'fraud', 'performance', 'supplier_exit', 'other')),
+    change_type VARCHAR(200) CHECK (change_type IN ('contact', 'address', 'bank', 'tax', 'legal_name', 'category_add', 'category_remove', 'reactivate')),
+    decision VARCHAR(200) NOT NULL DEFAULT 'none' CHECK (decision IN ('none', 'registered', 'qualified', 'conditionally_qualified', 'not_qualified', 'preferred', 'disqualified', 'approved', 'rejected')),
+    decision_note TEXT,
+    conditions TEXT,
+    valid_from DATETIME,
+    valid_to DATETIME,
+    approval_status VARCHAR(200) NOT NULL DEFAULT 'not_required' CHECK (approval_status IN ('not_required', 'pending', 'approved', 'rejected')),
+    submitted_at DATETIME,
+    decided_at DATETIME,
+    closed_at DATETIME,
+    error_log TEXT,
+    created_at DATETIME,
+    updated_at DATETIME,
+    tenant_id INTEGER NOT NULL DEFAULT 1,
+    uid TEXT(40),
+    UNIQUE (tenant_id, process_no)
+)
+
+-- 供应商谈判: 供应商寻源谈判（询价 / 信息征询）
+CREATE TABLE IF NOT EXISTS supplier_negotiations (
+    created_by VARCHAR(200),
+    updated_by VARCHAR(200),
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    negotiation_no VARCHAR(200) NOT NULL,
+    title VARCHAR(200) NOT NULL,
+    negotiation_type VARCHAR(200) NOT NULL DEFAULT 'rfq' CHECK (negotiation_type IN ('rfq', 'rfi')),
+    status VARCHAR(200) NOT NULL DEFAULT 'draft' CHECK (status IN ('draft', 'published', 'bidding_closed', 'evaluating', 'awarded', 'cancelled')),
+    purchase_org_id INTEGER NOT NULL,
+    buyer_user_id INTEGER NOT NULL,
+    currency_id INTEGER,
+    due_at DATETIME NOT NULL,
+    published_at DATETIME,
+    closed_at DATETIME,
+    awarded_at DATETIME,
+    visibility_mode VARCHAR(200) NOT NULL DEFAULT 'sealed' CHECK (visibility_mode IN ('open', 'blind', 'sealed')),
+    allow_late_response INTEGER DEFAULT 0,
+    allow_over_award INTEGER DEFAULT 0,
+    allow_multi_currency INTEGER DEFAULT 0,
+    award_outcome VARCHAR(200) NOT NULL DEFAULT 'po' CHECK (award_outcome IN ('po', 'price_only', 'contract')),
+    requisition_id INTEGER,
+    parent_negotiation_id INTEGER,
+    revision_no INTEGER DEFAULT 1,
+    style_code VARCHAR(200),
+    approval_status VARCHAR(200) DEFAULT 'none' CHECK (approval_status IN ('none', 'pending', 'approved', 'rejected')),
+    default_payment_term_id INTEGER,
+    incoterm_code VARCHAR(200),
+    remarks TEXT,
+    created_at DATETIME,
+    updated_at DATETIME,
+    tenant_id INTEGER NOT NULL DEFAULT 1,
+    uid TEXT(40),
+    UNIQUE (tenant_id, negotiation_no),
+    FOREIGN KEY (purchase_org_id) REFERENCES orgs(id),
+    FOREIGN KEY (buyer_user_id) REFERENCES users(id),
+    FOREIGN KEY (currency_id) REFERENCES currencies(id),
+    FOREIGN KEY (requisition_id) REFERENCES requisitions(id),
+    FOREIGN KEY (parent_negotiation_id) REFERENCES supplier_negotiations(id)
+)
+
+-- 供应商报价: 供应商报价（按轮次修订；授标真源在报价行）
+CREATE TABLE IF NOT EXISTS supplier_responses (
+    created_by VARCHAR(200),
+    updated_by VARCHAR(200),
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    response_no VARCHAR(64) NOT NULL,
+    negotiation_id INTEGER NOT NULL,
+    supplier_party_id INTEGER NOT NULL,
+    revision_no INTEGER NOT NULL DEFAULT 1,
+    status VARCHAR(200) NOT NULL DEFAULT 'submitted' CHECK (status IN ('submitted', 'shortlisted', 'awarded', 'partially_awarded', 'lost', 'disqualified', 'withdrawn', 'expired')),
+    submitted_at DATETIME,
+    currency_id INTEGER,
+    fx_rate REAL,
+    incoterm_code VARCHAR(16),
+    payment_term_id INTEGER,
+    valid_from DATETIME,
+    valid_to DATETIME,
+    awarded_at DATETIME,
+    remarks TEXT,
+    created_at DATETIME,
+    updated_at DATETIME,
+    tenant_id INTEGER NOT NULL DEFAULT 1,
+    uid TEXT(40),
+    UNIQUE (tenant_id, response_no),
+    FOREIGN KEY (negotiation_id) REFERENCES supplier_negotiations(id),
+    FOREIGN KEY (supplier_party_id) REFERENCES parties(id),
+    FOREIGN KEY (currency_id) REFERENCES currencies(id),
+    FOREIGN KEY (payment_term_id) REFERENCES payment_terms(id)
+)
+
+-- 作业异常: 作业执行异常（短拣/破损/错料/空位/数量不符/容器不符）
+CREATE TABLE IF NOT EXISTS task_exceptions (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    task_id VARCHAR(200) NOT NULL,
+    seq INTEGER NOT NULL,
+    exception_type VARCHAR(30) NOT NULL,
+    status VARCHAR(20) NOT NULL DEFAULT 'open',
+    expected_qty REAL,
+    actual_qty REAL,
+    reason_code VARCHAR(40),
+    resolution VARCHAR(30),
+    case_id INTEGER,
+    resolved_by VARCHAR(200),
+    resolved_at DATETIME,
+    attachment_ref VARCHAR(255),
+    note VARCHAR(255),
+    created_at DATETIME NOT NULL,
+    tenant_id INTEGER NOT NULL DEFAULT 1,
+    uid TEXT(40)
+)
+
+-- 派工包: 任务分组与派工单元（不产账、不存进度）
+CREATE TABLE IF NOT EXISTS task_groups (
+    updated_by VARCHAR(200),
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    group_no VARCHAR(30) NOT NULL,
+    group_type VARCHAR(30) NOT NULL CHECK (group_type IN ('warehouse_order', 'pick_batch', 'count_batch', 'production_dispatch', 'vas_batch', 'transport_trip', 'load_batch')),
+    title VARCHAR(100),
+    status VARCHAR(20) NOT NULL DEFAULT 'draft' CHECK (status IN ('draft', 'released', 'assigned', 'in_progress', 'closed', 'cancelled')),
+    priority INTEGER,
+    work_area_id INTEGER,
+    executor_type VARCHAR(20) CHECK (executor_type IN ('user', 'team', 'device')),
+    executor_assignee VARCHAR(200),
+    executor_candidates VARCHAR(500),
+    executor_resource_id INTEGER,
+    planned_start_at DATETIME,
+    released_at DATETIME,
+    closed_at DATETIME,
+    parent_group_id INTEGER,
+    org_id INTEGER NOT NULL,
+    doc_ref_type VARCHAR(50),
+    doc_ref_id INTEGER,
+    remark VARCHAR(255),
+    created_by VARCHAR(200),
+    created_at DATETIME NOT NULL,
+    updated_at DATETIME,
+    tenant_id INTEGER NOT NULL DEFAULT 1,
+    uid TEXT(40),
+    UNIQUE (tenant_id, group_no)
+)
+
+-- 月台预约: 月台门与时段预约（P2；不产账、不建任务、不改单据状态）
+CREATE TABLE IF NOT EXISTS transport_appointments (
+    updated_by VARCHAR(200),
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    appointment_no VARCHAR(30) NOT NULL,
+    doc_ref_type VARCHAR(50) NOT NULL,
+    doc_ref_id INTEGER NOT NULL,
+    handover_type VARCHAR(20) NOT NULL,
+    dock_resource_id INTEGER,
+    scheduled_start_at DATETIME NOT NULL,
+    scheduled_end_at DATETIME,
+    status VARCHAR(20) NOT NULL DEFAULT 'requested',
+    checked_in_at DATETIME,
+    completed_at DATETIME,
+    cancelled_reason VARCHAR(255),
+    org_id INTEGER NOT NULL,
+    note VARCHAR(255),
+    created_by VARCHAR(200),
+    created_at DATETIME NOT NULL,
+    updated_at DATETIME,
+    tenant_id INTEGER NOT NULL DEFAULT 1,
+    uid TEXT(40),
+    UNIQUE (tenant_id, appointment_no),
+    FOREIGN KEY (org_id) REFERENCES orgs(id),
+    FOREIGN KEY (dock_resource_id) REFERENCES resources(id)
+)
+
+-- 波次: 需求分批与分配入口（不产账）
+CREATE TABLE IF NOT EXISTS waves (
+    updated_by VARCHAR(200),
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    wave_no VARCHAR(30) NOT NULL,
+    status VARCHAR(20) NOT NULL DEFAULT 'draft',
+    strategy_sequence_id INTEGER,
+    planned_start_at DATETIME,
+    released_at DATETIME,
+    closed_at DATETIME,
+    org_id INTEGER NOT NULL,
+    wave_template_id INTEGER,
+    allocation_mode VARCHAR(20) NOT NULL DEFAULT 'fefo' CHECK (allocation_mode IN ('fefo', 'fifo', 'lifo', 'lefo', 'qty_desc', 'qty_asc', 'location_seq')),
+    is_prefer_full_hu INTEGER NOT NULL DEFAULT 0,
+    is_clear_location INTEGER NOT NULL DEFAULT 0,
+    min_remaining_shelf_life_days INTEGER,
+    task_split_rule_json TEXT,
+    remark VARCHAR(255),
+    created_by VARCHAR(200),
+    created_at DATETIME NOT NULL,
+    updated_at DATETIME,
+    tenant_id INTEGER NOT NULL DEFAULT 1,
+    uid TEXT(40),
+    UNIQUE (tenant_id, wave_no)
+)
+
+-- 到期预测: 作业计划行到期预测（计划转工单的幂等入口）
+CREATE TABLE IF NOT EXISTS work_plan_forecasts (
+    created_by VARCHAR(200),
+    updated_by VARCHAR(200),
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    work_plan_line_id INTEGER NOT NULL,
+    due_at DATETIME NOT NULL,
+    due_reading REAL,
+    forecast_type VARCHAR(16) NOT NULL CHECK (forecast_type IN ('CALENDAR', 'METER', 'SEASON', 'MANUAL')),
+    status VARCHAR(16) NOT NULL DEFAULT 'PLANNED' CHECK (status IN ('PLANNED', 'CONVERTED', 'SKIPPED', 'CANCELLED')),
+    work_order_id INTEGER,
+    generated_at DATETIME NOT NULL,
+    window_start DATETIME,
+    window_end DATETIME,
+    is_extended INTEGER NOT NULL DEFAULT 0,
+    extended_due_at DATETIME,
+    note VARCHAR(500),
+    org_id INTEGER NOT NULL,
+    created_at DATETIME,
+    updated_at DATETIME,
+    tenant_id INTEGER NOT NULL DEFAULT 1,
+    uid TEXT(40),
+    UNIQUE (tenant_id, work_order_id),
+    FOREIGN KEY (work_plan_line_id) REFERENCES work_plan_lines(id),
+    FOREIGN KEY (work_order_id) REFERENCES work_orders(id),
+    FOREIGN KEY (org_id) REFERENCES orgs(id)
+)
+
+-- 分摊结果: 分摊结果留痕——头记待摊总额、行记各行摊得额，含来源单据与分摊规则
+CREATE TABLE IF NOT EXISTS allocation_results (
+    created_by VARCHAR(200),
+    updated_by VARCHAR(200),
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    code VARCHAR(50) NOT NULL,
+    document_type VARCHAR(50) NOT NULL,
+    document_id INTEGER NOT NULL,
+    document_line_id INTEGER,
+    parent_id INTEGER NOT NULL,
+    level VARCHAR(200) NOT NULL CHECK (level IN ('header', 'line')),
+    sequence INTEGER NOT NULL DEFAULT 0,
+    amount REAL NOT NULL,
+    net_amount REAL NOT NULL,
+    currency VARCHAR(10) DEFAULT 'CNY',
+    sign VARCHAR(200) NOT NULL DEFAULT '+' CHECK (sign IN ('+', '-')),
+    allocation_rule_id INTEGER NOT NULL,
+    allocation_basis VARCHAR(200) NOT NULL CHECK (allocation_basis IN ('equal', 'value', 'quantity', 'weight', 'volume', 'manual')),
+    allocation_basis_field VARCHAR(100),
+    group_by VARCHAR(100),
+    rounding VARCHAR(20) CHECK (rounding IN ('none', 'round', 'ceil', 'floor', 'half_up', 'half_even', 'toward_zero', 'away_from_zero')),
+    floor_value REAL,
+    origin VARCHAR(200) NOT NULL DEFAULT 'unplanned' CHECK (origin IN ('planned', 'unplanned')),
+    charge_source VARCHAR(50),
+    source_document_type VARCHAR(50),
+    source_document_id INTEGER,
+    target VARCHAR(20) CHECK (target IN ('cost', 'expense')),
+    status VARCHAR(200) NOT NULL DEFAULT 'active' CHECK (status IN ('active', 'invalid')),
+    created_at DATETIME,
+    updated_at DATETIME,
+    tenant_id INTEGER NOT NULL DEFAULT 1,
+    uid TEXT(40),
+    UNIQUE (tenant_id, code),
+    FOREIGN KEY (allocation_rule_id) REFERENCES allocation_rules(id)
 )
 
 -- 领域: 领域是业务领域的顶层分类，代表一个业务领域。领域下包含多个子领域。
@@ -15489,14 +15507,6 @@ CREATE INDEX IF NOT EXISTS idx_absence_accrual_rules_name ON absence_accrual_rul
 CREATE INDEX IF NOT EXISTS idx_absence_accrual_rules_tenant ON absence_accrual_rules(tenant_id)
 CREATE UNIQUE INDEX IF NOT EXISTS ux_absence_accrual_rules_uid ON absence_accrual_rules(uid)
 
--- Indexes for 请假证明
-CREATE INDEX IF NOT EXISTS idx_absence_certifications_org_id ON absence_certifications(org_id)
-CREATE INDEX IF NOT EXISTS idx_absence_certifications_request ON absence_certifications(request_id)
-CREATE INDEX IF NOT EXISTS idx_absence_certifications_status ON absence_certifications(status)
-CREATE INDEX IF NOT EXISTS idx_absence_certifications_due_date ON absence_certifications(due_date)
-CREATE INDEX IF NOT EXISTS idx_absence_certifications_tenant ON absence_certifications(tenant_id)
-CREATE UNIQUE INDEX IF NOT EXISTS ux_absence_certifications_uid ON absence_certifications(uid)
-
 -- Indexes for 假期资格条件
 CREATE UNIQUE INDEX IF NOT EXISTS uq_absence_eligibility_profiles_code ON absence_eligibility_profiles(tenant_id, code)
 CREATE INDEX IF NOT EXISTS idx_absence_eligibility_profiles_status ON absence_eligibility_profiles(status)
@@ -15532,16 +15542,6 @@ CREATE INDEX IF NOT EXISTS idx_absence_reasons_name ON absence_reasons(name)
 CREATE INDEX IF NOT EXISTS idx_absence_reasons_tenant ON absence_reasons(tenant_id)
 CREATE UNIQUE INDEX IF NOT EXISTS ux_absence_reasons_uid ON absence_reasons(uid)
 
--- Indexes for 请假申请
-CREATE INDEX IF NOT EXISTS idx_absence_requests_absence_type_id ON absence_requests(absence_type_id)
-CREATE INDEX IF NOT EXISTS idx_absence_requests_org_id ON absence_requests(org_id)
-CREATE INDEX IF NOT EXISTS idx_absence_requests_employee ON absence_requests(employee_id)
-CREATE INDEX IF NOT EXISTS idx_absence_requests_status ON absence_requests(status)
-CREATE INDEX IF NOT EXISTS idx_absence_requests_start_at ON absence_requests(start_at)
-CREATE INDEX IF NOT EXISTS idx_absence_requests_reason ON absence_requests(reason_id)
-CREATE INDEX IF NOT EXISTS idx_absence_requests_tenant ON absence_requests(tenant_id)
-CREATE UNIQUE INDEX IF NOT EXISTS ux_absence_requests_uid ON absence_requests(uid)
-
 -- Indexes for 请假按日明细
 CREATE INDEX IF NOT EXISTS idx_absence_request_days_org_id ON absence_request_days(org_id)
 CREATE UNIQUE INDEX IF NOT EXISTS uq_absence_request_days_request_date ON absence_request_days(tenant_id, request_id, work_date)
@@ -15557,13 +15557,6 @@ CREATE INDEX IF NOT EXISTS idx_absence_types_status ON absence_types(status)
 CREATE INDEX IF NOT EXISTS idx_absence_types_name ON absence_types(name)
 CREATE INDEX IF NOT EXISTS idx_absence_types_tenant ON absence_types(tenant_id)
 CREATE UNIQUE INDEX IF NOT EXISTS ux_absence_types_uid ON absence_types(uid)
-
--- Indexes for 活动
-CREATE INDEX IF NOT EXISTS idx_activities_contact_id ON activities(contact_id)
-CREATE INDEX IF NOT EXISTS idx_activities_case_id ON activities(case_id)
-CREATE INDEX IF NOT EXISTS idx_activities_org_id ON activities(org_id)
-CREATE INDEX IF NOT EXISTS idx_activities_activity_no ON activities(activity_no)
-CREATE INDEX IF NOT EXISTS idx_activities_tenant ON activities(tenant_id)
 
 -- Indexes for 地址
 CREATE UNIQUE INDEX IF NOT EXISTS idx_address_code ON addresses(tenant_id, code)
@@ -15593,20 +15586,6 @@ CREATE UNIQUE INDEX IF NOT EXISTS ux_alert_events_uid ON alert_events(uid)
 CREATE UNIQUE INDEX IF NOT EXISTS uq_alert_type_profiles_type ON alert_type_profiles(tenant_id, alert_type)
 CREATE INDEX IF NOT EXISTS idx_alert_type_profiles_severity ON alert_type_profiles(severity, is_enabled)
 CREATE INDEX IF NOT EXISTS idx_alert_type_profiles_tenant ON alert_type_profiles(tenant_id)
-
--- Indexes for 分摊结果
-CREATE UNIQUE INDEX IF NOT EXISTS idx_allocation_result_code ON allocation_results(tenant_id, code)
-CREATE INDEX IF NOT EXISTS idx_allocation_result_host ON allocation_results(document_type, document_id)
-CREATE INDEX IF NOT EXISTS idx_allocation_result_parent ON allocation_results(parent_id)
-CREATE INDEX IF NOT EXISTS idx_allocation_result_rule ON allocation_results(allocation_rule_id)
-CREATE INDEX IF NOT EXISTS idx_allocation_results_created_at ON allocation_results(created_at)
-CREATE INDEX IF NOT EXISTS idx_allocation_results_tenant ON allocation_results(tenant_id)
-CREATE UNIQUE INDEX IF NOT EXISTS ux_allocation_results_uid ON allocation_results(uid)
-
--- Indexes for 分摊规则
-CREATE UNIQUE INDEX IF NOT EXISTS idx_allocation_rule_code ON allocation_rules(tenant_id, code)
-CREATE INDEX IF NOT EXISTS idx_allocation_rules_name ON allocation_rules(name)
-CREATE INDEX IF NOT EXISTS idx_allocation_rules_tenant ON allocation_rules(tenant_id)
 
 -- Indexes for 备注信息
 CREATE INDEX IF NOT EXISTS idx_annotations_target_type ON annotations(target_type)
@@ -15685,14 +15664,6 @@ CREATE INDEX IF NOT EXISTS idx_attendance_daily_result_status ON attendance_dail
 CREATE INDEX IF NOT EXISTS idx_attendance_daily_results_tenant ON attendance_daily_results(tenant_id)
 CREATE UNIQUE INDEX IF NOT EXISTS ux_attendance_daily_results_uid ON attendance_daily_results(uid)
 
--- Indexes for 考勤异常申诉
-CREATE INDEX IF NOT EXISTS idx_attendance_exception_appeals_org_id ON attendance_exception_appeals(org_id)
-CREATE INDEX IF NOT EXISTS idx_attendance_exception_appeals_employee ON attendance_exception_appeals(employee_id)
-CREATE INDEX IF NOT EXISTS idx_attendance_exception_appeals_status ON attendance_exception_appeals(status)
-CREATE INDEX IF NOT EXISTS idx_attendance_exception_appeals_work_date ON attendance_exception_appeals(work_date)
-CREATE INDEX IF NOT EXISTS idx_attendance_exception_appeals_tenant ON attendance_exception_appeals(tenant_id)
-CREATE UNIQUE INDEX IF NOT EXISTS ux_attendance_exception_appeals_uid ON attendance_exception_appeals(uid)
-
 -- Indexes for 考勤组
 CREATE INDEX IF NOT EXISTS idx_attendance_groups_calendar_id ON attendance_groups(calendar_id)
 CREATE INDEX IF NOT EXISTS idx_attendance_groups_org_id ON attendance_groups(org_id)
@@ -15711,22 +15682,6 @@ CREATE INDEX IF NOT EXISTS idx_attendance_group_member_effective_from ON attenda
 CREATE INDEX IF NOT EXISTS idx_attendance_group_members_tenant ON attendance_group_members(tenant_id)
 CREATE UNIQUE INDEX IF NOT EXISTS ux_attendance_group_members_uid ON attendance_group_members(uid)
 
--- Indexes for 补签申请
-CREATE INDEX IF NOT EXISTS idx_attendance_makeup_requests_org_id ON attendance_makeup_requests(org_id)
-CREATE INDEX IF NOT EXISTS idx_attendance_makeup_requests_employee ON attendance_makeup_requests(employee_id)
-CREATE INDEX IF NOT EXISTS idx_attendance_makeup_requests_status ON attendance_makeup_requests(status)
-CREATE INDEX IF NOT EXISTS idx_attendance_makeup_requests_work_date ON attendance_makeup_requests(work_date)
-CREATE INDEX IF NOT EXISTS idx_attendance_makeup_requests_tenant ON attendance_makeup_requests(tenant_id)
-CREATE UNIQUE INDEX IF NOT EXISTS ux_attendance_makeup_requests_uid ON attendance_makeup_requests(uid)
-
--- Indexes for 薪资输入批次
-CREATE INDEX IF NOT EXISTS idx_attendance_payroll_inputs_org_id ON attendance_payroll_inputs(org_id)
-CREATE UNIQUE INDEX IF NOT EXISTS uq_attendance_payroll_input_version ON attendance_payroll_inputs(tenant_id, period_start, period_end, group_id, version)
-CREATE INDEX IF NOT EXISTS idx_attendance_payroll_input_status ON attendance_payroll_inputs(status)
-CREATE INDEX IF NOT EXISTS idx_attendance_payroll_input_period ON attendance_payroll_inputs(period_start)
-CREATE INDEX IF NOT EXISTS idx_attendance_payroll_inputs_tenant ON attendance_payroll_inputs(tenant_id)
-CREATE UNIQUE INDEX IF NOT EXISTS ux_attendance_payroll_inputs_uid ON attendance_payroll_inputs(uid)
-
 -- Indexes for 薪资输入明细
 CREATE INDEX IF NOT EXISTS idx_attendance_payroll_input_lines_employee_id ON attendance_payroll_input_lines(employee_id)
 CREATE INDEX IF NOT EXISTS idx_attendance_payroll_input_lines_org_id ON attendance_payroll_input_lines(org_id)
@@ -15735,15 +15690,6 @@ CREATE INDEX IF NOT EXISTS idx_attendance_payroll_input_line_employee ON attenda
 CREATE INDEX IF NOT EXISTS idx_attendance_payroll_input_line_item ON attendance_payroll_input_lines(item_code)
 CREATE INDEX IF NOT EXISTS idx_attendance_payroll_input_lines_tenant ON attendance_payroll_input_lines(tenant_id)
 CREATE UNIQUE INDEX IF NOT EXISTS ux_attendance_payroll_input_lines_uid ON attendance_payroll_input_lines(uid)
-
--- Indexes for 考勤周期汇总
-CREATE INDEX IF NOT EXISTS idx_attendance_period_summaries_employee_id ON attendance_period_summaries(employee_id)
-CREATE INDEX IF NOT EXISTS idx_attendance_period_summaries_org_id ON attendance_period_summaries(org_id)
-CREATE UNIQUE INDEX IF NOT EXISTS uq_attendance_period_summary_period ON attendance_period_summaries(tenant_id, employee_id, period_start, period_end)
-CREATE INDEX IF NOT EXISTS idx_attendance_period_summary_period ON attendance_period_summaries(period_start, period_end)
-CREATE INDEX IF NOT EXISTS idx_attendance_period_summary_status ON attendance_period_summaries(status)
-CREATE INDEX IF NOT EXISTS idx_attendance_period_summaries_tenant ON attendance_period_summaries(tenant_id)
-CREATE UNIQUE INDEX IF NOT EXISTS ux_attendance_period_summaries_uid ON attendance_period_summaries(uid)
 
 -- Indexes for 打卡记录
 CREATE INDEX IF NOT EXISTS idx_attendance_punch_records_employee_id ON attendance_punch_records(employee_id)
@@ -15764,15 +15710,6 @@ CREATE INDEX IF NOT EXISTS idx_attendance_punch_rules_name ON attendance_punch_r
 CREATE INDEX IF NOT EXISTS idx_attendance_punch_rules_tenant ON attendance_punch_rules(tenant_id)
 CREATE UNIQUE INDEX IF NOT EXISTS ux_attendance_punch_rules_uid ON attendance_punch_rules(uid)
 
--- Indexes for 日排班
-CREATE INDEX IF NOT EXISTS idx_attendance_schedules_shift_id ON attendance_schedules(shift_id)
-CREATE INDEX IF NOT EXISTS idx_attendance_schedules_org_id ON attendance_schedules(org_id)
-CREATE UNIQUE INDEX IF NOT EXISTS uq_attendance_schedule_employee_date_seq ON attendance_schedules(tenant_id, employee_id, work_date, seq)
-CREATE INDEX IF NOT EXISTS idx_attendance_schedule_date_group ON attendance_schedules(work_date, group_id)
-CREATE INDEX IF NOT EXISTS idx_attendance_schedule_employee ON attendance_schedules(employee_id)
-CREATE INDEX IF NOT EXISTS idx_attendance_schedules_tenant ON attendance_schedules(tenant_id)
-CREATE UNIQUE INDEX IF NOT EXISTS ux_attendance_schedules_uid ON attendance_schedules(uid)
-
 -- Indexes for 轮班模式
 CREATE INDEX IF NOT EXISTS idx_attendance_shift_patterns_org_id ON attendance_shift_patterns(org_id)
 CREATE UNIQUE INDEX IF NOT EXISTS uq_attendance_shift_pattern_group_code ON attendance_shift_patterns(tenant_id, group_id, code)
@@ -15783,17 +15720,6 @@ CREATE UNIQUE INDEX IF NOT EXISTS uidx_attendance_shift_patterns_anchor_date ON 
 CREATE INDEX IF NOT EXISTS idx_attendance_shift_patterns_tenant ON attendance_shift_patterns(tenant_id)
 CREATE UNIQUE INDEX IF NOT EXISTS ux_attendance_shift_patterns_uid ON attendance_shift_patterns(uid)
 
--- Indexes for 换班申请
-CREATE INDEX IF NOT EXISTS idx_attendance_shift_swaps_shift_id ON attendance_shift_swaps(shift_id)
-CREATE INDEX IF NOT EXISTS idx_attendance_shift_swaps_org_id ON attendance_shift_swaps(org_id)
-CREATE INDEX IF NOT EXISTS idx_attendance_shift_swaps_requester ON attendance_shift_swaps(requester_employee_id)
-CREATE INDEX IF NOT EXISTS idx_attendance_shift_swaps_target ON attendance_shift_swaps(target_employee_id)
-CREATE INDEX IF NOT EXISTS idx_attendance_shift_swaps_source_schedule ON attendance_shift_swaps(source_schedule_id)
-CREATE INDEX IF NOT EXISTS idx_attendance_shift_swaps_status ON attendance_shift_swaps(status)
-CREATE INDEX IF NOT EXISTS idx_attendance_shift_swaps_work_date ON attendance_shift_swaps(work_date)
-CREATE INDEX IF NOT EXISTS idx_attendance_shift_swaps_tenant ON attendance_shift_swaps(tenant_id)
-CREATE UNIQUE INDEX IF NOT EXISTS ux_attendance_shift_swaps_uid ON attendance_shift_swaps(uid)
-
 -- Indexes for 工时制度
 CREATE INDEX IF NOT EXISTS idx_attendance_work_time_systems_org_id ON attendance_work_time_systems(org_id)
 CREATE UNIQUE INDEX IF NOT EXISTS uq_attendance_work_time_system_code ON attendance_work_time_systems(tenant_id, code)
@@ -15801,11 +15727,6 @@ CREATE INDEX IF NOT EXISTS idx_attendance_work_time_system_type ON attendance_wo
 CREATE INDEX IF NOT EXISTS idx_attendance_work_time_systems_name ON attendance_work_time_systems(name)
 CREATE INDEX IF NOT EXISTS idx_attendance_work_time_systems_tenant ON attendance_work_time_systems(tenant_id)
 CREATE UNIQUE INDEX IF NOT EXISTS ux_attendance_work_time_systems_uid ON attendance_work_time_systems(uid)
-
--- Indexes for 属性定义
-CREATE UNIQUE INDEX IF NOT EXISTS idx_attribute_definition_tenant_code ON attribute_definitions(tenant_id, code, origin, source_package_code)
-CREATE INDEX IF NOT EXISTS idx_attribute_definition_tenant_status ON attribute_definitions(tenant_id, status)
-CREATE INDEX IF NOT EXISTS idx_attribute_definitions_name ON attribute_definitions(name)
 
 -- Indexes for 属性适用范围
 CREATE UNIQUE INDEX IF NOT EXISTS idx_attribute_scope_tenant_attr_scope ON attribute_scopes(tenant_id, attribute_id, scope_type, scope_ref, origin, source_package_code)
@@ -15826,35 +15747,6 @@ CREATE INDEX IF NOT EXISTS idx_audit_tool_call ON audit_logs(tool_call_id)
 CREATE INDEX IF NOT EXISTS idx_audit_parent ON audit_logs(parent_object_type, parent_object_id)
 CREATE INDEX IF NOT EXISTS idx_audit_logs_tenant ON audit_logs(tenant_id)
 
--- Indexes for 自动化任务
-CREATE INDEX IF NOT EXISTS idx_automation_tasks_equipment_id ON automation_tasks(equipment_id)
-CREATE UNIQUE INDEX IF NOT EXISTS uk_automation_task_no ON automation_tasks(tenant_id, task_no)
-CREATE UNIQUE INDEX IF NOT EXISTS uk_automation_task_external ON automation_tasks(tenant_id, external_system, external_ref)
-CREATE INDEX IF NOT EXISTS ix_automation_task_status_created ON automation_tasks(status, created_at)
-CREATE INDEX IF NOT EXISTS ix_automation_task_equipment_status ON automation_tasks(equipment_id, status)
-CREATE INDEX IF NOT EXISTS ix_automation_task_source_ref ON automation_tasks(source_ref)
-CREATE INDEX IF NOT EXISTS idx_automation_tasks_tenant ON automation_tasks(tenant_id)
-CREATE UNIQUE INDEX IF NOT EXISTS ux_automation_tasks_uid ON automation_tasks(uid)
-
--- Indexes for 背景调查
-CREATE UNIQUE INDEX IF NOT EXISTS uk_background_check_holder_code_requested ON background_checks(tenant_id, holder_party_id, compliance_code, requested_at)
-CREATE INDEX IF NOT EXISTS idx_background_check_holder_code_status ON background_checks(holder_party_id, compliance_code, status)
-CREATE INDEX IF NOT EXISTS idx_background_check_status_valid ON background_checks(status, valid_until)
-CREATE INDEX IF NOT EXISTS idx_background_checks_tenant ON background_checks(tenant_id)
-CREATE UNIQUE INDEX IF NOT EXISTS ux_background_checks_uid ON background_checks(uid)
-
--- Indexes for 批次
-CREATE UNIQUE INDEX IF NOT EXISTS uq_batch_item_org_no ON batches(tenant_id, item_id, org_id, batch_no)
-CREATE INDEX IF NOT EXISTS idx_batch_item ON batches(item_id)
-CREATE INDEX IF NOT EXISTS idx_batch_org ON batches(org_id)
-CREATE INDEX IF NOT EXISTS idx_batch_status ON batches(status)
-CREATE INDEX IF NOT EXISTS idx_batch_quality_status ON batches(quality_status)
-CREATE INDEX IF NOT EXISTS idx_batch_parent ON batches(parent_batch_id)
-CREATE INDEX IF NOT EXISTS idx_batch_produced_at ON batches(produced_at)
-CREATE INDEX IF NOT EXISTS idx_batches_grade ON batches(item_id, grade_code)
-CREATE INDEX IF NOT EXISTS idx_batches_tenant ON batches(tenant_id)
-CREATE UNIQUE INDEX IF NOT EXISTS ux_batches_uid ON batches(uid)
-
 -- Indexes for 批次特性值
 CREATE INDEX IF NOT EXISTS idx_batch_attribute_values_batch_id ON batch_attribute_values(batch_id)
 CREATE UNIQUE INDEX IF NOT EXISTS uidx_batch_attr_value ON batch_attribute_values(tenant_id, batch_id, attribute_id, seq)
@@ -15867,6 +15759,18 @@ CREATE UNIQUE INDEX IF NOT EXISTS uq_batch_selection_policy_scope_priority ON ba
 CREATE INDEX IF NOT EXISTS idx_batch_selection_policy_scope ON batch_selection_policies(scope_type, scope_ref)
 CREATE INDEX IF NOT EXISTS idx_batch_selection_policies_name ON batch_selection_policies(name)
 CREATE INDEX IF NOT EXISTS idx_batch_selection_policies_tenant ON batch_selection_policies(tenant_id)
+
+-- Indexes for 批次
+CREATE UNIQUE INDEX IF NOT EXISTS uq_batch_item_org_no ON batches(tenant_id, item_id, org_id, batch_no)
+CREATE INDEX IF NOT EXISTS idx_batch_item ON batches(item_id)
+CREATE INDEX IF NOT EXISTS idx_batch_org ON batches(org_id)
+CREATE INDEX IF NOT EXISTS idx_batch_status ON batches(status)
+CREATE INDEX IF NOT EXISTS idx_batch_quality_status ON batches(quality_status)
+CREATE INDEX IF NOT EXISTS idx_batch_parent ON batches(parent_batch_id)
+CREATE INDEX IF NOT EXISTS idx_batch_produced_at ON batches(produced_at)
+CREATE INDEX IF NOT EXISTS idx_batches_grade ON batches(item_id, grade_code)
+CREATE INDEX IF NOT EXISTS idx_batches_tenant ON batches(tenant_id)
+CREATE UNIQUE INDEX IF NOT EXISTS ux_batches_uid ON batches(uid)
 
 -- Indexes for 福利缴费
 CREATE INDEX IF NOT EXISTS idx_benefit_contributions_currency_id ON benefit_contributions(currency_id)
@@ -15895,17 +15799,6 @@ CREATE INDEX IF NOT EXISTS idx_benefit_eligibility_profiles_name ON benefit_elig
 CREATE INDEX IF NOT EXISTS idx_benefit_eligibility_profiles_tenant ON benefit_eligibility_profiles(tenant_id)
 CREATE UNIQUE INDEX IF NOT EXISTS ux_benefit_eligibility_profiles_uid ON benefit_eligibility_profiles(uid)
 
--- Indexes for 参保记录
-CREATE INDEX IF NOT EXISTS idx_benefit_enrollments_employee_id ON benefit_enrollments(employee_id)
-CREATE INDEX IF NOT EXISTS idx_benefit_enrollments_employment_id ON benefit_enrollments(employment_id)
-CREATE INDEX IF NOT EXISTS idx_benefit_enrollments_benefit_group_id ON benefit_enrollments(benefit_group_id)
-CREATE INDEX IF NOT EXISTS idx_benefit_enrollments_currency_id ON benefit_enrollments(currency_id)
-CREATE UNIQUE INDEX IF NOT EXISTS ux_benefit_enrollment_version ON benefit_enrollments(tenant_id, employee_id, plan_id, option_id, effective_from)
-CREATE INDEX IF NOT EXISTS idx_benefit_enrollment_employee ON benefit_enrollments(employee_id, effective_from)
-CREATE INDEX IF NOT EXISTS idx_benefit_enrollment_status ON benefit_enrollments(status)
-CREATE INDEX IF NOT EXISTS idx_benefit_enrollments_tenant ON benefit_enrollments(tenant_id)
-CREATE UNIQUE INDEX IF NOT EXISTS ux_benefit_enrollments_uid ON benefit_enrollments(uid)
-
 -- Indexes for 参保家属
 CREATE INDEX IF NOT EXISTS idx_benefit_enrollment_dependents_dependent_id ON benefit_enrollment_dependents(dependent_id)
 CREATE UNIQUE INDEX IF NOT EXISTS ux_benefit_enrollment_dependent_pair ON benefit_enrollment_dependents(tenant_id, enrollment_id, dependent_id)
@@ -15913,15 +15806,6 @@ CREATE INDEX IF NOT EXISTS idx_benefit_enrollment_dependent_enrollment ON benefi
 CREATE INDEX IF NOT EXISTS idx_benefit_enrollment_dependents_coverage_from ON benefit_enrollment_dependents(coverage_from)
 CREATE INDEX IF NOT EXISTS idx_benefit_enrollment_dependents_tenant ON benefit_enrollment_dependents(tenant_id)
 CREATE UNIQUE INDEX IF NOT EXISTS ux_benefit_enrollment_dependents_uid ON benefit_enrollment_dependents(uid)
-
--- Indexes for 参保窗口
-CREATE INDEX IF NOT EXISTS idx_benefit_enrollment_windows_benefit_group_id ON benefit_enrollment_windows(benefit_group_id)
-CREATE UNIQUE INDEX IF NOT EXISTS ux_benefit_enrollment_window_code ON benefit_enrollment_windows(tenant_id, code)
-CREATE INDEX IF NOT EXISTS idx_benefit_enrollment_window_status ON benefit_enrollment_windows(status)
-CREATE INDEX IF NOT EXISTS idx_benefit_enrollment_windows_name ON benefit_enrollment_windows(name)
-CREATE INDEX IF NOT EXISTS idx_benefit_enrollment_windows_starts_at ON benefit_enrollment_windows(starts_at)
-CREATE INDEX IF NOT EXISTS idx_benefit_enrollment_windows_tenant ON benefit_enrollment_windows(tenant_id)
-CREATE UNIQUE INDEX IF NOT EXISTS ux_benefit_enrollment_windows_uid ON benefit_enrollment_windows(uid)
 
 -- Indexes for 福利组
 CREATE UNIQUE INDEX IF NOT EXISTS ux_benefit_group_code ON benefit_groups(tenant_id, code)
@@ -16046,12 +15930,6 @@ CREATE INDEX IF NOT EXISTS idx_calibration_session_org ON calibration_sessions(s
 CREATE INDEX IF NOT EXISTS idx_calibration_sessions_tenant ON calibration_sessions(tenant_id)
 CREATE UNIQUE INDEX IF NOT EXISTS ux_calibration_sessions_uid ON calibration_sessions(uid)
 
--- Indexes for 候选人
-CREATE UNIQUE INDEX IF NOT EXISTS ux_candidate_phone ON candidates(tenant_id, phone)
-CREATE INDEX IF NOT EXISTS idx_candidates_created_at ON candidates(created_at)
-CREATE INDEX IF NOT EXISTS idx_candidates_tenant ON candidates(tenant_id)
-CREATE UNIQUE INDEX IF NOT EXISTS ux_candidates_uid ON candidates(uid)
-
 -- Indexes for 承运商
 CREATE UNIQUE INDEX IF NOT EXISTS uq_carrier_party ON carriers(tenant_id, party_id)
 CREATE UNIQUE INDEX IF NOT EXISTS uq_carrier_code ON carriers(tenant_id, code)
@@ -16087,16 +15965,6 @@ CREATE UNIQUE INDEX IF NOT EXISTS uq_carrier_transport_mode ON carrier_transport
 CREATE INDEX IF NOT EXISTS idx_ctm_mode ON carrier_transport_modes(transport_mode_id)
 CREATE INDEX IF NOT EXISTS idx_carrier_transport_modes_tenant ON carrier_transport_modes(tenant_id)
 
--- Indexes for 案例
-CREATE UNIQUE INDEX IF NOT EXISTS uq_cases_no ON cases(tenant_id, case_no)
-CREATE INDEX IF NOT EXISTS idx_cases_status ON cases(status, case_type_code)
-CREATE INDEX IF NOT EXISTS idx_cases_source ON cases(source_object_type, source_object_id)
-CREATE INDEX IF NOT EXISTS idx_cases_due ON cases(due_at, status)
-CREATE INDEX IF NOT EXISTS idx_cases_first_response ON cases(status, first_response_due_at)
-CREATE INDEX IF NOT EXISTS idx_cases_parent ON cases(parent_case_id)
-CREATE INDEX IF NOT EXISTS idx_cases_tenant ON cases(tenant_id)
-CREATE UNIQUE INDEX IF NOT EXISTS ux_cases_uid ON cases(uid)
-
 -- Indexes for 案例处置动作
 CREATE INDEX IF NOT EXISTS idx_case_actions_dedupe ON case_actions(dedupe_key)
 CREATE INDEX IF NOT EXISTS idx_case_actions_case ON case_actions(case_id, status)
@@ -16129,13 +15997,6 @@ CREATE UNIQUE INDEX IF NOT EXISTS uq_case_types_code ON case_types(tenant_id, co
 CREATE INDEX IF NOT EXISTS idx_case_types_name ON case_types(name)
 CREATE INDEX IF NOT EXISTS idx_case_types_tenant ON case_types(tenant_id)
 CREATE UNIQUE INDEX IF NOT EXISTS ux_case_types_uid ON case_types(uid)
-
--- Indexes for 钱箱会话
-CREATE UNIQUE INDEX IF NOT EXISTS uq_cash_drawer_session_open_shift ON cash_drawer_sessions(tenant_id, shift_id) WHERE status = 'open'
-CREATE INDEX IF NOT EXISTS ix_cash_drawer_session_shift_status ON cash_drawer_sessions(shift_id, status)
-CREATE INDEX IF NOT EXISTS idx_cash_drawer_sessions_opened_at ON cash_drawer_sessions(opened_at)
-CREATE INDEX IF NOT EXISTS idx_cash_drawer_sessions_tenant ON cash_drawer_sessions(tenant_id)
-CREATE UNIQUE INDEX IF NOT EXISTS ux_cash_drawer_sessions_uid ON cash_drawer_sessions(uid)
 
 -- Indexes for 变更事件
 CREATE INDEX IF NOT EXISTS idx_change_events_object_type ON change_events(object_type)
@@ -16241,11 +16102,6 @@ CREATE INDEX IF NOT EXISTS idx_classification_review_worker_date ON classificati
 CREATE INDEX IF NOT EXISTS idx_classification_reviews_tenant ON classification_reviews(tenant_id)
 CREATE UNIQUE INDEX IF NOT EXISTS ux_classification_reviews_uid ON classification_reviews(uid)
 
--- Indexes for 分级方案
-CREATE INDEX IF NOT EXISTS idx_class_scheme_object_status ON classification_schemes(object_type, status)
-CREATE UNIQUE INDEX IF NOT EXISTS uidx_classification_schemes_code ON classification_schemes(tenant_id, code)
-CREATE INDEX IF NOT EXISTS idx_classification_schemes_tenant ON classification_schemes(tenant_id)
-
 -- Indexes for 跨实例身份别名
 CREATE UNIQUE INDEX IF NOT EXISTS uq_identity_alias ON collab_identity_alias(tenant_id, alias_type, scope, alias_normalized)
 CREATE INDEX IF NOT EXISTS idx_identity_alias_uid ON collab_identity_alias(uid)
@@ -16258,6 +16114,15 @@ CREATE INDEX IF NOT EXISTS idx_inbound_hold_expiry ON collab_inbound_hold(status
 CREATE INDEX IF NOT EXISTS idx_inbound_hold_uid_version ON collab_inbound_hold(uid, doc_version)
 CREATE INDEX IF NOT EXISTS idx_collab_inbound_hold_id ON collab_inbound_hold(id)
 CREATE INDEX IF NOT EXISTS idx_collab_inbound_hold_tenant ON collab_inbound_hold(tenant_id)
+
+-- Indexes for 调休台账
+CREATE INDEX IF NOT EXISTS idx_comp_time_ledgers_employee_id ON comp_time_ledgers(employee_id)
+CREATE INDEX IF NOT EXISTS idx_comp_time_ledgers_org_id ON comp_time_ledgers(org_id)
+CREATE UNIQUE INDEX IF NOT EXISTS uq_comp_time_ledger_source_event ON comp_time_ledgers(tenant_id, source_type, source_id, event_type, employee_id, expire_date)
+CREATE INDEX IF NOT EXISTS idx_comp_time_ledger_employee_expire ON comp_time_ledgers(employee_id, expire_date)
+CREATE INDEX IF NOT EXISTS idx_comp_time_ledger_effective_date ON comp_time_ledgers(effective_date)
+CREATE INDEX IF NOT EXISTS idx_comp_time_ledgers_tenant ON comp_time_ledgers(tenant_id)
+CREATE UNIQUE INDEX IF NOT EXISTS ux_comp_time_ledgers_uid ON comp_time_ledgers(uid)
 
 -- Indexes for 合规定义
 CREATE INDEX IF NOT EXISTS idx_compliance_def_type ON compliance_defs(compliance_type)
@@ -16272,22 +16137,16 @@ CREATE INDEX IF NOT EXISTS idx_compliance_requirement_scope ON compliance_requir
 CREATE INDEX IF NOT EXISTS idx_compliance_requirements_tenant ON compliance_requirements(tenant_id)
 CREATE UNIQUE INDEX IF NOT EXISTS ux_compliance_requirements_uid ON compliance_requirements(uid)
 
--- Indexes for 调休台账
-CREATE INDEX IF NOT EXISTS idx_comp_time_ledgers_employee_id ON comp_time_ledgers(employee_id)
-CREATE INDEX IF NOT EXISTS idx_comp_time_ledgers_org_id ON comp_time_ledgers(org_id)
-CREATE UNIQUE INDEX IF NOT EXISTS uq_comp_time_ledger_source_event ON comp_time_ledgers(tenant_id, source_type, source_id, event_type, employee_id, expire_date)
-CREATE INDEX IF NOT EXISTS idx_comp_time_ledger_employee_expire ON comp_time_ledgers(employee_id, expire_date)
-CREATE INDEX IF NOT EXISTS idx_comp_time_ledger_effective_date ON comp_time_ledgers(effective_date)
-CREATE INDEX IF NOT EXISTS idx_comp_time_ledgers_tenant ON comp_time_ledgers(tenant_id)
-CREATE UNIQUE INDEX IF NOT EXISTS ux_comp_time_ledgers_uid ON comp_time_ledgers(uid)
+-- Indexes for 配置规则
+CREATE INDEX IF NOT EXISTS idx_config_rule_structure_status ON config_rules(structure_id, status)
+CREATE INDEX IF NOT EXISTS idx_config_rule_structure_priority ON config_rules(structure_id, priority)
+CREATE INDEX IF NOT EXISTS idx_config_rules_tenant ON config_rules(tenant_id)
 
--- Indexes for 配置实例
-CREATE INDEX IF NOT EXISTS idx_configuration_structure_hash ON configurations(structure_id, config_hash)
-CREATE INDEX IF NOT EXISTS idx_configuration_model_status ON configurations(model_item_id, status)
-CREATE INDEX IF NOT EXISTS idx_configuration_project_status ON configurations(project_id, status)
-CREATE INDEX IF NOT EXISTS idx_configurations_solved_at ON configurations(solved_at)
-CREATE INDEX IF NOT EXISTS idx_configurations_tenant ON configurations(tenant_id)
-CREATE UNIQUE INDEX IF NOT EXISTS ux_configurations_uid ON configurations(uid)
+-- Indexes for 配置规则条件项
+CREATE UNIQUE INDEX IF NOT EXISTS uidx_config_rule_term_seq ON config_rule_terms(tenant_id, rule_id, seq)
+CREATE INDEX IF NOT EXISTS idx_config_rule_term_line ON config_rule_terms(target_line_id)
+CREATE INDEX IF NOT EXISTS idx_config_rule_term_attribute ON config_rule_terms(attribute_code)
+CREATE INDEX IF NOT EXISTS idx_config_rule_terms_tenant ON config_rule_terms(tenant_id)
 
 -- Indexes for 配置组件
 CREATE INDEX IF NOT EXISTS idx_configuration_components_configuration_id ON configuration_components(configuration_id)
@@ -16303,17 +16162,6 @@ CREATE INDEX IF NOT EXISTS idx_configuration_values_configuration_id ON configur
 CREATE UNIQUE INDEX IF NOT EXISTS uidx_configuration_value_code ON configuration_values(tenant_id, configuration_id, attribute_code, seq)
 CREATE INDEX IF NOT EXISTS idx_configuration_value_attribute ON configuration_values(attribute_code)
 CREATE INDEX IF NOT EXISTS idx_configuration_values_tenant ON configuration_values(tenant_id)
-
--- Indexes for 配置规则
-CREATE INDEX IF NOT EXISTS idx_config_rule_structure_status ON config_rules(structure_id, status)
-CREATE INDEX IF NOT EXISTS idx_config_rule_structure_priority ON config_rules(structure_id, priority)
-CREATE INDEX IF NOT EXISTS idx_config_rules_tenant ON config_rules(tenant_id)
-
--- Indexes for 配置规则条件项
-CREATE UNIQUE INDEX IF NOT EXISTS uidx_config_rule_term_seq ON config_rule_terms(tenant_id, rule_id, seq)
-CREATE INDEX IF NOT EXISTS idx_config_rule_term_line ON config_rule_terms(target_line_id)
-CREATE INDEX IF NOT EXISTS idx_config_rule_term_attribute ON config_rule_terms(attribute_code)
-CREATE INDEX IF NOT EXISTS idx_config_rule_terms_tenant ON config_rule_terms(tenant_id)
 
 -- Indexes for 供应商寄售消耗
 CREATE INDEX IF NOT EXISTS idx_consignment_consumptions_org_id ON consignment_consumptions(org_id)
@@ -16345,14 +16193,6 @@ CREATE UNIQUE INDEX IF NOT EXISTS uidx_consignment_settlement_line_no ON consign
 CREATE UNIQUE INDEX IF NOT EXISTS uidx_consignment_settlement_line_consumption ON consignment_settlement_lines(tenant_id, consumption_line_id)
 CREATE INDEX IF NOT EXISTS idx_consignment_settlement_lines_tenant ON consignment_settlement_lines(tenant_id)
 
--- Indexes for 联系人
-CREATE INDEX IF NOT EXISTS idx_contacts_party_relation_id ON contacts(party_relation_id)
-CREATE INDEX IF NOT EXISTS idx_contacts_party_id ON contacts(party_id)
-CREATE INDEX IF NOT EXISTS idx_contacts_org_id ON contacts(org_id)
-CREATE INDEX IF NOT EXISTS idx_contacts_contact_no ON contacts(contact_no)
-CREATE INDEX IF NOT EXISTS idx_contacts_tenant ON contacts(tenant_id)
-CREATE UNIQUE INDEX IF NOT EXISTS ux_contacts_uid ON contacts(uid)
-
 -- Indexes for 容器类型
 CREATE UNIQUE INDEX IF NOT EXISTS idx_container_type_code ON container_types(tenant_id, code)
 CREATE INDEX IF NOT EXISTS idx_container_type_category ON container_types(category, status)
@@ -16373,13 +16213,6 @@ CREATE INDEX IF NOT EXISTS idx_contracts_supplier ON contracts(supplier_id)
 CREATE UNIQUE INDEX IF NOT EXISTS uq_contracts_previous ON contracts(tenant_id, previous_contract_id) WHERE previous_contract_id is not null
 CREATE INDEX IF NOT EXISTS idx_contracts_tenant ON contracts(tenant_id)
 CREATE UNIQUE INDEX IF NOT EXISTS ux_contracts_uid ON contracts(uid)
-
--- Indexes for 合同条款
-CREATE UNIQUE INDEX IF NOT EXISTS uq_contract_clause ON contract_clauses(tenant_id, clause_code, version_no)
-CREATE INDEX IF NOT EXISTS idx_contract_clauses_status ON contract_clauses(status)
-CREATE INDEX IF NOT EXISTS idx_contract_clauses_category ON contract_clauses(category_code)
-CREATE INDEX IF NOT EXISTS idx_contract_clauses_tenant ON contract_clauses(tenant_id)
-CREATE UNIQUE INDEX IF NOT EXISTS ux_contract_clauses_uid ON contract_clauses(uid)
 
 -- Indexes for 合同条款规则
 CREATE INDEX IF NOT EXISTS idx_contract_clause_rules_contract_type_id ON contract_clause_rules(contract_type_id)
@@ -16402,40 +16235,10 @@ CREATE INDEX IF NOT EXISTS idx_contract_links_sync_status ON contract_links(sync
 CREATE INDEX IF NOT EXISTS idx_contract_links_tenant ON contract_links(tenant_id)
 CREATE UNIQUE INDEX IF NOT EXISTS ux_contract_links_uid ON contract_links(uid)
 
--- Indexes for 合同义务
-CREATE UNIQUE INDEX IF NOT EXISTS uq_contract_obligations_key ON contract_obligations(tenant_id, contract_id, obligation_type, due_date)
-CREATE INDEX IF NOT EXISTS idx_contract_obligations_contract ON contract_obligations(contract_id)
-CREATE INDEX IF NOT EXISTS idx_contract_obligations_due ON contract_obligations(status, due_date)
-CREATE INDEX IF NOT EXISTS idx_contract_obligations_type ON contract_obligations(obligation_type)
-CREATE INDEX IF NOT EXISTS idx_contract_obligations_tenant ON contract_obligations(tenant_id)
-CREATE UNIQUE INDEX IF NOT EXISTS ux_contract_obligations_uid ON contract_obligations(uid)
-
--- Indexes for 合同修订
-CREATE UNIQUE INDEX IF NOT EXISTS uq_contract_revisions_key ON contract_revisions(tenant_id, contract_id, revision_type, effective_date)
-CREATE INDEX IF NOT EXISTS idx_contract_revisions_contract ON contract_revisions(contract_id)
-CREATE INDEX IF NOT EXISTS idx_contract_revisions_status ON contract_revisions(status)
-CREATE INDEX IF NOT EXISTS idx_contract_revisions_type ON contract_revisions(revision_type)
-CREATE INDEX IF NOT EXISTS idx_contract_revisions_tenant ON contract_revisions(tenant_id)
-CREATE UNIQUE INDEX IF NOT EXISTS ux_contract_revisions_uid ON contract_revisions(uid)
-
--- Indexes for 合同模板
-CREATE INDEX IF NOT EXISTS idx_contract_templates_type ON contract_templates(contract_type_id)
-CREATE INDEX IF NOT EXISTS idx_contract_templates_status ON contract_templates(status)
-CREATE UNIQUE INDEX IF NOT EXISTS uidx_contract_templates_code ON contract_templates(tenant_id, code)
-CREATE INDEX IF NOT EXISTS idx_contract_templates_tenant ON contract_templates(tenant_id)
-CREATE UNIQUE INDEX IF NOT EXISTS ux_contract_templates_uid ON contract_templates(uid)
-
 -- Indexes for 模板条款
 CREATE UNIQUE INDEX IF NOT EXISTS uq_contract_template_clause ON contract_template_clauses(tenant_id, template_version_id, clause_id)
 CREATE INDEX IF NOT EXISTS idx_contract_template_clauses_sort ON contract_template_clauses(template_version_id, sort_no)
 CREATE INDEX IF NOT EXISTS idx_contract_template_clauses_tenant ON contract_template_clauses(tenant_id)
-
--- Indexes for 合同模板版本
-CREATE UNIQUE INDEX IF NOT EXISTS uq_contract_template_version ON contract_template_versions(tenant_id, template_id, version_no)
-CREATE INDEX IF NOT EXISTS idx_contract_template_versions_attachment ON contract_template_versions(attachment_id)
-CREATE INDEX IF NOT EXISTS idx_contract_template_versions_status ON contract_template_versions(status)
-CREATE INDEX IF NOT EXISTS idx_contract_template_versions_tenant ON contract_template_versions(tenant_id)
-CREATE UNIQUE INDEX IF NOT EXISTS ux_contract_template_versions_uid ON contract_template_versions(uid)
 
 -- Indexes for 战略合同类型
 CREATE INDEX IF NOT EXISTS idx_contract_types_category ON contract_types(category)
@@ -16443,13 +16246,6 @@ CREATE INDEX IF NOT EXISTS idx_contract_types_status ON contract_types(status)
 CREATE UNIQUE INDEX IF NOT EXISTS uidx_contract_types_code ON contract_types(tenant_id, code)
 CREATE INDEX IF NOT EXISTS idx_contract_types_tenant ON contract_types(tenant_id)
 CREATE UNIQUE INDEX IF NOT EXISTS ux_contract_types_uid ON contract_types(uid)
-
--- Indexes for 合同版本
-CREATE UNIQUE INDEX IF NOT EXISTS uq_contract_version ON contract_versions(tenant_id, contract_id, version_no)
-CREATE UNIQUE INDEX IF NOT EXISTS uq_contract_version_published ON contract_versions(tenant_id, contract_id) WHERE status = 'published'
-CREATE INDEX IF NOT EXISTS idx_contract_versions_status ON contract_versions(status)
-CREATE INDEX IF NOT EXISTS idx_contract_versions_tenant ON contract_versions(tenant_id)
-CREATE UNIQUE INDEX IF NOT EXISTS ux_contract_versions_uid ON contract_versions(uid)
 
 -- Indexes for 控制参数定义
 CREATE INDEX IF NOT EXISTS idx_control_parameter_defs_enum_type_id ON control_parameter_defs(enum_type_id)
@@ -16471,20 +16267,6 @@ CREATE INDEX IF NOT EXISTS idx_cost_allocation_assignment ON cost_allocations(gl
 CREATE INDEX IF NOT EXISTS idx_cost_allocation_bearer ON cost_allocations(cost_bearer)
 CREATE INDEX IF NOT EXISTS idx_cost_allocations_tenant ON cost_allocations(tenant_id)
 CREATE UNIQUE INDEX IF NOT EXISTS ux_cost_allocations_uid ON cost_allocations(uid)
-
--- Indexes for 销售线索
-CREATE INDEX IF NOT EXISTS idx_crm_leads_org_id ON crm_leads(org_id)
-CREATE INDEX IF NOT EXISTS idx_crm_leads_lead_no ON crm_leads(lead_no)
-CREATE INDEX IF NOT EXISTS idx_crm_leads_tenant ON crm_leads(tenant_id)
-
--- Indexes for 商机
-CREATE INDEX IF NOT EXISTS idx_crm_opportunities_org_id ON crm_opportunities(org_id)
-CREATE INDEX IF NOT EXISTS idx_crm_opportunities_salesperson_id ON crm_opportunities(salesperson_id)
-CREATE INDEX IF NOT EXISTS idx_crm_opportunities_opp_no ON crm_opportunities(opp_no)
-CREATE INDEX IF NOT EXISTS idx_crm_opportunities_tenant ON crm_opportunities(tenant_id)
-
--- Indexes for 商机行
-CREATE INDEX IF NOT EXISTS idx_crm_opportunity_lines_tenant ON crm_opportunity_lines(tenant_id)
 
 -- Indexes for 累计用量
 CREATE UNIQUE INDEX IF NOT EXISTS idx_cumulative_usage_rate_record ON cumulative_usages(tenant_id, rate_record_id)
@@ -16563,18 +16345,6 @@ CREATE INDEX IF NOT EXISTS idx_customer_credit_release_customer ON customer_cred
 CREATE INDEX IF NOT EXISTS idx_customer_credit_release_requests_tenant ON customer_credit_release_requests(tenant_id)
 CREATE UNIQUE INDEX IF NOT EXISTS ux_customer_credit_release_requests_uid ON customer_credit_release_requests(uid)
 
--- Indexes for 销售发票
-CREATE INDEX IF NOT EXISTS idx_customer_invoices_currency_id ON customer_invoices(currency_id)
-CREATE INDEX IF NOT EXISTS idx_customer_invoices_org_id ON customer_invoices(org_id)
-CREATE UNIQUE INDEX IF NOT EXISTS uq_customer_invoice_no ON customer_invoices(tenant_id, invoice_no)
-CREATE INDEX IF NOT EXISTS idx_customer_invoice_status_date ON customer_invoices(status, invoice_date)
-CREATE INDEX IF NOT EXISTS idx_customer_invoice_customer_status ON customer_invoices(customer_account_id, status)
-CREATE INDEX IF NOT EXISTS idx_customer_invoice_document_type ON customer_invoices(document_type_id)
-CREATE UNIQUE INDEX IF NOT EXISTS uq_customer_invoice_reversal_of ON customer_invoices(tenant_id, reversal_of_invoice_id) WHERE reversal_of_invoice_id IS NOT NULL
-CREATE INDEX IF NOT EXISTS idx_customer_invoice_project ON customer_invoices(project_id)
-CREATE INDEX IF NOT EXISTS idx_customer_invoices_tenant ON customer_invoices(tenant_id)
-CREATE UNIQUE INDEX IF NOT EXISTS ux_customer_invoices_uid ON customer_invoices(uid)
-
 -- Indexes for 销售发票行
 CREATE UNIQUE INDEX IF NOT EXISTS uq_customer_invoice_line_no ON customer_invoice_lines(tenant_id, invoice_id, line_no)
 CREATE INDEX IF NOT EXISTS idx_customer_invoice_line_invoice ON customer_invoice_lines(invoice_id)
@@ -16590,14 +16360,6 @@ CREATE INDEX IF NOT EXISTS idx_customer_invoice_schedule_invoice ON customer_inv
 CREATE INDEX IF NOT EXISTS idx_customer_invoice_schedule_status_due ON customer_invoice_schedules(status, due_date)
 CREATE INDEX IF NOT EXISTS idx_customer_invoice_schedules_tenant ON customer_invoice_schedules(tenant_id)
 
--- Indexes for 客户销售员分配
-CREATE UNIQUE INDEX IF NOT EXISTS uidx_customer_salesperson_assign ON customer_salesperson_assignments(tenant_id, customer_account_id, sales_org_id, salesperson_id)
-CREATE UNIQUE INDEX IF NOT EXISTS uidx_customer_salesperson_primary ON customer_salesperson_assignments(tenant_id, customer_account_id, sales_org_id) WHERE is_primary = 1 AND status = 'active'
-CREATE UNIQUE INDEX IF NOT EXISTS uidx_customer_salesperson_primary_all_org ON customer_salesperson_assignments(tenant_id, customer_account_id) WHERE sales_org_id IS NULL AND is_primary = 1 AND status = 'active'
-CREATE INDEX IF NOT EXISTS idx_customer_salesperson_salesperson ON customer_salesperson_assignments(salesperson_id)
-CREATE INDEX IF NOT EXISTS idx_customer_salesperson_assignments_tenant ON customer_salesperson_assignments(tenant_id)
-CREATE UNIQUE INDEX IF NOT EXISTS ux_customer_salesperson_assignments_uid ON customer_salesperson_assignments(uid)
-
 -- Indexes for 客户销售组织
 CREATE INDEX IF NOT EXISTS idx_customer_sales_orgs_customer_account_id ON customer_sales_orgs(customer_account_id)
 CREATE INDEX IF NOT EXISTS idx_customer_sales_orgs_tax_classification_id ON customer_sales_orgs(tax_classification_id)
@@ -16608,6 +16370,14 @@ CREATE UNIQUE INDEX IF NOT EXISTS uidx_customer_sales_org_account_org ON custome
 CREATE INDEX IF NOT EXISTS idx_customer_sales_org_org ON customer_sales_orgs(sales_org_id)
 CREATE INDEX IF NOT EXISTS idx_customer_sales_orgs_tenant ON customer_sales_orgs(tenant_id)
 CREATE UNIQUE INDEX IF NOT EXISTS ux_customer_sales_orgs_uid ON customer_sales_orgs(uid)
+
+-- Indexes for 客户销售员分配
+CREATE UNIQUE INDEX IF NOT EXISTS uidx_customer_salesperson_assign ON customer_salesperson_assignments(tenant_id, customer_account_id, sales_org_id, salesperson_id)
+CREATE UNIQUE INDEX IF NOT EXISTS uidx_customer_salesperson_primary ON customer_salesperson_assignments(tenant_id, customer_account_id, sales_org_id) WHERE is_primary = 1 AND status = 'active'
+CREATE UNIQUE INDEX IF NOT EXISTS uidx_customer_salesperson_primary_all_org ON customer_salesperson_assignments(tenant_id, customer_account_id) WHERE sales_org_id IS NULL AND is_primary = 1 AND status = 'active'
+CREATE INDEX IF NOT EXISTS idx_customer_salesperson_salesperson ON customer_salesperson_assignments(salesperson_id)
+CREATE INDEX IF NOT EXISTS idx_customer_salesperson_assignments_tenant ON customer_salesperson_assignments(tenant_id)
+CREATE UNIQUE INDEX IF NOT EXISTS ux_customer_salesperson_assignments_uid ON customer_salesperson_assignments(uid)
 
 -- Indexes for 危险品信息
 CREATE UNIQUE INDEX IF NOT EXISTS ux_dangerous_goods_item ON dangerous_goods(tenant_id, item_id)
@@ -16645,17 +16415,6 @@ CREATE UNIQUE INDEX IF NOT EXISTS uq_decision_variant_active ON decision_variant
 CREATE INDEX IF NOT EXISTS idx_decision_variant_lookup ON decision_variants(target_type, base_key, status)
 CREATE INDEX IF NOT EXISTS idx_decision_variants_tenant ON decision_variants(tenant_id)
 
--- Indexes for 交付单
-CREATE UNIQUE INDEX IF NOT EXISTS uq_delivery_no ON deliveries(tenant_id, delivery_no)
-CREATE UNIQUE INDEX IF NOT EXISTS uq_delivery_reversal_of ON deliveries(tenant_id, reversal_of_id) WHERE reversal_of_id IS NOT NULL
-CREATE UNIQUE INDEX IF NOT EXISTS uq_deliveries_external_ref ON deliveries(tenant_id, external_system, external_ref) WHERE external_system IS NOT NULL AND external_ref IS NOT NULL
-CREATE INDEX IF NOT EXISTS idx_delivery_type_status ON deliveries(doc_type, status)
-CREATE INDEX IF NOT EXISTS idx_delivery_order ON deliveries(order_id)
-CREATE INDEX IF NOT EXISTS idx_delivery_planned_date ON deliveries(planned_date)
-CREATE INDEX IF NOT EXISTS idx_delivery_carrier ON deliveries(carrier_id)
-CREATE INDEX IF NOT EXISTS idx_deliveries_tenant ON deliveries(tenant_id)
-CREATE UNIQUE INDEX IF NOT EXISTS ux_deliveries_uid ON deliveries(uid)
-
 -- Indexes for 交付行
 CREATE INDEX IF NOT EXISTS idx_delivery_line_delivery ON delivery_lines(delivery_id)
 CREATE INDEX IF NOT EXISTS idx_delivery_line_order_line ON delivery_lines(order_line_id)
@@ -16677,20 +16436,6 @@ CREATE INDEX IF NOT EXISTS idx_delivery_slots_location_window ON delivery_slots(
 CREATE UNIQUE INDEX IF NOT EXISTS uq_delivery_slots_window ON delivery_slots(tenant_id, location_id, window_start, window_end)
 CREATE INDEX IF NOT EXISTS idx_delivery_slots_tenant ON delivery_slots(tenant_id)
 CREATE UNIQUE INDEX IF NOT EXISTS ux_delivery_slots_uid ON delivery_slots(uid)
-
--- Indexes for 需求分配
-CREATE INDEX IF NOT EXISTS idx_demand_allocations_project_id ON demand_allocations(project_id)
-CREATE INDEX IF NOT EXISTS idx_demand_allocations_uom_id ON demand_allocations(uom_id)
-CREATE UNIQUE INDEX IF NOT EXISTS uidx_demand_alloc_target ON demand_allocations(tenant_id, demand_bo, demand_line_id, target_bo, target_line_id) WHERE target_schedule_id IS NULL
-CREATE UNIQUE INDEX IF NOT EXISTS uidx_demand_alloc_target_schedule ON demand_allocations(tenant_id, demand_bo, demand_line_id, target_bo, target_line_id, target_schedule_id) WHERE target_schedule_id IS NOT NULL
-CREATE INDEX IF NOT EXISTS idx_demand_alloc_target_line ON demand_allocations(target_bo, target_line_id)
-CREATE INDEX IF NOT EXISTS idx_demand_alloc_target_schedule ON demand_allocations(target_bo, target_schedule_id)
-CREATE INDEX IF NOT EXISTS idx_demand_alloc_demand ON demand_allocations(demand_bo, demand_id)
-CREATE INDEX IF NOT EXISTS idx_demand_alloc_project ON demand_allocations(project_id, project_task_id)
-CREATE INDEX IF NOT EXISTS idx_demand_alloc_cost ON demand_allocations(cost_center_id, expense_account_code)
-CREATE INDEX IF NOT EXISTS idx_demand_allocations_demand_need_date ON demand_allocations(demand_need_date)
-CREATE INDEX IF NOT EXISTS idx_demand_allocations_tenant ON demand_allocations(tenant_id)
-CREATE UNIQUE INDEX IF NOT EXISTS ux_demand_allocations_uid ON demand_allocations(uid)
 
 -- Indexes for 需求线索
 CREATE UNIQUE INDEX IF NOT EXISTS uq_trace_link ON demand_trace_links(tenant_id, supply_object_type, supply_object_id, supply_line_id, demand_object_type, demand_object_id, demand_line_id, trace_type)
@@ -16726,6 +16471,15 @@ CREATE INDEX IF NOT EXISTS idx_divisions_name ON divisions(name)
 CREATE INDEX IF NOT EXISTS idx_divisions_tenant ON divisions(tenant_id)
 CREATE UNIQUE INDEX IF NOT EXISTS ux_divisions_uid ON divisions(uid)
 
+-- Indexes for 不再录用名单
+CREATE UNIQUE INDEX IF NOT EXISTS uq_do_not_rehire_record_no ON do_not_rehires(tenant_id, record_no)
+CREATE INDEX IF NOT EXISTS idx_do_not_rehire_person ON do_not_rehires(person_id)
+CREATE INDEX IF NOT EXISTS idx_do_not_rehire_worker ON do_not_rehires(external_worker_id)
+CREATE INDEX IF NOT EXISTS idx_do_not_rehire_status ON do_not_rehires(status)
+CREATE INDEX IF NOT EXISTS idx_do_not_rehire_review_date ON do_not_rehires(review_date)
+CREATE INDEX IF NOT EXISTS idx_do_not_rehires_tenant ON do_not_rehires(tenant_id)
+CREATE UNIQUE INDEX IF NOT EXISTS ux_do_not_rehires_uid ON do_not_rehires(uid)
+
 -- Indexes for 单据容器关系
 CREATE INDEX IF NOT EXISTS idx_document_hu_links_org_id ON document_hu_links(org_id)
 CREATE UNIQUE INDEX IF NOT EXISTS uq_document_hu_link ON document_hu_links(tenant_id, doc_type, doc_id, COALESCE(line_id, 0), hu_id, direction)
@@ -16740,15 +16494,6 @@ CREATE INDEX IF NOT EXISTS idx_document_serial_doc ON document_serial_links(doc_
 CREATE INDEX IF NOT EXISTS idx_document_serial_serial ON document_serial_links(serial_id)
 CREATE INDEX IF NOT EXISTS idx_document_serial_links_id ON document_serial_links(id)
 CREATE INDEX IF NOT EXISTS idx_document_serial_links_tenant ON document_serial_links(tenant_id)
-
--- Indexes for 不再录用名单
-CREATE UNIQUE INDEX IF NOT EXISTS uq_do_not_rehire_record_no ON do_not_rehires(tenant_id, record_no)
-CREATE INDEX IF NOT EXISTS idx_do_not_rehire_person ON do_not_rehires(person_id)
-CREATE INDEX IF NOT EXISTS idx_do_not_rehire_worker ON do_not_rehires(external_worker_id)
-CREATE INDEX IF NOT EXISTS idx_do_not_rehire_status ON do_not_rehires(status)
-CREATE INDEX IF NOT EXISTS idx_do_not_rehire_review_date ON do_not_rehires(review_date)
-CREATE INDEX IF NOT EXISTS idx_do_not_rehires_tenant ON do_not_rehires(tenant_id)
-CREATE UNIQUE INDEX IF NOT EXISTS ux_do_not_rehires_uid ON do_not_rehires(uid)
 
 -- Indexes for 员工
 CREATE INDEX IF NOT EXISTS idx_employees_user_id ON employees(user_id)
@@ -16807,13 +16552,6 @@ CREATE INDEX IF NOT EXISTS idx_ec_status ON engineering_changes(status)
 CREATE INDEX IF NOT EXISTS idx_ec_project ON engineering_changes(project_id)
 CREATE INDEX IF NOT EXISTS idx_engineering_changes_tenant ON engineering_changes(tenant_id)
 CREATE UNIQUE INDEX IF NOT EXISTS ux_engineering_changes_uid ON engineering_changes(uid)
-
--- Indexes for 工程变更明细
-CREATE UNIQUE INDEX IF NOT EXISTS uq_ecl_change_line ON engineering_change_lines(tenant_id, change_id, line_no)
-CREATE INDEX IF NOT EXISTS idx_ecl_change ON engineering_change_lines(change_id)
-CREATE INDEX IF NOT EXISTS idx_ecl_component ON engineering_change_lines(component_item_id)
-CREATE INDEX IF NOT EXISTS idx_ecl_target ON engineering_change_lines(target_structure_id)
-CREATE INDEX IF NOT EXISTS idx_engineering_change_lines_tenant ON engineering_change_lines(tenant_id)
 
 -- Indexes for 枚举类型
 CREATE INDEX IF NOT EXISTS idx_enum_types_name ON enum_types(name)
@@ -16879,79 +16617,10 @@ CREATE UNIQUE INDEX IF NOT EXISTS uk_install_active ON equipment_installations(t
 CREATE INDEX IF NOT EXISTS idx_equipment_installations_tenant ON equipment_installations(tenant_id)
 CREATE UNIQUE INDEX IF NOT EXISTS ux_equipment_installations_uid ON equipment_installations(uid)
 
--- Indexes for 评估动作
-CREATE INDEX IF NOT EXISTS idx_eval_action_result_status ON evaluation_actions(result_id, status)
-CREATE INDEX IF NOT EXISTS idx_eval_action_supplier ON evaluation_actions(supplier_relation_id)
-CREATE INDEX IF NOT EXISTS idx_eval_action_customer ON evaluation_actions(customer_relation_id)
-CREATE INDEX IF NOT EXISTS idx_eval_action_item ON evaluation_actions(item_id)
-CREATE UNIQUE INDEX IF NOT EXISTS uidx_evaluation_actions_idempotency_key ON evaluation_actions(tenant_id, idempotency_key)
-CREATE INDEX IF NOT EXISTS idx_evaluation_actions_tenant ON evaluation_actions(tenant_id)
-CREATE UNIQUE INDEX IF NOT EXISTS ux_evaluation_actions_uid ON evaluation_actions(uid)
-
--- Indexes for 评估调整
-CREATE INDEX IF NOT EXISTS idx_eval_adj_result_status ON evaluation_adjustments(result_id, status)
-CREATE INDEX IF NOT EXISTS idx_eval_adj_indicator ON evaluation_adjustments(indicator_id)
-CREATE INDEX IF NOT EXISTS idx_evaluation_adjustments_tenant ON evaluation_adjustments(tenant_id)
-CREATE UNIQUE INDEX IF NOT EXISTS ux_evaluation_adjustments_uid ON evaluation_adjustments(uid)
-
--- Indexes for 评估指标
-CREATE INDEX IF NOT EXISTS idx_eval_ind_template ON evaluation_indicators(template_id, sort_order)
-CREATE INDEX IF NOT EXISTS idx_eval_ind_dimension ON evaluation_indicators(dimension)
-CREATE UNIQUE INDEX IF NOT EXISTS uidx_evaluation_indicators_template_id_code ON evaluation_indicators(tenant_id, template_id, code)
-CREATE INDEX IF NOT EXISTS idx_evaluation_indicators_tenant ON evaluation_indicators(tenant_id)
-
--- Indexes for 评估计划
-CREATE INDEX IF NOT EXISTS idx_eval_plan_template ON evaluation_plans(template_id)
-CREATE INDEX IF NOT EXISTS idx_eval_plan_period ON evaluation_plans(period_start, period_end)
-CREATE INDEX IF NOT EXISTS idx_eval_plan_status ON evaluation_plans(status)
-CREATE UNIQUE INDEX IF NOT EXISTS uidx_evaluation_plans_code ON evaluation_plans(tenant_id, code)
-CREATE INDEX IF NOT EXISTS idx_evaluation_plans_tenant ON evaluation_plans(tenant_id)
-CREATE UNIQUE INDEX IF NOT EXISTS ux_evaluation_plans_uid ON evaluation_plans(uid)
-
--- Indexes for 评估对象
-CREATE INDEX IF NOT EXISTS idx_eval_subject_plan_status ON evaluation_plan_subjects(plan_id, status)
-CREATE INDEX IF NOT EXISTS idx_eval_subject_supplier ON evaluation_plan_subjects(supplier_relation_id)
-CREATE INDEX IF NOT EXISTS idx_eval_subject_customer ON evaluation_plan_subjects(customer_relation_id)
-CREATE INDEX IF NOT EXISTS idx_eval_subject_item ON evaluation_plan_subjects(item_id)
-CREATE INDEX IF NOT EXISTS idx_evaluation_plan_subjects_tenant ON evaluation_plan_subjects(tenant_id)
-CREATE UNIQUE INDEX IF NOT EXISTS ux_evaluation_plan_subjects_uid ON evaluation_plan_subjects(uid)
-
--- Indexes for 评估结果
-CREATE INDEX IF NOT EXISTS idx_eval_result_status ON evaluation_results(status)
-CREATE INDEX IF NOT EXISTS idx_eval_result_grade ON evaluation_results(grade)
-CREATE INDEX IF NOT EXISTS idx_evaluation_results_as_of ON evaluation_results(as_of)
-CREATE UNIQUE INDEX IF NOT EXISTS uidx_evaluation_results_plan_subject_id ON evaluation_results(tenant_id, plan_subject_id)
-CREATE INDEX IF NOT EXISTS idx_evaluation_results_tenant ON evaluation_results(tenant_id)
-CREATE UNIQUE INDEX IF NOT EXISTS ux_evaluation_results_uid ON evaluation_results(uid)
-
--- Indexes for 评估评分
-CREATE INDEX IF NOT EXISTS idx_eval_score_subject ON evaluation_scores(plan_subject_id, indicator_id)
-CREATE INDEX IF NOT EXISTS idx_eval_score_indicator ON evaluation_scores(indicator_id)
-CREATE INDEX IF NOT EXISTS idx_evaluation_scores_tenant ON evaluation_scores(tenant_id)
-CREATE UNIQUE INDEX IF NOT EXISTS ux_evaluation_scores_uid ON evaluation_scores(uid)
-
--- Indexes for 评估模板
-CREATE INDEX IF NOT EXISTS idx_eval_tpl_object_status ON evaluation_templates(object_type, status)
-CREATE INDEX IF NOT EXISTS idx_eval_tpl_category ON evaluation_templates(category_id)
-CREATE INDEX IF NOT EXISTS idx_evaluation_templates_code ON evaluation_templates(code)
-CREATE UNIQUE INDEX IF NOT EXISTS uidx_evaluation_templates_code ON evaluation_templates(tenant_id, code)
-CREATE INDEX IF NOT EXISTS idx_evaluation_templates_tenant ON evaluation_templates(tenant_id)
-
 -- Indexes for 排斥组
 CREATE UNIQUE INDEX IF NOT EXISTS idx_exclusion_group_code ON exclusion_groups(tenant_id, code)
 CREATE INDEX IF NOT EXISTS idx_exclusion_groups_name ON exclusion_groups(name)
 CREATE INDEX IF NOT EXISTS idx_exclusion_groups_tenant ON exclusion_groups(tenant_id)
-
--- Indexes for 现金预支
-CREATE INDEX IF NOT EXISTS idx_expense_advances_employee_id ON expense_advances(employee_id)
-CREATE INDEX IF NOT EXISTS idx_expense_advances_currency_id ON expense_advances(currency_id)
-CREATE UNIQUE INDEX IF NOT EXISTS uq_expense_advance_no ON expense_advances(tenant_id, advance_no)
-CREATE INDEX IF NOT EXISTS idx_expense_advance_employee_status ON expense_advances(employee_id, status)
-CREATE INDEX IF NOT EXISTS idx_expense_advance_status ON expense_advances(status)
-CREATE INDEX IF NOT EXISTS idx_expense_advance_org ON expense_advances(org_id)
-CREATE INDEX IF NOT EXISTS idx_expense_advances_id ON expense_advances(id)
-CREATE INDEX IF NOT EXISTS idx_expense_advances_tenant ON expense_advances(tenant_id)
-CREATE UNIQUE INDEX IF NOT EXISTS ux_expense_advances_uid ON expense_advances(uid)
 
 -- Indexes for 预支核销
 CREATE INDEX IF NOT EXISTS idx_expense_advance_applications_currency_id ON expense_advance_applications(currency_id)
@@ -16961,24 +16630,14 @@ CREATE INDEX IF NOT EXISTS idx_expense_advance_application_advance ON expense_ad
 CREATE INDEX IF NOT EXISTS idx_expense_advance_applications_id ON expense_advance_applications(id)
 CREATE INDEX IF NOT EXISTS idx_expense_advance_applications_tenant ON expense_advance_applications(tenant_id)
 
--- Indexes for 费用预算
-CREATE INDEX IF NOT EXISTS idx_expense_budgets_org_id ON expense_budgets(org_id)
-CREATE INDEX IF NOT EXISTS idx_expense_budgets_project_id ON expense_budgets(project_id)
-CREATE INDEX IF NOT EXISTS idx_expense_budgets_currency_id ON expense_budgets(currency_id)
-CREATE UNIQUE INDEX IF NOT EXISTS uq_expense_budget_code ON expense_budgets(tenant_id, budget_code)
-CREATE INDEX IF NOT EXISTS idx_expense_budget_status_period ON expense_budgets(status, period_start, period_end)
-CREATE INDEX IF NOT EXISTS idx_expense_budget_scope ON expense_budgets(budget_type, legal_entity_id, org_id, project_id, category_id)
-CREATE INDEX IF NOT EXISTS idx_expense_budgets_id ON expense_budgets(id)
-CREATE INDEX IF NOT EXISTS idx_expense_budgets_tenant ON expense_budgets(tenant_id)
-CREATE UNIQUE INDEX IF NOT EXISTS ux_expense_budgets_uid ON expense_budgets(uid)
-
--- Indexes for 公司卡流水
-CREATE UNIQUE INDEX IF NOT EXISTS uq_expense_card_txn_ref ON expense_card_transactions(tenant_id, provider, transaction_ref)
-CREATE INDEX IF NOT EXISTS idx_expense_card_txn_card_status ON expense_card_transactions(card_id, status)
-CREATE INDEX IF NOT EXISTS idx_expense_card_txn_claim ON expense_card_transactions(matched_claim_id)
-CREATE INDEX IF NOT EXISTS idx_expense_card_transactions_id ON expense_card_transactions(id)
-CREATE INDEX IF NOT EXISTS idx_expense_card_transactions_tenant ON expense_card_transactions(tenant_id)
-CREATE UNIQUE INDEX IF NOT EXISTS ux_expense_card_transactions_uid ON expense_card_transactions(uid)
+-- Indexes for 供应商准入单
+CREATE INDEX IF NOT EXISTS idx_supplier_onboardings_party_relation_id ON supplier_onboardings(party_relation_id)
+CREATE INDEX IF NOT EXISTS idx_supplier_onboardings_party_id ON supplier_onboardings(party_id)
+CREATE UNIQUE INDEX IF NOT EXISTS uq_supplier_onboarding_no ON supplier_onboardings(tenant_id, onboarding_no)
+CREATE INDEX IF NOT EXISTS idx_supplier_onboarding_relation_status ON supplier_onboardings(party_relation_id, status)
+CREATE INDEX IF NOT EXISTS idx_supplier_onboarding_party_status ON supplier_onboardings(party_id, status)
+CREATE INDEX IF NOT EXISTS idx_supplier_onboardings_tenant ON supplier_onboardings(tenant_id)
+CREATE UNIQUE INDEX IF NOT EXISTS ux_supplier_onboardings_uid ON supplier_onboardings(uid)
 
 -- Indexes for 费用类别
 CREATE UNIQUE INDEX IF NOT EXISTS uq_expense_category_code ON expense_categories(tenant_id, code)
@@ -16988,18 +16647,6 @@ CREATE INDEX IF NOT EXISTS idx_expense_category_status ON expense_categories(sta
 CREATE INDEX IF NOT EXISTS idx_expense_categories_name ON expense_categories(name)
 CREATE INDEX IF NOT EXISTS idx_expense_categories_sort_order ON expense_categories(sort_order)
 CREATE INDEX IF NOT EXISTS idx_expense_categories_tenant ON expense_categories(tenant_id)
-
--- Indexes for 费用报销单
-CREATE INDEX IF NOT EXISTS idx_expense_claims_currency_id ON expense_claims(currency_id)
-CREATE UNIQUE INDEX IF NOT EXISTS uq_expense_claim_no ON expense_claims(tenant_id, claim_no)
-CREATE INDEX IF NOT EXISTS idx_expense_claim_requester_status ON expense_claims(requester_employee_id, status)
-CREATE INDEX IF NOT EXISTS idx_expense_claim_status_submitted ON expense_claims(status, submitted_at)
-CREATE INDEX IF NOT EXISTS idx_expense_claim_org ON expense_claims(org_id)
-CREATE INDEX IF NOT EXISTS idx_expense_claim_provider_org ON expense_claims(provider_org_id)
-CREATE INDEX IF NOT EXISTS idx_expense_claim_catalog_item ON expense_claims(catalog_item_id)
-CREATE INDEX IF NOT EXISTS idx_expense_claims_id ON expense_claims(id)
-CREATE INDEX IF NOT EXISTS idx_expense_claims_tenant ON expense_claims(tenant_id)
-CREATE UNIQUE INDEX IF NOT EXISTS ux_expense_claims_uid ON expense_claims(uid)
 
 -- Indexes for 费用分摊
 CREATE INDEX IF NOT EXISTS idx_expense_claim_allocations_org_id ON expense_claim_allocations(org_id)
@@ -17037,34 +16684,18 @@ CREATE INDEX IF NOT EXISTS idx_expense_corporate_cards_id ON expense_corporate_c
 CREATE INDEX IF NOT EXISTS idx_expense_corporate_cards_tenant ON expense_corporate_cards(tenant_id)
 CREATE UNIQUE INDEX IF NOT EXISTS ux_expense_corporate_cards_uid ON expense_corporate_cards(uid)
 
--- Indexes for 票据查验记录
-CREATE INDEX IF NOT EXISTS idx_expense_document_verifications_currency_id ON expense_document_verifications(currency_id)
-CREATE UNIQUE INDEX IF NOT EXISTS uq_expense_doc_verification_idem ON expense_document_verifications(tenant_id, attachment_id, verification_type, provider)
-CREATE INDEX IF NOT EXISTS idx_expense_doc_verification_fingerprint ON expense_document_verifications(document_fingerprint, result)
-CREATE INDEX IF NOT EXISTS idx_expense_document_verifications_id ON expense_document_verifications(id)
-CREATE INDEX IF NOT EXISTS idx_expense_document_verifications_tenant ON expense_document_verifications(tenant_id)
+-- Indexes for 供应商资质证书
+CREATE INDEX IF NOT EXISTS idx_supplier_qualifications_party_relation_id ON supplier_qualifications(party_relation_id)
+CREATE INDEX IF NOT EXISTS idx_supplier_qualification_relation_type ON supplier_qualifications(party_relation_id, qualification_type_id)
+CREATE INDEX IF NOT EXISTS idx_supplier_qualification_status_valid_to ON supplier_qualifications(status, valid_to)
+CREATE UNIQUE INDEX IF NOT EXISTS uidx_supplier_qualifications_party_relation_id_qualification_type_id ON supplier_qualifications(tenant_id, party_relation_id, qualification_type_id)
+CREATE INDEX IF NOT EXISTS idx_supplier_qualifications_tenant ON supplier_qualifications(tenant_id)
 
--- Indexes for 报销付款
-CREATE INDEX IF NOT EXISTS idx_expense_payments_currency_id ON expense_payments(currency_id)
-CREATE UNIQUE INDEX IF NOT EXISTS uq_expense_payment_no ON expense_payments(tenant_id, payment_no)
-CREATE INDEX IF NOT EXISTS idx_expense_payment_claim_payee ON expense_payments(claim_id, payee_type, status)
-CREATE INDEX IF NOT EXISTS idx_expense_payment_status ON expense_payments(status)
-CREATE INDEX IF NOT EXISTS idx_expense_payment_batch ON expense_payments(export_batch_no)
-CREATE INDEX IF NOT EXISTS idx_expense_payment_provider_org ON expense_payments(provider_org_id)
-CREATE INDEX IF NOT EXISTS idx_expense_payment_catalog_item ON expense_payments(catalog_item_id)
-CREATE INDEX IF NOT EXISTS idx_expense_payments_id ON expense_payments(id)
-CREATE INDEX IF NOT EXISTS idx_expense_payments_tenant ON expense_payments(tenant_id)
-CREATE UNIQUE INDEX IF NOT EXISTS ux_expense_payments_uid ON expense_payments(uid)
-
--- Indexes for 费用政策
-CREATE INDEX IF NOT EXISTS idx_expense_policies_org_id ON expense_policies(org_id)
-CREATE INDEX IF NOT EXISTS idx_expense_policies_position_id ON expense_policies(position_id)
-CREATE INDEX IF NOT EXISTS idx_expense_policies_currency_id ON expense_policies(currency_id)
-CREATE UNIQUE INDEX IF NOT EXISTS uq_expense_policy_code ON expense_policies(tenant_id, code)
-CREATE INDEX IF NOT EXISTS idx_expense_policy_status_effective ON expense_policies(status, effective_from)
-CREATE INDEX IF NOT EXISTS idx_expense_policy_scope ON expense_policies(scope_type, scope_id)
-CREATE INDEX IF NOT EXISTS idx_expense_policies_name ON expense_policies(name)
-CREATE INDEX IF NOT EXISTS idx_expense_policies_tenant ON expense_policies(tenant_id)
+-- Indexes for 供应商资质类型
+CREATE INDEX IF NOT EXISTS idx_supplier_qualification_type_status ON supplier_qualification_types(status)
+CREATE UNIQUE INDEX IF NOT EXISTS uidx_supplier_qualification_types_code ON supplier_qualification_types(tenant_id, code)
+CREATE INDEX IF NOT EXISTS idx_supplier_qualification_types_tenant ON supplier_qualification_types(tenant_id)
+CREATE UNIQUE INDEX IF NOT EXISTS ux_supplier_qualification_types_uid ON supplier_qualification_types(uid)
 
 -- Indexes for 费用政策规则
 CREATE INDEX IF NOT EXISTS idx_expense_policy_rules_currency_id ON expense_policy_rules(currency_id)
@@ -17074,22 +16705,20 @@ CREATE INDEX IF NOT EXISTS idx_expense_policy_rule_category ON expense_policy_ru
 CREATE INDEX IF NOT EXISTS idx_expense_policy_rules_priority ON expense_policy_rules(priority)
 CREATE INDEX IF NOT EXISTS idx_expense_policy_rules_tenant ON expense_policy_rules(tenant_id)
 
--- Indexes for 事前申请
-CREATE INDEX IF NOT EXISTS idx_expense_requests_currency_id ON expense_requests(currency_id)
-CREATE INDEX IF NOT EXISTS idx_expense_requests_project_id ON expense_requests(project_id)
-CREATE UNIQUE INDEX IF NOT EXISTS uq_expense_request_no ON expense_requests(tenant_id, request_no)
-CREATE INDEX IF NOT EXISTS idx_expense_request_requester_status ON expense_requests(requester_employee_id, status)
-CREATE INDEX IF NOT EXISTS idx_expense_request_status_submitted ON expense_requests(status, submitted_at)
-CREATE INDEX IF NOT EXISTS idx_expense_request_org ON expense_requests(org_id)
-CREATE INDEX IF NOT EXISTS idx_expense_requests_id ON expense_requests(id)
-CREATE INDEX IF NOT EXISTS idx_expense_requests_tenant ON expense_requests(tenant_id)
-CREATE UNIQUE INDEX IF NOT EXISTS ux_expense_requests_uid ON expense_requests(uid)
-
 -- Indexes for 外部价格源
 CREATE UNIQUE INDEX IF NOT EXISTS idx_external_rate_source_code ON external_rate_sources(tenant_id, code)
 CREATE INDEX IF NOT EXISTS idx_external_rate_source_calendar ON external_rate_sources(calendar_id)
 CREATE INDEX IF NOT EXISTS idx_external_rate_sources_name ON external_rate_sources(name)
 CREATE INDEX IF NOT EXISTS idx_external_rate_sources_tenant ON external_rate_sources(tenant_id)
+
+-- Indexes for 外部派工单
+CREATE INDEX IF NOT EXISTS idx_ext_work_order_engagement ON external_work_orders(engagement_id)
+CREATE INDEX IF NOT EXISTS idx_ext_work_order_worker ON external_work_orders(external_worker_id)
+CREATE INDEX IF NOT EXISTS idx_ext_work_order_rate_card ON external_work_orders(rate_card_id)
+CREATE INDEX IF NOT EXISTS idx_ext_work_order_status ON external_work_orders(status)
+CREATE INDEX IF NOT EXISTS idx_ext_work_order_worker_status ON external_work_orders(external_worker_id, status)
+CREATE INDEX IF NOT EXISTS idx_external_work_orders_tenant ON external_work_orders(tenant_id)
+CREATE UNIQUE INDEX IF NOT EXISTS ux_external_work_orders_uid ON external_work_orders(uid)
 
 -- Indexes for 外部人员
 CREATE INDEX IF NOT EXISTS idx_external_workers_user_id ON external_workers(user_id)
@@ -17121,15 +16750,6 @@ CREATE INDEX IF NOT EXISTS idx_ewi_period ON external_worker_invoices(period_sta
 CREATE INDEX IF NOT EXISTS idx_external_worker_invoices_tenant ON external_worker_invoices(tenant_id)
 CREATE UNIQUE INDEX IF NOT EXISTS ux_external_worker_invoices_uid ON external_worker_invoices(uid)
 
--- Indexes for 外部派工单
-CREATE INDEX IF NOT EXISTS idx_ext_work_order_engagement ON external_work_orders(engagement_id)
-CREATE INDEX IF NOT EXISTS idx_ext_work_order_worker ON external_work_orders(external_worker_id)
-CREATE INDEX IF NOT EXISTS idx_ext_work_order_rate_card ON external_work_orders(rate_card_id)
-CREATE INDEX IF NOT EXISTS idx_ext_work_order_status ON external_work_orders(status)
-CREATE INDEX IF NOT EXISTS idx_ext_work_order_worker_status ON external_work_orders(external_worker_id, status)
-CREATE INDEX IF NOT EXISTS idx_external_work_orders_tenant ON external_work_orders(tenant_id)
-CREATE UNIQUE INDEX IF NOT EXISTS ux_external_work_orders_uid ON external_work_orders(uid)
-
 -- Indexes for 因子目录
 CREATE UNIQUE INDEX IF NOT EXISTS idx_factor_catalog_obj_field ON factor_catalogs(tenant_id, object_type, field_id)
 CREATE INDEX IF NOT EXISTS idx_factor_catalog_source ON factor_catalogs(source_type)
@@ -17142,34 +16762,12 @@ CREATE INDEX IF NOT EXISTS idx_filter_variants_shared ON filter_variants(is_shar
 CREATE INDEX IF NOT EXISTS idx_filter_variants_name ON filter_variants(name)
 CREATE INDEX IF NOT EXISTS idx_filter_variants_tenant ON filter_variants(tenant_id)
 
--- Indexes for 运费结算单
-CREATE INDEX IF NOT EXISTS idx_freight_orders_org_id ON freight_orders(org_id)
-CREATE INDEX IF NOT EXISTS idx_freight_orders_currency_id ON freight_orders(currency_id)
-CREATE UNIQUE INDEX IF NOT EXISTS uidx_freight_order_no ON freight_orders(tenant_id, freight_no)
-CREATE INDEX IF NOT EXISTS idx_freight_order_org_status ON freight_orders(org_id, status)
-CREATE INDEX IF NOT EXISTS idx_freight_order_delivery ON freight_orders(delivery_id)
-CREATE INDEX IF NOT EXISTS idx_freight_order_carrier ON freight_orders(carrier_id)
-CREATE INDEX IF NOT EXISTS idx_freight_orders_tenant ON freight_orders(tenant_id)
-CREATE UNIQUE INDEX IF NOT EXISTS ux_freight_orders_uid ON freight_orders(uid)
-
 -- Indexes for 运费结算行
 CREATE INDEX IF NOT EXISTS idx_freight_order_lines_freight_order_id ON freight_order_lines(freight_order_id)
 CREATE INDEX IF NOT EXISTS idx_freight_order_lines_rate_record_id ON freight_order_lines(rate_record_id)
 CREATE UNIQUE INDEX IF NOT EXISTS uidx_freight_order_line_no ON freight_order_lines(tenant_id, freight_order_id, line_no)
 CREATE UNIQUE INDEX IF NOT EXISTS uidx_freight_order_line_match_key ON freight_order_lines(tenant_id, match_key)
 CREATE INDEX IF NOT EXISTS idx_freight_order_lines_tenant ON freight_order_lines(tenant_id)
-
--- Indexes for 履约单
-CREATE INDEX IF NOT EXISTS idx_fulfillment_orders_customer_account_id ON fulfillment_orders(customer_account_id)
-CREATE UNIQUE INDEX IF NOT EXISTS uq_fulfillment_no ON fulfillment_orders(tenant_id, fulfillment_no)
-CREATE INDEX IF NOT EXISTS idx_fulfillment_order_order ON fulfillment_orders(order_id)
-CREATE INDEX IF NOT EXISTS idx_fulfillment_order_status ON fulfillment_orders(status)
-CREATE INDEX IF NOT EXISTS idx_fulfillment_order_document_type ON fulfillment_orders(document_type_id)
-CREATE INDEX IF NOT EXISTS idx_fulfillment_order_project ON fulfillment_orders(project_id)
-CREATE INDEX IF NOT EXISTS idx_fulfillment_order_source ON fulfillment_orders(source_object_type, source_object_id)
-CREATE UNIQUE INDEX IF NOT EXISTS idx_fulfillment_order_source_channel ON fulfillment_orders(tenant_id, source_object_type, source_object_id, execution_channel) WHERE source_object_type IS NOT NULL AND source_object_id IS NOT NULL AND execution_channel IS NOT NULL
-CREATE INDEX IF NOT EXISTS idx_fulfillment_orders_tenant ON fulfillment_orders(tenant_id)
-CREATE UNIQUE INDEX IF NOT EXISTS ux_fulfillment_orders_uid ON fulfillment_orders(uid)
 
 -- Indexes for 履约行
 CREATE INDEX IF NOT EXISTS idx_fulfillment_order_lines_fulfillment_order_id ON fulfillment_order_lines(fulfillment_order_id)
@@ -17185,13 +16783,6 @@ CREATE INDEX IF NOT EXISTS idx_fulfillment_order_line_parent ON fulfillment_orde
 CREATE INDEX IF NOT EXISTS idx_fulfillment_order_line_schedule ON fulfillment_order_lines(schedule_line_id)
 CREATE UNIQUE INDEX IF NOT EXISTS uidx_fulfillment_order_line_decision ON fulfillment_order_lines(tenant_id, schedule_line_id, decision_key) WHERE schedule_line_id IS NOT NULL AND decision_key IS NOT NULL
 CREATE INDEX IF NOT EXISTS idx_fulfillment_order_lines_tenant ON fulfillment_order_lines(tenant_id)
-
--- Indexes for 提货单
-CREATE UNIQUE INDEX IF NOT EXISTS uq_fulfillment_pickups_order ON fulfillment_pickups(tenant_id, fulfillment_order_id)
-CREATE UNIQUE INDEX IF NOT EXISTS uq_fulfillment_pickups_code ON fulfillment_pickups(tenant_id, pickup_code)
-CREATE INDEX IF NOT EXISTS idx_fulfillment_pickups_expiry ON fulfillment_pickups(status, pickup_expires_at)
-CREATE INDEX IF NOT EXISTS idx_fulfillment_pickups_tenant ON fulfillment_pickups(tenant_id)
-CREATE UNIQUE INDEX IF NOT EXISTS ux_fulfillment_pickups_uid ON fulfillment_pickups(uid)
 
 -- Indexes for 提货核销明细
 CREATE INDEX IF NOT EXISTS idx_fulfillment_pickup_lines_fulfillment_pickup_id ON fulfillment_pickup_lines(fulfillment_pickup_id)
@@ -17210,6 +16801,12 @@ CREATE UNIQUE INDEX IF NOT EXISTS uidx_fulfillment_source_profile_key ON fulfill
 CREATE INDEX IF NOT EXISTS idx_fulfillment_source_profile_type ON fulfillment_source_profiles(source_object_type, enabled)
 CREATE INDEX IF NOT EXISTS idx_fulfillment_source_profiles_tenant ON fulfillment_source_profiles(tenant_id)
 
+-- Indexes for 供应商品类授权事件
+CREATE INDEX IF NOT EXISTS idx_vc_auth_event_vendor_category_asof ON vendor_category_authorization_events(vendor_relation_id, supplier_category_id, as_of)
+CREATE INDEX IF NOT EXISTS idx_vc_auth_event_document ON vendor_category_authorization_events(document_type, document_no)
+CREATE INDEX IF NOT EXISTS idx_vc_auth_event_created_at ON vendor_category_authorization_events(created_at)
+CREATE INDEX IF NOT EXISTS idx_vendor_category_authorization_events_tenant ON vendor_category_authorization_events(tenant_id)
+
 -- Indexes for Gig 承接
 CREATE UNIQUE INDEX IF NOT EXISTS uq_gig_assignment_no ON gig_assignments(tenant_id, assignment_no)
 CREATE INDEX IF NOT EXISTS idx_gig_assignment_opportunity_status ON gig_assignments(opportunity_id, status)
@@ -17217,15 +16814,6 @@ CREATE INDEX IF NOT EXISTS idx_gig_assignment_assignee ON gig_assignments(assign
 CREATE INDEX IF NOT EXISTS idx_gig_assignment_pair ON gig_assignments(opportunity_id, assignee_party_id)
 CREATE INDEX IF NOT EXISTS idx_gig_assignments_tenant ON gig_assignments(tenant_id)
 CREATE UNIQUE INDEX IF NOT EXISTS ux_gig_assignments_uid ON gig_assignments(uid)
-
--- Indexes for 外派主记录
-CREATE INDEX IF NOT EXISTS idx_global_assignment_person_status ON global_assignments(person_id, status)
-CREATE INDEX IF NOT EXISTS idx_global_assignment_person ON global_assignments(person_id)
-CREATE INDEX IF NOT EXISTS idx_global_assignment_status ON global_assignments(status)
-CREATE INDEX IF NOT EXISTS idx_global_assignment_host_le ON global_assignments(host_legal_entity_id)
-CREATE INDEX IF NOT EXISTS idx_global_assignment_start ON global_assignments(start_date)
-CREATE INDEX IF NOT EXISTS idx_global_assignments_tenant ON global_assignments(tenant_id)
-CREATE UNIQUE INDEX IF NOT EXISTS ux_global_assignments_uid ON global_assignments(uid)
 
 -- Indexes for 目标
 CREATE UNIQUE INDEX IF NOT EXISTS ux_goal_no ON goals(tenant_id, goal_no)
@@ -17254,18 +16842,6 @@ CREATE UNIQUE INDEX IF NOT EXISTS ux_grir_accrual_runs_uid ON grir_accrual_runs(
 CREATE UNIQUE INDEX IF NOT EXISTS idx_group_data_perm_unique ON group_data_permissions(tenant_id, group_id, resource_type, resource_id)
 CREATE INDEX IF NOT EXISTS idx_group_data_perm_group ON group_data_permissions(group_id)
 CREATE INDEX IF NOT EXISTS idx_group_data_permissions_tenant ON group_data_permissions(tenant_id)
-
--- Indexes for 包装容器
-CREATE INDEX IF NOT EXISTS idx_handling_units_org_id ON handling_units(org_id)
-CREATE INDEX IF NOT EXISTS idx_handling_units_container_type_id ON handling_units(container_type_id)
-CREATE UNIQUE INDEX IF NOT EXISTS uq_hu_no ON handling_units(tenant_id, org_id, hu_no)
-CREATE INDEX IF NOT EXISTS idx_hu_parent ON handling_units(parent_hu_id)
-CREATE INDEX IF NOT EXISTS idx_hu_root ON handling_units(root_hu_id)
-CREATE INDEX IF NOT EXISTS idx_hu_location ON handling_units(location_id)
-CREATE INDEX IF NOT EXISTS idx_hu_status ON handling_units(status)
-CREATE INDEX IF NOT EXISTS idx_handling_units_id ON handling_units(id)
-CREATE INDEX IF NOT EXISTS idx_handling_units_tenant ON handling_units(tenant_id)
-CREATE UNIQUE INDEX IF NOT EXISTS ux_handling_units_uid ON handling_units(uid)
 
 -- Indexes for 包装容器内容
 CREATE INDEX IF NOT EXISTS idx_handling_unit_items_item_id ON handling_unit_items(item_id)
@@ -17361,12 +16937,6 @@ CREATE INDEX IF NOT EXISTS idx_internal_opportunity_status ON internal_opportuni
 CREATE INDEX IF NOT EXISTS idx_internal_opportunities_title ON internal_opportunities(title)
 CREATE INDEX IF NOT EXISTS idx_internal_opportunities_tenant ON internal_opportunities(tenant_id)
 CREATE UNIQUE INDEX IF NOT EXISTS ux_internal_opportunities_uid ON internal_opportunities(uid)
-
--- Indexes for 面试
-CREATE UNIQUE INDEX IF NOT EXISTS ux_interview_application_round ON interviews(tenant_id, application_id, round_no)
-CREATE INDEX IF NOT EXISTS idx_interview_scheduled_start ON interviews(scheduled_start)
-CREATE INDEX IF NOT EXISTS idx_interviews_tenant ON interviews(tenant_id)
-CREATE UNIQUE INDEX IF NOT EXISTS ux_interviews_uid ON interviews(uid)
 
 -- Indexes for 面试官参与
 CREATE INDEX IF NOT EXISTS idx_interview_participants_interview_id ON interview_participants(interview_id)
@@ -17473,19 +17043,6 @@ CREATE UNIQUE INDEX IF NOT EXISTS uq_inventory_quota_ledger_seq ON inventory_quo
 CREATE INDEX IF NOT EXISTS idx_inventory_quota_ledger_schedule ON inventory_quota_ledger(rule_id, schedule_id)
 CREATE INDEX IF NOT EXISTS idx_inventory_quota_ledger_tenant ON inventory_quota_ledger(tenant_id)
 
--- Indexes for 库存预留
-CREATE INDEX IF NOT EXISTS idx_inventory_reservations_org_id ON inventory_reservations(org_id)
-CREATE INDEX IF NOT EXISTS idx_inventory_reservations_item_id ON inventory_reservations(item_id)
-CREATE INDEX IF NOT EXISTS idx_inventory_reservations_uom_id ON inventory_reservations(uom_id)
-CREATE INDEX IF NOT EXISTS idx_inventory_reservations_location_id ON inventory_reservations(location_id)
-CREATE INDEX IF NOT EXISTS idx_inventory_reservations_batch_id ON inventory_reservations(batch_id)
-CREATE UNIQUE INDEX IF NOT EXISTS uq_reservation_key ON inventory_reservations(tenant_id, reservation_key)
-CREATE INDEX IF NOT EXISTS idx_reservation_demand ON inventory_reservations(demand_object_type, demand_object_id, demand_line_id)
-CREATE INDEX IF NOT EXISTS idx_reservation_segment ON inventory_reservations(org_id, item_id, stock_segment_type, project_task_id, sales_order_line_id, owner_party_id, status)
-CREATE INDEX IF NOT EXISTS idx_inventory_reservations_created_at ON inventory_reservations(created_at)
-CREATE INDEX IF NOT EXISTS idx_inventory_reservations_tenant ON inventory_reservations(tenant_id)
-CREATE UNIQUE INDEX IF NOT EXISTS ux_inventory_reservations_uid ON inventory_reservations(uid)
-
 -- Indexes for 库存事务
 CREATE INDEX IF NOT EXISTS idx_inventory_transactions_org_id ON inventory_transactions(org_id)
 CREATE INDEX IF NOT EXISTS idx_inventory_transactions_location_id ON inventory_transactions(location_id)
@@ -17499,20 +17056,6 @@ CREATE INDEX IF NOT EXISTS idx_inv_tx_segment ON inventory_transactions(org_id, 
 CREATE INDEX IF NOT EXISTS idx_inv_tx_source_doc ON inventory_transactions(source_doc_type, source_doc_id)
 CREATE INDEX IF NOT EXISTS idx_inv_tx_location ON inventory_transactions(org_id, location_id, item_id)
 CREATE INDEX IF NOT EXISTS idx_inventory_transactions_tenant ON inventory_transactions(tenant_id)
-
--- Indexes for 物料
-CREATE INDEX IF NOT EXISTS idx_items_storage_condition_id ON items(storage_condition_id)
-CREATE UNIQUE INDEX IF NOT EXISTS idx_item_code ON items(tenant_id, code)
-CREATE INDEX IF NOT EXISTS idx_item_group ON items(item_group_id)
-CREATE INDEX IF NOT EXISTS idx_item_type ON items(item_type)
-CREATE INDEX IF NOT EXISTS idx_item_status ON items(status)
-CREATE INDEX IF NOT EXISTS idx_item_base_uom ON items(base_uom)
-CREATE INDEX IF NOT EXISTS idx_item_sales_uom ON items(sales_uom)
-CREATE INDEX IF NOT EXISTS idx_item_tax_classification ON items(tax_classification_id)
-CREATE INDEX IF NOT EXISTS idx_item_style_code ON items(style_code)
-CREATE INDEX IF NOT EXISTS idx_items_name ON items(name)
-CREATE INDEX IF NOT EXISTS idx_items_tenant ON items(tenant_id)
-CREATE UNIQUE INDEX IF NOT EXISTS ux_items_uid ON items(uid)
 
 -- Indexes for 物料分层参数值
 CREATE INDEX IF NOT EXISTS idx_item_attribute_values_item_id ON item_attribute_values(item_id)
@@ -17529,15 +17072,6 @@ CREATE INDEX IF NOT EXISTS idx_item_barcode_uom ON item_barcodes(uom_id)
 CREATE INDEX IF NOT EXISTS idx_item_barcodes_id ON item_barcodes(id)
 CREATE INDEX IF NOT EXISTS idx_item_barcodes_tenant ON item_barcodes(tenant_id)
 CREATE UNIQUE INDEX IF NOT EXISTS ux_item_barcodes_uid ON item_barcodes(uid)
-
--- Indexes for 物料组
-CREATE UNIQUE INDEX IF NOT EXISTS idx_item_group_code ON item_groups(tenant_id, code)
-CREATE INDEX IF NOT EXISTS idx_item_group_parent ON item_groups(parent_id)
-CREATE INDEX IF NOT EXISTS idx_item_group_status ON item_groups(status)
-CREATE INDEX IF NOT EXISTS idx_item_group_supplier_category ON item_groups(supplier_category_id)
-CREATE INDEX IF NOT EXISTS idx_item_groups_name ON item_groups(name)
-CREATE INDEX IF NOT EXISTS idx_item_groups_tenant ON item_groups(tenant_id)
-CREATE UNIQUE INDEX IF NOT EXISTS ux_item_groups_uid ON item_groups(uid)
 
 -- Indexes for 物料组属性模板
 CREATE INDEX IF NOT EXISTS idx_item_group_attributes_item_group_id ON item_group_attributes(item_group_id)
@@ -17568,12 +17102,6 @@ CREATE INDEX IF NOT EXISTS idx_item_structure_attribute_ref ON item_structure_at
 CREATE INDEX IF NOT EXISTS idx_item_structure_attributes_seq ON item_structure_attributes(seq)
 CREATE INDEX IF NOT EXISTS idx_item_structure_attributes_tenant ON item_structure_attributes(tenant_id)
 CREATE UNIQUE INDEX IF NOT EXISTS ux_item_structure_attributes_uid ON item_structure_attributes(uid)
-
--- Indexes for 物料结构行
-CREATE UNIQUE INDEX IF NOT EXISTS uidx_item_structure_line_no ON item_structure_lines(tenant_id, structure_id, line_no)
-CREATE INDEX IF NOT EXISTS idx_item_structure_line_component ON item_structure_lines(component_item_id)
-CREATE INDEX IF NOT EXISTS idx_item_structure_lines_tenant ON item_structure_lines(tenant_id)
-CREATE UNIQUE INDEX IF NOT EXISTS ux_item_structure_lines_uid ON item_structure_lines(uid)
 
 -- Indexes for 物料单位换算
 CREATE UNIQUE INDEX IF NOT EXISTS idx_item_uom_conv_unique ON item_uom_conversions(tenant_id, item_id, uom_id)
@@ -17802,12 +17330,13 @@ CREATE INDEX IF NOT EXISTS idx_occurrence_code_time ON message_occurrences(messa
 CREATE INDEX IF NOT EXISTS idx_occurrence_expires ON message_occurrences(expires_at)
 CREATE INDEX IF NOT EXISTS idx_message_occurrences_tenant ON message_occurrences(tenant_id)
 
--- Indexes for 外派文书
-CREATE INDEX IF NOT EXISTS idx_mobility_document_assignment ON mobility_documents(global_assignment_id)
-CREATE INDEX IF NOT EXISTS idx_mobility_document_type ON mobility_documents(global_assignment_id, doc_type)
-CREATE INDEX IF NOT EXISTS idx_mobility_document_expiry ON mobility_documents(expiry_date)
-CREATE INDEX IF NOT EXISTS idx_mobility_documents_tenant ON mobility_documents(tenant_id)
-CREATE UNIQUE INDEX IF NOT EXISTS ux_mobility_documents_uid ON mobility_documents(uid)
+-- Indexes for 评估结果
+CREATE INDEX IF NOT EXISTS idx_eval_result_status ON evaluation_results(status)
+CREATE INDEX IF NOT EXISTS idx_eval_result_grade ON evaluation_results(grade)
+CREATE INDEX IF NOT EXISTS idx_evaluation_results_as_of ON evaluation_results(as_of)
+CREATE UNIQUE INDEX IF NOT EXISTS uidx_evaluation_results_plan_subject_id ON evaluation_results(tenant_id, plan_subject_id)
+CREATE INDEX IF NOT EXISTS idx_evaluation_results_tenant ON evaluation_results(tenant_id)
+CREATE UNIQUE INDEX IF NOT EXISTS ux_evaluation_results_uid ON evaluation_results(uid)
 
 -- Indexes for 通知投递
 CREATE INDEX IF NOT EXISTS idx_notification_deliveries_message_occurrence_id ON notification_deliveries(message_occurrence_id)
@@ -17842,16 +17371,6 @@ CREATE UNIQUE INDEX IF NOT EXISTS uk_occupational_health_factor_exam_code ON occ
 CREATE INDEX IF NOT EXISTS idx_occupational_health_factor_code ON occupational_health_exam_factors(factor_code)
 CREATE INDEX IF NOT EXISTS idx_occupational_health_exam_factors_tenant ON occupational_health_exam_factors(tenant_id)
 CREATE UNIQUE INDEX IF NOT EXISTS ux_occupational_health_exam_factors_uid ON occupational_health_exam_factors(uid)
-
--- Indexes for Offer
-CREATE INDEX IF NOT EXISTS idx_offers_candidate_id ON offers(candidate_id)
-CREATE INDEX IF NOT EXISTS idx_offers_position_id ON offers(position_id)
-CREATE INDEX IF NOT EXISTS idx_offers_currency_id ON offers(currency_id)
-CREATE UNIQUE INDEX IF NOT EXISTS ux_offer_application ON offers(tenant_id, application_id)
-CREATE UNIQUE INDEX IF NOT EXISTS ux_offer_hire_employee ON offers(tenant_id, hire_employee_id)
-CREATE INDEX IF NOT EXISTS idx_offers_created_at ON offers(created_at)
-CREATE INDEX IF NOT EXISTS idx_offers_tenant ON offers(tenant_id)
-CREATE UNIQUE INDEX IF NOT EXISTS ux_offers_uid ON offers(uid)
 
 -- Indexes for Offer 修订
 CREATE INDEX IF NOT EXISTS idx_offer_revisions_offer_id ON offer_revisions(offer_id)
@@ -17979,13 +17498,11 @@ CREATE INDEX IF NOT EXISTS idx_overtime_record_request ON overtime_records(reque
 CREATE INDEX IF NOT EXISTS idx_overtime_records_tenant ON overtime_records(tenant_id)
 CREATE UNIQUE INDEX IF NOT EXISTS ux_overtime_records_uid ON overtime_records(uid)
 
--- Indexes for 加班申请
-CREATE INDEX IF NOT EXISTS idx_overtime_requests_org_id ON overtime_requests(org_id)
-CREATE INDEX IF NOT EXISTS idx_overtime_request_employee ON overtime_requests(employee_id)
-CREATE INDEX IF NOT EXISTS idx_overtime_request_work_date ON overtime_requests(work_date)
-CREATE INDEX IF NOT EXISTS idx_overtime_request_status ON overtime_requests(status)
-CREATE INDEX IF NOT EXISTS idx_overtime_requests_tenant ON overtime_requests(tenant_id)
-CREATE UNIQUE INDEX IF NOT EXISTS ux_overtime_requests_uid ON overtime_requests(uid)
+-- Indexes for 评估评分
+CREATE INDEX IF NOT EXISTS idx_eval_score_subject ON evaluation_scores(plan_subject_id, indicator_id)
+CREATE INDEX IF NOT EXISTS idx_eval_score_indicator ON evaluation_scores(indicator_id)
+CREATE INDEX IF NOT EXISTS idx_evaluation_scores_tenant ON evaluation_scores(tenant_id)
+CREATE UNIQUE INDEX IF NOT EXISTS ux_evaluation_scores_uid ON evaluation_scores(uid)
 
 -- Indexes for 包装规格
 CREATE UNIQUE INDEX IF NOT EXISTS uq_pack_specs_code ON pack_specs(tenant_id, code)
@@ -18029,18 +17546,6 @@ CREATE INDEX IF NOT EXISTS idx_party_groups_name ON party_groups(name)
 CREATE INDEX IF NOT EXISTS idx_party_groups_tenant ON party_groups(tenant_id)
 CREATE UNIQUE INDEX IF NOT EXISTS ux_party_groups_uid ON party_groups(uid)
 
--- Indexes for 业务伙伴关系
-CREATE UNIQUE INDEX IF NOT EXISTS idx_party_relation_unique ON party_relations(tenant_id, party1_id, party2_id, role, le_org_id) WHERE le_org_id IS NOT NULL
-CREATE INDEX IF NOT EXISTS idx_party_relation_party1 ON party_relations(party1_id)
-CREATE INDEX IF NOT EXISTS idx_party_relation_party2 ON party_relations(party2_id)
-CREATE INDEX IF NOT EXISTS idx_party_relation_le_org_id ON party_relations(le_org_id)
-CREATE INDEX IF NOT EXISTS idx_party_relation_group_id ON party_relations(group_id)
-CREATE INDEX IF NOT EXISTS idx_party_relation_status ON party_relations(status)
-CREATE INDEX IF NOT EXISTS idx_party_relation_role_lifecycle ON party_relations(role, lifecycle_stage)
-CREATE INDEX IF NOT EXISTS idx_party_relation_stage_temporary_to ON party_relations(lifecycle_stage, temporary_valid_to)
-CREATE INDEX IF NOT EXISTS idx_party_relations_tenant ON party_relations(tenant_id)
-CREATE UNIQUE INDEX IF NOT EXISTS ux_party_relations_uid ON party_relations(uid)
-
 -- Indexes for 税务登记
 CREATE UNIQUE INDEX IF NOT EXISTS idx_party_tax_reg_unique ON party_tax_registrations(tenant_id, party_id, country_id, tax_type, registration_number)
 CREATE INDEX IF NOT EXISTS idx_party_tax_reg_party ON party_tax_registrations(party_id)
@@ -18077,25 +17582,13 @@ CREATE INDEX IF NOT EXISTS idx_payroll_items_sort_order ON payroll_items(sort_or
 CREATE INDEX IF NOT EXISTS idx_payroll_items_tenant ON payroll_items(tenant_id)
 CREATE UNIQUE INDEX IF NOT EXISTS ux_payroll_items_uid ON payroll_items(uid)
 
--- Indexes for 薪资周期
-CREATE INDEX IF NOT EXISTS idx_payroll_periods_org_id ON payroll_periods(org_id)
-CREATE UNIQUE INDEX IF NOT EXISTS ux_payroll_period_code ON payroll_periods(tenant_id, period_code)
-CREATE INDEX IF NOT EXISTS idx_payroll_period_window ON payroll_periods(period_start, period_end)
-CREATE INDEX IF NOT EXISTS idx_payroll_period_status ON payroll_periods(status)
-CREATE INDEX IF NOT EXISTS idx_payroll_periods_tenant ON payroll_periods(tenant_id)
-CREATE UNIQUE INDEX IF NOT EXISTS ux_payroll_periods_uid ON payroll_periods(uid)
-
--- Indexes for 薪资结果批次
-CREATE INDEX IF NOT EXISTS idx_payroll_result_batches_payroll_period_id ON payroll_result_batches(payroll_period_id)
-CREATE INDEX IF NOT EXISTS idx_payroll_result_batches_attendance_payroll_input_id ON payroll_result_batches(attendance_payroll_input_id)
-CREATE INDEX IF NOT EXISTS idx_payroll_result_batches_currency_id ON payroll_result_batches(currency_id)
-CREATE INDEX IF NOT EXISTS idx_payroll_result_batches_org_id ON payroll_result_batches(org_id)
-CREATE UNIQUE INDEX IF NOT EXISTS ux_payroll_result_batch_code ON payroll_result_batches(tenant_id, code)
-CREATE UNIQUE INDEX IF NOT EXISTS ux_payroll_result_batch_source ON payroll_result_batches(tenant_id, source_system, source_batch_no)
-CREATE INDEX IF NOT EXISTS idx_payroll_result_batch_period ON payroll_result_batches(payroll_period_id, status)
-CREATE INDEX IF NOT EXISTS idx_payroll_result_batches_imported_at ON payroll_result_batches(imported_at)
-CREATE INDEX IF NOT EXISTS idx_payroll_result_batches_tenant ON payroll_result_batches(tenant_id)
-CREATE UNIQUE INDEX IF NOT EXISTS ux_payroll_result_batches_uid ON payroll_result_batches(uid)
+-- Indexes for 评估对象
+CREATE INDEX IF NOT EXISTS idx_eval_subject_plan_status ON evaluation_plan_subjects(plan_id, status)
+CREATE INDEX IF NOT EXISTS idx_eval_subject_supplier ON evaluation_plan_subjects(supplier_relation_id)
+CREATE INDEX IF NOT EXISTS idx_eval_subject_customer ON evaluation_plan_subjects(customer_relation_id)
+CREATE INDEX IF NOT EXISTS idx_eval_subject_item ON evaluation_plan_subjects(item_id)
+CREATE INDEX IF NOT EXISTS idx_evaluation_plan_subjects_tenant ON evaluation_plan_subjects(tenant_id)
+CREATE UNIQUE INDEX IF NOT EXISTS ux_evaluation_plan_subjects_uid ON evaluation_plan_subjects(uid)
 
 -- Indexes for 薪资结果明细
 CREATE INDEX IF NOT EXISTS idx_payroll_result_lines_employee_id ON payroll_result_lines(employee_id)
@@ -18104,14 +17597,6 @@ CREATE INDEX IF NOT EXISTS idx_payroll_result_line_payslip ON payroll_result_lin
 CREATE INDEX IF NOT EXISTS idx_payroll_result_lines_employee_no ON payroll_result_lines(employee_no)
 CREATE INDEX IF NOT EXISTS idx_payroll_result_lines_tenant ON payroll_result_lines(tenant_id)
 CREATE UNIQUE INDEX IF NOT EXISTS ux_payroll_result_lines_uid ON payroll_result_lines(uid)
-
--- Indexes for 工资条
-CREATE INDEX IF NOT EXISTS idx_payslips_employee_id ON payslips(employee_id)
-CREATE INDEX IF NOT EXISTS idx_payslips_org_id ON payslips(org_id)
-CREATE UNIQUE INDEX IF NOT EXISTS ux_payslip_batch_employee ON payslips(tenant_id, batch_id, employee_id)
-CREATE INDEX IF NOT EXISTS idx_payslips_published_at ON payslips(published_at)
-CREATE INDEX IF NOT EXISTS idx_payslips_tenant ON payslips(tenant_id)
-CREATE UNIQUE INDEX IF NOT EXISTS ux_payslips_uid ON payslips(uid)
 
 -- Indexes for 评估周期
 CREATE UNIQUE INDEX IF NOT EXISTS ux_performance_cycle_code ON performance_cycles(tenant_id, code)
@@ -18163,11 +17648,11 @@ CREATE INDEX IF NOT EXISTS idx_performance_review_ratings_tenant ON performance_
 CREATE UNIQUE INDEX IF NOT EXISTS ux_performance_review_ratings_uid ON performance_review_ratings(uid)
 
 -- Indexes for 评估模板
-CREATE UNIQUE INDEX IF NOT EXISTS ux_performance_template_code ON performance_templates(tenant_id, code)
-CREATE INDEX IF NOT EXISTS idx_performance_template_status ON performance_templates(status)
-CREATE INDEX IF NOT EXISTS idx_performance_templates_name ON performance_templates(name)
-CREATE INDEX IF NOT EXISTS idx_performance_templates_tenant ON performance_templates(tenant_id)
-CREATE UNIQUE INDEX IF NOT EXISTS ux_performance_templates_uid ON performance_templates(uid)
+CREATE INDEX IF NOT EXISTS idx_eval_tpl_object_status ON evaluation_templates(object_type, status)
+CREATE INDEX IF NOT EXISTS idx_eval_tpl_category ON evaluation_templates(category_id)
+CREATE INDEX IF NOT EXISTS idx_evaluation_templates_code ON evaluation_templates(code)
+CREATE UNIQUE INDEX IF NOT EXISTS uidx_evaluation_templates_code ON evaluation_templates(tenant_id, code)
+CREATE INDEX IF NOT EXISTS idx_evaluation_templates_tenant ON evaluation_templates(tenant_id)
 
 -- Indexes for 模板分区
 CREATE UNIQUE INDEX IF NOT EXISTS ux_performance_template_section_type ON performance_template_sections(tenant_id, template_id, section_type)
@@ -18204,14 +17689,6 @@ CREATE INDEX IF NOT EXISTS idx_person_contact_type ON person_contacts(person_id,
 CREATE INDEX IF NOT EXISTS idx_person_contacts_tenant ON person_contacts(tenant_id)
 CREATE UNIQUE INDEX IF NOT EXISTS ux_person_contacts_uid ON person_contacts(uid)
 
--- Indexes for 人员文档
-CREATE INDEX IF NOT EXISTS idx_person_document_person ON person_documents(person_id)
-CREATE INDEX IF NOT EXISTS idx_person_document_expiry ON person_documents(expiry_date)
-CREATE UNIQUE INDEX IF NOT EXISTS uk_person_document_verify_code ON person_documents(tenant_id, verify_code)
-CREATE UNIQUE INDEX IF NOT EXISTS uidx_person_document_source_request ON person_documents(tenant_id, source_request_id)
-CREATE INDEX IF NOT EXISTS idx_person_documents_tenant ON person_documents(tenant_id)
-CREATE UNIQUE INDEX IF NOT EXISTS ux_person_documents_uid ON person_documents(uid)
-
 -- Indexes for 人员文档类型
 CREATE UNIQUE INDEX IF NOT EXISTS uidx_person_document_type_code ON person_document_types(tenant_id, code)
 CREATE UNIQUE INDEX IF NOT EXISTS uidx_person_document_type_number_prefix ON person_document_types(tenant_id, number_prefix)
@@ -18220,12 +17697,13 @@ CREATE INDEX IF NOT EXISTS idx_person_document_types_name ON person_document_typ
 CREATE INDEX IF NOT EXISTS idx_person_document_types_tenant ON person_document_types(tenant_id)
 CREATE UNIQUE INDEX IF NOT EXISTS ux_person_document_types_uid ON person_document_types(uid)
 
--- Indexes for 人员证件
-CREATE UNIQUE INDEX IF NOT EXISTS uk_person_identification_no_hash ON person_identifications(tenant_id, id_number_hash)
-CREATE INDEX IF NOT EXISTS idx_person_identification_person ON person_identifications(person_id)
-CREATE INDEX IF NOT EXISTS idx_person_identification_expiry ON person_identifications(expiry_date)
-CREATE INDEX IF NOT EXISTS idx_person_identifications_tenant ON person_identifications(tenant_id)
-CREATE UNIQUE INDEX IF NOT EXISTS ux_person_identifications_uid ON person_identifications(uid)
+-- Indexes for 供应商黑名单
+CREATE INDEX IF NOT EXISTS idx_supplier_blacklists_party_id ON supplier_blacklists(party_id)
+CREATE INDEX IF NOT EXISTS idx_supplier_blacklist_party_status ON supplier_blacklists(party_id, status)
+CREATE INDEX IF NOT EXISTS idx_supplier_blacklist_status_effective_to ON supplier_blacklists(status, effective_to)
+CREATE INDEX IF NOT EXISTS idx_supplier_blacklist_scope_org ON supplier_blacklists(scope, le_org_id)
+CREATE UNIQUE INDEX IF NOT EXISTS uidx_supplier_blacklists_party_id_scope ON supplier_blacklists(tenant_id, party_id, scope)
+CREATE INDEX IF NOT EXISTS idx_supplier_blacklists_tenant ON supplier_blacklists(tenant_id)
 
 -- Indexes for 个人档案
 CREATE UNIQUE INDEX IF NOT EXISTS idx_person_profile_party_unique ON person_profiles(tenant_id, party_id)
@@ -18248,17 +17726,20 @@ CREATE INDEX IF NOT EXISTS idx_person_skill_evidences_id ON person_skill_evidenc
 CREATE INDEX IF NOT EXISTS idx_person_skill_evidences_tenant ON person_skill_evidences(tenant_id)
 CREATE UNIQUE INDEX IF NOT EXISTS ux_person_skill_evidences_uid ON person_skill_evidences(uid)
 
--- Indexes for 计件记录
-CREATE INDEX IF NOT EXISTS idx_piece_rate_records_employee_id ON piece_rate_records(employee_id)
-CREATE INDEX IF NOT EXISTS idx_piece_rate_records_org_id ON piece_rate_records(org_id)
-CREATE INDEX IF NOT EXISTS idx_piece_rate_records_item_id ON piece_rate_records(item_id)
-CREATE INDEX IF NOT EXISTS idx_piece_rate_records_work_order_operation_id ON piece_rate_records(work_order_operation_id)
-CREATE INDEX IF NOT EXISTS idx_piece_rate_records_time_entry_id ON piece_rate_records(time_entry_id)
-CREATE UNIQUE INDEX IF NOT EXISTS uq_piece_rate_origin ON piece_rate_records(tenant_id, origin_key)
-CREATE INDEX IF NOT EXISTS idx_piece_rate_employee_date ON piece_rate_records(employee_id, work_date)
-CREATE INDEX IF NOT EXISTS idx_piece_rate_work_order ON piece_rate_records(work_order_id)
-CREATE INDEX IF NOT EXISTS idx_piece_rate_records_tenant ON piece_rate_records(tenant_id)
-CREATE UNIQUE INDEX IF NOT EXISTS ux_piece_rate_records_uid ON piece_rate_records(uid)
+-- Indexes for 评估指标
+CREATE INDEX IF NOT EXISTS idx_eval_ind_template ON evaluation_indicators(template_id, sort_order)
+CREATE INDEX IF NOT EXISTS idx_eval_ind_dimension ON evaluation_indicators(dimension)
+CREATE UNIQUE INDEX IF NOT EXISTS uidx_evaluation_indicators_template_id_code ON evaluation_indicators(tenant_id, template_id, code)
+CREATE INDEX IF NOT EXISTS idx_evaluation_indicators_tenant ON evaluation_indicators(tenant_id)
+
+-- Indexes for 采购品类
+CREATE UNIQUE INDEX IF NOT EXISTS uq_supplier_category_code ON supplier_categories(tenant_id, code)
+CREATE INDEX IF NOT EXISTS idx_supplier_category_parent ON supplier_categories(parent_id)
+CREATE INDEX IF NOT EXISTS idx_supplier_category_status_type ON supplier_categories(status, category_type)
+CREATE INDEX IF NOT EXISTS idx_supplier_category_path ON supplier_categories(path)
+CREATE INDEX IF NOT EXISTS idx_supplier_categories_name ON supplier_categories(name)
+CREATE INDEX IF NOT EXISTS idx_supplier_categories_tenant ON supplier_categories(tenant_id)
+CREATE UNIQUE INDEX IF NOT EXISTS ux_supplier_categories_uid ON supplier_categories(uid)
 
 -- Indexes for 计件单价规则
 CREATE INDEX IF NOT EXISTS idx_piece_rate_rules_work_definition_operation_id ON piece_rate_rules(work_definition_operation_id)
@@ -18313,11 +17794,6 @@ CREATE UNIQUE INDEX IF NOT EXISTS uq_pd_dimension ON pricing_determinations(tena
 CREATE INDEX IF NOT EXISTS idx_pricing_determinations_name ON pricing_determinations(name)
 CREATE INDEX IF NOT EXISTS idx_pricing_determinations_tenant ON pricing_determinations(tenant_id)
 
--- Indexes for 计价期
-CREATE UNIQUE INDEX IF NOT EXISTS idx_pricing_period_code ON pricing_periods(tenant_id, code)
-CREATE INDEX IF NOT EXISTS idx_pricing_periods_name ON pricing_periods(name)
-CREATE INDEX IF NOT EXISTS idx_pricing_periods_tenant ON pricing_periods(tenant_id)
-
 -- Indexes for 打印绑定
 CREATE INDEX IF NOT EXISTS idx_print_bindings_lookup ON print_bindings(bo_code, type_code, is_active, priority)
 CREATE INDEX IF NOT EXISTS idx_print_bindings_tenant ON print_bindings(tenant_id)
@@ -18338,13 +17814,11 @@ CREATE INDEX IF NOT EXISTS idx_probation_outcome ON probation(outcome)
 CREATE INDEX IF NOT EXISTS idx_probation_review_date ON probation(review_date)
 CREATE INDEX IF NOT EXISTS idx_probation_tenant ON probation(tenant_id)
 
--- Indexes for 业务流程实例
-CREATE UNIQUE INDEX IF NOT EXISTS uq_process_instance_no ON process_instances(tenant_id, process_no)
-CREATE INDEX IF NOT EXISTS idx_process_instance_state ON process_instances(state)
-CREATE INDEX IF NOT EXISTS idx_process_instance_type ON process_instances(process_type)
-CREATE INDEX IF NOT EXISTS idx_process_instance_subject ON process_instances(subject_party_id)
-CREATE INDEX IF NOT EXISTS idx_process_instances_tenant ON process_instances(tenant_id)
-CREATE UNIQUE INDEX IF NOT EXISTS ux_process_instances_uid ON process_instances(uid)
+-- Indexes for 商机
+CREATE INDEX IF NOT EXISTS idx_crm_opportunities_org_id ON crm_opportunities(org_id)
+CREATE INDEX IF NOT EXISTS idx_crm_opportunities_salesperson_id ON crm_opportunities(salesperson_id)
+CREATE INDEX IF NOT EXISTS idx_crm_opportunities_opp_no ON crm_opportunities(opp_no)
+CREATE INDEX IF NOT EXISTS idx_crm_opportunities_tenant ON crm_opportunities(tenant_id)
 
 -- Indexes for 过程指令
 CREATE INDEX IF NOT EXISTS idx_process_instructions_uom_id ON process_instructions(uom_id)
@@ -18380,17 +17854,6 @@ CREATE INDEX IF NOT EXISTS idx_production_version_status ON production_versions(
 CREATE INDEX IF NOT EXISTS idx_production_versions_tenant ON production_versions(tenant_id)
 CREATE UNIQUE INDEX IF NOT EXISTS ux_production_versions_uid ON production_versions(uid)
 
--- Indexes for 项目
-CREATE INDEX IF NOT EXISTS idx_projects_org_id ON projects(org_id)
-CREATE UNIQUE INDEX IF NOT EXISTS uidx_project_no ON projects(tenant_id, project_no)
-CREATE INDEX IF NOT EXISTS idx_project_type ON projects(project_type_id)
-CREATE INDEX IF NOT EXISTS idx_project_org_status ON projects(org_id, status)
-CREATE INDEX IF NOT EXISTS idx_project_customer ON projects(customer_account_id)
-CREATE INDEX IF NOT EXISTS idx_project_manager ON projects(manager_user_id)
-CREATE INDEX IF NOT EXISTS idx_projects_name ON projects(name)
-CREATE INDEX IF NOT EXISTS idx_projects_tenant ON projects(tenant_id)
-CREATE UNIQUE INDEX IF NOT EXISTS ux_projects_uid ON projects(uid)
-
 -- Indexes for 项目结构基线
 CREATE INDEX IF NOT EXISTS idx_project_structure_baselines_project_id ON project_structure_baselines(project_id)
 CREATE UNIQUE INDEX IF NOT EXISTS uq_project_structure_baseline ON project_structure_baselines(tenant_id, project_id, item_id, usage, alternative_no)
@@ -18399,15 +17862,13 @@ CREATE INDEX IF NOT EXISTS idx_project_structure_baselines_captured_at ON projec
 CREATE INDEX IF NOT EXISTS idx_project_structure_baselines_tenant ON project_structure_baselines(tenant_id)
 CREATE UNIQUE INDEX IF NOT EXISTS ux_project_structure_baselines_uid ON project_structure_baselines(uid)
 
--- Indexes for 项目活动
-CREATE INDEX IF NOT EXISTS idx_project_tasks_project_id ON project_tasks(project_id)
-CREATE UNIQUE INDEX IF NOT EXISTS uidx_project_task_no ON project_tasks(tenant_id, project_id, task_no)
-CREATE INDEX IF NOT EXISTS idx_project_task_project_status ON project_tasks(project_id, status)
-CREATE INDEX IF NOT EXISTS idx_project_task_parent ON project_tasks(parent_task_id)
-CREATE INDEX IF NOT EXISTS idx_project_task_owner ON project_tasks(owner_user_id)
-CREATE INDEX IF NOT EXISTS idx_project_tasks_name ON project_tasks(name)
-CREATE INDEX IF NOT EXISTS idx_project_tasks_tenant ON project_tasks(tenant_id)
-CREATE UNIQUE INDEX IF NOT EXISTS ux_project_tasks_uid ON project_tasks(uid)
+-- Indexes for 评估计划
+CREATE INDEX IF NOT EXISTS idx_eval_plan_template ON evaluation_plans(template_id)
+CREATE INDEX IF NOT EXISTS idx_eval_plan_period ON evaluation_plans(period_start, period_end)
+CREATE INDEX IF NOT EXISTS idx_eval_plan_status ON evaluation_plans(status)
+CREATE UNIQUE INDEX IF NOT EXISTS uidx_evaluation_plans_code ON evaluation_plans(tenant_id, code)
+CREATE INDEX IF NOT EXISTS idx_evaluation_plans_tenant ON evaluation_plans(tenant_id)
+CREATE UNIQUE INDEX IF NOT EXISTS ux_evaluation_plans_uid ON evaluation_plans(uid)
 
 -- Indexes for 项目活动依赖
 CREATE UNIQUE INDEX IF NOT EXISTS uidx_ptd_edge ON project_task_dependencies(tenant_id, predecessor_task_id, successor_task_id, dependency_type)
@@ -18415,24 +17876,18 @@ CREATE INDEX IF NOT EXISTS idx_ptd_successor ON project_task_dependencies(succes
 CREATE INDEX IF NOT EXISTS idx_project_task_dependencies_tenant ON project_task_dependencies(tenant_id)
 CREATE UNIQUE INDEX IF NOT EXISTS ux_project_task_dependencies_uid ON project_task_dependencies(uid)
 
--- Indexes for 促销活动
-CREATE UNIQUE INDEX IF NOT EXISTS uq_promotions_code ON promotions(tenant_id, code)
-CREATE INDEX IF NOT EXISTS ix_promotions_status_window ON promotions(status, valid_from, valid_to)
-CREATE INDEX IF NOT EXISTS idx_promotions_tenant ON promotions(tenant_id)
-CREATE UNIQUE INDEX IF NOT EXISTS ux_promotions_uid ON promotions(uid)
-
--- Indexes for 促销规则
-CREATE INDEX IF NOT EXISTS ix_promotion_rules_type ON promotion_rules(type)
-CREATE INDEX IF NOT EXISTS idx_promotion_rules_priority ON promotion_rules(priority)
-CREATE INDEX IF NOT EXISTS idx_promotion_rules_tenant ON promotion_rules(tenant_id)
-CREATE UNIQUE INDEX IF NOT EXISTS ux_promotion_rules_uid ON promotion_rules(uid)
-
 -- Indexes for 促销规则绑定
 CREATE INDEX IF NOT EXISTS idx_promotion_rule_bindings_promotion_id ON promotion_rule_bindings(promotion_id)
 CREATE UNIQUE INDEX IF NOT EXISTS uq_promotion_rule_bindings_binding ON promotion_rule_bindings(tenant_id, promotion_id, promotion_rule_id)
 CREATE INDEX IF NOT EXISTS ix_promotion_rule_bindings_rule ON promotion_rule_bindings(promotion_rule_id)
 CREATE INDEX IF NOT EXISTS ix_promotion_rule_bindings_promotion_priority ON promotion_rule_bindings(promotion_id, priority)
 CREATE INDEX IF NOT EXISTS idx_promotion_rule_bindings_tenant ON promotion_rule_bindings(tenant_id)
+
+-- Indexes for 促销规则
+CREATE INDEX IF NOT EXISTS ix_promotion_rules_type ON promotion_rules(type)
+CREATE INDEX IF NOT EXISTS idx_promotion_rules_priority ON promotion_rules(priority)
+CREATE INDEX IF NOT EXISTS idx_promotion_rules_tenant ON promotion_rules(tenant_id)
+CREATE UNIQUE INDEX IF NOT EXISTS ux_promotion_rules_uid ON promotion_rules(uid)
 
 -- Indexes for 促销适用范围
 CREATE INDEX IF NOT EXISTS idx_promotion_scopes_promotion_id ON promotion_scopes(promotion_id)
@@ -18443,16 +17898,19 @@ CREATE INDEX IF NOT EXISTS ix_promotion_scopes_store_promotion ON promotion_scop
 CREATE INDEX IF NOT EXISTS idx_promotion_scopes_tenant ON promotion_scopes(tenant_id)
 CREATE UNIQUE INDEX IF NOT EXISTS ux_promotion_scopes_uid ON promotion_scopes(uid)
 
--- Indexes for 采购合同
-CREATE UNIQUE INDEX IF NOT EXISTS uq_purchase_contract_no ON purchase_contracts(tenant_id, contract_no)
-CREATE INDEX IF NOT EXISTS idx_purchase_contract_supplier ON purchase_contracts(supplier_party_id)
-CREATE INDEX IF NOT EXISTS idx_purchase_contract_org ON purchase_contracts(purchase_org_id)
-CREATE INDEX IF NOT EXISTS idx_purchase_contract_status ON purchase_contracts(status)
-CREATE INDEX IF NOT EXISTS idx_purchase_contract_previous ON purchase_contracts(previous_contract_id)
-CREATE INDEX IF NOT EXISTS idx_purchase_contract_strategic ON purchase_contracts(strategic_contract_id)
-CREATE INDEX IF NOT EXISTS idx_purchase_contracts_contract_date ON purchase_contracts(contract_date)
-CREATE INDEX IF NOT EXISTS idx_purchase_contracts_tenant ON purchase_contracts(tenant_id)
-CREATE UNIQUE INDEX IF NOT EXISTS ux_purchase_contracts_uid ON purchase_contracts(uid)
+-- Indexes for 分级方案
+CREATE INDEX IF NOT EXISTS idx_class_scheme_object_status ON classification_schemes(object_type, status)
+CREATE UNIQUE INDEX IF NOT EXISTS uidx_classification_schemes_code ON classification_schemes(tenant_id, code)
+CREATE INDEX IF NOT EXISTS idx_classification_schemes_tenant ON classification_schemes(tenant_id)
+
+-- Indexes for 供应商品类授权
+CREATE INDEX IF NOT EXISTS idx_vendor_categories_supplier_category_id ON vendor_categories(supplier_category_id)
+CREATE UNIQUE INDEX IF NOT EXISTS uq_vendor_category_relation_category ON vendor_categories(tenant_id, vendor_relation_id, supplier_category_id)
+CREATE INDEX IF NOT EXISTS idx_vendor_category_category_status ON vendor_categories(supplier_category_id, status)
+CREATE INDEX IF NOT EXISTS idx_vendor_category_relation_status ON vendor_categories(vendor_relation_id, status)
+CREATE INDEX IF NOT EXISTS idx_vendor_category_status_valid_to ON vendor_categories(status, valid_to)
+CREATE INDEX IF NOT EXISTS idx_vendor_category_status_preferred ON vendor_categories(status, is_preferred)
+CREATE INDEX IF NOT EXISTS idx_vendor_categories_tenant ON vendor_categories(tenant_id)
 
 -- Indexes for 采购合同行
 CREATE INDEX IF NOT EXISTS idx_purchase_contract_lines_uom_id ON purchase_contract_lines(uom_id)
@@ -18468,20 +17926,12 @@ CREATE UNIQUE INDEX IF NOT EXISTS uq_purchase_contract_schedule_period ON purcha
 CREATE INDEX IF NOT EXISTS idx_purchase_contract_schedule_line ON purchase_contract_schedules(contract_line_id)
 CREATE INDEX IF NOT EXISTS idx_purchase_contract_schedules_tenant ON purchase_contract_schedules(tenant_id)
 
--- Indexes for 采购订单
-CREATE INDEX IF NOT EXISTS idx_purchase_orders_org_id ON purchase_orders(org_id)
-CREATE INDEX IF NOT EXISTS idx_purchase_orders_currency_id ON purchase_orders(currency_id)
-CREATE INDEX IF NOT EXISTS idx_purchase_orders_payment_term_id ON purchase_orders(payment_term_id)
-CREATE UNIQUE INDEX IF NOT EXISTS uidx_purchase_order_no ON purchase_orders(tenant_id, order_no)
-CREATE INDEX IF NOT EXISTS idx_purchase_order_supplier_date ON purchase_orders(supplier_party_id, order_date)
-CREATE INDEX IF NOT EXISTS idx_purchase_order_purchase_org_date ON purchase_orders(purchase_org_id, order_date)
-CREATE INDEX IF NOT EXISTS idx_purchase_order_status ON purchase_orders(status)
-CREATE INDEX IF NOT EXISTS idx_purchase_order_approval_status ON purchase_orders(approval_status)
-CREATE INDEX IF NOT EXISTS idx_purchase_order_document_type ON purchase_orders(document_type_id)
-CREATE INDEX IF NOT EXISTS idx_purchase_order_project ON purchase_orders(project_id)
-CREATE INDEX IF NOT EXISTS idx_purchase_order_contract ON purchase_orders(contract_id)
-CREATE INDEX IF NOT EXISTS idx_purchase_orders_tenant ON purchase_orders(tenant_id)
-CREATE UNIQUE INDEX IF NOT EXISTS ux_purchase_orders_uid ON purchase_orders(uid)
+-- Indexes for 供应商地点
+CREATE UNIQUE INDEX IF NOT EXISTS idx_vendor_site_relation_location ON vendor_sites(tenant_id, party_relation_id, location_id)
+CREATE INDEX IF NOT EXISTS idx_vendor_site_relation ON vendor_sites(party_relation_id)
+CREATE INDEX IF NOT EXISTS idx_vendor_site_location ON vendor_sites(location_id)
+CREATE INDEX IF NOT EXISTS idx_vendor_site_status_validity ON vendor_sites(status, valid_from, valid_to)
+CREATE INDEX IF NOT EXISTS idx_vendor_sites_tenant ON vendor_sites(tenant_id)
 
 -- Indexes for 采购订单行
 CREATE INDEX IF NOT EXISTS idx_purchase_order_lines_uom_id ON purchase_order_lines(uom_id)
@@ -18510,6 +17960,11 @@ CREATE INDEX IF NOT EXISTS idx_purchase_order_schedules_tenant ON purchase_order
 CREATE INDEX IF NOT EXISTS idx_purchase_pricing_determinations_rate_table_id ON purchase_pricing_determinations(rate_table_id)
 CREATE INDEX IF NOT EXISTS idx_purchase_pricing_determinations_name ON purchase_pricing_determinations(name)
 CREATE INDEX IF NOT EXISTS idx_purchase_pricing_determinations_seq ON purchase_pricing_determinations(seq)
+
+-- Indexes for 销售线索
+CREATE INDEX IF NOT EXISTS idx_crm_leads_org_id ON crm_leads(org_id)
+CREATE INDEX IF NOT EXISTS idx_crm_leads_lead_no ON crm_leads(lead_no)
+CREATE INDEX IF NOT EXISTS idx_crm_leads_tenant ON crm_leads(tenant_id)
 
 -- Indexes for 资质品类
 CREATE UNIQUE INDEX IF NOT EXISTS uq_qualification_category_code ON qualification_categories(tenant_id, code)
@@ -18581,12 +18036,6 @@ CREATE INDEX IF NOT EXISTS idx_rate_table_party ON rate_tables(party_id)
 CREATE INDEX IF NOT EXISTS idx_rate_tables_name ON rate_tables(name)
 CREATE INDEX IF NOT EXISTS idx_rate_tables_tenant ON rate_tables(tenant_id)
 
--- Indexes for 费率类型
-CREATE UNIQUE INDEX IF NOT EXISTS idx_rate_type_code ON rate_types(tenant_id, code)
-CREATE INDEX IF NOT EXISTS idx_rate_type_class ON rate_types(rate_class)
-CREATE INDEX IF NOT EXISTS idx_rate_types_name ON rate_types(name)
-CREATE INDEX IF NOT EXISTS idx_rate_types_tenant ON rate_types(tenant_id)
-
 -- Indexes for 评分量表
 CREATE UNIQUE INDEX IF NOT EXISTS ux_rating_scale_code ON rating_scales(tenant_id, code)
 CREATE INDEX IF NOT EXISTS idx_rating_scale_status ON rating_scales(status)
@@ -18607,16 +18056,6 @@ CREATE INDEX IF NOT EXISTS idx_reason_codes_scope_category ON reason_codes(scope
 CREATE INDEX IF NOT EXISTS idx_reason_codes_name ON reason_codes(name)
 CREATE INDEX IF NOT EXISTS idx_reason_codes_sort_order ON reason_codes(sort_order)
 
--- Indexes for Rebate Accrual
-CREATE UNIQUE INDEX IF NOT EXISTS uidx_rebate_accrual_idempotent ON rebate_accrual(tenant_id, contract_id, period, accrual_type, contract_version)
-CREATE INDEX IF NOT EXISTS idx_rebate_accrual_contract_status ON rebate_accrual(contract_id, status)
-CREATE INDEX IF NOT EXISTS idx_rebate_accrual_calendar ON rebate_accrual(calendar_id)
-CREATE INDEX IF NOT EXISTS idx_rebate_accrual_settlement ON rebate_accrual(settlement_id)
-CREATE INDEX IF NOT EXISTS idx_rebate_accrual_fact_hash ON rebate_accrual(fact_hash)
-CREATE INDEX IF NOT EXISTS idx_rebate_accrual_reversal_of ON rebate_accrual(reversal_of_accrual_id)
-CREATE INDEX IF NOT EXISTS idx_rebate_accrual_tenant ON rebate_accrual(tenant_id)
-CREATE UNIQUE INDEX IF NOT EXISTS ux_rebate_accrual_uid ON rebate_accrual(uid)
-
 -- Indexes for Rebate Accrual Calendar
 CREATE UNIQUE INDEX IF NOT EXISTS uidx_rebate_accrual_calendar_contract_period ON rebate_accrual_calendars(tenant_id, contract_id, period_code)
 CREATE INDEX IF NOT EXISTS idx_rebate_accrual_calendar_status_exec ON rebate_accrual_calendars(status, execution_date)
@@ -18631,29 +18070,11 @@ CREATE INDEX IF NOT EXISTS idx_rebate_condition_status ON rebate_condition(statu
 CREATE INDEX IF NOT EXISTS idx_rebate_condition_tenant ON rebate_condition(tenant_id)
 CREATE UNIQUE INDEX IF NOT EXISTS ux_rebate_condition_uid ON rebate_condition(uid)
 
--- Indexes for Rebate Contract
-CREATE UNIQUE INDEX IF NOT EXISTS uidx_rebate_contract_code_version ON rebate_contract(tenant_id, code, version)
-CREATE INDEX IF NOT EXISTS idx_rebate_contract_type_status ON rebate_contract(contract_type_id, status)
-CREATE INDEX IF NOT EXISTS idx_rebate_contract_partner_status ON rebate_contract(partner_id, status)
-CREATE INDEX IF NOT EXISTS idx_rebate_contract_validity ON rebate_contract(valid_from, valid_to)
-CREATE INDEX IF NOT EXISTS idx_rebate_contract_parent_version ON rebate_contract(parent_version_id)
-CREATE INDEX IF NOT EXISTS idx_rebate_contract_tenant ON rebate_contract(tenant_id)
-CREATE UNIQUE INDEX IF NOT EXISTS ux_rebate_contract_uid ON rebate_contract(uid)
-
--- Indexes for Rebate Contract Type
-CREATE UNIQUE INDEX IF NOT EXISTS uidx_rebate_contract_type_code ON rebate_contract_type(tenant_id, code)
-CREATE INDEX IF NOT EXISTS idx_rebate_contract_type_direction ON rebate_contract_type(direction)
-CREATE INDEX IF NOT EXISTS idx_rebate_contract_type_status ON rebate_contract_type(status)
-CREATE INDEX IF NOT EXISTS idx_rebate_contract_type_tenant ON rebate_contract_type(tenant_id)
-CREATE UNIQUE INDEX IF NOT EXISTS ux_rebate_contract_type_uid ON rebate_contract_type(uid)
-
--- Indexes for Rebate Eligibility
-CREATE INDEX IF NOT EXISTS idx_rebate_eligibility_key_schema_id ON rebate_eligibility(key_schema_id)
-CREATE UNIQUE INDEX IF NOT EXISTS uidx_rebate_eligibility_contract_seq ON rebate_eligibility(tenant_id, contract_id, seq)
-CREATE INDEX IF NOT EXISTS idx_rebate_eligibility_contract_status ON rebate_eligibility(contract_id, status)
-CREATE INDEX IF NOT EXISTS idx_rebate_eligibility_match ON rebate_eligibility(match_level, key_schema_id)
-CREATE INDEX IF NOT EXISTS idx_rebate_eligibility_tenant ON rebate_eligibility(tenant_id)
-CREATE UNIQUE INDEX IF NOT EXISTS ux_rebate_eligibility_uid ON rebate_eligibility(uid)
+-- Indexes for 物料结构行生效性
+CREATE INDEX IF NOT EXISTS idx_item_structure_line_effectivity_range ON item_structure_line_effectivities(line_id, effectivity_type, range_from)
+CREATE INDEX IF NOT EXISTS idx_item_structure_line_effectivities_seq ON item_structure_line_effectivities(seq)
+CREATE INDEX IF NOT EXISTS idx_item_structure_line_effectivities_tenant ON item_structure_line_effectivities(tenant_id)
+CREATE UNIQUE INDEX IF NOT EXISTS ux_item_structure_line_effectivities_uid ON item_structure_line_effectivities(uid)
 
 -- Indexes for Rebate Settlement
 CREATE UNIQUE INDEX IF NOT EXISTS uidx_rebate_settlement_code ON rebate_settlement(tenant_id, code)
@@ -18696,12 +18117,8 @@ CREATE INDEX IF NOT EXISTS idx_recertification_task_holding ON recertification_t
 CREATE INDEX IF NOT EXISTS idx_recertification_tasks_tenant ON recertification_tasks(tenant_id)
 CREATE UNIQUE INDEX IF NOT EXISTS ux_recertification_tasks_uid ON recertification_tasks(uid)
 
--- Indexes for 招聘需求
-CREATE INDEX IF NOT EXISTS idx_recruiting_requisitions_position_id ON recruiting_requisitions(position_id)
-CREATE INDEX IF NOT EXISTS idx_recruiting_requisition_status ON recruiting_requisitions(status)
-CREATE INDEX IF NOT EXISTS idx_recruiting_requisitions_created_at ON recruiting_requisitions(created_at)
-CREATE INDEX IF NOT EXISTS idx_recruiting_requisitions_tenant ON recruiting_requisitions(tenant_id)
-CREATE UNIQUE INDEX IF NOT EXISTS ux_recruiting_requisitions_uid ON recruiting_requisitions(uid)
+-- Indexes for 商机行
+CREATE INDEX IF NOT EXISTS idx_crm_opportunity_lines_tenant ON crm_opportunity_lines(tenant_id)
 
 -- Indexes for 行政区划
 CREATE UNIQUE INDEX IF NOT EXISTS idx_region_code ON regions(code)
@@ -18715,14 +18132,6 @@ CREATE INDEX IF NOT EXISTS idx_repatriation_plan_assignment ON repatriation_plan
 CREATE INDEX IF NOT EXISTS idx_repatriation_plan_return_date ON repatriation_plans(planned_return_date)
 CREATE INDEX IF NOT EXISTS idx_repatriation_plans_tenant ON repatriation_plans(tenant_id)
 CREATE UNIQUE INDEX IF NOT EXISTS ux_repatriation_plans_uid ON repatriation_plans(uid)
-
--- Indexes for 采购申请
-CREATE UNIQUE INDEX IF NOT EXISTS uidx_requisition_no ON requisitions(tenant_id, requisition_no)
-CREATE INDEX IF NOT EXISTS idx_requisition_document_type ON requisitions(document_type_id)
-CREATE INDEX IF NOT EXISTS idx_requisition_status_requester ON requisitions(status, requester_org_id)
-CREATE INDEX IF NOT EXISTS idx_requisition_deliver_need_date ON requisitions(deliver_to_org_id, need_date)
-CREATE INDEX IF NOT EXISTS idx_requisitions_tenant ON requisitions(tenant_id)
-CREATE UNIQUE INDEX IF NOT EXISTS ux_requisitions_uid ON requisitions(uid)
 
 -- Indexes for 采购申请行
 CREATE INDEX IF NOT EXISTS idx_requisition_lines_requisition_id ON requisition_lines(requisition_id)
@@ -18829,20 +18238,6 @@ CREATE INDEX IF NOT EXISTS ix_retail_payment_retail_return ON retail_payments(re
 CREATE INDEX IF NOT EXISTS idx_retail_payments_tenant ON retail_payments(tenant_id)
 CREATE UNIQUE INDEX IF NOT EXISTS ux_retail_payments_uid ON retail_payments(uid)
 
--- Indexes for POS 退货单
-CREATE UNIQUE INDEX IF NOT EXISTS uq_retail_return_no ON retail_returns(tenant_id, store_id, return_no)
-CREATE UNIQUE INDEX IF NOT EXISTS uq_retail_return_offline_key ON retail_returns(tenant_id, store_id, device_id, local_seq)
-CREATE INDEX IF NOT EXISTS ix_retail_return_original_transaction ON retail_returns(original_transaction_id)
-CREATE INDEX IF NOT EXISTS ix_retail_return_store_date ON retail_returns(store_id, business_date)
-CREATE INDEX IF NOT EXISTS ix_retail_return_status ON retail_returns(status)
-CREATE INDEX IF NOT EXISTS ix_retail_return_original_store ON retail_returns(original_store_id)
-CREATE UNIQUE INDEX IF NOT EXISTS uq_retail_return_exchange_txn ON retail_returns(tenant_id, exchange_transaction_id) WHERE exchange_transaction_id IS NOT NULL
-CREATE UNIQUE INDEX IF NOT EXISTS uq_retail_return_reversal_of ON retail_returns(tenant_id, reversal_of_return_id) WHERE reversal_of_return_id IS NOT NULL
-CREATE INDEX IF NOT EXISTS ix_retail_return_approval_request ON retail_returns(approval_request_id)
-CREATE INDEX IF NOT EXISTS idx_retail_returns_occurred_at ON retail_returns(occurred_at)
-CREATE INDEX IF NOT EXISTS idx_retail_returns_tenant ON retail_returns(tenant_id)
-CREATE UNIQUE INDEX IF NOT EXISTS ux_retail_returns_uid ON retail_returns(uid)
-
 -- Indexes for POS 退货行
 CREATE INDEX IF NOT EXISTS idx_retail_return_lines_retail_return_id ON retail_return_lines(retail_return_id)
 CREATE INDEX IF NOT EXISTS idx_retail_return_lines_uom_id ON retail_return_lines(uom_id)
@@ -18852,20 +18247,6 @@ CREATE INDEX IF NOT EXISTS ix_retail_return_line_original ON retail_return_lines
 CREATE INDEX IF NOT EXISTS ix_retail_return_line_item ON retail_return_lines(item_id)
 CREATE INDEX IF NOT EXISTS idx_retail_return_lines_tenant ON retail_return_lines(tenant_id)
 CREATE UNIQUE INDEX IF NOT EXISTS ux_retail_return_lines_uid ON retail_return_lines(uid)
-
--- Indexes for POS 交易
-CREATE UNIQUE INDEX IF NOT EXISTS uq_retail_transaction_receipt ON retail_transactions(tenant_id, store_id, receipt_no)
-CREATE UNIQUE INDEX IF NOT EXISTS uq_retail_transaction_offline_key ON retail_transactions(tenant_id, store_id, device_id, local_seq)
-CREATE INDEX IF NOT EXISTS ix_retail_transaction_store_date ON retail_transactions(store_id, business_date)
-CREATE INDEX IF NOT EXISTS ix_retail_transaction_offline ON retail_transactions(store_id, is_offline, business_date)
-CREATE INDEX IF NOT EXISTS ix_retail_transaction_shift ON retail_transactions(shift_id)
-CREATE INDEX IF NOT EXISTS ix_retail_transaction_status ON retail_transactions(status)
-CREATE INDEX IF NOT EXISTS ix_retail_transaction_posting ON retail_transactions(posting_state)
-CREATE UNIQUE INDEX IF NOT EXISTS uq_retail_transaction_reversal ON retail_transactions(tenant_id, reversal_of_transaction_id) WHERE reversal_of_transaction_id IS NOT NULL
-CREATE INDEX IF NOT EXISTS ix_retail_transaction_occurred ON retail_transactions(occurred_at)
-CREATE INDEX IF NOT EXISTS ix_retail_transaction_member ON retail_transactions(member_ref, business_date)
-CREATE INDEX IF NOT EXISTS idx_retail_transactions_tenant ON retail_transactions(tenant_id)
-CREATE UNIQUE INDEX IF NOT EXISTS ux_retail_transactions_uid ON retail_transactions(uid)
 
 -- Indexes for POS 交易折扣
 CREATE UNIQUE INDEX IF NOT EXISTS uq_retail_transaction_discount_key ON retail_transaction_discounts(tenant_id, transaction_id, line_no, source)
@@ -18882,6 +18263,15 @@ CREATE INDEX IF NOT EXISTS ix_retail_transaction_line_transaction ON retail_tran
 CREATE INDEX IF NOT EXISTS ix_retail_transaction_line_item ON retail_transaction_lines(item_id)
 CREATE INDEX IF NOT EXISTS idx_retail_transaction_lines_tenant ON retail_transaction_lines(tenant_id)
 CREATE UNIQUE INDEX IF NOT EXISTS ux_retail_transaction_lines_uid ON retail_transaction_lines(uid)
+
+-- Indexes for 评估动作
+CREATE INDEX IF NOT EXISTS idx_eval_action_result_status ON evaluation_actions(result_id, status)
+CREATE INDEX IF NOT EXISTS idx_eval_action_supplier ON evaluation_actions(supplier_relation_id)
+CREATE INDEX IF NOT EXISTS idx_eval_action_customer ON evaluation_actions(customer_relation_id)
+CREATE INDEX IF NOT EXISTS idx_eval_action_item ON evaluation_actions(item_id)
+CREATE UNIQUE INDEX IF NOT EXISTS uidx_evaluation_actions_idempotency_key ON evaluation_actions(tenant_id, idempotency_key)
+CREATE INDEX IF NOT EXISTS idx_evaluation_actions_tenant ON evaluation_actions(tenant_id)
+CREATE UNIQUE INDEX IF NOT EXISTS ux_evaluation_actions_uid ON evaluation_actions(uid)
 
 -- Indexes for 自定义字段
 CREATE UNIQUE INDEX IF NOT EXISTS uq_rule_custom_field_object_field ON rule_custom_fields(tenant_id, object_id, field_id)
@@ -18915,32 +18305,6 @@ CREATE INDEX IF NOT EXISTS idx_safety_permit_valid_to ON safety_permits(valid_to
 CREATE INDEX IF NOT EXISTS idx_safety_permits_tenant ON safety_permits(tenant_id)
 CREATE UNIQUE INDEX IF NOT EXISTS ux_safety_permits_uid ON safety_permits(uid)
 
--- Indexes for 销售员
-CREATE INDEX IF NOT EXISTS idx_salespersons_party_id ON salespersons(party_id)
-CREATE UNIQUE INDEX IF NOT EXISTS uidx_salesperson_code ON salespersons(tenant_id, code)
-CREATE INDEX IF NOT EXISTS idx_salesperson_user ON salespersons(user_id)
-CREATE INDEX IF NOT EXISTS idx_salespersons_name ON salespersons(name)
-CREATE INDEX IF NOT EXISTS idx_salespersons_tenant ON salespersons(tenant_id)
-CREATE UNIQUE INDEX IF NOT EXISTS ux_salespersons_uid ON salespersons(uid)
-
--- Indexes for 销售员区域分配
-CREATE INDEX IF NOT EXISTS idx_salesperson_territory_assignments_salesperson_id ON salesperson_territory_assignments(salesperson_id)
-CREATE INDEX IF NOT EXISTS idx_salesperson_territory_assignments_territory_id ON salesperson_territory_assignments(territory_id)
-CREATE UNIQUE INDEX IF NOT EXISTS uq_sta_triple ON salesperson_territory_assignments(tenant_id, salesperson_id, territory_id, effective_from)
-CREATE UNIQUE INDEX IF NOT EXISTS uq_sta_primary ON salesperson_territory_assignments(tenant_id, salesperson_id, effective_from) WHERE is_primary = 1
-CREATE INDEX IF NOT EXISTS idx_salesperson_territory_assignments_tenant ON salesperson_territory_assignments(tenant_id)
-CREATE UNIQUE INDEX IF NOT EXISTS ux_salesperson_territory_assignments_uid ON salesperson_territory_assignments(uid)
-
--- Indexes for 销售合同
-CREATE UNIQUE INDEX IF NOT EXISTS uq_sales_contract_no ON sales_contracts(tenant_id, contract_no)
-CREATE INDEX IF NOT EXISTS idx_sales_contract_customer ON sales_contracts(customer_account_id)
-CREATE INDEX IF NOT EXISTS idx_sales_contract_status ON sales_contracts(status)
-CREATE INDEX IF NOT EXISTS idx_sales_contract_previous ON sales_contracts(previous_contract_id)
-CREATE INDEX IF NOT EXISTS idx_sales_contract_strategic ON sales_contracts(strategic_contract_id)
-CREATE INDEX IF NOT EXISTS idx_sales_contracts_contract_date ON sales_contracts(contract_date)
-CREATE INDEX IF NOT EXISTS idx_sales_contracts_tenant ON sales_contracts(tenant_id)
-CREATE UNIQUE INDEX IF NOT EXISTS ux_sales_contracts_uid ON sales_contracts(uid)
-
 -- Indexes for 销售合同行
 CREATE INDEX IF NOT EXISTS idx_sales_contract_lines_uom_id ON sales_contract_lines(uom_id)
 CREATE INDEX IF NOT EXISTS idx_sales_contract_lines_tax_code_id ON sales_contract_lines(tax_code_id)
@@ -18953,25 +18317,6 @@ CREATE INDEX IF NOT EXISTS idx_sales_contract_lines_tenant ON sales_contract_lin
 CREATE UNIQUE INDEX IF NOT EXISTS uq_sales_contract_schedule_period ON sales_contract_schedules(tenant_id, contract_line_id, period_from)
 CREATE INDEX IF NOT EXISTS idx_sales_contract_schedule_line ON sales_contract_schedules(contract_line_id)
 CREATE INDEX IF NOT EXISTS idx_sales_contract_schedules_tenant ON sales_contract_schedules(tenant_id)
-
--- Indexes for 销售订单
-CREATE INDEX IF NOT EXISTS idx_sales_orders_customer_account_id ON sales_orders(customer_account_id)
-CREATE INDEX IF NOT EXISTS idx_sales_orders_salesperson_id ON sales_orders(salesperson_id)
-CREATE INDEX IF NOT EXISTS idx_sales_orders_org_id ON sales_orders(org_id)
-CREATE INDEX IF NOT EXISTS idx_sales_orders_currency_id ON sales_orders(currency_id)
-CREATE INDEX IF NOT EXISTS idx_sales_orders_payment_term_id ON sales_orders(payment_term_id)
-CREATE UNIQUE INDEX IF NOT EXISTS uidx_sales_order_no ON sales_orders(tenant_id, order_no)
-CREATE INDEX IF NOT EXISTS idx_sales_order_customer_date ON sales_orders(customer_account_id, order_date)
-CREATE INDEX IF NOT EXISTS idx_sales_order_sales_org_date ON sales_orders(sales_org_id, order_date)
-CREATE INDEX IF NOT EXISTS idx_sales_order_status ON sales_orders(status)
-CREATE INDEX IF NOT EXISTS idx_sales_order_document_type ON sales_orders(document_type_id)
-CREATE INDEX IF NOT EXISTS idx_sales_order_territory ON sales_orders(territory_id)
-CREATE INDEX IF NOT EXISTS idx_sales_order_project ON sales_orders(project_id)
-CREATE INDEX IF NOT EXISTS idx_sales_order_contract ON sales_orders(contract_id)
-CREATE UNIQUE INDEX IF NOT EXISTS uidx_sales_order_source_po ON sales_orders(tenant_id, source_purchase_order_id) WHERE source_purchase_order_id IS NOT NULL
-CREATE UNIQUE INDEX IF NOT EXISTS uidx_sales_order_source_no ON sales_orders(tenant_id, order_source, source_order_no) WHERE source_order_no IS NOT NULL
-CREATE INDEX IF NOT EXISTS idx_sales_orders_tenant ON sales_orders(tenant_id)
-CREATE UNIQUE INDEX IF NOT EXISTS ux_sales_orders_uid ON sales_orders(uid)
 
 -- Indexes for 开票计划
 CREATE UNIQUE INDEX IF NOT EXISTS uq_sales_order_billing_plans_line_no ON sales_order_billing_plans(tenant_id, order_line_id, plan_no)
@@ -19001,23 +18346,6 @@ CREATE INDEX IF NOT EXISTS idx_schedule_line ON sales_order_schedules(line_id)
 CREATE INDEX IF NOT EXISTS idx_schedule_project ON sales_order_schedules(project_id)
 CREATE INDEX IF NOT EXISTS idx_sales_order_schedules_tenant ON sales_order_schedules(tenant_id)
 
--- Indexes for 销售报价单
-CREATE INDEX IF NOT EXISTS idx_sales_quotations_customer_account_id ON sales_quotations(customer_account_id)
-CREATE INDEX IF NOT EXISTS idx_sales_quotations_salesperson_id ON sales_quotations(salesperson_id)
-CREATE INDEX IF NOT EXISTS idx_sales_quotations_org_id ON sales_quotations(org_id)
-CREATE INDEX IF NOT EXISTS idx_sales_quotations_currency_id ON sales_quotations(currency_id)
-CREATE INDEX IF NOT EXISTS idx_sales_quotations_payment_term_id ON sales_quotations(payment_term_id)
-CREATE UNIQUE INDEX IF NOT EXISTS uidx_sales_quotation_no ON sales_quotations(tenant_id, quote_no)
-CREATE INDEX IF NOT EXISTS idx_sales_quotation_customer_date ON sales_quotations(customer_account_id, quote_date)
-CREATE INDEX IF NOT EXISTS idx_sales_quotation_sales_org_date ON sales_quotations(sales_org_id, quote_date)
-CREATE INDEX IF NOT EXISTS idx_sales_quotation_status ON sales_quotations(status)
-CREATE INDEX IF NOT EXISTS idx_sales_quotation_document_type ON sales_quotations(document_type_id)
-CREATE INDEX IF NOT EXISTS idx_sales_quotation_territory ON sales_quotations(territory_id)
-CREATE INDEX IF NOT EXISTS idx_sales_quotation_project ON sales_quotations(project_id)
-CREATE UNIQUE INDEX IF NOT EXISTS uidx_sales_quotation_revised_from ON sales_quotations(tenant_id, revised_from_id)
-CREATE INDEX IF NOT EXISTS idx_sales_quotations_tenant ON sales_quotations(tenant_id)
-CREATE UNIQUE INDEX IF NOT EXISTS ux_sales_quotations_uid ON sales_quotations(uid)
-
 -- Indexes for 销售报价转化记录
 CREATE UNIQUE INDEX IF NOT EXISTS uidx_sales_quotation_conversion_order ON sales_quotation_conversions(tenant_id, order_id)
 CREATE INDEX IF NOT EXISTS idx_sales_quotation_conversion_quote ON sales_quotation_conversions(quote_id, converted_at)
@@ -19035,6 +18363,22 @@ CREATE INDEX IF NOT EXISTS idx_sales_quotation_line_configuration ON sales_quota
 CREATE INDEX IF NOT EXISTS idx_sales_quotation_line_source_equipment ON sales_quotation_lines(source_equipment_id)
 CREATE INDEX IF NOT EXISTS idx_sales_quotation_line_type ON sales_quotation_lines(line_type_id)
 CREATE INDEX IF NOT EXISTS idx_sales_quotation_lines_tenant ON sales_quotation_lines(tenant_id)
+
+-- Indexes for 销售员
+CREATE INDEX IF NOT EXISTS idx_salespersons_party_id ON salespersons(party_id)
+CREATE UNIQUE INDEX IF NOT EXISTS uidx_salesperson_code ON salespersons(tenant_id, code)
+CREATE INDEX IF NOT EXISTS idx_salesperson_user ON salespersons(user_id)
+CREATE INDEX IF NOT EXISTS idx_salespersons_name ON salespersons(name)
+CREATE INDEX IF NOT EXISTS idx_salespersons_tenant ON salespersons(tenant_id)
+CREATE UNIQUE INDEX IF NOT EXISTS ux_salespersons_uid ON salespersons(uid)
+
+-- Indexes for 销售员区域分配
+CREATE INDEX IF NOT EXISTS idx_salesperson_territory_assignments_salesperson_id ON salesperson_territory_assignments(salesperson_id)
+CREATE INDEX IF NOT EXISTS idx_salesperson_territory_assignments_territory_id ON salesperson_territory_assignments(territory_id)
+CREATE UNIQUE INDEX IF NOT EXISTS uq_sta_triple ON salesperson_territory_assignments(tenant_id, salesperson_id, territory_id, effective_from)
+CREATE UNIQUE INDEX IF NOT EXISTS uq_sta_primary ON salesperson_territory_assignments(tenant_id, salesperson_id, effective_from) WHERE is_primary = 1
+CREATE INDEX IF NOT EXISTS idx_salesperson_territory_assignments_tenant ON salesperson_territory_assignments(tenant_id)
+CREATE UNIQUE INDEX IF NOT EXISTS ux_salesperson_territory_assignments_uid ON salesperson_territory_assignments(uid)
 
 -- Indexes for AQL 抽样方案
 CREATE UNIQUE INDEX IF NOT EXISTS uq_sampling_plan_interval ON sampling_plans(tenant_id, standard_code, standard_edition, inspection_level, aql, lot_qty_min)
@@ -19077,15 +18421,11 @@ CREATE INDEX IF NOT EXISTS idx_serial_tx_inv_tx ON serial_transactions(inventory
 CREATE INDEX IF NOT EXISTS idx_serial_tx_doc ON serial_transactions(doc_type, doc_id)
 CREATE INDEX IF NOT EXISTS idx_serial_transactions_tenant ON serial_transactions(tenant_id)
 
--- Indexes for 服务目录项
-CREATE UNIQUE INDEX IF NOT EXISTS uidx_service_catalog_item_code ON service_catalog_items(tenant_id, code)
-CREATE INDEX IF NOT EXISTS idx_service_catalog_item_status ON service_catalog_items(status)
-CREATE INDEX IF NOT EXISTS idx_service_catalog_item_provider ON service_catalog_items(default_provider_org_id)
-CREATE INDEX IF NOT EXISTS idx_service_catalog_item_queue ON service_catalog_items(default_queue_id)
-CREATE INDEX IF NOT EXISTS idx_service_catalog_item_mode_kind ON service_catalog_items(request_mode, request_kind)
-CREATE INDEX IF NOT EXISTS idx_service_catalog_items_name ON service_catalog_items(name)
-CREATE INDEX IF NOT EXISTS idx_service_catalog_items_tenant ON service_catalog_items(tenant_id)
-CREATE UNIQUE INDEX IF NOT EXISTS ux_service_catalog_items_uid ON service_catalog_items(uid)
+-- Indexes for 评估调整
+CREATE INDEX IF NOT EXISTS idx_eval_adj_result_status ON evaluation_adjustments(result_id, status)
+CREATE INDEX IF NOT EXISTS idx_eval_adj_indicator ON evaluation_adjustments(indicator_id)
+CREATE INDEX IF NOT EXISTS idx_evaluation_adjustments_tenant ON evaluation_adjustments(tenant_id)
+CREATE UNIQUE INDEX IF NOT EXISTS ux_evaluation_adjustments_uid ON evaluation_adjustments(uid)
 
 -- Indexes for 服务事件
 CREATE INDEX IF NOT EXISTS idx_service_events_work_order_id ON service_events(work_order_id)
@@ -19095,24 +18435,20 @@ CREATE INDEX IF NOT EXISTS idx_service_event_subject ON service_events(subject_t
 CREATE UNIQUE INDEX IF NOT EXISTS uidx_service_event_idempotency ON service_events(tenant_id, idempotency_key)
 CREATE INDEX IF NOT EXISTS idx_service_events_tenant ON service_events(tenant_id)
 
--- Indexes for 共享服务质检计划
-CREATE UNIQUE INDEX IF NOT EXISTS uidx_service_quality_plan_code ON service_quality_plans(tenant_id, code)
-CREATE INDEX IF NOT EXISTS idx_service_quality_plan_catalog ON service_quality_plans(catalog_item_id)
-CREATE INDEX IF NOT EXISTS idx_service_quality_plan_provider ON service_quality_plans(provider_org_id)
-CREATE INDEX IF NOT EXISTS idx_service_quality_plans_name ON service_quality_plans(name)
-CREATE INDEX IF NOT EXISTS idx_service_quality_plans_tenant ON service_quality_plans(tenant_id)
-CREATE UNIQUE INDEX IF NOT EXISTS ux_service_quality_plans_uid ON service_quality_plans(uid)
+-- Indexes for 物料结构行
+CREATE UNIQUE INDEX IF NOT EXISTS uidx_item_structure_line_no ON item_structure_lines(tenant_id, structure_id, line_no)
+CREATE INDEX IF NOT EXISTS idx_item_structure_line_component ON item_structure_lines(component_item_id)
+CREATE INDEX IF NOT EXISTS idx_item_structure_lines_tenant ON item_structure_lines(tenant_id)
+CREATE UNIQUE INDEX IF NOT EXISTS ux_item_structure_lines_uid ON item_structure_lines(uid)
 
--- Indexes for 服务请求
-CREATE UNIQUE INDEX IF NOT EXISTS uidx_service_request_no ON service_requests(tenant_id, request_no)
-CREATE INDEX IF NOT EXISTS idx_service_request_status_requester ON service_requests(status, requester_org_id)
-CREATE INDEX IF NOT EXISTS idx_service_request_provider_status ON service_requests(provider_org_id, status)
-CREATE INDEX IF NOT EXISTS idx_service_request_need_date ON service_requests(need_date)
-CREATE INDEX IF NOT EXISTS idx_service_request_document_type ON service_requests(document_type_id)
-CREATE INDEX IF NOT EXISTS idx_service_request_related_source ON service_requests(related_source_type, related_source_id)
-CREATE INDEX IF NOT EXISTS idx_service_requests_title ON service_requests(title)
-CREATE INDEX IF NOT EXISTS idx_service_requests_tenant ON service_requests(tenant_id)
-CREATE UNIQUE INDEX IF NOT EXISTS ux_service_requests_uid ON service_requests(uid)
+-- Indexes for Rebate Contract
+CREATE UNIQUE INDEX IF NOT EXISTS uidx_rebate_contract_code_version ON rebate_contract(tenant_id, code, version)
+CREATE INDEX IF NOT EXISTS idx_rebate_contract_type_status ON rebate_contract(contract_type_id, status)
+CREATE INDEX IF NOT EXISTS idx_rebate_contract_partner_status ON rebate_contract(partner_id, status)
+CREATE INDEX IF NOT EXISTS idx_rebate_contract_validity ON rebate_contract(valid_from, valid_to)
+CREATE INDEX IF NOT EXISTS idx_rebate_contract_parent_version ON rebate_contract(parent_version_id)
+CREATE INDEX IF NOT EXISTS idx_rebate_contract_tenant ON rebate_contract(tenant_id)
+CREATE UNIQUE INDEX IF NOT EXISTS ux_rebate_contract_uid ON rebate_contract(uid)
 
 -- Indexes for 服务请求行
 CREATE INDEX IF NOT EXISTS idx_service_request_lines_uom_id ON service_request_lines(uom_id)
@@ -19156,14 +18492,10 @@ CREATE UNIQUE INDEX IF NOT EXISTS uq_signature_provider_code ON signature_provid
 CREATE INDEX IF NOT EXISTS ix_signature_provider_active ON signature_providers(is_active)
 CREATE INDEX IF NOT EXISTS idx_signature_providers_tenant ON signature_providers(tenant_id)
 
--- Indexes for 签署请求
-CREATE UNIQUE INDEX IF NOT EXISTS uq_signature_request_no ON signature_requests(tenant_id, request_no)
-CREATE UNIQUE INDEX IF NOT EXISTS uq_signature_provider_request ON signature_requests(tenant_id, provider_id, provider_request_id)
-CREATE UNIQUE INDEX IF NOT EXISTS uq_signature_idempotency ON signature_requests(tenant_id, idempotency_key)
-CREATE INDEX IF NOT EXISTS ix_signature_request_bo ON signature_requests(business_object_type, business_object_id)
-CREATE INDEX IF NOT EXISTS ix_signature_request_status ON signature_requests(status, created_at)
-CREATE INDEX IF NOT EXISTS idx_signature_requests_tenant ON signature_requests(tenant_id)
-CREATE UNIQUE INDEX IF NOT EXISTS ux_signature_requests_uid ON signature_requests(uid)
+-- Indexes for 分摊规则
+CREATE UNIQUE INDEX IF NOT EXISTS idx_allocation_rule_code ON allocation_rules(tenant_id, code)
+CREATE INDEX IF NOT EXISTS idx_allocation_rules_name ON allocation_rules(name)
+CREATE INDEX IF NOT EXISTS idx_allocation_rules_tenant ON allocation_rules(tenant_id)
 
 -- Indexes for 签署任务
 CREATE UNIQUE INDEX IF NOT EXISTS uq_signature_task ON signature_tasks(tenant_id, request_id, participant_id, document_id, action)
@@ -19298,12 +18630,6 @@ CREATE UNIQUE INDEX IF NOT EXISTS uq_store_cash_register_device ON store_cash_re
 CREATE INDEX IF NOT EXISTS idx_store_cash_registers_tenant ON store_cash_registers(tenant_id)
 CREATE UNIQUE INDEX IF NOT EXISTS ux_store_cash_registers_uid ON store_cash_registers(uid)
 
--- Indexes for 门店日结
-CREATE UNIQUE INDEX IF NOT EXISTS uq_store_day_close_store_date ON store_day_closes(tenant_id, store_id, business_date)
-CREATE INDEX IF NOT EXISTS ix_store_day_close_status ON store_day_closes(status)
-CREATE INDEX IF NOT EXISTS idx_store_day_closes_tenant ON store_day_closes(tenant_id)
-CREATE UNIQUE INDEX IF NOT EXISTS ux_store_day_closes_uid ON store_day_closes(uid)
-
 -- Indexes for 门店日结行
 CREATE INDEX IF NOT EXISTS idx_store_day_close_lines_store_day_close_id ON store_day_close_lines(store_day_close_id)
 CREATE UNIQUE INDEX IF NOT EXISTS uq_store_day_close_line_tender ON store_day_close_lines(tenant_id, store_day_close_id, tender_type)
@@ -19312,25 +18638,23 @@ CREATE INDEX IF NOT EXISTS idx_store_day_close_lines_line_no ON store_day_close_
 CREATE INDEX IF NOT EXISTS idx_store_day_close_lines_tenant ON store_day_close_lines(tenant_id)
 CREATE UNIQUE INDEX IF NOT EXISTS ux_store_day_close_lines_uid ON store_day_close_lines(uid)
 
+-- Indexes for 履约单
+CREATE INDEX IF NOT EXISTS idx_fulfillment_orders_customer_account_id ON fulfillment_orders(customer_account_id)
+CREATE UNIQUE INDEX IF NOT EXISTS uq_fulfillment_no ON fulfillment_orders(tenant_id, fulfillment_no)
+CREATE INDEX IF NOT EXISTS idx_fulfillment_order_order ON fulfillment_orders(order_id)
+CREATE INDEX IF NOT EXISTS idx_fulfillment_order_status ON fulfillment_orders(status)
+CREATE INDEX IF NOT EXISTS idx_fulfillment_order_document_type ON fulfillment_orders(document_type_id)
+CREATE INDEX IF NOT EXISTS idx_fulfillment_order_project ON fulfillment_orders(project_id)
+CREATE INDEX IF NOT EXISTS idx_fulfillment_order_source ON fulfillment_orders(source_object_type, source_object_id)
+CREATE UNIQUE INDEX IF NOT EXISTS idx_fulfillment_order_source_channel ON fulfillment_orders(tenant_id, source_object_type, source_object_id, execution_channel) WHERE source_object_type IS NOT NULL AND source_object_id IS NOT NULL AND execution_channel IS NOT NULL
+CREATE INDEX IF NOT EXISTS idx_fulfillment_orders_tenant ON fulfillment_orders(tenant_id)
+CREATE UNIQUE INDEX IF NOT EXISTS ux_fulfillment_orders_uid ON fulfillment_orders(uid)
+
 -- Indexes for 门店经营属性
 CREATE UNIQUE INDEX IF NOT EXISTS uq_store_profile_location ON store_profiles(tenant_id, location_id)
 CREATE INDEX IF NOT EXISTS idx_store_profiles_id ON store_profiles(id)
 CREATE INDEX IF NOT EXISTS idx_store_profiles_tenant ON store_profiles(tenant_id)
 CREATE UNIQUE INDEX IF NOT EXISTS ux_store_profiles_uid ON store_profiles(uid)
-
--- Indexes for 门店收货确认
-CREATE UNIQUE INDEX IF NOT EXISTS uq_store_receipt_notes_receipt ON store_receipt_notes(tenant_id, receipt_id)
-CREATE INDEX IF NOT EXISTS ix_store_receipt_notes_store_status ON store_receipt_notes(store_id, status)
-CREATE INDEX IF NOT EXISTS idx_store_receipt_notes_received_at ON store_receipt_notes(received_at)
-CREATE INDEX IF NOT EXISTS idx_store_receipt_notes_tenant ON store_receipt_notes(tenant_id)
-CREATE UNIQUE INDEX IF NOT EXISTS ux_store_receipt_notes_uid ON store_receipt_notes(uid)
-
--- Indexes for 收银班次
-CREATE UNIQUE INDEX IF NOT EXISTS uq_store_shift_no ON store_shifts(tenant_id, store_id, business_date, register_id, shift_no)
-CREATE INDEX IF NOT EXISTS ix_store_shift_register_status ON store_shifts(register_id, status)
-CREATE INDEX IF NOT EXISTS idx_store_shifts_opened_at ON store_shifts(opened_at)
-CREATE INDEX IF NOT EXISTS idx_store_shifts_tenant ON store_shifts(tenant_id)
-CREATE UNIQUE INDEX IF NOT EXISTS ux_store_shifts_uid ON store_shifts(uid)
 
 -- Indexes for 班次金额声明
 CREATE UNIQUE INDEX IF NOT EXISTS uq_store_shift_declaration_start_amount ON store_shift_declarations(tenant_id, shift_id) WHERE type = 'start_amount'
@@ -19339,11 +18663,24 @@ CREATE INDEX IF NOT EXISTS idx_store_shift_declarations_declared_at ON store_shi
 CREATE INDEX IF NOT EXISTS idx_store_shift_declarations_tenant ON store_shift_declarations(tenant_id)
 CREATE UNIQUE INDEX IF NOT EXISTS ux_store_shift_declarations_uid ON store_shift_declarations(uid)
 
--- Indexes for 门店日清单
-CREATE UNIQUE INDEX IF NOT EXISTS uq_store_stock_clearances_store_date ON store_stock_clearances(tenant_id, store_id, business_date)
-CREATE INDEX IF NOT EXISTS ix_store_stock_clearances_status_date ON store_stock_clearances(status, business_date)
-CREATE INDEX IF NOT EXISTS idx_store_stock_clearances_tenant ON store_stock_clearances(tenant_id)
-CREATE UNIQUE INDEX IF NOT EXISTS ux_store_stock_clearances_uid ON store_stock_clearances(uid)
+-- Indexes for 销售订单
+CREATE INDEX IF NOT EXISTS idx_sales_orders_customer_account_id ON sales_orders(customer_account_id)
+CREATE INDEX IF NOT EXISTS idx_sales_orders_salesperson_id ON sales_orders(salesperson_id)
+CREATE INDEX IF NOT EXISTS idx_sales_orders_org_id ON sales_orders(org_id)
+CREATE INDEX IF NOT EXISTS idx_sales_orders_currency_id ON sales_orders(currency_id)
+CREATE INDEX IF NOT EXISTS idx_sales_orders_payment_term_id ON sales_orders(payment_term_id)
+CREATE UNIQUE INDEX IF NOT EXISTS uidx_sales_order_no ON sales_orders(tenant_id, order_no)
+CREATE INDEX IF NOT EXISTS idx_sales_order_customer_date ON sales_orders(customer_account_id, order_date)
+CREATE INDEX IF NOT EXISTS idx_sales_order_sales_org_date ON sales_orders(sales_org_id, order_date)
+CREATE INDEX IF NOT EXISTS idx_sales_order_status ON sales_orders(status)
+CREATE INDEX IF NOT EXISTS idx_sales_order_document_type ON sales_orders(document_type_id)
+CREATE INDEX IF NOT EXISTS idx_sales_order_territory ON sales_orders(territory_id)
+CREATE INDEX IF NOT EXISTS idx_sales_order_project ON sales_orders(project_id)
+CREATE INDEX IF NOT EXISTS idx_sales_order_contract ON sales_orders(contract_id)
+CREATE UNIQUE INDEX IF NOT EXISTS uidx_sales_order_source_po ON sales_orders(tenant_id, source_purchase_order_id) WHERE source_purchase_order_id IS NOT NULL
+CREATE UNIQUE INDEX IF NOT EXISTS uidx_sales_order_source_no ON sales_orders(tenant_id, order_source, source_order_no) WHERE source_order_no IS NOT NULL
+CREATE INDEX IF NOT EXISTS idx_sales_orders_tenant ON sales_orders(tenant_id)
+CREATE UNIQUE INDEX IF NOT EXISTS ux_sales_orders_uid ON sales_orders(uid)
 
 -- Indexes for 日清行
 CREATE INDEX IF NOT EXISTS idx_store_stock_clearance_lines_store_stock_clearance_id ON store_stock_clearance_lines(store_stock_clearance_id)
@@ -19353,55 +18690,59 @@ CREATE INDEX IF NOT EXISTS ix_store_stock_clearance_lines_item ON store_stock_cl
 CREATE INDEX IF NOT EXISTS idx_store_stock_clearance_lines_tenant ON store_stock_clearance_lines(tenant_id)
 CREATE UNIQUE INDEX IF NOT EXISTS ux_store_stock_clearance_lines_uid ON store_stock_clearance_lines(uid)
 
--- Indexes for 供应商黑名单
-CREATE INDEX IF NOT EXISTS idx_supplier_blacklists_party_id ON supplier_blacklists(party_id)
-CREATE INDEX IF NOT EXISTS idx_supplier_blacklist_party_status ON supplier_blacklists(party_id, status)
-CREATE INDEX IF NOT EXISTS idx_supplier_blacklist_status_effective_to ON supplier_blacklists(status, effective_to)
-CREATE INDEX IF NOT EXISTS idx_supplier_blacklist_scope_org ON supplier_blacklists(scope, le_org_id)
-CREATE UNIQUE INDEX IF NOT EXISTS uidx_supplier_blacklists_party_id_scope ON supplier_blacklists(tenant_id, party_id, scope)
-CREATE INDEX IF NOT EXISTS idx_supplier_blacklists_tenant ON supplier_blacklists(tenant_id)
-
--- Indexes for 采购品类
-CREATE UNIQUE INDEX IF NOT EXISTS uq_supplier_category_code ON supplier_categories(tenant_id, code)
-CREATE INDEX IF NOT EXISTS idx_supplier_category_parent ON supplier_categories(parent_id)
-CREATE INDEX IF NOT EXISTS idx_supplier_category_status_type ON supplier_categories(status, category_type)
-CREATE INDEX IF NOT EXISTS idx_supplier_category_path ON supplier_categories(path)
-CREATE INDEX IF NOT EXISTS idx_supplier_categories_name ON supplier_categories(name)
-CREATE INDEX IF NOT EXISTS idx_supplier_categories_tenant ON supplier_categories(tenant_id)
-CREATE UNIQUE INDEX IF NOT EXISTS ux_supplier_categories_uid ON supplier_categories(uid)
-
--- Indexes for 供应商资质证书
-CREATE INDEX IF NOT EXISTS idx_supplier_qualifications_party_relation_id ON supplier_qualifications(party_relation_id)
-CREATE INDEX IF NOT EXISTS idx_supplier_qualification_relation_type ON supplier_qualifications(party_relation_id, qualification_type_id)
-CREATE INDEX IF NOT EXISTS idx_supplier_qualification_status_valid_to ON supplier_qualifications(status, valid_to)
-CREATE UNIQUE INDEX IF NOT EXISTS uidx_supplier_qualifications_party_relation_id_qualification_type_id ON supplier_qualifications(tenant_id, party_relation_id, qualification_type_id)
-CREATE INDEX IF NOT EXISTS idx_supplier_qualifications_tenant ON supplier_qualifications(tenant_id)
-
 -- Indexes for 供应商问卷答案
 CREATE INDEX IF NOT EXISTS idx_supplier_form_answer_attachment_id ON supplier_form_answer(attachment_id)
 CREATE UNIQUE INDEX IF NOT EXISTS uq_supplier_form_answer_question ON supplier_form_answer(response_id, question_code)
 CREATE INDEX IF NOT EXISTS idx_supplier_form_answer_response ON supplier_form_answer(response_id)
 
--- Indexes for 供应商问卷应答
-CREATE INDEX IF NOT EXISTS idx_supplier_form_response_process_id ON supplier_form_response(process_id)
-CREATE INDEX IF NOT EXISTS idx_supplier_form_response_process_status ON supplier_form_response(process_id, status)
-CREATE INDEX IF NOT EXISTS idx_supplier_form_response_version ON supplier_form_response(template_version_id)
-CREATE INDEX IF NOT EXISTS idx_supplier_form_response_submitted_at ON supplier_form_response(submitted_at)
-CREATE INDEX IF NOT EXISTS idx_supplier_form_response_tenant ON supplier_form_response(tenant_id)
-CREATE UNIQUE INDEX IF NOT EXISTS ux_supplier_form_response_uid ON supplier_form_response(uid)
+-- Indexes for 业务伙伴关系
+CREATE UNIQUE INDEX IF NOT EXISTS idx_party_relation_unique ON party_relations(tenant_id, party1_id, party2_id, role, le_org_id) WHERE le_org_id IS NOT NULL
+CREATE INDEX IF NOT EXISTS idx_party_relation_party1 ON party_relations(party1_id)
+CREATE INDEX IF NOT EXISTS idx_party_relation_party2 ON party_relations(party2_id)
+CREATE INDEX IF NOT EXISTS idx_party_relation_le_org_id ON party_relations(le_org_id)
+CREATE INDEX IF NOT EXISTS idx_party_relation_group_id ON party_relations(group_id)
+CREATE INDEX IF NOT EXISTS idx_party_relation_status ON party_relations(status)
+CREATE INDEX IF NOT EXISTS idx_party_relation_role_lifecycle ON party_relations(role, lifecycle_stage)
+CREATE INDEX IF NOT EXISTS idx_party_relation_stage_temporary_to ON party_relations(lifecycle_stage, temporary_valid_to)
+CREATE INDEX IF NOT EXISTS idx_party_relations_tenant ON party_relations(tenant_id)
+CREATE UNIQUE INDEX IF NOT EXISTS ux_party_relations_uid ON party_relations(uid)
 
--- Indexes for 供应商表单模板
-CREATE INDEX IF NOT EXISTS idx_supplier_form_template_type_status ON supplier_form_template(template_type, status)
-CREATE INDEX IF NOT EXISTS idx_supplier_form_template_category ON supplier_form_template(category_id)
-CREATE INDEX IF NOT EXISTS idx_supplier_form_template_name ON supplier_form_template(name)
-CREATE INDEX IF NOT EXISTS idx_supplier_form_template_id ON supplier_form_template(id)
-CREATE INDEX IF NOT EXISTS idx_supplier_form_template_tenant ON supplier_form_template(tenant_id)
-CREATE UNIQUE INDEX IF NOT EXISTS ux_supplier_form_template_uid ON supplier_form_template(uid)
+-- Indexes for 计价期
+CREATE UNIQUE INDEX IF NOT EXISTS idx_pricing_period_code ON pricing_periods(tenant_id, code)
+CREATE INDEX IF NOT EXISTS idx_pricing_periods_name ON pricing_periods(name)
+CREATE INDEX IF NOT EXISTS idx_pricing_periods_tenant ON pricing_periods(tenant_id)
 
--- Indexes for 供应商表单模板版本
-CREATE INDEX IF NOT EXISTS idx_supplier_form_template_version_template_id ON supplier_form_template_version(template_id)
-CREATE UNIQUE INDEX IF NOT EXISTS uq_supplier_form_template_version ON supplier_form_template_version(template_id, version_no)
-CREATE INDEX IF NOT EXISTS idx_supplier_form_version_template_status ON supplier_form_template_version(template_id, status)
+-- Indexes for 采购订单
+CREATE INDEX IF NOT EXISTS idx_purchase_orders_org_id ON purchase_orders(org_id)
+CREATE INDEX IF NOT EXISTS idx_purchase_orders_currency_id ON purchase_orders(currency_id)
+CREATE INDEX IF NOT EXISTS idx_purchase_orders_payment_term_id ON purchase_orders(payment_term_id)
+CREATE UNIQUE INDEX IF NOT EXISTS uidx_purchase_order_no ON purchase_orders(tenant_id, order_no)
+CREATE INDEX IF NOT EXISTS idx_purchase_order_supplier_date ON purchase_orders(supplier_party_id, order_date)
+CREATE INDEX IF NOT EXISTS idx_purchase_order_purchase_org_date ON purchase_orders(purchase_org_id, order_date)
+CREATE INDEX IF NOT EXISTS idx_purchase_order_status ON purchase_orders(status)
+CREATE INDEX IF NOT EXISTS idx_purchase_order_approval_status ON purchase_orders(approval_status)
+CREATE INDEX IF NOT EXISTS idx_purchase_order_document_type ON purchase_orders(document_type_id)
+CREATE INDEX IF NOT EXISTS idx_purchase_order_project ON purchase_orders(project_id)
+CREATE INDEX IF NOT EXISTS idx_purchase_order_contract ON purchase_orders(contract_id)
+CREATE INDEX IF NOT EXISTS idx_purchase_orders_tenant ON purchase_orders(tenant_id)
+CREATE UNIQUE INDEX IF NOT EXISTS ux_purchase_orders_uid ON purchase_orders(uid)
+
+-- Indexes for 销售报价单
+CREATE INDEX IF NOT EXISTS idx_sales_quotations_customer_account_id ON sales_quotations(customer_account_id)
+CREATE INDEX IF NOT EXISTS idx_sales_quotations_salesperson_id ON sales_quotations(salesperson_id)
+CREATE INDEX IF NOT EXISTS idx_sales_quotations_org_id ON sales_quotations(org_id)
+CREATE INDEX IF NOT EXISTS idx_sales_quotations_currency_id ON sales_quotations(currency_id)
+CREATE INDEX IF NOT EXISTS idx_sales_quotations_payment_term_id ON sales_quotations(payment_term_id)
+CREATE UNIQUE INDEX IF NOT EXISTS uidx_sales_quotation_no ON sales_quotations(tenant_id, quote_no)
+CREATE INDEX IF NOT EXISTS idx_sales_quotation_customer_date ON sales_quotations(customer_account_id, quote_date)
+CREATE INDEX IF NOT EXISTS idx_sales_quotation_sales_org_date ON sales_quotations(sales_org_id, quote_date)
+CREATE INDEX IF NOT EXISTS idx_sales_quotation_status ON sales_quotations(status)
+CREATE INDEX IF NOT EXISTS idx_sales_quotation_document_type ON sales_quotations(document_type_id)
+CREATE INDEX IF NOT EXISTS idx_sales_quotation_territory ON sales_quotations(territory_id)
+CREATE INDEX IF NOT EXISTS idx_sales_quotation_project ON sales_quotations(project_id)
+CREATE UNIQUE INDEX IF NOT EXISTS uidx_sales_quotation_revised_from ON sales_quotations(tenant_id, revised_from_id)
+CREATE INDEX IF NOT EXISTS idx_sales_quotations_tenant ON sales_quotations(tenant_id)
+CREATE UNIQUE INDEX IF NOT EXISTS ux_sales_quotations_uid ON sales_quotations(uid)
 
 -- Indexes for 供应商物料信息
 CREATE UNIQUE INDEX IF NOT EXISTS uq_supplier_item_infos_code ON supplier_item_infos(tenant_id, code)
@@ -19411,26 +18752,22 @@ CREATE INDEX IF NOT EXISTS idx_supplier_item_infos_status ON supplier_item_infos
 CREATE INDEX IF NOT EXISTS idx_supplier_item_infos_tenant ON supplier_item_infos(tenant_id)
 CREATE UNIQUE INDEX IF NOT EXISTS ux_supplier_item_infos_uid ON supplier_item_infos(uid)
 
--- Indexes for 供应商生命周期流程
-CREATE UNIQUE INDEX IF NOT EXISTS idx_supplier_lifecycle_process_process_no ON supplier_lifecycle_process(tenant_id, process_no)
-CREATE INDEX IF NOT EXISTS idx_supplier_lifecycle_process_status_document_type_id ON supplier_lifecycle_process(status, document_type_id)
-CREATE INDEX IF NOT EXISTS idx_supplier_lifecycle_process_relation_id_created_at ON supplier_lifecycle_process(relation_id, created_at)
-CREATE INDEX IF NOT EXISTS idx_supplier_lifecycle_process_subject_party_id ON supplier_lifecycle_process(subject_party_id)
-CREATE INDEX IF NOT EXISTS idx_supplier_lifecycle_process_category_id_org_id_status ON supplier_lifecycle_process(category_id, org_id, status)
-CREATE INDEX IF NOT EXISTS idx_supplier_lifecycle_process_owner_user_id_status ON supplier_lifecycle_process(owner_user_id, status)
-CREATE INDEX IF NOT EXISTS idx_supplier_lifecycle_process_parent_process_id ON supplier_lifecycle_process(parent_process_id)
-CREATE UNIQUE INDEX IF NOT EXISTS uq_supplier_process_inflight_scope ON supplier_lifecycle_process(tenant_id, relation_id, document_type_id, COALESCE(change_type, ''), category_id, COALESCE(org_id, 0), COALESCE(site_id, 0)) WHERE status NOT IN ('completed','rejected','cancelled')
-CREATE INDEX IF NOT EXISTS idx_supplier_lifecycle_process_tenant ON supplier_lifecycle_process(tenant_id)
-CREATE UNIQUE INDEX IF NOT EXISTS ux_supplier_lifecycle_process_uid ON supplier_lifecycle_process(uid)
+-- Indexes for 物料组
+CREATE UNIQUE INDEX IF NOT EXISTS idx_item_group_code ON item_groups(tenant_id, code)
+CREATE INDEX IF NOT EXISTS idx_item_group_parent ON item_groups(parent_id)
+CREATE INDEX IF NOT EXISTS idx_item_group_status ON item_groups(status)
+CREATE INDEX IF NOT EXISTS idx_item_group_supplier_category ON item_groups(supplier_category_id)
+CREATE INDEX IF NOT EXISTS idx_item_groups_name ON item_groups(name)
+CREATE INDEX IF NOT EXISTS idx_item_groups_tenant ON item_groups(tenant_id)
+CREATE UNIQUE INDEX IF NOT EXISTS ux_item_groups_uid ON item_groups(uid)
 
--- Indexes for 供应商谈判
-CREATE INDEX IF NOT EXISTS idx_supplier_negotiations_currency_id ON supplier_negotiations(currency_id)
-CREATE INDEX IF NOT EXISTS idx_supplier_negotiations_requisition_id ON supplier_negotiations(requisition_id)
-CREATE UNIQUE INDEX IF NOT EXISTS uidx_supplier_negotiation_no ON supplier_negotiations(tenant_id, negotiation_no)
-CREATE INDEX IF NOT EXISTS idx_sn_status_due ON supplier_negotiations(status, due_at)
-CREATE INDEX IF NOT EXISTS idx_sn_parent ON supplier_negotiations(parent_negotiation_id)
-CREATE INDEX IF NOT EXISTS idx_supplier_negotiations_tenant ON supplier_negotiations(tenant_id)
-CREATE UNIQUE INDEX IF NOT EXISTS ux_supplier_negotiations_uid ON supplier_negotiations(uid)
+-- Indexes for 税码
+CREATE UNIQUE INDEX IF NOT EXISTS idx_tax_code_code ON tax_codes(tenant_id, code)
+CREATE INDEX IF NOT EXISTS idx_tax_code_country ON tax_codes(country_id)
+CREATE INDEX IF NOT EXISTS idx_tax_code_status ON tax_codes(status)
+CREATE INDEX IF NOT EXISTS idx_tax_codes_name ON tax_codes(name)
+CREATE INDEX IF NOT EXISTS idx_tax_codes_tenant ON tax_codes(tenant_id)
+CREATE UNIQUE INDEX IF NOT EXISTS ux_tax_codes_uid ON tax_codes(uid)
 
 -- Indexes for 供应商谈判需求行
 CREATE INDEX IF NOT EXISTS idx_supplier_negotiation_lines_item_id ON supplier_negotiation_lines(item_id)
@@ -19449,15 +18786,6 @@ CREATE INDEX IF NOT EXISTS idx_sns_supplier ON supplier_negotiation_suppliers(su
 CREATE INDEX IF NOT EXISTS idx_supplier_negotiation_suppliers_invited_at ON supplier_negotiation_suppliers(invited_at)
 CREATE INDEX IF NOT EXISTS idx_supplier_negotiation_suppliers_tenant ON supplier_negotiation_suppliers(tenant_id)
 
--- Indexes for 供应商准入单
-CREATE INDEX IF NOT EXISTS idx_supplier_onboardings_party_relation_id ON supplier_onboardings(party_relation_id)
-CREATE INDEX IF NOT EXISTS idx_supplier_onboardings_party_id ON supplier_onboardings(party_id)
-CREATE UNIQUE INDEX IF NOT EXISTS uq_supplier_onboarding_no ON supplier_onboardings(tenant_id, onboarding_no)
-CREATE INDEX IF NOT EXISTS idx_supplier_onboarding_relation_status ON supplier_onboardings(party_relation_id, status)
-CREATE INDEX IF NOT EXISTS idx_supplier_onboarding_party_status ON supplier_onboardings(party_id, status)
-CREATE INDEX IF NOT EXISTS idx_supplier_onboardings_tenant ON supplier_onboardings(tenant_id)
-CREATE UNIQUE INDEX IF NOT EXISTS ux_supplier_onboardings_uid ON supplier_onboardings(uid)
-
 -- Indexes for 供应商流程参与人
 CREATE INDEX IF NOT EXISTS idx_supplier_process_participant_user_id ON supplier_process_participant(user_id)
 CREATE UNIQUE INDEX IF NOT EXISTS uq_supplier_process_participant ON supplier_process_participant(tenant_id, process_id, party_id, role)
@@ -19475,22 +18803,6 @@ CREATE INDEX IF NOT EXISTS idx_supplier_qualification_scope ON supplier_qualific
 CREATE INDEX IF NOT EXISTS idx_supplier_qualification_review ON supplier_qualification(status, next_review_at)
 CREATE INDEX IF NOT EXISTS idx_supplier_qualification_tenant ON supplier_qualification(tenant_id)
 CREATE UNIQUE INDEX IF NOT EXISTS ux_supplier_qualification_uid ON supplier_qualification(uid)
-
--- Indexes for 供应商资质类型
-CREATE INDEX IF NOT EXISTS idx_supplier_qualification_type_status ON supplier_qualification_types(status)
-CREATE UNIQUE INDEX IF NOT EXISTS uidx_supplier_qualification_types_code ON supplier_qualification_types(tenant_id, code)
-CREATE INDEX IF NOT EXISTS idx_supplier_qualification_types_tenant ON supplier_qualification_types(tenant_id)
-CREATE UNIQUE INDEX IF NOT EXISTS ux_supplier_qualification_types_uid ON supplier_qualification_types(uid)
-
--- Indexes for 供应商报价
-CREATE INDEX IF NOT EXISTS idx_supplier_responses_currency_id ON supplier_responses(currency_id)
-CREATE INDEX IF NOT EXISTS idx_supplier_responses_payment_term_id ON supplier_responses(payment_term_id)
-CREATE UNIQUE INDEX IF NOT EXISTS uidx_supplier_response_no ON supplier_responses(tenant_id, response_no)
-CREATE UNIQUE INDEX IF NOT EXISTS uidx_supplier_response_revision ON supplier_responses(tenant_id, negotiation_id, supplier_party_id, revision_no)
-CREATE INDEX IF NOT EXISTS idx_sr_negotiation ON supplier_responses(negotiation_id, status)
-CREATE INDEX IF NOT EXISTS idx_sr_supplier ON supplier_responses(supplier_party_id)
-CREATE INDEX IF NOT EXISTS idx_supplier_responses_tenant ON supplier_responses(tenant_id)
-CREATE UNIQUE INDEX IF NOT EXISTS ux_supplier_responses_uid ON supplier_responses(uid)
 
 -- Indexes for 供应商报价行
 CREATE INDEX IF NOT EXISTS idx_supplier_response_lines_uom_id ON supplier_response_lines(uom_id)
@@ -19530,21 +18842,22 @@ CREATE UNIQUE INDEX IF NOT EXISTS uq_task_events_confirm ON task_events(tenant_i
 CREATE INDEX IF NOT EXISTS idx_task_events_trace ON task_events(trace_id)
 CREATE INDEX IF NOT EXISTS idx_task_events_tenant ON task_events(tenant_id)
 
--- Indexes for 作业异常
-CREATE UNIQUE INDEX IF NOT EXISTS uq_task_exceptions_task_seq ON task_exceptions(tenant_id, task_id, seq)
-CREATE INDEX IF NOT EXISTS idx_task_exceptions_type_status ON task_exceptions(exception_type, status)
-CREATE INDEX IF NOT EXISTS idx_task_exceptions_case ON task_exceptions(case_id)
-CREATE INDEX IF NOT EXISTS idx_task_exceptions_tenant ON task_exceptions(tenant_id)
-CREATE UNIQUE INDEX IF NOT EXISTS ux_task_exceptions_uid ON task_exceptions(uid)
+-- Indexes for Rebate Accrual
+CREATE UNIQUE INDEX IF NOT EXISTS uidx_rebate_accrual_idempotent ON rebate_accrual(tenant_id, contract_id, period, accrual_type, contract_version)
+CREATE INDEX IF NOT EXISTS idx_rebate_accrual_contract_status ON rebate_accrual(contract_id, status)
+CREATE INDEX IF NOT EXISTS idx_rebate_accrual_calendar ON rebate_accrual(calendar_id)
+CREATE INDEX IF NOT EXISTS idx_rebate_accrual_settlement ON rebate_accrual(settlement_id)
+CREATE INDEX IF NOT EXISTS idx_rebate_accrual_fact_hash ON rebate_accrual(fact_hash)
+CREATE INDEX IF NOT EXISTS idx_rebate_accrual_reversal_of ON rebate_accrual(reversal_of_accrual_id)
+CREATE INDEX IF NOT EXISTS idx_rebate_accrual_tenant ON rebate_accrual(tenant_id)
+CREATE UNIQUE INDEX IF NOT EXISTS ux_rebate_accrual_uid ON rebate_accrual(uid)
 
--- Indexes for 派工包
-CREATE UNIQUE INDEX IF NOT EXISTS uq_task_groups_no ON task_groups(tenant_id, group_no)
-CREATE INDEX IF NOT EXISTS idx_task_groups_type_status ON task_groups(group_type, status)
-CREATE INDEX IF NOT EXISTS idx_task_groups_area_status ON task_groups(work_area_id, status)
-CREATE INDEX IF NOT EXISTS idx_task_groups_assignee ON task_groups(executor_assignee, status)
-CREATE INDEX IF NOT EXISTS idx_task_groups_parent ON task_groups(parent_group_id)
-CREATE INDEX IF NOT EXISTS idx_task_groups_tenant ON task_groups(tenant_id)
-CREATE UNIQUE INDEX IF NOT EXISTS ux_task_groups_uid ON task_groups(uid)
+-- Indexes for 供应商档案
+CREATE INDEX IF NOT EXISTS idx_vendor_accounts_tax_classification_id ON vendor_accounts(tax_classification_id)
+CREATE UNIQUE INDEX IF NOT EXISTS idx_vendor_account_relation_unique ON vendor_accounts(tenant_id, relation_id)
+CREATE INDEX IF NOT EXISTS idx_vendor_accounts_name ON vendor_accounts(name)
+CREATE INDEX IF NOT EXISTS idx_vendor_accounts_tenant ON vendor_accounts(tenant_id)
+CREATE UNIQUE INDEX IF NOT EXISTS ux_vendor_accounts_uid ON vendor_accounts(uid)
 
 -- Indexes for 作业类型配置
 CREATE UNIQUE INDEX IF NOT EXISTS uq_task_kind_profiles_kind ON task_kind_profiles(tenant_id, kind)
@@ -19573,13 +18886,12 @@ CREATE INDEX IF NOT EXISTS idx_tax_classifications_name ON tax_classifications(n
 CREATE INDEX IF NOT EXISTS idx_tax_classifications_tenant ON tax_classifications(tenant_id)
 CREATE UNIQUE INDEX IF NOT EXISTS ux_tax_classifications_uid ON tax_classifications(uid)
 
--- Indexes for 税码
-CREATE UNIQUE INDEX IF NOT EXISTS idx_tax_code_code ON tax_codes(tenant_id, code)
-CREATE INDEX IF NOT EXISTS idx_tax_code_country ON tax_codes(country_id)
-CREATE INDEX IF NOT EXISTS idx_tax_code_status ON tax_codes(status)
-CREATE INDEX IF NOT EXISTS idx_tax_codes_name ON tax_codes(name)
-CREATE INDEX IF NOT EXISTS idx_tax_codes_tenant ON tax_codes(tenant_id)
-CREATE UNIQUE INDEX IF NOT EXISTS ux_tax_codes_uid ON tax_codes(uid)
+-- Indexes for 活动
+CREATE INDEX IF NOT EXISTS idx_activities_contact_id ON activities(contact_id)
+CREATE INDEX IF NOT EXISTS idx_activities_case_id ON activities(case_id)
+CREATE INDEX IF NOT EXISTS idx_activities_org_id ON activities(org_id)
+CREATE INDEX IF NOT EXISTS idx_activities_activity_no ON activities(activity_no)
+CREATE INDEX IF NOT EXISTS idx_activities_tenant ON activities(tenant_id)
 
 -- Indexes for 税率
 CREATE INDEX IF NOT EXISTS idx_tax_rates_tax_code_id ON tax_rates(tax_code_id)
@@ -19618,21 +18930,6 @@ CREATE INDEX IF NOT EXISTS idx_test_objects_name ON test_objects(name)
 -- Indexes for 测试表
 CREATE INDEX IF NOT EXISTS idx_test_table_name ON test_table(name)
 
--- Indexes for 工时单
-CREATE INDEX IF NOT EXISTS idx_timesheet_ext_work_order ON timesheets(external_work_order_id)
-CREATE INDEX IF NOT EXISTS idx_timesheet_status ON timesheets(status)
-CREATE INDEX IF NOT EXISTS idx_timesheet_period ON timesheets(period_start, period_end)
-CREATE UNIQUE INDEX IF NOT EXISTS uq_timesheet_period ON timesheets(tenant_id, external_work_order_id, period_start, period_end)
-CREATE INDEX IF NOT EXISTS idx_timesheets_tenant ON timesheets(tenant_id)
-CREATE UNIQUE INDEX IF NOT EXISTS ux_timesheets_uid ON timesheets(uid)
-
--- Indexes for 工时明细
-CREATE INDEX IF NOT EXISTS idx_timesheet_line_sheet ON timesheet_lines(timesheet_id)
-CREATE INDEX IF NOT EXISTS idx_timesheet_line_work_date ON timesheet_lines(work_date)
-CREATE INDEX IF NOT EXISTS idx_timesheet_line_sheet_date ON timesheet_lines(timesheet_id, work_date)
-CREATE INDEX IF NOT EXISTS idx_timesheet_lines_tenant ON timesheet_lines(tenant_id)
-CREATE UNIQUE INDEX IF NOT EXISTS ux_timesheet_lines_uid ON timesheet_lines(uid)
-
 -- Indexes for 工时记录
 CREATE INDEX IF NOT EXISTS idx_time_entries_resource_id ON time_entries(resource_id)
 CREATE INDEX IF NOT EXISTS idx_time_entries_project_task_id ON time_entries(project_task_id)
@@ -19651,6 +18948,21 @@ CREATE INDEX IF NOT EXISTS idx_time_entry_codes_status ON time_entry_codes(statu
 CREATE INDEX IF NOT EXISTS idx_time_entry_codes_name ON time_entry_codes(name)
 CREATE INDEX IF NOT EXISTS idx_time_entry_codes_tenant ON time_entry_codes(tenant_id)
 CREATE UNIQUE INDEX IF NOT EXISTS ux_time_entry_codes_uid ON time_entry_codes(uid)
+
+-- Indexes for 工时单
+CREATE INDEX IF NOT EXISTS idx_timesheet_ext_work_order ON timesheets(external_work_order_id)
+CREATE INDEX IF NOT EXISTS idx_timesheet_status ON timesheets(status)
+CREATE INDEX IF NOT EXISTS idx_timesheet_period ON timesheets(period_start, period_end)
+CREATE UNIQUE INDEX IF NOT EXISTS uq_timesheet_period ON timesheets(tenant_id, external_work_order_id, period_start, period_end)
+CREATE INDEX IF NOT EXISTS idx_timesheets_tenant ON timesheets(tenant_id)
+CREATE UNIQUE INDEX IF NOT EXISTS ux_timesheets_uid ON timesheets(uid)
+
+-- Indexes for 工时明细
+CREATE INDEX IF NOT EXISTS idx_timesheet_line_sheet ON timesheet_lines(timesheet_id)
+CREATE INDEX IF NOT EXISTS idx_timesheet_line_work_date ON timesheet_lines(work_date)
+CREATE INDEX IF NOT EXISTS idx_timesheet_line_sheet_date ON timesheet_lines(timesheet_id, work_date)
+CREATE INDEX IF NOT EXISTS idx_timesheet_lines_tenant ON timesheet_lines(tenant_id)
+CREATE UNIQUE INDEX IF NOT EXISTS ux_timesheet_lines_uid ON timesheet_lines(uid)
 
 -- Indexes for 调拨单
 CREATE UNIQUE INDEX IF NOT EXISTS uidx_transfer_order_no ON transfer_orders(tenant_id, transfer_order_no)
@@ -19672,14 +18984,11 @@ CREATE INDEX IF NOT EXISTS idx_transfer_order_line_item ON transfer_order_lines(
 CREATE INDEX IF NOT EXISTS idx_transfer_order_line_type ON transfer_order_lines(line_type_id)
 CREATE INDEX IF NOT EXISTS idx_transfer_order_lines_tenant ON transfer_order_lines(tenant_id)
 
--- Indexes for 月台预约
-CREATE INDEX IF NOT EXISTS idx_transport_appointments_org_id ON transport_appointments(org_id)
-CREATE UNIQUE INDEX IF NOT EXISTS uq_transport_appointments_no ON transport_appointments(tenant_id, appointment_no)
-CREATE INDEX IF NOT EXISTS idx_appointments_doc ON transport_appointments(doc_ref_type, doc_ref_id)
-CREATE INDEX IF NOT EXISTS idx_appointments_dock_time ON transport_appointments(dock_resource_id, scheduled_start_at)
-CREATE INDEX IF NOT EXISTS idx_appointments_status_time ON transport_appointments(status, scheduled_start_at)
-CREATE INDEX IF NOT EXISTS idx_transport_appointments_tenant ON transport_appointments(tenant_id)
-CREATE UNIQUE INDEX IF NOT EXISTS ux_transport_appointments_uid ON transport_appointments(uid)
+-- Indexes for 费率类型
+CREATE UNIQUE INDEX IF NOT EXISTS idx_rate_type_code ON rate_types(tenant_id, code)
+CREATE INDEX IF NOT EXISTS idx_rate_type_class ON rate_types(rate_class)
+CREATE INDEX IF NOT EXISTS idx_rate_types_name ON rate_types(name)
+CREATE INDEX IF NOT EXISTS idx_rate_types_tenant ON rate_types(tenant_id)
 
 -- Indexes for 运输设备组
 CREATE INDEX IF NOT EXISTS idx_transport_equipment_groups_transport_mode_id ON transport_equipment_groups(transport_mode_id)
@@ -19779,28 +19088,6 @@ CREATE INDEX IF NOT EXISTS idx_users_primary_org ON users(primary_org_id)
 CREATE INDEX IF NOT EXISTS idx_users_display_name ON users(display_name)
 CREATE INDEX IF NOT EXISTS idx_users_tenant ON users(tenant_id)
 
--- Indexes for 供应商档案
-CREATE INDEX IF NOT EXISTS idx_vendor_accounts_tax_classification_id ON vendor_accounts(tax_classification_id)
-CREATE UNIQUE INDEX IF NOT EXISTS idx_vendor_account_relation_unique ON vendor_accounts(tenant_id, relation_id)
-CREATE INDEX IF NOT EXISTS idx_vendor_accounts_name ON vendor_accounts(name)
-CREATE INDEX IF NOT EXISTS idx_vendor_accounts_tenant ON vendor_accounts(tenant_id)
-CREATE UNIQUE INDEX IF NOT EXISTS ux_vendor_accounts_uid ON vendor_accounts(uid)
-
--- Indexes for 供应商品类授权
-CREATE INDEX IF NOT EXISTS idx_vendor_categories_supplier_category_id ON vendor_categories(supplier_category_id)
-CREATE UNIQUE INDEX IF NOT EXISTS uq_vendor_category_relation_category ON vendor_categories(tenant_id, vendor_relation_id, supplier_category_id)
-CREATE INDEX IF NOT EXISTS idx_vendor_category_category_status ON vendor_categories(supplier_category_id, status)
-CREATE INDEX IF NOT EXISTS idx_vendor_category_relation_status ON vendor_categories(vendor_relation_id, status)
-CREATE INDEX IF NOT EXISTS idx_vendor_category_status_valid_to ON vendor_categories(status, valid_to)
-CREATE INDEX IF NOT EXISTS idx_vendor_category_status_preferred ON vendor_categories(status, is_preferred)
-CREATE INDEX IF NOT EXISTS idx_vendor_categories_tenant ON vendor_categories(tenant_id)
-
--- Indexes for 供应商品类授权事件
-CREATE INDEX IF NOT EXISTS idx_vc_auth_event_vendor_category_asof ON vendor_category_authorization_events(vendor_relation_id, supplier_category_id, as_of)
-CREATE INDEX IF NOT EXISTS idx_vc_auth_event_document ON vendor_category_authorization_events(document_type, document_no)
-CREATE INDEX IF NOT EXISTS idx_vc_auth_event_created_at ON vendor_category_authorization_events(created_at)
-CREATE INDEX IF NOT EXISTS idx_vendor_category_authorization_events_tenant ON vendor_category_authorization_events(tenant_id)
-
 -- Indexes for 采购发票
 CREATE INDEX IF NOT EXISTS idx_vendor_invoices_currency_id ON vendor_invoices(currency_id)
 CREATE INDEX IF NOT EXISTS idx_vendor_invoices_org_id ON vendor_invoices(org_id)
@@ -19815,6 +19102,14 @@ CREATE INDEX IF NOT EXISTS idx_vendor_invoice_purchase_org ON vendor_invoices(pu
 CREATE INDEX IF NOT EXISTS idx_vendor_invoice_org_status ON vendor_invoices(org_id, status)
 CREATE INDEX IF NOT EXISTS idx_vendor_invoices_tenant ON vendor_invoices(tenant_id)
 CREATE UNIQUE INDEX IF NOT EXISTS ux_vendor_invoices_uid ON vendor_invoices(uid)
+
+-- Indexes for 联系人
+CREATE INDEX IF NOT EXISTS idx_contacts_party_relation_id ON contacts(party_relation_id)
+CREATE INDEX IF NOT EXISTS idx_contacts_party_id ON contacts(party_id)
+CREATE INDEX IF NOT EXISTS idx_contacts_org_id ON contacts(org_id)
+CREATE INDEX IF NOT EXISTS idx_contacts_contact_no ON contacts(contact_no)
+CREATE INDEX IF NOT EXISTS idx_contacts_tenant ON contacts(tenant_id)
+CREATE UNIQUE INDEX IF NOT EXISTS ux_contacts_uid ON contacts(uid)
 
 -- Indexes for 采购发票行
 CREATE UNIQUE INDEX IF NOT EXISTS uq_line_no ON vendor_invoice_lines(tenant_id, invoice_id, line_no)
@@ -19835,13 +19130,6 @@ CREATE INDEX IF NOT EXISTS idx_vendor_invoice_schedule_invoice ON vendor_invoice
 CREATE INDEX IF NOT EXISTS idx_vendor_invoice_schedule_status_due ON vendor_invoice_schedules(status, due_date)
 CREATE INDEX IF NOT EXISTS idx_vendor_invoice_schedules_tenant ON vendor_invoice_schedules(tenant_id)
 
--- Indexes for 供应商地点
-CREATE UNIQUE INDEX IF NOT EXISTS idx_vendor_site_relation_location ON vendor_sites(tenant_id, party_relation_id, location_id)
-CREATE INDEX IF NOT EXISTS idx_vendor_site_relation ON vendor_sites(party_relation_id)
-CREATE INDEX IF NOT EXISTS idx_vendor_site_location ON vendor_sites(location_id)
-CREATE INDEX IF NOT EXISTS idx_vendor_site_status_validity ON vendor_sites(status, valid_from, valid_to)
-CREATE INDEX IF NOT EXISTS idx_vendor_sites_tenant ON vendor_sites(tenant_id)
-
 -- Indexes for 仓储任务物理事实
 CREATE UNIQUE INDEX IF NOT EXISTS uq_warehouse_tasks_task ON warehouse_tasks(tenant_id, task_id)
 CREATE INDEX IF NOT EXISTS idx_wt_wave ON warehouse_tasks(wave_id)
@@ -19854,12 +19142,6 @@ CREATE INDEX IF NOT EXISTS idx_wt_work_area ON warehouse_tasks(work_area_id)
 CREATE INDEX IF NOT EXISTS idx_warehouse_tasks_tenant ON warehouse_tasks(tenant_id)
 CREATE UNIQUE INDEX IF NOT EXISTS ux_warehouse_tasks_uid ON warehouse_tasks(uid)
 
--- Indexes for 波次
-CREATE UNIQUE INDEX IF NOT EXISTS uq_waves_no ON waves(tenant_id, wave_no)
-CREATE INDEX IF NOT EXISTS idx_waves_status ON waves(status)
-CREATE INDEX IF NOT EXISTS idx_waves_tenant ON waves(tenant_id)
-CREATE UNIQUE INDEX IF NOT EXISTS ux_waves_uid ON waves(uid)
-
 -- Indexes for 波次需求行
 CREATE UNIQUE INDEX IF NOT EXISTS uq_wave_lines_no ON wave_lines(tenant_id, wave_id, line_no)
 CREATE INDEX IF NOT EXISTS idx_wave_lines_demand ON wave_lines(demand_object_type, demand_object_id)
@@ -19871,18 +19153,6 @@ CREATE UNIQUE INDEX IF NOT EXISTS uq_wave_templates_code ON wave_templates(tenan
 CREATE INDEX IF NOT EXISTS idx_wave_templates_org_status ON wave_templates(org_id, status)
 CREATE INDEX IF NOT EXISTS idx_wave_templates_name ON wave_templates(name)
 CREATE INDEX IF NOT EXISTS idx_wave_templates_tenant ON wave_templates(tenant_id)
-
--- Indexes for 工作流定义
-CREATE UNIQUE INDEX IF NOT EXISTS uq_workflow_key_version ON workflows(tenant_id, workflow_key, version)
-CREATE INDEX IF NOT EXISTS idx_workflow_key ON workflows(workflow_key)
-CREATE INDEX IF NOT EXISTS idx_workflows_tenant ON workflows(tenant_id)
-
--- Indexes for 工作流运行实例
-CREATE UNIQUE INDEX IF NOT EXISTS uq_run_idempotency ON workflow_runs(tenant_id, idempotency_key)
-CREATE INDEX IF NOT EXISTS idx_run_workflow ON workflow_runs(workflow_id)
-CREATE INDEX IF NOT EXISTS idx_run_key ON workflow_runs(workflow_key)
-CREATE INDEX IF NOT EXISTS idx_workflow_runs_tenant ON workflow_runs(tenant_id)
-CREATE UNIQUE INDEX IF NOT EXISTS ux_workflow_runs_uid ON workflow_runs(uid)
 
 -- Indexes for 作业区
 CREATE UNIQUE INDEX IF NOT EXISTS uq_work_area_code ON work_areas(tenant_id, warehouse_id, code)
@@ -20007,15 +19277,6 @@ CREATE INDEX IF NOT EXISTS idx_work_plans_name ON work_plans(name)
 CREATE INDEX IF NOT EXISTS idx_work_plans_tenant ON work_plans(tenant_id)
 CREATE UNIQUE INDEX IF NOT EXISTS ux_work_plans_uid ON work_plans(uid)
 
--- Indexes for 到期预测
-CREATE INDEX IF NOT EXISTS idx_work_plan_forecasts_work_plan_line_id ON work_plan_forecasts(work_plan_line_id)
-CREATE INDEX IF NOT EXISTS idx_work_plan_forecasts_org_id ON work_plan_forecasts(org_id)
-CREATE UNIQUE INDEX IF NOT EXISTS uk_wpf_line_due ON work_plan_forecasts(tenant_id, work_plan_line_id, due_at)
-CREATE UNIQUE INDEX IF NOT EXISTS uk_wpf_wo ON work_plan_forecasts(tenant_id, work_order_id)
-CREATE INDEX IF NOT EXISTS ix_wpf_status_due ON work_plan_forecasts(status, due_at)
-CREATE INDEX IF NOT EXISTS idx_work_plan_forecasts_tenant ON work_plan_forecasts(tenant_id)
-CREATE UNIQUE INDEX IF NOT EXISTS ux_work_plan_forecasts_uid ON work_plan_forecasts(uid)
-
 -- Indexes for 作业计划行
 CREATE UNIQUE INDEX IF NOT EXISTS uk_wpl_plan_seq ON work_plan_lines(tenant_id, plan_id, seq)
 CREATE INDEX IF NOT EXISTS ix_wpl_work_definition ON work_plan_lines(work_definition_id)
@@ -20027,6 +19288,769 @@ CREATE INDEX IF NOT EXISTS idx_work_plan_lines_tenant ON work_plan_lines(tenant_
 CREATE UNIQUE INDEX IF NOT EXISTS uk_wpt_plan_target ON work_plan_targets(tenant_id, plan_id, target_type, target_id)
 CREATE INDEX IF NOT EXISTS ix_wpt_target ON work_plan_targets(target_type, target_id)
 CREATE INDEX IF NOT EXISTS idx_work_plan_targets_tenant ON work_plan_targets(tenant_id)
+
+-- Indexes for 工作流定义
+CREATE UNIQUE INDEX IF NOT EXISTS uq_workflow_key_version ON workflows(tenant_id, workflow_key, version)
+CREATE INDEX IF NOT EXISTS idx_workflow_key ON workflows(workflow_key)
+CREATE INDEX IF NOT EXISTS idx_workflows_tenant ON workflows(tenant_id)
+
+-- Indexes for 工作流运行实例
+CREATE UNIQUE INDEX IF NOT EXISTS uq_run_idempotency ON workflow_runs(tenant_id, idempotency_key)
+CREATE INDEX IF NOT EXISTS idx_run_workflow ON workflow_runs(workflow_id)
+CREATE INDEX IF NOT EXISTS idx_run_key ON workflow_runs(workflow_key)
+CREATE INDEX IF NOT EXISTS idx_workflow_runs_tenant ON workflow_runs(tenant_id)
+CREATE UNIQUE INDEX IF NOT EXISTS ux_workflow_runs_uid ON workflow_runs(uid)
+
+-- Indexes for 请假证明
+CREATE INDEX IF NOT EXISTS idx_absence_certifications_org_id ON absence_certifications(org_id)
+CREATE INDEX IF NOT EXISTS idx_absence_certifications_request ON absence_certifications(request_id)
+CREATE INDEX IF NOT EXISTS idx_absence_certifications_status ON absence_certifications(status)
+CREATE INDEX IF NOT EXISTS idx_absence_certifications_due_date ON absence_certifications(due_date)
+CREATE INDEX IF NOT EXISTS idx_absence_certifications_tenant ON absence_certifications(tenant_id)
+CREATE UNIQUE INDEX IF NOT EXISTS ux_absence_certifications_uid ON absence_certifications(uid)
+
+-- Indexes for 请假申请
+CREATE INDEX IF NOT EXISTS idx_absence_requests_absence_type_id ON absence_requests(absence_type_id)
+CREATE INDEX IF NOT EXISTS idx_absence_requests_org_id ON absence_requests(org_id)
+CREATE INDEX IF NOT EXISTS idx_absence_requests_employee ON absence_requests(employee_id)
+CREATE INDEX IF NOT EXISTS idx_absence_requests_status ON absence_requests(status)
+CREATE INDEX IF NOT EXISTS idx_absence_requests_start_at ON absence_requests(start_at)
+CREATE INDEX IF NOT EXISTS idx_absence_requests_reason ON absence_requests(reason_id)
+CREATE INDEX IF NOT EXISTS idx_absence_requests_tenant ON absence_requests(tenant_id)
+CREATE UNIQUE INDEX IF NOT EXISTS ux_absence_requests_uid ON absence_requests(uid)
+
+-- Indexes for 考勤异常申诉
+CREATE INDEX IF NOT EXISTS idx_attendance_exception_appeals_org_id ON attendance_exception_appeals(org_id)
+CREATE INDEX IF NOT EXISTS idx_attendance_exception_appeals_employee ON attendance_exception_appeals(employee_id)
+CREATE INDEX IF NOT EXISTS idx_attendance_exception_appeals_status ON attendance_exception_appeals(status)
+CREATE INDEX IF NOT EXISTS idx_attendance_exception_appeals_work_date ON attendance_exception_appeals(work_date)
+CREATE INDEX IF NOT EXISTS idx_attendance_exception_appeals_tenant ON attendance_exception_appeals(tenant_id)
+CREATE UNIQUE INDEX IF NOT EXISTS ux_attendance_exception_appeals_uid ON attendance_exception_appeals(uid)
+
+-- Indexes for 补签申请
+CREATE INDEX IF NOT EXISTS idx_attendance_makeup_requests_org_id ON attendance_makeup_requests(org_id)
+CREATE INDEX IF NOT EXISTS idx_attendance_makeup_requests_employee ON attendance_makeup_requests(employee_id)
+CREATE INDEX IF NOT EXISTS idx_attendance_makeup_requests_status ON attendance_makeup_requests(status)
+CREATE INDEX IF NOT EXISTS idx_attendance_makeup_requests_work_date ON attendance_makeup_requests(work_date)
+CREATE INDEX IF NOT EXISTS idx_attendance_makeup_requests_tenant ON attendance_makeup_requests(tenant_id)
+CREATE UNIQUE INDEX IF NOT EXISTS ux_attendance_makeup_requests_uid ON attendance_makeup_requests(uid)
+
+-- Indexes for 薪资输入批次
+CREATE INDEX IF NOT EXISTS idx_attendance_payroll_inputs_org_id ON attendance_payroll_inputs(org_id)
+CREATE UNIQUE INDEX IF NOT EXISTS uq_attendance_payroll_input_version ON attendance_payroll_inputs(tenant_id, period_start, period_end, group_id, version)
+CREATE INDEX IF NOT EXISTS idx_attendance_payroll_input_status ON attendance_payroll_inputs(status)
+CREATE INDEX IF NOT EXISTS idx_attendance_payroll_input_period ON attendance_payroll_inputs(period_start)
+CREATE INDEX IF NOT EXISTS idx_attendance_payroll_inputs_tenant ON attendance_payroll_inputs(tenant_id)
+CREATE UNIQUE INDEX IF NOT EXISTS ux_attendance_payroll_inputs_uid ON attendance_payroll_inputs(uid)
+
+-- Indexes for 考勤周期汇总
+CREATE INDEX IF NOT EXISTS idx_attendance_period_summaries_employee_id ON attendance_period_summaries(employee_id)
+CREATE INDEX IF NOT EXISTS idx_attendance_period_summaries_org_id ON attendance_period_summaries(org_id)
+CREATE UNIQUE INDEX IF NOT EXISTS uq_attendance_period_summary_period ON attendance_period_summaries(tenant_id, employee_id, period_start, period_end)
+CREATE INDEX IF NOT EXISTS idx_attendance_period_summary_period ON attendance_period_summaries(period_start, period_end)
+CREATE INDEX IF NOT EXISTS idx_attendance_period_summary_status ON attendance_period_summaries(status)
+CREATE INDEX IF NOT EXISTS idx_attendance_period_summaries_tenant ON attendance_period_summaries(tenant_id)
+CREATE UNIQUE INDEX IF NOT EXISTS ux_attendance_period_summaries_uid ON attendance_period_summaries(uid)
+
+-- Indexes for 日排班
+CREATE INDEX IF NOT EXISTS idx_attendance_schedules_shift_id ON attendance_schedules(shift_id)
+CREATE INDEX IF NOT EXISTS idx_attendance_schedules_org_id ON attendance_schedules(org_id)
+CREATE UNIQUE INDEX IF NOT EXISTS uq_attendance_schedule_employee_date_seq ON attendance_schedules(tenant_id, employee_id, work_date, seq)
+CREATE INDEX IF NOT EXISTS idx_attendance_schedule_date_group ON attendance_schedules(work_date, group_id)
+CREATE INDEX IF NOT EXISTS idx_attendance_schedule_employee ON attendance_schedules(employee_id)
+CREATE INDEX IF NOT EXISTS idx_attendance_schedules_tenant ON attendance_schedules(tenant_id)
+CREATE UNIQUE INDEX IF NOT EXISTS ux_attendance_schedules_uid ON attendance_schedules(uid)
+
+-- Indexes for 换班申请
+CREATE INDEX IF NOT EXISTS idx_attendance_shift_swaps_shift_id ON attendance_shift_swaps(shift_id)
+CREATE INDEX IF NOT EXISTS idx_attendance_shift_swaps_org_id ON attendance_shift_swaps(org_id)
+CREATE INDEX IF NOT EXISTS idx_attendance_shift_swaps_requester ON attendance_shift_swaps(requester_employee_id)
+CREATE INDEX IF NOT EXISTS idx_attendance_shift_swaps_target ON attendance_shift_swaps(target_employee_id)
+CREATE INDEX IF NOT EXISTS idx_attendance_shift_swaps_source_schedule ON attendance_shift_swaps(source_schedule_id)
+CREATE INDEX IF NOT EXISTS idx_attendance_shift_swaps_status ON attendance_shift_swaps(status)
+CREATE INDEX IF NOT EXISTS idx_attendance_shift_swaps_work_date ON attendance_shift_swaps(work_date)
+CREATE INDEX IF NOT EXISTS idx_attendance_shift_swaps_tenant ON attendance_shift_swaps(tenant_id)
+CREATE UNIQUE INDEX IF NOT EXISTS ux_attendance_shift_swaps_uid ON attendance_shift_swaps(uid)
+
+-- Indexes for 属性定义
+CREATE UNIQUE INDEX IF NOT EXISTS idx_attribute_definition_tenant_code ON attribute_definitions(tenant_id, code, origin, source_package_code)
+CREATE INDEX IF NOT EXISTS idx_attribute_definition_tenant_status ON attribute_definitions(tenant_id, status)
+CREATE INDEX IF NOT EXISTS idx_attribute_definitions_name ON attribute_definitions(name)
+
+-- Indexes for 自动化任务
+CREATE INDEX IF NOT EXISTS idx_automation_tasks_equipment_id ON automation_tasks(equipment_id)
+CREATE UNIQUE INDEX IF NOT EXISTS uk_automation_task_no ON automation_tasks(tenant_id, task_no)
+CREATE UNIQUE INDEX IF NOT EXISTS uk_automation_task_external ON automation_tasks(tenant_id, external_system, external_ref)
+CREATE INDEX IF NOT EXISTS ix_automation_task_status_created ON automation_tasks(status, created_at)
+CREATE INDEX IF NOT EXISTS ix_automation_task_equipment_status ON automation_tasks(equipment_id, status)
+CREATE INDEX IF NOT EXISTS ix_automation_task_source_ref ON automation_tasks(source_ref)
+CREATE INDEX IF NOT EXISTS idx_automation_tasks_tenant ON automation_tasks(tenant_id)
+CREATE UNIQUE INDEX IF NOT EXISTS ux_automation_tasks_uid ON automation_tasks(uid)
+
+-- Indexes for 背景调查
+CREATE UNIQUE INDEX IF NOT EXISTS uk_background_check_holder_code_requested ON background_checks(tenant_id, holder_party_id, compliance_code, requested_at)
+CREATE INDEX IF NOT EXISTS idx_background_check_holder_code_status ON background_checks(holder_party_id, compliance_code, status)
+CREATE INDEX IF NOT EXISTS idx_background_check_status_valid ON background_checks(status, valid_until)
+CREATE INDEX IF NOT EXISTS idx_background_checks_tenant ON background_checks(tenant_id)
+CREATE UNIQUE INDEX IF NOT EXISTS ux_background_checks_uid ON background_checks(uid)
+
+-- Indexes for 参保记录
+CREATE INDEX IF NOT EXISTS idx_benefit_enrollments_employee_id ON benefit_enrollments(employee_id)
+CREATE INDEX IF NOT EXISTS idx_benefit_enrollments_employment_id ON benefit_enrollments(employment_id)
+CREATE INDEX IF NOT EXISTS idx_benefit_enrollments_benefit_group_id ON benefit_enrollments(benefit_group_id)
+CREATE INDEX IF NOT EXISTS idx_benefit_enrollments_currency_id ON benefit_enrollments(currency_id)
+CREATE UNIQUE INDEX IF NOT EXISTS ux_benefit_enrollment_version ON benefit_enrollments(tenant_id, employee_id, plan_id, option_id, effective_from)
+CREATE INDEX IF NOT EXISTS idx_benefit_enrollment_employee ON benefit_enrollments(employee_id, effective_from)
+CREATE INDEX IF NOT EXISTS idx_benefit_enrollment_status ON benefit_enrollments(status)
+CREATE INDEX IF NOT EXISTS idx_benefit_enrollments_tenant ON benefit_enrollments(tenant_id)
+CREATE UNIQUE INDEX IF NOT EXISTS ux_benefit_enrollments_uid ON benefit_enrollments(uid)
+
+-- Indexes for 参保窗口
+CREATE INDEX IF NOT EXISTS idx_benefit_enrollment_windows_benefit_group_id ON benefit_enrollment_windows(benefit_group_id)
+CREATE UNIQUE INDEX IF NOT EXISTS ux_benefit_enrollment_window_code ON benefit_enrollment_windows(tenant_id, code)
+CREATE INDEX IF NOT EXISTS idx_benefit_enrollment_window_status ON benefit_enrollment_windows(status)
+CREATE INDEX IF NOT EXISTS idx_benefit_enrollment_windows_name ON benefit_enrollment_windows(name)
+CREATE INDEX IF NOT EXISTS idx_benefit_enrollment_windows_starts_at ON benefit_enrollment_windows(starts_at)
+CREATE INDEX IF NOT EXISTS idx_benefit_enrollment_windows_tenant ON benefit_enrollment_windows(tenant_id)
+CREATE UNIQUE INDEX IF NOT EXISTS ux_benefit_enrollment_windows_uid ON benefit_enrollment_windows(uid)
+
+-- Indexes for 候选人
+CREATE UNIQUE INDEX IF NOT EXISTS ux_candidate_phone ON candidates(tenant_id, phone)
+CREATE INDEX IF NOT EXISTS idx_candidates_created_at ON candidates(created_at)
+CREATE INDEX IF NOT EXISTS idx_candidates_tenant ON candidates(tenant_id)
+CREATE UNIQUE INDEX IF NOT EXISTS ux_candidates_uid ON candidates(uid)
+
+-- Indexes for 案例
+CREATE UNIQUE INDEX IF NOT EXISTS uq_cases_no ON cases(tenant_id, case_no)
+CREATE INDEX IF NOT EXISTS idx_cases_status ON cases(status, case_type_code)
+CREATE INDEX IF NOT EXISTS idx_cases_source ON cases(source_object_type, source_object_id)
+CREATE INDEX IF NOT EXISTS idx_cases_due ON cases(due_at, status)
+CREATE INDEX IF NOT EXISTS idx_cases_first_response ON cases(status, first_response_due_at)
+CREATE INDEX IF NOT EXISTS idx_cases_parent ON cases(parent_case_id)
+CREATE INDEX IF NOT EXISTS idx_cases_tenant ON cases(tenant_id)
+CREATE UNIQUE INDEX IF NOT EXISTS ux_cases_uid ON cases(uid)
+
+-- Indexes for 钱箱会话
+CREATE UNIQUE INDEX IF NOT EXISTS uq_cash_drawer_session_open_shift ON cash_drawer_sessions(tenant_id, shift_id) WHERE status = 'open'
+CREATE INDEX IF NOT EXISTS ix_cash_drawer_session_shift_status ON cash_drawer_sessions(shift_id, status)
+CREATE INDEX IF NOT EXISTS idx_cash_drawer_sessions_opened_at ON cash_drawer_sessions(opened_at)
+CREATE INDEX IF NOT EXISTS idx_cash_drawer_sessions_tenant ON cash_drawer_sessions(tenant_id)
+CREATE UNIQUE INDEX IF NOT EXISTS ux_cash_drawer_sessions_uid ON cash_drawer_sessions(uid)
+
+-- Indexes for 配置实例
+CREATE INDEX IF NOT EXISTS idx_configuration_structure_hash ON configurations(structure_id, config_hash)
+CREATE INDEX IF NOT EXISTS idx_configuration_model_status ON configurations(model_item_id, status)
+CREATE INDEX IF NOT EXISTS idx_configuration_project_status ON configurations(project_id, status)
+CREATE INDEX IF NOT EXISTS idx_configurations_solved_at ON configurations(solved_at)
+CREATE INDEX IF NOT EXISTS idx_configurations_tenant ON configurations(tenant_id)
+CREATE UNIQUE INDEX IF NOT EXISTS ux_configurations_uid ON configurations(uid)
+
+-- Indexes for 合同条款
+CREATE UNIQUE INDEX IF NOT EXISTS uq_contract_clause ON contract_clauses(tenant_id, clause_code, version_no)
+CREATE INDEX IF NOT EXISTS idx_contract_clauses_status ON contract_clauses(status)
+CREATE INDEX IF NOT EXISTS idx_contract_clauses_category ON contract_clauses(category_code)
+CREATE INDEX IF NOT EXISTS idx_contract_clauses_tenant ON contract_clauses(tenant_id)
+CREATE UNIQUE INDEX IF NOT EXISTS ux_contract_clauses_uid ON contract_clauses(uid)
+
+-- Indexes for 合同义务
+CREATE UNIQUE INDEX IF NOT EXISTS uq_contract_obligations_key ON contract_obligations(tenant_id, contract_id, obligation_type, due_date)
+CREATE INDEX IF NOT EXISTS idx_contract_obligations_contract ON contract_obligations(contract_id)
+CREATE INDEX IF NOT EXISTS idx_contract_obligations_due ON contract_obligations(status, due_date)
+CREATE INDEX IF NOT EXISTS idx_contract_obligations_type ON contract_obligations(obligation_type)
+CREATE INDEX IF NOT EXISTS idx_contract_obligations_tenant ON contract_obligations(tenant_id)
+CREATE UNIQUE INDEX IF NOT EXISTS ux_contract_obligations_uid ON contract_obligations(uid)
+
+-- Indexes for 合同修订
+CREATE UNIQUE INDEX IF NOT EXISTS uq_contract_revisions_key ON contract_revisions(tenant_id, contract_id, revision_type, effective_date)
+CREATE INDEX IF NOT EXISTS idx_contract_revisions_contract ON contract_revisions(contract_id)
+CREATE INDEX IF NOT EXISTS idx_contract_revisions_status ON contract_revisions(status)
+CREATE INDEX IF NOT EXISTS idx_contract_revisions_type ON contract_revisions(revision_type)
+CREATE INDEX IF NOT EXISTS idx_contract_revisions_tenant ON contract_revisions(tenant_id)
+CREATE UNIQUE INDEX IF NOT EXISTS ux_contract_revisions_uid ON contract_revisions(uid)
+
+-- Indexes for 合同模板
+CREATE INDEX IF NOT EXISTS idx_contract_templates_type ON contract_templates(contract_type_id)
+CREATE INDEX IF NOT EXISTS idx_contract_templates_status ON contract_templates(status)
+CREATE UNIQUE INDEX IF NOT EXISTS uidx_contract_templates_code ON contract_templates(tenant_id, code)
+CREATE INDEX IF NOT EXISTS idx_contract_templates_tenant ON contract_templates(tenant_id)
+CREATE UNIQUE INDEX IF NOT EXISTS ux_contract_templates_uid ON contract_templates(uid)
+
+-- Indexes for 合同模板版本
+CREATE UNIQUE INDEX IF NOT EXISTS uq_contract_template_version ON contract_template_versions(tenant_id, template_id, version_no)
+CREATE INDEX IF NOT EXISTS idx_contract_template_versions_attachment ON contract_template_versions(attachment_id)
+CREATE INDEX IF NOT EXISTS idx_contract_template_versions_status ON contract_template_versions(status)
+CREATE INDEX IF NOT EXISTS idx_contract_template_versions_tenant ON contract_template_versions(tenant_id)
+CREATE UNIQUE INDEX IF NOT EXISTS ux_contract_template_versions_uid ON contract_template_versions(uid)
+
+-- Indexes for 合同版本
+CREATE UNIQUE INDEX IF NOT EXISTS uq_contract_version ON contract_versions(tenant_id, contract_id, version_no)
+CREATE UNIQUE INDEX IF NOT EXISTS uq_contract_version_published ON contract_versions(tenant_id, contract_id) WHERE status = 'published'
+CREATE INDEX IF NOT EXISTS idx_contract_versions_status ON contract_versions(status)
+CREATE INDEX IF NOT EXISTS idx_contract_versions_tenant ON contract_versions(tenant_id)
+CREATE UNIQUE INDEX IF NOT EXISTS ux_contract_versions_uid ON contract_versions(uid)
+
+-- Indexes for 销售发票
+CREATE INDEX IF NOT EXISTS idx_customer_invoices_currency_id ON customer_invoices(currency_id)
+CREATE INDEX IF NOT EXISTS idx_customer_invoices_org_id ON customer_invoices(org_id)
+CREATE UNIQUE INDEX IF NOT EXISTS uq_customer_invoice_no ON customer_invoices(tenant_id, invoice_no)
+CREATE INDEX IF NOT EXISTS idx_customer_invoice_status_date ON customer_invoices(status, invoice_date)
+CREATE INDEX IF NOT EXISTS idx_customer_invoice_customer_status ON customer_invoices(customer_account_id, status)
+CREATE INDEX IF NOT EXISTS idx_customer_invoice_document_type ON customer_invoices(document_type_id)
+CREATE UNIQUE INDEX IF NOT EXISTS uq_customer_invoice_reversal_of ON customer_invoices(tenant_id, reversal_of_invoice_id) WHERE reversal_of_invoice_id IS NOT NULL
+CREATE INDEX IF NOT EXISTS idx_customer_invoice_project ON customer_invoices(project_id)
+CREATE INDEX IF NOT EXISTS idx_customer_invoices_tenant ON customer_invoices(tenant_id)
+CREATE UNIQUE INDEX IF NOT EXISTS ux_customer_invoices_uid ON customer_invoices(uid)
+
+-- Indexes for 交付单
+CREATE UNIQUE INDEX IF NOT EXISTS uq_delivery_no ON deliveries(tenant_id, delivery_no)
+CREATE UNIQUE INDEX IF NOT EXISTS uq_delivery_reversal_of ON deliveries(tenant_id, reversal_of_id) WHERE reversal_of_id IS NOT NULL
+CREATE UNIQUE INDEX IF NOT EXISTS uq_deliveries_external_ref ON deliveries(tenant_id, external_system, external_ref) WHERE external_system IS NOT NULL AND external_ref IS NOT NULL
+CREATE INDEX IF NOT EXISTS idx_delivery_type_status ON deliveries(doc_type, status)
+CREATE INDEX IF NOT EXISTS idx_delivery_order ON deliveries(order_id)
+CREATE INDEX IF NOT EXISTS idx_delivery_planned_date ON deliveries(planned_date)
+CREATE INDEX IF NOT EXISTS idx_delivery_carrier ON deliveries(carrier_id)
+CREATE INDEX IF NOT EXISTS idx_deliveries_tenant ON deliveries(tenant_id)
+CREATE UNIQUE INDEX IF NOT EXISTS ux_deliveries_uid ON deliveries(uid)
+
+-- Indexes for 需求分配
+CREATE INDEX IF NOT EXISTS idx_demand_allocations_project_id ON demand_allocations(project_id)
+CREATE INDEX IF NOT EXISTS idx_demand_allocations_uom_id ON demand_allocations(uom_id)
+CREATE UNIQUE INDEX IF NOT EXISTS uidx_demand_alloc_target ON demand_allocations(tenant_id, demand_bo, demand_line_id, target_bo, target_line_id) WHERE target_schedule_id IS NULL
+CREATE UNIQUE INDEX IF NOT EXISTS uidx_demand_alloc_target_schedule ON demand_allocations(tenant_id, demand_bo, demand_line_id, target_bo, target_line_id, target_schedule_id) WHERE target_schedule_id IS NOT NULL
+CREATE INDEX IF NOT EXISTS idx_demand_alloc_target_line ON demand_allocations(target_bo, target_line_id)
+CREATE INDEX IF NOT EXISTS idx_demand_alloc_target_schedule ON demand_allocations(target_bo, target_schedule_id)
+CREATE INDEX IF NOT EXISTS idx_demand_alloc_demand ON demand_allocations(demand_bo, demand_id)
+CREATE INDEX IF NOT EXISTS idx_demand_alloc_project ON demand_allocations(project_id, project_task_id)
+CREATE INDEX IF NOT EXISTS idx_demand_alloc_cost ON demand_allocations(cost_center_id, expense_account_code)
+CREATE INDEX IF NOT EXISTS idx_demand_allocations_demand_need_date ON demand_allocations(demand_need_date)
+CREATE INDEX IF NOT EXISTS idx_demand_allocations_tenant ON demand_allocations(tenant_id)
+CREATE UNIQUE INDEX IF NOT EXISTS ux_demand_allocations_uid ON demand_allocations(uid)
+
+-- Indexes for 工程变更明细
+CREATE UNIQUE INDEX IF NOT EXISTS uq_ecl_change_line ON engineering_change_lines(tenant_id, change_id, line_no)
+CREATE INDEX IF NOT EXISTS idx_ecl_change ON engineering_change_lines(change_id)
+CREATE INDEX IF NOT EXISTS idx_ecl_component ON engineering_change_lines(component_item_id)
+CREATE INDEX IF NOT EXISTS idx_ecl_target ON engineering_change_lines(target_structure_id)
+CREATE INDEX IF NOT EXISTS idx_engineering_change_lines_tenant ON engineering_change_lines(tenant_id)
+
+-- Indexes for 现金预支
+CREATE INDEX IF NOT EXISTS idx_expense_advances_employee_id ON expense_advances(employee_id)
+CREATE INDEX IF NOT EXISTS idx_expense_advances_currency_id ON expense_advances(currency_id)
+CREATE UNIQUE INDEX IF NOT EXISTS uq_expense_advance_no ON expense_advances(tenant_id, advance_no)
+CREATE INDEX IF NOT EXISTS idx_expense_advance_employee_status ON expense_advances(employee_id, status)
+CREATE INDEX IF NOT EXISTS idx_expense_advance_status ON expense_advances(status)
+CREATE INDEX IF NOT EXISTS idx_expense_advance_org ON expense_advances(org_id)
+CREATE INDEX IF NOT EXISTS idx_expense_advances_id ON expense_advances(id)
+CREATE INDEX IF NOT EXISTS idx_expense_advances_tenant ON expense_advances(tenant_id)
+CREATE UNIQUE INDEX IF NOT EXISTS ux_expense_advances_uid ON expense_advances(uid)
+
+-- Indexes for 费用预算
+CREATE INDEX IF NOT EXISTS idx_expense_budgets_org_id ON expense_budgets(org_id)
+CREATE INDEX IF NOT EXISTS idx_expense_budgets_project_id ON expense_budgets(project_id)
+CREATE INDEX IF NOT EXISTS idx_expense_budgets_currency_id ON expense_budgets(currency_id)
+CREATE UNIQUE INDEX IF NOT EXISTS uq_expense_budget_code ON expense_budgets(tenant_id, budget_code)
+CREATE INDEX IF NOT EXISTS idx_expense_budget_status_period ON expense_budgets(status, period_start, period_end)
+CREATE INDEX IF NOT EXISTS idx_expense_budget_scope ON expense_budgets(budget_type, legal_entity_id, org_id, project_id, category_id)
+CREATE INDEX IF NOT EXISTS idx_expense_budgets_id ON expense_budgets(id)
+CREATE INDEX IF NOT EXISTS idx_expense_budgets_tenant ON expense_budgets(tenant_id)
+CREATE UNIQUE INDEX IF NOT EXISTS ux_expense_budgets_uid ON expense_budgets(uid)
+
+-- Indexes for 公司卡流水
+CREATE UNIQUE INDEX IF NOT EXISTS uq_expense_card_txn_ref ON expense_card_transactions(tenant_id, provider, transaction_ref)
+CREATE INDEX IF NOT EXISTS idx_expense_card_txn_card_status ON expense_card_transactions(card_id, status)
+CREATE INDEX IF NOT EXISTS idx_expense_card_txn_claim ON expense_card_transactions(matched_claim_id)
+CREATE INDEX IF NOT EXISTS idx_expense_card_transactions_id ON expense_card_transactions(id)
+CREATE INDEX IF NOT EXISTS idx_expense_card_transactions_tenant ON expense_card_transactions(tenant_id)
+CREATE UNIQUE INDEX IF NOT EXISTS ux_expense_card_transactions_uid ON expense_card_transactions(uid)
+
+-- Indexes for 费用报销单
+CREATE INDEX IF NOT EXISTS idx_expense_claims_currency_id ON expense_claims(currency_id)
+CREATE UNIQUE INDEX IF NOT EXISTS uq_expense_claim_no ON expense_claims(tenant_id, claim_no)
+CREATE INDEX IF NOT EXISTS idx_expense_claim_requester_status ON expense_claims(requester_employee_id, status)
+CREATE INDEX IF NOT EXISTS idx_expense_claim_status_submitted ON expense_claims(status, submitted_at)
+CREATE INDEX IF NOT EXISTS idx_expense_claim_org ON expense_claims(org_id)
+CREATE INDEX IF NOT EXISTS idx_expense_claim_provider_org ON expense_claims(provider_org_id)
+CREATE INDEX IF NOT EXISTS idx_expense_claim_catalog_item ON expense_claims(catalog_item_id)
+CREATE INDEX IF NOT EXISTS idx_expense_claims_id ON expense_claims(id)
+CREATE INDEX IF NOT EXISTS idx_expense_claims_tenant ON expense_claims(tenant_id)
+CREATE UNIQUE INDEX IF NOT EXISTS ux_expense_claims_uid ON expense_claims(uid)
+
+-- Indexes for 票据查验记录
+CREATE INDEX IF NOT EXISTS idx_expense_document_verifications_currency_id ON expense_document_verifications(currency_id)
+CREATE UNIQUE INDEX IF NOT EXISTS uq_expense_doc_verification_idem ON expense_document_verifications(tenant_id, attachment_id, verification_type, provider)
+CREATE INDEX IF NOT EXISTS idx_expense_doc_verification_fingerprint ON expense_document_verifications(document_fingerprint, result)
+CREATE INDEX IF NOT EXISTS idx_expense_document_verifications_id ON expense_document_verifications(id)
+CREATE INDEX IF NOT EXISTS idx_expense_document_verifications_tenant ON expense_document_verifications(tenant_id)
+
+-- Indexes for 报销付款
+CREATE INDEX IF NOT EXISTS idx_expense_payments_currency_id ON expense_payments(currency_id)
+CREATE UNIQUE INDEX IF NOT EXISTS uq_expense_payment_no ON expense_payments(tenant_id, payment_no)
+CREATE INDEX IF NOT EXISTS idx_expense_payment_claim_payee ON expense_payments(claim_id, payee_type, status)
+CREATE INDEX IF NOT EXISTS idx_expense_payment_status ON expense_payments(status)
+CREATE INDEX IF NOT EXISTS idx_expense_payment_batch ON expense_payments(export_batch_no)
+CREATE INDEX IF NOT EXISTS idx_expense_payment_provider_org ON expense_payments(provider_org_id)
+CREATE INDEX IF NOT EXISTS idx_expense_payment_catalog_item ON expense_payments(catalog_item_id)
+CREATE INDEX IF NOT EXISTS idx_expense_payments_id ON expense_payments(id)
+CREATE INDEX IF NOT EXISTS idx_expense_payments_tenant ON expense_payments(tenant_id)
+CREATE UNIQUE INDEX IF NOT EXISTS ux_expense_payments_uid ON expense_payments(uid)
+
+-- Indexes for 费用政策
+CREATE INDEX IF NOT EXISTS idx_expense_policies_org_id ON expense_policies(org_id)
+CREATE INDEX IF NOT EXISTS idx_expense_policies_position_id ON expense_policies(position_id)
+CREATE INDEX IF NOT EXISTS idx_expense_policies_currency_id ON expense_policies(currency_id)
+CREATE UNIQUE INDEX IF NOT EXISTS uq_expense_policy_code ON expense_policies(tenant_id, code)
+CREATE INDEX IF NOT EXISTS idx_expense_policy_status_effective ON expense_policies(status, effective_from)
+CREATE INDEX IF NOT EXISTS idx_expense_policy_scope ON expense_policies(scope_type, scope_id)
+CREATE INDEX IF NOT EXISTS idx_expense_policies_name ON expense_policies(name)
+CREATE INDEX IF NOT EXISTS idx_expense_policies_tenant ON expense_policies(tenant_id)
+
+-- Indexes for 事前申请
+CREATE INDEX IF NOT EXISTS idx_expense_requests_currency_id ON expense_requests(currency_id)
+CREATE INDEX IF NOT EXISTS idx_expense_requests_project_id ON expense_requests(project_id)
+CREATE UNIQUE INDEX IF NOT EXISTS uq_expense_request_no ON expense_requests(tenant_id, request_no)
+CREATE INDEX IF NOT EXISTS idx_expense_request_requester_status ON expense_requests(requester_employee_id, status)
+CREATE INDEX IF NOT EXISTS idx_expense_request_status_submitted ON expense_requests(status, submitted_at)
+CREATE INDEX IF NOT EXISTS idx_expense_request_org ON expense_requests(org_id)
+CREATE INDEX IF NOT EXISTS idx_expense_requests_id ON expense_requests(id)
+CREATE INDEX IF NOT EXISTS idx_expense_requests_tenant ON expense_requests(tenant_id)
+CREATE UNIQUE INDEX IF NOT EXISTS ux_expense_requests_uid ON expense_requests(uid)
+
+-- Indexes for 运费结算单
+CREATE INDEX IF NOT EXISTS idx_freight_orders_org_id ON freight_orders(org_id)
+CREATE INDEX IF NOT EXISTS idx_freight_orders_currency_id ON freight_orders(currency_id)
+CREATE UNIQUE INDEX IF NOT EXISTS uidx_freight_order_no ON freight_orders(tenant_id, freight_no)
+CREATE INDEX IF NOT EXISTS idx_freight_order_org_status ON freight_orders(org_id, status)
+CREATE INDEX IF NOT EXISTS idx_freight_order_delivery ON freight_orders(delivery_id)
+CREATE INDEX IF NOT EXISTS idx_freight_order_carrier ON freight_orders(carrier_id)
+CREATE INDEX IF NOT EXISTS idx_freight_orders_tenant ON freight_orders(tenant_id)
+CREATE UNIQUE INDEX IF NOT EXISTS ux_freight_orders_uid ON freight_orders(uid)
+
+-- Indexes for 提货单
+CREATE UNIQUE INDEX IF NOT EXISTS uq_fulfillment_pickups_order ON fulfillment_pickups(tenant_id, fulfillment_order_id)
+CREATE UNIQUE INDEX IF NOT EXISTS uq_fulfillment_pickups_code ON fulfillment_pickups(tenant_id, pickup_code)
+CREATE INDEX IF NOT EXISTS idx_fulfillment_pickups_expiry ON fulfillment_pickups(status, pickup_expires_at)
+CREATE INDEX IF NOT EXISTS idx_fulfillment_pickups_tenant ON fulfillment_pickups(tenant_id)
+CREATE UNIQUE INDEX IF NOT EXISTS ux_fulfillment_pickups_uid ON fulfillment_pickups(uid)
+
+-- Indexes for 外派主记录
+CREATE INDEX IF NOT EXISTS idx_global_assignment_person_status ON global_assignments(person_id, status)
+CREATE INDEX IF NOT EXISTS idx_global_assignment_person ON global_assignments(person_id)
+CREATE INDEX IF NOT EXISTS idx_global_assignment_status ON global_assignments(status)
+CREATE INDEX IF NOT EXISTS idx_global_assignment_host_le ON global_assignments(host_legal_entity_id)
+CREATE INDEX IF NOT EXISTS idx_global_assignment_start ON global_assignments(start_date)
+CREATE INDEX IF NOT EXISTS idx_global_assignments_tenant ON global_assignments(tenant_id)
+CREATE UNIQUE INDEX IF NOT EXISTS ux_global_assignments_uid ON global_assignments(uid)
+
+-- Indexes for 包装容器
+CREATE INDEX IF NOT EXISTS idx_handling_units_org_id ON handling_units(org_id)
+CREATE INDEX IF NOT EXISTS idx_handling_units_container_type_id ON handling_units(container_type_id)
+CREATE UNIQUE INDEX IF NOT EXISTS uq_hu_no ON handling_units(tenant_id, org_id, hu_no)
+CREATE INDEX IF NOT EXISTS idx_hu_parent ON handling_units(parent_hu_id)
+CREATE INDEX IF NOT EXISTS idx_hu_root ON handling_units(root_hu_id)
+CREATE INDEX IF NOT EXISTS idx_hu_location ON handling_units(location_id)
+CREATE INDEX IF NOT EXISTS idx_hu_status ON handling_units(status)
+CREATE INDEX IF NOT EXISTS idx_handling_units_id ON handling_units(id)
+CREATE INDEX IF NOT EXISTS idx_handling_units_tenant ON handling_units(tenant_id)
+CREATE UNIQUE INDEX IF NOT EXISTS ux_handling_units_uid ON handling_units(uid)
+
+-- Indexes for 面试
+CREATE UNIQUE INDEX IF NOT EXISTS ux_interview_application_round ON interviews(tenant_id, application_id, round_no)
+CREATE INDEX IF NOT EXISTS idx_interview_scheduled_start ON interviews(scheduled_start)
+CREATE INDEX IF NOT EXISTS idx_interviews_tenant ON interviews(tenant_id)
+CREATE UNIQUE INDEX IF NOT EXISTS ux_interviews_uid ON interviews(uid)
+
+-- Indexes for 库存预留
+CREATE INDEX IF NOT EXISTS idx_inventory_reservations_org_id ON inventory_reservations(org_id)
+CREATE INDEX IF NOT EXISTS idx_inventory_reservations_item_id ON inventory_reservations(item_id)
+CREATE INDEX IF NOT EXISTS idx_inventory_reservations_uom_id ON inventory_reservations(uom_id)
+CREATE INDEX IF NOT EXISTS idx_inventory_reservations_location_id ON inventory_reservations(location_id)
+CREATE INDEX IF NOT EXISTS idx_inventory_reservations_batch_id ON inventory_reservations(batch_id)
+CREATE UNIQUE INDEX IF NOT EXISTS uq_reservation_key ON inventory_reservations(tenant_id, reservation_key)
+CREATE INDEX IF NOT EXISTS idx_reservation_demand ON inventory_reservations(demand_object_type, demand_object_id, demand_line_id)
+CREATE INDEX IF NOT EXISTS idx_reservation_segment ON inventory_reservations(org_id, item_id, stock_segment_type, project_task_id, sales_order_line_id, owner_party_id, status)
+CREATE INDEX IF NOT EXISTS idx_inventory_reservations_created_at ON inventory_reservations(created_at)
+CREATE INDEX IF NOT EXISTS idx_inventory_reservations_tenant ON inventory_reservations(tenant_id)
+CREATE UNIQUE INDEX IF NOT EXISTS ux_inventory_reservations_uid ON inventory_reservations(uid)
+
+-- Indexes for 物料
+CREATE INDEX IF NOT EXISTS idx_items_storage_condition_id ON items(storage_condition_id)
+CREATE UNIQUE INDEX IF NOT EXISTS idx_item_code ON items(tenant_id, code)
+CREATE INDEX IF NOT EXISTS idx_item_group ON items(item_group_id)
+CREATE INDEX IF NOT EXISTS idx_item_type ON items(item_type)
+CREATE INDEX IF NOT EXISTS idx_item_status ON items(status)
+CREATE INDEX IF NOT EXISTS idx_item_base_uom ON items(base_uom)
+CREATE INDEX IF NOT EXISTS idx_item_sales_uom ON items(sales_uom)
+CREATE INDEX IF NOT EXISTS idx_item_tax_classification ON items(tax_classification_id)
+CREATE INDEX IF NOT EXISTS idx_item_style_code ON items(style_code)
+CREATE INDEX IF NOT EXISTS idx_items_name ON items(name)
+CREATE INDEX IF NOT EXISTS idx_items_tenant ON items(tenant_id)
+CREATE UNIQUE INDEX IF NOT EXISTS ux_items_uid ON items(uid)
+
+-- Indexes for 外派文书
+CREATE INDEX IF NOT EXISTS idx_mobility_document_assignment ON mobility_documents(global_assignment_id)
+CREATE INDEX IF NOT EXISTS idx_mobility_document_type ON mobility_documents(global_assignment_id, doc_type)
+CREATE INDEX IF NOT EXISTS idx_mobility_document_expiry ON mobility_documents(expiry_date)
+CREATE INDEX IF NOT EXISTS idx_mobility_documents_tenant ON mobility_documents(tenant_id)
+CREATE UNIQUE INDEX IF NOT EXISTS ux_mobility_documents_uid ON mobility_documents(uid)
+
+-- Indexes for Offer
+CREATE INDEX IF NOT EXISTS idx_offers_candidate_id ON offers(candidate_id)
+CREATE INDEX IF NOT EXISTS idx_offers_position_id ON offers(position_id)
+CREATE INDEX IF NOT EXISTS idx_offers_currency_id ON offers(currency_id)
+CREATE UNIQUE INDEX IF NOT EXISTS ux_offer_application ON offers(tenant_id, application_id)
+CREATE UNIQUE INDEX IF NOT EXISTS ux_offer_hire_employee ON offers(tenant_id, hire_employee_id)
+CREATE INDEX IF NOT EXISTS idx_offers_created_at ON offers(created_at)
+CREATE INDEX IF NOT EXISTS idx_offers_tenant ON offers(tenant_id)
+CREATE UNIQUE INDEX IF NOT EXISTS ux_offers_uid ON offers(uid)
+
+-- Indexes for 加班申请
+CREATE INDEX IF NOT EXISTS idx_overtime_requests_org_id ON overtime_requests(org_id)
+CREATE INDEX IF NOT EXISTS idx_overtime_request_employee ON overtime_requests(employee_id)
+CREATE INDEX IF NOT EXISTS idx_overtime_request_work_date ON overtime_requests(work_date)
+CREATE INDEX IF NOT EXISTS idx_overtime_request_status ON overtime_requests(status)
+CREATE INDEX IF NOT EXISTS idx_overtime_requests_tenant ON overtime_requests(tenant_id)
+CREATE UNIQUE INDEX IF NOT EXISTS ux_overtime_requests_uid ON overtime_requests(uid)
+
+-- Indexes for 薪资周期
+CREATE INDEX IF NOT EXISTS idx_payroll_periods_org_id ON payroll_periods(org_id)
+CREATE UNIQUE INDEX IF NOT EXISTS ux_payroll_period_code ON payroll_periods(tenant_id, period_code)
+CREATE INDEX IF NOT EXISTS idx_payroll_period_window ON payroll_periods(period_start, period_end)
+CREATE INDEX IF NOT EXISTS idx_payroll_period_status ON payroll_periods(status)
+CREATE INDEX IF NOT EXISTS idx_payroll_periods_tenant ON payroll_periods(tenant_id)
+CREATE UNIQUE INDEX IF NOT EXISTS ux_payroll_periods_uid ON payroll_periods(uid)
+
+-- Indexes for 薪资结果批次
+CREATE INDEX IF NOT EXISTS idx_payroll_result_batches_payroll_period_id ON payroll_result_batches(payroll_period_id)
+CREATE INDEX IF NOT EXISTS idx_payroll_result_batches_attendance_payroll_input_id ON payroll_result_batches(attendance_payroll_input_id)
+CREATE INDEX IF NOT EXISTS idx_payroll_result_batches_currency_id ON payroll_result_batches(currency_id)
+CREATE INDEX IF NOT EXISTS idx_payroll_result_batches_org_id ON payroll_result_batches(org_id)
+CREATE UNIQUE INDEX IF NOT EXISTS ux_payroll_result_batch_code ON payroll_result_batches(tenant_id, code)
+CREATE UNIQUE INDEX IF NOT EXISTS ux_payroll_result_batch_source ON payroll_result_batches(tenant_id, source_system, source_batch_no)
+CREATE INDEX IF NOT EXISTS idx_payroll_result_batch_period ON payroll_result_batches(payroll_period_id, status)
+CREATE INDEX IF NOT EXISTS idx_payroll_result_batches_imported_at ON payroll_result_batches(imported_at)
+CREATE INDEX IF NOT EXISTS idx_payroll_result_batches_tenant ON payroll_result_batches(tenant_id)
+CREATE UNIQUE INDEX IF NOT EXISTS ux_payroll_result_batches_uid ON payroll_result_batches(uid)
+
+-- Indexes for 工资条
+CREATE INDEX IF NOT EXISTS idx_payslips_employee_id ON payslips(employee_id)
+CREATE INDEX IF NOT EXISTS idx_payslips_org_id ON payslips(org_id)
+CREATE UNIQUE INDEX IF NOT EXISTS ux_payslip_batch_employee ON payslips(tenant_id, batch_id, employee_id)
+CREATE INDEX IF NOT EXISTS idx_payslips_published_at ON payslips(published_at)
+CREATE INDEX IF NOT EXISTS idx_payslips_tenant ON payslips(tenant_id)
+CREATE UNIQUE INDEX IF NOT EXISTS ux_payslips_uid ON payslips(uid)
+
+-- Indexes for 评估模板
+CREATE UNIQUE INDEX IF NOT EXISTS ux_performance_template_code ON performance_templates(tenant_id, code)
+CREATE INDEX IF NOT EXISTS idx_performance_template_status ON performance_templates(status)
+CREATE INDEX IF NOT EXISTS idx_performance_templates_name ON performance_templates(name)
+CREATE INDEX IF NOT EXISTS idx_performance_templates_tenant ON performance_templates(tenant_id)
+CREATE UNIQUE INDEX IF NOT EXISTS ux_performance_templates_uid ON performance_templates(uid)
+
+-- Indexes for 人员文档
+CREATE INDEX IF NOT EXISTS idx_person_document_person ON person_documents(person_id)
+CREATE INDEX IF NOT EXISTS idx_person_document_expiry ON person_documents(expiry_date)
+CREATE UNIQUE INDEX IF NOT EXISTS uk_person_document_verify_code ON person_documents(tenant_id, verify_code)
+CREATE UNIQUE INDEX IF NOT EXISTS uidx_person_document_source_request ON person_documents(tenant_id, source_request_id)
+CREATE INDEX IF NOT EXISTS idx_person_documents_tenant ON person_documents(tenant_id)
+CREATE UNIQUE INDEX IF NOT EXISTS ux_person_documents_uid ON person_documents(uid)
+
+-- Indexes for 人员证件
+CREATE UNIQUE INDEX IF NOT EXISTS uk_person_identification_no_hash ON person_identifications(tenant_id, id_number_hash)
+CREATE INDEX IF NOT EXISTS idx_person_identification_person ON person_identifications(person_id)
+CREATE INDEX IF NOT EXISTS idx_person_identification_expiry ON person_identifications(expiry_date)
+CREATE INDEX IF NOT EXISTS idx_person_identifications_tenant ON person_identifications(tenant_id)
+CREATE UNIQUE INDEX IF NOT EXISTS ux_person_identifications_uid ON person_identifications(uid)
+
+-- Indexes for 计件记录
+CREATE INDEX IF NOT EXISTS idx_piece_rate_records_employee_id ON piece_rate_records(employee_id)
+CREATE INDEX IF NOT EXISTS idx_piece_rate_records_org_id ON piece_rate_records(org_id)
+CREATE INDEX IF NOT EXISTS idx_piece_rate_records_item_id ON piece_rate_records(item_id)
+CREATE INDEX IF NOT EXISTS idx_piece_rate_records_work_order_operation_id ON piece_rate_records(work_order_operation_id)
+CREATE INDEX IF NOT EXISTS idx_piece_rate_records_time_entry_id ON piece_rate_records(time_entry_id)
+CREATE UNIQUE INDEX IF NOT EXISTS uq_piece_rate_origin ON piece_rate_records(tenant_id, origin_key)
+CREATE INDEX IF NOT EXISTS idx_piece_rate_employee_date ON piece_rate_records(employee_id, work_date)
+CREATE INDEX IF NOT EXISTS idx_piece_rate_work_order ON piece_rate_records(work_order_id)
+CREATE INDEX IF NOT EXISTS idx_piece_rate_records_tenant ON piece_rate_records(tenant_id)
+CREATE UNIQUE INDEX IF NOT EXISTS ux_piece_rate_records_uid ON piece_rate_records(uid)
+
+-- Indexes for 业务流程实例
+CREATE UNIQUE INDEX IF NOT EXISTS uq_process_instance_no ON process_instances(tenant_id, process_no)
+CREATE INDEX IF NOT EXISTS idx_process_instance_state ON process_instances(state)
+CREATE INDEX IF NOT EXISTS idx_process_instance_type ON process_instances(process_type)
+CREATE INDEX IF NOT EXISTS idx_process_instance_subject ON process_instances(subject_party_id)
+CREATE INDEX IF NOT EXISTS idx_process_instances_tenant ON process_instances(tenant_id)
+CREATE UNIQUE INDEX IF NOT EXISTS ux_process_instances_uid ON process_instances(uid)
+
+-- Indexes for 项目
+CREATE INDEX IF NOT EXISTS idx_projects_org_id ON projects(org_id)
+CREATE UNIQUE INDEX IF NOT EXISTS uidx_project_no ON projects(tenant_id, project_no)
+CREATE INDEX IF NOT EXISTS idx_project_type ON projects(project_type_id)
+CREATE INDEX IF NOT EXISTS idx_project_org_status ON projects(org_id, status)
+CREATE INDEX IF NOT EXISTS idx_project_customer ON projects(customer_account_id)
+CREATE INDEX IF NOT EXISTS idx_project_manager ON projects(manager_user_id)
+CREATE INDEX IF NOT EXISTS idx_projects_name ON projects(name)
+CREATE INDEX IF NOT EXISTS idx_projects_tenant ON projects(tenant_id)
+CREATE UNIQUE INDEX IF NOT EXISTS ux_projects_uid ON projects(uid)
+
+-- Indexes for 项目活动
+CREATE INDEX IF NOT EXISTS idx_project_tasks_project_id ON project_tasks(project_id)
+CREATE UNIQUE INDEX IF NOT EXISTS uidx_project_task_no ON project_tasks(tenant_id, project_id, task_no)
+CREATE INDEX IF NOT EXISTS idx_project_task_project_status ON project_tasks(project_id, status)
+CREATE INDEX IF NOT EXISTS idx_project_task_parent ON project_tasks(parent_task_id)
+CREATE INDEX IF NOT EXISTS idx_project_task_owner ON project_tasks(owner_user_id)
+CREATE INDEX IF NOT EXISTS idx_project_tasks_name ON project_tasks(name)
+CREATE INDEX IF NOT EXISTS idx_project_tasks_tenant ON project_tasks(tenant_id)
+CREATE UNIQUE INDEX IF NOT EXISTS ux_project_tasks_uid ON project_tasks(uid)
+
+-- Indexes for 促销活动
+CREATE UNIQUE INDEX IF NOT EXISTS uq_promotions_code ON promotions(tenant_id, code)
+CREATE INDEX IF NOT EXISTS ix_promotions_status_window ON promotions(status, valid_from, valid_to)
+CREATE INDEX IF NOT EXISTS idx_promotions_tenant ON promotions(tenant_id)
+CREATE UNIQUE INDEX IF NOT EXISTS ux_promotions_uid ON promotions(uid)
+
+-- Indexes for 采购合同
+CREATE UNIQUE INDEX IF NOT EXISTS uq_purchase_contract_no ON purchase_contracts(tenant_id, contract_no)
+CREATE INDEX IF NOT EXISTS idx_purchase_contract_supplier ON purchase_contracts(supplier_party_id)
+CREATE INDEX IF NOT EXISTS idx_purchase_contract_org ON purchase_contracts(purchase_org_id)
+CREATE INDEX IF NOT EXISTS idx_purchase_contract_status ON purchase_contracts(status)
+CREATE INDEX IF NOT EXISTS idx_purchase_contract_previous ON purchase_contracts(previous_contract_id)
+CREATE INDEX IF NOT EXISTS idx_purchase_contract_strategic ON purchase_contracts(strategic_contract_id)
+CREATE INDEX IF NOT EXISTS idx_purchase_contracts_contract_date ON purchase_contracts(contract_date)
+CREATE INDEX IF NOT EXISTS idx_purchase_contracts_tenant ON purchase_contracts(tenant_id)
+CREATE UNIQUE INDEX IF NOT EXISTS ux_purchase_contracts_uid ON purchase_contracts(uid)
+
+-- Indexes for Rebate Contract Type
+CREATE UNIQUE INDEX IF NOT EXISTS uidx_rebate_contract_type_code ON rebate_contract_type(tenant_id, code)
+CREATE INDEX IF NOT EXISTS idx_rebate_contract_type_direction ON rebate_contract_type(direction)
+CREATE INDEX IF NOT EXISTS idx_rebate_contract_type_status ON rebate_contract_type(status)
+CREATE INDEX IF NOT EXISTS idx_rebate_contract_type_tenant ON rebate_contract_type(tenant_id)
+CREATE UNIQUE INDEX IF NOT EXISTS ux_rebate_contract_type_uid ON rebate_contract_type(uid)
+
+-- Indexes for Rebate Eligibility
+CREATE INDEX IF NOT EXISTS idx_rebate_eligibility_key_schema_id ON rebate_eligibility(key_schema_id)
+CREATE UNIQUE INDEX IF NOT EXISTS uidx_rebate_eligibility_contract_seq ON rebate_eligibility(tenant_id, contract_id, seq)
+CREATE INDEX IF NOT EXISTS idx_rebate_eligibility_contract_status ON rebate_eligibility(contract_id, status)
+CREATE INDEX IF NOT EXISTS idx_rebate_eligibility_match ON rebate_eligibility(match_level, key_schema_id)
+CREATE INDEX IF NOT EXISTS idx_rebate_eligibility_tenant ON rebate_eligibility(tenant_id)
+CREATE UNIQUE INDEX IF NOT EXISTS ux_rebate_eligibility_uid ON rebate_eligibility(uid)
+
+-- Indexes for 招聘需求
+CREATE INDEX IF NOT EXISTS idx_recruiting_requisitions_position_id ON recruiting_requisitions(position_id)
+CREATE INDEX IF NOT EXISTS idx_recruiting_requisition_status ON recruiting_requisitions(status)
+CREATE INDEX IF NOT EXISTS idx_recruiting_requisitions_created_at ON recruiting_requisitions(created_at)
+CREATE INDEX IF NOT EXISTS idx_recruiting_requisitions_tenant ON recruiting_requisitions(tenant_id)
+CREATE UNIQUE INDEX IF NOT EXISTS ux_recruiting_requisitions_uid ON recruiting_requisitions(uid)
+
+-- Indexes for 采购申请
+CREATE UNIQUE INDEX IF NOT EXISTS uidx_requisition_no ON requisitions(tenant_id, requisition_no)
+CREATE INDEX IF NOT EXISTS idx_requisition_document_type ON requisitions(document_type_id)
+CREATE INDEX IF NOT EXISTS idx_requisition_status_requester ON requisitions(status, requester_org_id)
+CREATE INDEX IF NOT EXISTS idx_requisition_deliver_need_date ON requisitions(deliver_to_org_id, need_date)
+CREATE INDEX IF NOT EXISTS idx_requisitions_tenant ON requisitions(tenant_id)
+CREATE UNIQUE INDEX IF NOT EXISTS ux_requisitions_uid ON requisitions(uid)
+
+-- Indexes for POS 退货单
+CREATE UNIQUE INDEX IF NOT EXISTS uq_retail_return_no ON retail_returns(tenant_id, store_id, return_no)
+CREATE UNIQUE INDEX IF NOT EXISTS uq_retail_return_offline_key ON retail_returns(tenant_id, store_id, device_id, local_seq)
+CREATE INDEX IF NOT EXISTS ix_retail_return_original_transaction ON retail_returns(original_transaction_id)
+CREATE INDEX IF NOT EXISTS ix_retail_return_store_date ON retail_returns(store_id, business_date)
+CREATE INDEX IF NOT EXISTS ix_retail_return_status ON retail_returns(status)
+CREATE INDEX IF NOT EXISTS ix_retail_return_original_store ON retail_returns(original_store_id)
+CREATE UNIQUE INDEX IF NOT EXISTS uq_retail_return_exchange_txn ON retail_returns(tenant_id, exchange_transaction_id) WHERE exchange_transaction_id IS NOT NULL
+CREATE UNIQUE INDEX IF NOT EXISTS uq_retail_return_reversal_of ON retail_returns(tenant_id, reversal_of_return_id) WHERE reversal_of_return_id IS NOT NULL
+CREATE INDEX IF NOT EXISTS ix_retail_return_approval_request ON retail_returns(approval_request_id)
+CREATE INDEX IF NOT EXISTS idx_retail_returns_occurred_at ON retail_returns(occurred_at)
+CREATE INDEX IF NOT EXISTS idx_retail_returns_tenant ON retail_returns(tenant_id)
+CREATE UNIQUE INDEX IF NOT EXISTS ux_retail_returns_uid ON retail_returns(uid)
+
+-- Indexes for POS 交易
+CREATE UNIQUE INDEX IF NOT EXISTS uq_retail_transaction_receipt ON retail_transactions(tenant_id, store_id, receipt_no)
+CREATE UNIQUE INDEX IF NOT EXISTS uq_retail_transaction_offline_key ON retail_transactions(tenant_id, store_id, device_id, local_seq)
+CREATE INDEX IF NOT EXISTS ix_retail_transaction_store_date ON retail_transactions(store_id, business_date)
+CREATE INDEX IF NOT EXISTS ix_retail_transaction_offline ON retail_transactions(store_id, is_offline, business_date)
+CREATE INDEX IF NOT EXISTS ix_retail_transaction_shift ON retail_transactions(shift_id)
+CREATE INDEX IF NOT EXISTS ix_retail_transaction_status ON retail_transactions(status)
+CREATE INDEX IF NOT EXISTS ix_retail_transaction_posting ON retail_transactions(posting_state)
+CREATE UNIQUE INDEX IF NOT EXISTS uq_retail_transaction_reversal ON retail_transactions(tenant_id, reversal_of_transaction_id) WHERE reversal_of_transaction_id IS NOT NULL
+CREATE INDEX IF NOT EXISTS ix_retail_transaction_occurred ON retail_transactions(occurred_at)
+CREATE INDEX IF NOT EXISTS ix_retail_transaction_member ON retail_transactions(member_ref, business_date)
+CREATE INDEX IF NOT EXISTS idx_retail_transactions_tenant ON retail_transactions(tenant_id)
+CREATE UNIQUE INDEX IF NOT EXISTS ux_retail_transactions_uid ON retail_transactions(uid)
+
+-- Indexes for 销售合同
+CREATE UNIQUE INDEX IF NOT EXISTS uq_sales_contract_no ON sales_contracts(tenant_id, contract_no)
+CREATE INDEX IF NOT EXISTS idx_sales_contract_customer ON sales_contracts(customer_account_id)
+CREATE INDEX IF NOT EXISTS idx_sales_contract_status ON sales_contracts(status)
+CREATE INDEX IF NOT EXISTS idx_sales_contract_previous ON sales_contracts(previous_contract_id)
+CREATE INDEX IF NOT EXISTS idx_sales_contract_strategic ON sales_contracts(strategic_contract_id)
+CREATE INDEX IF NOT EXISTS idx_sales_contracts_contract_date ON sales_contracts(contract_date)
+CREATE INDEX IF NOT EXISTS idx_sales_contracts_tenant ON sales_contracts(tenant_id)
+CREATE UNIQUE INDEX IF NOT EXISTS ux_sales_contracts_uid ON sales_contracts(uid)
+
+-- Indexes for 服务目录项
+CREATE UNIQUE INDEX IF NOT EXISTS uidx_service_catalog_item_code ON service_catalog_items(tenant_id, code)
+CREATE INDEX IF NOT EXISTS idx_service_catalog_item_status ON service_catalog_items(status)
+CREATE INDEX IF NOT EXISTS idx_service_catalog_item_provider ON service_catalog_items(default_provider_org_id)
+CREATE INDEX IF NOT EXISTS idx_service_catalog_item_queue ON service_catalog_items(default_queue_id)
+CREATE INDEX IF NOT EXISTS idx_service_catalog_item_mode_kind ON service_catalog_items(request_mode, request_kind)
+CREATE INDEX IF NOT EXISTS idx_service_catalog_items_name ON service_catalog_items(name)
+CREATE INDEX IF NOT EXISTS idx_service_catalog_items_tenant ON service_catalog_items(tenant_id)
+CREATE UNIQUE INDEX IF NOT EXISTS ux_service_catalog_items_uid ON service_catalog_items(uid)
+
+-- Indexes for 共享服务质检计划
+CREATE UNIQUE INDEX IF NOT EXISTS uidx_service_quality_plan_code ON service_quality_plans(tenant_id, code)
+CREATE INDEX IF NOT EXISTS idx_service_quality_plan_catalog ON service_quality_plans(catalog_item_id)
+CREATE INDEX IF NOT EXISTS idx_service_quality_plan_provider ON service_quality_plans(provider_org_id)
+CREATE INDEX IF NOT EXISTS idx_service_quality_plans_name ON service_quality_plans(name)
+CREATE INDEX IF NOT EXISTS idx_service_quality_plans_tenant ON service_quality_plans(tenant_id)
+CREATE UNIQUE INDEX IF NOT EXISTS ux_service_quality_plans_uid ON service_quality_plans(uid)
+
+-- Indexes for 服务请求
+CREATE UNIQUE INDEX IF NOT EXISTS uidx_service_request_no ON service_requests(tenant_id, request_no)
+CREATE INDEX IF NOT EXISTS idx_service_request_status_requester ON service_requests(status, requester_org_id)
+CREATE INDEX IF NOT EXISTS idx_service_request_provider_status ON service_requests(provider_org_id, status)
+CREATE INDEX IF NOT EXISTS idx_service_request_need_date ON service_requests(need_date)
+CREATE INDEX IF NOT EXISTS idx_service_request_document_type ON service_requests(document_type_id)
+CREATE INDEX IF NOT EXISTS idx_service_request_related_source ON service_requests(related_source_type, related_source_id)
+CREATE INDEX IF NOT EXISTS idx_service_requests_title ON service_requests(title)
+CREATE INDEX IF NOT EXISTS idx_service_requests_tenant ON service_requests(tenant_id)
+CREATE UNIQUE INDEX IF NOT EXISTS ux_service_requests_uid ON service_requests(uid)
+
+-- Indexes for 签署请求
+CREATE UNIQUE INDEX IF NOT EXISTS uq_signature_request_no ON signature_requests(tenant_id, request_no)
+CREATE UNIQUE INDEX IF NOT EXISTS uq_signature_provider_request ON signature_requests(tenant_id, provider_id, provider_request_id)
+CREATE UNIQUE INDEX IF NOT EXISTS uq_signature_idempotency ON signature_requests(tenant_id, idempotency_key)
+CREATE INDEX IF NOT EXISTS ix_signature_request_bo ON signature_requests(business_object_type, business_object_id)
+CREATE INDEX IF NOT EXISTS ix_signature_request_status ON signature_requests(status, created_at)
+CREATE INDEX IF NOT EXISTS idx_signature_requests_tenant ON signature_requests(tenant_id)
+CREATE UNIQUE INDEX IF NOT EXISTS ux_signature_requests_uid ON signature_requests(uid)
+
+-- Indexes for 门店日结
+CREATE UNIQUE INDEX IF NOT EXISTS uq_store_day_close_store_date ON store_day_closes(tenant_id, store_id, business_date)
+CREATE INDEX IF NOT EXISTS ix_store_day_close_status ON store_day_closes(status)
+CREATE INDEX IF NOT EXISTS idx_store_day_closes_tenant ON store_day_closes(tenant_id)
+CREATE UNIQUE INDEX IF NOT EXISTS ux_store_day_closes_uid ON store_day_closes(uid)
+
+-- Indexes for 门店收货确认
+CREATE UNIQUE INDEX IF NOT EXISTS uq_store_receipt_notes_receipt ON store_receipt_notes(tenant_id, receipt_id)
+CREATE INDEX IF NOT EXISTS ix_store_receipt_notes_store_status ON store_receipt_notes(store_id, status)
+CREATE INDEX IF NOT EXISTS idx_store_receipt_notes_received_at ON store_receipt_notes(received_at)
+CREATE INDEX IF NOT EXISTS idx_store_receipt_notes_tenant ON store_receipt_notes(tenant_id)
+CREATE UNIQUE INDEX IF NOT EXISTS ux_store_receipt_notes_uid ON store_receipt_notes(uid)
+
+-- Indexes for 收银班次
+CREATE UNIQUE INDEX IF NOT EXISTS uq_store_shift_no ON store_shifts(tenant_id, store_id, business_date, register_id, shift_no)
+CREATE INDEX IF NOT EXISTS ix_store_shift_register_status ON store_shifts(register_id, status)
+CREATE INDEX IF NOT EXISTS idx_store_shifts_opened_at ON store_shifts(opened_at)
+CREATE INDEX IF NOT EXISTS idx_store_shifts_tenant ON store_shifts(tenant_id)
+CREATE UNIQUE INDEX IF NOT EXISTS ux_store_shifts_uid ON store_shifts(uid)
+
+-- Indexes for 门店日清单
+CREATE UNIQUE INDEX IF NOT EXISTS uq_store_stock_clearances_store_date ON store_stock_clearances(tenant_id, store_id, business_date)
+CREATE INDEX IF NOT EXISTS ix_store_stock_clearances_status_date ON store_stock_clearances(status, business_date)
+CREATE INDEX IF NOT EXISTS idx_store_stock_clearances_tenant ON store_stock_clearances(tenant_id)
+CREATE UNIQUE INDEX IF NOT EXISTS ux_store_stock_clearances_uid ON store_stock_clearances(uid)
+
+-- Indexes for 供应商问卷应答
+CREATE INDEX IF NOT EXISTS idx_supplier_form_response_process_id ON supplier_form_response(process_id)
+CREATE INDEX IF NOT EXISTS idx_supplier_form_response_process_status ON supplier_form_response(process_id, status)
+CREATE INDEX IF NOT EXISTS idx_supplier_form_response_version ON supplier_form_response(template_version_id)
+CREATE INDEX IF NOT EXISTS idx_supplier_form_response_submitted_at ON supplier_form_response(submitted_at)
+CREATE INDEX IF NOT EXISTS idx_supplier_form_response_tenant ON supplier_form_response(tenant_id)
+CREATE UNIQUE INDEX IF NOT EXISTS ux_supplier_form_response_uid ON supplier_form_response(uid)
+
+-- Indexes for 供应商表单模板
+CREATE INDEX IF NOT EXISTS idx_supplier_form_template_type_status ON supplier_form_template(template_type, status)
+CREATE INDEX IF NOT EXISTS idx_supplier_form_template_category ON supplier_form_template(category_id)
+CREATE INDEX IF NOT EXISTS idx_supplier_form_template_name ON supplier_form_template(name)
+CREATE INDEX IF NOT EXISTS idx_supplier_form_template_id ON supplier_form_template(id)
+CREATE INDEX IF NOT EXISTS idx_supplier_form_template_tenant ON supplier_form_template(tenant_id)
+CREATE UNIQUE INDEX IF NOT EXISTS ux_supplier_form_template_uid ON supplier_form_template(uid)
+
+-- Indexes for 供应商表单模板版本
+CREATE INDEX IF NOT EXISTS idx_supplier_form_template_version_template_id ON supplier_form_template_version(template_id)
+CREATE UNIQUE INDEX IF NOT EXISTS uq_supplier_form_template_version ON supplier_form_template_version(template_id, version_no)
+CREATE INDEX IF NOT EXISTS idx_supplier_form_version_template_status ON supplier_form_template_version(template_id, status)
+
+-- Indexes for 供应商生命周期流程
+CREATE UNIQUE INDEX IF NOT EXISTS idx_supplier_lifecycle_process_process_no ON supplier_lifecycle_process(tenant_id, process_no)
+CREATE INDEX IF NOT EXISTS idx_supplier_lifecycle_process_status_document_type_id ON supplier_lifecycle_process(status, document_type_id)
+CREATE INDEX IF NOT EXISTS idx_supplier_lifecycle_process_relation_id_created_at ON supplier_lifecycle_process(relation_id, created_at)
+CREATE INDEX IF NOT EXISTS idx_supplier_lifecycle_process_subject_party_id ON supplier_lifecycle_process(subject_party_id)
+CREATE INDEX IF NOT EXISTS idx_supplier_lifecycle_process_category_id_org_id_status ON supplier_lifecycle_process(category_id, org_id, status)
+CREATE INDEX IF NOT EXISTS idx_supplier_lifecycle_process_owner_user_id_status ON supplier_lifecycle_process(owner_user_id, status)
+CREATE INDEX IF NOT EXISTS idx_supplier_lifecycle_process_parent_process_id ON supplier_lifecycle_process(parent_process_id)
+CREATE UNIQUE INDEX IF NOT EXISTS uq_supplier_process_inflight_scope ON supplier_lifecycle_process(tenant_id, relation_id, document_type_id, COALESCE(change_type, ''), category_id, COALESCE(org_id, 0), COALESCE(site_id, 0)) WHERE status NOT IN ('completed','rejected','cancelled')
+CREATE INDEX IF NOT EXISTS idx_supplier_lifecycle_process_tenant ON supplier_lifecycle_process(tenant_id)
+CREATE UNIQUE INDEX IF NOT EXISTS ux_supplier_lifecycle_process_uid ON supplier_lifecycle_process(uid)
+
+-- Indexes for 供应商谈判
+CREATE INDEX IF NOT EXISTS idx_supplier_negotiations_currency_id ON supplier_negotiations(currency_id)
+CREATE INDEX IF NOT EXISTS idx_supplier_negotiations_requisition_id ON supplier_negotiations(requisition_id)
+CREATE UNIQUE INDEX IF NOT EXISTS uidx_supplier_negotiation_no ON supplier_negotiations(tenant_id, negotiation_no)
+CREATE INDEX IF NOT EXISTS idx_sn_status_due ON supplier_negotiations(status, due_at)
+CREATE INDEX IF NOT EXISTS idx_sn_parent ON supplier_negotiations(parent_negotiation_id)
+CREATE INDEX IF NOT EXISTS idx_supplier_negotiations_tenant ON supplier_negotiations(tenant_id)
+CREATE UNIQUE INDEX IF NOT EXISTS ux_supplier_negotiations_uid ON supplier_negotiations(uid)
+
+-- Indexes for 供应商报价
+CREATE INDEX IF NOT EXISTS idx_supplier_responses_currency_id ON supplier_responses(currency_id)
+CREATE INDEX IF NOT EXISTS idx_supplier_responses_payment_term_id ON supplier_responses(payment_term_id)
+CREATE UNIQUE INDEX IF NOT EXISTS uidx_supplier_response_no ON supplier_responses(tenant_id, response_no)
+CREATE UNIQUE INDEX IF NOT EXISTS uidx_supplier_response_revision ON supplier_responses(tenant_id, negotiation_id, supplier_party_id, revision_no)
+CREATE INDEX IF NOT EXISTS idx_sr_negotiation ON supplier_responses(negotiation_id, status)
+CREATE INDEX IF NOT EXISTS idx_sr_supplier ON supplier_responses(supplier_party_id)
+CREATE INDEX IF NOT EXISTS idx_supplier_responses_tenant ON supplier_responses(tenant_id)
+CREATE UNIQUE INDEX IF NOT EXISTS ux_supplier_responses_uid ON supplier_responses(uid)
+
+-- Indexes for 作业异常
+CREATE UNIQUE INDEX IF NOT EXISTS uq_task_exceptions_task_seq ON task_exceptions(tenant_id, task_id, seq)
+CREATE INDEX IF NOT EXISTS idx_task_exceptions_type_status ON task_exceptions(exception_type, status)
+CREATE INDEX IF NOT EXISTS idx_task_exceptions_case ON task_exceptions(case_id)
+CREATE INDEX IF NOT EXISTS idx_task_exceptions_tenant ON task_exceptions(tenant_id)
+CREATE UNIQUE INDEX IF NOT EXISTS ux_task_exceptions_uid ON task_exceptions(uid)
+
+-- Indexes for 派工包
+CREATE UNIQUE INDEX IF NOT EXISTS uq_task_groups_no ON task_groups(tenant_id, group_no)
+CREATE INDEX IF NOT EXISTS idx_task_groups_type_status ON task_groups(group_type, status)
+CREATE INDEX IF NOT EXISTS idx_task_groups_area_status ON task_groups(work_area_id, status)
+CREATE INDEX IF NOT EXISTS idx_task_groups_assignee ON task_groups(executor_assignee, status)
+CREATE INDEX IF NOT EXISTS idx_task_groups_parent ON task_groups(parent_group_id)
+CREATE INDEX IF NOT EXISTS idx_task_groups_tenant ON task_groups(tenant_id)
+CREATE UNIQUE INDEX IF NOT EXISTS ux_task_groups_uid ON task_groups(uid)
+
+-- Indexes for 月台预约
+CREATE INDEX IF NOT EXISTS idx_transport_appointments_org_id ON transport_appointments(org_id)
+CREATE UNIQUE INDEX IF NOT EXISTS uq_transport_appointments_no ON transport_appointments(tenant_id, appointment_no)
+CREATE INDEX IF NOT EXISTS idx_appointments_doc ON transport_appointments(doc_ref_type, doc_ref_id)
+CREATE INDEX IF NOT EXISTS idx_appointments_dock_time ON transport_appointments(dock_resource_id, scheduled_start_at)
+CREATE INDEX IF NOT EXISTS idx_appointments_status_time ON transport_appointments(status, scheduled_start_at)
+CREATE INDEX IF NOT EXISTS idx_transport_appointments_tenant ON transport_appointments(tenant_id)
+CREATE UNIQUE INDEX IF NOT EXISTS ux_transport_appointments_uid ON transport_appointments(uid)
+
+-- Indexes for 波次
+CREATE UNIQUE INDEX IF NOT EXISTS uq_waves_no ON waves(tenant_id, wave_no)
+CREATE INDEX IF NOT EXISTS idx_waves_status ON waves(status)
+CREATE INDEX IF NOT EXISTS idx_waves_tenant ON waves(tenant_id)
+CREATE UNIQUE INDEX IF NOT EXISTS ux_waves_uid ON waves(uid)
+
+-- Indexes for 到期预测
+CREATE INDEX IF NOT EXISTS idx_work_plan_forecasts_work_plan_line_id ON work_plan_forecasts(work_plan_line_id)
+CREATE INDEX IF NOT EXISTS idx_work_plan_forecasts_org_id ON work_plan_forecasts(org_id)
+CREATE UNIQUE INDEX IF NOT EXISTS uk_wpf_line_due ON work_plan_forecasts(tenant_id, work_plan_line_id, due_at)
+CREATE UNIQUE INDEX IF NOT EXISTS uk_wpf_wo ON work_plan_forecasts(tenant_id, work_order_id)
+CREATE INDEX IF NOT EXISTS ix_wpf_status_due ON work_plan_forecasts(status, due_at)
+CREATE INDEX IF NOT EXISTS idx_work_plan_forecasts_tenant ON work_plan_forecasts(tenant_id)
+CREATE UNIQUE INDEX IF NOT EXISTS ux_work_plan_forecasts_uid ON work_plan_forecasts(uid)
+
+-- Indexes for 分摊结果
+CREATE UNIQUE INDEX IF NOT EXISTS idx_allocation_result_code ON allocation_results(tenant_id, code)
+CREATE INDEX IF NOT EXISTS idx_allocation_result_host ON allocation_results(document_type, document_id)
+CREATE INDEX IF NOT EXISTS idx_allocation_result_parent ON allocation_results(parent_id)
+CREATE INDEX IF NOT EXISTS idx_allocation_result_rule ON allocation_results(allocation_rule_id)
+CREATE INDEX IF NOT EXISTS idx_allocation_results_created_at ON allocation_results(created_at)
+CREATE INDEX IF NOT EXISTS idx_allocation_results_tenant ON allocation_results(tenant_id)
+CREATE UNIQUE INDEX IF NOT EXISTS ux_allocation_results_uid ON allocation_results(uid)
 
 -- Indexes for 领域
 CREATE UNIQUE INDEX IF NOT EXISTS uidx_domains_version_code ON domains(version_id, code)

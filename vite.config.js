@@ -224,6 +224,12 @@ return {
         // Vite 自身产物 (避免 self-watch 触发 reload 循环)
         '**/dist/**',
         '**/node_modules/**',
+        // [PERF 2026-12-29 远程 Linux] inotify 配额(26638)被 .venv/__pycache__ 吃满,
+        //   vite 启动约 7.3k watch 即 ENOSPC 崩溃, fe.log 累计 3142 次重启。
+        //   仓库 node_modules 外 25892 文件, 其中 .venv 11399 / *.pyc 6601。
+        '**/.venv/**',
+        '**/__pycache__/**',
+        '**/test_temp/**',
         '**/.vite/**',
         '**/stats.html',
         // 日志 (高频写入, 不需要 HMR)

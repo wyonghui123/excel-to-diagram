@@ -1063,3 +1063,134 @@ class TestInterceptor:
             ic.before_action(ctx)
         assert e.value.details[0]['rule'] == \
             'item_structure_attribute_requires_model'
+
+
+# ─────────────────────────────────────────────────────────────────────────────
+# Effectivity 子表：R19 守卫 + 拦截器 + 展开/选择上下文贯通
+# ─────────────────────────────────────────────────────────────────────────────
+
+def _add_effectivity_table(conn):
+    conn.execute(
+        'CREATE TABLE item_structure_line_effectivities ('
+        'id INTEGER PRIMARY KEY, line_id INTEGER, effectivity_type TEXT, '
+        'range_from TEXT, range_to TEXT, variant_expr TEXT, seq INTEGER, '
+        'note TEXT)')
+    conn.execute(
+        "INSERT INTO item_structure_line_effectivities "
+        "(id, line_id, effectivity_type, range_from, range_to, seq) "
+        "VALUES (1, 12, 'serial', '1', '10', 1)")
+
+
+class TestEffectivityWiring:
+
+    def test_r19_overlap_and_invalid(self):
+        conn = _new_db()
+        _add_effectivity_table(conn)
+        svc = ItemStructureGuardService(_SqliteDS(conn))
+        with pytest.raises(ItemStructureGuardError) as e:
+            svc.validate_effectivity_write({
+                'line_id': 12, 'effectivity_type': 'serial',
+                'range_from': '5', 'range_to': '20'})
+        assert e.value.rule == 'item_structure_line_effectivity_range_overlap'
+        assert e.value.field_name == 'range_from'
+
+        # 更新自身（exclude_id 排除存量行）不冲突
+        assert svc.validate_effectivity_write({
+            'line_id': 12, 'effectivity_type': 'serial',
+            'range_from': '1', 'range_to': '10'}, exclude_id=1) is None
+        # 相邻不重叠放行
+        assert svc.validate_effectivity_write({
+            'line_id': 12, 'effectivity_type': 'serial',
+            'range_from': '11', 'range_to': None}) is None
+        # 其它类型独立区间
+        assert svc.validate_effectivity_write({
+            'line_id': 12, 'effectivity_type': 'lot',
+            'range_from': 'L1', 'range_to': 'L5'}) is None
+        # 非法类型
+        with pytest.raises(ItemStructureGuardError) as e:
+            svc.validate_effectivity_write({
+                'line_id': 12, 'effectivity_type': 'bogus',
+                'range_from': '1', 'range_to': '2'})
+        assert e.value.rule == 'item_structure_line_effectivity_invalid'
+
+    def test_interceptor_effectivity_write(self):
+        conn = _new_db()
+        _add_effectivity_table(conn)
+        ic = ItemStructureGuardInterceptor()
+        assert ic.should_execute(SimpleNamespace(
+            meta_object=SimpleNamespace(id='item_structure_line_effectivity'),
+            action='crud_create', params={}, old_data={}, object_id=None,
+            data_source=None)) is True
+        assert ic.should_execute(SimpleNamespace(
+            meta_object=SimpleNamespace(id='item_structure_line_effectivity'),
+            action='crud_delete', params={}, old_data={}, object_id=1,
+            data_source=None)) is False
+        ctx = SimpleNamespace(
+            meta_object=SimpleNamespace(id='item_structure_line_effectivity'),
+            action='crud_create',
+            params={'line_id': 12, 'effectivity_type': 'serial',
+                    'range_from': '8', 'range_to': '15'},
+            old_data={}, object_id=None, data_source=_SqliteDS(conn))
+        with pytest.raises(ValidationFailedError) as e:
+            ic.before_action(ctx)
+        assert e.value.details[0]['rule'] == \
+            'item_structure_line_effectivity_range_overlap'
+
+    def test_explode_serial_effectivity_context(self):
+        conn = _new_db()
+        for iid in (1, 3):
+            _add_item(conn, iid)
+        _add_structure(conn, 100, 1, status='active')
+        _add_line(conn, 12, 100, 20, 3, qty_per=3)
+        _add_effectivity_table(conn)
+        svc = ItemStructureExplodeService(_SqliteDS(conn))
+
+        without = svc.explode_structure(100, qty=1, as_of='2026-06-01')
+        assert without['lines'] == []
+        assert any(w['rule'] == 'CONTEXT_MISSING'
+                   and w['effectivity_type'] == 'serial'
+                   and w['line_no'] == 20
+                   for w in without['warnings'])
+
+        matched = svc.explode_structure(
+            100, qty=1, as_of='2026-06-01',
+            effectivity_context={'serial_no': '5'})
+        assert [r['component_item_id'] for r in matched['lines']] == [3]
+        assert not any(w['rule'] == 'CONTEXT_MISSING'
+                       for w in matched['warnings'])
+
+        out_of_range = svc.explode_structure(
+            100, qty=1, as_of='2026-06-01',
+            effectivity_context={'serial_no': '11'})
+        assert out_of_range['lines'] == []
+
+    def test_select_serial_effectivity_context(self):
+        conn = _new_db()
+        _add_item(conn, 1, 'model')
+        _add_item(conn, 10)
+        _add_item(conn, 11)
+        _add_structure(conn, 100, 1)
+        _add_line(conn, 1, 100, 1, 10, qty_per=1)
+        _add_line(conn, 2, 100, 2, 11, qty_per=1)
+        conn.execute(
+            'CREATE TABLE item_structure_line_effectivities ('
+            'id INTEGER PRIMARY KEY, line_id INTEGER, effectivity_type TEXT, '
+            'range_from TEXT, range_to TEXT, variant_expr TEXT, seq INTEGER, '
+            'note TEXT)')
+        conn.execute(
+            "INSERT INTO item_structure_line_effectivities "
+            "(id, line_id, effectivity_type, range_from, range_to, seq) "
+            "VALUES (1, 1, 'serial', '1', '10', 1)")
+        svc = ItemStructureSelectService(_SqliteDS(conn))
+
+        without = svc.select(100)
+        assert [c['component_item_id'] for c in without['components']] == [11]
+        assert any(w['rule'] == 'CONTEXT_MISSING'
+                   and w['effectivity_type'] == 'serial'
+                   for w in without['warnings'])
+
+        matched = svc.select(100, effectivity_context={'serial_no': '3'})
+        assert sorted(c['component_item_id'] for c in matched['components']) \
+            == [10, 11]
+        assert not any(w['rule'] == 'CONTEXT_MISSING'
+                       for w in matched['warnings'])

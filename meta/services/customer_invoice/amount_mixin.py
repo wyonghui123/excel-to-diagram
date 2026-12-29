@@ -9,6 +9,7 @@ from decimal import Decimal
 from typing import Any, Dict, List, Optional
 
 from meta.core.amount_kernel import compute_line
+from meta.core.currency_convert import resolve_currency_meta
 from meta.core.rounding import is_valid_rounding_mode, normalize_decimals, round_amount
 from meta.services.customer_invoice.constants import (
     SOURCE_MANUAL,
@@ -31,20 +32,22 @@ class InvoiceAmountMixin:
     """金额精度/税额/红字行/借项与挂账行。"""
 
     def _currency_decimals(self, currency_id: Any) -> int:
-        """读币种精度（唯一真源 currencies.decimal_places），异常回退 2 位。"""
+        """读币种精度（唯一真源 currencies.decimal_places），异常回退 2 位。
+
+        [WP4/FR-016] 统一走租户作用域 helper `resolve_currency_meta`（返回
+        id/code/decimal_places），不再直写无租户谓词的 raw SQL。
+        """
         if _blank(currency_id):
             return DEFAULT_DECIMALS
         try:
-            rows = self.ds.query(
-                'SELECT decimal_places FROM currencies WHERE id = ?',
-                [currency_id])
+            meta = resolve_currency_meta(self.ds, currency_id)
         except Exception as exc:  # 表缺失/连接异常不得阻断开票
             logger.warning('[customer_invoice] 读取币种精度失败 currency=%s: %s',
                            currency_id, exc)
             return DEFAULT_DECIMALS
-        if not rows:
+        if not meta:
             return DEFAULT_DECIMALS
-        return normalize_decimals(rows[0].get('decimal_places'))
+        return normalize_decimals(meta.get('decimal_places'))
 
     def _tax_rounding_mode(self, tax_code_id: Any) -> str:
         """税码舍入方向（唯一真源 tax_codes.rounding → 字典 rounding_mode）。

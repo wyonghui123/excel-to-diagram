@@ -41,7 +41,7 @@ def _get_db_path(ds=None):
     修复: 直接返回文件路径, 不依赖 datasource (与 EffectiveIntentDAO 一致)
     """
     # 优先: 环境变量 (允许覆盖)
-    env_path = os.environ.get('SQLITE_DB_PATH') or os.environ.get('ARCH_DB_PATH')
+    env_path = get_meta_db_path()
     if env_path and env_path != ':memory:' and os.path.exists(env_path):
         return env_path
     # 默认: meta/architecture.db (与 _get_db_path in intent_resolver.py 一致)

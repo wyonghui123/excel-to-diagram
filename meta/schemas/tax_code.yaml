@@ -299,7 +299,7 @@ fields:
     #   统一口径：精度（位数）唯一真源 = currency.decimal_places；本字段只管**方向**。
     #   本字段的消费方 = sales_order_amount_service 的**税额**舍入
     #   （此前为死字段：税额一律 ROUND_HALF_UP，配了不生效且静默失效）。
-    description: 税额舍入到币种小数位时采用的方式（none / round / ceil / floor）；精度取币种 decimal_places，本字段只管方向
+    description: 税额舍入到币种小数位时采用的方式（none / round / ceil / floor / half_up / half_even / toward_zero / away_from_zero）；精度取币种 decimal_places，本字段只管方向
     enum_values:
       - value: none
         label: 不取整
@@ -318,6 +318,22 @@ fields:
         label: 向下取整
         color: info
         description: 一律向下取整
+      - value: half_up
+        label: 四舍五入（half-up）
+        color: primary
+        description: 标准四舍五入（half-up）
+      - value: half_even
+        label: 银行家舍入（half-even）
+        color: info
+        description: 银行家舍入（half-even，遇 .5 取偶）
+      - value: toward_zero
+        label: 向零截断
+        color: info
+        description: 一律向零截断
+      - value: away_from_zero
+        label: 远离零进位
+        color: warning
+        description: 一律远离零进位
     # [D 2026-10-27] 双轨: 内联 enum_values 作静态回退; value_help 指向平台字典
     #   rounding_mode 作动态真源（先例 party_relation.yaml role）。
     value_help:

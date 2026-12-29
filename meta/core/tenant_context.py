@@ -18,6 +18,10 @@ from contextlib import contextmanager
 from contextvars import ContextVar
 from typing import Any, Dict, Optional
 
+from meta.core.backend_contracts import (
+    ENV_TENANT_GUARD_STRICT,
+    ENV_TENANT_REQUIRE_CONTEXT,
+)
 from meta.core.tenancy import DEFAULT_TENANT_ID, PLATFORM_TENANT_ID
 
 logger = logging.getLogger(__name__)
@@ -99,7 +103,7 @@ def is_guard_strict() -> bool:
     PG profile 默认开启；SQLite 兼容期默认关闭（旧测试/旧库），
     严格模式下探测异常 / 分类错用 / 缺上下文一律 fail-closed。
     """
-    raw = os.environ.get('TENANT_GUARD_STRICT', '0')
+    raw = os.environ.get(ENV_TENANT_GUARD_STRICT, '0')
     return str(raw).strip().lower() not in ('0', 'false', 'off', 'no', '')
 
 
@@ -176,7 +180,7 @@ def _require_context() -> bool:
     """是否强制要求显式租户上下文（``TENANT_REQUIRE_CONTEXT`` 或严格模式）。"""
     if is_guard_strict():
         return True
-    raw = os.environ.get('TENANT_REQUIRE_CONTEXT', '0')
+    raw = os.environ.get(ENV_TENANT_REQUIRE_CONTEXT, '0')
     return str(raw).strip().lower() not in ('0', 'false', 'off', 'no')
 
 

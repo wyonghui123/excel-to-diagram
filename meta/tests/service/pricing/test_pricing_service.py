@@ -272,6 +272,37 @@ class TestReplay:
         assert r["step_results"][1]["amount"] == 0.0
         assert r["state"]["rounded"] == 100.0
 
+    def test_factor_snapshot_persists_trace_strings(self, ds):
+        """FR-010/WP2：新写入明细须带 trace 字符串与舍入轨迹"""
+        _seed(ds)
+        _price(ds, document_type="sales_order", document_id=5001)
+        ex = PricingService(ds).explain("sales_order", 5001)
+        result = ex["results"][0]
+        assert result["legacy_numeric"] is False
+        snap0 = result["details"][0]["factor_snapshot"]
+        assert snap0["amount_trace"] == "100.0"
+        assert snap0["running_net_amount_trace"] == "100.0"
+        assert snap0["lookup_amount_trace"] == "100.0"
+        assert snap0["step_trace"] == []
+        assert result["details"][0]["legacy_numeric"] is False
+        snap1 = result["details"][1]["factor_snapshot"]
+        assert snap1["rounding_trace"][0]["source"] == "params"
+        assert snap1["rounding_trace"][0]["scale"] == 2
+        assert snap1["step_trace"][0]["output"] == "100.00"
+
+    def test_legacy_factor_snapshot_marked_legacy(self, ds):
+        """FR-010/WP2：历史无 trace 键的明细读取时标 legacy_numeric"""
+        _seed(ds)
+        r = _price(ds, document_type="sales_order", document_id=5001)
+        legacy = ('{"valid_on": null, "base": 1.0, '
+                  '"lookup_amount": 100.0, "scales": []}')
+        update(ds, "calc_details", {"result_id": r["result_id"]},
+               factor_snapshot=legacy)
+        ex = PricingService(ds).explain("sales_order", 5001)
+        result = ex["results"][0]
+        assert all(d["legacy_numeric"] for d in result["details"])
+        assert result["legacy_numeric"] is True
+
 
 class TestRecalc:
     """重算语义：旧结果须作废但保留审计（FR-010 / status.invalid）"""

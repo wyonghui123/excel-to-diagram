@@ -175,20 +175,36 @@ CHECKS = {
     ),
     "unregistered-new-test": (
         "high",
-        "新增测试文件未登记 PG 白名单：必须加入 meta/core/db_backends.py 的 "
-        "PG_READY_TEST_FILES（默认，双后端可跑）或 SQLITE_ONLY_TESTS（确需 SQLite 专有写法，"
-        "附 reason + removal_phase），避免新用例落在 --db pg 覆盖之外",
+        "新增测试文件未登记 PG 白名单：必须加入 meta/core/backend_test_registry.py 的 "
+        "TEST_READY_FILES（默认，双后端可跑）或 SQLITE_ONLY_TESTS（确需 SQLite 专有写法，"
+        "附 reason + removal_phase），再运行 scripts/gen_backend_manifests.py --write 生成 manifest，"
+        "避免新用例落在 --db pg 覆盖之外",
     ),
 }
 
 
-def _sqlite_only_pattern_hits(text):
-    """[P1-7] 按 db_backends.SQLITE_ONLY_PATTERNS 扫描文本；每个模式只回报首个命中行。"""
+def _manifest_excluded_patterns():
+    """按已注册后端 manifest 聚合 excluded_patterns（按 id 去重）。"""
+    from meta.core import backend_manifests as _manifests
     from meta.core import db_backends as _db
 
+    patterns = []
+    seen = set()
+    for backend in _db.list_backends():
+        for pattern in _manifests.excluded_patterns(backend):
+            pattern_id = pattern.get("id")
+            if pattern_id in seen:
+                continue
+            seen.add(pattern_id)
+            patterns.append(pattern)
+    return patterns
+
+
+def _sqlite_only_pattern_hits(text):
+    """[P1-7] 按 manifest excluded_patterns 扫描文本；每个模式只回报首个命中行。"""
     results = []
     lines = text.splitlines()
-    for pattern in _db.SQLITE_ONLY_PATTERNS:
+    for pattern in _manifest_excluded_patterns():
         pattern_re = re.compile(pattern["regex"])
         for idx, line in enumerate(lines, 1):
             if pattern_re.search(line):
@@ -901,23 +917,31 @@ def _git_added_files(base):
 
 
 def _registered_test_files():
-    """db_backends 中已登记 PG 就绪 / SQLite-only 的测试文件集合（relpath 与 basename 均可匹配）。"""
+    """已登记 PG 就绪 / excluded_tests 的测试文件集合（relpath 与 basename 均可匹配）。"""
+    from meta.core import backend_manifests as _manifests
     from meta.core import db_backends as _db
 
     registered = set()
-    for entry in list(_db.PG_READY_TEST_FILES) + list(_db.SQLITE_ONLY_TESTS):
-        if isinstance(entry, dict):
-            entry = entry.get("test") or entry.get("file") or entry.get("path") or ""
+    entries = []
+    for backend in _db.list_backends():
+        entries.extend(_manifests.ready_test_files(backend))
+        entries.extend(
+            entry.get("test") or entry.get("file") or entry.get("path") or ""
+            for entry in _manifests.excluded_tests(backend)
+        )
+    for entry in entries:
         if not isinstance(entry, str) or not entry:
             continue
         rel = entry.replace("\\", "/")
-        registered.add(rel)
-        registered.add(Path(rel).name)
+        rel_file = rel.split("::", 1)[0]
+        for candidate in (rel, rel_file):
+            registered.add(candidate)
+            registered.add(Path(candidate).name)
     return registered
 
 
 def _unregistered_new_test_findings(files, base):
-    """新增测试文件必须登记 PG 白名单或 SQLITE_ONLY_TESTS（存量未登记不追溯）。"""
+    """新增测试文件必须登记 PG 白名单或 excluded_tests（存量未登记不追溯）。"""
     added = _git_added_files(base)
     if added is None:
         return []
@@ -931,8 +955,9 @@ def _unregistered_new_test_findings(files, base):
             continue
         findings.append(Finding(
             rel, 1, "unregistered-new-test",
-            "新增测试文件未登记：加入 meta/core/db_backends.py 的 PG_READY_TEST_FILES"
-            "（PG 可运行）或 SQLITE_ONLY_TESTS（SQLite 专有写法，附 reason/removal_phase）"))
+            "新增测试文件未登记：加入 meta/core/backend_test_registry.py 的 TEST_READY_FILES"
+            "（PG 可运行）或 SQLITE_ONLY_TESTS（SQLite 专有写法，附 reason/removal_phase），"
+            "再运行 scripts/gen_backend_manifests.py --write 生成 manifest"))
     return findings
 
 
@@ -1470,7 +1495,7 @@ def main(argv=None):
                         help="只扫相对 BASE（默认 HEAD，即未提交改动）有变更的测试文件；"
                              "配合 --baseline 实现「改动文件内不得新增问题」，供 pre-commit 用")
     parser.add_argument("--sqlite-patterns", action="store_true",
-                        help="[P1-7] 非 SQLite 后端模式 lint：按 db_backends.SQLITE_ONLY_PATTERNS "
+                        help="[P1-7] 非 SQLite 后端模式 lint：按 manifest excluded_patterns "
                              "检出 sqlite3 直连/PRAGMA/sqlite_master/AUTOINCREMENT/datetime('now') 等"
                              "（TEST_DB_BACKEND 为非 sqlite 时默认开启）")
     args = parser.parse_args(argv)
@@ -1489,7 +1514,8 @@ def main(argv=None):
             total = len(files)
             files = [p for p in files if p.resolve() in changed]
             print(f"[changed] 相对 {args.changed} 有改动：{len(files)}/{total} 个测试文件")
-    env_backend = os.environ.get("TEST_DB_BACKEND", "").strip().lower()
+    from meta.core.backend_contracts import ENV_TEST_BACKEND
+    env_backend = os.environ.get(ENV_TEST_BACKEND, "").strip().lower()
     sqlite_patterns = args.sqlite_patterns or env_backend not in ("", "sqlite")
     findings, file_count, test_count = scan(
         files, strict=args.strict, sqlite_patterns=sqlite_patterns)

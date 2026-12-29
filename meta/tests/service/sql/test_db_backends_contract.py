@@ -16,12 +16,18 @@
 
 from __future__ import annotations
 
+import ast
+import contextlib
 import dataclasses
+import datetime
+import os
+import sys
 from pathlib import Path
-from types import MappingProxyType
+from types import MappingProxyType, ModuleType, SimpleNamespace
 
 import pytest
 
+from meta.core import backend_manifests as manifests
 from meta.core import db_backends as db
 from meta.core import pg_rls
 
@@ -222,17 +228,31 @@ def test_dialect_diffs_bounded_and_each_has_real_dual_backend_test():
     for entry in db.DIALECT_DIFFS:
         for key in ("id", "sqlite", "pg", "impl", "tests"):
             assert entry.get(key), "DIALECT_DIFFS[%s] 缺少 %s" % (entry.get("id"), key)
-        impl_file = entry["impl"].split("::", 1)[0]
-        assert (REPO_ROOT / impl_file).is_file(), "impl 文件不存在: %s" % impl_file
+        resolved = db.resolve_dialect_diff_impl(entry["impl"])
+        assert resolved.key == entry["impl"]
+        assert resolved.backend in db.BACKEND_PROFILES
+        assert resolved.kind in ("strategy", "boundary")
+        if resolved.kind == "strategy":
+            assert callable(resolved.handler), (
+                "DIALECT_DIFFS[%s] impl 未解析到可调用策略方法: %s"
+                % (entry["id"], entry["impl"])
+            )
         assert entry["tests"], "DIALECT_DIFFS[%s] 未映射测试" % entry["id"]
         for nodeid in entry["tests"]:
             path_part, _, func_part = nodeid.partition("::")
             assert func_part, "测试 nodeid 缺少函数名: %s" % nodeid
             test_file = REPO_ROOT / path_part
             assert test_file.is_file(), "映射测试文件不存在: %s" % path_part
-            assert ("def %s(" % func_part) in test_file.read_text(encoding="utf-8"), (
-                "映射测试函数不存在: %s" % nodeid
+            tree = ast.parse(
+                test_file.read_text(encoding="utf-8"), filename=str(test_file)
             )
+            test_names = {
+                node.name
+                for node in ast.walk(tree)
+                if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef))
+            }
+            func_name = func_part.split("::")[-1].split("[", 1)[0]
+            assert func_name in test_names, "映射测试函数不存在: %s" % nodeid
 
 
 def test_test_compat_objects_registry():
@@ -266,18 +286,50 @@ def test_backend_specific_module_allowlist_structure():
 
 
 def test_pg_ready_test_files_registry_points_to_existing_files():
-    assert db.PG_READY_TEST_FILES, "PG 就绪套件白名单不能为空"
-    assert len(db.PG_READY_TEST_FILES) == len(set(db.PG_READY_TEST_FILES))
-    for rel in db.PG_READY_TEST_FILES:
+    manifest = manifests.load_manifest(db.BACKEND_PG)
+    ready_entries = manifest["ready_test_files"]
+    assert ready_entries, "PG 就绪套件 manifest 清单不能为空"
+    ready_paths = [entry["path"] for entry in ready_entries]
+    assert len(ready_paths) == len(set(ready_paths))
+    assert set(ready_paths) == set(db.PG_READY_TEST_FILES)
+    for entry in ready_entries:
+        rel = entry["path"]
         assert rel.endswith(".py") and not rel.startswith("/"), rel
         assert (REPO_ROOT / rel).is_file(), "PG 就绪套件不存在: %s" % rel
+        for field in ("reason", "owner", "removal_phase"):
+            assert isinstance(entry.get(field), str) and entry[field].strip(), (
+                "PG 就绪套件条目缺少元数据 %s: %s" % (field, rel)
+            )
     # G1 门禁三套核心租户测试必须在白名单内
     for core in (
         "meta/tests/service/tenant/test_tenant_core_all.py",
         "meta/tests/service/tenant/test_tenant_isolation.py",
         "meta/tests/service/tenant/test_tenant_cross_tenant_boundary.py",
     ):
-        assert core in db.PG_READY_TEST_FILES
+        assert core in ready_paths
+        assert manifests.is_ready(db.BACKEND_PG, core)
+
+
+def test_manifest_matches_legacy_registry_views():
+    manifest = manifests.load_manifest(db.BACKEND_PG)
+    assert set(manifests.ready_test_files(db.BACKEND_PG)) == set(db.PG_READY_TEST_FILES)
+    assert manifests.ready_test_files(db.BACKEND_SQLITE) == ()
+    assert len(manifest["excluded_tests"]) == len(db.SQLITE_ONLY_TESTS)
+    assert len(manifest["excluded_scaffolds"]) == len(db.SQLITE_ONLY_SCAFFOLDS)
+    assert len(manifest["excluded_patterns"]) == len(db.SQLITE_ONLY_PATTERNS)
+    assert {entry["name"] for entry in manifest["compat_objects"]} == {
+        obj["name"]
+        for obj in db.TEST_COMPAT_OBJECTS
+        if obj.get("backend") in (None, db.BACKEND_PG)
+    }
+    assert {entry["id"] for entry in manifest["dialect_diffs"]} == {
+        entry["id"] for entry in db.DIALECT_DIFFS
+    }
+    assert {entry["path"] for entry in manifest["ci_core_test_files"]} == set(
+        manifests.ci_core_test_files(db.BACKEND_PG)
+    )
+    assert manifests.scope_mode(db.BACKEND_PG) == "allowlist"
+    assert manifests.scope_mode(db.BACKEND_SQLITE) == "all"
 
 
 # --------------------------------------------------------------------------
@@ -452,9 +504,47 @@ def test_p1_release_verifier_and_ops_common_lib_present():
 def test_p1_ci_pg_compat_strict_observer_job_configured():
     workflow = (REPO_ROOT / ".github/workflows/tests.yml").read_text(encoding="utf-8")
     assert "backend-pg-strict:" in workflow
+
+    plan_marker = "# [STRICT-CONVERSION-PLAN]"
+    assert plan_marker in workflow
+    plan_block = workflow[workflow.index(plan_marker):workflow.index("backend-pg-strict:")]
+    for token in (
+        "owner: platform-core",
+        "status: observer",
+        "created: 2026-12-28",
+        "target_milestone: Phase 4 / G4",
+        "review_due: 2027-03-31",
+        "dependencies:",
+    ):
+        assert token in plan_block, token
+    for dependency in (
+        "TEST_COMPAT_OBJECTS cleared",
+        "SQLite-only skipped core tests cleared",
+        "PG core/extended suites stable for N consecutive runs",
+        "runtime import tests = 0 and test env leaks = 0",
+        "DDL / migration / ops / provider gates all green",
+    ):
+        assert dependency in plan_block, dependency
+
     block = workflow[workflow.index("backend-pg-strict:"):]
     assert "continue-on-error: true" in block
     assert "PG_TEST_COMPAT: '0'" in block
+    assert "needs: backend-matrix" in block
+    assert "TEST_DB_BACKEND: ${{ matrix.backend }}" in block
+    assert "pytest ${{ matrix.test_files }} -q --tb=short" in block
+    assert "Strict observer result summary" in block
+    assert "if: always()" in block
+    assert "$GITHUB_STEP_SUMMARY" in block
+    assert "steps.strict_tests.outcome" in block
+
+    review_due = datetime.date.fromisoformat(
+        plan_block.split("review_due:", 1)[1].strip().split()[0]
+    )
+    if datetime.date.today() > review_due and "continue-on-error: true" in block:
+        pytest.fail(
+            "strict observer 转正计划已到期(%s)，仍需继续观察请更新 review_due "
+            "并说明原因，否则移除 continue-on-error 转为阻塞门禁" % review_due
+        )
 
 
 def test_p1_sync_integration_db_is_backend_aware():
@@ -462,3 +552,472 @@ def test_p1_sync_integration_db_is_backend_aware():
     assert "validate_deploy_topology.py" in text
     assert "print-backend" in text
     assert "pg_restore" in text
+
+
+# --------------------------------------------------------------------------
+# [Phase 1.6 WP2.4] Provider 解析 / profile 校验 / 注册
+# --------------------------------------------------------------------------
+
+def _fake_profile(base_name, **overrides):
+    base = db.BACKEND_PROFILES[base_name]
+    values = dict(name="fake", status=db.STATUS_RETIRED, providers=MappingProxyType({}))
+    values.update(overrides)
+    return dataclasses.replace(base, **values)
+
+
+def _install_fake_backend(monkeypatch, profile):
+    registry = dict(db.BACKEND_PROFILES)
+    registry[profile.name] = profile
+    monkeypatch.setattr(db, "BACKEND_PROFILES", MappingProxyType(registry))
+    db.clear_provider_cache()
+
+
+def test_resolve_provider_lazy_loads_caches_and_is_fail_closed(monkeypatch):
+    calls = []
+
+    def factory():
+        calls.append(1)
+        return object()
+
+    module = ModuleType("_fake_provider_mod")
+    module.make = factory
+    monkeypatch.setitem(sys.modules, "_fake_provider_mod", module)
+    _install_fake_backend(
+        monkeypatch,
+        _fake_profile(
+            db.BACKEND_SQLITE,
+            providers=MappingProxyType({
+                "dialect_strategy": "_fake_provider_mod:make",
+                "schema_ddl": "_fake_provider_mod:missing_attr",
+                "migration": "_fake_provider_mod:not_callable",
+                "isolation": "_fake_provider_mod:explode",
+            }),
+        ),
+    )
+    module.not_callable = 123
+
+    def explode():
+        raise RuntimeError("boom")
+
+    module.explode = explode
+    try:
+        first = db.resolve_provider("fake", "dialect_strategy")
+        second = db.resolve_provider("fake", "dialect_strategy")
+        assert first is second
+        assert len(calls) == 1
+
+        with pytest.raises(db.BackendProviderMissingError, match="未知 provider 类型"):
+            db.resolve_provider("fake", "bogus")
+        with pytest.raises(db.BackendProviderMissingError, match="未声明"):
+            db.resolve_provider("fake", "runtime")
+        with pytest.raises(db.BackendProviderMissingError, match="工厂缺失"):
+            db.resolve_provider("fake", "schema_ddl")
+        with pytest.raises(db.BackendProviderMissingError, match="不可调用"):
+            db.resolve_provider("fake", "migration")
+        with pytest.raises(db.BackendProviderMissingError, match="加载失败"):
+            db.resolve_provider("fake", "isolation")
+    finally:
+        db.clear_provider_cache()
+
+
+def test_resolve_provider_rejects_cycle(monkeypatch):
+    module = ModuleType("_fake_cycle_mod")
+
+    def recurse():
+        return db.resolve_provider("fake", "dialect_strategy")
+
+    module.recurse = recurse
+    monkeypatch.setitem(sys.modules, "_fake_cycle_mod", module)
+    _install_fake_backend(
+        monkeypatch,
+        _fake_profile(
+            db.BACKEND_SQLITE,
+            providers=MappingProxyType({
+                "dialect_strategy": "_fake_cycle_mod:recurse",
+            }),
+        ),
+    )
+    try:
+        with pytest.raises(db.BackendConfigError, match="循环"):
+            db.resolve_provider("fake", "dialect_strategy")
+    finally:
+        db.clear_provider_cache()
+
+
+def test_validate_profile_provider_requirements_by_status():
+    # supported 缺 provider 声明 -> 能力不满足
+    supported_missing = _fake_profile(
+        db.BACKEND_PG, name="pg_fake_supported", status=db.STATUS_SUPPORTED,
+        providers=MappingProxyType({}),
+    )
+    with pytest.raises(db.BackendCapabilityError, match="缺少必需 provider"):
+        db.validate_profile(supported_missing)
+
+    # retired 缺 provider 声明同样拒绝
+    retired_missing = _fake_profile(
+        db.BACKEND_SQLITE, name="sqlite_fake_retired", status=db.STATUS_RETIRED,
+        providers=MappingProxyType({}),
+    )
+    with pytest.raises(db.BackendCapabilityError, match="缺少必需 provider"):
+        db.validate_profile(retired_missing)
+
+    # experimental 缺 dialect_strategy/test 且无 capability_notes -> 拒绝
+    experimental_missing = _fake_profile(
+        db.BACKEND_SQLITE, name="exp_fake", status=db.STATUS_EXPERIMENTAL,
+        providers=MappingProxyType({}),
+        capability_notes=MappingProxyType({}),
+    )
+    with pytest.raises(db.BackendCapabilityError, match="实验后端"):
+        db.validate_profile(experimental_missing)
+
+    # experimental 在 capability_notes 显式声明缺项 -> 通过
+    experimental_declared = _fake_profile(
+        db.BACKEND_SQLITE, name="exp_fake_ok", status=db.STATUS_EXPERIMENTAL,
+        providers=MappingProxyType({}),
+        capability_notes=MappingProxyType({
+            "dialect_strategy": "尚未实现",
+            "test": "尚未实现",
+        }),
+    )
+    db.validate_profile(experimental_declared)
+
+    # 未知 provider 类型 -> 配置错误
+    unknown_kind = _fake_profile(
+        db.BACKEND_SQLITE, name="unknown_kind_fake", status=db.STATUS_EXPERIMENTAL,
+        providers=MappingProxyType({"bogus": "_fake_provider_mod:make"}),
+        capability_notes=MappingProxyType({
+            "dialect_strategy": "尚未实现",
+            "test": "尚未实现",
+        }),
+    )
+    with pytest.raises(db.BackendConfigError, match="未知 provider 类型"):
+        db.validate_profile(unknown_kind)
+
+
+def test_register_profile_rejects_duplicate_and_allows_explicit_override(monkeypatch):
+    original = dict(db.BACKEND_PROFILES)
+    monkeypatch.setattr(db, "BACKEND_PROFILES", MappingProxyType(original))
+    sqlite_profile = original[db.BACKEND_SQLITE]
+    try:
+        with pytest.raises(db.BackendConfigError, match="重复注册"):
+            db.register_profile(sqlite_profile)
+        replacement = dataclasses.replace(
+            sqlite_profile, capability_notes=MappingProxyType({"note": "override"}),
+        )
+        db.register_profile(replacement, allow_override=True)
+        assert db.BACKEND_PROFILES[db.BACKEND_SQLITE] is replacement
+    finally:
+        db.clear_provider_cache()
+
+
+def test_allowed_dsn_env_names_derived_from_profiles(monkeypatch):
+    names = db.allowed_dsn_env_names()
+    assert "PG_DSN" in names
+    for role_env in ("META_MIGRATOR_DSN", "META_APP_DSN", "META_OPS_DSN"):
+        assert role_env in names
+    assert "PG_TEST_DSN" not in names
+    assert "SQLITE_DB_PATH" not in names
+
+    custom = _fake_profile(
+        db.BACKEND_SQLITE,
+        name="custom_dsn",
+        status=db.STATUS_RETIRED,
+        dsn_env="CUSTOM_DSN",
+        env_constants=MappingProxyType({"role_dsn:worker": "CUSTOM_WORKER_DSN"}),
+        providers=db.BACKEND_PROFILES[db.BACKEND_SQLITE].providers,
+    )
+    registry = dict(db.BACKEND_PROFILES)
+    registry["custom_dsn"] = custom
+    monkeypatch.setattr(db, "BACKEND_PROFILES", MappingProxyType(registry))
+    try:
+        derived = db.allowed_dsn_env_names()
+        assert "CUSTOM_DSN" in derived
+        assert "CUSTOM_WORKER_DSN" in derived
+    finally:
+        db.clear_provider_cache()
+
+
+def test_schema_snapshot_path_resolves_per_backend():
+    assert db.schema_snapshot_path("sqlite").name == "generated_schema.sql"
+    assert db.schema_snapshot_path("pg").name == "generated_schema_pg.sql"
+    assert db.schema_snapshot_path("pg").is_file()
+    with pytest.raises(db.BackendConfigError):
+        db.schema_snapshot_path("unknown_backend")
+
+
+# --------------------------------------------------------------------------
+# [Phase 1.6 WP2.5] PG 常量/默认值经 profile 单一真源消费
+# --------------------------------------------------------------------------
+
+def test_pg_role_dsn_env_constants_match_profile():
+    from meta.core.backend_profiles import pg as pg_profile
+
+    profile = db.BACKEND_PROFILES[db.BACKEND_PG]
+    assert profile.env_constants["role_dsn:" + pg_rls.ROLE_MIGRATOR] == "META_MIGRATOR_DSN"
+    assert profile.env_constants["role_dsn:" + pg_rls.ROLE_APP] == "META_APP_DSN"
+    assert profile.env_constants["role_dsn:" + pg_rls.ROLE_OPS] == "META_OPS_DSN"
+    assert profile.env_constants["runtime_dsn"] == "PG_DSN"
+    assert dict(profile.env_constants) == dict(pg_profile.ENV_CONSTANTS)
+    assert pg_profile.PROFILE.env_constants == profile.env_constants
+
+
+def test_sql_data_source_tenant_rewrite_mode_defaults_from_pg_profile(monkeypatch):
+    from meta.core import sql_adapters
+
+    monkeypatch.delenv(db.ENV_TENANT_SQL_REWRITE, raising=False)
+    assert sql_adapters.SQLDataSource._tenant_sql_rewrite_mode() == "shadow"
+    monkeypatch.setenv(db.ENV_TENANT_SQL_REWRITE, "ENFORCE")
+    assert sql_adapters.SQLDataSource._tenant_sql_rewrite_mode() == "enforce"
+
+    monkeypatch.delenv(db.ENV_TENANT_SQL_REWRITE, raising=False)
+    patched = dataclasses.replace(
+        sql_adapters._PG_PROFILE,
+        env_defaults=MappingProxyType({db.ENV_TENANT_SQL_REWRITE: "off"}),
+    )
+    monkeypatch.setattr(sql_adapters, "_PG_PROFILE", patched)
+    assert sql_adapters.SQLDataSource._tenant_sql_rewrite_mode() == "off"
+
+
+def test_db_backends_facade_reexports_legacy_names():
+    assert db.MIN_PG_VERSION == pg_rls.MIN_PG_VERSION
+    assert db.ROLE_APP == pg_rls.ROLE_APP
+    assert db.ROLE_MIGRATOR == pg_rls.ROLE_MIGRATOR
+    assert db.ROLE_OPS == pg_rls.ROLE_OPS
+    assert db._mask_dsn("postgresql://u:secret@h:5432/db") == (
+        "postgresql://u:***@h:5432/db"
+    )
+    assert callable(db.pg_profile_defaults)
+    assert hasattr(db, "TEST_COMPAT_OBJECTS")
+    assert hasattr(db, "PG_INCOMPATIBLE_SQL_PATTERNS")
+
+
+# --------------------------------------------------------------------------
+# [Phase 1.6 WP3] 运行时覆盖钩子 / 适配器工厂 / dialect 派生 / provider 声明
+# --------------------------------------------------------------------------
+
+@contextlib.contextmanager
+def _without_runtime_override():
+    previous = db.get_runtime_override()
+    db.clear_runtime_override()
+    try:
+        yield
+    finally:
+        db.clear_runtime_override()
+        if previous is not None:
+            db.register_runtime_override(previous, allow_override=True)
+
+
+def test_runtime_override_hook_contract_and_routing(monkeypatch):
+    from meta.core import datasource
+
+    calls = []
+    sentinel = object()
+
+    class _Hook:
+        def __init__(self, active=True):
+            self._active = active
+
+        def active(self):
+            return self._active
+
+        def create_data_source(self, backend, db_path=None):
+            calls.append((backend, db_path))
+            return sentinel
+
+    with _without_runtime_override():
+        assert db.get_runtime_override() is None
+        assert db.is_runtime_override_active() is False
+        with pytest.raises(db.BackendConfigError, match='不能为空'):
+            db.register_runtime_override(None)
+        with pytest.raises(db.BackendConfigError, match='必须实现'):
+            db.register_runtime_override(object())
+
+        hook = _Hook(active=True)
+        db.register_runtime_override(hook)
+        assert isinstance(hook, db.RuntimeTestHook)
+        assert db.get_runtime_override() is hook
+        monkeypatch.setenv(db.ENV_TEST_BACKEND, db.BACKEND_SQLITE)
+        assert db.is_runtime_override_active() is True
+        assert datasource.create_runtime_data_source(db_path='probe.db') is sentinel
+        assert calls == [(db.BACKEND_SQLITE, 'probe.db')]
+
+        with pytest.raises(db.BackendConfigError, match='已注册'):
+            db.register_runtime_override(_Hook())
+        replacement = _Hook(active=False)
+        db.register_runtime_override(replacement, allow_override=True)
+        assert db.get_runtime_override() is replacement
+        assert db.is_runtime_override_active() is False
+
+
+def test_preflight_fails_when_test_env_set_without_runtime_hook(monkeypatch):
+    from meta.tests import test_db_support as tds
+
+    monkeypatch.setenv(db.ENV_TEST_BACKEND, db.BACKEND_SQLITE)
+    with _without_runtime_override():
+        with pytest.raises(RuntimeError, match='未注册运行时覆盖钩子'):
+            tds.preflight()
+
+
+def test_create_runtime_data_source_production_path_uses_adapter_registry(monkeypatch):
+    from meta.core import datasource
+
+    created = []
+    fake_ds = SimpleNamespace(dialect=db.BACKEND_SQLITE)
+
+    def factory(db_path=None):
+        created.append(db_path)
+        return fake_ds
+
+    factories = dict(db._ADAPTER_FACTORIES)
+    factories[db.BACKEND_SQLITE] = factory
+    monkeypatch.setattr(db, '_ADAPTER_FACTORIES', factories)
+    monkeypatch.setenv(db.ENV_RUNTIME_BACKEND, db.BACKEND_SQLITE)
+    monkeypatch.delenv(db.ENV_TEST_BACKEND, raising=False)
+
+    with _without_runtime_override():
+        assert datasource.create_runtime_data_source(db_path='probe.db') is fake_ds
+        assert created == ['probe.db']
+        monkeypatch.setenv(db.ENV_RUNTIME_BACKEND, 'oracle')
+        with pytest.raises(db.BackendConfigError):
+            datasource.create_runtime_data_source()
+
+
+def test_create_runtime_data_source_forces_profile_env_and_asserts_dialect(monkeypatch):
+    from meta.core import datasource
+
+    fake_pg_ds = SimpleNamespace(dialect='postgresql')
+    factories = dict(db._ADAPTER_FACTORIES)
+    factories[db.BACKEND_PG] = lambda db_path=None: fake_pg_ds
+    monkeypatch.setattr(db, '_ADAPTER_FACTORIES', factories)
+    monkeypatch.setenv(db.ENV_RUNTIME_BACKEND, db.BACKEND_PG)
+    monkeypatch.setenv(db.ENV_TENANT_SQL_REWRITE, 'off')
+    monkeypatch.setenv(db.ENV_TENANT_REQUIRE_CONTEXT, '0')
+
+    with _without_runtime_override():
+        assert datasource.create_runtime_data_source() is fake_pg_ds
+        assert os.environ[db.ENV_TENANT_SQL_REWRITE] == 'shadow'
+        assert os.environ[db.ENV_TENANT_REQUIRE_CONTEXT] == '1'
+
+        factories[db.BACKEND_PG] = lambda db_path=None: SimpleNamespace(dialect='sqlite')
+        with pytest.raises(db.BackendConfigError, match='断言失败'):
+            datasource.create_runtime_data_source()
+
+
+def test_adapter_registry_fail_closed_and_override(monkeypatch):
+    assert db.list_adapters() == (db.BACKEND_PG, db.BACKEND_SQLITE)
+    for backend in db.list_adapters():
+        assert callable(db.get_adapter(backend))
+    with pytest.raises(db.BackendConfigError):
+        db.get_adapter('oracle')
+    with pytest.raises(db.BackendConfigError):
+        db.register_adapter('oracle', lambda db_path=None: None)
+
+    factories = dict(db._ADAPTER_FACTORIES)
+    monkeypatch.setattr(db, '_ADAPTER_FACTORIES', factories)
+    calls = []
+
+    def fake_factory(db_path=None):
+        calls.append(db_path)
+        return 'ds'
+
+    with pytest.raises(db.BackendConfigError, match='重复注册'):
+        db.register_adapter(db.BACKEND_SQLITE, fake_factory)
+    with pytest.raises(db.BackendConfigError, match='可调用'):
+        db.register_adapter(db.BACKEND_SQLITE, 123, allow_override=True)
+    db.register_adapter(db.BACKEND_SQLITE, fake_factory, allow_override=True)
+    assert db.get_adapter(db.BACKEND_SQLITE) is fake_factory
+    assert db.get_adapter(db.BACKEND_SQLITE)(db_path='p') == 'ds'
+    assert calls == ['p']
+
+    custom = _fake_profile(db.BACKEND_SQLITE, name='noadapter')
+    registry = dict(db.BACKEND_PROFILES)
+    registry['noadapter'] = custom
+    monkeypatch.setattr(db, 'BACKEND_PROFILES', MappingProxyType(registry))
+    with pytest.raises(db.BackendProviderMissingError, match='未注册适配器工厂'):
+        db.get_adapter('noadapter')
+
+
+def test_fake_backend_created_via_adapter_factory(monkeypatch):
+    from meta.core import datasource
+
+    fake_profile = _fake_profile(
+        db.BACKEND_SQLITE,
+        name='fakedb',
+        status=db.STATUS_RETIRED,
+        providers=db.BACKEND_PROFILES[db.BACKEND_SQLITE].providers,
+        dialects=('fakedb',),
+    )
+    registry = dict(db.BACKEND_PROFILES)
+    registry['fakedb'] = fake_profile
+    monkeypatch.setattr(db, 'BACKEND_PROFILES', MappingProxyType(registry))
+    factories = dict(db._ADAPTER_FACTORIES)
+    monkeypatch.setattr(db, '_ADAPTER_FACTORIES', factories)
+    fake_ds = SimpleNamespace(dialect='fakedb')
+    db.register_adapter('fakedb', lambda db_path=None: fake_ds)
+    monkeypatch.setenv(db.ENV_RUNTIME_BACKEND, 'fakedb')
+
+    with _without_runtime_override():
+        assert datasource.create_runtime_data_source() is fake_ds
+        assert db.resolve_backend_for_dialect('fakedb') == 'fakedb'
+
+
+def test_dialect_mapping_derived_from_profiles_and_conflict_detected(monkeypatch):
+    mapping = db.dialect_to_backend_map()
+    assert dict(mapping) == {
+        'postgresql': 'pg',
+        'postgres': 'pg',
+        'pg': 'pg',
+        'sqlite': 'sqlite',
+        'sqlite3': 'sqlite',
+    }
+    assert db.resolve_backend_for_dialect(' PostgreSQL ') == db.BACKEND_PG
+    assert db.resolve_backend_for_dialect('SQLite3') == db.BACKEND_SQLITE
+    assert db.resolve_backend_for_dialect('mysql') is None
+    assert db.resolve_backend_for_dialect(None) is None
+    assert db.resolve_backend_for_dialect('') is None
+
+    from meta.core import datasource
+    assert datasource._dialect_to_backend_map() == dict(mapping)
+
+    conflict = _fake_profile(
+        db.BACKEND_SQLITE,
+        name=db.BACKEND_SQLITE,
+        dialects=('postgresql',),
+    )
+    registry = dict(db.BACKEND_PROFILES)
+    registry[db.BACKEND_SQLITE] = conflict
+    monkeypatch.setattr(db, 'BACKEND_PROFILES', MappingProxyType(registry))
+    with pytest.raises(db.BackendConfigError, match='同时被后端'):
+        db.dialect_to_backend_map()
+
+
+def test_profiles_declare_required_providers_and_test_provider_capabilities():
+    assert db.REQUIRED_PROVIDER_KINDS == db.PROVIDER_KINDS[:6]
+    for name in (db.BACKEND_PG, db.BACKEND_SQLITE):
+        profile = db.get_profile(name)
+        assert profile.dialects, name
+        for kind in db.REQUIRED_PROVIDER_KINDS:
+            ref = profile.providers.get(kind)
+            assert isinstance(ref, str) and ':' in ref, (name, kind, ref)
+            module_name, _, attr_name = ref.partition(':')
+            assert module_name.startswith('meta.core.'), (name, kind, ref)
+            assert attr_name == 'create_provider', (name, kind, ref)
+
+    from meta.tests import test_db_support as tds
+    from meta.tests import pg_test_provider
+
+    for method in (
+        'preflight',
+        'make_ds',
+        'make_seed',
+        'clone_seed',
+        'cleanup_all',
+        'cleanup_case_state',
+        'prepare_test_backend',
+    ):
+        assert callable(getattr(tds.BackendTestProvider, method, None)), method
+    sqlite_provider = tds.get_provider(db.BACKEND_SQLITE)
+    assert callable(getattr(sqlite_provider, 'app_data_source', None))
+    assert callable(getattr(sqlite_provider, 'app_scope_key', None))
+    assert pg_test_provider.platform_sqlite_redirect_enabled() is True
+    assert callable(pg_test_provider.active_data_source)

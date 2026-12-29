@@ -17,7 +17,7 @@
 
 [T2 前提 · 纯函数]
   零外部依赖：不查库、不读 BO、不依赖 order_line、不依赖主数据。
-  输入 = 过程定义（list[dict]）+ 单据行上下文（dict）+ 基数（float）。
+  输入 = 过程定义（list[dict]）+ 单据行上下文（dict）+ 基数（Decimal/数值）。
   输出 = 内存结果对象（可回放，供 FR-010 落 calc_detail）。
 
 [FR-006 互斥校验]
@@ -30,11 +30,32 @@
   `rate_type.rounding`（此前该字段是死字段，与文档声称不符）。
   依据: docs/superpowers/specs/2026-10-27-sales-order-business-type-and-rounding-spec.md
         FR-006 / NFR-001
+
+[WP2 2026-12-28 · Spec FR-008 / FR-009 / ADR-08]
+  - 上下文 / 结果 / 全部算子 / `_safe_eval` 统一 Decimal，步骤间禁止 float()；
+  - `round` 算子实现模式优先级（params > rate_type > pricing_period > 严格默认
+    half_up）与 trace（input/output/scale/mode/source）；
+  - 兼容期（AMOUNT_ROUNDING_STRICT=0）缺省模式保持旧行为（数值不变，含 10.005），
+    严格模式（AMOUNT_ROUNDING_STRICT=1）按优先级取值，不静默跳过。
 """
 from dataclasses import dataclass, field
+from decimal import Decimal
 from typing import Any, Callable, Dict, List, Optional, Tuple
 
-from meta.core.rounding import ROUNDING_MODES, is_valid_rounding_mode
+from meta.core.amount_types import (
+    parse_decimal,
+    resolve_amount_flags,
+    to_trace_string,
+)
+from meta.core.rounding import (
+    canonical_mode,
+    is_valid_rounding_mode,
+    round_by_mode,
+    ROUNDING_MODES,
+)
+from meta.core.rate_record_match import ScaleConfigError, evaluate_scale_tiers
+
+_DECIMAL_ZERO = Decimal("0")
 
 # 计算基来源（FR-006 轴① · 通用化轴①）
 BASE_PRICING_QUANTITY = "pricing_quantity"   # 定价数量（默认）
@@ -65,6 +86,32 @@ class CalculationError(Exception):
 
 
 # ---------------------------------------------------------------------------
+# Decimal 归一辅助（兼容旧 float/int/str 配置输入，禁止 bool/非有限值）
+# ---------------------------------------------------------------------------
+def _to_decimal(value: Any, *, field: str = "calc",
+                default: Optional[Decimal] = None) -> Decimal:
+    """把算子上下文/参数值归一为有限 Decimal。
+
+    - bool 拒绝（避免 True 被当作 1 参与金额计算）；
+    - None / 空白字符串 → `default`（缺省 Decimal("0")）；
+    - 其余经 `amount_types.parse_decimal` 严格解析，非有限/非法抛
+      `CalculationError`。
+    """
+    if isinstance(value, bool):
+        raise CalculationError(f"{field} 非数值：{value!r}")
+    if value is None or (isinstance(value, str) and not value.strip()):
+        return _DECIMAL_ZERO if default is None else default
+    if isinstance(value, Decimal):
+        if not value.is_finite():
+            raise CalculationError(f"{field} 非有限数值：{value!r}")
+        return value
+    try:
+        return parse_decimal(value, field=field)
+    except Exception as exc:
+        raise CalculationError(f"{field} 无法解析为数值：{value!r}") from exc
+
+
+# ---------------------------------------------------------------------------
 # 算子上下文 / 结果
 # ---------------------------------------------------------------------------
 @dataclass
@@ -73,49 +120,66 @@ class StepContext:
 
     `state` 是**跨步骤共享的中间结果**（对标 Oracle Pricing Algorithm
     逐步更新的内存 SDO）。算子只能通过它读写，不碰外部。
+
+    `rounding_strict` 来自 `amount_types.resolve_amount_flags()`（集中开关），
+    供 `round` 算子决定缺省模式行为（兼容 legacy-none / 严格 half_up）。
     """
 
     state: Dict[str, Any] = field(default_factory=dict)
-    base: float = 0.0
-    running_net_amount: float = 0.0
+    base: Decimal = _DECIMAL_ZERO
+    running_net_amount: Decimal = _DECIMAL_ZERO
     trace: List[Dict[str, Any]] = field(default_factory=list)
+    rounding_strict: bool = False
+    current_seq: Optional[int] = None
+    current_element_type: Optional[str] = None
+
+    def __post_init__(self) -> None:
+        self.base = _to_decimal(self.base, field="base")
+        self.running_net_amount = _to_decimal(
+            self.running_net_amount, field="running_net_amount")
 
 
 @dataclass
 class StepResult:
-    """单步结果（可回放一条，对标 calc_detail 的一行）。"""
+    """单步结果（可回放一条，对标 calc_detail 的一行）。
+
+    金额内部保留 Decimal；`to_dict()` 输出 trace 字符串，保证持久化/JSON
+    序列化不丢精度（由编排层在 API 出口统一转 float 兼容）。
+    """
 
     seq: int
     element_type: str
     rate_type: Optional[str]
-    amount: float = 0.0
-    running_net_amount: float = 0.0
+    amount: Decimal = _DECIMAL_ZERO
+    running_net_amount: Decimal = _DECIMAL_ZERO
     subtotal_key: Optional[str] = None
     skip_running_price: bool = False
     skipped: bool = False
     skip_reason: Optional[str] = None
+    trace: List[Dict[str, Any]] = field(default_factory=list)
 
     def to_dict(self) -> Dict[str, Any]:
         return {
             "seq": self.seq,
             "element_type": self.element_type,
             "rate_type": self.rate_type,
-            "amount": self.amount,
-            "running_net_amount": self.running_net_amount,
+            "amount": to_trace_string(self.amount),
+            "running_net_amount": to_trace_string(self.running_net_amount),
             "subtotal_key": self.subtotal_key,
             "skip_running_price": self.skip_running_price,
             "skipped": self.skipped,
             "skip_reason": self.skip_reason,
+            "trace": list(self.trace),
         }
 
 
 # ---------------------------------------------------------------------------
 # 算子注册表（C5 的落地形式：新增算子 = 注册，不改引擎）
 # ---------------------------------------------------------------------------
-Operator = Callable[[StepContext, Dict[str, Any]], float]
+Operator = Callable[[StepContext, Dict[str, Any]], Decimal]
 OPERATORS: Dict[str, Operator] = {}
 
-# 只读算子：只读 state / 净额，**不改金额**（返回 0.0）。
+# 只读算子：只读 state / 净额，**不改金额**（返回 0）。
 # 它们在累加之后补跑一次，以便读到"含本步"的 running_net_amount。
 _READONLY_OPS = {"round", "aggregate", "derived", "track"}
 
@@ -140,15 +204,15 @@ def registered_operators() -> List[str]:
 # 算子实现
 # ---------------------------------------------------------------------------
 @register_operator("list_price")
-def _op_list_price(ctx: StepContext, params: Dict[str, Any]) -> float:
+def _op_list_price(ctx: StepContext, params: Dict[str, Any]) -> Decimal:
     """取价：直接用给定费率（由 FR-004 查表结果喂入 params['rate']）。"""
-    rate = float(params.get("rate", 0.0) or 0.0)
+    rate = _to_decimal(params.get("rate", 0), field="list_price.rate")
     amount = rate * ctx.base
     ctx.state["list_price"] = amount
     return amount
 
 
-def _tier_bounds(t: Dict[str, Any]) -> Tuple[float, float]:
+def _tier_bounds(t: Dict[str, Any]) -> Tuple[Decimal, Decimal]:
     """档位区间 **含下不含上**，`to` 可空 / 可缺省 = 不封口。
 
     【修 2026-10-06 FR-009】原实现写 `float(t.get("to", float("inf")))` ——
@@ -158,13 +222,15 @@ def _tier_bounds(t: Dict[str, Any]) -> Tuple[float, float]:
     （由 `test_lookup_resolver.py::TestScaleParity` 逐例守护）。
     """
     lo, hi = t.get("from"), t.get("to")
-    lo = 0.0 if lo in (None, "") else float(lo)
-    hi = float("inf") if hi in (None, "") else float(hi)
-    return lo, hi
+    lo_d = _DECIMAL_ZERO if lo in (None, "") else _to_decimal(
+        lo, field="tier.from")
+    hi_d = Decimal("Infinity") if hi in (None, "") else _to_decimal(
+        hi, field="tier.to")
+    return lo_d, hi_d
 
 
 @register_operator("tier")
-def _op_tier(ctx: StepContext, params: Dict[str, Any]) -> float:
+def _op_tier(ctx: StepContext, params: Dict[str, Any]) -> Decimal:
     """阶梯：按 params['tiers']（[{from,to,rate}]）选档。
 
     两语义（FR-005 / T0-7 `scale_semantic`）：
@@ -176,44 +242,41 @@ def _op_tier(ctx: StepContext, params: Dict[str, Any]) -> float:
     **金额**。两条路径的两个语义必须同义 —— 由 `TestScaleParity` 守护。
     """
     tiers = params.get("tiers") or []
-    qty = float(params.get("quantity", ctx.base) or 0.0)
+    qty = params.get("quantity", ctx.base)
+    qty_d = _DECIMAL_ZERO if qty is None else _to_decimal(
+        qty, field="tier.quantity")
     semantic = params.get("semantic", "total")
 
     if not tiers:
-        return 0.0
+        return _DECIMAL_ZERO
 
-    if semantic == "incremental":
-        total = 0.0
-        for t in tiers:
-            lo, hi = _tier_bounds(t)
-            seg = max(0.0, min(qty, hi) - lo)      # 区间含下不含上
-            total += seg * float(t.get("rate", 0.0) or 0.0)
-        amount = total
-    else:
-        hit = None
-        for t in tiers:
-            lo, hi = _tier_bounds(t)
-            if lo <= qty < hi:
-                hit = float(t.get("rate", 0.0) or 0.0)
-                break
-        amount = (hit or 0.0) * qty
+    try:
+        raw = evaluate_scale_tiers(
+            tiers, qty_d, semantic, raise_on_gap=False)
+    except ScaleConfigError as exc:
+        raise CalculationError(str(exc)) from exc
 
+    amount = _to_decimal(raw["amount"], field="tier.amount")
     ctx.state["tier"] = amount
     return amount
 
 
 @register_operator("attribute")
-def _op_attribute(ctx: StepContext, params: Dict[str, Any]) -> float:
+def _op_attribute(ctx: StepContext, params: Dict[str, Any]) -> Decimal:
     """属性：按基数比例取属性值（如按重量的每吨属性费率）。"""
-    attr = float(params.get("value", 0.0) or 0.0)
-    divisor = float(params.get("divisor", 1.0) or 1.0)
-    amount = attr * (ctx.base / divisor) if divisor else 0.0
+    attr = _to_decimal(params.get("value", 0), field="attribute.value")
+    divisor = _to_decimal(
+        params.get("divisor", 1), field="attribute.divisor",
+        default=Decimal("1"))
+    if divisor == 0:      # 旧行为：falsy divisor 回落 1.0
+        divisor = Decimal("1")
+    amount = attr * (ctx.base / divisor)
     ctx.state["attribute"] = amount
     return amount
 
 
 @register_operator("formula")
-def _op_formula(ctx: StepContext, params: Dict[str, Any]) -> float:
+def _op_formula(ctx: StepContext, params: Dict[str, Any]) -> Decimal:
     """公式：仅允许白名单算子（FR-005 安全要求，对标 NFR-002 AST 白名单）。
 
     本期只支持四则 + 括号 + 变量引用，**不用 eval**——
@@ -234,7 +297,7 @@ def _op_formula(ctx: StepContext, params: Dict[str, Any]) -> float:
     amount = _safe_eval(expr, {
         **ctx.state,
         "lookup_amount": params.get(
-            "lookup_amount", ctx.state.get("lookup_amount", 0.0)),
+            "lookup_amount", ctx.state.get("lookup_amount", _DECIMAL_ZERO)),
         "base": ctx.base,
         "running_net_amount": ctx.running_net_amount,
     })
@@ -243,51 +306,98 @@ def _op_formula(ctx: StepContext, params: Dict[str, Any]) -> float:
 
 
 @register_operator("round")
-def _op_round(ctx: StepContext, params: Dict[str, Any]) -> float:
-    """取整：按 rate_type.rounding 对当前累计值取整。
+def _op_round(ctx: StepContext, params: Dict[str, Any]) -> Decimal:
+    """取整：按优先级解析舍入模式并对当前累计值取整。
 
-    [设计要点] 取整算子返回 **0.0** —— 它只**改 state['rounded']**（展示/入账值），
+    [设计要点] 取整算子返回 **0** —— 它只**改 state['rounded']**（展示/入账值），
     **不参与累加**。否则会双重计入：净额已经含未取整值，再加一次取整差。
     对标 Oracle：取整发生在结果呈现层，不是累加器层。
 
     [D 2026-10-27] 取整方式的来源优先级（三级）：
         1. `params['mode']` —— 步骤显式配置（最高优先，与既有行为一致）
         2. `params['rate_type_rounding']` —— 步骤所属费率类型的 `rate_type.rounding`
-           （此前是死字段：算子实际只读 params.mode，文档声称按 rate_type.rounding，
-            与实现不符 —— 现由编排层 pricing_service 透传并真正消费）
-        3. `'none'` —— 两者都缺省
-    非法值 → 抛 CalculationError（取整步骤**不静默**按 none 处理；
-    额度/税额等金额侧则回落默认 + WARNING，两侧口径不同见 Spec FR-006 / FR-009）。
+        3. `'none'` —— 两者都缺省（兼容模式：数值不变）
+
+    [WP2 · ADR-08] 优先级扩展为四级并记录 trace：
+        params['mode'] > params['rate_type_rounding']
+        > params['pricing_period_rounding'] > 严格默认 half_up
+    - 兼容期（AMOUNT_ROUNDING_STRICT=0）：前三者都缺省时保持旧行为
+      （source='legacy-none'，数值不变，含 10.005）；
+    - 严格期（AMOUNT_ROUNDING_STRICT=1）：缺省走 half_up（source='default'），
+      旧别名/非法值视为取整方式非法；
+    - 每次 round 步骤 trace 记录 input/output/scale/mode/source。
     """
-    mode = params.get("mode")
-    if mode in (None, ""):
-        mode = params.get("rate_type_rounding")
-    if mode in (None, ""):
-        mode = "none"
-    mode = str(mode).strip().lower()
-    if not is_valid_rounding_mode(mode):
-        raise CalculationError(
-            f"取整方式非法：{mode!r}；合法值：{sorted(ROUNDING_MODES)}"
-        )
-    value = float(params.get("value", ctx.running_net_amount) or 0.0)
-    digits = int(params.get("digits", 0) or 0)
-    if mode == "round":
-        import decimal
-        q = decimal.Decimal(1).scaleb(-digits)
-        out = float(decimal.Decimal(str(value)).quantize(
-            q, rounding=decimal.ROUND_HALF_UP))
-    elif mode == "ceil":
-        out = float(__import__("math").ceil(value * 10 ** digits) / 10 ** digits)
-    elif mode == "floor":
-        out = float(__import__("math").floor(value * 10 ** digits) / 10 ** digits)
+    params_mode = params.get("mode")
+    rt_mode = params.get("rate_type_rounding")
+    pp_mode = params.get("pricing_period_rounding")
+    if params_mode not in (None, ""):
+        raw_mode, source = params_mode, "params"
+    elif rt_mode not in (None, ""):
+        raw_mode, source = rt_mode, "rate_type"
+    elif pp_mode not in (None, ""):
+        raw_mode, source = pp_mode, "pricing_period"
+    elif ctx.rounding_strict:
+        raw_mode, source = "half_up", "default"
     else:
+        raw_mode, source = None, "legacy-none"
+
+    value = _to_decimal(
+        params.get("value", ctx.running_net_amount),
+        field="round.value", default=_DECIMAL_ZERO)
+    try:
+        digits = int(params.get("digits", 0) or 0)
+    except (TypeError, ValueError) as exc:
+        raise CalculationError(
+            f"round 步精度非法：{params.get('digits')!r}"
+            f"（seq={ctx.current_seq}）") from exc
+
+    def _invalid_mode(mode_text: str) -> CalculationError:
+        allowed = ("/".join(sorted(ROUNDING_MODES)) if not ctx.rounding_strict
+                   else "half_up/half_even/toward_zero/away_from_zero/ceil/floor")
+        return CalculationError(
+            f"取整方式非法：{mode_text!r}（seq={ctx.current_seq}, "
+            f"element_type={ctx.current_element_type or 'round'}）；"
+            f"合法值：{allowed}")
+
+    if raw_mode is None:
+        mode_text = "none"
         out = value
+        rounding_text = "none"
+    else:
+        mode_text = str(raw_mode).strip().lower()
+        if ctx.rounding_strict:
+            if not is_valid_rounding_mode(mode_text, allow_legacy=False):
+                raise _invalid_mode(mode_text)
+            canonical = canonical_mode(mode_text, strict=True)
+            out = round_by_mode(value, digits, canonical)
+            rounding_text = canonical
+        else:
+            if not is_valid_rounding_mode(mode_text, allow_legacy=True):
+                raise _invalid_mode(mode_text)
+            if mode_text == "none":
+                out = value
+                rounding_text = "none"
+            else:
+                canonical = canonical_mode(mode_text, strict=False, default=None)
+                out = round_by_mode(value, digits, canonical)
+                rounding_text = canonical
+
     ctx.state["rounded"] = out
-    return 0.0        # 不累加
+    ctx.trace.append({
+        "seq": ctx.current_seq,
+        "element_type": "round",
+        "input": to_trace_string(value),
+        "output": to_trace_string(out),
+        "scale": digits,
+        "mode": mode_text,
+        "rounding": rounding_text,
+        "source": source,
+    })
+    return _DECIMAL_ZERO        # 不累加
 
 
 @register_operator("aggregate")
-def _op_aggregate(ctx: StepContext, params: Dict[str, Any]) -> float:
+def _op_aggregate(ctx: StepContext, params: Dict[str, Any]) -> Decimal:
     """聚合：对已有中间结果做 sum / avg / min / max。
 
     `source` 可为 "running_net_amount"（对已累加净额做聚合）或 state 中的
@@ -302,14 +412,15 @@ def _op_aggregate(ctx: StepContext, params: Dict[str, Any]) -> float:
         for s in sources:
             if s not in ctx.state:
                 raise CalculationError(f"aggregate 源不存在：{s}")
-            vals.append(ctx.state[s])
+            vals.append(_to_decimal(ctx.state[s], field=f"aggregate.{s}"))
     elif source == "running_net_amount":
         # 注意：此刻 running_net_amount **尚未含本步 amount**（累加在算子返回之后）。
-        # 故对净额做聚合时必须用「当前净额 + 本步产出」。
+        # 只读算子本步 amount 恒为 0，故等价于「当前净额 + 本步产出」。
         vals = [ctx.running_net_amount]
     elif source and source in ctx.state:
         v = ctx.state[source]
-        vals = v if isinstance(v, (list, tuple)) else [v]
+        raw_vals = v if isinstance(v, (list, tuple)) else [v]
+        vals = [_to_decimal(x, field=f"aggregate.{source}") for x in raw_vals]
     else:
         raise CalculationError(f"aggregate 源不存在：{source}")
 
@@ -317,48 +428,48 @@ def _op_aggregate(ctx: StepContext, params: Dict[str, Any]) -> float:
         raise CalculationError("aggregate 无可用值")
 
     if op == "sum":
-        out = float(sum(vals))
+        out = sum(vals, _DECIMAL_ZERO)
     elif op == "avg":
-        out = float(sum(vals)) / len(vals)
+        out = sum(vals, _DECIMAL_ZERO) / Decimal(len(vals))
     elif op == "min":
-        out = float(min(vals))
+        out = min(vals)
     elif op == "max":
-        out = float(max(vals))
+        out = max(vals)
     else:
         raise CalculationError(f"未知聚合方式：{op}")
 
     key = f"aggregate_{source or 'multi'}"
     ctx.state[key] = out
     ctx.state["aggregate"] = out
-    return 0.0        # 聚合是只读操作，不累加
+    return _DECIMAL_ZERO        # 聚合是只读操作，不累加
 
 
 @register_operator("derived")
-def _op_derived(ctx: StepContext, params: Dict[str, Any]) -> float:
+def _op_derived(ctx: StepContext, params: Dict[str, Any]) -> Decimal:
     """派生：引用前序步骤结果（base_step），**只读不累加**。"""
     source = params.get("source")
     if not source or source not in ctx.state:
         raise CalculationError(f"derived 源不存在：{source}")
-    out = float(ctx.state[source])
+    out = _to_decimal(ctx.state[source], field=f"derived.{source}")
     ctx.state["derived"] = out
-    return 0.0
+    return _DECIMAL_ZERO
 
 
 @register_operator("manual")
-def _op_manual(ctx: StepContext, params: Dict[str, Any]) -> float:
+def _op_manual(ctx: StepContext, params: Dict[str, Any]) -> Decimal:
     """手工：取单据上手工填入的值（对标 rate_type.manual_allowed）。"""
-    out = float(params.get("value", 0.0) or 0.0)
+    out = _to_decimal(params.get("value", 0), field="manual.value")
     ctx.state["manual"] = out
     return out
 
 
 @register_operator("track")
-def _op_track(ctx: StepContext, params: Dict[str, Any]) -> float:
+def _op_track(ctx: StepContext, params: Dict[str, Any]) -> Decimal:
     """跟踪：只记录，不改金额（对标 SAP 把中间值写入统计字段）。
 
-    返回 0.0 —— **不改净额**。可跟 `label` 记录多个跟踪值，供 aggregate 汇总。
+    返回 0 —— **不改净额**。可跟 `label` 记录多个跟踪值，供 aggregate 汇总。
     """
-    value = params.get("value", 0.0)
+    value = _to_decimal(params.get("value", 0), field="track.value")
     label = params.get("label")
     if label:
         tracked = ctx.state.setdefault("tracked_values", [])
@@ -366,18 +477,20 @@ def _op_track(ctx: StepContext, params: Dict[str, Any]) -> float:
         ctx.state[label] = value
     else:
         ctx.state["tracked"] = value
-    return 0.0
+    return _DECIMAL_ZERO
 
 
 @register_operator("quality_premium")
-def _op_quality_premium(ctx: StepContext, params: Dict[str, Any]) -> float:
+def _op_quality_premium(ctx: StepContext, params: Dict[str, Any]) -> Decimal:
     """质量溢价（FR-015 预留）：按 quality_level 映射溢价率。
 
     本期仅落骨架 + 可复现的线性映射，**不接质检取数**
     （质检是主数据模块职责，见 TR-002 责任方划分）。
     """
-    level = float(params.get("quality_level", 0.0) or 0.0)
-    rate = float(params.get("premium_rate", 0.0) or 0.0)
+    level = _to_decimal(params.get("quality_level", 0),
+                        field="quality_premium.quality_level")
+    rate = _to_decimal(params.get("premium_rate", 0),
+                       field="quality_premium.premium_rate")
     out = level * rate * ctx.base
     ctx.state["quality_premium"] = out
     return out
@@ -386,33 +499,55 @@ def _op_quality_premium(ctx: StepContext, params: Dict[str, Any]) -> float:
 _SAFE_CHARS = set("0123456789.+-*/() \t")
 
 
-def _safe_eval(expr: str, variables: Dict[str, Any]) -> float:
+def _eval_variable(name: str, value: Any) -> Decimal:
+    """公式变量只接受数值（拒绝 bool / 非数值 / 非有限）。"""
+    if isinstance(value, bool):
+        raise CalculationError(f"变量非数值：{name}")
+    if isinstance(value, Decimal):
+        if not value.is_finite():
+            raise CalculationError(f"变量非数值：{name}")
+        return value
+    if isinstance(value, (int, float)):
+        dec = Decimal(str(value))
+        if not dec.is_finite():
+            raise CalculationError(f"变量非数值：{name}")
+        return dec
+    raise CalculationError(f"变量非数值：{name}")
+
+
+def _safe_eval(expr: str, variables: Dict[str, Any]) -> Decimal:
     """受限表达式求值 —— **不使用 eval**（NFR-002 禁止 eval）。
 
     做法：白名单字符过滤 + 用 ast.parse 以 BinOp/Num/Name 白名单解析，
     变量名只能取自传入的 state 白名单。
+    [WP2] 数值常量与变量统一转 Decimal（常量经 Decimal(str(node.value))，
+    保证 0.1 + 0.2 == Decimal('0.3')，避免二进制浮点误差）。
     """
     import ast
 
     bad = set(expr) - _SAFE_CHARS - set("abcdefghijklmnopqrstuvwxyz_")
     if bad:
         raise CalculationError(f"表达式含非法字符：{sorted(bad)}")
-    tree = ast.parse(expr, mode="eval")
+    try:
+        tree = ast.parse(expr, mode="eval")
+    except SyntaxError as exc:
+        raise CalculationError(f"表达式语法非法：{exc.msg}") from exc
 
     def ev(node):
         if isinstance(node, ast.Expression):
             return ev(node.body)
         if isinstance(node, ast.Constant):
-            if not isinstance(node.value, (int, float)):
+            if isinstance(node.value, bool) or not isinstance(
+                    node.value, (int, float)):
                 raise CalculationError("只支持数值常量")
-            return float(node.value)
+            dec = Decimal(str(node.value))
+            if not dec.is_finite():
+                raise CalculationError("只支持数值常量")
+            return dec
         if isinstance(node, ast.Name):
             if node.id not in variables:
                 raise CalculationError(f"变量不在白名单：{node.id}")
-            v = variables[node.id]
-            if not isinstance(v, (int, float)):
-                raise CalculationError(f"变量非数值：{node.id}")
-            return float(v)
+            return _eval_variable(node.id, variables[node.id])
         if isinstance(node, ast.BinOp):
             l, r = ev(node.left), ev(node.right)
             if isinstance(node.op, ast.Add):
@@ -436,7 +571,7 @@ def _safe_eval(expr: str, variables: Dict[str, Any]) -> float:
 # ---------------------------------------------------------------------------
 def execute(
     steps: List[Dict[str, Any]],
-    base: float = 0.0,
+    base: Any = 0,
     initial_state: Optional[Dict[str, Any]] = None,
 ) -> Dict[str, Any]:
     """执行计算过程 —— FR-005 / FR-007。
@@ -447,14 +582,23 @@ def execute(
         initial_state: 初始中间结果（如查表得到的候选费率）
 
     Returns:
-        {"amount", "running_net_amount", "subtotals", "step_results"}
+        {"amount", "running_net_amount", "subtotals", "step_results",
+         "state", "trace"}
+        其中 amount/running_net_amount/subtotals/state 数值为 Decimal，
+        step_results 中金额为 trace 字符串（持久化/JSON 安全），trace 为
+        全量步骤 trace（含 round 输入输出/scale/mode/source）。
 
     Raises:
         CalculationError: 未知 element_type / rolling 与 base_step 互斥 / 公式非法
     """
-    ctx = StepContext(state=dict(initial_state or {}), base=float(base or 0.0))
+    flags = resolve_amount_flags()
+    ctx = StepContext(
+        state=dict(initial_state or {}),
+        base=base,
+        rounding_strict=bool(flags.rounding_strict),
+    )
     step_results: List[StepResult] = []
-    subtotals: Dict[str, float] = {}
+    subtotals: Dict[str, Decimal] = {}
 
     ordered = sorted(steps, key=lambda s: s["seq"])   # 步骤按 seq 升序
 
@@ -472,6 +616,9 @@ def execute(
         # `params.mode` 缺省时的回落值（显式 mode 优先）。
         if "rate_type_rounding" in st:
             params["rate_type_rounding"] = st["rate_type_rounding"]
+        # 【WP2 · ADR-08】定价期间舍入方式（第三优先级，低于 params/rate_type）
+        if "pricing_period_rounding" in st:
+            params["pricing_period_rounding"] = st["pricing_period_rounding"]
 
         # element_type 必须在注册表中 —— 未知类型即报错，不静默跳过
         # （C5：步骤须带类型，未注册的类型说明配置漏了算子实现）
@@ -504,7 +651,12 @@ def execute(
             ))
             continue
 
-        amount = OPERATORS[et](ctx, params)
+        ctx.current_seq = seq
+        ctx.current_element_type = et
+        trace_from = len(ctx.trace)
+
+        amount_raw = OPERATORS[et](ctx, params)
+        amount = _to_decimal(amount_raw, field=f"{et}.amount")
 
         # 步骤间 additive（FR-007「不累加就算不出净价」）
         if rolling:
@@ -515,19 +667,16 @@ def execute(
         if subtotal_key:
             subtotals[subtotal_key] = ctx.running_net_amount
 
-        # 【修 2026-10-06】只读算子（round / aggregate / derived / track）在
-        # **累加之后**补跑一次，使其能读到"含本步"的 running_net_amount。
-        # 否则 aggregate(source="running_net_amount") 取到的是本步之前的净额
-        # （实测 max 拿到 80 而非 100 —— 因最后一步是 -20 的 list_price）。
-        # 这类算子返回 0.0，补跑不会重复计入金额。
-        if et in _READONLY_OPS:
-            OPERATORS[et](ctx, params)
-
+        # 【WP2】只读算子（round / aggregate / derived / track）只调用一次：
+        # 其 amount 恒为 0，累加前后 running_net_amount 等价，不再重复调用
+        # （避免 track 重复 append / trace 重复记录）。
+        step_trace = ctx.trace[trace_from:]
         step_results.append(StepResult(
             seq=seq, element_type=et, rate_type=rate_type, amount=amount,
             running_net_amount=ctx.running_net_amount,
             subtotal_key=subtotal_key,
             skip_running_price=(et in _READONLY_OPS),
+            trace=[dict(t) for t in step_trace],
         ))
 
     return {
@@ -536,4 +685,5 @@ def execute(
         "subtotals": subtotals,
         "step_results": [r.to_dict() for r in step_results],
         "state": ctx.state,
+        "trace": [dict(t) for t in ctx.trace],
     }

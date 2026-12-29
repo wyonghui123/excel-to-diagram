@@ -89,6 +89,20 @@ class TestLineAmount:
         assert values['tax_amount'] == Decimal('13.00')
         assert values['gross_amount'] == Decimal('112.99')
 
+    def test_line_discount_percent_and_header_adjustment(self):
+        """FR-016：行折扣走 discount_pct，抬头调整走 net_adjustment。"""
+        ds = _ds(line={
+            'id': 9, 'order_id': 5, 'qty': 1, 'unit_price': 100,
+            'tax_code_id': 1, 'discount_percent': 10,
+            'header_discount_amount': -5, 'header_surcharge_amount': 0,
+        })
+        values = SalesOrderAmountService(ds).recompute_line(9)
+        assert values['line_amount'] == Decimal('100.00')
+        assert values['discount_amount'] == Decimal('10.00')
+        assert values['net_amount'] == Decimal('85.00')
+        assert values['tax_amount'] == Decimal('11.05')
+        assert values['gross_amount'] == Decimal('96.05')
+
     def test_write_params_are_float_not_decimal(self):
         ds = _ds()
         SalesOrderAmountService(ds).recompute_line(9)
@@ -184,7 +198,8 @@ class TestInterceptorAfterAction:
         ds = _ds(rows=[])
         ctx = self._ctx('crud_delete', ds, old_data={'order_id': 5})
         SalesOrderGuardInterceptor().after_action(ctx)
-        sqls = [sql for sql, _ in ds.executed]
+        sqls = [sql for sql, _ in ds.executed
+                if not sql.lstrip().upper().startswith('PRAGMA')]
         assert any('sales_orders' in s for s in sqls)
         assert not any('sales_order_lines' in s for s in sqls)
 

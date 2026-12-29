@@ -55,7 +55,13 @@ SELF_REL = "meta/tools/pg_readiness_report.py"
 # 契约注册表：只声明方言元数据与模式清单（AUTOINCREMENT/PRAGMA/sqlite_master/
 # datetime('now') 等字面量用于驱动适配器与迁移兼容检查），不含可执行 SQL，
 # 不纳入 SQLite 专有写法清点（spec §3.11 R7）。
-CONTRACT_REGISTRY_RELS = frozenset({"meta/core/db_backends.py"})
+CONTRACT_REGISTRY_RELS = frozenset({
+    "meta/core/db_backends.py",
+    "meta/core/backend_contracts.py",
+    "meta/core/backend_test_registry.py",
+    "meta/core/backend_profiles/pg.py",
+    "meta/core/backend_profiles/sqlite.py",
+})
 
 SQLITE_PATTERNS: Dict[str, str] = {
     "PRAGMA": r"\bPRAGMA\b",
@@ -386,10 +392,14 @@ def _scan_code(files: List[Path]) -> Tuple[Dict[str, Any], List[str]]:
 
 
 def _runtime_stats() -> Dict[str, Any]:
+    from meta.core.backend_contracts import (
+        ENV_TENANT_REQUIRE_CONTEXT,
+        ENV_TENANT_SQL_REWRITE,
+    )
     out: Dict[str, Any] = {
         "env": {
-            "TENANT_REQUIRE_CONTEXT": None,
-            "TENANT_SQL_REWRITE": None,
+            ENV_TENANT_REQUIRE_CONTEXT: None,
+            ENV_TENANT_SQL_REWRITE: None,
             "TENANT_ENFORCE_ENABLED": None,
         },
         "note": "进程内计数器快照；本脚本不执行业务流量，通常为 0",

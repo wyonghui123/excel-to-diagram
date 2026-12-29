@@ -38,8 +38,14 @@ _DISPLAY_KEYS = frozenset({
     'tooltip', 'placeholder', 'help_text',
 })
 
-# DDL 生成物（文案改动不会改变；用于覆盖 YAML 投影未覆盖的约束/索引细节）。
-_PROJECTION_FILES = ('generated_schema.sql', 'generated_schema_pg.sql')
+def _projection_files():
+    """DDL 生成物文件名（文案改动不会改变；用于覆盖 YAML 投影未覆盖的约束/索引细节）。
+
+    文件名真源在后端 profile 的 ``schema_snapshot_name`` 声明，禁止在此硬编码。
+    """
+    from meta.core.backend_contracts import list_backends, schema_snapshot_name
+
+    return tuple(schema_snapshot_name(backend) for backend in list_backends())
 
 
 def _strip_display(value):
@@ -63,7 +69,7 @@ def schema_projection_hash(schema_dir) -> str:
     schema_dir = Path(schema_dir)
     try:
         parts = []
-        for name in _PROJECTION_FILES:
+        for name in _projection_files():
             p = schema_dir / name
             if p.is_file():
                 digest = hashlib.sha256(p.read_bytes()).hexdigest()

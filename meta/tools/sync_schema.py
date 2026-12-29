@@ -29,11 +29,25 @@ from meta.core.schema_generator import (
 )
 from meta.core.models import MetaObject, ObjectType
 from meta.core.yaml_loader import register_from_directory, get_yaml_schema_dir
+from meta.core.backend_contracts import (
+    BACKEND_PG,
+    BACKEND_SQLITE,
+    get_profile,
+    list_profiles,
+    resolve_backend_for_dialect,
+    schema_snapshot_file,
+    schema_snapshot_name,
+)
+
+
+def _snapshot_relpath(backend: str) -> str:
+    """profile 声明的快照仓库相对路径（meta/schemas/<name>）。"""
+    return "meta/schemas/" + schema_snapshot_name(backend)
 
 
 SCHEMA_VERSION_FILE = "meta/schemas/.schema_version.json"
-GENERATED_SCHEMA_PATH = "meta/schemas/generated_schema.sql"
-GENERATED_PG_SCHEMA_PATH = "meta/schemas/generated_schema_pg.sql"
+GENERATED_SCHEMA_PATH = _snapshot_relpath(BACKEND_SQLITE)
+GENERATED_PG_SCHEMA_PATH = _snapshot_relpath(BACKEND_PG)
 DEFAULT_CHECK_DB = "meta/architecture.db"
 
 #: 既有 Schema 漂移豁免清单（非本次改动引入的存量问题），`_` 开头键忽略。
@@ -478,30 +492,46 @@ def sync_postgresql(host: str, port: int, user: str, password: str, database: st
     sync_with_datasource(ds, dry_run)
 
 
+_SNAPSHOT_HEADERS = {
+    BACKEND_SQLITE: "-- 自动生成的 Schema\n-- 生成时间: {0}\n\n",
+    BACKEND_PG: (
+        "-- 自动生成的 PostgreSQL 基线 Schema（禁止手改，由 sync_schema --generate --source postgresql 产出）\n"
+        "-- 生成时间: {0}\n\n"
+    ),
+}
+_PRINT_SCHEMA_BACKENDS = frozenset({BACKEND_SQLITE})
+
+
+def _snapshot_header(profile) -> str:
+    """按 profile 生成快照文件头（未知后端使用通用说明）。"""
+    template = _SNAPSHOT_HEADERS.get(profile.name)
+    if template is None:
+        template = (
+            "-- 自动生成的 {name} Schema（禁止手改，由 sync_schema --generate 产出）\n"
+            "-- 生成时间: {{ts}}\n\n"
+        )
+        return template.format(name=profile.name, ts=datetime.now())
+    return template.format(datetime.now())
+
+
 def generate_schema(dialect: str = "sqlite"):
-    """生成 Schema 文件（sqlite → generated_schema.sql；postgresql → generated_schema_pg.sql）"""
+    """按 profile 生成 Schema 快照（sqlite → 默认快照；postgresql/pg → PG 快照）。"""
     print("=== 生成 Schema ===")
 
-    is_pg = str(dialect).lower() in ("postgresql", "pg")
-    generator = SchemaGenerator("postgresql" if is_pg else "sqlite")
+    backend = resolve_backend_for_dialect(dialect) or BACKEND_SQLITE
+    profile = get_profile(backend)
+    generator = SchemaGenerator(profile.name)
     meta_objects = get_all_meta_objects()
 
     schema_sql = generator.generate_full_schema(meta_objects)
 
-    output_path = GENERATED_PG_SCHEMA_PATH if is_pg else GENERATED_SCHEMA_PATH
-    if is_pg:
-        header = (
-            "-- 自动生成的 PostgreSQL 基线 Schema（禁止手改，由 sync_schema --generate --source postgresql 产出）\n"
-            "-- 生成时间: {0}\n\n".format(datetime.now())
-        )
-    else:
-        header = "-- 自动生成的 Schema\n-- 生成时间: {0}\n\n".format(datetime.now())
+    output_path = schema_snapshot_file(profile.name)
     with open(output_path, "w", encoding="utf-8") as f:
-        f.write(header)
+        f.write(_snapshot_header(profile))
         f.write(schema_sql)
 
-    print("Schema 已生成: {0}".format(output_path))
-    if not is_pg:
+    print("Schema 已生成: {0}".format(_snapshot_relpath(profile.name)))
+    if profile.name in _PRINT_SCHEMA_BACKENDS:
         print("\n=== Schema 内容 ===")
         print(schema_sql)
 
@@ -533,9 +563,9 @@ def build_expected_schema(meta_objects: List[MetaObject]) -> Dict[str, Dict[str,
     return expected
 
 
-def load_snapshot_schema(path: str = GENERATED_SCHEMA_PATH) -> Dict[str, Dict[str, Any]]:
-    """读取 generated_schema.sql 快照。"""
-    file_path = Path(path)
+def load_snapshot_schema(path: Optional[str] = None) -> Dict[str, Dict[str, Any]]:
+    """读取 profile 声明的 Schema 快照（默认 SQLite 快照）。"""
+    file_path = Path(path) if path else schema_snapshot_file(BACKEND_SQLITE)
     if not file_path.exists():
         return {}
     return parse_schema_text(file_path.read_text(encoding="utf-8"))
@@ -712,56 +742,109 @@ def _strip_generated_header(text: str) -> str:
     kept = [
         line for line in text.splitlines()
         if not line.startswith('-- 生成时间:')
-        and not line.startswith('-- 自动生成的 PostgreSQL 基线 Schema')
+        and not line.startswith('-- 自动生成的')
     ]
     return '\n'.join(kept).strip()
 
 
-def check_pg_snapshot() -> int:
-    """PG 快照漂移检查：重新生成 PG 基线并与 generated_schema_pg.sql 比对。"""
-    path = Path(GENERATED_PG_SCHEMA_PATH)
+def _snapshot_backends() -> Tuple[str, ...]:
+    """所有声明了 schema 快照的 profile（active/retired 均遍历）。"""
+    return tuple(
+        profile.name for profile in list_profiles()
+        if profile.schema_snapshot_name
+    )
+
+
+def _check_snapshot_for_backend(backend: str, tracked_only: bool = False) -> int:
+    """单个 profile 快照漂移检查：重生成 DDL 并与提交快照文本比对。"""
+    profile = get_profile(backend)
+    rel = _snapshot_relpath(profile.name)
+    path = schema_snapshot_file(profile.name)
     if not path.exists():
-        print("! 缺少 PG Schema 快照: {0}".format(GENERATED_PG_SCHEMA_PATH))
+        print("! 缺少 {0} Schema 快照: {1}".format(profile.name.upper(), rel))
         return 2
-    generator = SchemaGenerator("postgresql")
-    expected_sql = generator.generate_full_schema(get_all_meta_objects())
+    generator = SchemaGenerator(profile.name)
+    expected_sql = generator.generate_full_schema(
+        get_all_meta_objects(tracked_only=tracked_only))
     committed = path.read_text(encoding="utf-8")
     if _strip_generated_header(expected_sql) == _strip_generated_header(committed):
-        print("OK: YAML 期望 DDL 与 {0} 一致".format(GENERATED_PG_SCHEMA_PATH))
+        print("OK: YAML 期望 DDL 与 {0} 一致".format(rel))
         return 0
-    print("FAIL: 检测到 PostgreSQL Schema 漂移（{0}）".format(GENERATED_PG_SCHEMA_PATH))
-    print("  修复: python -m meta.tools.sync_schema --generate --source postgresql")
+    print("FAIL: 检测到 {0} Schema 漂移（{1}）".format(profile.name.upper(), rel))
+    print("  修复: python -m meta.tools.sync_schema --generate --source {0}".format(profile.name))
     return 1
+
+
+def check_pg_snapshot(tracked_only: bool = False) -> int:
+    """PG 快照漂移检查（兼容入口）。"""
+    return _check_snapshot_for_backend(BACKEND_PG, tracked_only=tracked_only)
+
+
+def _requested_source(raw: Optional[str]) -> Tuple[Optional[str], Optional[str]]:
+    """解析 --source 原始值与 profile 名；未指定返回 (None, None)。"""
+    if raw is None or not str(raw).strip():
+        return None, None
+    text = str(raw).strip().lower()
+    return text, resolve_backend_for_dialect(text)
+
+
+def _run_schema_lint(tracked_only: bool) -> int:
+    from meta.tools.schema_lint import print_violations, run_all
+    lint_paths = _indexed_schema_files() if tracked_only else None
+    return print_violations(run_all(paths=lint_paths))
 
 
 def check_schema(args) -> int:
     """--check：比对期望 DDL 与真实库/快照；有差异 exit 1。"""
-    if args.against == "snapshot" and str(args.source).lower() in ("postgresql", "pg"):
-        return check_pg_snapshot()
     tracked_only = bool(getattr(args, 'tracked_only', False))
+    source_text, backend = _requested_source(getattr(args, 'source', None))
+
+    if args.against == "snapshot":
+        if args.diff:
+            show_diff(get_all_meta_objects(tracked_only=tracked_only))
+        if source_text is None:
+            backends = _snapshot_backends()
+        elif backend is None:
+            print("! 未注册的 Schema 快照数据源: {0}".format(source_text))
+            return 2
+        elif not get_profile(backend).schema_snapshot_name:
+            print("! 后端 {0} 未声明 Schema 快照".format(backend))
+            return 2
+        else:
+            backends = (backend,)
+
+        rc = 0
+        for name in backends:
+            rc = max(rc, _check_snapshot_for_backend(name, tracked_only=tracked_only))
+        if rc:
+            return rc
+        lint_total = 0
+        if not getattr(args, "no_lint", False):
+            lint_total = _run_schema_lint(tracked_only)
+        if lint_total:
+            print("FAIL: Schema Lint 违规 {0} 处".format(lint_total))
+            return 1
+        return 0
+
     meta_objects = get_all_meta_objects(tracked_only=tracked_only)
     expected = build_expected_schema(meta_objects)
 
     if args.diff:
         show_diff(meta_objects)
 
-    if args.against == "snapshot":
-        actual = load_snapshot_schema()
-        source_label = GENERATED_SCHEMA_PATH
-    else:
-        if args.source != "sqlite":
-            print("! --check 本轮只支持 SQLite（--source sqlite）")
-            return 2
-        db_path = args.local or DEFAULT_CHECK_DB
-        if not Path(db_path).exists():
-            print("! 数据库不存在: {0}".format(db_path))
-            return 2
-        ds = create_data_source("sqlite", path=db_path)
-        try:
-            actual = load_db_schema(ds)
-        finally:
-            ds.disconnect()
-        source_label = db_path
+    if source_text is not None and backend not in frozenset({BACKEND_SQLITE}):
+        print("! --check --against db 本轮只支持 SQLite（--source sqlite）")
+        return 2
+    db_path = args.local or DEFAULT_CHECK_DB
+    if not Path(db_path).exists():
+        print("! 数据库不存在: {0}".format(db_path))
+        return 2
+    ds = create_data_source(BACKEND_SQLITE, path=db_path)
+    try:
+        actual = load_db_schema(ds)
+    finally:
+        ds.disconnect()
+    source_label = db_path
 
     report = compare_schema(expected, actual)
     ignored: List[str] = []
@@ -777,9 +860,7 @@ def check_schema(args) -> int:
 
     lint_total = 0
     if not getattr(args, "no_lint", False):
-        from meta.tools.schema_lint import print_violations, run_all
-        lint_paths = _indexed_schema_files() if tracked_only else None
-        lint_total = print_violations(run_all(paths=lint_paths))
+        lint_total = _run_schema_lint(tracked_only)
 
     if total:
         print("FAIL: 检测到 {0} 处 Schema 漂移".format(total))
@@ -808,7 +889,7 @@ def main() -> int:
     parser.add_argument("--check", action="store_true",
                         help="比对 YAML 期望 DDL 与真实库/快照，有漂移则 exit 1")
     parser.add_argument("--against", choices=("db", "snapshot"), default="db",
-                        help="--check 的比对目标：db=真实库 / snapshot=generated_schema.sql")
+                        help="--check 的比对目标：db=真实库 / snapshot=profile 声明的 Schema 快照")
     parser.add_argument("--apply", action="store_true",
                         help="仅补齐 ADD COLUMN 与 CHECK（不处理 DROP / 类型变更）")
     parser.add_argument("--strict", action="store_true",
@@ -820,8 +901,8 @@ def main() -> int:
     parser.add_argument("--tracked-only", action="store_true",
                         help="只校验 git 索引内的 schema 文件（未跟踪草稿不参与）")
 
-    parser.add_argument("--source", type=str, default="sqlite", 
-                        help="数据源类型 (sqlite, mysql, postgresql)")
+    parser.add_argument("--source", type=str, default=None,
+                        help="数据源类型（兼容 sqlite/mysql/postgresql；内部映射 profile）")
     parser.add_argument("--local", type=str, default=None,
                         help="SQLite 数据库路径（默认 data/app.db；--check 默认 meta/architecture.db）")
     
@@ -833,10 +914,12 @@ def main() -> int:
     
     args = parser.parse_args()
     
+    source_text, backend = _requested_source(args.source)
+
     if args.list_sources:
         list_supported_sources()
     elif args.generate:
-        generate_schema(args.source)
+        generate_schema(source_text or BACKEND_SQLITE)
     elif args.write_version:
         return write_schema_version_baseline(get_all_meta_objects())
     elif args.check:
@@ -844,12 +927,12 @@ def main() -> int:
     elif args.diff:
         meta_objects = get_all_meta_objects()
         show_diff(meta_objects)
-    elif args.source == "sqlite":
+    elif backend in frozenset({BACKEND_SQLITE}) or (source_text is None):
         sync_local(args.local or "data/app.db", dry_run=args.dry_run)
-    elif args.source == "mysql":
-        sync_mysql(args.host, args.port, args.user, args.password, args.database, dry_run=args.dry_run)
-    elif args.source == "postgresql":
+    elif backend in frozenset({BACKEND_PG}):
         sync_postgresql(args.host, args.port, args.user, args.password, args.database, dry_run=args.dry_run)
+    elif source_text in frozenset({"mysql"}):
+        sync_mysql(args.host, args.port, args.user, args.password, args.database, dry_run=args.dry_run)
     else:
         print("不支持的数据源类型: {0}".format(args.source))
         list_supported_sources()

@@ -406,9 +406,18 @@ class SQLiteConnectionPool:
             #   - DELETE 模式: 写时用 rollback journal, 读等写完, 无坏 page
             #   - project_memory 2026-07-07 教训: "journal_mode 必须使用 DELETE 而非 WAL"
             # 性能代价: 写时读被阻塞 (busy_timeout 内等待), 但 disk I/O error 彻底消除
+            # [PERF 2026-12-29 tcloud-dev] DELETE -> WAL
+            # 变更动机: 远程 Linux 机(3.66GB/单盘)上 delete 回滚日志导致
+            #   - 后端运行时并发只读 20 次有 1 次 "database is locked"(5%)
+            #   - 自动提交 1.58ms/txn vs WAL 0.76ms/txn (2.1x)
+            #   - 服务与 agent 共用同一块 vda, FULL+delete 每次提交多次刷盘
+            # 与历史 V007.49 结论的差异: 该事故发生在 Windows + Python 3.14.3 + SQLite 3.50.4
+            #   的 WAL-reset race 上; 本机为 Linux + Python 3.11 + SQLite 3.4x, 切换后已
+            #   用 "并发只读 + 写入 + 检查 be.log disk I/O error" 复验(见 AGENTS.md 9)。
+            # 回退方法: 把下面 WAL 改回 DELETE 并重启 tcloud-dev-be 服务。
             with self._journal_mode_lock:
                 if not self._journal_mode_applied:
-                    conn.execute("PRAGMA journal_mode=DELETE")
+                    conn.execute("PRAGMA journal_mode=WAL")
                     self._journal_mode_applied = True
             # [V007.47 BUG-FIX 2026-07-08] synchronous 幂等保护
             # 背景: 跟 journal_mode 一样, synchronous 是 db-level 持久化 PRAGMA
@@ -417,11 +426,17 @@ class SQLiteConnectionPool:
             #       重复 PRAGMA synchronous=NORMAL 在 race 期间会写 db header
             #       → disk I/O error → useDiagramData Failed to initialize
             # 修法: 跟 journal_mode/auto_vacuum 一样, 加 _synchronous_applied 锁保护
-            with self._journal_mode_lock:
-                if not self._synchronous_applied:
-                    conn.execute("PRAGMA synchronous=NORMAL")
-                    self._synchronous_applied = True
-                # else: 跳过, db 已是 NORMAL 模式
+            # [PERF 2026-12-29 tcloud-dev] 改为"每条连接都设", 不再只设首条。
+            # 依据: SQLite 文档明确 synchronous 是 **connection-level** 设置
+            #   (只有 journal_mode / auto_vacuum / page_size 会写库头持久化)。
+            #   原 _synchronous_applied 守卫导致池里只有第一条连接是 NORMAL,
+            #   其余连接回落到默认 FULL(=2), WAL 下每次提交仍多一次 fsync,
+            #   实测 delete 1.58ms/txn → WAL+FULL 的收益会打对折。
+            # 原注释担心的 "重复 PRAGMA synchronous 写 db header" 不成立;
+            #   V007.47 的 disk I/O error 来自 journal_mode 的 WAL-reset race
+            #   (Windows + SQLite 3.50.4), 与 synchronous 无关 → journal_mode 仍保留幂等守卫。
+            # 回退方法: 恢复为 if not self._synchronous_applied 包裹的单次设置。
+            conn.execute("PRAGMA synchronous=NORMAL")
             # [V007.47 BUG-FIX 2026-07-08] auto_vacuum 也复用 _journal_mode_lock
             # (已有 _auto_vacuum_applied, 但要共用同一锁避免 db header 写并发)
             conn.execute("PRAGMA foreign_keys = ON")

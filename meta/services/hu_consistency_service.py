@@ -441,10 +441,6 @@ ORDER BY h.id""" % org_filter
 # 只读 CLI：python -m meta.services.hu_consistency_service [--org N] [--json]
 # ----------------------------------------------------------------------
 def _default_db_path() -> Path:
-    import os
-    env = os.environ.get('SQLITE_DB_PATH') or os.environ.get('ARCH_DB_PATH')
-    if env:
-        return Path(env)
     try:
         from meta.core.db_path import get_meta_db_path
         return Path(get_meta_db_path())

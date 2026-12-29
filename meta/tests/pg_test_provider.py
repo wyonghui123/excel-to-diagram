@@ -30,6 +30,7 @@ from contextlib import contextmanager
 from datetime import datetime, timezone
 from pathlib import Path
 
+from meta.core import backend_manifests as _manifests
 from meta.core import db_backends as _db
 
 logger = logging.getLogger(__name__)
@@ -328,8 +329,8 @@ def _connect_adapter(schema: str):
 
 
 def _install_pg_compat(adapter) -> None:
-    """安装测试 schema 兼容对象（清单真源 db_backends.TEST_COMPAT_OBJECTS）。"""
-    for obj in _db.TEST_COMPAT_OBJECTS:
+    """安装测试 schema 兼容对象（清单真源 meta/core/backend_manifests/pg.json）。"""
+    for obj in _manifests.compat_objects(_db.BACKEND_PG):
         if obj.get('backend') not in (None, _db.BACKEND_PG):
             continue
         try:
@@ -1312,6 +1313,16 @@ def app_data_source(db_path=None):
 def app_scope_key() -> str:
     """app 缓存数据作用域键：绑定当前用例 PG 数据源（未绑定时 none）。"""
     return str(id(_ACTIVE_PG_DS)) if _ACTIVE_PG_DS is not None else 'none'
+
+
+def platform_sqlite_redirect_enabled() -> bool:
+    """provider 能力声明：平台 sqlite 直连重定向到活动 PG 数据源。"""
+    return True
+
+
+def active_data_source():
+    """返回当前活动 PG 数据源（用例级优先，其次 session 级）。"""
+    return _ACTIVE_PG_DS or _SESSION_DS
 
 
 def wrap_platform_data_source(orig_fn, is_active):

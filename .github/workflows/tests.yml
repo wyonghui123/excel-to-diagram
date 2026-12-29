@@ -59,6 +59,11 @@ jobs:
       run: |
         python -m meta.tools.drift_check --strict --json test_temp/drift_report_ci.json
 
+    - name: Per-backend manifest drift check
+      # 生成物禁止手改：源注册表变更后须运行 scripts/gen_backend_manifests.py --write
+      run: |
+        python scripts/gen_backend_manifests.py --check
+
     - name: Engine tests
       # meta/tests/test_*_eng.py：核心引擎用例（condition / scope / feature / metrics / nested_where 等）
       run: |
@@ -116,10 +121,35 @@ jobs:
         if-no-files-found: warn
         retention-days: 14
 
+  backend-matrix:
+    name: Prepare backend test matrix
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      backend_matrix: ${{ steps.matrix.outputs.backend_matrix }}
+    steps:
+    - name: Checkout code
+      uses: actions/checkout@v4
+
+    - name: Setup Python
+      uses: actions/setup-python@v5
+      with:
+        python-version: '3.11'
+
+    - name: Derive backend core test matrix from profile + manifest
+      id: matrix
+      run: |
+        python scripts/ci_backend_matrix.py --check
+        python scripts/ci_backend_matrix.py --github-output "$GITHUB_OUTPUT"
+
   backend-pg:
-    name: Backend (PostgreSQL core tenant suites)
+    name: Backend (${{ matrix.label }} core tenant suites)
+    needs: backend-matrix
     runs-on: ubuntu-latest
     timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix: ${{ fromJSON(needs.backend-matrix.outputs.backend_matrix) }}
 
     services:
       postgres:
@@ -138,7 +168,7 @@ jobs:
 
     env:
       # 契约: TEST_DB_BACKEND=pg 时 DSN 库名必须以 _test 结尾（meta/core/db_backends.py）
-      TEST_DB_BACKEND: 'pg'
+      TEST_DB_BACKEND: ${{ matrix.backend }}
       PG_TEST_DSN: 'postgresql://meta_migrator:meta_migrator_test_pw@localhost:5432/meta_test'
 
     steps:
@@ -162,24 +192,38 @@ jobs:
       run: |
         python -m meta.tools.sync_schema --source sqlite --local meta/architecture.db
 
-    - name: Run PostgreSQL core tenant suites
+    - name: Per-backend manifest drift check
       run: |
-        pytest \
-          meta/tests/service/sql/test_db_backends_contract.py \
-          meta/tests/service/sql/test_dialect_compat_matrix.py \
-          meta/tests/service/tenant/test_tenant_core_all.py \
-          meta/tests/service/tenant/test_tenant_isolation.py \
-          meta/tests/service/tenant/test_tenant_cross_tenant_boundary.py \
-          -q --tb=short
+        python scripts/gen_backend_manifests.py --check
 
+    - name: Run ${{ matrix.label }} core tenant suites
+      run: |
+        pytest ${{ matrix.test_files }} -q --tb=short
+
+  # [STRICT-CONVERSION-PLAN]
+  # owner: platform-core
+  # status: observer
+  # created: 2026-12-28
+  # target_milestone: Phase 4 / G4
+  # review_due: 2027-03-31
+  # dependencies:
+  #   - TEST_COMPAT_OBJECTS cleared (PG_TEST_COMPAT=0 installs none)
+  #   - SQLite-only skipped core tests cleared in manifest
+  #   - PG core/extended suites stable for N consecutive runs
+  #   - runtime import tests = 0 and test env leaks = 0 (SSOT R2=0 / R7=0)
+  #   - DDL / migration / ops / provider gates all green
   # [P1-5] PG_TEST_COMPAT=0 strict 观察 job（非阻塞）：
-  # 观察期（建议连续 2 周无 flaky/失败）结束后移除 continue-on-error: true 转为阻塞门禁。
-  # 目的：提前暴露依赖 PG_TEST_COMPAT 兼容对象的新增/存量用例回归。
+  # 观察期结束后按上方转正计划移除 continue-on-error: true 转为阻塞门禁；
+  # 到期未转正由契约测试阻断评审（见 test_p1_ci_pg_compat_strict_observer_job_configured）。
   backend-pg-strict:
-    name: Backend (PostgreSQL strict PG_TEST_COMPAT=0 observer)
+    name: Backend (${{ matrix.label }} strict PG_TEST_COMPAT=0 observer)
+    needs: backend-matrix
     runs-on: ubuntu-latest
     timeout-minutes: 25
     continue-on-error: true
+    strategy:
+      fail-fast: false
+      matrix: ${{ fromJSON(needs.backend-matrix.outputs.backend_matrix) }}
 
     services:
       postgres:
@@ -197,7 +241,7 @@ jobs:
           --health-retries 10
 
     env:
-      TEST_DB_BACKEND: 'pg'
+      TEST_DB_BACKEND: ${{ matrix.backend }}
       PG_TEST_COMPAT: '0'
       PG_TEST_DSN: 'postgresql://meta_migrator:meta_migrator_test_pw@localhost:5432/meta_test'
 
@@ -222,15 +266,25 @@ jobs:
       run: |
         python -m meta.tools.sync_schema --source sqlite --local meta/architecture.db
 
-    - name: Run PostgreSQL strict (compat disabled) suites
+    - name: Per-backend manifest drift check
       run: |
-        pytest \
-          meta/tests/service/sql/test_db_backends_contract.py \
-          meta/tests/service/sql/test_dialect_compat_matrix.py \
-          meta/tests/service/tenant/test_tenant_core_all.py \
-          meta/tests/service/tenant/test_tenant_isolation.py \
-          meta/tests/service/tenant/test_tenant_cross_tenant_boundary.py \
-          -q --tb=short
+        python scripts/gen_backend_manifests.py --check
+
+    - name: Run ${{ matrix.label }} strict (compat disabled) suites
+      id: strict_tests
+      run: |
+        pytest ${{ matrix.test_files }} -q --tb=short
+
+    - name: Strict observer result summary
+      if: always()
+      run: |
+        {
+          echo "## Backend strict observer"
+          echo "- backend: ${{ matrix.backend }}"
+          echo "- label: ${{ matrix.label }}"
+          echo "- PG_TEST_COMPAT: 0"
+          echo "- outcome: ${{ steps.strict_tests.outcome }}"
+        } >> "$GITHUB_STEP_SUMMARY"
 
   frontend-unit:
     name: Frontend (Vitest)

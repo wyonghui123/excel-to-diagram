@@ -342,9 +342,10 @@ PARTY_RELATION_ROLE_VALUES = [
 # 【单一真源】本字典是「舍入方向」的唯一动态真源；5 处 YAML 的内联 enum_values
 #   仅为静态回退（保列表列配色），二者必须逐值一致 —— 由
 #   meta/tests/test_rounding_unification.py 断言锁死。
-# 【mutability=locked】4 值（none/round/ceil/floor）覆盖主流集合；锁死是为了防止
+# 【mutability=locked】8 值（4 旧兼容 none/round/ceil/floor + 4 规范新增
+#   half_up/half_even/toward_zero/away_from_zero）；锁死是为了防止
 #   管理员在字典侧新增取值、而 5 处 YAML 未同步 ⇒ 取值域分叉（违反 NFR-001）。
-#   新增取整方式（如 half_even 银行家舍入）走正常发版：改字典 + 改 5 处 YAML。
+#   新增取整方式走正常发版：改字典 + 改 5 处 YAML。
 # 【精度不在本字典】精度（位数）唯一真源 = currency.decimal_places；
 #   本字典只管方向。两者分工见
 #   docs/superpowers/specs/2026-10-27-sales-order-business-type-and-rounding-spec.md FR-010。
@@ -354,13 +355,17 @@ ROUNDING_MODE_VALUES = [
     ('round', '四舍五入', 1),
     ('ceil', '向上取整', 2),
     ('floor', '向下取整', 3),
+    ('half_up', '四舍五入（half-up）', 4),
+    ('half_even', '银行家舍入（half-even）', 5),
+    ('toward_zero', '向零截断', 6),
+    ('away_from_zero', '远离零进位', 7),
 ]
 
 
 def seed_rounding_mode(ds) -> tuple:
     """注册 rounding_mode 枚举类型及其值（幂等）。
 
-    值来源: 5 处舍入字段的内联 enum_values（统一后的 4 值集合）。
+    值来源: 5 处舍入字段的内联 enum_values（统一后的 8 值集合）。
     category=system（平台级语义）+ mutability=locked（防取值域分叉）。
     """
     type_created = 0

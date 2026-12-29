@@ -274,16 +274,18 @@ def _slot_backend_info(slot: int) -> dict:
     """[P1-4] 槽位后端 / PG 隔离信息（写入注册表；仅含库名，不含 DSN 凭证）。"""
     env = dict(os.environ)
     env["AGENT_SLOT"] = str(slot)
+    if str(PROJECT_ROOT) not in sys.path:
+        sys.path.insert(0, str(PROJECT_ROOT))
+    from meta.core import db_backends as _db
     info = {
-        "db_backend": (env.get("DB_BACKEND") or "sqlite").strip().lower() or "sqlite",
+        "db_backend": (
+            env.get(_db.ENV_RUNTIME_BACKEND) or _db.BACKEND_SQLITE
+        ).strip().lower() or _db.BACKEND_SQLITE,
         "pg_schema_prefix": None,
         "pg_application_name": None,
         "pg_test_database": None,
     }
     try:
-        if str(PROJECT_ROOT) not in sys.path:
-            sys.path.insert(0, str(PROJECT_ROOT))
-        from meta.core import db_backends as _db
         info["db_backend"] = _db.resolve_runtime_backend(env=env)
         pg_info = _db.pg_slot_isolation(env=env)
         info["pg_schema_prefix"] = pg_info["schema_prefix"]
@@ -438,6 +440,22 @@ def _find_instance(env_name: str, instance_id: str):
         f"实例 '{instance_id}' 不在环境 '{env_name}'；可用: {available}")
 
 
+def _sqlite_env_constants() -> dict:
+    """读取 SQLite profile 声明的 env 常量键（WP8.3 单一事实，避免散落字面量）。"""
+    if str(PROJECT_ROOT) not in sys.path:
+        sys.path.insert(0, str(PROJECT_ROOT))
+    from meta.core import db_backends as _db
+    return dict(_db.get_profile(_db.BACKEND_SQLITE).env_constants)
+
+
+def _doctor_db_path() -> Path:
+    """doctor 体检数据库路径：尊重运行时 env 覆盖，兜底走 db_path SSOT。"""
+    if str(PROJECT_ROOT) not in sys.path:
+        sys.path.insert(0, str(PROJECT_ROOT))
+    from meta.core.db_path import get_meta_db_path
+    return Path(get_meta_db_path())
+
+
 def _apply_instance(decl) -> dict:
     """把 InstanceDecl 转成运行期参数（纯函数，不触碰全局，便于单测）。
 
@@ -459,10 +477,11 @@ def _apply_instance(decl) -> dict:
         db_dir = str(Path(db_path).parent)
     else:
         db_dir = ""
+    sqlite_env = _sqlite_env_constants()
     backend_env = {
         "AGENT_PORT": str(decl.be_port),
-        "SQLITE_DB_PATH": db_path,
-        "SQLITE_DB_DIR": db_dir,
+        sqlite_env["sqlite_path"]: db_path,
+        sqlite_env["sqlite_dir"]: db_dir,
     }
     # 空 apps ⇒ 不注入，保持 legacy（ENABLED_APPS 未设置时不加载任何应用）
     if decl.apps:
@@ -1684,8 +1703,7 @@ def _doctor_asset_rule_drift(problems):
     import sqlite3
 
     print("\n[7] 资产域规则模型漂移")
-    db_env = os.environ.get("SQLITE_DB_PATH") or os.environ.get("ARCH_DB_PATH")
-    db_path = Path(db_env) if db_env else PROJECT_ROOT / "meta" / "architecture.db"
+    db_path = _doctor_db_path()
     if not db_path.exists():
         print(f"  (跳过) 数据库不存在: {db_path}")
         return
@@ -1754,8 +1772,7 @@ def _doctor_rule_trace_volume(problems):
     import sqlite3
 
     print("\n[9] 规则轨迹体量 (rule_traces)")
-    db_env = os.environ.get("SQLITE_DB_PATH") or os.environ.get("ARCH_DB_PATH")
-    db_path = Path(db_env) if db_env else PROJECT_ROOT / "meta" / "architecture.db"
+    db_path = _doctor_db_path()
     if not db_path.exists():
         print(f"  (跳过) 数据库不存在: {db_path}")
         return
@@ -1803,8 +1820,7 @@ def _doctor_hu_consistency(problems):
     print("\n[10] HU 五方一致性 (只读)")
     import sqlite3
 
-    db_env = os.environ.get("SQLITE_DB_PATH") or os.environ.get("ARCH_DB_PATH")
-    db_path = Path(db_env) if db_env else PROJECT_ROOT / "meta" / "architecture.db"
+    db_path = _doctor_db_path()
     if not db_path.exists():
         print(f"  (跳过) 数据库不存在: {db_path}")
         return
@@ -1846,8 +1862,7 @@ def _doctor_balance_drift(problems):
     hu_exceptions(BALANCE_HU_DRIFT)，不自动修复、不改 move 语义。
     """
     print("\n[11] 容器-余额漂移 (只读检查 + 异常入队)")
-    db_env = os.environ.get("SQLITE_DB_PATH") or os.environ.get("ARCH_DB_PATH")
-    db_path = Path(db_env) if db_env else PROJECT_ROOT / "meta" / "architecture.db"
+    db_path = _doctor_db_path()
     if not db_path.exists():
         print(f"  (跳过) 数据库不存在: {db_path}")
         return
@@ -1915,40 +1930,46 @@ def _doctor_db_backend(problems):
     基线/RLS 生成物校验和/meta_app 角色属性/孤儿 schema；sqlite 保持原行为。"""
     print("\n[13] DB 后端 (DB_BACKEND)")
     try:
-        from meta.core.db_backends import BACKEND_PG, resolve_runtime_backend
-        backend = resolve_runtime_backend()
+        from meta.core import db_ops
+        backend = db_ops.resolve_backend()
+        info = db_ops.provider_info(backend=backend)
     except Exception as exc:  # noqa: BLE001 - 配置非法时报问题但不中断体检
         print(f"  [WARN] 后端解析失败: {exc}")
         problems.append(_doctor_problem(
             'doctor_db_backend_config', f"DB 后端配置非法: {exc}",
-            '检查 .env 的 DB_BACKEND / PG_DSN（参见 meta/core/db_backends.py）'))
+            '检查 .env 的 DB_BACKEND / 后端连接配置（参见 meta/core/db_backends.py）'))
         return
     print(f"  backend={backend}")
-    if backend != BACKEND_PG:
-        print("  SQLite profile — PG 专项检查跳过")
+    if info.get('is_file_based'):
+        print(f"  {info.get('label')} profile — 服务端专项检查跳过")
         return
     try:
-        from meta.core.pg_ops import pg_health_checks
-        report = pg_health_checks()
+        report = db_ops.health_checks(backend=backend)
     except Exception as exc:  # noqa: BLE001
-        print(f"  [FAIL] PG 健康检查失败: {exc}")
+        print(f"  [FAIL] 数据库健康检查失败: {exc}")
         problems.append(_doctor_problem(
-            'doctor_pg_health', f"PG 健康检查失败: {exc}",
-            '检查 PG_DSN / META_OPS_DSN、pg_isready 与网络连通性'))
+            'doctor_db_health', f"{info.get('label')} 健康检查失败: {exc}",
+            '检查后端连接配置、服务监听与网络连通性（db_ops health）'))
         return
     print(f"  dsn={report['dsn']} overall={report['overall']} summary={report['summary']}")
     for name, item in report['checks'].items():
         print(f"  [{item['status'].upper():5}] {name}: {item['detail']}")
         if item['status'] == 'fail':
             problems.append(_doctor_problem(
-                f'doctor_pg_{name}', f"PG {name}: {item['detail']}",
-                '按 spec §3.13 运维健康项排查（pg_ops health）'))
+                f'doctor_db_{name}', f"{info.get('label')} {name}: {item['detail']}",
+                '按 spec §3.13 运维健康项排查（db_ops health）'))
 
 
 def _doctor_instances(problems):
     """[8] 实例声明与冲突（§3.3.6）：.env 实例键 / 声明清单 / 跨会话冲突。"""
     print("\n[8] 实例声明与冲突 (deploy_topology.yaml)")
-    env_keys = ("ENABLED_APPS", "SQLITE_DB_PATH", "SQLITE_DB_DIR", "AGENT_PORT")
+    sqlite_env = _sqlite_env_constants()
+    env_keys = (
+        "ENABLED_APPS",
+        sqlite_env["sqlite_path"],
+        sqlite_env["sqlite_dir"],
+        "AGENT_PORT",
+    )
     env_file = PROJECT_ROOT / ".env"
     if env_file.exists():
         for line in env_file.read_text(encoding="utf-8", errors="ignore").splitlines():
@@ -2111,7 +2132,7 @@ def doctor_command(fix: bool = False) -> int:
         mine = " ← 本会话" if sid == SESSION_ID else ""
         backend_info = e.get("db_backend_info") or {}
         pg_note = ""
-        if backend_info.get("db_backend") == "pg":
+        if backend_info.get("pg_schema_prefix") or backend_info.get("pg_test_database"):
             pg_note = (f"  pg_db={backend_info.get('pg_test_database') or '-'}"
                        f" pg_prefix={backend_info.get('pg_schema_prefix') or '-'}")
         print(f"  {sid}  slot={e.get('slot')}  pid={e.get('pid')}  "

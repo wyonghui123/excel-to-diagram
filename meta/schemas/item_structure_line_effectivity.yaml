@@ -1,0 +1,250 @@
+# 物料结构行生效性 (Item Structure Line Effectivity) — 结构行的非日期生效区间
+# 依据: docs/specs/spec-plm-config-effectivity-mbom-recon-2026-12-06.md §9.3.4
+# 定位: item_structure_line 的附属明细（child_sections），不单独成菜单。
+#
+# 口径:
+#   ① 日期窗口仍保留在 item_structure_line.valid_from / valid_to（日期闸门）；
+#      本表承载 serial / msn / block / lot / variant 等非日期生效区间。
+#   ② 同一 line_id + effectivity_type 的闭区间不得重叠（R19，服务层守卫 +
+#      解析侧兜底）；同一组件多行同时命中由解析侧报歧义（R20）。
+#   ③ range_from / range_to 为文本边界，比较语义由 item_structure_effectivity_resolver
+#      统一承载（纯数字按数值、其余去空白后字典序）；range_to 为空 = 无上限。
+#   ④ variant_expr 仅 variant 类型使用，结构由解析器校验。
+#   ⑤ tenant 表，tenant_id 由 schema_generator 自动注入，YAML 不声明。
+
+id: item_structure_line_effectivity
+name: 物料结构行生效性
+table_name: item_structure_line_effectivities
+description: 结构行的非日期生效区间（序列号 / 制造商序列号 / 块 / 批次 / 变型）
+parent_object: item_structure_line
+aspects: [audit_aspect]
+hierarchy:
+  enabled: true
+  parent_field: line_id
+
+tenancy: tenant
+
+deletion_policy:
+  id: cascade
+  mode: cascade
+  restrict_on: []
+  cascade_delete: []
+
+audit:
+  enabled: true
+  create:
+    enabled: true
+    fields: all
+  update:
+    enabled: true
+    fields: changed_only
+    exclude:
+      - id
+      - created_at
+      - updated_at
+  delete:
+    enabled: true
+    fields: business_only
+    exclude:
+      - id
+      - created_at
+      - updated_at
+  associate:
+    enabled: true
+  dissociate:
+    enabled: true
+
+semantics:
+  category: core_entity
+
+fields:
+  - id: id
+    name: ID
+    type: integer
+    db_column: id
+    required: true
+    unique: true
+    description: 技术主键
+    semantics:
+      meaning: 自增主键
+      primary_key: true
+
+  - id: line_id
+    name: 所属结构行
+    type: integer
+    db_column: line_id
+    required: true
+    description: 生效性所属的结构行
+    semantics:
+      meaning: 所属结构行
+      display:
+        type: association
+        target_type: item_structure_line
+        display_field: line_no
+    ui:
+      widget: select
+      relation: item_structure_line
+      multiple: false
+
+  - id: effectivity_type
+    name: 生效性类型
+    type: string
+    db_column: effectivity_type
+    required: true
+    max_length: 30
+    description: 生效性区间类型（序列号 / 制造商序列号 / 块 / 批次 / 变型）
+    enum_values:
+      - value: serial
+        label: 序列号
+        color: primary
+      - value: msn
+        label: 制造商序列号
+        color: info
+      - value: block
+        label: 块
+        color: info
+      - value: lot
+        label: 批次
+        color: warning
+      - value: variant
+        label: 变型
+        color: primary
+    # 双轨: 内联 enum_values 作静态回退; value_help 指向平台字典 effectivity_type 作动态真源
+    value_help:
+      source:
+        type: enum
+        enum_type_id: effectivity_type
+        sort_by: sort_order
+      behavior:
+        validation: true
+        binding_strength: strict
+        multiple: false
+      presentation:
+        result_type: dropdown
+    semantics:
+      meaning: 生效性类型
+      filterable: true
+      filter_type: enum
+      filter_label: 生效性类型
+      filter_scope: local
+    ui:
+      widget: select
+
+  - id: range_from
+    name: 区间起
+    type: string
+    db_column: range_from
+    required: true
+    max_length: 60
+    description: 生效区间下界（闭区间）；trim 后非空
+    semantics:
+      meaning: 生效区间起
+    ui:
+      widget: input
+
+  - id: range_to
+    name: 区间止
+    type: string
+    db_column: range_to
+    max_length: 60
+    nullable: true
+    description: 生效区间上界（闭区间）；空 = 无上限
+    semantics:
+      meaning: 生效区间止
+    ui:
+      widget: input
+
+  - id: variant_expr
+    name: 变型表达式
+    type: json
+    db_column: variant_expr
+    nullable: true
+    description: 变型匹配表达式；仅 variant 类型使用
+    semantics:
+      meaning: 变型匹配表达式
+    ui:
+      widget: textarea
+
+  - id: seq
+    name: 序号
+    type: integer
+    db_column: seq
+    required: true
+    default: 1
+    description: 同一结构行内生效性记录的顺序
+    constraints:
+      - type: numeric_range
+        gte: 1
+        lte: 9999
+        decimal_places: 0
+    semantics:
+      meaning: 生效性记录序号
+      filterable: true
+      filter_type: number
+      filter_label: 序号
+      filter_scope: local
+    ui:
+      widget: input
+
+  - id: note
+    name: 备注
+    type: string
+    db_column: note
+    max_length: 255
+    nullable: true
+    description: 备注
+    semantics:
+      meaning: 生效性备注
+    ui:
+      widget: input
+
+indexes:
+  - fields: [line_id, effectivity_type, range_from]
+    name: idx_item_structure_line_effectivity_range
+
+relations:
+  - id: item_structure_line_effectivity_to_line
+    name: 结构行
+    type: reference
+    target: item_structure_line
+    source_field: line_id
+    target_field: id
+    cardinality: N:1
+    description: 所属结构行引用（真外键）
+
+ui_view_config:
+  # 作为结构行详情页的子表，不单独成菜单
+  skip_auto_menu: true
+  list:
+    detail_mode: drawer
+    title: 生效性
+    columns:
+      - field: seq
+        width: 80
+        sortable: true
+      - field: effectivity_type
+        width: 140
+      - field: range_from
+        width: 140
+      - field: range_to
+        width: 140
+      - field: variant_expr
+        width: 200
+      - field: note
+        width: 180
+    selection:
+      enabled: true
+      mode: multiple
+    defaultSort:
+      field: seq
+      order: asc
+  form:
+    title: 生效性信息
+    layout: vertical
+    sections:
+      - title: 基本信息
+        columns:
+          - fields: [seq, effectivity_type]
+          - fields: [range_from, range_to]
+          - fields: [variant_expr]
+          - fields: [note]

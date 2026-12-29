@@ -48,7 +48,7 @@ def init_auth_services(data_source=None):
     elif _data_source is None:
         # [INCIDENT-2026-09-03] 同 user_authenticate.py: 相对路径 fallback 依赖 cwd,
         # staging 上指向旧库导致登录崩溃, 优先用环境变量。
-        db_path = os.environ.get('SQLITE_DB_PATH') or get_meta_db_path()
+        db_path = get_meta_db_path()
         _data_source = get_data_source("sqlite", database=db_path)
     _auth_provider = LocalAuthProvider(_data_source)
 

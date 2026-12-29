@@ -26,6 +26,7 @@ import socket
 import shutil
 import hashlib
 import logging
+import importlib
 import importlib.util
 import inspect
 import threading
@@ -33,7 +34,15 @@ from pathlib import Path
 from typing import List, Optional
 from datetime import datetime
 from meta.core.db_path import get_meta_db_path
-from meta.core.db_backends import PG_INCOMPATIBLE_SQL_PATTERNS
+from meta.core.backend_contracts import (
+    BACKEND_PG,
+    BACKEND_SQLITE,
+    get_profile,
+    list_backends,
+    list_profiles,
+    resolve_backend_for_dialect,
+    resolve_provider,
+)
 from meta.core.migration_policy import (
     PG_LEGACY_MAX_VERSION,
     PG_NEW_MIGRATION_MIN_VERSION,
@@ -78,64 +87,55 @@ def _load_superseded(migrations_dir: str) -> set:
     return names
 
 
-MIGRATIONS_TABLE = """
-CREATE TABLE IF NOT EXISTS schema_migrations (
-    id INTEGER PRIMARY KEY AUTOINCREMENT,
-    migration_name VARCHAR(255) NOT NULL UNIQUE,
-    executed_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
-    checksum VARCHAR(64),
-    executed_by VARCHAR(64),
-    execution_time_ms INTEGER,
-    backup_path VARCHAR(512),
-    status VARCHAR(16) DEFAULT 'SUCCESS',
-    error_message TEXT,
-    environment VARCHAR(16)
-);
-"""
+# ----------------------------------------------------------------------
+# 后端 profile / migration provider 单点解析（WP6.1）
+# - 迁移表 DDL / P1 列 / 锁表 / 基线路径 / 版本边界 / 兼容规则均来自 provider；
+# - 本模块仅保留兼容别名，不再硬编码后端常量。
+# ----------------------------------------------------------------------
+_PG_PROFILE = get_profile(BACKEND_PG)
+_PG_ENV = _PG_PROFILE.env_constants
+_PG_BACKEND = _PG_PROFILE.name
+_SQLITE_PROFILE = get_profile(BACKEND_SQLITE)
+_SQLITE_ENV = _SQLITE_PROFILE.env_constants
+_SQLITE_BACKEND = _SQLITE_PROFILE.name
+_PG_MIGRATION_PROVIDER = resolve_provider(_PG_BACKEND, "migration")
+_SQLITE_MIGRATION_PROVIDER = resolve_provider(_SQLITE_BACKEND, "migration")
+_PG_MIGRATION_LOCK = _PG_MIGRATION_PROVIDER.lock_config()
+
+MIGRATIONS_TABLE = _SQLITE_MIGRATION_PROVIDER.migrations_table()
 
 # [P1] schema_migrations 表 6 字段增强 - 给历史 DB 补齐时用的 ALTER TABLE ADD COLUMN.
 # 如果表已存在但缺字段, ensure_migrations_table() 启动时会逐个 ALTER ADD.
 # 注意: SQLite 的 ALTER TABLE ADD COLUMN 在 ROLLBACK 后列仍会保留 (SQLite 限制).
-P1_COLUMNS = (
-    ("executed_by", "VARCHAR(64)"),
-    ("execution_time_ms", "INTEGER"),
-    ("backup_path", "VARCHAR(512)"),
-    ("status", "VARCHAR(16) DEFAULT 'SUCCESS'"),
-    ("error_message", "TEXT"),
-    ("environment", "VARCHAR(16)"),
-)
+P1_COLUMNS = _SQLITE_MIGRATION_PROVIDER.p1_columns()
 
-MIGRATION_LOCK_TABLE = """
-CREATE TABLE IF NOT EXISTS migration_lock (
-    id INTEGER PRIMARY KEY CHECK (id = 1),
-    locked_by VARCHAR(64),
-    locked_at TIMESTAMP,
-    heartbeat_at TIMESTAMP
-);
-"""
+MIGRATION_LOCK_TABLE = _SQLITE_MIGRATION_PROVIDER.lock_table()
 
 # ----------------------------------------------------------------------
 # [PG Phase 1 2026-12-16] PostgreSQL 基线模式
 # - 历史迁移（版本号 <= PG_LEGACY_MAX_VERSION）全部标记为 SQLite-only：不重放；
-# - PG 基线由 meta/schemas/generated_schema_pg.sql（+ 可选 generated_rls.sql）一次装入；
+# - PG 基线由 provider 声明的 schema（+ 可选 RLS）一次装入；
 # - 之后的新迁移必须版本号 > PG_LEGACY_MAX_VERSION，且通过 PG 兼容检查：
 #   .py 必须提供 migrate_pg(data_source)；.sql 不得含 SQLite 专有语法。
 # ----------------------------------------------------------------------
-PG_BASELINE_MIGRATION_NAME = "__pg_baseline__"
-PG_BASELINE_SCHEMA_PATH = "meta/schemas/generated_schema_pg.sql"
-PG_BASELINE_RLS_PATH = "meta/schemas/generated_rls.sql"
+PG_BASELINE_MIGRATION_NAME = _PG_MIGRATION_PROVIDER.baseline_migration_name()
+PG_BASELINE_SCHEMA_PATH = _PG_MIGRATION_PROVIDER.baseline_schema_relpath()
+PG_BASELINE_RLS_PATH = _PG_MIGRATION_PROVIDER.baseline_rls_relpath()
+_PG_RLS_ARTIFACT_NAME = Path(PG_BASELINE_RLS_PATH).name
 
 # [P1-2] PG 迁移并发安全：
 # - 互斥用事务级 pg_advisory_xact_lock（兼容 PgBouncer transaction pooling，
 #   禁止会话级 pg_advisory_lock），锁由独立连接事务持有，迁移结束随事务释放；
 # - 迁移会话超时统一用 SET LOCAL（lock_timeout / statement_timeout），事务结束自动失效。
-PG_MIGRATION_ADVISORY_LOCK_KEY = 0x4D4554415F4D4947  # 'META_MIG'
-PG_MIGRATION_LOCK_TIMEOUT_MS_DEFAULT = 60000
-PG_MIGRATION_DDL_LOCK_TIMEOUT_MS_DEFAULT = 5000
-PG_MIGRATION_STATEMENT_TIMEOUT_MS_DEFAULT = 300000
-ENV_PG_MIGRATION_LOCK_TIMEOUT_MS = "PG_MIGRATION_LOCK_TIMEOUT_MS"
-ENV_PG_MIGRATION_DDL_LOCK_TIMEOUT_MS = "PG_MIGRATION_DDL_LOCK_TIMEOUT_MS"
-ENV_PG_MIGRATION_STATEMENT_TIMEOUT_MS = "PG_MIGRATION_STATEMENT_TIMEOUT_MS"
+PG_MIGRATION_ADVISORY_LOCK_KEY = _PG_MIGRATION_LOCK.advisory_lock_key
+PG_MIGRATION_LOCK_TIMEOUT_MS_DEFAULT = _PG_MIGRATION_LOCK.lock_timeout_ms_default
+PG_MIGRATION_DDL_LOCK_TIMEOUT_MS_DEFAULT = _PG_MIGRATION_LOCK.ddl_lock_timeout_ms_default
+PG_MIGRATION_STATEMENT_TIMEOUT_MS_DEFAULT = (
+    _PG_MIGRATION_LOCK.statement_timeout_ms_default
+)
+ENV_PG_MIGRATION_LOCK_TIMEOUT_MS = _PG_MIGRATION_LOCK.lock_timeout_env
+ENV_PG_MIGRATION_DDL_LOCK_TIMEOUT_MS = _PG_MIGRATION_LOCK.ddl_lock_timeout_env
+ENV_PG_MIGRATION_STATEMENT_TIMEOUT_MS = _PG_MIGRATION_LOCK.statement_timeout_env
 
 
 def _env_ms(name: str, default: int) -> int:
@@ -149,22 +149,9 @@ def _env_ms(name: str, default: int) -> int:
         return default
     return value if value >= 0 else default
 
-PG_MIGRATIONS_TABLE = """
-CREATE TABLE IF NOT EXISTS schema_migrations (
-    id INTEGER GENERATED BY DEFAULT AS IDENTITY PRIMARY KEY,
-    migration_name VARCHAR(255) NOT NULL UNIQUE,
-    executed_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
-    checksum VARCHAR(64),
-    executed_by VARCHAR(64),
-    execution_time_ms INTEGER,
-    backup_path VARCHAR(512),
-    status VARCHAR(16) DEFAULT 'SUCCESS',
-    error_message TEXT,
-    environment VARCHAR(16)
-);
-"""
+PG_MIGRATIONS_TABLE = _PG_MIGRATION_PROVIDER.migrations_table()
 
-# 新迁移 PG 兼容检查模式清单见 meta/core/db_backends.py::PG_INCOMPATIBLE_SQL_PATTERNS
+# 新迁移 PG 兼容检查模式清单见 meta.core.dialect_strategies.pg (PGDialectStrategy.forbidden_patterns)
 # migration_version / PG_LEGACY_MAX_VERSION 唯一 owner = meta.core.migration_policy
 
 
@@ -252,14 +239,15 @@ def check_pg_migration_compatibility(file_path: str) -> List[str]:
     with open(file_path, "r", encoding="utf-8", errors="replace") as f:
         content = f.read()
     hits = []
+    patterns = _PG_MIGRATION_PROVIDER.compat_patterns()
     if file_path.endswith(".sql"):
-        for pattern, label in PG_INCOMPATIBLE_SQL_PATTERNS:
+        for pattern, label in patterns:
             if pattern.search(content):
                 hits.append(label)
     else:
         pg_source = _pg_relevant_py_source(content)
         scan_text = content if pg_source is None else pg_source
-        for pattern, label in PG_INCOMPATIBLE_SQL_PATTERNS:
+        for pattern, label in patterns:
             if pattern.search(scan_text):
                 hits.append(label)
         if not re.search(r"^def\s+migrate_pg\s*\(", content, re.M):
@@ -320,27 +308,40 @@ class MigrationRunner:
     # 表初始化
     # ------------------------------------------------------------------
 
+    def _backend_name(self) -> str:
+        """按数据源 dialect 解析后端名；未知/替身空 dialect 默认 SQLite。"""
+        dialect = getattr(self.data_source, "dialect", "")
+        return resolve_backend_for_dialect(dialect) or _SQLITE_BACKEND
+
     @property
     def is_postgres(self) -> bool:
         """当前数据源是否为 PostgreSQL。"""
-        dialect = str(getattr(self.data_source, "dialect", "") or "").lower()
-        return dialect in ("postgresql", "pg")
+        return self._backend_name() == _PG_BACKEND
+
+    def _migration_provider(self):
+        """当前后端对应的迁移策略 provider（单一事实源）。"""
+        if self.is_postgres:
+            return _PG_MIGRATION_PROVIDER
+        return _SQLITE_MIGRATION_PROVIDER
 
     def ensure_migrations_table(self):
         """确保迁移记录表 + migration_lock 表存在"""
+        provider = self._migration_provider()
+        migrations_table = provider.migrations_table()
+        lock_table = provider.lock_table()
         if self.is_postgres:
-            self.data_source.execute(PG_MIGRATIONS_TABLE)
+            self.data_source.execute(migrations_table)
             if not self.data_source.in_transaction:
                 self.data_source.commit()
-            self.data_source.execute(MIGRATION_LOCK_TABLE)
+            self.data_source.execute(lock_table)
             if not self.data_source.in_transaction:
                 self.data_source.commit()
             logger.info("Migration tracking table + lock table ensured (PostgreSQL)")
             return
-        self.data_source.execute(MIGRATIONS_TABLE)
+        self.data_source.execute(migrations_table)
         if not self.data_source.in_transaction:
             self.data_source.commit()
-        self.data_source.execute(MIGRATION_LOCK_TABLE)
+        self.data_source.execute(lock_table)
         if not self.data_source.in_transaction:
             self.data_source.commit()
         # [P1] schema_migrations 6 字段增强 - 给历史 DB 补齐
@@ -356,7 +357,7 @@ class MigrationRunner:
             # 读现有列名 (cursor.description 在某些 adapter 上不可用, 用 pragma table_info)
             rows = self.data_source.execute("PRAGMA table_info(schema_migrations)").fetchall()
             existing = {r[1] for r in rows} if rows else set()
-            for col_name, col_def in P1_COLUMNS:
+            for col_name, col_def in _SQLITE_MIGRATION_PROVIDER.p1_columns():
                 if col_name in existing:
                     continue
                 sql = f"ALTER TABLE schema_migrations ADD COLUMN {col_name} {col_def}"
@@ -1470,9 +1471,13 @@ class MigrationRunner:
         )
 
     def _apply_pg_tenant_context(self) -> None:
-        """在当前 PG 事务内设置 app.tenant_id 默认租户（基线 tenant_id 列默认值依赖它）。"""
+        """在当前 PG 事务内设置租户 GUC 默认租户（基线 tenant_id 列默认值依赖它）。"""
+        guc = _PG_MIGRATION_PROVIDER.tenant_guc_name()
+        if not guc:
+            return
         try:
-            self.data_source.execute("SELECT set_config('app.tenant_id', '1', true)")
+            self.data_source.execute(
+                "SELECT set_config('%s', '1', true)" % guc)
         except Exception:  # noqa: BLE001 - 兼容无此 GUC 的替身连接
             pass
 
@@ -1490,24 +1495,28 @@ class MigrationRunner:
             return True
 
         root = _project_root()
-        schema_file = Path(schema_path) if schema_path else root / PG_BASELINE_SCHEMA_PATH
-        rls_file = Path(rls_path) if rls_path else root / PG_BASELINE_RLS_PATH
+        schema_file = _PG_MIGRATION_PROVIDER.baseline_schema_path(
+            schema_path, root=root)
         if not schema_file.exists():
             logger.error("PG baseline schema file not found: %s", schema_file)
             return False
-
-        files = [schema_file]
-        if rls_file.exists():
-            files.append(rls_file)
+        files = list(_PG_MIGRATION_PROVIDER.baseline_sql_files(
+            schema_path=schema_path, rls_path=rls_path, root=root))
 
         try:
             tx_ctx = self.data_source.transaction() if hasattr(self.data_source, "transaction") else None
             if tx_ctx is None:
-                self._execute_pg_sql_files(files)
+                _PG_MIGRATION_PROVIDER.apply_baseline(
+                    schema_path=schema_path, rls_path=rls_path,
+                    execute_statement=self._execute_pg_statement,
+                    root=root)
             else:
                 with tx_ctx:
                     self._apply_pg_migration_timeouts()
-                    self._execute_pg_sql_files(files)
+                    _PG_MIGRATION_PROVIDER.apply_baseline(
+                        schema_path=schema_path, rls_path=rls_path,
+                        execute_statement=self._execute_pg_statement,
+                        root=root)
         except Exception as e:
             logger.error("PG baseline apply failed: %s", e, exc_info=True)
             self._log_audit(PG_BASELINE_MIGRATION_NAME, "FAILED", error=str(e))
@@ -1524,18 +1533,21 @@ class MigrationRunner:
         logger.info("PG baseline applied: %s", ", ".join(str(p) for p in files))
         return True
 
+    def _execute_pg_statement(self, stmt: str, path: Path, index: int) -> None:
+        try:
+            self.data_source.execute(stmt)
+        except Exception as e:
+            raise RuntimeError(
+                "PG baseline stmt #%d in %s failed: %s | stmt: %s"
+                % (index, path.name, e, " ".join(stmt.split())[:200])
+            ) from e
+
     def _execute_pg_sql_files(self, files: List[Path]) -> None:
         for path in files:
             with open(path, "r", encoding="utf-8") as f:
                 content = f.read()
             for index, stmt in enumerate(self._parse_sql_statements(content)):
-                try:
-                    self.data_source.execute(stmt)
-                except Exception as e:
-                    raise RuntimeError(
-                        "PG baseline stmt #%d in %s failed: %s | stmt: %s"
-                        % (index, path.name, e, " ".join(stmt.split())[:200])
-                    ) from e
+                self._execute_pg_statement(stmt, path, index)
 
     def _execute_pg_migration(self, migration_name: str) -> bool:
         """执行单条 PG 兼容的新迁移：.sql 逐句执行；.py 调用 migrate_pg(data_source)。"""
@@ -1588,8 +1600,8 @@ class MigrationRunner:
         if not self._acquire_pg_migration_lock():
             logger.warning(
                 "PG migration advisory lock busy (timeout=%sms); skip this run",
-                os.environ.get(ENV_PG_MIGRATION_LOCK_TIMEOUT_MS,
-                               PG_MIGRATION_LOCK_TIMEOUT_MS_DEFAULT),
+                _env_ms(ENV_PG_MIGRATION_LOCK_TIMEOUT_MS,
+                        PG_MIGRATION_LOCK_TIMEOUT_MS_DEFAULT),
             )
             return 0
         try:
@@ -1815,9 +1827,10 @@ def preflight_pg_runtime(data_source, rls_path: Optional[str] = None,
 
     strict=True 时任一失败抛 RuntimeError；返回值供日志/运维诊断。
     """
-    dialect = str(getattr(data_source, "dialect", "") or "").lower()
+    dialect = getattr(data_source, "dialect", "")
+    resolved_backend = resolve_backend_for_dialect(dialect)
     report = {
-        "backend": "pg" if dialect in ("postgresql", "pg") else "sqlite",
+        "backend": "pg" if resolved_backend == _PG_BACKEND else "sqlite",
         "baseline_installed": False,
         "failed_migrations": [],
         "pending_migrations": [],
@@ -1826,7 +1839,7 @@ def preflight_pg_runtime(data_source, rls_path: Optional[str] = None,
         "rls_installed_policies": 0,
         "rls_missing_policies": [],
     }
-    if report["backend"] != "pg":
+    if resolved_backend != _PG_BACKEND:
         return report
 
     errors: List[str] = []
@@ -1901,8 +1914,8 @@ def preflight_pg_runtime(data_source, rls_path: Optional[str] = None,
         if missing:
             report["rls_status"] = "mismatch"
             errors.append(
-                "generated_rls.sql 与已安装策略不一致，缺失 %d 条（示例: %s）"
-                % (len(missing), ", ".join(missing[:5]))
+                "%s 与已安装策略不一致，缺失 %d 条（示例: %s）"
+                % (_PG_RLS_ARTIFACT_NAME, len(missing), ", ".join(missing[:5]))
             )
         else:
             report["rls_status"] = "installed"
@@ -1950,11 +1963,8 @@ def run_all_migrations(data_source, migrations_dir: str = None) -> int:
 # CLI 入口 (供 deploy.sh PHASE 2.5 调用)
 # ----------------------------------------------------------------------
 
-def _cli_main():
-    """CLI 入口: python -m meta.core.migration_runner [--dry-run] [--db-path PATH]
-
-    P1 增加: --status / --rollback NAME [--force-backup]
-    """
+def _build_cli_parser():
+    """构建 CLI 参数解析器（后端 choices 由 profile 注册表派生）。"""
     import argparse
 
     parser = argparse.ArgumentParser(description='Database migration runner')
@@ -1964,8 +1974,9 @@ def _cli_main():
                         help='Migrations directory (default: meta/migrations/)')
     parser.add_argument('--db-path', default=None,
                         help='SQLite DB path (default: env SQLITE_DB_PATH or meta/architecture.db)')
-    parser.add_argument('--db-backend', default=None,
-                        help='Database backend: sqlite/pg (default: env DB_BACKEND or sqlite)')
+    parser.add_argument('--db-backend', default=None, choices=list_backends(),
+                        help='Database backend: %s (default: env DB_BACKEND or sqlite)'
+                        % '/'.join(p.name for p in list_profiles()))
     parser.add_argument('--status', action='store_true',
                         help='[P1] List executed migrations with status')
     parser.add_argument('--rollback', metavar='NAME', default=None,
@@ -1979,50 +1990,58 @@ def _cli_main():
                         help='[P0-2] 与 --frontend-only 配合: 多久内的修改算"有 backend 改动" (默认 168=7天)')
     parser.add_argument('--zip-path', default=None,
                         help='[P0-2] 与 --frontend-only 配合: 用于探查 mtime 的 zip 路径')
+    return parser
+
+
+def _cli_main():
+    """CLI 入口: python -m meta.core.migration_runner [--dry-run] [--db-path PATH]
+
+    P1 增加: --status / --rollback NAME [--force-backup]
+    """
+    parser = _build_cli_parser()
     args = parser.parse_args()
 
     # 延迟导入, 避免循环依赖
     from meta.core.datasource import get_data_source
 
-    from meta.core.db_backends import (
-        BACKEND_PG, BackendConfigError, resolve_runtime_backend,
-    )
+    from meta.core.db_backends import BackendConfigError, resolve_runtime_backend
     try:
         backend = resolve_runtime_backend(raw=args.db_backend)
     except BackendConfigError as e:
         print("[backend] %s" % e, file=sys.stderr)
         return 2
 
-    if backend == BACKEND_PG and args.rollback:
+    if backend == _PG_BACKEND and args.rollback:
         print("[PG] --rollback 不支持 PostgreSQL 后端；请使用 backup/restore 演练恢复",
               file=sys.stderr)
         return 2
 
-    if backend == BACKEND_PG:
+    if backend == _PG_BACKEND:
         from meta.core.datasource import _force_runtime_profile_env
-        from meta.core.pg_ops import resolve_ops_pg_dsn
-        from meta.core.pg_rls import ROLE_MIGRATOR
+        pg_ops = importlib.import_module('meta.core.pg_ops')
+        resolve_ops_pg_dsn = pg_ops.resolve_ops_pg_dsn
         _force_runtime_profile_env(BACKEND_PG)
         try:
-            info = resolve_ops_pg_dsn(role=ROLE_MIGRATOR)
+            info = resolve_ops_pg_dsn(role=_PG_ENV["role_migrator"])
         except BackendConfigError as e:
             print("[PG] %s" % e, file=sys.stderr)
             return 2
         ds = get_data_source("postgresql", database=info['database'], dsn=info['dsn'])
-        dialect = str(getattr(ds, 'dialect', '') or '').lower()
-        if not getattr(ds, 'is_connected', False) or dialect not in ('postgresql', 'pg'):
+        dialect = getattr(ds, 'dialect', '')
+        if (not getattr(ds, 'is_connected', False)
+                or resolve_backend_for_dialect(dialect) != _PG_BACKEND):
             print("[PG] 连接失败或数据源不是 PostgreSQL (database=%s)" % info['database'],
                   file=sys.stderr)
             return 2
     else:
-        # DB 路径优先级: --db-path > SQLITE_DB_PATH > ARCH_DB_PATH > meta/architecture.db
+        # DB 路径优先级: --db-path > SQLite 路径 env > 别名 env > meta/architecture.db
         if args.db_path:
             db_path = args.db_path
         else:
             db_path = os.environ.get(
-                'SQLITE_DB_PATH',
+                _SQLITE_ENV['sqlite_path'],
                 os.environ.get(
-                    'ARCH_DB_PATH',
+                    _SQLITE_ENV['sqlite_path_alias'],
                     get_meta_db_path()
                 )
             )

@@ -165,8 +165,15 @@ class PromotionService:
                       at: Any = None, store_id: Any = None,
                       item_id: Any = None,
                       item_group_ids: Sequence[Any] = (),
-                      member_tier: Any = None) -> Dict[str, Any]:
-        """行级求价：基础价 + 促销命中预览（只读，不落库）。"""
+                      member_tier: Any = None,
+                      decimals: Any = None,
+                      rounding: Any = None,
+                      negative_net_policy: Any = None) -> Dict[str, Any]:
+        """行级求价：基础价 + 促销命中预览（只读，不落库）。
+
+        ``decimals`` / ``rounding`` / ``negative_net_policy`` 透传纯函数求值器
+        （WP5/FR-019）；缺省走金额上下文默认（2 位 / half_up / 夹零并标记）。
+        """
         ctx = {
             'base_price': base_price,
             'qty': qty,
@@ -177,6 +184,12 @@ class PromotionService:
             'member_tier': member_tier,
             'promotions': self.load_context(at, store_id, item_id),
         }
+        if decimals is not None:
+            ctx['decimals'] = decimals
+        if rounding is not None:
+            ctx['rounding'] = rounding
+        if negative_net_policy is not None:
+            ctx['negative_net_policy'] = negative_net_policy
         quote: PriceQuote = evaluate(ctx)
         return quote.to_dict()
 

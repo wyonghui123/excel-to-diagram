@@ -14,8 +14,8 @@ PYTHON_BIN="${PYTHON_BIN:-python3}"
 TOPO_FILE="$(mktemp "${TMPDIR:-/tmp}/health-check-topology.XXXXXX.json")"
 trap 'rm -f "$TOPO_FILE"' EXIT
 
-# 公共 helper: 后端分派 / pg_ops CLI（唯一入口）
-source "${SCRIPT_DIR}/lib/pg_ops_common.sh"
+# 公共 helper: 后端分派 / db_ops CLI（唯一入口）
+source "${SCRIPT_DIR}/lib/db_ops_common.sh"
 
 if ! (cd "$REPO_ROOT" && "$PYTHON_BIN" -m tools.lib.deploy_topology show "$HEALTH_ENV" > "$TOPO_FILE" 2>/dev/null); then
     echo "[FAIL] 无法从 deploy_topology 加载环境: $HEALTH_ENV" >&2
@@ -256,8 +256,8 @@ check_python() {
         fi
     done
 
-    # PG 后端额外要求 psycopg2
-    if [[ "$(resolve_db_backend)" == "pg" ]]; then
+    # 后端专有 Python 驱动检查（PG: psycopg2）
+    if is_backend pg; then
         if $py_path -c "import psycopg2" 2>/dev/null; then
             add_check "Python 包: psycopg2" "PASS" "已安装" ""
         else
@@ -268,9 +268,9 @@ check_python() {
     return 0
 }
 
-# 解析仓库根目录 (PG 健康检查需要 meta 包)
+# 解析仓库根目录 (健康检查需要 meta 包)
 resolve_repo_root() {
-    if [[ -f "${SCRIPT_DIR}/../meta/core/pg_ops.py" ]]; then
+    if [[ -f "${SCRIPT_DIR}/../meta/core/db_ops.py" ]]; then
         (cd "${SCRIPT_DIR}/.." && pwd)
     else
         echo "$DEPLOY_ROOT"
@@ -278,20 +278,25 @@ resolve_repo_root() {
 }
 
 # 初始化公共 helper 的 python / repo_root 覆盖项
-pg_ops_env_init() {
+db_ops_env_init() {
     local py_path="$PYTHON_BIN"
+    DB_OPS_PYTHON="$py_path"
+    DB_OPS_REPO_ROOT="$(resolve_repo_root)"
     PG_OPS_PYTHON="$py_path"
-    PG_OPS_REPO_ROOT="$(resolve_repo_root)"
-    export PG_OPS_PYTHON PG_OPS_REPO_ROOT
+    PG_OPS_REPO_ROOT="$DB_OPS_REPO_ROOT"
+    export DB_OPS_PYTHON DB_OPS_REPO_ROOT PG_OPS_PYTHON PG_OPS_REPO_ROOT
 }
 
-# 检查 PostgreSQL 数据库 (§3.13 #7: 委托 meta.core.pg_ops health)
+# 兼容别名（Phase 5 到期）
+pg_ops_env_init() { db_ops_env_init; }
+
+# 检查服务端数据库 (§3.13 #7: 委托 meta.core.db_ops health)
 check_database_pg() {
     local py_path repo_root
-    py_path="$(pg_ops_python)"
-    repo_root="$(pg_ops_repo_root)"
+    py_path="$(db_ops_python)"
+    repo_root="$(db_ops_repo_root)"
     local output="" rc=0
-    output=$(pg_ops_cli health --json 2>&1) || rc=$?
+    output=$(db_ops_cli health --json 2>&1) || rc=$?
     if [[ -z "$output" || "${output:0:1}" != "{" ]]; then
         add_check "PostgreSQL 健康检查" "FAIL" "pg_ops health 执行失败(rc=$rc): ${output:-无输出}" "repo:$repo_root"
         return 1
@@ -622,7 +627,7 @@ main() {
     mkdir -p "$LOG_DIR"
     mkdir -p "$STATE_DIR"
 
-    pg_ops_env_init
+    db_ops_env_init
     
     if [[ "$json_only" != "true" ]]; then
         echo ""

@@ -812,8 +812,13 @@ def execute_parity(schemas: Mapping[str, Mapping], *,
     errors: List[str] = validate_parity_entries(schemas)
     warnings: List[str] = []
     entries = collect_parity_entries(schemas)
-    path_candidates = [db_path, os.environ.get('SQLITE_DB_PATH'),
-                       os.environ.get('ARCH_DB_PATH')]
+    from meta.core.backend_contracts import BACKEND_SQLITE, get_profile
+    env_constants = get_profile(BACKEND_SQLITE).env_constants
+    path_candidates = [
+        db_path,
+        os.environ.get(env_constants['sqlite_path']),
+        os.environ.get(env_constants['sqlite_path_alias']),
+    ]
     if root is not None:
         path_candidates.append(str(Path(root) / 'meta' / 'architecture.db'))
     resolved = next((str(item) for item in path_candidates

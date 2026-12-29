@@ -35,6 +35,12 @@ from datetime import date
 from decimal import Decimal
 from typing import Any, Dict, List, Mapping, Optional, Sequence, Tuple
 
+from meta.services.item_structure_effectivity_resolver import (
+    CODE_AMBIGUOUS,
+    CODE_RANGE_OVERLAP,
+    EffectivityError,
+    normalize_context,
+)
 from meta.services.item_structure_guard_service import (
     _is_blank,
     _to_date_text,
@@ -128,6 +134,8 @@ def _map_error(exc: Exception) -> Tuple[str, str]:
     if rule in ('item_structure_select_qty_range',
                 'item_structure_select_line_unknown'):
         return 'CONFIG_INVALID_VALUE', rule
+    if rule in (CODE_AMBIGUOUS, CODE_RANGE_OVERLAP):
+        return 'CONFIG_CONFLICT', rule
     return 'CONFIG_INVALID_VALUE', rule
 
 
@@ -269,10 +277,14 @@ class ItemStructureConfigService:
                  attribute_values: Optional[Mapping[str, Any]] = None,
                  qty: Any = 1, as_of: Optional[str] = None,
                  max_depth: int = 20,
-                 model_version: Any = None) -> Dict[str, Any]:
+                 model_version: Any = None,
+                 effectivity_context: Optional[Mapping[str, Any]] = None
+                 ) -> Dict[str, Any]:
         """只校验不落库；失败也返回结构（valid=False + 错误码 + 最小冲突集）。"""
         as_of_text = _to_date_text(as_of) or date.today().isoformat()
         try:
+            context = normalize_context(effectivity_context, as_of)
+            as_of_text = context['as_of']
             head = self._fetch_structure_head(structure_id)
             if not head:
                 raise ItemStructureConfigError(
@@ -291,13 +303,14 @@ class ItemStructureConfigService:
             prepared = self._prepare_values(declarations, attribute_values or {})
             evaluation = self._engine.evaluate(
                 structure_id, selections, quantities, prepared['raw'],
-                qty, as_of_text, max_depth)
+                qty, as_of_text, max_depth, effectivity_context=context)
             selection = self._select.select(
                 structure_id, evaluation['selections'], quantities, prepared['raw'],
-                qty, as_of_text, max_depth)
+                qty, as_of_text, max_depth, effectivity_context=context)
         except ItemStructureConfigError as exc:
             return self._failure(exc)
-        except (ItemStructureRuleError, ItemStructureSelectError) as exc:
+        except (ItemStructureRuleError, ItemStructureSelectError,
+                EffectivityError) as exc:
             code, rule = _map_error(exc)
             return self._failure(ItemStructureConfigError(
                 str(exc), code=code, rule=rule,
@@ -569,15 +582,20 @@ class ItemStructureConfigService:
               qty: Any = 1, as_of: Optional[str] = None, max_depth: int = 20,
               model_version: Any = None,
               context: Optional[Mapping[str, Any]] = None,
-              record_invalid: bool = False) -> Dict[str, Any]:
+              record_invalid: bool = False,
+              effectivity_context: Optional[Mapping[str, Any]] = None
+              ) -> Dict[str, Any]:
         """校验通过后落三表并返回实例；失败抛 ItemStructureConfigError。
 
         record_invalid = True 时，失败也落一条 status = invalid 的头（带
         validation_result_json），便于试算面板留痕。
         """
+        if effectivity_context is None and isinstance(context, Mapping):
+            effectivity_context = context
         result = self.validate(structure_id, selections, quantities,
                                attribute_values or {},
-                               qty, as_of, max_depth, model_version)
+                               qty, as_of, max_depth, model_version,
+                               effectivity_context=effectivity_context)
         if not result['valid']:
             configuration_id = None
             if record_invalid:

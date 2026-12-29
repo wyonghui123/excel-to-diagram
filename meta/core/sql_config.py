@@ -95,9 +95,10 @@ class DatabaseConfig:
     @classmethod
     def from_env(cls) -> "DatabaseConfig":
         config = cls()
+        from meta.core.backend_contracts import ENV_RUNTIME_SQLITE_PATH
         config.db_path = os.environ.get(
             "DATABASE_PATH",
-            os.environ.get("SQLITE_DB_PATH", ""),
+            os.environ.get(ENV_RUNTIME_SQLITE_PATH, ""),
         )
         config.use_pool = os.environ.get(
             "DATABASE_USE_POOL", "true"

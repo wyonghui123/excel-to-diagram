@@ -1,0 +1,143 @@
+{
+  "schema_version": 1,
+  "snapshot_date": "2026-12-28",
+  "policy": {
+    "only_decrease": true,
+    "match_by": "stable_key",
+    "line_numbers": "informational_snapshot_only"
+  },
+  "rules": {
+    "R1": {
+      "description": "通用核心 import PG 专有模块（白名单 provider/profile 外）",
+      "count": 0
+    },
+    "R2": {
+      "description": "运行时/业务层 import meta.tests.*",
+      "count": 0
+    },
+    "R3": {
+      "description": "白名单外后端字面量分支",
+      "count": 4
+    },
+    "R4": {
+      "description": "硬编码生成物/快照名",
+      "count": 0
+    },
+    "R5": {
+      "description": "硬编码后端 env/DSN/租户 env 字面量",
+      "count": 0
+    },
+    "R6": {
+      "description": "adapter 内未登记翻译/正则项",
+      "count": 0
+    },
+    "R7": {
+      "description": "运行时读取测试命名空间 env 字面量",
+      "count": 0
+    }
+  },
+  "entries": [
+    {
+      "rule": "R3",
+      "file": "meta/tools/pg_readiness_report.py",
+      "key": "backend_branch:5098ba92c1:elif isinstance(node, ast.ImportFrom) and node.module == \"sqlite3\":",
+      "category": "backend_branch",
+      "reason": "白名单外后端字面量分支，应经 profile/provider/能力位分派",
+      "owner": "platform-core",
+      "removal_phase": "Phase 11 (WP11.4)",
+      "line_at_snapshot": 273
+    },
+    {
+      "rule": "R3",
+      "file": "meta/tools/pg_readiness_report.py",
+      "key": "backend_branch:72d9ffd41d:if alias.name == \"sqlite3\":",
+      "category": "backend_branch",
+      "reason": "白名单外后端字面量分支，应经 profile/provider/能力位分派",
+      "owner": "platform-core",
+      "removal_phase": "Phase 11 (WP11.4)",
+      "line_at_snapshot": 271
+    },
+    {
+      "rule": "R3",
+      "file": "scripts/pg_baseline_drift_screen.py",
+      "key": "backend_branch:4500435f76:if backend == 'sqlite':",
+      "category": "backend_branch",
+      "reason": "白名单外后端字面量分支，应经 profile/provider/能力位分派",
+      "owner": "platform-core",
+      "removal_phase": "Phase 11 (WP11.4)",
+      "line_at_snapshot": 210
+    },
+    {
+      "rule": "R3",
+      "file": "scripts/pg_baseline_drift_screen.py",
+      "key": "backend_branch:4c270b17ed:if backend == 'pg':",
+      "category": "backend_branch",
+      "reason": "白名单外后端字面量分支，应经 profile/provider/能力位分派",
+      "owner": "platform-core",
+      "removal_phase": "Phase 11 (WP11.4)",
+      "line_at_snapshot": 134
+    }
+  ],
+  "evidence_anchors": [
+    {
+      "id": "S1",
+      "anchor": "meta/core/db_backends.py:33",
+      "rule": "R1",
+      "note": "通用契约核心反向 import PG 专有模块；PG env/角色 DSN 迁入 backend_profiles/pg.py"
+    },
+    {
+      "id": "S2",
+      "anchor": "meta/core/schema_generator.py:458-500",
+      "rule": "R3/R4",
+      "note": "双份类型映射与 dialect 分支、PG enum CHECK 静默省略；迁入 SchemaDDLProvider"
+    },
+    {
+      "id": "S3",
+      "anchor": "meta/core/sql_adapters.py:53-59",
+      "rule": "R6",
+      "note": "运行时/迁移禁用规则漂移（RESET/DISCARD）；合并为 DialectStrategy 单一规则源"
+    },
+    {
+      "id": "S4",
+      "anchor": "meta/core/datasource.py:754-759",
+      "rule": "R2/R7",
+      "note": "运行时工厂 import 测试包并读取 TEST_DB_BACKEND；改显式 override 注册"
+    },
+    {
+      "id": "S5",
+      "anchor": "meta/core/migration_runner.py:124-152",
+      "rule": "R4/R5",
+      "note": "迁移基线路径/锁 env/迁移表硬编码；迁入 MigrationProvider"
+    },
+    {
+      "id": "S6",
+      "anchor": "meta/core/db_path.py:30",
+      "rule": "R5",
+      "note": "SQLite 路径/租户 env 字面量多处重复；收口到 db_path/profile 常量"
+    },
+    {
+      "id": "S7",
+      "anchor": "meta/core/db_backends.py:637-15910",
+      "rule": "R6",
+      "note": "1.5 万行手工测试清单元组；改 per-backend manifest 生成物"
+    },
+    {
+      "id": "S8",
+      "anchor": "meta/core/pg_ops.py:628",
+      "rule": "R1/R4",
+      "note": "通用 dispatch_backend 位于 PG 命名模块；新增 db_ops 门面与 OpsProvider"
+    },
+    {
+      "id": "S9",
+      "anchor": "meta/tools/sync_schema.py:35-36",
+      "rule": "R4",
+      "note": "硬编码两份快照名；改 schema_snapshot_path 循环 active profile"
+    },
+    {
+      "id": "S10",
+      "anchor": ".github/workflows/tests.yml:178-234",
+      "rule": "R3",
+      "note": "strict job 非阻塞与手工清单；manifest 派生 + 转正计划"
+    }
+  ]
+}

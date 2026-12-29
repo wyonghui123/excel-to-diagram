@@ -66,7 +66,9 @@ class VendorInvoiceAmountService(AmountWriter):
                       net_adjustment: Decimal = _ZERO,
                       declared_tax_amount: Optional[Decimal] = None,
                       tax_mode: Any = None,
-                      tax_tolerance: Any = None) -> Dict[str, Any]:
+                      tax_tolerance: Any = None,
+                      discount_pct: Any = 0,
+                      trace_id: Optional[str] = None) -> Dict[str, Any]:
         """路径 B 前置校验后交给内核；路径 A 在 line_direct 下校验直录税额。
 
         line_direct（Spec §22.2 规则 2 / R-VI-30）：
@@ -85,7 +87,8 @@ class VendorInvoiceAmountService(AmountWriter):
             tax_rate_percent=tax_rate_percent, tax_rounding=tax_rounding,
             decimals=decimals, sign=sign, net_adjustment=net_adjustment,
             declared_tax_amount=declared_tax_amount, tax_mode=tax_mode,
-            tax_tolerance=tax_tolerance)
+            tax_tolerance=tax_tolerance, discount_pct=discount_pct,
+            trace_id=trace_id)
         if (_truthy(price_includes_tax)
                 or str(tax_mode or '') != TAX_MODE_LINE_DIRECT
                 or declared_tax_amount is None):

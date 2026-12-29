@@ -5,7 +5,7 @@
       FR-003 / FR-004 / FR-005 / FR-006 / FR-009 / FR-011 / NFR-001 / NFR-002
 
 覆盖:
-  · 税额舍入按 tax_code.rounding 执行（4 分支：none/round/ceil/floor）
+  · 税额舍入按 tax_code.rounding 执行（旧 4 分支 none/round/ceil/floor 零回归）
   · 非法舍入方式回落 half-up + WARNING（FR-009 / NFR-003）
   · 定价取整三级回落（params.mode → rate_type.rounding → none）（FR-006）
   · 定价取整非法值报错（不静默）（FR-006）
@@ -50,7 +50,10 @@ ROUNDING_FIELDS = [
     ('tax_code', 'tax_code.yaml', 'rounding'),
 ]
 
-EXPECTED_MODES = ['none', 'round', 'ceil', 'floor']
+EXPECTED_MODES = [
+    'none', 'round', 'ceil', 'floor',
+    'half_up', 'half_even', 'toward_zero', 'away_from_zero',
+]
 
 
 # ---------------------------------------------------------------------------
@@ -133,20 +136,23 @@ class TestPricingRoundingFallback:
         result = execute([_round_step({'mode': 'round', 'digits': 2,
                                        'value': 10.005})],
                          base=10.005)
-        assert result['state']['rounded'] == 10.01
+        assert result['state']['rounded'] == Decimal('10.01')
+        assert result['trace'][-1]['source'] == 'params'
 
     def test_fallback_to_rate_type_rounding(self):
         """params.mode 缺省 → 回落步骤的 rate_type_rounding（floor → 10.00）。"""
         result = execute([_round_step({'digits': 2, 'value': 10.005},
                                        rate_type_rounding='floor')],
                          base=10.005)
-        assert result['state']['rounded'] == 10.00
+        assert result['state']['rounded'] == Decimal('10.00')
+        assert result['trace'][-1]['source'] == 'rate_type'
 
     def test_fallback_to_none_when_all_absent(self):
         """两者都缺省 → none（不取整，值保持原样 10.005）。"""
         result = execute([_round_step({'digits': 2, 'value': 10.005})],
                          base=10.005)
-        assert result['state']['rounded'] == 10.005
+        assert result['state']['rounded'] == Decimal('10.005')
+        assert result['trace'][-1]['source'] == 'legacy-none'
 
     def test_explicit_mode_beats_rate_type_rounding(self):
         """显式 mode 与 rate_type.rounding 冲突时 → 显式优先。"""
@@ -154,7 +160,8 @@ class TestPricingRoundingFallback:
                                        'value': 10.005},
                                        rate_type_rounding='floor')],
                          base=10.005)
-        assert result['state']['rounded'] == 10.01
+        assert result['state']['rounded'] == Decimal('10.01')
+        assert result['trace'][-1]['source'] == 'params'
 
     def test_invalid_rate_type_rounding_raises(self):
         """rate_type.rounding 非法 → 报错（取整侧不静默）。"""
@@ -175,15 +182,21 @@ class TestPricingRoundingFallback:
 # ---------------------------------------------------------------------------
 class TestRoundingModule:
 
-    def test_modes_are_four_values(self):
+    def test_modes_are_eight_values(self):
         assert sorted(ROUNDING_MODES) == sorted(EXPECTED_MODES)
 
     def test_resolve_maps_to_decimal_constants(self):
-        from decimal import (ROUND_CEILING, ROUND_FLOOR, ROUND_HALF_UP)
+        from decimal import (ROUND_CEILING, ROUND_DOWN, ROUND_FLOOR,
+                             ROUND_HALF_EVEN, ROUND_HALF_UP, ROUND_UP)
         assert resolve_rounding_mode('round') == ROUND_HALF_UP
         assert resolve_rounding_mode('none') == ROUND_HALF_UP
         assert resolve_rounding_mode('ceil') == ROUND_CEILING
         assert resolve_rounding_mode('floor') == ROUND_FLOOR
+        assert resolve_rounding_mode('half_up') == ROUND_HALF_UP
+        assert resolve_rounding_mode('half_even') == ROUND_HALF_EVEN
+        assert resolve_rounding_mode('toward_zero') == ROUND_DOWN
+        assert resolve_rounding_mode('away_from_zero') == ROUND_UP
+        assert resolve_rounding_mode('down') == ROUND_FLOOR
 
     def test_resolve_invalid_falls_back(self):
         from decimal import ROUND_HALF_UP
@@ -193,13 +206,55 @@ class TestRoundingModule:
 
     def test_is_valid(self):
         assert is_valid_rounding_mode('ceil')
+        assert is_valid_rounding_mode('half_up')
+        assert is_valid_rounding_mode('half_even')
+        assert is_valid_rounding_mode('toward_zero')
+        assert is_valid_rounding_mode('away_from_zero')
+        assert is_valid_rounding_mode('round')
+        assert is_valid_rounding_mode('round', allow_legacy=False) is False
+        assert is_valid_rounding_mode('half_even', allow_legacy=False)
         assert not is_valid_rounding_mode('up')
         assert not is_valid_rounding_mode(None)
+
+    def test_canonical_and_strict(self):
+        from decimal import ROUND_HALF_UP
+        from meta.core.amount_kernel import AmountError
+        from meta.core.rounding import (
+            CANONICAL_ROUNDING_MODES,
+            canonical_mode,
+            quantize_scale,
+        )
+        assert CANONICAL_ROUNDING_MODES == (
+            'half_up', 'half_even', 'toward_zero',
+            'away_from_zero', 'ceil', 'floor',
+        )
+        assert canonical_mode('round') == 'half_up'
+        assert canonical_mode('none') == 'half_up'
+        assert canonical_mode('down') == 'floor'
+        assert canonical_mode('half_even', strict=True) == 'half_even'
+        with pytest.raises(AmountError) as error:
+            canonical_mode('round', strict=True)
+        assert error.value.rule == 'AMOUNT_ROUNDING_INVALID'
+        with pytest.raises(AmountError) as error:
+            canonical_mode('up', strict=True)
+        assert error.value.rule == 'AMOUNT_ROUNDING_INVALID'
+        with pytest.raises(AmountError) as error:
+            resolve_rounding_mode('up', strict=True)
+        assert error.value.rule == 'AMOUNT_ROUNDING_INVALID'
+        assert resolve_rounding_mode('round', strict=False) == ROUND_HALF_UP
+        assert quantize_scale(None) == 2
+        assert quantize_scale('4') == 4
+        assert quantize_scale(-3) == 0
+        assert quantize_scale(99) == 8
 
     def test_round_by_mode(self):
         assert round_by_mode(Decimal('12.9987'), 2, 'round') == Decimal('13.00')
         assert round_by_mode(Decimal('12.9987'), 2, 'floor') == Decimal('12.99')
         assert round_by_mode(Decimal('12.9987'), 2, 'ceil') == Decimal('13.00')
+        assert round_by_mode(Decimal('2.5'), 0, 'half_up') == Decimal('3')
+        assert round_by_mode(Decimal('2.5'), 0, 'half_even') == Decimal('2')
+        assert round_by_mode(Decimal('-2.5'), 0, 'toward_zero') == Decimal('-2')
+        assert round_by_mode(Decimal('-2.1'), 0, 'away_from_zero') == Decimal('-3')
 
 
 # ---------------------------------------------------------------------------
@@ -230,7 +285,7 @@ class TestSingleSourceOfTruth:
             values = [e['value'] for e in field.get('enum_values', [])]
             seen[obj_id] = values
             assert sorted(values) == sorted(EXPECTED_MODES), (
-                f'{obj_id}.{field_id} 取值域不是四值域: {values}')
+                f'{obj_id}.{field_id} 取值域不是八值域: {values}')
         # 所有对象的取值域完全一致
         assert len({tuple(v) for v in seen.values()}) == 1
 

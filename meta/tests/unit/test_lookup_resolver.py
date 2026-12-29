@@ -9,6 +9,7 @@
 import os
 import sys
 import json
+from decimal import Decimal
 
 import pytest
 
@@ -17,6 +18,7 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.dirname(os.path.dirna
 from meta.core.lookup_resolver import (  # noqa: E402
     Candidate,
     LookupResult,
+    LookupTrace,
     ResolutionError,
     apply_weighted,
     lookup,
@@ -30,6 +32,7 @@ from meta.core.lookup_resolver import (  # noqa: E402
     HIT_POLICY_EXCLUSIVE,
     SCALE_INCREMENTAL,
     SCALE_TOTAL,
+    SKIP_EXCLUDED_BY_GROUP,
     SKIP_HIT_BY_EARLIER,
     SKIP_NOT_IN_GROUP,
 )
@@ -214,24 +217,19 @@ class TestI10已知实现缺口:
     而不是靠人读文档推断。
     """
 
-    def test_exclusive_is_currently_equivalent_to_precedence(self):
-        """**缺口 A**：`exclusive` 与 `precedence` 实现完全等价（均 `live[:1]`）。
+    def test_exclusive_without_group_config_compatible_with_precedence(self):
+        """无 `exclusion_group` 配置时，`exclusive` 与 `precedence` 同解（兼容期）。
 
-        FR-008 AC 第3 条要求排斥组边界由 `exclusion_group` 显式圈定，
-        但实测 `resolve_candidates` 的两个调用方（`pricing_service` /
-        `pricing_api`）**只传 `resolution` 字符串、不传组边界**，
-        全仓 `exclusion_group` 零运行期引用 → **排斥组从未真正实现**。
-
-        本例断言的是**当前事实**（缺口存在）。实现补齐后本例会转红，
-        届时应改写为断言"exclusive 按组边界独立于 precedence"。
+        WP1 已落地排斥组消解（见 `TestWP1Exclusive`）；本用例只锁定
+        「未配置排斥组仍兼容旧行为」这一条，避免存量价目表被阻断。
         """
         cands = _reversed_candidates()
-        excl = [c.id for c in resolve_candidates(cands, RESOLUTION_EXCLUSIVE)]
+        excl_trace = LookupTrace(slot_seq=1, key_schema_id=1)
+        excl = [c.id for c in resolve_candidates(
+            cands, RESOLUTION_EXCLUSIVE, trace=excl_trace)]
         prec = [c.id for c in resolve_candidates(cands, RESOLUTION_PRECEDENCE)]
-        assert excl == prec == [1], (
-            "若本例转红，说明 exclusive 已按组边界独立于 precedence —— "
-            "请改写本例并移除 §10.1 的排斥组缺口登记"
-        )
+        assert excl == prec == [1]
+        assert excl_trace.group_filter == "none"
 
     def test_full_weight_group_overrides_other_paradigms(self):
         """**缺口 B（Spec 已授权，但行为此前无测试锁定）**：全组带权重时，
@@ -598,20 +596,19 @@ class TestFR009阶梯:
                 slot_keys=[{"customer": 1001}],
             )
 
-    def test_scale_applies_inside_weighted_branch(self):
-        """加权 + 阶梯：权重乘的是**定档后费率**（不是占位 value）"""
+    def test_scale_rejected_inside_weighted_branch(self):
+        """加权 + 阶梯：分档记录 value 为占位值，本期显式拒绝（FR-006）。"""
         a = _tiered(SCALE_TOTAL, allocation_weight=0.5)
         b = Candidate(id=2, priority=2, value=200.0, key_schema_id=1,
                       keys={"customer": 1001}, allocation_weight=0.5)
-        r = lookup(
-            candidates=[a, b],
-            steps=[{"seq": 1, "key_schema_id": 1}],
-            slot_keys=[{"customer": 1001}],
-            resolution=RESOLUTION_WEIGHTED,
-            scale_qty=20,
-        )
-        # 90×0.5 + 200×0.5 = 145（若漏传 rates 则为 0×0.5 + 200×0.5 = 100）
-        assert r.amount == pytest.approx(145.0)
+        with pytest.raises(ResolutionError, match="weighted 范式不可用于分档"):
+            lookup(
+                candidates=[a, b],
+                steps=[{"seq": 1, "key_schema_id": 1}],
+                slot_keys=[{"customer": 1001}],
+                resolution=RESOLUTION_WEIGHTED,
+                scale_qty=20,
+            )
 
 
 class TestScaleParity:
@@ -629,7 +626,7 @@ class TestScaleParity:
         rate = resolve_scale(_tiered(semantic), qty)["rate"]
         ctx = StepContext(state={}, base=float(qty))
         amount = OPERATORS["tier"](ctx, {"tiers": list(_TIERS), "semantic": semantic})
-        assert rate * qty == pytest.approx(amount)
+        assert float(rate * qty) == pytest.approx(amount)
 
 
 # ============================================================================
@@ -695,11 +692,13 @@ class TestRateQty折算:
         `rate_qty=10` 后两者都应 ÷10（未折算则金额为 4600 / 9200，10 倍超收）。
         """
         sc = resolve_scale(_tiered(semantic, rate_qty=10), 50)
-        assert sc["rate"] == pytest.approx({SCALE_TOTAL: 8.0,
-                                            SCALE_INCREMENTAL: 9.2}[semantic])
+        assert sc["rate"] == {
+            SCALE_TOTAL: Decimal("8"),
+            SCALE_INCREMENTAL: Decimal("9.2"),
+        }[semantic]
         # 与不声明 rate_qty 的同档结果严格成 1/10 —— 直接锁定"折算只做一次"
         base = resolve_scale(_tiered(semantic), 50)["rate"]
-        assert sc["rate"] * 10 == pytest.approx(base)
+        assert sc["rate"] * 10 == base
 
     def test_tier_trace_records_normalized_rate(self):
         """留痕的 `tier.rate` 记折算后值，使 FR-010 回放能直接用它复算"""
@@ -726,4 +725,234 @@ class TestRateQty折算:
         ctx = StepContext(state={}, base=20.0)
         amount = OPERATORS["tier"](
             ctx, {"tiers": list(_TIERS), "semantic": SCALE_TOTAL})
-        assert rate * 20 == pytest.approx(amount)
+        assert float(rate * 20) == pytest.approx(amount)
+
+
+# ============================================================================
+# WP1（2026-12-29）：Decimal 化 / exclusive 真消解 / best·weighted 收紧
+# ============================================================================
+def _grouped(group_id=1, members=("PRICE_BASE", "PRICE_CONTRACT"),
+             resolution="first_in_sequence"):
+    return {"id": group_id, "code": f"G{group_id}",
+            "members": list(members), "resolution": resolution}
+
+
+class TestWP1Exclusive:
+    def test_first_in_sequence_uses_member_order_not_priority(self):
+        cands = [
+            Candidate(id=1, priority=1, value=300.0, rate_type_code="PRICE_CONTRACT",
+                      exclusion_group_id=1, exclusion_group=_grouped()),
+            Candidate(id=2, priority=9, value=100.0, rate_type_code="PRICE_BASE",
+                      exclusion_group_id=1, exclusion_group=_grouped()),
+        ]
+        trace = LookupTrace(slot_seq=1, key_schema_id=1)
+        r = resolve_candidates(cands, RESOLUTION_EXCLUSIVE, trace=trace)
+        assert [c.id for c in r] == [2]
+        assert trace.group_filter == "applied"
+        assert trace.group_decisions[0]["winner_id"] == 2
+        assert trace.group_decisions[0]["losers"] == [1]
+        assert (1, SKIP_EXCLUDED_BY_GROUP) in trace.skipped
+
+    def test_keep_highest_picks_largest_value(self):
+        cands = [
+            Candidate(id=1, priority=1, value=100.0, rate_type_code="PRICE_BASE",
+                      exclusion_group_id=1,
+                      exclusion_group=_grouped(resolution="keep_highest")),
+            Candidate(id=2, priority=9, value=300.0, rate_type_code="PRICE_CONTRACT",
+                      exclusion_group_id=1,
+                      exclusion_group=_grouped(resolution="keep_highest")),
+        ]
+        r = resolve_candidates(cands, RESOLUTION_EXCLUSIVE)
+        assert [c.id for c in r] == [2]
+
+    def test_keep_highest_rejects_tiered_records(self):
+        cands = [
+            _tiered(SCALE_TOTAL, rate_type_code="PRICE_BASE",
+                    exclusion_group_id=1,
+                    exclusion_group=_grouped(resolution="keep_highest")),
+            Candidate(id=2, priority=2, value=200.0, rate_type_code="PRICE_CONTRACT",
+                      exclusion_group_id=1,
+                      exclusion_group=_grouped(resolution="keep_highest")),
+        ]
+        with pytest.raises(ResolutionError, match="keep_highest 不可用于分档"):
+            resolve_candidates(cands, RESOLUTION_EXCLUSIVE)
+
+    def test_group_winner_competes_with_ungrouped_by_precedence(self):
+        cands = [
+            Candidate(id=1, priority=1, value=100.0, rate_type_code="PRICE_BASE",
+                      exclusion_group_id=1, exclusion_group=_grouped()),
+            Candidate(id=2, priority=2, value=200.0, rate_type_code="PRICE_CONTRACT",
+                      exclusion_group_id=1, exclusion_group=_grouped()),
+            Candidate(id=3, priority=2, value=50.0, rate_type_code="UNGROUPED"),
+        ]
+        # 组胜者 id=1(priority=1) 优先于未分组 id=3(priority=2)
+        assert [c.id for c in resolve_candidates(
+            cands, RESOLUTION_EXCLUSIVE)] == [1]
+        # 未分组 priority 更高时由未分组获胜
+        cands[2].priority = 0
+        assert [c.id for c in resolve_candidates(
+            cands, RESOLUTION_EXCLUSIVE)] == [3]
+
+    def test_member_not_in_group_members_raises(self):
+        cands = [
+            Candidate(id=1, priority=1, value=100.0, rate_type_code="OTHER",
+                      exclusion_group_id=1, exclusion_group=_grouped()),
+        ]
+        with pytest.raises(ResolutionError, match="不在 members"):
+            resolve_candidates(cands, RESOLUTION_EXCLUSIVE)
+
+    def test_unknown_group_resolution_raises(self):
+        cands = [
+            Candidate(id=1, priority=1, value=100.0, rate_type_code="PRICE_BASE",
+                      exclusion_group_id=1,
+                      exclusion_group=_grouped(resolution="bogus")),
+        ]
+        with pytest.raises(ResolutionError, match="未知 resolution"):
+            resolve_candidates(cands, RESOLUTION_EXCLUSIVE)
+
+    def test_missing_loaded_group_raises(self):
+        cands = [Candidate(id=1, value=100.0, rate_type_code="PRICE_BASE",
+                           exclusion_group_id=9, exclusion_group=None)]
+        with pytest.raises(ResolutionError, match="组配置未加载"):
+            resolve_candidates(cands, RESOLUTION_EXCLUSIVE)
+
+    def test_empty_members_raises(self):
+        cands = [
+            Candidate(id=1, value=100.0, rate_type_code="PRICE_BASE",
+                      exclusion_group_id=1,
+                      exclusion_group=_grouped(members=())),
+        ]
+        with pytest.raises(ResolutionError, match="members 不能为空"):
+            resolve_candidates(cands, RESOLUTION_EXCLUSIVE)
+
+
+class TestWP1WeightedAndBest:
+    def test_weighted_exact_decimal_sum_one(self):
+        cands = [
+            Candidate(id=1, value=100.0, allocation_weight=Decimal("0.1")),
+            Candidate(id=2, value=200.0, allocation_weight=Decimal("0.2")),
+            Candidate(id=3, value=300.0, allocation_weight=Decimal("0.7")),
+        ]
+        r = resolve_candidates(cands, RESOLUTION_WEIGHTED)
+        assert [c.id for c in r] == [1, 2, 3]
+        result = lookup(
+            candidates=cands,
+            steps=[{"seq": 1, "key_schema_id": 1}],
+            slot_keys=[{}],
+            resolution=RESOLUTION_WEIGHTED,
+        )
+        assert result.amount == Decimal("260.0")
+
+    def test_weighted_non_exact_sum_rejected(self):
+        cands = [
+            Candidate(id=1, value=100.0, allocation_weight=Decimal("0.1")),
+            Candidate(id=2, value=200.0, allocation_weight=Decimal("0.2")),
+            Candidate(id=3, value=300.0, allocation_weight=Decimal("0.7000000001")),
+        ]
+        with pytest.raises(ResolutionError, match="权重和须归一"):
+            resolve_candidates(cands, RESOLUTION_WEIGHTED)
+
+    def test_weighted_legacy_marks_trace_and_warns(self, caplog):
+        cands = [
+            Candidate(id=1, value=100.0, allocation_weight=Decimal("0.5")),
+            Candidate(id=2, value=200.0, allocation_weight=Decimal("0.5")),
+        ]
+        trace = LookupTrace(slot_seq=1, key_schema_id=1)
+        r = resolve_candidates(
+            cands, RESOLUTION_PRECEDENCE, trace=trace)
+        assert [c.id for c in r] == [1, 2]
+        assert trace.resolution == "weighted_legacy"
+        assert trace.weighted is True
+
+    def test_partial_weight_rejected(self):
+        cands = [
+            Candidate(id=1, value=100.0, allocation_weight=Decimal("0.5")),
+            Candidate(id=2, value=200.0),
+        ]
+        with pytest.raises(ResolutionError, match="不可混用"):
+            resolve_candidates(cands, RESOLUTION_PRECEDENCE)
+
+    def test_best_requires_measure(self):
+        with pytest.raises(ResolutionError, match="必须显式定义度量"):
+            resolve_candidates(_tr006_candidates(), RESOLUTION_BEST)
+
+    def test_best_tie_break_by_priority_then_id(self):
+        cands = [
+            Candidate(id=2, priority=2, value=100.0),
+            Candidate(id=3, priority=1, value=100.0),
+            Candidate(id=1, priority=1, value=100.0),
+        ]
+        r = resolve_candidates(cands, RESOLUTION_BEST, measure="min_amount")
+        assert [c.id for c in r] == [1]
+
+    def test_candidate_input_order_does_not_affect_result(self):
+        base = [
+            Candidate(id=1, priority=1, value=300.0),
+            Candidate(id=2, priority=2, value=100.0),
+            Candidate(id=3, priority=3, value=200.0),
+        ]
+        for res, measure in ((RESOLUTION_PRECEDENCE, None),
+                             (RESOLUTION_BEST, "min_amount"),
+                             (RESOLUTION_BEST, "max_amount")):
+            p1 = [c.id for c in resolve_candidates(base, res, measure)]
+            p2 = [c.id for c in resolve_candidates(list(reversed(base)), res, measure)]
+            assert p1 == p2
+
+
+class TestWP1DecimalParsingAndTrace:
+    def test_from_dict_non_numeric_value_raises(self):
+        with pytest.raises(ResolutionError, match="value 非数值"):
+            Candidate.from_dict({"id": 1, "value": "abc"})
+
+    def test_from_dict_non_numeric_weight_raises(self):
+        with pytest.raises(ResolutionError, match="allocation_weight 非数值"):
+            Candidate.from_dict({"id": 1, "value": 1, "allocation_weight": "x"})
+
+    def test_from_dict_non_numeric_rate_qty_raises(self):
+        with pytest.raises(ResolutionError, match="rate_qty 非数值"):
+            Candidate.from_dict({"id": 1, "value": 1, "rate_qty": "x"})
+
+    def test_from_dict_exclusion_group_json_and_non_object(self):
+        c = Candidate.from_dict({
+            "id": 1, "value": 1, "exclusion_group_id": 2,
+            "exclusion_group": json.dumps({"members": ["A"], "resolution": "keep_highest"}),
+        })
+        assert c.exclusion_group["members"] == ["A"]
+        with pytest.raises(ResolutionError, match="须为对象"):
+            Candidate.from_dict({"id": 1, "value": 1, "exclusion_group": "[]"})
+
+    def test_trace_to_dict_uses_decimal_strings_and_api_uses_floats(self):
+        r = lookup(
+            candidates=[_tiered(SCALE_TOTAL)],
+            steps=[{"seq": 1, "key_schema_id": 1}],
+            slot_keys=[{"customer": 1001}],
+            scale_qty=5,
+        )
+        raw = r.to_dict()
+        assert raw["amount"] == "100.0"
+        trace_raw = raw["traces"][0]
+        assert isinstance(trace_raw["scales"][0]["rate"], str)
+        trace_api = r.traces[0].to_api_dict()
+        assert trace_api["scales"][0]["rate"] == 100.0
+        assert trace_api["scales"][0]["tier"] == {
+            "from": 0.0, "to": 10.0, "rate": 100.0}
+
+    def test_resolve_scale_decimal_boundary_negative_and_rate_qty(self):
+        # 边界 qty=10 命中 [10,50) 档 90
+        sc = resolve_scale(_tiered(SCALE_TOTAL), Decimal("10"))
+        assert sc["rate"] == Decimal("90")
+        assert sc["tier"]["from"] == Decimal("10")
+        # 非正数量 → 费率/金额 0，不报错
+        for qty in (Decimal("0"), Decimal("-5")):
+            sc = resolve_scale(_tiered(SCALE_INCREMENTAL), qty)
+            assert sc["rate"] == 0
+        # Decimal 档位 + rate_qty 折算只做一次
+        tiers = [
+            {"from": Decimal("0"), "to": Decimal("10"), "rate": Decimal("100")},
+            {"from": Decimal("10"), "to": None, "rate": Decimal("80")},
+        ]
+        sc = resolve_scale(_tiered(SCALE_TOTAL, tiers=tiers, rate_qty=Decimal("4")),
+                           Decimal("10"))
+        assert sc["rate"] == Decimal("20")
+        assert sc["raw_rate"] == Decimal("80")
+        assert sc["tier"]["rate"] == Decimal("20")

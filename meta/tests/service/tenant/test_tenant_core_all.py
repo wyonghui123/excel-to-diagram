@@ -30,7 +30,7 @@ pytestmark = pytest.mark.unit
 P2_NO_SESSION_TENANT = True
 
 from meta.core import tenancy
-from meta.core.sql_adapters import MySQLAdapter, PostgreSQLAdapter, SQLiteAdapter
+from meta.core.sql_adapters import PostgreSQLAdapter, SQLiteAdapter
 from meta.core.tenant_context import (
     current_tenant_id,
     explicit_tenant_id,
@@ -304,7 +304,7 @@ class _ProbeCursor(object):
         return [(0, 'id', 'INTEGER', 0, None, 0), (1, 'tenant_id', 'INTEGER', 1, '1', 0)]
 
 
-@pytest.mark.parametrize('adapter_cls', [MySQLAdapter, PostgreSQLAdapter])
+@pytest.mark.parametrize('adapter_cls', [PostgreSQLAdapter])
 def test_non_sqlite_adapters_use_rewrite_entry(adapter_cls, monkeypatch):
     monkeypatch.setenv('TENANT_SQL_REWRITE', 'enforce')
     adapter = adapter_cls()
@@ -318,7 +318,8 @@ def test_non_sqlite_adapters_use_rewrite_entry(adapter_cls, monkeypatch):
 
     sql, params = adapter._cursor.calls[-1]
     assert 'tenant_id = 2' in sql
-    assert list(params) == [1]
+    # PG 适配器按未知类型字面量自适应契约将整型绑定参数转为字符串字面量
+    assert list(params) == ['1']
 
 
 # ======================================================================

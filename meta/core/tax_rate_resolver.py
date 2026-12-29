@@ -14,10 +14,33 @@
 """
 from __future__ import annotations
 
+import logging
 from datetime import date
 from typing import Any, Dict, Optional
 
+from meta.core.amount_kernel import AmountError
+from meta.core.guard_support import REQUIRE_VALUE, as_decimal_or_raise
+from meta.core.rounding import canonical_mode
 from meta.core.tenant_sql_guard import apply_tenant_scope
+
+logger = logging.getLogger(__name__)
+
+
+class TaxRateMissingError(AmountError):
+    """指定税码在业务日期无生效税率（镜像 CurrencyRateMissing）。"""
+
+    def __init__(self, message: str = '', *, tax_code_id: Any = None,
+                 on_date: Any = None, tenant_id: Optional[int] = None,
+                 field_name: Optional[str] = None,
+                 rule: str = 'tax_rate_missing',
+                 code: str = 'TAX_RATE_MISSING', details: Any = None):
+        super().__init__(
+            message or '缺少生效税率: tax_code=%s @ %s' % (
+                tax_code_id, on_date),
+            rule=rule, details=details, code=code, field_name=field_name)
+        self.tax_code_id = tax_code_id
+        self.on_date = on_date
+        self.tenant_id = tenant_id
 
 
 def _assert_temporal_semantics() -> None:
@@ -71,7 +94,12 @@ def resolve_tax_rate(data_source, tax_code_id: Any, on_date: Any = None, *,
     _assert_temporal_semantics()
     if tax_code_id in (None, ''):
         return None
-    on_day = _day(on_date) or date.today().isoformat()
+    on_day = _day(on_date)
+    if on_day is None:
+        logger.warning(
+            '[tax_rate_resolver] 缺少业务日期，回落今日（兼容路径）: '
+            'tax_code_id=%s', tax_code_id)
+        on_day = date.today().isoformat()
     sql, params = apply_tenant_scope(
         'SELECT id, rate_percent, effective_from, effective_to FROM tax_rates'
         ' WHERE tax_code_id = ?'
@@ -89,6 +117,80 @@ def resolve_tax_rate(data_source, tax_code_id: Any, on_date: Any = None, *,
         'rate_percent': row.get('rate_percent'),
         'effective_from': _day(row.get('effective_from')),
         'effective_to': _day(row.get('effective_to')),
+    }
+
+
+def resolve_required_tax_rate(data_source, tax_code_id: Any,
+                              on_date: Any, *,
+                              tenant_id: Optional[int] = None
+                              ) -> Dict[str, Any]:
+    """新路径必填业务日期：无生效税率抛 :class:`TaxRateMissingError`。"""
+    on_day = _day(on_date)
+    if on_day is None:
+        logger.warning(
+            '[tax_rate_resolver] 缺少业务日期，回落今日（兼容路径）: '
+            'tax_code_id=%s', tax_code_id)
+        on_day = date.today().isoformat()
+    row = resolve_tax_rate(data_source, tax_code_id, on_day,
+                           tenant_id=tenant_id)
+    if row is None:
+        raise TaxRateMissingError(
+            tax_code_id=tax_code_id, on_date=on_day, tenant_id=tenant_id,
+            details={'tax_code_id': tax_code_id, 'on_date': on_day})
+    return row
+
+
+def _tax_code_rounding(data_source, tax_code_id: Any, *,
+                       tenant_id: Optional[int] = None) -> str:
+    """读取税码舍入模式；缺表 / 缺列 / 查询异常回落 ``round``。"""
+    try:
+        sql, params = apply_tenant_scope(
+            'SELECT rounding FROM tax_codes WHERE id = ?',
+            [tax_code_id], 'tax_codes',
+            tenant_id=tenant_id, data_source=data_source)
+        rows = data_source.query(sql, params)
+    except Exception as exc:  # noqa: BLE001 - 旧库缺表容错
+        logger.warning('[tax_rate_resolver] 读取税码舍入方式失败，回落 round: %s',
+                       exc)
+        return 'round'
+    if not rows:
+        return 'round'
+    raw = rows[0].get('rounding')
+    return canonical_mode(raw, strict=False, default=None) or 'round'
+
+
+def resolve_tax_context(data_source, tax_code_id: Any, on_date: Any = None, *,
+                        tenant_id: Optional[int] = None
+                        ) -> Optional[Dict[str, Any]]:
+    """返回税码在某业务日期的完整税率上下文（单税码）。
+
+    ``date_fallback`` 标记调用方未给业务日期、解析回落今日；无生效税率返回
+    ``None``。``rounding`` 来自 ``tax_codes.rounding``（缺表回落 ``round``）。
+    """
+    on_day = _day(on_date)
+    date_fallback = on_day is None
+    if date_fallback:
+        on_day = date.today().isoformat()
+    row = resolve_tax_rate(data_source, tax_code_id, on_day,
+                           tenant_id=tenant_id)
+    if row is None:
+        return None
+    rate_percent = as_decimal_or_raise(
+        row.get('rate_percent'), default=REQUIRE_VALUE,
+        error_cls=AmountError, rule='AMOUNT_TAX_RATE_INVALID',
+        message='税率非法: %r' % (row.get('rate_percent'),),
+        details={'tax_code_id': tax_code_id, 'tax_rate_id': row.get('id')})
+    return {
+        'tax_code_id': tax_code_id,
+        'tax_rate_id': row.get('id'),
+        'rate_percent': rate_percent,
+        'effective_from': row.get('effective_from'),
+        'effective_to': row.get('effective_to'),
+        'rounding': _tax_code_rounding(
+            data_source, tax_code_id, tenant_id=tenant_id),
+        'tax_rounding_level': 'line',
+        'on_date': on_day,
+        'date_fallback': date_fallback,
     }
 
 

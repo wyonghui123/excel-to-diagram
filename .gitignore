@@ -60,6 +60,7 @@ __pycache__/
 *.pyc
 *.pyo
 .pytest_cache/
+.venv/
 
 # Database files (development)
 *.db
@@ -91,6 +92,7 @@ probe_*.py
 !/scripts/check_permission_consistency.py
 !/scripts/debug/inspect/check_*.py
 !/scripts/check_rules_consistency.py
+!/scripts/check_db_ssot.py
 
 # DB 监控日志 (运行时生成, 每天数十MB, 不应入仓)
 meta/db_monitor_logs/

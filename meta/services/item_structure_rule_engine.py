@@ -28,17 +28,21 @@
 
 import json
 import logging
-from datetime import date
 from decimal import Decimal, InvalidOperation
 from typing import Any, Dict, Iterable, List, Mapping, Optional, Sequence, Tuple
 
 from meta.core.coercion import as_decimal
+from meta.services.item_structure_effectivity_resolver import (
+    REASON_CONTEXT_MISSING,
+    EffectivityError,
+    EffectivityResolver,
+    normalize_context,
+)
 from meta.services.item_structure_guard_service import (
     _is_blank,
-    _to_date_text,
     _to_decimal,
 )
-from meta.services.item_structure_select_service import _covers, _normalize_selections
+from meta.services.item_structure_select_service import _normalize_selections
 
 logger = logging.getLogger(__name__)
 
@@ -103,9 +107,19 @@ class ItemStructureRuleEngine:
                  quantities: Optional[Mapping[Any, Any]] = None,
                  attribute_values: Optional[Mapping[str, Any]] = None,
                  qty: Any = 1, as_of: Optional[str] = None,
-                 max_depth: int = 20) -> Dict[str, Any]:
+                 max_depth: int = 20,
+                 effectivity_context: Optional[Mapping[str, Any]] = None
+                 ) -> Dict[str, Any]:
         """返回 {selections, values, warnings, origins, ...}；冲突时抛 ItemStructureRuleError。"""
-        self.as_of = _to_date_text(as_of) or date.today().isoformat()
+        try:
+            self.effectivity_context = normalize_context(
+                effectivity_context, as_of)
+        except EffectivityError as e:
+            raise ItemStructureRuleError(
+                str(e), rule=e.code,
+                field_name=e.field_name or 'effectivity_context') from e
+        self.as_of = self.effectivity_context['as_of']
+        self._resolver = EffectivityResolver(self.ds)
         self.quantities = dict(quantities or {})
         self.root_qty = _to_decimal(qty)
         self.warnings: List[Dict[str, Any]] = []
@@ -151,8 +165,31 @@ class ItemStructureRuleEngine:
             self.container_of_structure[sid] = container_line_id
 
         base_qty = _to_decimal(structure.get('base_qty') or 1)
-        lines = [line for line in self._fetch_lines(sid)
-                 if _covers(self.as_of, line.get('valid_from'), line.get('valid_to'))]
+        raw_lines = self._fetch_lines(sid)
+        try:
+            evaluated = self._resolver.evaluate_lines(
+                raw_lines, self.effectivity_context)
+        except EffectivityError as e:
+            raise ItemStructureRuleError(
+                str(e), rule=e.code,
+                field_name=e.field_name or 'structure_id') from e
+        active_ids = set()
+        for item in evaluated['lines']:
+            if item['included']:
+                active_ids.add(item['line_id'])
+                continue
+            for warning in item.get('warnings') or []:
+                if warning.get('code') != REASON_CONTEXT_MISSING:
+                    continue
+                self.warnings.append({
+                    'rule': warning.get('code'),
+                    'structure_id': sid,
+                    'line_no': item.get('line_no'),
+                    'component_item_id': item.get('component_item_id'),
+                    'effectivity_type': warning.get('effectivity_type'),
+                    'message': warning.get('message'),
+                })
+        lines = [line for line in raw_lines if line.get('id') in active_ids]
         self.line_ids_by_structure[sid] = [line.get('id') for line in lines]
 
         for line in lines:
@@ -695,25 +732,14 @@ class ItemStructureRuleEngine:
 
     def _find_active_structure(self, item_id: Any, usage: Any,
                                alternative_no: Any) -> Optional[Dict[str, Any]]:
+        resolver = getattr(self, '_resolver', None) or EffectivityResolver(self.ds)
         try:
-            rows = self.ds.query(
-                "SELECT id, item_id, usage, alternative_no, revision, status, "
-                "base_qty, min_select, max_select, valid_from, valid_to "
-                f"FROM {_STRUCTURE_TABLE} "
-                "WHERE item_id = ? AND usage = ? AND alternative_no = ? "
-                "AND status = 'active' ORDER BY valid_from DESC, id DESC",
-                [item_id, usage, alternative_no])
-        except Exception as e:
-            logger.warning(f'[item_structure_rule] 解析生效结构失败: {e}')
-            raise
-        matched = [row for row in (rows or [])
-                   if _covers(self.as_of, row.get('valid_from'), row.get('valid_to'))]
-        if len(matched) > 1:
+            return resolver.find_active_structure(
+                item_id, usage, alternative_no, getattr(self, 'as_of', None))
+        except EffectivityError as e:
             raise ItemStructureRuleError(
-                f'物料 {item_id} 在 {self.as_of} 命中 {len(matched)} 个生效结构版本，'
-                '生效区间重叠（数据异常）',
-                rule='item_structure_version_ambiguous', field_name='structure_id')
-        return matched[0] if matched else None
+                str(e), rule=e.code,
+                field_name=e.field_name or 'structure_id') from e
 
     def _fetch_rules(self, structure_id: Any) -> List[Dict[str, Any]]:
         try:

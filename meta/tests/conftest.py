@@ -1097,6 +1097,8 @@ def pytest_configure(config):
     from meta.core import db_backends as _db_backends
     from meta.tests import test_db_support as _tds
 
+    # [Phase 1.6 WP3.4] session 启动显式注册运行时覆盖钩子（SQLite/PG 均生效）
+    _tds.install_runtime_override()
     _test_backend = _tds.current_backend()
     if _test_backend != _db_backends.BACKEND_SQLITE:
         _profile = _db_backends.get_profile(_test_backend)
@@ -2092,25 +2094,27 @@ def _apply_quarantine(config, items):
 
 
 def _apply_sqlite_only_skips(config, items):
-    """[P0-6 / D-3] 非 SQLite 后端下显式 skip 登记在 SQLITE_ONLY_TESTS 的用例。"""
+    """[P0-6 / D-3] 非全量后端下显式 skip 登记在 manifest excluded_tests 的用例。"""
+    from meta.core import backend_manifests as _manifests
     from meta.core import db_backends as _db
 
     backend = _db.resolve_test_backend()
-    if backend == _db.BACKEND_SQLITE:
+    if _manifests.scope_mode(backend) == _manifests.SCOPE_ALL:
         return
     skipped = 0
     for item in items:
-        reason = _db.sqlite_only_test_reason(item.nodeid)
+        reason = _manifests.excluded_test_reason(backend, item.nodeid)
         if reason is None:
             continue
         item.add_marker(pytest.mark.skip(
-            reason='[sqlite_only] %s 后端不执行（SQLITE_ONLY_TESTS 登记）: %s'
+            reason='[sqlite_only] %s 后端不执行（excluded_tests 登记）: %s'
             % (backend, reason)
         ))
         skipped += 1
     if skipped and not hasattr(config, 'workerinput'):
         print('[DB-SQLITE-ONLY] %d 条用例登记为 sqlite-only，%s 下显式 skip'
-              '（见 meta/core/db_backends.py::SQLITE_ONLY_TESTS）' % (skipped, backend))
+              '（见 meta/core/backend_manifests/%s.json::excluded_tests）'
+              % (skipped, backend, backend))
 
 
 def pytest_collection_modifyitems(config, items):

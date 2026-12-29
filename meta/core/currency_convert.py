@@ -14,7 +14,7 @@ import logging
 from decimal import Decimal, ROUND_HALF_UP
 from functools import lru_cache
 from pathlib import Path
-from typing import Any, Optional
+from typing import Any, Dict, Optional
 
 from meta.core.guard_support import REQUIRE_VALUE, as_decimal_or_raise
 from meta.core.rounding import normalize_decimals, round_amount
@@ -41,6 +41,9 @@ def default_rate_type() -> str:
 
 DEFAULT_RATE_TYPE = default_rate_type()
 DEFAULT_RATE_TYPES = (DEFAULT_RATE_TYPE,)
+
+#: 反向汇率量化位数（1/rate，HALF_UP）——单一事实常量（WP3/FR-012）
+INVERSE_RATE_SCALE = 10
 
 
 class CurrencyRateMissing(LookupError):
@@ -153,17 +156,62 @@ def resolve_rate_detail(
             continue
         if rate <= _ZERO:
             continue
+        raw_rate = rate
         if direction == 'inverse':
             rate = (Decimal(1) / rate).quantize(
-                Decimal('0.0000000001'), rounding=ROUND_HALF_UP)
-        return {
+                Decimal(1).scaleb(-INVERSE_RATE_SCALE),
+                rounding=ROUND_HALF_UP)
+        detail = {
             'rate': rate,
             'rate_type': str(row.get('rate_type') or rate_type),
             'valid_from': str(row.get('valid_from') or '')[:10],
             'row_id': row.get('id'),
             'direction': direction,
         }
+        if direction == 'inverse':
+            detail['raw_rate'] = raw_rate
+            detail['quantized_scale'] = INVERSE_RATE_SCALE
+        return detail
     return None
+
+
+def resolve_currency_meta(
+    ds, code_or_id: Any, *, tenant_id: Optional[int] = None,
+) -> Optional[Dict[str, Any]]:
+    """[WP3/FR-012] 按 id 或 code 解析币种元数据（唯一入口）。
+
+    返回 ``{'id', 'code', 'decimal_places'}``；查无返回 ``None``；
+    数据库 / 租户异常原样上抛，由调用方决定如何降级。
+    """
+    if _blank(code_or_id):
+        return None
+    text = str(code_or_id).strip()
+    if isinstance(code_or_id, int) or (text.isdigit() and int(text) > 0):
+        sql, params = apply_tenant_scope(
+            'SELECT id, code, decimal_places FROM currencies'
+            ' WHERE id = ? LIMIT 1',
+            [int(text)], 'currencies', tenant_id=tenant_id, data_source=ds)
+    else:
+        sql, params = apply_tenant_scope(
+            'SELECT id, code, decimal_places FROM currencies'
+            ' WHERE code = ? LIMIT 1',
+            [text.upper()], 'currencies', tenant_id=tenant_id, data_source=ds)
+    rows = ds.query(sql, params)
+    if not rows:
+        return None
+    row = rows[0]
+    raw_places = row.get('decimal_places')
+    try:
+        decimals = int(raw_places) if raw_places not in (None, '') else 2
+    except (TypeError, ValueError):
+        decimals = 2
+    if decimals < 0:
+        decimals = 0
+    return {
+        'id': row.get('id'),
+        'code': str(row.get('code') or text).strip().upper(),
+        'decimal_places': decimals,
+    }
 
 
 def resolve_rate(ds, from_currency: Any, to_currency: Any, rate_date: Any, *,

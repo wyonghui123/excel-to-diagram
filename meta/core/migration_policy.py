@@ -17,11 +17,16 @@ import re
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
 
+from meta.core.backend_contracts import BACKEND_PG, resolve_provider
+
 _MIGRATION_VERSION_RE = re.compile(r'^v(\d+)__')
 
-PG_LEGACY_MAX_VERSION = 585
+_PG_MIGRATION_PROVIDER = resolve_provider(BACKEND_PG, 'migration')
+
+#: PG 迁移版本边界唯一真源 = PG migration provider。
+PG_LEGACY_MAX_VERSION = _PG_MIGRATION_PROVIDER.legacy_max_version()
 #: M9 起新迁移统一从 v617 编号；此版本之后的全量内容兼容检查生效。
-PG_NEW_MIGRATION_MIN_VERSION = 617
+PG_NEW_MIGRATION_MIN_VERSION = _PG_MIGRATION_PROVIDER.new_migration_min_version()
 
 #: 存量重复版本基线（版本号 → 文件数）；只允许减不增，新增重复版本一律门禁失败。
 KNOWN_DUPLICATE_VERSION_COUNTS: Dict[int, int] = {
