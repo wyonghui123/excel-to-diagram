@@ -1,4 +1,5 @@
 # -*- coding: utf-8 -*-
+# ALLOW_SQLITE_SYNTAX: 夹具 DDL 与正则字面量用于验证 manifest excluded_patterns 匹配 AUTOINCREMENT 等 SQLite 模式
 """Per-backend manifest 契约、生成器、加载器与棘轮测试（Phase 1.6 WP4）。
 
 依据: docs/specs/spec-tenant-pg-rls-2026-12-16/spec.md §3.11.5.3 WP4

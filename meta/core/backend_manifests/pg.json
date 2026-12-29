@@ -6863,6 +6863,12 @@
       "removal_phase": "Phase 5（SQLite 退役后清单随后端收敛）"
     },
     {
+      "path": "meta/tests/service/pricing/test_pricing_amount_wp3.py",
+      "reason": "PG 就绪测试文件（可在 PG/SQLite 双后端运行）",
+      "owner": "test-infra",
+      "removal_phase": "Phase 5（SQLite 退役后清单随后端收敛）"
+    },
+    {
       "path": "meta/tests/service/pricing/test_pricing_chain_contracts.py",
       "reason": "PG 就绪测试文件（可在 PG/SQLite 双后端运行）",
       "owner": "test-infra",
@@ -7506,6 +7512,12 @@
     },
     {
       "path": "meta/tests/service/retail/test_promotion_service.py",
+      "reason": "PG 就绪测试文件（可在 PG/SQLite 双后端运行）",
+      "owner": "test-infra",
+      "removal_phase": "Phase 5（SQLite 退役后清单随后端收敛）"
+    },
+    {
+      "path": "meta/tests/service/retail/test_retail_amount_wp5.py",
       "reason": "PG 就绪测试文件（可在 PG/SQLite 双后端运行）",
       "owner": "test-infra",
       "removal_phase": "Phase 5（SQLite 退役后清单随后端收敛）"
@@ -8567,7 +8579,19 @@
       "removal_phase": "Phase 5（SQLite 退役后清单随后端收敛）"
     },
     {
+      "path": "meta/tests/service/sql/test_backend_plugin_contract.py",
+      "reason": "PG 就绪测试文件（可在 PG/SQLite 双后端运行）",
+      "owner": "test-infra",
+      "removal_phase": "Phase 5（SQLite 退役后清单随后端收敛）"
+    },
+    {
       "path": "meta/tests/service/sql/test_db_backends_contract.py",
+      "reason": "PG 就绪测试文件（可在 PG/SQLite 双后端运行）",
+      "owner": "test-infra",
+      "removal_phase": "Phase 5（SQLite 退役后清单随后端收敛）"
+    },
+    {
+      "path": "meta/tests/service/sql/test_db_ops_facade.py",
       "reason": "PG 就绪测试文件（可在 PG/SQLite 双后端运行）",
       "owner": "test-infra",
       "removal_phase": "Phase 5（SQLite 退役后清单随后端收敛）"
@@ -8580,6 +8604,12 @@
     },
     {
       "path": "meta/tests/service/sql/test_dialect_compat_matrix.py",
+      "reason": "PG 就绪测试文件（可在 PG/SQLite 双后端运行）",
+      "owner": "test-infra",
+      "removal_phase": "Phase 5（SQLite 退役后清单随后端收敛）"
+    },
+    {
+      "path": "meta/tests/service/sql/test_fake_backend_smoke.py",
       "reason": "PG 就绪测试文件（可在 PG/SQLite 双后端运行）",
       "owner": "test-infra",
       "removal_phase": "Phase 5（SQLite 退役后清单随后端收敛）"
@@ -10008,6 +10038,12 @@
     },
     {
       "path": "meta/tests/unit/test_action_executor_error_translation.py",
+      "reason": "PG 就绪测试文件（可在 PG/SQLite 双后端运行）",
+      "owner": "test-infra",
+      "removal_phase": "Phase 5（SQLite 退役后清单随后端收敛）"
+    },
+    {
+      "path": "meta/tests/unit/test_amount_types.py",
       "reason": "PG 就绪测试文件（可在 PG/SQLite 双后端运行）",
       "owner": "test-infra",
       "removal_phase": "Phase 5（SQLite 退役后清单随后端收敛）"
@@ -20561,6 +20597,12 @@
       "reason": "断言 SQLite schema 快照的 hiring_status CHECK 约束；PG 快照以 VARCHAR 表达枚举，无 CHECK",
       "owner": "test-infra",
       "removal_phase": "P2/M3：PG 快照补 CHECK 或用例按后端断言后移除"
+    },
+    {
+      "test": "meta/tests/service/pricing/test_pricing_amount_wp3.py",
+      "reason": "整文件以 sqlite3.connect 自建文件库 + SQLiteAdapter + SQLite 专有 DDL（AUTOINCREMENT）验证定价确定服务（测试写法 SQLite 专有；PG 终验 E：禁止驱动直连）",
+      "owner": "test-infra",
+      "removal_phase": "P2/M3：改走 db fixture / make_ds 后移除"
     },
     {
       "test": "meta/tests/service/pricing/test_pricing_chain_contracts.py::TestScaleChain::test_boundary_qty_belongs_to_upper_tier",

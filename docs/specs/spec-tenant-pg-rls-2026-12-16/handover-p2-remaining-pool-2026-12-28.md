@@ -1,5 +1,7 @@
 # P2 全量测试套件 PG 适配 — 剩余待办池交接单（2026-12-28）
 
+> **已过时（superseded，2026-12-29 注）**：本交接单快照停留在 main `cc2ec95e`（批 119）；批 120–122 已清零待办池，大分支合入后新增测试已于批 123 补登记。最新口径见 [plan §1 / §11](./plan-full-suite-pg-adaptation-2026-12-18.md) 与 [retro §2 / §9](./retro-test-suite-pg-adaptation-2026-12-28.md)。本文仅保留历史参考。
+>
 > 定位：交接给下一个 Agent 继续按批次推进「P2 全量测试套件 PG 适配」的待办池剩余 58 个文件。
 > 真源：`docs/specs/spec-tenant-pg-rls-2026-12-16/plan-full-suite-pg-adaptation-2026-12-18.md`（§1 基线 / §11 批次记录 / §12 变更记录）
 > 状态截至：main `cc2ec95e`（批 119 已合并），`TEST_READY_FILES['pg']` = **1736**，`SQLITE_ONLY_TESTS` = **2446**（dict 条目），工作树干净。

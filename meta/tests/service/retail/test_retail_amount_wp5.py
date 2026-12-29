@@ -1,4 +1,5 @@
 # -*- coding: utf-8 -*-
+# ALLOW_SQLITE_SYNTAX: 夹具经 _AdapterCompatConnection 将 AUTOINCREMENT 等 SQLite DDL 翻译为 PG 形态，双后端可跑
 """零售报价 / 促销金额口径（WP5 / FR-018~FR-020）回归与交叉一致测试。
 
 依据: docs/specs/spec-pricing-amount-layer-2026-12-28.md §5（WP5）

@@ -1,4 +1,5 @@
 # -*- coding: utf-8 -*-
+# ALLOW_SQLITE_SYNTAX: 仅断言 SQLite migration provider 生成的 DDL 文本含 AUTOINCREMENT，非 SQLite 执行
 """WP6.1/WP6.3：MigrationProvider 契约与 migration_runner 消费面。"""
 from pathlib import Path
 

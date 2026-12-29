@@ -9,7 +9,7 @@
   "backends": {
     "pg": {
       "excluded_tests": {
-        "count": 2450,
+        "count": 2451,
         "keys": [
           "meta/tests/_consolidated/test_p0_other_domains.py::TestDatabaseAPI::test_post_operations[analyze]",
           "meta/tests/_consolidated/test_p0_other_domains.py::TestDatabaseAPI::test_post_operations[integrity_check]",
@@ -1690,6 +1690,7 @@
           "meta/tests/service/platform/test_platform_common_app_build.py",
           "meta/tests/service/position/test_position_master_data.py::test_job_family_code_unique_and_status_enum",
           "meta/tests/service/position/test_position_master_data.py::test_position_defaults_and_enum_checks",
+          "meta/tests/service/pricing/test_pricing_amount_wp3.py",
           "meta/tests/service/pricing/test_pricing_chain_contracts.py::TestScaleChain::test_boundary_qty_belongs_to_upper_tier",
           "meta/tests/service/pricing/test_pricing_chain_contracts.py::TestScaleChain::test_failed_path_exposes_empty_scales",
           "meta/tests/service/pricing/test_pricing_chain_contracts.py::TestScaleChain::test_large_qty_hits_second_tier",
