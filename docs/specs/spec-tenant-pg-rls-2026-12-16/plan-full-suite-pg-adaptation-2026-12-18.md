@@ -1950,6 +1950,7 @@
 | 2026-12-29 | SQLite-only 债回收（批 125） | 审计回收 33 条误登记/可适配用例（rebase 主线 81d927f3 后 `SQLITE_ONLY_TESTS` 2454 → **2421**；旧基线 2451 → 2418）：`source_line_id` 改字符串（YAML + 双快照 + v721 + CAST join）；`menu_permission_service` 返回业务主键 `menu_code`；`database_api` / `db_admin_api` 增加 PG 方言分支与显式 501 unsupported；4 处测试后端感知/夹具修复；生产 SQLite 直连依赖与迁移 providerize 登记见 retro §10，见 §11 |
 | 2026-12-29 | SQLite-only 债回收试点（批 126） | 选取 top 存量文件 `test_pricing_determination_service.py` 33 条做夹具后端中性化试点：`_pricing_w1_helpers` 支持连接对象 + 玩具表补 `tenant_id` 与最小 `currencies`/`customer_accounts`/`party_relations`；SQLite 33P / PG 33P 双绿；`SQLITE_ONLY_TESTS` 2421 → **2388**（manifest 同步），见 §11 |
 | 2026-12-29 | SQLite-only 债回收（批 127） | 3 文件夹具后端中性化：`test_item_barcode_service.py`（23 条）、`test_signature_sign_page.py`（25 条登记 + 1 条新绿）、`test_job_ledger_all.py`（29 条登记 + 2 条新绿，保留 1 条文件库迁移专项 sqlite-only）改 `new_compat_conn`；SQLite 81P / PG 80P+1S 双绿；`SQLITE_ONLY_TESTS` 2388 → **2311**（manifest 同步），见 §11 |
+| 2026-12-29 | SQLite-only 债回收（批 128） | `test_collab_receiver.py` 夹具后端中性化：`SQLiteAdapter()` + 临时文件库 → 当前后端 `make_ds`（保留 adapter `update` 的 `version` 自增语义），DDL 走 `_AdapterCompatConnection` 翻译；`AUTOINCREMENT` 改 `INTEGER PRIMARY KEY`，`_doc_lines` 按 `line_no` 显式定序（PG 物理序不保证）；SQLite 25P / PG 25P 双绿；`SQLITE_ONLY_TESTS` 2311 → **2287**（manifest 同步），见 §11 |
 
 ### P2 批 125 批次记录（2026-12-29，SQLite-only 债审计回收 33 条 + 运维端点能力 provider 化）
 
@@ -1980,3 +1981,11 @@
   - `meta/tests/service/signature/test_signature_sign_page.py`（25 条登记 + 1 条新绿 = 26 用例）：去掉 `sqlite3` 文件库 + `v437.migrate(path)` + `get_data_source('sqlite', ...)` 夹具，改 `new_compat_conn('signature.db')` + `create_tables(conn, list(v437.TABLES))` + `MemDataSource(conn)`；
   - `meta/tests/service/job/test_job_ledger_all.py`（29 条登记 + 2 条新绿 = 31 用例双绿，保留 1 条 sqlite-only）：`conn` / `pl_conn` 两个夹具改 `new_compat_conn`；v246 玩具 DDL 不带 `tenant_id`（真实 PG 由生成器注入），沿用批 82/114 先例加文件级 autouse fixture 清 `TENANT_GUARD_STRICT` 回到兼容口径（不放宽生产守卫）；保留 `test_v246_migrate_and_verify_on_file_db`（`v246.migrate(str(db))` 文件库入口，留待迁移 providerize）。
 - **验证**：SQLite 3 文件合并 81P（23+26+32）；PG 同 3 文件合并 80P+1S（23P / 26P / 31P+1S，S 为保留的文件库迁移专项）；`gen_backend_manifests.py --check` ok（pg/sqlite 均 ok，sqlite.json 无噪音变更）；`lint_tests.py --changed HEAD --fail-on medium --sqlite-patterns` 结果见提交记录。
+
+### P2 批 128 批次记录（2026-12-29，SQLite-only 债回收 · 夹具后端中性化 1 文件，登记回收 24 条）
+
+- **回收范围（登记条目 24 条，`SQLITE_ONLY_TESTS` 2311 → 2287，manifest `excluded_tests` 同步 -24；文件原有 1 条未登记用例一并 PG 转绿，实际双绿用例 25 条）**：`meta/tests/service/collab/test_collab_receiver.py`
+  - 夹具由 `SQLiteAdapter().connect(path=临时文件)` 改为 `make_ds(tmp_dir, 'collab_receiver.db')`（当前后端真实 DataSource），玩具 DDL 经 `_AdapterCompatConnection` 翻译执行（保留 `create_audit_logs`）；**不能退化为 `MemDataSource`**：adapter `update()` 自带 `version` 列自动 +1 语义（跨实例入站 AC-15/§12.17 依赖），`MemDataSource.update` 不模拟该行为，首轮 SQLite 因此 2F。
+  - 玩具 DDL `id INTEGER PRIMARY KEY AUTOINCREMENT` → `INTEGER PRIMARY KEY`（compat 翻译层对两者均生成 IDENTITY），消除 lint `sqlite-only-pattern` medium。
+  - `_doc_lines` 按 `line_no` 显式定序：PG 不保证无 `ORDER BY` 的物理顺序，首轮 PG 1F（`[2.0, 5.0] != [5.0, 2.0]`）。
+- **验证**：SQLite 25P / PG 25P 双绿；`gen_backend_manifests.py --check` ok；`lint_tests.py --changed HEAD --fail-on medium --sqlite-patterns` high=0/medium=0/low=0。

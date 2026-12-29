@@ -17,8 +17,8 @@
      新版本采信且本地 version == doc_version（AC-15）
 """
 
-import os
 import tempfile
+from pathlib import Path
 
 import pytest
 
@@ -39,9 +39,9 @@ from meta.core.models import (
     registry,
 )
 from meta.core.models_annotations import SemanticAnnotation
-from meta.core.sql_adapters import SQLiteAdapter
 from meta.core.table_name_validator import register_table_name
 from meta.tests.shared.db_schema import create_audit_logs
+from meta.tests.test_db_support import _AdapterCompatConnection, make_ds
 
 pytestmark = pytest.mark.integration
 
@@ -71,7 +71,7 @@ register_table_name(DOC_LINE_TABLE)
 
 _ORDERS_DDL = """
     CREATE TABLE IF NOT EXISTS collab_orders (
-        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        id INTEGER PRIMARY KEY,
         uid TEXT,
         tenant_id INTEGER DEFAULT 1,
         order_no TEXT,
@@ -87,7 +87,7 @@ _ORDERS_DDL = """
 
 _CHANGE_EVENTS_DDL = """
     CREATE TABLE IF NOT EXISTS change_events (
-        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        id INTEGER PRIMARY KEY,
         object_type TEXT NOT NULL,
         object_id INTEGER NOT NULL,
         event_type TEXT NOT NULL,
@@ -108,7 +108,7 @@ _CHANGE_EVENTS_DDL = """
 
 _VERSIONED_DDL = """
     CREATE TABLE IF NOT EXISTS collab_versioned_orders (
-        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        id INTEGER PRIMARY KEY,
         uid TEXT,
         tenant_id INTEGER DEFAULT 1,
         order_no TEXT,
@@ -125,7 +125,7 @@ _VERSIONED_DDL = """
 
 _DOC_DDL = """
     CREATE TABLE IF NOT EXISTS collab_doc_orders (
-        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        id INTEGER PRIMARY KEY,
         uid TEXT,
         tenant_id INTEGER DEFAULT 1,
         order_no TEXT,
@@ -137,7 +137,7 @@ _DOC_DDL = """
         updated_by TEXT
     );
     CREATE TABLE IF NOT EXISTS collab_doc_order_lines (
-        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        id INTEGER PRIMARY KEY,
         tenant_id INTEGER DEFAULT 1,
         order_id INTEGER,
         line_no INTEGER,
@@ -408,29 +408,24 @@ def _build_env(monkeypatch, table_name, type_code, register_fn, ddl):
     original_audit_ds = aaw.async_audit_writer._ds
     aaw.async_audit_writer.set_data_source(None)
 
-    db_file = tempfile.NamedTemporaryFile(suffix='.db', delete=False)
-    db_path = db_file.name
-    db_file.close()
-
-    adapter = SQLiteAdapter()
-    adapter.connect(path=db_path)
+    tmp_dir = Path(tempfile.mkdtemp(prefix='p2_collab_'))
+    ds = make_ds(tmp_dir, 'collab_receiver.db')
+    ddl_conn = _AdapterCompatConnection(ds)
     for statement in ddl.split(';'):
         if statement.strip():
-            adapter.execute(statement)
-    adapter.execute(_CHANGE_EVENTS_DDL)
-    create_audit_logs(adapter)
-    adapter.commit()
+            ddl_conn.execute(statement)
+    ddl_conn.execute(_CHANGE_EVENTS_DDL)
+    create_audit_logs(ddl_conn)
+    ddl_conn.commit()
 
     try:
-        yield adapter, ServiceInboundReceiver(adapter)
+        yield ds, ServiceInboundReceiver(ds)
     finally:
         aaw.async_audit_writer.set_data_source(original_audit_ds)
         registry._objects = original_objects
-        adapter.disconnect()
-        try:
-            os.unlink(db_path)
-        except OSError:
-            pass
+        disconnect = getattr(ds, 'disconnect', None)
+        if callable(disconnect):
+            disconnect()
 
 
 def _rows(adapter):
@@ -672,7 +667,9 @@ def _line(no, name='物料', qty=1.0, parent_id=9999):
 
 
 def _doc_lines(adapter):
-    return adapter.find(DOC_LINE_TABLE)
+    """按 line_no 排序返回行（PG 不保证物理顺序，断言需显式定序）。"""
+    rows = adapter.find(DOC_LINE_TABLE)
+    return sorted(rows, key=lambda row: row.get('line_no') or 0)
 
 
 def test_create_syncs_lines_with_local_parent_id(lines_env):
@@ -768,7 +765,7 @@ def test_build_document_includes_ordered_lines(lines_env):
 
 _CONNECTION_DDL = """
     CREATE TABLE IF NOT EXISTS integration_connection (
-        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        id INTEGER PRIMARY KEY,
         inbound_policy TEXT
     )
 """
