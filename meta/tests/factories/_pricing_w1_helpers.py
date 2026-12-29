@@ -21,6 +21,7 @@ import sqlite3
 PRICING_DDL = """
 CREATE TABLE pricing_determinations (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
+    tenant_id INTEGER NOT NULL DEFAULT 1,
     code TEXT,
     name TEXT,
     sales_org_id INTEGER,
@@ -39,28 +40,48 @@ CREATE TABLE pricing_determinations (
 );
 CREATE TABLE calc_procedures (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
+    tenant_id INTEGER NOT NULL DEFAULT 1,
     code TEXT,
     name TEXT
 );
 CREATE TABLE lookup_sequences (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
+    tenant_id INTEGER NOT NULL DEFAULT 1,
     code TEXT,
     name TEXT,
     steps TEXT
 );
 CREATE TABLE key_schemas (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
+    tenant_id INTEGER NOT NULL DEFAULT 1,
     code TEXT,
     name TEXT,
     key_fields TEXT
 );
 CREATE TABLE rate_tables (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
+    tenant_id INTEGER NOT NULL DEFAULT 1,
     code TEXT,
     name TEXT,
     status TEXT,
     currency TEXT,
     owner_org_id INTEGER
+);
+CREATE TABLE currencies (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    tenant_id INTEGER NOT NULL DEFAULT 1,
+    code TEXT,
+    decimal_places INTEGER NOT NULL DEFAULT 2
+);
+CREATE TABLE customer_accounts (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    tenant_id INTEGER NOT NULL DEFAULT 1,
+    relation_id INTEGER
+);
+CREATE TABLE party_relations (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    tenant_id INTEGER NOT NULL DEFAULT 1,
+    group_id INTEGER
 );
 """
 
@@ -130,18 +151,29 @@ def create_pricing_tables(conn):
     conn.commit()
 
 
+def _use_conn(target):
+    """返回 (conn, owned)；target 为连接对象时复用，为路径时新开 sqlite3 连接。"""
+    if hasattr(target, 'execute'):
+        return target, False
+    return sqlite3.connect(str(target)), True
+
+
 def seed_row(path, table, **values):
-    """插一行；列名与表名来自本仓清单，非外部输入。返回 rowid。"""
+    """插一行；列名与表名来自本仓清单，非外部输入。返回 rowid。
+
+    `path` 可为文件路径（SQLite）或后端无关兼容连接（SQLite/PG 通用）。
+    """
     cols = list(values)
     sql = 'INSERT INTO {0} ({1}) VALUES ({2})'.format(
         table, ', '.join(cols), ', '.join('?' for _ in cols))
-    conn = sqlite3.connect(str(path))
+    conn, owned = _use_conn(path)
     try:
         cur = conn.execute(sql, [values[c] for c in cols])
         conn.commit()
         return cur.lastrowid
     finally:
-        conn.close()
+        if owned:
+            conn.close()
 
 
 def seed_rule(path, **overrides):
@@ -160,24 +192,26 @@ def update_row(path, table, row_id, **values):
     """按 id 更新一行。"""
     set_sql = ', '.join('{0} = ?'.format(c) for c in values)
     sql = 'UPDATE {0} SET {1} WHERE id = ?'.format(table, set_sql)
-    conn = sqlite3.connect(str(path))
+    conn, owned = _use_conn(path)
     try:
         params = [values[c] for c in values] + [row_id]
         cur = conn.execute(sql, params)
         conn.commit()
         return cur.rowcount
     finally:
-        conn.close()
+        if owned:
+            conn.close()
 
 
 def delete_row(path, table, **where):
     """按等值条件删除行；列名与表名来自本仓清单，非外部输入。"""
     sql = 'DELETE FROM {0} WHERE {1}'.format(
         table, ' AND '.join('{0} = ?'.format(c) for c in where))
-    conn = sqlite3.connect(str(path))
+    conn, owned = _use_conn(path)
     try:
         cur = conn.execute(sql, [where[c] for c in where])
         conn.commit()
         return cur.rowcount
     finally:
-        conn.close()
+        if owned:
+            conn.close()

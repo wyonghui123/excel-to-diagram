@@ -9,15 +9,13 @@
   建最小表结构，而不是伪造 DataSource —— 避免「测的是假 SQL」。
   建表与播种的 DML 放在 factories 助手，保证本文件默认口径即运行。
 """
-from pathlib import Path
 import json
-import sqlite3
 
 import pytest
 
 pytestmark = pytest.mark.unit
 
-from meta.core.sql_adapters import SQLiteAdapter
+from meta.tests.test_db_support import new_compat_conn
 from meta.services.pricing_determination_service import (
     REASON_CURRENCY_MISMATCH,
     REASON_NO_CANDIDATE,
@@ -37,28 +35,22 @@ from meta.tests.factories._pricing_w1_helpers import (
 
 
 @pytest.fixture
-def db_path(tmp_path: Path) -> Path:
-    path = tmp_path / 'pricing.db'
-    conn = sqlite3.connect(str(path))
-    try:
-        create_pricing_tables(conn)
-    finally:
-        conn.close()
+def db_path():
+    """后端无关的用例级临时库句柄（SQLite 临时文件 / PG 隔离 schema）。"""
+    conn = new_compat_conn('pricing.db')
+    create_pricing_tables(conn)
 
-    seed_row(path, 'calc_procedures', id=1, code='PRICE_STD',
+    seed_row(conn, 'calc_procedures', id=1, code='PRICE_STD',
              name='标准销售定价过程')
-    seed_row(path, 'lookup_sequences', id=1, code='LK_ITEM_STD',
+    seed_row(conn, 'lookup_sequences', id=1, code='LK_ITEM_STD',
              name='物料标准查找序列')
-    seed_rate_table(path, code='PL_STD', name='标准价目表')
-    return path
+    seed_rate_table(conn, code='PL_STD', name='标准价目表')
+    return conn
 
 
 @pytest.fixture
-def ds(db_path: Path):
-    adapter = SQLiteAdapter()
-    assert adapter.connect(path=str(db_path))
-    yield adapter
-    adapter.disconnect()
+def ds(db_path):
+    return db_path
 
 
 def _service(ds) -> PricingDeterminationService:
@@ -364,9 +356,7 @@ class TestResolveCodes:
 # ─────────────────────────────────────────────────────────────────────────────
 
 def _with_stub(db_path, stub):
-    adapter = SQLiteAdapter()
-    assert adapter.connect(path=str(db_path))
-    return adapter, PricingDeterminationService(adapter, pricing_service=stub)
+    return PricingDeterminationService(db_path, pricing_service=stub)
 
 
 class TestDetermineLine:
@@ -374,13 +364,10 @@ class TestDetermineLine:
     def test_zero_qty_fails_without_calling_pricing(self, db_path):
         seed_rule(db_path)
         stub = _StubPricing()
-        adapter, service = _with_stub(db_path, stub)
-        try:
-            out = service.determine_line(
-                item_id=2, qty=0, currency='CNY', price_date='2026-10-25',
-                sales_org_id=318, order_type_id=1)
-        finally:
-            adapter.disconnect()
+        service = _with_stub(db_path, stub)
+        out = service.determine_line(
+            item_id=2, qty=0, currency='CNY', price_date='2026-10-25',
+            sales_org_id=318, order_type_id=1)
 
         assert out['pricing_status'] == 'failed'
         assert out['reason'] == REASON_ZERO_QTY
@@ -389,26 +376,20 @@ class TestDetermineLine:
     def test_missing_item_fails(self, db_path):
         seed_rule(db_path)
         stub = _StubPricing()
-        adapter, service = _with_stub(db_path, stub)
-        try:
-            out = service.determine_line(
-                item_id=None, qty=2, currency='CNY', price_date='2026-10-25',
-                sales_org_id=318, order_type_id=1)
-        finally:
-            adapter.disconnect()
+        service = _with_stub(db_path, stub)
+        out = service.determine_line(
+            item_id=None, qty=2, currency='CNY', price_date='2026-10-25',
+            sales_org_id=318, order_type_id=1)
 
         assert out['reason'] == REASON_NO_CANDIDATE
         assert stub.calls == []
 
     def test_no_rule_fails(self, db_path):
         stub = _StubPricing()
-        adapter, service = _with_stub(db_path, stub)
-        try:
-            out = service.determine_line(
-                item_id=2, qty=2, currency='CNY', price_date='2026-10-25',
-                sales_org_id=318, order_type_id=1)
-        finally:
-            adapter.disconnect()
+        service = _with_stub(db_path, stub)
+        out = service.determine_line(
+            item_id=2, qty=2, currency='CNY', price_date='2026-10-25',
+            sales_org_id=318, order_type_id=1)
 
         assert out['pricing_status'] == 'failed'
         assert out['reason'] == REASON_NO_DETERMINATION
@@ -417,13 +398,10 @@ class TestDetermineLine:
     def test_no_candidates_fails(self, db_path):
         seed_rule(db_path)
         stub = _StubPricing(candidates=())
-        adapter, service = _with_stub(db_path, stub)
-        try:
-            out = service.determine_line(
-                item_id=2, qty=2, currency='CNY', price_date='2026-10-25',
-                sales_org_id=318, order_type_id=1)
-        finally:
-            adapter.disconnect()
+        service = _with_stub(db_path, stub)
+        out = service.determine_line(
+            item_id=2, qty=2, currency='CNY', price_date='2026-10-25',
+            sales_org_id=318, order_type_id=1)
 
         assert out['reason'] == REASON_NO_CANDIDATE
         assert out['trace']['candidates'] == 0
@@ -433,13 +411,10 @@ class TestDetermineLine:
         seed_rule(db_path)
         stub = _StubPricing(dry={'hit_ids': [], 'result_id': None,
                                  'net_amount': 0})
-        adapter, service = _with_stub(db_path, stub)
-        try:
-            out = service.determine_line(
-                item_id=2, qty=2, currency='CNY', price_date='2026-10-25',
-                sales_org_id=318, order_type_id=1)
-        finally:
-            adapter.disconnect()
+        service = _with_stub(db_path, stub)
+        out = service.determine_line(
+            item_id=2, qty=2, currency='CNY', price_date='2026-10-25',
+            sales_org_id=318, order_type_id=1)
 
         assert out['reason'] == REASON_NO_CANDIDATE
         assert len(stub.calls) == 1
@@ -448,13 +423,10 @@ class TestDetermineLine:
     def test_success_derives_unit_price_from_amount(self, db_path):
         seed_rule(db_path)
         stub = _StubPricing()
-        adapter, service = _with_stub(db_path, stub)
-        try:
-            out = service.determine_line(
-                item_id=2, qty=3, currency='CNY', price_date='2026-10-25',
-                sales_org_id=318, order_type_id=1)
-        finally:
-            adapter.disconnect()
+        service = _with_stub(db_path, stub)
+        out = service.determine_line(
+            item_id=2, qty=3, currency='CNY', price_date='2026-10-25',
+            sales_org_id=318, order_type_id=1)
 
         assert out['pricing_status'] == 'determined'
         assert out['unit_price'] == pytest.approx(12.5)
@@ -471,14 +443,11 @@ class TestDetermineLine:
     def test_persist_true_writes_result_id(self, db_path):
         seed_rule(db_path)
         stub = _StubPricing()
-        adapter, service = _with_stub(db_path, stub)
-        try:
-            out = service.determine_line(
-                item_id=2, qty=3, currency='CNY', price_date='2026-10-25',
-                sales_org_id=318, order_type_id=1,
-                document_id=10, document_line_id=100, persist=True)
-        finally:
-            adapter.disconnect()
+        service = _with_stub(db_path, stub)
+        out = service.determine_line(
+            item_id=2, qty=3, currency='CNY', price_date='2026-10-25',
+            sales_org_id=318, order_type_id=1,
+            document_id=10, document_line_id=100, persist=True)
 
         assert len(stub.calls) == 2
         assert stub.calls[0]['persist'] is False
@@ -491,13 +460,10 @@ class TestDetermineLine:
     def test_pricing_exception_degrades_to_failed(self, db_path):
         seed_rule(db_path)
         stub = _StubPricing(error=PricingError('procedure missing'))
-        adapter, service = _with_stub(db_path, stub)
-        try:
-            out = service.determine_line(
-                item_id=2, qty=3, currency='CNY', price_date='2026-10-25',
-                sales_org_id=318, order_type_id=1)
-        finally:
-            adapter.disconnect()
+        service = _with_stub(db_path, stub)
+        out = service.determine_line(
+            item_id=2, qty=3, currency='CNY', price_date='2026-10-25',
+            sales_org_id=318, order_type_id=1)
 
         assert out['pricing_status'] == 'failed'
         assert out['reason'] == REASON_NO_CANDIDATE
@@ -527,13 +493,10 @@ class TestSlotKeys:
         seed_rule(db_path)
         _seed_two_slot_sequence(db_path)
         stub = _StubPricing()
-        adapter, service = _with_stub(db_path, stub)
-        try:
-            service.determine_line(
-                item_id=2, qty=1, customer_account_id=4, currency='CNY',
-                price_date='2026-10-25', sales_org_id=318, order_type_id=1)
-        finally:
-            adapter.disconnect()
+        service = _with_stub(db_path, stub)
+        service.determine_line(
+            item_id=2, qty=1, customer_account_id=4, currency='CNY',
+            price_date='2026-10-25', sales_org_id=318, order_type_id=1)
 
         assert stub.calls[0]['slot_keys'] == [
             {'customer_account_id': 4, 'item_id': 2},
@@ -544,13 +507,10 @@ class TestSlotKeys:
         seed_rule(db_path)
         _seed_two_slot_sequence(db_path)
         stub = _StubPricing()
-        adapter, service = _with_stub(db_path, stub)
-        try:
-            service.determine_line(
-                item_id=2, qty=1, currency='CNY', price_date='2026-10-25',
-                sales_org_id=318, order_type_id=1)
-        finally:
-            adapter.disconnect()
+        service = _with_stub(db_path, stub)
+        service.determine_line(
+            item_id=2, qty=1, currency='CNY', price_date='2026-10-25',
+            sales_org_id=318, order_type_id=1)
 
         assert stub.calls[0]['slot_keys'] == [None, {'item_id': 2}]
 
@@ -558,13 +518,10 @@ class TestSlotKeys:
         """单槽序列（LK_ITEM_STD）零改动：带客户也只传物料键（R-KEY-3）。"""
         seed_rule(db_path)
         stub = _StubPricing()
-        adapter, service = _with_stub(db_path, stub)
-        try:
-            service.determine_line(
-                item_id=2, qty=1, customer_account_id=4, currency='CNY',
-                price_date='2026-10-25', sales_org_id=318, order_type_id=1)
-        finally:
-            adapter.disconnect()
+        service = _with_stub(db_path, stub)
+        service.determine_line(
+            item_id=2, qty=1, customer_account_id=4, currency='CNY',
+            price_date='2026-10-25', sales_org_id=318, order_type_id=1)
 
         assert stub.calls[0]['slot_keys'] == [{'item_id': 2}]
 

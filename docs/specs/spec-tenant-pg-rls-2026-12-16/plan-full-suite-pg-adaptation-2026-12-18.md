@@ -1948,6 +1948,7 @@
 | 2026-12-29 | 复盘收尾（批 123） | 补登记大分支合入新增 6 测试（5 个双后端可跑 + `test_pricing_amount_wp3.py` 整文件 sqlite-only），白名单 1741 → 1753、`SQLITE_ONLY_TESTS` 2449 → 2451（baseline 追加 1 条）；sqlite-pattern lint 由 high=6/medium=19 降至 high=0/medium=13（≤ 基线）；CI `lint.yml` 全量与 PR changed 均补 `--sqlite-patterns`（N-1 关闭）；复盘覆盖率改双口径（登记 1753 / 实跑 1628），handover 加过时标注，见 §11 |
 | 2026-12-29 | 全量登记门禁补齐（批 124） | `lint_tests.py` 的 `unregistered-new-test` 扩展到全量模式（CI push 兜底），87 个存量未登记文件冻结进 `lint_baseline.json`；全量 `--fail-on high --sqlite-patterns` exit 0，`--changed HEAD` 探针确认新增未登记文件会被拦，见 §11 |
 | 2026-12-29 | SQLite-only 债回收（批 125） | 审计回收 33 条误登记/可适配用例（rebase 主线 81d927f3 后 `SQLITE_ONLY_TESTS` 2454 → **2421**；旧基线 2451 → 2418）：`source_line_id` 改字符串（YAML + 双快照 + v721 + CAST join）；`menu_permission_service` 返回业务主键 `menu_code`；`database_api` / `db_admin_api` 增加 PG 方言分支与显式 501 unsupported；4 处测试后端感知/夹具修复；生产 SQLite 直连依赖与迁移 providerize 登记见 retro §10，见 §11 |
+| 2026-12-29 | SQLite-only 债回收试点（批 126） | 选取 top 存量文件 `test_pricing_determination_service.py` 33 条做夹具后端中性化试点：`_pricing_w1_helpers` 支持连接对象 + 玩具表补 `tenant_id` 与最小 `currencies`/`customer_accounts`/`party_relations`；SQLite 33P / PG 33P 双绿；`SQLITE_ONLY_TESTS` 2421 → **2388**（manifest 同步），见 §11 |
 
 ### P2 批 125 批次记录（2026-12-29，SQLite-only 债审计回收 33 条 + 运维端点能力 provider 化）
 
@@ -1964,3 +1965,9 @@
 - **测试修复**：`test_sales_return_lifecycle` 玩具 DDL 5 表补 `tenant_id`；`shared/work_execution_fixtures.py::add_progress_views` 建视图前 `create_tables(['task_groups','waves','wave_lines'])`；`test_export_pagination_and_options` 改非空数据行计数（避免 `ws.max_row` 含尾部空行）；`meta/tests/test_db_support.py` 新增 `current_maintenance_capabilities()`；`test_rule_hold_service` 改用跨后端 `db_introspection.table_indexes()` 验证部分唯一索引；`test_database_api` / `test_db_admin_api` / `test_p0_other_domains` 按能力断言 200 或 501（不比较后端名）。
 - **未回收（显式保留）**：`test_performance_metadata_contract.py::test_v596_verify_passes`（直接调用 `v596.verify(sqlite_path)`，留待迁移入口 providerize，见 retro §10.2）。
 - **验证**：SQLite 受影响 9 文件 182 用例全绿（`SQLITE_DB_PATH` 指向主库快照）；因基线 `f61774d0` 的 `evaluation_*.yaml` 菜单声明缺少 `init_menu_permissions.py` 条目（主工作树另有并发会话 SASS B4 在补），本地 SQLite 验证时临时跳过缺失的 `skip_auto_menu` 声明，验证完已 `git checkout` 还原该文件，未纳入本批提交；PG 目标 16 用例全绿（首轮 12 通过 + 修复后 8 通过覆盖 4 个失败项）；`gen_backend_manifests.py --write` 重生成 `pg.json`；`lint_tests.py --changed f61774d0 --fail-on medium --sqlite-patterns` 通过（high=0）。
+
+### P2 批 126 批次记录（2026-12-29，SQLite-only 债回收试点 · 夹具后端中性化 1 文件 33 条）
+
+- **回收范围（33 条，`SQLITE_ONLY_TESTS` 2421 → 2388，manifest `excluded_tests` 同步 -33，`ready_test_files` 不变）**：`meta/tests/service/pricing/test_pricing_determination_service.py` 整文件 33 条用例，夹具由 `sqlite3.connect` + `SQLiteAdapter().connect(path=...)` 改为 `meta.tests.test_db_support.new_compat_conn('pricing.db')`（SQLite 临时文件 / PG 用例级隔离 schema），业务断言保持不变。
+- **测试助手改动**：`meta/tests/factories/_pricing_w1_helpers.py` 新增 `_use_conn(target)`（`hasattr(target, 'execute')` 时复用连接，否则按路径新开 sqlite3 连接，兼容既有按路径调用的测试），`seed_row` / `update_row` / `delete_row` 支持连接对象；`PRICING_DDL` 为 5 张玩具表补 `tenant_id INTEGER NOT NULL DEFAULT 1`，并补最小 `currencies` / `customer_accounts` / `party_relations` 表（含 `tenant_id`），满足 PG 严格租户守卫 `TenantScopeMisuseError`（`TenantEnforcementError` 继承 `BaseException`，不会被 `except Exception` 吞掉）并保持双后端行为一致（无种子行 → 元数据回落 `None`）。
+- **验证**：SQLite 33P / PG 33P 双绿（PG 首轮 31F：玩具表缺 `tenant_id`；二轮 8F：缺 `currencies`；三轮 1F：缺 `customer_accounts`/`party_relations`；补齐后全绿）；`gen_backend_manifests.py --check` ok；`lint_tests.py --changed HEAD --fail-on medium --sqlite-patterns` high=0/medium=0（仅 2 条 low 重复 fixture 提示）。
