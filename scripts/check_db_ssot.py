@@ -18,6 +18,8 @@
   R5 硬编码后端 env/DSN/租户 env 字面量
   R6 adapter 内未登记翻译/正则项（re.compile / *_PATTERNS）
   R7 运行时读取测试命名空间 env 字面量
+  WP11.4 后端专有模块白名单生效扫描：provider 目录成员或文件名含 pg/sqlite
+     的中性路径模块必须登记在 BACKEND_SPECIFIC_MODULE_ALLOWLIST（零容忍）
 
 退出码:
   0 - 检查通过 / 基线更新成功
@@ -79,6 +81,10 @@ PROVIDER_DIRS = (
     "ops_providers",
     "runtime_providers",
 )
+
+ALLOWLIST_REL = "meta/core/backend_profiles/__init__.py"
+ALLOWLIST_CONST_NAME = "BACKEND_SPECIFIC_MODULE_ALLOWLIST"
+BACKEND_STEM_RE = re.compile(r"(?:^|_)(?:pg|sqlite)(?:_|$)")
 
 PG_IMPORT_MODULES = {
     "meta.core.pg_rls",
@@ -284,6 +290,80 @@ def _in_provider_dir(rel: str) -> bool:
         and parts[1] == "core"
         and parts[2] in PROVIDER_DIRS
     )
+
+
+def _module_name_from_rel(rel: str) -> str:
+    path = Path(rel)
+    if path.suffix == ".py":
+        path = path.with_suffix("")
+    parts = list(path.parts)
+    if parts and parts[-1] == "__init__":
+        parts = parts[:-1]
+    return ".".join(parts)
+
+
+def _is_backend_specific_candidate(rel: str) -> bool:
+    """WP11.4 候选判定：provider 目录成员或文件名 stem 含 pg/sqlite。"""
+    path = Path(rel)
+    if not rel.endswith(".py") or path.name == "__init__.py":
+        return False
+    if _in_provider_dir(rel):
+        return True
+    return bool(BACKEND_STEM_RE.search(path.stem))
+
+
+def _load_backend_allowlist(root: Path) -> set:
+    path = Path(root) / ALLOWLIST_REL
+    if not path.is_file():
+        return set()
+    try:
+        tree = ast.parse(path.read_text(encoding="utf-8-sig", errors="ignore"))
+    except (OSError, SyntaxError):
+        return set()
+    modules: set = set()
+    for node in ast.walk(tree):
+        value = None
+        if (
+            isinstance(node, ast.AnnAssign)
+            and isinstance(node.target, ast.Name)
+            and node.target.id == ALLOWLIST_CONST_NAME
+        ):
+            value = node.value
+        elif isinstance(node, ast.Assign):
+            if any(
+                isinstance(target, ast.Name) and target.id == ALLOWLIST_CONST_NAME
+                for target in node.targets
+            ):
+                value = node.value
+        if not isinstance(value, (ast.Tuple, ast.List)):
+            continue
+        for element in value.elts:
+            if not isinstance(element, ast.Dict):
+                continue
+            for key_node, val_node in zip(element.keys, element.values):
+                if (
+                    isinstance(key_node, ast.Constant)
+                    and key_node.value == "module"
+                    and isinstance(val_node, ast.Constant)
+                    and isinstance(val_node.value, str)
+                ):
+                    modules.add(val_node.value)
+    return modules
+
+
+def scan_unlisted_backend_modules(root: Path) -> List[Dict[str, str]]:
+    """扫描未登记在 BACKEND_SPECIFIC_MODULE_ALLOWLIST 的后端专有模块。"""
+    root = Path(root)
+    allowlist = _load_backend_allowlist(root)
+    unlisted: List[Dict[str, str]] = []
+    for path in _iter_scan_files(root):
+        rel = path.relative_to(root).as_posix()
+        if not _is_backend_specific_candidate(rel):
+            continue
+        module = _module_name_from_rel(rel)
+        if module not in allowlist:
+            unlisted.append({"module": module, "file": rel})
+    return sorted(unlisted, key=lambda item: (item["module"], item["file"]))
 
 
 def _is_pg_provider_file(rel: str) -> bool:
@@ -1056,6 +1136,7 @@ def _cmd_check(root: Path, baseline_path: Path, output_format: str) -> int:
         return 2
 
     current = scan_project(root)
+    unlisted_modules = scan_unlisted_backend_modules(root)
     baseline_entries = list(baseline.get("entries", []))
     baseline_keys = {_entry_id(e) for e in baseline_entries}
     current_keys = {_entry_id(e) for e in current}
@@ -1065,10 +1146,11 @@ def _cmd_check(root: Path, baseline_path: Path, output_format: str) -> int:
     baseline_map = {_entry_id(e): e for e in baseline_entries}
     current_counts = _rule_counts(current)
     baseline_counts = _rule_counts(baseline_entries)
+    has_drift = bool(new_keys or stale_keys or unlisted_modules)
 
     if output_format == "json":
         payload = {
-            "status": "ok" if not new_keys and not stale_keys else "drift",
+            "status": "drift" if has_drift else "ok",
             "baseline": str(baseline_path),
             "root": str(root),
             "current_count": len(current),
@@ -1093,12 +1175,19 @@ def _cmd_check(root: Path, baseline_path: Path, output_format: str) -> int:
                 }
                 for key in stale_keys
             ],
+            "unlisted_backend_modules": unlisted_modules,
         }
         print(json.dumps(payload, ensure_ascii=False, indent=2, sort_keys=True))
     else:
         print(
-            "[SSOT] current=%d baseline=%d new=%d stale=%d"
-            % (len(current), len(baseline_entries), len(new_keys), len(stale_keys))
+            "[SSOT] current=%d baseline=%d new=%d stale=%d unlisted_backend_modules=%d"
+            % (
+                len(current),
+                len(baseline_entries),
+                len(new_keys),
+                len(stale_keys),
+                len(unlisted_modules),
+            )
         )
         for rule in sorted(RULE_DESCRIPTIONS):
             print(
@@ -1113,8 +1202,15 @@ def _cmd_check(root: Path, baseline_path: Path, output_format: str) -> int:
             print("[SSOT] stale baseline entries (fixed; remove via --update-baseline --reason):")
             for key in stale_keys:
                 print("  " + _format_entry_line(baseline_map[key]))
+        if unlisted_modules:
+            print(
+                "[SSOT] unlisted backend-specific modules (register in %s):"
+                % ALLOWLIST_CONST_NAME
+            )
+            for item in unlisted_modules:
+                print("  %s (%s)" % (item["module"], item["file"]))
 
-    return 1 if new_keys or stale_keys else 0
+    return 1 if has_drift else 0
 
 
 def _cmd_update_baseline(

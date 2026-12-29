@@ -97,6 +97,7 @@ PROFILE = BackendProfile(
         'advisory_lock': '不支持 advisory lock',
         'test_isolation': 'temp_file（每用例临时文件，无 schema 隔离）',
     }),
+    display_name='SQLite',
 )
 
 

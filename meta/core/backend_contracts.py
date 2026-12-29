@@ -248,6 +248,8 @@ class BackendProfile:
     env_constants: Mapping[str, str] = field(default_factory=_empty_mapping)
     # [Phase 1.6 WP2] 缺项/限制说明（报告/守卫用，不替代能力位）
     capability_notes: Mapping[str, str] = field(default_factory=_empty_mapping)
+    # [Phase 1.6 WP11.1] 展示名称（CI 矩阵/job 标签派生用，缺省回退 name）
+    display_name: str = ''
 
 
 BACKEND_PROFILES: Mapping[str, BackendProfile] = MappingProxyType({})

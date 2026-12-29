@@ -23,6 +23,7 @@ import sys
 from pathlib import Path
 
 import pytest
+import yaml
 
 from meta.core import backend_contracts as contracts
 from meta.core import backend_manifests as manifests
@@ -34,6 +35,7 @@ pytestmark = pytest.mark.unit
 
 REPO_ROOT = Path(__file__).resolve().parents[4]
 GENERATOR_PATH = REPO_ROOT / "scripts" / "gen_backend_manifests.py"
+MATRIX_PATH = REPO_ROOT / "scripts" / "ci_backend_matrix.py"
 BASELINE_PATH = (
     REPO_ROOT
     / "docs"
@@ -697,3 +699,155 @@ def test_excluded_ratchet_detects_injected_entry_and_allows_removal():
     assert _ratchet_violations(
         baseline, contracts.BACKEND_PG, category, removed
     ) == []
+
+
+# --------------------------------------------------------------------------
+# WP11.1 CI 矩阵派生 / WP11.2 strict 计划 / WP11.3 schema-check 闭环
+# --------------------------------------------------------------------------
+
+def _run_matrix(*args):
+    return subprocess.run(
+        [sys.executable, str(MATRIX_PATH), *args],
+        cwd=str(REPO_ROOT),
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+        errors="replace",
+    )
+
+
+def test_ci_backend_matrix_derived_from_manifest_and_profiles(tmp_path):
+    result = _run_matrix("--json")
+    assert result.returncode == 0, result.stderr
+    data = json.loads(result.stdout)
+    assert data["schema_version"] == 1
+
+    entries = data["matrix"]["include"]
+    assert [entry["backend"] for entry in entries] == [contracts.BACKEND_PG]
+    pg_entry = entries[0]
+    profile = contracts.get_profile(contracts.BACKEND_PG)
+    expected_files = " ".join(manifests.ci_core_test_files(contracts.BACKEND_PG))
+    assert pg_entry["label"] == (profile.display_name or profile.name)
+    assert pg_entry["status"] == profile.status
+    assert pg_entry["test_files"] == expected_files
+    assert set(pg_entry["test_files"].split()) == set(EXPECTED_PG_CI_CORE)
+    assert data["backends"][contracts.BACKEND_SQLITE]["test_files"] == []
+
+    files = _run_matrix("--files", "pg")
+    assert files.returncode == 0, files.stderr
+    assert files.stdout.strip() == expected_files
+
+    sqlite_files = _run_matrix("--files", "sqlite")
+    assert sqlite_files.returncode == 0, sqlite_files.stderr
+    assert sqlite_files.stdout.strip() == ""
+
+    bad = _run_matrix("--files", "mysql")
+    assert bad.returncode == 2
+
+    checked = _run_matrix("--check")
+    assert checked.returncode == 0, checked.stderr
+    assert "[MATRIX] ok" in checked.stdout
+
+    output_file = tmp_path / "github_output.txt"
+    written = _run_matrix("--github-output", str(output_file))
+    assert written.returncode == 0, written.stderr
+    lines = output_file.read_text(encoding="utf-8").splitlines()
+    assert len(lines) == 1
+    assert lines[0].startswith("backend_matrix=")
+    matrix_payload = json.loads(lines[0].split("=", 1)[1])
+    assert matrix_payload == data["matrix"]
+    assert _run_matrix("--json").stdout == result.stdout
+
+
+def test_tests_workflow_matrix_driven_without_hardcoded_core_files():
+    workflow_text = (REPO_ROOT / ".github/workflows/tests.yml").read_text(
+        encoding="utf-8"
+    )
+    for path in EXPECTED_PG_CI_CORE:
+        assert path not in workflow_text, path
+    assert "ci_core_test_files('pg')" not in workflow_text
+    assert "ci_core_test_files(\"pg\")" not in workflow_text
+
+    workflow = yaml.safe_load(workflow_text)
+    jobs = workflow["jobs"]
+
+    prepare = jobs["backend-matrix"]
+    assert prepare["outputs"]["backend_matrix"] == (
+        "${{ steps.matrix.outputs.backend_matrix }}"
+    )
+    prepare_runs = "\n".join(
+        step.get("run", "") for step in prepare["steps"]
+    )
+    assert "scripts/ci_backend_matrix.py --check" in prepare_runs
+    assert 'scripts/ci_backend_matrix.py --github-output "$GITHUB_OUTPUT"' in prepare_runs
+
+    pg_job = jobs["backend-pg"]
+    assert pg_job["needs"] == "backend-matrix"
+    assert "${{ matrix.label }}" in pg_job["name"]
+    assert pg_job["strategy"]["matrix"] == (
+        "${{ fromJSON(needs.backend-matrix.outputs.backend_matrix) }}"
+    )
+    assert pg_job["env"]["TEST_DB_BACKEND"] == "${{ matrix.backend }}"
+    pg_runs = "\n".join(step.get("run", "") for step in pg_job["steps"])
+    assert "pytest ${{ matrix.test_files }} -q --tb=short" in pg_runs
+
+    strict_job = jobs["backend-pg-strict"]
+    assert strict_job["needs"] == "backend-matrix"
+    assert strict_job["continue-on-error"] is True
+    assert strict_job["strategy"]["matrix"] == (
+        "${{ fromJSON(needs.backend-matrix.outputs.backend_matrix) }}"
+    )
+    assert strict_job["env"]["TEST_DB_BACKEND"] == "${{ matrix.backend }}"
+    assert strict_job["env"]["PG_TEST_COMPAT"] == "0"
+    strict_steps = {step.get("name"): step for step in strict_job["steps"]}
+    assert strict_steps["Run ${{ matrix.label }} strict (compat disabled) suites"][
+        "id"
+    ] == "strict_tests"
+    summary_step = strict_steps["Strict observer result summary"]
+    assert summary_step["if"] == "always()"
+    summary_run = summary_step["run"]
+    assert "$GITHUB_STEP_SUMMARY" in summary_run
+    assert "${{ steps.strict_tests.outcome }}" in summary_run
+    assert "${{ matrix.backend }}" in summary_run
+
+
+def test_schema_check_workflow_profile_loop_and_artifact_gates():
+    workflow_text = (REPO_ROOT / ".github/workflows/schema-check.yml").read_text(
+        encoding="utf-8"
+    )
+    workflow = yaml.safe_load(workflow_text)
+    schema_job = workflow["jobs"]["schema-drift"]
+    runs = "\n".join(step.get("run", "") for step in schema_job["steps"])
+
+    assert "python -m meta.tools.sync_schema --check --against snapshot" in runs
+    assert "sync_schema --check --source" not in runs
+    assert "python scripts/gen_backend_manifests.py --check" in runs
+    assert "python scripts/check_db_ssot.py --check" in runs
+    assert "python meta/tools/pg_readiness_report.py --check" in runs
+    assert "--write" not in runs
+    check_steps = [
+        step["run"]
+        for step in schema_job["steps"]
+        if "sync_schema --check" in step.get("run", "")
+    ]
+    assert len(check_steps) == 1
+    assert "--generate" not in check_steps[0]
+    assert "generated_schema" not in check_steps[0]
+
+    required_paths = (
+        "meta/core/backend_contracts.py",
+        "meta/core/backend_profiles/**",
+        "meta/core/backend_manifests/**",
+        "meta/core/schema_ddl/**",
+        "meta/core/migration_providers/**",
+        "meta/core/dialect_strategies/**",
+        "meta/core/ops_providers/**",
+        "meta/core/runtime_providers/**",
+        "meta/core/isolation_providers/**",
+        "scripts/ci_backend_matrix.py",
+        "scripts/check_db_ssot.py",
+        "docs/specs/spec-tenant-pg-rls-2026-12-16/backend_manifest_baseline.json",
+        "docs/specs/spec-tenant-pg-rls-2026-12-16/db_ssot_baseline.json",
+    )
+    for path in required_paths:
+        assert workflow_text.count("'%s'" % path) >= 2, path

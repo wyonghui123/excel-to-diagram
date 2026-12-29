@@ -125,6 +125,26 @@ BACKEND_SPECIFIC_MODULE_ALLOWLIST: Tuple[Dict[str, str], ...] = (
         'backend': _contracts.BACKEND_SQLITE,
         'reason': 'SQLite 隔离 provider：应用层行过滤机制声明（Phase 1.6 WP7.1）',
     },
+    {
+        'module': 'meta.core.sqlite_tx_state',
+        'backend': _contracts.BACKEND_SQLITE,
+        'reason': 'SQLite 事务级状态：连接池事务标志与嵌套深度管理（Phase 1.6 WP11.4 登记）',
+    },
+    {
+        'module': 'meta.core.sqlite_version_guard',
+        'backend': _contracts.BACKEND_SQLITE,
+        'reason': 'SQLite 版本与特性下限守卫（Phase 1.6 WP11.4 登记）',
+    },
+    {
+        'module': 'scripts.gen_pg_reference_seed',
+        'backend': _contracts.BACKEND_PG,
+        'reason': 'PG 参考种子生成脚本（Phase 1.6 WP11.4 登记）',
+    },
+    {
+        'module': 'scripts.pg_baseline_drift_screen',
+        'backend': _contracts.BACKEND_PG,
+        'reason': 'PG 基线漂移筛选脚本，消费 manifest 与 PG 测试命名空间 env（Phase 1.6 WP11.4 登记）',
+    },
 )
 
 __all__ = [

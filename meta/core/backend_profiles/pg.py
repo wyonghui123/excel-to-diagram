@@ -356,6 +356,7 @@ PROFILE = BackendProfile(
         'isolation': '每用例 schema（t_ / t_slotN_）+ 种子模板克隆',
         'pools': 'PgBouncer transaction pooling：禁止会话级 SET / advisory lock',
     }),
+    display_name='PostgreSQL',
 )
 
 

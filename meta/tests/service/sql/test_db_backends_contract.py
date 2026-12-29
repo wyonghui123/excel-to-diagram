@@ -19,6 +19,7 @@ from __future__ import annotations
 import ast
 import contextlib
 import dataclasses
+import datetime
 import os
 import sys
 from pathlib import Path
@@ -503,9 +504,47 @@ def test_p1_release_verifier_and_ops_common_lib_present():
 def test_p1_ci_pg_compat_strict_observer_job_configured():
     workflow = (REPO_ROOT / ".github/workflows/tests.yml").read_text(encoding="utf-8")
     assert "backend-pg-strict:" in workflow
+
+    plan_marker = "# [STRICT-CONVERSION-PLAN]"
+    assert plan_marker in workflow
+    plan_block = workflow[workflow.index(plan_marker):workflow.index("backend-pg-strict:")]
+    for token in (
+        "owner: platform-core",
+        "status: observer",
+        "created: 2026-12-28",
+        "target_milestone: Phase 4 / G4",
+        "review_due: 2027-03-31",
+        "dependencies:",
+    ):
+        assert token in plan_block, token
+    for dependency in (
+        "TEST_COMPAT_OBJECTS cleared",
+        "SQLite-only skipped core tests cleared",
+        "PG core/extended suites stable for N consecutive runs",
+        "runtime import tests = 0 and test env leaks = 0",
+        "DDL / migration / ops / provider gates all green",
+    ):
+        assert dependency in plan_block, dependency
+
     block = workflow[workflow.index("backend-pg-strict:"):]
     assert "continue-on-error: true" in block
     assert "PG_TEST_COMPAT: '0'" in block
+    assert "needs: backend-matrix" in block
+    assert "TEST_DB_BACKEND: ${{ matrix.backend }}" in block
+    assert "pytest ${{ matrix.test_files }} -q --tb=short" in block
+    assert "Strict observer result summary" in block
+    assert "if: always()" in block
+    assert "$GITHUB_STEP_SUMMARY" in block
+    assert "steps.strict_tests.outcome" in block
+
+    review_due = datetime.date.fromisoformat(
+        plan_block.split("review_due:", 1)[1].strip().split()[0]
+    )
+    if datetime.date.today() > review_due and "continue-on-error: true" in block:
+        pytest.fail(
+            "strict observer 转正计划已到期(%s)，仍需继续观察请更新 review_due "
+            "并说明原因，否则移除 continue-on-error 转为阻塞门禁" % review_due
+        )
 
 
 def test_p1_sync_integration_db_is_backend_aware():

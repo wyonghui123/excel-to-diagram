@@ -33,6 +33,17 @@ on:
       - 'scripts/gen_backend_manifests.py'
       - 'docs/specs/spec-tenant-pg-rls-2026-12-16/backend_manifest_baseline.json'
       - 'meta/core/pg_rls.py'
+      - 'meta/core/pg_ops.py'
+      - 'meta/core/schema_ddl/**'
+      - 'meta/core/migration_providers/**'
+      - 'meta/core/dialect_strategies/**'
+      - 'meta/core/ops_providers/**'
+      - 'meta/core/runtime_providers/**'
+      - 'meta/core/isolation_providers/**'
+      - 'meta/tools/pg_readiness_report.py'
+      - 'scripts/ci_backend_matrix.py'
+      - 'scripts/check_db_ssot.py'
+      - 'docs/specs/spec-tenant-pg-rls-2026-12-16/db_ssot_baseline.json'
       - 'meta/migrations/**'
       - 'meta/core/migration_policy.py'
       - 'meta/core/migration_runner.py'
@@ -81,6 +92,17 @@ on:
       - 'scripts/gen_backend_manifests.py'
       - 'docs/specs/spec-tenant-pg-rls-2026-12-16/backend_manifest_baseline.json'
       - 'meta/core/pg_rls.py'
+      - 'meta/core/pg_ops.py'
+      - 'meta/core/schema_ddl/**'
+      - 'meta/core/migration_providers/**'
+      - 'meta/core/dialect_strategies/**'
+      - 'meta/core/ops_providers/**'
+      - 'meta/core/runtime_providers/**'
+      - 'meta/core/isolation_providers/**'
+      - 'meta/tools/pg_readiness_report.py'
+      - 'scripts/ci_backend_matrix.py'
+      - 'scripts/check_db_ssot.py'
+      - 'docs/specs/spec-tenant-pg-rls-2026-12-16/db_ssot_baseline.json'
       - 'meta/migrations/**'
       - 'meta/core/migration_policy.py'
       - 'meta/core/migration_runner.py'
@@ -127,13 +149,10 @@ jobs:
         python -m pip install --upgrade pip
         pip install -r requirements.txt
 
-    - name: Check schema drift (SQLite snapshot)
+    - name: Check schema drift (all profile snapshots)
+      # 循环 active profile（SQLite + PG），快照名由 profile.schema_snapshot_name 派生
       run: |
         python -m meta.tools.sync_schema --check --against snapshot
-
-    - name: Check schema drift (PostgreSQL snapshot)
-      run: |
-        python -m meta.tools.sync_schema --check --against snapshot --source postgresql
 
     - name: Check PG readiness frozen baseline
       run: |
@@ -143,6 +162,11 @@ jobs:
       # 生成物禁止手改：源注册表变更后须运行 scripts/gen_backend_manifests.py --write
       run: |
         python scripts/gen_backend_manifests.py --check
+
+    - name: Check DB backend SSOT drift
+      # 规则 R1-R7 + BACKEND_SPECIFIC_MODULE_ALLOWLIST 扫描，基线只降不升
+      run: |
+        python scripts/check_db_ssot.py --check
 
     - name: Check migration policy (version uniqueness / contract / migrate_pg / lint)
       run: |

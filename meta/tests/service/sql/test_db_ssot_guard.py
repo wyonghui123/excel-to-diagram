@@ -569,3 +569,79 @@ def test_cli_update_baseline_requires_reason_and_refuses_widening(tmp_path):
     reduced = ssot.load_baseline(baseline)
     assert len(reduced["entries"]) == 1
     assert _run_cli("--check", "--root", str(tmp_path), "--baseline", str(baseline)).returncode == 0
+
+
+# --------------------------------------------------------------------------
+# WP11.4 BACKEND_SPECIFIC_MODULE_ALLOWLIST 生效扫描
+# --------------------------------------------------------------------------
+
+def _touch(path: Path, content: str = "VALUE = 1\n") -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(content, encoding="utf-8")
+
+
+def _allowlist_fixture(root: Path) -> None:
+    _touch(
+        root / "meta" / "core" / "backend_profiles" / "__init__.py",
+        "BACKEND_SPECIFIC_MODULE_ALLOWLIST: tuple = (\n"
+        "    {'module': 'meta.core.pg_listed', 'backend': 'pg', 'reason': 'fixture'},\n"
+        ")\n",
+    )
+
+
+def test_backend_specific_allowlist_scan_detects_unlisted_modules(tmp_path):
+    _allowlist_fixture(tmp_path)
+    _touch(tmp_path / "meta" / "core" / "pg_listed.py")
+    _touch(tmp_path / "meta" / "core" / "pg_new.py")
+    _touch(tmp_path / "meta" / "core" / "sqlite_new.py")
+    _touch(tmp_path / "meta" / "core" / "backend_profiles" / "pg.py")
+    _touch(tmp_path / "meta" / "core" / "schema_ddl" / "sqlite.py")
+    _touch(tmp_path / "meta" / "core" / "regular.py")
+    _touch(tmp_path / "meta" / "core" / "not_backend_pgx.py")
+
+    unlisted = ssot.scan_unlisted_backend_modules(tmp_path)
+    assert [item["module"] for item in unlisted] == [
+        "meta.core.backend_profiles.pg",
+        "meta.core.pg_new",
+        "meta.core.schema_ddl.sqlite",
+        "meta.core.sqlite_new",
+    ]
+    assert all("/" in item["file"] for item in unlisted)
+
+    baseline = tmp_path / "baseline.json"
+    _write_json(baseline, _empty_baseline_payload())
+    result = _run_cli(
+        "--check",
+        "--format",
+        "json",
+        "--root",
+        str(tmp_path),
+        "--baseline",
+        str(baseline),
+    )
+    assert result.returncode == 1, result.stderr
+    payload = json.loads(result.stdout)
+    assert payload["status"] == "drift"
+    assert payload["new_violations"] == []
+    assert [item["module"] for item in payload["unlisted_backend_modules"]] == [
+        "meta.core.backend_profiles.pg",
+        "meta.core.pg_new",
+        "meta.core.schema_ddl.sqlite",
+        "meta.core.sqlite_new",
+    ]
+
+    text = _run_cli(
+        "--check",
+        "--root",
+        str(tmp_path),
+        "--baseline",
+        str(baseline),
+    )
+    assert text.returncode == 1
+    assert "unlisted_backend_modules=4" in text.stdout
+    assert "meta.core.pg_new" in text.stdout
+
+
+def test_real_repo_has_no_unlisted_backend_modules(repo_check_json):
+    assert repo_check_json["status"] == "ok"
+    assert repo_check_json["unlisted_backend_modules"] == []
