@@ -758,7 +758,7 @@
 
 ## spec-tenant-pg-rls-2026-12-16 (7)
 
-- [Spec：PostgreSQL + RLS FORCE 迁移与租户护栏收敛（路线 B）](spec-tenant-pg-rls-2026-12-16/spec.md) · 1054 行 · 2026-12-28
+- [Spec：PostgreSQL + RLS FORCE 迁移与租户护栏收敛（路线 B）](spec-tenant-pg-rls-2026-12-16/spec.md) · 1063 行 · 2026-12-29
 - [研究附录：DB 类型逻辑中性化与新增后端成本分析（2026-12-28）](spec-tenant-pg-rls-2026-12-16/research-db-neutralization-and-new-backend-cost-2026-12-28.md) · 265 行 · 2026-12-28
 - [全量测试套件 PG 适配改造清单（基础设施 → 写法 → 套件）](spec-tenant-pg-rls-2026-12-16/plan-full-suite-pg-adaptation-2026-12-18.md) — 草案（调研完成 · 1713 行 · 2026-12-27
 - [多 DB 兼容方案研究（SQLite + PostgreSQL 双后端过渡期）（2026-12-16）](spec-tenant-pg-rls-2026-12-16/research-multi-db-compat-2026-12-16.md) · 94 行 · 2026-12-17
