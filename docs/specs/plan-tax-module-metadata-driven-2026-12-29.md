@@ -220,7 +220,7 @@ validation_guards:
 | `tax_regime` | 配置 | configuration / finance / tenant | 税务配置·税制 | active/inactive | restrict | 全量 | `temporal_semantics: half_open` |
 | `tax_jurisdiction` | 配置 | configuration / finance / tenant | 税务配置·辖区 | active/inactive | restrict | 全量 | 上级用 `region` 既有值帮助 |
 | `tax_status` | 参照 | reference / finance / tenant | 税务配置·税状态 | active/inactive | restrict | 全量 | 全局词表 4 条种子 |
-| `tax_rule` | 配置 | configuration / finance / tenant | 税务配置·规则 | active/inactive | restrict | 全量 | 仅增改需登记 `rule_change_reports.json`（若接入 rule target） |
+| `tax_rule` | 配置 | configuration / finance / tenant | 税务配置·规则 | active/inactive | restrict | 全量 | 不登记 `rule_change_reports.json`（DM-1=A）；增改走轻量治理（变更审计 + 生效前新旧规则 diff 试算） |
 | `tax_condition_set` | 配置（子表宿主） | configuration / finance / tenant | 规则详情内页签 | active/inactive | 随父 restrict | 全量 | 父对象 `child_sections` 挂 `tax_condition_lines` |
 | `tax_condition_lines` | 配置子表 | configuration（跟随父）/ finance / tenant | 无菜单（`skip_auto_menu`） | 无 | restrict | 全量 | `parent_object: tax_condition_set` |
 | `tax_exemption` | 配置 | configuration / finance / tenant | 税务配置·豁免 | active/inactive | restrict | 全量 | 有效期半开；多挂点走纯引用列 |
@@ -239,9 +239,9 @@ validation_guards:
 | 税务因子目录 | `rule_fact_catalog.register_fact_provider('extension_provider', provider)`；`meta/core/tax_factors.py` 仅作上下文取值适配 | 独立第二份因子总目录 |
 | 条件求值 | `rule_predicate` 求值原语 + `meta/core/condition_eval` 包装（只做 all/any 组合） | 自写比较/空值语义 |
 | 判定结果 | `rule_decisions` typed envelope（新增 `TaxDeterminationDecision` 须登记 `rule_type_registry` + `rule_action_matrix`；severity 限 error/warning/info/tech_debt） | 自定义无注册结果类 |
-| 规则 ID / 变更报告 | `rule_ids`（`<object>:<kind>:<slug>`）+ `.rule_ids_snapshot.json`；规则变更登记 `meta/config/rule_change_reports.json` | 自定义规则编号 |
+| 规则 ID / 变更治理 | `rule_ids`（`<object>:<kind>:<slug>`）+ `.rule_ids_snapshot.json`（仅命名对齐，不登记 `rule_change_reports.json`，DM-1=A）；变更治理走税模块轻量方案：变更审计 + 生效前新旧规则 diff 试算 | 自定义规则编号 |
 | trace | `rule_trace` 事件信封 + `tax-trace.v1` 作为 steps 载荷 schema | 第二套 trace 协议/哈希 |
-| 模拟器 | `rule_dry_run` 契约（只读无副作用、逐条命中/淘汰、explain 摘要） | 自制 dry-run 引擎 |
+| 模拟器 | 参照 `rule_dry_run` 的只读契约与输出结构（只读无副作用、逐条命中/淘汰、explain 摘要），入口自建、不接入平台 `rule_dry_run` 执行（DM-1=A） | 自制 dry-run 引擎 |
 | 重叠检查 | `rule_overlap_check`（`hit_policy=unique` 时） | 自制冲突检测 |
 
 ### 4.4 枚举登记清单（T-M0-2 一次落地）
@@ -281,7 +281,7 @@ validation_guards:
 | T-M1-1 | `tax_regime.yaml` | `owner_scope/owner_org_id` 自洽约束；`temporal_semantics: half_open`；code 唯一索引 | `validate_tax_regime_write`（R1–R3） | 权限集 + 菜单「税务配置·税制」 | metadata_gate 相关步 + `init_menu_permissions` 声明 |
 | T-M1-2 | `tax_jurisdiction.yaml` | `region_id` 值帮助 → `region`；唯一索引 (country_id, region_id, jurisdiction_type)（region_id 空时国家唯一由守卫兜底） | `validate_tax_jurisdiction_write`（J1–J3） | 同上「辖区」 | 同上 |
 | T-M1-3 | `tax_status.yaml` | 全局词表 4 条种子（STANDARD/ZERO/EXEMPT/OUT_OF_SCOPE） | `validate_tax_status_write`（S1–S3） | 种子迁移（`SEED_MANIFEST`）+ 权限 + 菜单 | MG-03 seed gate + MG-04 权限菜单 gate |
-| T-M1-4 | `tax_rule.yaml` | 拆 `result_tax_code_id/result_tax_rate_id/result_tax_status_id/result_jurisdiction_id`（MD-06）；`condition_set_id` 值帮助 → `tax_condition_set`；`result_type` 必填其一由守卫校验；若入 `RULE_TARGETS` 需 `semantics.rule_target` | `validate_tax_rule_write`（R4–R7 + result 唯一非空） | 权限 + 菜单「税务配置·规则」；`rule_change_reports.json` 登记（涉及规则模型变更时） | 上述 + `rule_model_audit --strict` |
+| T-M1-4 | `tax_rule.yaml` | 拆 `result_tax_code_id/result_tax_rate_id/result_tax_status_id/result_jurisdiction_id`（MD-06）；`condition_set_id` 值帮助 → `tax_condition_set`；`result_type` 必填其一由守卫校验；**不登记 `RULE_TARGETS`、不声明 `semantics.rule_target`（DM-1=A）** | `validate_tax_rule_write`（R4–R7 + result 唯一非空） | 权限 + 菜单「税务配置·规则」；不登记 `rule_change_reports.json`；补轻治理（变更审计 + 生效前 diff 试算） | 上述 + `rule_model_audit --strict` |
 | T-M1-5 | `tax_condition_set.yaml` + `tax_condition_lines.yaml` | `tax_condition_lines` 设 `parent_object/hierarchy`、`skip_auto_menu` 无独立菜单；`match_mode` 枚举；`operator` 值帮助取规则谓词词表；`factor_key` 值帮助由 fact provider/枚举给出 | `validate_tax_condition_set_write` / `validate_tax_condition_line_write`（C4–C5、因子登记校验） | 父对象 `child_sections` 挂 lines | metadata_gate + `validate_ui_view_config` |
 | T-M1-6 | `tax_exemption.yaml` | 有效期半开；各维度纯引用列（`party_id/item_id/classification_id/jurisdiction_id/tax_code_id/override_tax_code_id` 全走 value_help）；`exemption_type` 枚举 | `validate_tax_exemption_write`（E1–E5） | 权限 + 菜单「税务配置·豁免」 | metadata_gate |
 | T-M1-7 | `tax_code.yaml`（改） | additive 列（regime_id/jurisdiction_id/tax_status_id/reporting_code）四件套；`master_data_profile.change_fields` 评估更新；`validation_guards` 追加 T2 handler | `validate_tax_code_write` 增补 T2 | 无新权限 | `drift_check`、`sync_schema --check`（sqlite+pg） |
@@ -305,8 +305,8 @@ validation_guards:
 | T-M3-2 | 条件求值改走 `rule_predicate` 原语；`tax_condition_eval` 只做 all/any 组合；移除自建算子比较 | `meta/core/tax_condition_eval.py`、`meta/core/tax_determination.py` | 单测覆盖各字段类型算子；`metadata_consistency` 无第二算子表 |
 | T-M3-3 | 判定信封：新增 `TaxDeterminationDecision` 并登记 `rule_type_registry` / `rule_action_matrix` | `meta/core/rule_type_registry.py`（扩）、`rule_decisions.py`（按扩展点） | `rule_model_audit --checks explain_decision` 覆盖；`decision_variants` 无冲突 |
 | T-M3-4 | trace 对齐：`tax-trace.v1` 作为步骤载荷，外层用 `rule_trace` 信封；步骤含输入/输出/命中/淘汰/舍入 | `meta/services/tax/tax_trace_service.py` | trace 单测；`rule_trace` 结构校验通过 |
-| T-M3-5 | 模拟器对齐 `rule_dry_run` 契约与输出结构（只读、无副作用、`explain` 摘要） | `meta/services/tax/tax_simulator_service.py` | T1-09 集成测试；模拟前后无 DB 变更 |
-| T-M3-6 | 规则变更影响面登记（规则增删改时 `meta/config/rule_change_reports.json`），`rule_ids` 快照再生 | `meta/config/rule_change_reports.json`、`.rule_ids_snapshot.json`（生成） | `rule_catalog` check 通过 |
+| T-M3-5 | 模拟器**参照** `rule_dry_run` 的只读契约与输出结构（只读、无副作用、`explain` 摘要），入口自建、不接入平台 `rule_dry_run` 执行（DM-1=A）；细化契约见 [spec-tax-calculation-engine-2026-12-29.md](spec-tax-calculation-engine-2026-12-29.md) §6 | `meta/services/tax/tax_simulator_service.py` | T1-09 集成测试；模拟前后无 DB 变更 |
+| T-M3-6 | 轻量变更治理（DM-1=A）：税规则增改写变更审计（before/after 快照）+ 生效前新旧规则 diff 试算（复用模拟器同源纯函数）；**不登记 `rule_change_reports.json`**；仅 `rule_ids` 命名对齐并再生 `.rule_ids_snapshot.json`；预留只读 `tax_rule_projection` 供未来统一规则中心消费 | `meta/services/tax/tax_rule_change_service.py`、`tax_rule_projection`（只读视图，P2 视图/服务）、`.rule_ids_snapshot.json`（生成） | diff 试算单测；`rule_catalog` check 通过（不因税规则新增声明负担） |
 
 ### 5.5 T-M4 权限/菜单/种子/迁移任务
 
@@ -336,12 +336,16 @@ validation_guards:
 
 | 编号 | 事项 | 默认建议 |
 |---|---|---|
-| DM-1 | 税规则是否真正接入平台规则模型（作为 `RULE_TARGETS` 目标 / 参与 `rule_dry_run`），还是只复用原语（predicate/fact provider/decision 信封）而不登记为目标 | 复用原语，暂不登记 `RULE_TARGETS`（避免税规则成为平台规则声明层的一部分并触发 rule_catalog 变更治理负担）；若后续平台 UI/rule_dry_run 需直接消费税规则再登记并补 `semantics.rule_target` |
+| DM-1 | 税规则是否真正接入平台规则模型（作为 `RULE_TARGETS` 目标 / 参与 `rule_dry_run`），还是只复用原语（predicate/fact provider/decision 信封）而不登记为目标 | **已确认 2026-12-29（用户认可）**：选项 A——复用平台规则原语（`rule_predicate` 算子白名单、`rule_fact_catalog` 的 `extension_provider`、typed decision envelope、`rule_trace` 信封），**不登记 `RULE_TARGETS`、不纳入平台 `rule_dry_run`**；对标依据见 [research-tax-calculation-engines-2026-12-29.md](research-tax-calculation-engines-2026-12-29.md) 与既有三份头部产品研究（无头部产品将税确定规则放进通用业务规则引擎）。附 3 条治理补丁：① 税规则 ID 命名对齐 `<object>:<kind>:<slug>` 并预留映射；② 自建轻量变更治理（规则变更审计 + 生效前新旧规则 diff 试算）；③ 预留只读 `tax_rule_projection` 供未来统一规则中心消费。改判选项 B 的触发条件：平台统一规则中心要求单一规则清单 / 税规则需被通用单据校验或审批引用 / AI 需经统一 rule API 读写税规则 |
 | DM-2 | 税规则条件值 `value_json` 形态（字符串化 JSON vs 结构化子表 `tax_condition_line_values`，用于 `in/not_in` 多值） | 先 `value_json`（text）+ `rule_predicate` 解析校验；多值用 JSON 数组，守卫 C4 校验类型与长度 |
 | DM-3 | `tax_regime`/`tax_jurisdiction`/`tax_status` 是否合并到既有「财务基础配置」菜单组，或新建「税务」一级菜单 | 新建「税务配置」与「税务工作台」两组菜单；子表不建菜单 |
 | DM-4 | `tax_exemption` 多维度挂点是拆成独立维度表，还是单表多 nullable 引用列 + 守卫 | 单表多 nullable 引用列 + 守卫（按 `exemption_type` 要求恰好一个主维度非空，与兼容维度可同填） |
 | DM-5 | 新增 7 个 BO 是否需要 `masterdata_confirmations` 登记确认项（MG-08） | 按 `masterdata_confirmations --check --strict-overdue` 输出登记，不遗漏 |
 
+> DM-1 决议附注（2026-12-29）：选项 A 已确认，计税引擎与元数据任务的进一步细化见 [spec-tax-calculation-engine-2026-12-29.md](spec-tax-calculation-engine-2026-12-29.md)（计算/舍入/聚合/trace/模拟器/路由/EC 任务卡）与 [research-tax-calculation-engines-2026-12-29.md](research-tax-calculation-engines-2026-12-29.md)（头部产品计税引擎对标）。
+
 ---
 
-> 变更记录：v0.1（2026-12-29）首版：平台元数据基线（§1）、元数据驱动审视发现 MD-01…MD-16（§2）、spec 修订点 MD-R1…MD-R8（§3）、落地模板与画像/规则/枚举清单（§4）、元数据侧任务 T-M0…T-M5（§5）、风险待决策 DM-1…DM-5（§6）。
+> 变更记录：
+> - v0.1（2026-12-29）首版：平台元数据基线（§1）、元数据驱动审视发现 MD-01…MD-16（§2）、spec 修订点 MD-R1…MD-R8（§3）、落地模板与画像/规则/枚举清单（§4）、元数据侧任务 T-M0…T-M5（§5）、风险待决策 DM-1…DM-5（§6）。
+> - v0.2（2026-12-29）：DM-1 确认选项 A（复用原语、不登记 `RULE_TARGETS`/`rule_change_reports`），同步修订 §4.2 `tax_rule` 行、§4.3 规则模型对接口径、T-M1-4、T-M3-5/T-M3-6；新增 3 条治理补丁与计税引擎细化文档引用。

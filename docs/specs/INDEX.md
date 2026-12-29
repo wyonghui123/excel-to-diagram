@@ -1,20 +1,23 @@
 # docs/specs 索引
 
 > **由 `scripts/gen_specs_index.py` 生成，请勿手工编辑。**
-> 共 669 篇 / 45 个分组；日期取自最近一次提交（不可用时退回文件 mtime），行数取自当前文件，状态取自正文「状态：」行。
+> 共 671 篇 / 45 个分组；日期取自最近一次提交（不可用时退回文件 mtime），行数取自当前文件，状态取自正文「状态：」行。
 > 校验：`python scripts/gen_specs_index.py --check`（不一致时重新生成即可）。
 
-## （根目录） (530)
+## （根目录） (532)
 
 - [税务模块细化设计（对象 / 关系 / 流程 / 逻辑）](spec-tax-module-detailed-design-2026-12-29.md) · 935 行 · 2026-12-29
+- [税务计税引擎细化设计（确定之后：计算、舍入、聚合、试算、路由）](spec-tax-calculation-engine-2026-12-29.md) · 303 行 · 2026-12-29
 - [供应商 / CRM / 绩效评估领域应用层业务对象单一事实收口规格（SASS v1）](spec-supplier-crm-app-ssot-2026-12-29.md) · 406 行 · 2026-12-29
+- [质量模块 · 主数据启用与治理实施规格（实施规格 v1.2，2026-12-20）](spec-quality-master-data-2026-12-20.md) · 963 行 · 2026-12-29
 - [Spec：定价与金额计算层统一收口（Decimal 真源 / 舍入 / 币种 / 税额 / 分摊）](spec-pricing-amount-layer-2026-12-28.md) · 1656 行 · 2026-12-29
 - [Spec：配置与 effectivity 深度（D5）及 EBOM↔MBOM 双结构对账（D2）细化](spec-plm-config-effectivity-mbom-recon-2026-12-06.md) — 待确认 · 760 行 · 2026-12-29
+- [头部产品计税引擎架构研究（Tax Calculation Engine）](research-tax-calculation-engines-2026-12-29.md) · 160 行 · 2026-12-29
 - [头部产品研究：供应商 / CRM / 绩效评估应用层业务对象单一事实对标（2026-12-29）](research-supplier-crm-ssot-head-products-2026-12-29.md) · 209 行 · 2026-12-29
 - [研究：PLM effectivity 与 EBOM↔MBOM 对账 —— 头部产品对标（2026-12-28）](research-plm-effectivity-mbom-head-products-2026-12-28.md) · 254 行 · 2026-12-29
 - [其他头部产品税务模块研究（对标 Oracle Fusion / SAP 税务）](research-other-head-products-tax-module-2026-12-29.md) · 204 行 · 2026-12-29
 - [税务模块初步方案建议（基于 Oracle Fusion Tax / SAP 税务研究）](plan-tax-module-proposal-2026-12-29.md) · 250 行 · 2026-12-29
-- [税务模块元数据模型驱动审视与实施任务](plan-tax-module-metadata-driven-2026-12-29.md) · 347 行 · 2026-12-29
+- [税务模块元数据模型驱动审视与实施任务](plan-tax-module-metadata-driven-2026-12-29.md) · 351 行 · 2026-12-29
 - [税务模块单一事实源审视与实现方案](plan-tax-module-implementation-2026-12-29.md) · 199 行 · 2026-12-29
 - [头部产品供应商生命周期管理能力横向研究（2026-12-05）](research-supplier-lifecycle-landscape-2026-12-05.md) · 261 行 · 2026-12-28
 - [SAP 税务模块研究（S/4HANA 核心税 + Global Tax Management）](research-sap-tax-module-2026-12-19.md) · 312 行 · 2026-12-28
@@ -54,7 +57,6 @@
 - [DocFlow 元数据驱动与平台能力补齐实施计划与任务拆解（2026-12-22）](plan-doc-flow-metadata-platform-2026-12-22.md) · 275 行 · 2026-12-22
 - [交易业务数据通用治理与智能体原生门禁实施规格（TBG-P0 / TBG-P1，2026-12-21）](spec-transaction-governance-2026-12-21.md) · 703 行 · 2026-12-21
 - [Spec：多租户 SaaS Transport 控制面与 AI Agent 治理能力细化方案（2026-12-20）](spec-saas-transport-agent-governance-2026-12-20.md) · 1319 行 · 2026-12-21
-- [质量模块 · 主数据启用与治理实施规格（实施规格 v1.2，2026-12-20）](spec-quality-master-data-2026-12-20.md) · 963 行 · 2026-12-21
 - [Spec：多分层配置交付与 AI Coding 迭代细化方案（2026-12-19）](spec-layered-config-delivery-ai-coding-2026-12-19.md) · 856 行 · 2026-12-21
 - [L23 B–F 治理变更执行协议与 Agent 原生能力细化规格（2026-12-21）](spec-governance-agent-native-execution-2026-12-21.md) · 518 行 · 2026-12-21
 - [交易业务数据治理研究与缺口清单（v1.0，2026-12-21）](research-transaction-data-governance-2026-12-21.md) · 324 行 · 2026-12-21
