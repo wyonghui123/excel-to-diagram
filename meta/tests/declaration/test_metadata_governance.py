@@ -88,8 +88,8 @@ READONLY_LEGACY_ALLOWLIST = frozenset({
     'print_run',
 })
 
-#: [过渡白名单 B0] 迁移 v698 重号（B6 重编号后清空）
-MIGRATION_DUPLICATE_TRANSITIONAL_ALLOWLIST = frozenset({698})
+#: [过渡白名单 B0] 迁移重号过渡（B6 已重编号 v698→v713，白名单清空）
+MIGRATION_DUPLICATE_TRANSITIONAL_ALLOWLIST = frozenset()
 
 
 @functools.lru_cache(maxsize=1)

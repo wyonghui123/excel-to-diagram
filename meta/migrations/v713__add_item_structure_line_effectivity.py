@@ -1,6 +1,6 @@
 # -*- coding: utf-8 -*-
 # [ALLOW_DESTRUCTIVE] rollback 仅用于测试/开发库回退本迁移新增的表/索引与种子（生产不执行 down migration）。
-"""v698：物料结构行生效性子表 item_structure_line_effectivities + 枚举/权限种子。
+"""v713：物料结构行生效性子表 item_structure_line_effectivities + 枚举/权限种子。
 
 依据:
   docs/specs/spec-plm-config-effectivity-mbom-recon-2026-12-06.md §6 TR-002、§9.3.4
@@ -26,7 +26,7 @@ from typing import Any, Dict, List
 from meta.migrations import _seed_helper as seed_helper
 from meta.migrations._migration_schema import has_table, index_names, table_columns
 
-MIGRATION_NAME = 'v698__add_item_structure_line_effectivity'
+MIGRATION_NAME = 'v713__add_item_structure_line_effectivity'
 TABLE = 'item_structure_line_effectivities'
 
 ENUM_TYPES = [
@@ -150,14 +150,14 @@ def migrate_conn(conn) -> Dict[str, Any]:
 def migrate(db_path, skip_backup: bool = False) -> bool:
     path = Path(db_path)
     if not path.exists():
-        print('[v698] DB 不存在: %s' % path)
+        print('[v713] DB 不存在: %s' % path)
         return False
     conn = sqlite3.connect(str(path), timeout=60)
     try:
         conn.execute('BEGIN IMMEDIATE')
         result = migrate_conn(conn)
         conn.commit()
-        print('[v698] 迁移提交完成: %s' % result)
+        print('[v713] 迁移提交完成: %s' % result)
         return True
     except Exception:
         conn.rollback()
@@ -169,7 +169,7 @@ def migrate(db_path, skip_backup: bool = False) -> bool:
 def rollback(db_path) -> bool:
     path = Path(db_path)
     if not path.exists():
-        print('[v698 rollback] DB 不存在: %s' % path)
+        print('[v713 rollback] DB 不存在: %s' % path)
         return False
     conn = sqlite3.connect(str(path), timeout=60)
     try:
@@ -181,7 +181,7 @@ def rollback(db_path) -> bool:
             conn, [code for code, _name in PERMISSIONS])
         seed_helper.delete_enum_types(conn, ENUM_TYPES)
         conn.commit()
-        print('[v698 rollback] 已删除表/索引/枚举/权限种子')
+        print('[v713 rollback] 已删除表/索引/枚举/权限种子')
         return True
     except Exception:
         conn.rollback()
@@ -212,9 +212,9 @@ def verify_conn(conn) -> bool:
     problems.extend(seed_helper.verify_permissions(
         conn, [code for code, _name in PERMISSIONS]))
     if problems:
-        print('[v698 verify] FAIL: ' + '；'.join(problems))
+        print('[v713 verify] FAIL: ' + '；'.join(problems))
         return False
-    print('[v698 verify] OK: 表/索引/枚举/权限种子齐备')
+    print('[v713 verify] OK: 表/索引/枚举/权限种子齐备')
     return True
 
 

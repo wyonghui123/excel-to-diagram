@@ -1,11 +1,11 @@
 # -*- coding: utf-8 -*-
 # ALLOW_RAW_SQL: 迁移测试在 tmp_path 临时库手写 DDL 与种子，验证建表/幂等/rollback。
-# ALLOW_SQLITE_SYNTAX: 迁移测试直连 sqlite3 临时库验证 v698 effectivity 建表/幂等/rollback（已登记 db_backends SQLITE_ONLY_TESTS）
-"""v698 迁移测试：effectivity 子表 + 枚举/权限种子（幂等 / verify / rollback）。"""
+# ALLOW_SQLITE_SYNTAX: 迁移测试直连 sqlite3 临时库验证 v713 effectivity 建表/幂等/rollback（已登记 db_backends SQLITE_ONLY_TESTS）
+"""v713 迁移测试：effectivity 子表 + 枚举/权限种子（幂等 / verify / rollback）。"""
 
 import sqlite3
 
-from meta.migrations import v698__add_item_structure_line_effectivity as v698
+from meta.migrations import v713__add_item_structure_line_effectivity as v713
 
 _MIN_SCHEMA = """
 CREATE TABLE item_structure_lines (
@@ -70,17 +70,17 @@ def _query(db_path, sql, params=()):
 def test_migrate_creates_table_indexes_and_seeds(tmp_path):
     db_path = _make_db(tmp_path)
 
-    assert v698.verify(db_path) is False  # 迁移前
-    assert v698.migrate(db_path) is True
-    assert v698.verify(db_path) is True
+    assert v713.verify(db_path) is False  # 迁移前
+    assert v713.migrate(db_path) is True
+    assert v713.verify(db_path) is True
 
     columns = {row[1] for row in _query(
         db_path, 'PRAGMA table_info(item_structure_line_effectivities)')}
-    assert set(v698.EXPECTED_COLUMNS) <= columns
+    assert set(v713.EXPECTED_COLUMNS) <= columns
 
     indexes = {row[1] for row in _query(
         db_path, 'PRAGMA index_list(item_structure_line_effectivities)')}
-    assert set(v698.EXPECTED_INDEXES) <= indexes
+    assert set(v713.EXPECTED_INDEXES) <= indexes
 
     # 外键行可写入（CHECK 约束合法值）
     conn = sqlite3.connect(str(db_path))
@@ -103,14 +103,14 @@ def test_migrate_creates_table_indexes_and_seeds(tmp_path):
         ('serial',), ('msn',), ('block',), ('lot',), ('variant',)]
     assert sorted(row[0] for row in _query(
         db_path, 'SELECT code FROM permissions')) == sorted(
-        code for code, _name in v698.PERMISSIONS)
+        code for code, _name in v713.PERMISSIONS)
 
 
 def test_migrate_is_idempotent(tmp_path):
     db_path = _make_db(tmp_path)
-    assert v698.migrate(db_path) is True
-    assert v698.migrate(db_path) is True
-    assert v698.verify(db_path) is True
+    assert v713.migrate(db_path) is True
+    assert v713.migrate(db_path) is True
+    assert v713.verify(db_path) is True
 
     assert _query(
         db_path, "SELECT COUNT(*) FROM enum_values "
@@ -118,46 +118,46 @@ def test_migrate_is_idempotent(tmp_path):
     assert _query(db_path, 'SELECT COUNT(*) FROM enum_types '
                            "WHERE id='effectivity_type'")[0][0] == 1
     assert _query(db_path, 'SELECT COUNT(*) FROM permissions')[0][0] == \
-        len(v698.PERMISSIONS)
+        len(v713.PERMISSIONS)
 
 
 def test_rollback_removes_table_and_seeds(tmp_path):
     db_path = _make_db(tmp_path)
-    assert v698.migrate(db_path) is True
-    assert v698.rollback(db_path) is True
+    assert v713.migrate(db_path) is True
+    assert v713.rollback(db_path) is True
 
     assert not _query(
         db_path, "SELECT name FROM sqlite_master WHERE type='table' "
                  "AND name='item_structure_line_effectivities'")
     assert not _query(
         db_path, "SELECT name FROM sqlite_master WHERE type='index' "
-                 "AND name IN (%s)" % ','.join('?' * len(v698.EXPECTED_INDEXES)),
-        v698.EXPECTED_INDEXES)
+                 "AND name IN (%s)" % ','.join('?' * len(v713.EXPECTED_INDEXES)),
+        v713.EXPECTED_INDEXES)
     assert _query(
         db_path, "SELECT COUNT(*) FROM enum_values "
                  "WHERE enum_type_id='effectivity_type'")[0][0] == 0
     assert _query(db_path, 'SELECT COUNT(*) FROM permissions')[0][0] == 0
     # 主表不受影响
     assert _query(db_path, 'SELECT COUNT(*) FROM item_structure_lines')[0][0] == 1
-    assert v698.downgrade(db_path) is True  # 幂等回滚
+    assert v713.downgrade(db_path) is True  # 幂等回滚
 
 
 def test_missing_db_returns_false(tmp_path):
     missing = tmp_path / 'not-exists.db'
-    assert v698.migrate(missing) is False
-    assert v698.rollback(missing) is False
-    assert v698.verify(missing) is False
+    assert v713.migrate(missing) is False
+    assert v713.rollback(missing) is False
+    assert v713.verify(missing) is False
 
 
 def test_migrate_conn_in_memory():
     conn = sqlite3.connect(':memory:')
     try:
         conn.executescript(_MIN_SCHEMA)
-        assert v698.verify_conn(conn) is False
-        result = v698.migrate_conn(conn)
-        assert result['table'] == v698.TABLE
+        assert v713.verify_conn(conn) is False
+        result = v713.migrate_conn(conn)
+        assert result['table'] == v713.TABLE
         assert result['enum_types'] == 1
         assert result['permissions'] == 4
-        assert v698.verify_conn(conn) is True
+        assert v713.verify_conn(conn) is True
     finally:
         conn.close()

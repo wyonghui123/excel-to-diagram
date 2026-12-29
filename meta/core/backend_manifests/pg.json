@@ -2507,7 +2507,7 @@
       "removal_phase": "Phase 5（SQLite 退役后清单随后端收敛）"
     },
     {
-      "path": "meta/tests/migrations/test_v698_add_item_structure_line_effectivity.py",
+      "path": "meta/tests/migrations/test_v713_add_item_structure_line_effectivity.py",
       "reason": "PG 就绪测试文件（可在 PG/SQLite 双后端运行）",
       "owner": "test-infra",
       "removal_phase": "Phase 5（SQLite 退役后清单随后端收敛）"
@@ -13669,12 +13669,6 @@
       "removal_phase": "P2/M3：迁移验证改走 provider 双后端后移除"
     },
     {
-      "test": "meta/tests/migrations/test_v698_add_item_structure_line_effectivity.py",
-      "reason": "整文件以 sqlite3.connect 直连 tmp_path 临时库手写 DDL/种子验证 v698 effectivity 子表建表/幂等/rollback（SQLite 专有迁移夹具）",
-      "owner": "test-infra",
-      "removal_phase": "P2/M3：迁移验证改走 provider 双后端后移除"
-    },
-    {
       "test": "meta/tests/migrations/test_v708_supplier_category_and_asl.py",
       "reason": "整文件以 sqlite3 直连临时库验证 v708 品类/授权表迁移 migrate/verify/rollback（迁移函数仅接受 sqlite 文件路径）",
       "owner": "test-infra",
@@ -13685,6 +13679,12 @@
       "reason": "整文件以 sqlite3 直连临时库验证 v709 临时有效期迁移 migrate/verify/rollback（迁移函数仅接受 sqlite 文件路径）",
       "owner": "test-infra",
       "removal_phase": "P2/M3：迁移测试改走 db fixture / PG 后移除"
+    },
+    {
+      "test": "meta/tests/migrations/test_v713_add_item_structure_line_effectivity.py",
+      "reason": "整文件以 sqlite3.connect 直连 tmp_path 临时库手写 DDL/种子验证 v713 effectivity 子表建表/幂等/rollback（SQLite 专有迁移夹具）",
+      "owner": "test-infra",
+      "removal_phase": "P2/M3：迁移验证改走 provider 双后端后移除"
     },
     {
       "test": "meta/tests/migrations/test_vendor_account_match_mode_column.py::test_migrate_adds_column_and_seeds_enum",
