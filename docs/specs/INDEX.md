@@ -8,14 +8,14 @@
 
 - [Spec：定价与金额计算层统一收口（Decimal 真源 / 舍入 / 币种 / 税额 / 分摊）](spec-pricing-amount-layer-2026-12-28.md) · 1656 行 · 2026-12-29
 - [Spec：配置与 effectivity 深度（D5）及 EBOM↔MBOM 双结构对账（D2）细化](spec-plm-config-effectivity-mbom-recon-2026-12-06.md) — 待确认 · 760 行 · 2026-12-29
-- [主数据业务单一事实与运营治理实施规格（MDM-Biz P0 / P1）](spec-masterdata-business-ssot-2026-12-24.md) · 940 行 · 2026-12-29
-- [智能体迭代效率治理规格（AIE-01..AIE-08，2026-12-27）](spec-agent-iteration-efficiency-2026-12-27.md) · 420 行 · 2026-12-29
-- [头部产品供应商生命周期管理能力横向研究（2026-12-05）](research-supplier-lifecycle-landscape-2026-12-05.md) · 261 行 · 2026-12-29
 - [研究：PLM effectivity 与 EBOM↔MBOM 对账 —— 头部产品对标（2026-12-28）](research-plm-effectivity-mbom-head-products-2026-12-28.md) · 254 行 · 2026-12-29
+- [头部产品供应商生命周期管理能力横向研究（2026-12-05）](research-supplier-lifecycle-landscape-2026-12-05.md) · 261 行 · 2026-12-28
 - [领域事务/业务流程级 BO 层单一事实收口规格（DTBO，v1，2026-12-24）](spec-domain-transaction-bo-ssot-2026-12-24.md) · 1785 行 · 2026-12-27
+- [智能体迭代效率治理规格（AIE-01..AIE-08，2026-12-27）](spec-agent-iteration-efficiency-2026-12-27.md) · 420 行 · 2026-12-27
 - [平台流程/任务/案例/事件对象模型单一事实规格（PTOM，v1，2026-12-24）](spec-platform-task-case-workflow-model-2026-12-24.md) · 2109 行 · 2026-12-26
 - [平台分层与业务域轴细化 Spec（域清单补全 + 前端分层）](spec-platform-layering-domain-axis-refinement-2026-12-04.md) · 1016 行 · 2026-12-26
 - [Spec：租户防线通用化到全部 BO 类型 + 身份声明单一事实审视](spec-tenant-bo-generalization-2026-12-24.md) · 774 行 · 2026-12-24
+- [主数据业务单一事实与运营治理实施规格（MDM-Biz P0 / P1）](spec-masterdata-business-ssot-2026-12-24.md) · 940 行 · 2026-12-24
 - [Spec：租户旧防线失效收口（应用层隔离强硬化）](spec-tenant-defense-hardening-2026-12-23.md) · 223 行 · 2026-12-23
 - [关系声明可校验契约（Relation Declaration Contract）独立细化规格](spec-relation-declaration-contract-2026-12-22.md) · 507 行 · 2026-12-23
 - [组织关系对齐分析研究（Org Relation Alignment）细化规格](spec-org-relation-alignment-2026-12-23.md) · 505 行 · 2026-12-23
@@ -762,10 +762,10 @@
 ## spec-tenant-pg-rls-2026-12-16 (9)
 
 - [Spec：PostgreSQL + RLS FORCE 迁移与租户护栏收敛（路线 B）](spec-tenant-pg-rls-2026-12-16/spec.md) · 1081 行 · 2026-12-29
-- [P2 全量测试套件 PG 适配 — 剩余待办池交接单（2026-12-28）](spec-tenant-pg-rls-2026-12-16/handover-p2-remaining-pool-2026-12-28.md) · 156 行 · 2026-12-29
 - [新增数据库后端插件清单（Backend Plugin Checklist）](spec-tenant-pg-rls-2026-12-16/backend-plugin-checklist.md) · 185 行 · 2026-12-29
 - [研究附录：DB 类型逻辑中性化与新增后端成本分析（2026-12-28）](spec-tenant-pg-rls-2026-12-16/research-db-neutralization-and-new-backend-cost-2026-12-28.md) · 265 行 · 2026-12-28
-- [全量测试套件 PG 适配改造清单（基础设施 → 写法 → 套件）](spec-tenant-pg-rls-2026-12-16/plan-full-suite-pg-adaptation-2026-12-18.md) — 草案（调研完成 · 1869 行 · 2026-12-27
+- [全量测试套件 PG 适配改造清单（基础设施 → 写法 → 套件）](spec-tenant-pg-rls-2026-12-16/plan-full-suite-pg-adaptation-2026-12-18.md) — 草案（调研完成 · 1889 行 · 2026-12-28
+- [P2 全量测试套件 PG 适配 — 剩余待办池交接单（2026-12-28）](spec-tenant-pg-rls-2026-12-16/handover-p2-remaining-pool-2026-12-28.md) · 156 行 · 2026-12-28
 - [多 DB 兼容方案研究（SQLite + PostgreSQL 双后端过渡期）（2026-12-16）](spec-tenant-pg-rls-2026-12-16/research-multi-db-compat-2026-12-16.md) · 94 行 · 2026-12-17
 - [头部产品「拓扑 → 部署架构 → 持续运营」基础设施研究（2026-12-17）](spec-tenant-pg-rls-2026-12-16/research-head-products-dev-ops-infra-2026-12-17.md) · 357 行 · 2026-12-17
 - [头部产品与一手资料补充研究：PostgreSQL RLS 多租户（2026-12-16）](spec-tenant-pg-rls-2026-12-16/research-head-products-2026-12-16.md) · 79 行 · 2026-12-17

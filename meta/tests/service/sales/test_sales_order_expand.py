@@ -72,6 +72,10 @@ COMPONENTS = [
 class _FakeDS:
     """内存订单行表 + 按 SQL 片段分流的只读查询。"""
 
+    # [P2 批 120] 桩声明 postgres 方言：租户列探针走 information_schema 分支
+    # （见 meta.core.tenant_sql_guard._probe_column_exists），避免测试源码出现 SQLite 专有 PRAGMA。
+    dialect = 'postgresql'
+
     def __init__(self, orders=None, lines=None, structures=None,
                  items=None, uoms=None, types=None, fail_on_insert=None,
                  item_conversions=None, group_conversions=None,
@@ -95,6 +99,13 @@ class _FakeDS:
         if 'FROM sales_orders WHERE id' in sql:
             row = self.orders.get(p[0])
             return [row] if row else []
+        if 'SELECT line_no FROM sales_order_lines WHERE order_id' in sql:
+            # [P2 批 120] numeric_only 取号改为「SQL 只取序号列 + Python 侧过滤非数字」
+            # （见 meta/core/line_items.next_sequence），桩需返回整列行而非 max_seq。
+            order_id = str(p[0])
+            return [{'line_no': line.get('line_no')}
+                    for line in self.lines.values()
+                    if str(line.get('order_id')) == order_id]
         if 'MAX(CAST(' in sql:
             order_id = str(p[0])
             numbers = [
@@ -153,8 +164,15 @@ class _FakeDS:
 
     def execute(self, command, params=None):
         p = list(params or [])
+        if 'information_schema.columns' in command:
+            # [P2 批 120] 租户列探针（桩表声明 tenant_id 列，真实 schema 有该列），
+            # 避免严格模式拒绝无租户谓词的 SQL。
+            return SimpleNamespace(fetchall=lambda: [('1',)] if p and p[-1] == 'tenant_id' else [])
         if command.startswith('UPDATE sales_order_lines SET'):
-            line = self.lines[p[-1]]
+            # [P2 批 120] apply_tenant_scope 在 PG profile 下追加 `AND tenant_id = ?`，
+            # 父行 id 从末位退一格取。
+            line_id = p[-2] if 'tenant_id = ?' in command else p[-1]
+            line = self.lines[line_id]
             line['configuration_id'] = p[0]
             line['pricing_mode'] = p[1]
             if 'unit_price = NULL' in command:

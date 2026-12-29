@@ -209,6 +209,12 @@
       "removal_phase": "Phase 5（SQLite 退役后清单随后端收敛）"
     },
     {
+      "path": "meta/tests/api/test_crm_lead_convert_api.py",
+      "reason": "PG 就绪测试文件（可在 PG/SQLite 双后端运行）",
+      "owner": "test-infra",
+      "removal_phase": "Phase 5（SQLite 退役后清单随后端收敛）"
+    },
+    {
       "path": "meta/tests/api/test_data_permission_api.py",
       "reason": "PG 就绪测试文件（可在 PG/SQLite 双后端运行）",
       "owner": "test-infra",
@@ -3233,6 +3239,12 @@
       "removal_phase": "Phase 5（SQLite 退役后清单随后端收敛）"
     },
     {
+      "path": "meta/tests/service/app/test_app_db_routing.py",
+      "reason": "PG 就绪测试文件（可在 PG/SQLite 双后端运行）",
+      "owner": "test-infra",
+      "removal_phase": "Phase 5（SQLite 退役后清单随后端收敛）"
+    },
+    {
       "path": "meta/tests/service/app/test_app_dependency.py",
       "reason": "PG 就绪测试文件（可在 PG/SQLite 双后端运行）",
       "owner": "test-infra",
@@ -4554,6 +4566,12 @@
     },
     {
       "path": "meta/tests/service/demand/test_demand_allocation_schema.py",
+      "reason": "PG 就绪测试文件（可在 PG/SQLite 双后端运行）",
+      "owner": "test-infra",
+      "removal_phase": "Phase 5（SQLite 退役后清单随后端收敛）"
+    },
+    {
+      "path": "meta/tests/service/demand/test_demand_trace_graph.py",
       "reason": "PG 就绪测试文件（可在 PG/SQLite 双后端运行）",
       "owner": "test-infra",
       "removal_phase": "Phase 5（SQLite 退役后清单随后端收敛）"
@@ -7931,6 +7949,12 @@
       "removal_phase": "Phase 5（SQLite 退役后清单随后端收敛）"
     },
     {
+      "path": "meta/tests/service/sales/test_sales_order_expand.py",
+      "reason": "PG 就绪测试文件（可在 PG/SQLite 双后端运行）",
+      "owner": "test-infra",
+      "removal_phase": "Phase 5（SQLite 退役后清单随后端收敛）"
+    },
+    {
       "path": "meta/tests/service/sales/test_sales_order_fulfillment_orchestration.py",
       "reason": "PG 就绪测试文件（可在 PG/SQLite 双后端运行）",
       "owner": "test-infra",
@@ -10671,6 +10695,12 @@
     {
       "test": "meta/tests/api/test_audit_api.py::TestAuditUnified::test_audit_update_with_null_values",
       "reason": "用例夹具自建 sqlite3 连接/SQLiteAdapter（setup/teardown 阶段，测试写法 SQLite 专有），PG 模式守卫拒绝",
+      "owner": "test-infra",
+      "removal_phase": "P2/M3：改走 db fixture / make_ds 后移除"
+    },
+    {
+      "test": "meta/tests/api/test_crm_lead_convert_api.py",
+      "reason": "整文件以 crm_p0_support.new_connection（sqlite3 :memory: + shared.schema_subset）验证线索转化 API（SQLite 专有夹具；PG 终验 E：禁止驱动直连 + PG schema 生成物缺 CRM 表）",
       "owner": "test-infra",
       "removal_phase": "P2/M3：改走 db fixture / make_ds 后移除"
     },
@@ -14167,6 +14197,12 @@
       "removal_phase": "P2/M3：改走 db fixture / make_ds 后移除"
     },
     {
+      "test": "meta/tests/service/app/test_app_db_routing.py",
+      "reason": "整文件经 open_app_data_source 打开 SQLite app 库（test_temp 文件）验证 app 库路由开关/回落语义（app 库按设计为 SQLite；PG 终验 9F：pg profile 禁止 SQLiteAdapter）",
+      "owner": "test-infra",
+      "removal_phase": "P2/M3：app 库路由用例改为经 db fixture / PG 侧 app schema 后移除"
+    },
+    {
       "test": "meta/tests/service/app/test_app_installer.py::TestEnsureTable::test_bo_ids_roundtrip_as_json",
       "reason": "用例夹具自建 sqlite3 连接/SQLiteAdapter（setup/teardown 阶段，测试写法 SQLite 专有），PG 模式守卫拒绝",
       "owner": "test-infra",
@@ -16295,6 +16331,12 @@
       "reason": "用例自建 SQLite 文件/连接（sqlite3 直连或 SQLiteAdapter）验证迁移/夹具，PG profile 驱动守卫拦截；SQLite 下正常执行",
       "owner": "test-infra",
       "removal_phase": "P2/M3：用例夹具改走后端无关数据源或拆入 sqlite-only 套件后移除"
+    },
+    {
+      "test": "meta/tests/service/demand/test_demand_trace_graph.py",
+      "reason": "整文件以 sqlite3.connect(\":memory:\") 自建 doc_flow_edges / demand_trace 视图夹具验证追溯图服务与视图降级（SQLite 专有夹具；PG 终验 8E：pg profile 禁止驱动直连）",
+      "owner": "test-infra",
+      "removal_phase": "P2/M3：改走 db fixture / make_ds 后移除"
     },
     {
       "test": "meta/tests/service/derivation/test_derivation_pipeline.py::TestCartesianProductInPipeline::test_cartesion_preserved_in_pipeline",

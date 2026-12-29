@@ -262,6 +262,13 @@ def test_schema_sync_degrades_when_view_create_fails():
     obj = load_yaml_file(os.path.join(_SCHEMA_DIR, 'demand_trace_graph.yaml'))
     assert obj.object_type == ObjectType.VIEW
 
+    class _EmptyCursor:
+        def fetchall(self):
+            return []
+
+        def fetchone(self):
+            return None
+
     class _FailingDS:
         dialect = 'sqlite'
 
@@ -272,7 +279,11 @@ def test_schema_sync_degrades_when_view_create_fails():
             return []
 
         def execute(self, sql, params=None):
-            raise RuntimeError('no such table: doc_flow_edges')
+            # [P2 批 120] 仅 CREATE VIEW 失败；索引对账（sqlite_master / PRAGMA 查询）
+            # 由 SchemaMigrator 后续步骤发起，需返回空游标而不是抛错。
+            if 'CREATE VIEW' in sql.upper():
+                raise RuntimeError('no such table: doc_flow_edges')
+            return _EmptyCursor()
 
         def commit(self):
             pass
