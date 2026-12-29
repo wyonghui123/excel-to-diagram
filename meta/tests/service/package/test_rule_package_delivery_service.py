@@ -67,6 +67,15 @@ def _doc_rule(rule_id='cd4_shipment_to_issue', **overrides):
         'target_line_bo': '',
         'head_fk_field': '',
         'display_fields': [],
+        'selection_conditions': {},
+        'sort_by': [],
+        'aggregation': {},
+        'form_services': [],
+        'edge_kind': 'normal',
+        'reversal_anchor': 'auto',
+        'idem_key_fields': [],
+        'origin_ref_fields': {},
+        'return_base_field': '',
         'status': 'active',
     }
     rule.update(overrides)
@@ -1495,11 +1504,11 @@ def test_doc_lookup_rule_component_applies_lookup_before_rule_and_round_trips(db
         "SELECT COUNT(*) FROM doc_flow_rule WHERE tenant_id = 104 "
         "AND rule_id = 'cd4_shipment_to_issue'") == 1
     # 租户屏蔽行（is_active=0）随包往返保留
-    assert _count(
-        db,
-        "SELECT COUNT(*) FROM doc_flow_lookup WHERE tenant_id = 104 "
-        "AND lookup_code = 'doc_type_map' AND source_value = 'BOX' "
-        "AND is_active = 0") == 1
+    masked_row = db.conn.execute(
+        "SELECT is_active FROM doc_flow_lookup WHERE tenant_id = 104 "
+        "AND lookup_code = 'doc_type_map' AND source_value = 'BOX'").fetchone()
+    assert masked_row is not None
+    assert not masked_row[0]
 
 
 def test_doc_rule_referencing_missing_lookup_rejected_at_plan(db):

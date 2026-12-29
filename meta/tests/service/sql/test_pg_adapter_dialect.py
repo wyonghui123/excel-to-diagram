@@ -346,6 +346,51 @@ def test_pg_bool_rewrite_uses_table_level_column_types(monkeypatch):
     ) == "SELECT * FROM print_bindings WHERE is_active = 1"
 
 
+def test_pg_bool_rewrite_discards_table_level_non_bool(monkeypatch):
+    """[P2 批 123] 过期全局集合含 is_active 时，引用表实为 INTEGER 必须剔除。"""
+    adapter = PostgreSQLAdapter()
+    adapter._schema_meta_cache = {"_bool_col_names": {"is_active", "enabled"}}
+    table_types = {
+        "doc_flow_lookup": {"is_active": "INTEGER"},
+        "menus": {"is_active": "BOOLEAN"},
+    }
+    monkeypatch.setattr(
+        adapter, "_pg_table_types", lambda table: table_types.get(table, {}))
+
+    assert adapter._rewrite_pg_bool_compare(
+        "SELECT * FROM doc_flow_lookup WHERE is_active = 0"
+    ) == "SELECT * FROM doc_flow_lookup WHERE is_active = 0"
+    assert adapter._rewrite_pg_bool_compare(
+        "SELECT * FROM menus WHERE is_active = 1"
+    ) == "SELECT * FROM menus WHERE is_active = TRUE"
+
+
+def test_pg_table_types_refreshes_stale_schema_meta():
+    """[P2 批 123] 快照缺表（克隆直连 DDL 未失效）时失效重载一次拿真实列类型。"""
+    adapter = PostgreSQLAdapter()
+    adapter._schema_meta_cache = {
+        "tables": {"old_table"},
+        "columns": {"old_table": {"id": {"type": "integer"}}},
+    }
+    calls = {"n": 0}
+
+    def fake_load():
+        calls["n"] += 1
+        if calls["n"] == 1:
+            return adapter._schema_meta_cache
+        return {
+            "tables": {"doc_flow_lookup"},
+            "columns": {"doc_flow_lookup": {"is_active": {"type": "integer"}}},
+        }
+
+    adapter._load_schema_meta = fake_load
+    assert adapter._pg_table_types("doc_flow_lookup") == {"is_active": "INTEGER"}
+    assert calls["n"] == 2
+    # 二次调用走缓存，不再重载
+    assert adapter._pg_table_types("doc_flow_lookup") == {"is_active": "INTEGER"}
+    assert calls["n"] == 2
+
+
 def test_pg_tenant_transaction_rolls_back_on_error():
     conn = _FakeConn()
     pool = _FakePool(conn)

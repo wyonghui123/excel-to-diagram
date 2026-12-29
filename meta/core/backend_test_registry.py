@@ -1925,6 +1925,8 @@ TEST_READY_FILES: Mapping[str, Tuple[str, ...]] = MappingProxyType({
         'meta/tests/api/test_crm_lead_convert_api.py',
         'meta/tests/service/demand/test_demand_trace_graph.py',
         'meta/tests/service/sales/test_sales_order_expand.py',
+        # [P2 批 122] 待办池复判（玩具 doc_flow_rule 夹具补新增必填字段 + 屏蔽行断言改为列值判定，SQLite 19P + PG 19P 双绿）。
+        'meta/tests/service/package/test_rule_package_delivery_service.py',
     ),
 
     BACKEND_SQLITE: (),

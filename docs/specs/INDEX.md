@@ -1,7 +1,7 @@
 # docs/specs 索引
 
 > **由 `scripts/gen_specs_index.py` 生成，请勿手工编辑。**
-> 共 657 篇 / 45 个分组；日期取自最近一次提交（不可用时退回文件 mtime），行数取自当前文件，状态取自正文「状态：」行。
+> 共 658 篇 / 45 个分组；日期取自最近一次提交（不可用时退回文件 mtime），行数取自当前文件，状态取自正文「状态：」行。
 > 校验：`python scripts/gen_specs_index.py --check`（不一致时重新生成即可）。
 
 ## （根目录） (519)
@@ -759,12 +759,13 @@
 - [租户化 P0 修复 Tasks（2026-11-19）](spec-tenant-p0-fixes-2026-11-19/tasks.md) · 44 行 · 2026-11-19
 - [租户化 P0 缺口修复 Spec（2026-11-19）](spec-tenant-p0-fixes-2026-11-19/spec.md) · 149 行 · 2026-11-19
 
-## spec-tenant-pg-rls-2026-12-16 (9)
+## spec-tenant-pg-rls-2026-12-16 (10)
 
-- [Spec：PostgreSQL + RLS FORCE 迁移与租户护栏收敛（路线 B）](spec-tenant-pg-rls-2026-12-16/spec.md) · 1081 行 · 2026-12-29
+- [Spec：PostgreSQL + RLS FORCE 迁移与租户护栏收敛（路线 B）](spec-tenant-pg-rls-2026-12-16/spec.md) · 1130 行 · 2026-12-29
+- [测试套件 PG 适配复盘（2026-12-28）](spec-tenant-pg-rls-2026-12-16/retro-test-suite-pg-adaptation-2026-12-28.md) · 143 行 · 2026-12-29
 - [新增数据库后端插件清单（Backend Plugin Checklist）](spec-tenant-pg-rls-2026-12-16/backend-plugin-checklist.md) · 185 行 · 2026-12-29
 - [研究附录：DB 类型逻辑中性化与新增后端成本分析（2026-12-28）](spec-tenant-pg-rls-2026-12-16/research-db-neutralization-and-new-backend-cost-2026-12-28.md) · 265 行 · 2026-12-28
-- [全量测试套件 PG 适配改造清单（基础设施 → 写法 → 套件）](spec-tenant-pg-rls-2026-12-16/plan-full-suite-pg-adaptation-2026-12-18.md) — 草案（调研完成 · 1889 行 · 2026-12-28
+- [全量测试套件 PG 适配改造清单（基础设施 → 写法 → 套件）](spec-tenant-pg-rls-2026-12-16/plan-full-suite-pg-adaptation-2026-12-18.md) — 草案（调研完成 · 1926 行 · 2026-12-28
 - [P2 全量测试套件 PG 适配 — 剩余待办池交接单（2026-12-28）](spec-tenant-pg-rls-2026-12-16/handover-p2-remaining-pool-2026-12-28.md) · 156 行 · 2026-12-28
 - [多 DB 兼容方案研究（SQLite + PostgreSQL 双后端过渡期）（2026-12-16）](spec-tenant-pg-rls-2026-12-16/research-multi-db-compat-2026-12-16.md) · 94 行 · 2026-12-17
 - [头部产品「拓扑 → 部署架构 → 持续运营」基础设施研究（2026-12-17）](spec-tenant-pg-rls-2026-12-16/research-head-products-dev-ops-infra-2026-12-17.md) · 357 行 · 2026-12-17

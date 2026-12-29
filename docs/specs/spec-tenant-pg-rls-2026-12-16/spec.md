@@ -1,7 +1,7 @@
 # Spec：PostgreSQL + RLS FORCE 迁移与租户护栏收敛（路线 B）
 
-> 状态：草案（Phase 0 已执行；Phase 1 代码主体已落地 + 本地 PG 17.5 真实实例验证；G1 三套核心测试 PG/SQLite 双后端已全绿；已细化多 DB 兼容方案（ADR R7/R8、§3.11–§3.13）；Phase 1.5 P0 双后端基础设施已落地 + 本地 PG 空库 dry-run/备份恢复演练取证通过，G1.5 待评审；已细化 DB 类型逻辑中性化与新增后端成本模型（ADR R9、§3.11.2–§3.11.3、Phase 1.6）；已细化 PG/SQLite 单一事实（SSOT）审视与 Phase 1.6 工作包 WP1–WP11（§3.11.4）及子任务/接口/测试/DoD（§3.11.5）；业务层 `sqlite3.connect` 清零归 Phase 2/4；Phase 2+ 未开始）
-> 日期：2026-12-16（2026-12-28 细化 R9 / §3.11.2–§3.11.5 / Phase 1.6 工作包与任务分解）
+> 状态：草案（Phase 0 已执行；Phase 1 代码主体已落地 + 本地 PG 17.5 真实实例验证；G1 三套核心测试 PG/SQLite 双后端已全绿；已细化多 DB 兼容方案（ADR R7/R8、§3.11–§3.13）；Phase 1.5 P0 双后端基础设施已落地 + 本地 PG 空库 dry-run/备份恢复演练取证通过，G1.5 待评审；已细化 DB 类型逻辑中性化与新增后端成本模型（ADR R9、§3.11.2–§3.11.3、Phase 1.6）；已细化 PG/SQLite 单一事实（SSOT）审视与 Phase 1.6 工作包 WP1–WP11（§3.11.4）及子任务/接口/测试/DoD（§3.11.5）；2026-12-28 补充 DB 中性化与新增测试合规契约（§3.10 #17–#23、§3.11.2、§3.12.1）；业务层 `sqlite3.connect` 清零归 Phase 2/4；Phase 2+ 未开始）
+> 日期：2026-12-16（2026-12-28 细化 R9 / §3.11.2–§3.11.5 / Phase 1.6 工作包与任务分解；补充 DB 中性化与新增测试合规契约）
 > 范围：从「SQLite + 应用层三层防线」升级为「PostgreSQL + RLS FORCE 主防线」，含分期计划、门禁、角色模型、测试与运维要求。
 > 关联文档：
 > - [租户模型与多租户隔离方案（原 spec）](../spec-tenant-model-2026-11-17/spec.md)
@@ -10,6 +10,8 @@
 > - [头部产品与一手资料补充研究（本轮）](./research-head-products-2026-12-16.md)（证据附录，**不是决策真源**）
 > - [多 DB 兼容方案研究（SQLite + PostgreSQL 过渡期）](./research-multi-db-compat-2026-12-16.md)（证据附录，**不是决策真源**；结论落在 R7/R8 与 §3.11–§3.13）
 > - [DB 类型逻辑中性化与新增后端成本研究（2026-12-28）](./research-db-neutralization-and-new-backend-cost-2026-12-28.md)（证据附录，**不是决策真源**；结论落在 R9、§3.11.2–§3.11.4 与 Phase 1.6；§7 为 PG/SQLite SSOT 取证）
+> - [全量测试套件 PG 适配改造清单（基础设施 → 写法 → 套件）](./plan-full-suite-pg-adaptation-2026-12-18.md)（执行计划真源）
+> - [测试套件 PG 适配复盘（2026-12-28）](./retro-test-suite-pg-adaptation-2026-12-28.md)（§8 为本次补充盘点的证据与优先级）
 > - [Phase 0 基线快照](./baseline-phase0.json)（生成物，由 `meta/tools/pg_readiness_report.py` 产出）
 > - [Phase 0 冻结规则与豁免/旁路决策记录](./phase0-decisions.md)
 >
@@ -246,13 +248,23 @@ P0 清点并在后续阶段并行收口：
 | 12 | spec 索引 | `scripts/gen_specs_index.py` → `docs/specs/INDEX.md`（只收录 git tracked） | 人 / Agent | `python scripts/gen_specs_index.py --check` |
 | 13 | 运行时 DB 后端选择与连接串 | **声明真源** `meta/core/db_backends.py`（Phase 1.5 新建：`Backend` 名称枚举、运行时 `DB_BACKEND` 与连接串环境变量名及优先级、非法值集合）；运行期**取值**来自环境变量/拓扑（`DB_BACKEND`、`PG_DSN`；SQLite 用文件路径），不是第二份声明 | `app_builder.py`、`server.py`、`health-check.sh`、`backup_db.py`、`recover_db.py`、`service_manager doctor` | 缺失/非法值启动 fail-fast；健康检查与测试断言实际 backend 与声明一致；全仓只 import 契约常量（禁止硬编码后端字面量或环境变量名，CI 扫描）；运行时工厂禁止 import `meta.tests.*`（测试注入走独立入口）；SSOT 重复面 S1/S4/S6（§3.11.4） |
 | 14 | 部署实例与 DB 归属 | `tools/config/deploy_topology.yaml`（Phase 1.5 新增 `backend` / `database` / `dsn_env` 字段，每实例唯一声明；字段取值枚举由 #13/#16 校验） | 部署脚本、`build-deploy-package.ps1`/`.sh`、`sync-integration-db.ps1`、备份/巡检脚本 | 拓扑校验脚本拒绝缺字段/不自洽/未注册 backend；`deploy_topology` 消费方只读该文件 |
-| 15 | 测试后端与兼容开关 | **声明真源** `meta/core/db_backends.py`（Phase 1.5 新建：测试命名空间 `TEST_DB_BACKEND`/`PG_TEST_DSN`、DSN 守卫规则、`PG_TEST_COMPAT` 及兼容对象清单、SQLite-only 跳过登记）；`scripts/test_entry.py` 只做 `--db` 参数解析与消费，不另存常量；profile 默认值引用 #9 不重复定义；就绪/跳过/兼容清单由生成器产出 per-backend manifest（#18），消费方只读不手改 | `meta/tests/pg_test_support.py`、`conftest.py`、`lint_tests.py`、CI job 矩阵 | 契约单测断言支持后端集合/非法值 fail-fast；`--db=pg` 无/非法 DSN 直接退出不回落；`PG_TEST_DSN` 库名必须 `*_test`；`--failed` 清单按 backend 分文件；profile 默认值强制写入；`PG_TEST_COMPAT=0` 关闭兼容对象用于 strict 门禁；生成物 `--check` 防漂移；SSOT 重复面 S7（§3.11.4） |
+| 15 | 测试后端与兼容开关 | **声明真源** `meta/core/db_backends.py`（Phase 1.5 新建：测试命名空间 `TEST_DB_BACKEND`/`PG_TEST_DSN`、DSN 守卫规则、`PG_TEST_COMPAT` 及兼容对象清单、SQLite-only 跳过登记）；`scripts/test_entry.py` 只做 `--db` 参数解析与消费，不另存常量；profile 默认值引用 #9 不重复定义；就绪/跳过/兼容清单由生成器产出 per-backend manifest（#25），消费方只读不手改 | `meta/tests/pg_test_support.py`、`conftest.py`、`lint_tests.py`、CI job 矩阵 | 契约单测断言支持后端集合/非法值 fail-fast；`--db=pg` 无/非法 DSN 直接退出不回落；`PG_TEST_DSN` 库名必须 `*_test`；`--failed` 清单按 backend 分文件；profile 默认值强制写入；`PG_TEST_COMPAT=0` 关闭兼容对象用于 strict 门禁；生成物 `--check` 防漂移；SSOT 重复面 S7（§3.11.4） |
 | 16 | 多后端契约与能力矩阵（后端清单 / 隔离能力 / 方言规则 / 模块白名单） | `meta/core/db_backends.py`（Phase 1.5 新建）：`BACKEND_PROFILES`（状态 `supported`/`experimental`/`retired`、env 默认值、测试隔离形态、能力声明）、`DIALECT_DIFFS`（方言翻译差异有界清单）、`BACKEND_SPECIFIC_MODULE_ALLOWLIST`、`TEST_COMPAT_OBJECTS` | adapter 工厂、schema/RLS 生成器、`test_entry.py`、`pg_test_support.py`、运维/部署脚本分派、§3.11 规则 | 能力矩阵契约测试：每个 `supported` 后端必须声明并满足必备能力（隔离/事务/迁移/备份/健康检查/测试隔离）；每条 `DIALECT_DIFFS` 必须映射 ≥1 条双后端测试（`test_dialect_compat_matrix.py`）；`PG_TEST_COMPAT=0` 下 `TEST_COMPAT_OBJECTS` 必须为空安装；新增后端未注册即启动/测试报错；能力位驱动分派，禁止业务/启动/迁移/生成器散落 `backend == 'pg'`（白名单模块守卫扫描）；SSOT 重复面 S1–S3（§3.11.4） |
-| 17 | 后端实现插件与策略接缝 | `meta/core/db_backends.py`（或独立 `meta/core/backend_contracts.py`）声明 `DialectStrategy` / `SchemaDDLProvider` / `IsolationPolicyProvider` / `OpsProvider` / `BackendTestProvider` Protocol 与注册入口；各后端实现模块登记进 `BACKEND_SPECIFIC_MODULE_ALLOWLIST` | adapter 工厂、schema 生成器、迁移器、RLS 生成器、运维 `db_ops` 门面、测试 provider | 契约测试：每个 `supported` 后端必备 provider 齐全；fake/`experimental` 后端仅改插件注册即可跑通契约 smoke（不改核心模块）；白名单外后端分支/字面量扫描失败；SSOT 重复面 S2/S3/S4/S5/S8（§3.11.4） |
-| 18 | 测试就绪/跳过/兼容清单（per-backend manifest） | 生成器 `scripts/gen_backend_manifests.py`（输入：测试标记/契约注册表/显式登记，产出 per-backend manifest 生成物，如 `meta/core/backend_manifests/<backend>.json` 或等价生成段） | `test_entry.py`、`conftest.py`、`lint_tests.py`、CI 矩阵、`db_backends` 消费函数 | 生成器 `--check` 接入 CI；禁止手改生成物；清单条目必须带 reason/owner/移除阶段；就绪/跳过/兼容项只降不升棘轮；SSOT 重复面 S7（§3.11.4） |
+| 17 | 后端接入组件绑定（adapter / 测试 provider / 结构生成 / 迁移钩子 / 种子 / readiness / CI 镜像） | `meta/core/db_backends.py::BackendSpec`（由 `BACKEND_PROFILES` 扩展，每后端唯一声明上述组件字段） | `create_runtime_data_source`、`test_db_support`/`conftest`、`schema_generator`、`migration_policy`/`migration_runner`、seed loader、`test_entry.py`、CI workflow | 契约测试遍历注册表：未知/未注册后端 fail-fast；`create_runtime_data_source` 禁止 `else→sqlite`；缺任一必填组件即失败 |
+| 18 | 测试 provider 接口与一致性 | 目标路径 `meta/tests/db_provider_contract.py`（`TestProvider` Protocol/ABC + 共享一致性套件；`pg_test_provider.py` 仅作实现方） | `get_provider()` 按注册表取 provider（不再按模块名约定 import）；`test_entry.py`/`conftest.py` 消费 | provider 一致性套件对每个已注册测试后端全绿（隔离/seed 克隆独立/cleanup 幂等/禁直连驱动/失败路径）；接口缺方法即失败 |
+| 19 | 迁移钩子必需集与可移植实现 | `meta/core/db_backends.py`（注册后端派生必需钩子集）+ `meta/core/migration_policy.py`（只消费派生结果，不手写 `migrate_pg` 字面量） | `migration_runner`、迁移守卫、CI 全新实例重建 job | 新迁移缺当前后端所需钩子即失败；全新实例从 YAML + 基线 + 迁移 + 种子可重建 |
+| 20 | 结构生成类型映射与每后端生成物 | `meta/core/db_backends.py::BackendSpec.schema_type_map`（数据化）；对象模型仍为 #7 `meta/schemas/*.yaml` | `meta/core/schema_generator.py` → 每后端 `generated_schema_<backend>.sql` + `--check` | 生成器不含 `is_postgres` 式硬编码分支；每后端生成物漂移检查入 CI；类型映射未声明即失败 |
+| 21 | 种子逻辑源与跨后端一致性 | 逻辑种子源（统一导出/DSL，路径实施时登记于本矩阵）+ `BackendSpec.seed_adapter`（每后端 loader） | `pg_reference_seed.json` 等为派生生成物；测试 session seed | 跨后端一致性校验：表集合/行数/关键列 checksum 对齐；生成器 `--check` 防漂移 |
+| 22 | 新增测试双后端合规门禁（模式清单/豁免/登记/CI 执行） | `meta/core/db_backends.py`（模式清单、豁免登记、`TEST_READY_FILES`、`SQLITE_ONLY_TESTS`）+ `scripts/lint_tests.py`（执行）+ `.github/workflows/lint.yml`/`tests.yml`（CI 执行） | 测试模板 `meta/tests/_templates/test_file_template.py.tpl`、pre-commit、DoD | CI changed/full lint 必须启用 `--sqlite-patterns`；`ALLOW_SQLITE_SYNTAX` 必须带原因/owner/移除阶段并登记；`SQLITE_ONLY_*`、豁免文件数、`TEST_COMPAT_OBJECTS` 只降不升；新增/修改测试文件必须在全部 supported 测试后端实际运行通过（登记仅作元数据） |
+| 23 | 方言名称归一与能力判断 | `meta/core/db_backends.py::normalize_dialect`（或 `Dialect` 枚举/能力对象，实施时登记） | `sql_adapters.py`、`tenant_sql_guard.py`、运维/测试脚本 | 新增 `dialect ==/in '...'` 字面量分支即失败（`BACKEND_SPECIFIC_MODULE_ALLOWLIST` 除外）；能力判断使用 `BackendProfile.capabilities` 而非后端名 |
+| 24 | 后端实现插件与策略接缝 | `meta/core/db_backends.py`（或独立 `meta/core/backend_contracts.py`）声明 `DialectStrategy` / `SchemaDDLProvider` / `IsolationPolicyProvider` / `OpsProvider` / `BackendTestProvider` Protocol 与注册入口；各后端实现模块登记进 `BACKEND_SPECIFIC_MODULE_ALLOWLIST` | adapter 工厂、schema 生成器、迁移器、RLS 生成器、运维 `db_ops` 门面、测试 provider | 契约测试：每个 `supported` 后端必备 provider 齐全；fake/`experimental` 后端仅改插件注册即可跑通契约 smoke（不改核心模块）；白名单外后端分支/字面量扫描失败；SSOT 重复面 S2/S3/S4/S5/S8（§3.11.4） |
+| 25 | 测试就绪/跳过/兼容清单（per-backend manifest） | 生成器 `scripts/gen_backend_manifests.py`（输入：测试标记/契约注册表/显式登记，产出 per-backend manifest 生成物，如 `meta/core/backend_manifests/<backend>.json` 或等价生成段） | `test_entry.py`、`conftest.py`、`lint_tests.py`、CI 矩阵、`db_backends` 消费函数 | 生成器 `--check` 接入 CI；禁止手改生成物；清单条目必须带 reason/owner/移除阶段；就绪/跳过/兼容项只降不升棘轮；SSOT 重复面 S7（§3.11.4） |
+
+> 2026-12-28 增补 #17–#23：来源为 [retro §8](./retro-test-suite-pg-adaptation-2026-12-28.md) 的 DB 中性化与新增测试合规缺口盘点；对应强制条款见 §3.11.2 / §3.12.1。#24–#25 为 Phase 1.6 细化补充（后端插件/策略接缝、per-backend manifest）。
 
 **落地约束**
 - `generated_schema.sql` 只负责表/索引/约束/序列；`generated_rls.sql` 只负责角色/授权/RLS/策略；同一事实不得两处输出（如 owner/`GRANT` 只出现在后者）。
+- 2026-12-28 增补 #17–#23 的单一事实约束：组件字段/路径/状态枚举/清单取值只在 #17–#23 指向的真源声明；§3.11.2 / §3.12.1 只声明要求与验收并按编号引用，不复制清单；复盘/计划/CI 只引用或消费注册表/生成物，不另存第二份后端清单。
 - 数量类门禁不写死：G3 覆盖率按运行时 `TENANT_SCOPED_TABLES` 计算并报告实际值，不比较固定数字。
 - 表级属性扩展（白名单、豁免理由）只在 `tenancy.py` 声明，禁止在 YAML 或生成器模板另存一份。
 - 实施期新增任何生成物/白名单前先补本矩阵一行并指定漂移守卫；矩阵本身是设计约束，不替代代码真源。
@@ -288,7 +300,7 @@ P0 清点并在后续阶段并行收口：
 4. 结构生成：`meta/schemas/*.yaml` 对象模型 → 每后端一份生成物与漂移检查（PG = `generated_schema_pg.sql` + `generated_rls.sql`；新后端须提供自己的 DDL 生成器与 `--check`，不得复用 PG 的 RLS 产物）。
 5. 安全隔离方案：该后端自己的租户隔离策略与越权测试矩阵；**无行级安全能力的后端不得 `supported`**（不能以应用层谓词冒充 L3 主防线）。
 6. 运维闭环：启动链路、迁移门禁、备份/恢复演练、`doctor`/健康检查、发布流水线、`deploy_topology.yaml` 字段取值与 CI service 全部具备该后端分派；测试矩阵（含 strict 模式）通过后才可从 `experimental` 升 `supported`。
-7. Provider 插件：按 §3.11.2 N4 实现 `DialectStrategy` / `SchemaDDLProvider` / `IsolationPolicyProvider` / `OpsProvider` / `BackendTestProvider`；新后端只新增 Profile 与插件模块（登记 `BACKEND_SPECIFIC_MODULE_ALLOWLIST`），不改 `app_builder`/`server`/`schema_generator`/`migration_runner`/`datasource` 核心分派；测试就绪/跳过清单由生成器按后端产出 manifest（§3.11.2 N6 / §3.10 #18）。
+7. Provider 插件：按 §3.11.2 N4 实现 `DialectStrategy` / `SchemaDDLProvider` / `IsolationPolicyProvider` / `OpsProvider` / `BackendTestProvider`；新后端只新增 Profile 与插件模块（登记 `BACKEND_SPECIFIC_MODULE_ALLOWLIST`），不改 `app_builder`/`server`/`schema_generator`/`migration_runner`/`datasource` 核心分派；测试就绪/跳过清单由生成器按后端产出 manifest（§3.11.2 N6 / §3.10 #25）。
 
 **明确不做/不承诺**：多引擎同时为生产真源；以 ORM/SQLAlchemy 作为通用兼容层；跨引擎透明事务/复制；为新后端放宽 PG 的 RLS/角色红线。**评估结论**：新增方言的「配置与适配接入」有统一契约可循（成本可控部分）；新增后端的「生产级支持」= 隔离安全设计 + DDL 生成 + 运维脚本 + 测试/CI，量级接近本轮 Phase 1–3 的子集，须走评审立项。中性化现状、逐文件泄漏地图与成本拆分见 §3.11.2–§3.11.3 及研究附录。
 
@@ -300,7 +312,7 @@ P0 清点并在后续阶段并行收口：
 
 | 层 | 现状证据 | 风险 | 目标 |
 |---|---|---|---|
-| L1 契约注册表 | `meta/core/db_backends.py` 15,911 行；契约核心 1–636 行，测试清单 637–15,910 行（`TEST_READY_FILES` 1,698 项、`SQLITE_ONLY_TESTS` 2,401 项、`SQLITE_ONLY_SCAFFOLDS` 18、`SQLITE_ONLY_PATTERNS` 7）；`DIALECT_DIFFS` 18、`TEST_COMPAT_OBJECTS` 6、`BACKEND_SPECIFIC_MODULE_ALLOWLIST` 4 | 手工维护巨型元组，新增/调整测试需改核心文件；条目缺 owner/到期/生成校验；合并冲突与漂移风险高 | 生成 per-backend test manifest（#18）+ `--check`；核心契约保持小而稳定；条目带 reason/owner/移除阶段 |
+| L1 契约注册表 | `meta/core/db_backends.py` 15,911 行；契约核心 1–636 行，测试清单 637–15,910 行（`TEST_READY_FILES` 1,698 项、`SQLITE_ONLY_TESTS` 2,401 项、`SQLITE_ONLY_SCAFFOLDS` 18、`SQLITE_ONLY_PATTERNS` 7）；`DIALECT_DIFFS` 18、`TEST_COMPAT_OBJECTS` 6、`BACKEND_SPECIFIC_MODULE_ALLOWLIST` 4 | 手工维护巨型元组，新增/调整测试需改核心文件；条目缺 owner/到期/生成校验；合并冲突与漂移风险高 | 生成 per-backend test manifest（#25）+ `--check`；核心契约保持小而稳定；条目带 reason/owner/移除阶段 |
 | L2 运行时工厂 | `meta/core/datasource.py:726` `_DIALECT_TO_BACKEND` 仅 `sqlite/sqlite3/postgresql/pg`；`:754-759` 当 `TEST_DB_BACKEND` 存在时运行时 import `meta.tests.test_db_support`；`:764` `if backend == BACKEND_PG`；`:791` 断言实际 dialect | 运行时依赖测试包（打包/分层/安全边界破坏）；新后端需改工厂分支与映射表 | 工厂不 import `meta.tests.*`；测试注入走显式测试入口/provider；按 Profile/能力选择 adapter |
 | L3 启动/装配 | `meta/core/app_builder.py:7` 导入 `BACKEND_PG, BACKEND_SQLITE`，分支于 `:49/:182/:335/:757/:832/:852`；`meta/server.py:507` `_is_pg`，`sqlite3.connect` 于 `:283/:306/:340/:400/:522`；`meta/core/db_health_monitor.py:388-390` `_runtime_backend_is_pg()` | 启动链路按 PG 名分叉；SQLite 专有步骤（WAL/`-wal`/`-shm`/文件锁）散落；新后端需改多处 | 能力位/Provider 分派；SQLite 细节收进 SQLite provider；启动只做 profile 校验 + provider 钩子 |
 | L4 Schema/DDL | `meta/core/schema_generator.py:480` `is_postgres`，16 处分支（`:486/:540/:559/:571/:615/:637/:800/:815/:821/:826/:943/:947/:955/:1021/:1052` 等）；硬编码 `dialect == 'sqlite'` | 新方言 DDL 需在生成器内加分支；复合键/索引/IDENTITY/视图差异易漏 | `SchemaDDLProvider` 按 profile 选择；生成物与快照名由 profile 声明；`--check` 通用化 |
@@ -643,6 +655,21 @@ DoD：CI 矩阵与 schema-check 由 manifest/profile 派生；strict job 可见�
 - WP5.2 若 PG enum CHECK 真实渲染导致现有 PG 快照/约束命名变化：先跑双后端 schema 测试与 `sync_schema --check`，以生成物再生成 + 迁移评估为准；若风险超预期，退回“登记 `DIALECT_DIFFS` + 双后端测试”路径并记录决策，不得静默丢弃。
 - 每个 WP 独立可回滚：兼容别名保证旧入口可用；回滚时同步回滚生成物与基线条目（由脚本再生成，不手改）。
 
+#### 3.11.2 DB 中性化实施契约（接入新后端效率，2026-12-28 补充）
+
+> 目标：把「接入新 DB」的成本从「复刻 PG 经验 + 改散落核心代码」收敛为「按注册表补齐组件 + 通过准入套件」。事实真源见 §3.10 #17–#23；本节条款为强制要求，由守卫/契约测试拦截；字段/路径/枚举以矩阵对应真源为准，本节不另存清单；盘点证据见 [retro §8](./retro-test-suite-pg-adaptation-2026-12-28.md)。
+
+| 编号 | 要求 | 验收 / 守卫 |
+|---|---|---|
+| N-1 | **后端组件单点绑定**：每个后端在 `meta/core/db_backends.py::BackendSpec` 唯一声明 adapter、test_provider、schema_type_map、migration_hook、seed_adapter、readiness、ci_image；所有分派消费注册表，禁止 `else→sqlite` 或按模块名约定隐式发现 | 契约测试遍历注册表：未知/未注册后端 fail-fast；缺任一必填组件即失败；新后端不注册无法启动/测试 |
+| N-2 | **方言兼容单点**：生产适配器与测试兼容层共享同一方言兼容实现（布尔/日期归一、元数据探测、DDL/冲突/函数翻译）；禁止维护第二套 `_pg_*` 规则；方言名统一经 `normalize_dialect()`/能力对象判断 | 新增 `dialect ==/in '...'` 字面量分支仅允许出现在 `BACKEND_SPECIFIC_MODULE_ALLOWLIST`；两处行为由同一组单测覆盖；架构守卫拦截新增字面量分支 |
+| N-3 | **测试 provider 契约**：`TestProvider` Protocol/ABC 明确隔离/种子克隆/清理/结果元数据/禁直连驱动/失败路径钩子；provider 经注册表获取，不按模块名直接 import | provider 一致性套件对每个已注册测试后端全绿；接口缺方法在契约测试阶段失败；`prepare_test_backend` 失败路径有测试 |
+| N-4 | **迁移/结构/种子通用契约**：迁移必需钩子集由注册表派生（`migrate_<backend>` 或可移植 `migrate(ds)`）；schema 类型映射数据化，生成器不写 `is_postgres` 分支；种子 = 逻辑源 + 每后端 loader，带跨后端一致性校验；readiness 报告支持 `--backend X` | 新迁移缺当前后端所需钩子即失败；每后端生成物 `--check` 入 CI；全新实例从 YAML + 基线 + 迁移 + 种子可重建；种子一致性校验（表集合/行数/关键列 checksum）失败即阻断 |
+| N-5 | **能力矩阵驱动跳过与差异**：用例级后端限制用能力位/`@pytest.mark.backend_only(backend, reason, removal_phase)` 声明（`--strict-markers`），中心化清单仅作生成物/过渡；`DIALECT_DIFFS` 每条必须给出每个 active 后端的处置（翻译规则/不支持）并映射测试 | `DIALECT_DIFFS` 覆盖契约：缺后端处置或测试映射即失败；新增 marker 缺 reason/removal_phase 即失败；中心化跳过/豁免清单数量只降不升（`TEST_READY_FILES` 准入白名单除外） |
+| N-6 | **CI/本地供给通用化**：CI job 矩阵从注册表生成（镜像锁定生产同大版本）；本地支持容器化/Testcontainers 类供给与便携实例并存，统一 `test_entry.py --db X` 入口；新后端接入不改业务脚本 | workflow 与注册表一致性检查；新后端准入 PR 只需补注册表组件 + provider 实现 + 迁移/结构/种子产物；CI 矩阵自动出现该后端 |
+| N-7 | **新后端准入套件**（`experimental → supported` 门禁）：provider 一致性 + 租户隔离越权矩阵 + schema 生成/迁移/种子重建 + 适配器方言契约 + readiness/备份恢复/健康检查 + strict 模式全绿 | 套件未全绿只能保持 `experimental`（禁止生产 `DB_BACKEND` 选中）；`supported` 必须在 §3.10 #16 能力矩阵声明并满足必备能力 |
+| N-8 | **明确不做**：不因兼容性放宽 PG RLS/角色红线；不新增第三套兼容层；不把后端名分支写进业务层（仅白名单模块）；不维护与注册表并行的第二份后端清单（文档/脚本/CI 均消费注册表或生成物） | 评审红线 + 架构守卫 |
+
 ### 3.12 测试基础设施适配（双后端）
 
 > 执行落点：Phase 1.5（P0/P1，门禁 G1.5）与 Phase 4 门禁；事实真源见 §3.10 #15/#16。
@@ -656,9 +683,23 @@ DoD：CI 矩阵与 schema-check 由 manifest/profile 派生；strict job 可见�
 | 5 | PG 隔离与回收 | 每用例 schema `t_<uuid12>` + `cleanup_all()` 断连/清缓存/`DROP SCHEMA CASCADE` | 补孤儿 schema 清扫（会话起止按前缀+TTL，防中断残留）、`statement_timeout`（防挂死）、连接池残留与 `pg_stat_activity` 断言、`application_name` 带 worker/槽位标识 |
 | 6 | 多 Agent/槽位 | 共享 `meta_test`，多 Agent 可能同时建/删 schema 或占满连接 | per-slot database 或 schema 前缀（`slot<N>`）+ `application_name`；槽位登记含 PG 测试库；`DROP SCHEMA` 仅限自身前缀；连接上限低于实例 `max_connections` |
 | 7 | 兼容对象 strict | `_install_pg_compat` 无条件安装 | 由 `PG_TEST_COMPAT` 控制（过渡期默认开）；兼容对象清单化（名称/依赖测试/移除计划）；`PG_TEST_COMPAT=0` 作为观察 job，Phase 4 转门禁 |
-| 8 | 跳过与兼容白名单 | `--db=pg` 跳过 `_prepare_shared_db`，仅白名单套件可跑；11 项 SQLite-only skip | 非 PG 就绪套件在 `--db=pg` 下显式报错/标注 `pg_unsupported`（禁止静默跳过造成假绿）；SQLite-only skip 逐项登记原因与移除阶段；就绪/跳过清单由 §3.10 #18 per-backend manifest 生成并 `--check`，`--db=<backend>` 按 manifest 判定 |
+| 8 | 跳过与兼容白名单 | `--db=pg` 跳过 `_prepare_shared_db`，仅白名单套件可跑；11 项 SQLite-only skip | 非 PG 就绪套件在 `--db=pg` 下显式报错/标注 `pg_unsupported`（禁止静默跳过造成假绿）；SQLite-only skip 逐项登记原因与移除阶段；就绪/跳过清单由 §3.10 #25 per-backend manifest 生成并 `--check`，`--db=<backend>` 按 manifest 判定 |
 | 9 | CI | `tests.yml` 仅 SQLite；`schema-check.yml` 仅校验 `generated_schema.sql`；`psycopg2-binary` 在 `requirements.txt` 被注释 | `tests.yml` 增加 `postgres:17` service job 跑核心租户套件（并保留 SQLite 回归）；`schema-check.yml` 增加 `generated_schema_pg.sql` 漂移检查、`pg_readiness_report.py --check`（Phase 3 起再加 `generated_rls.sql`）；依赖启用 `psycopg2-binary`（test/prod 分列）；CI job 矩阵与测试文件列表由 profile/manifest 派生，避免手工硬编码 |
 | 10 | 成本与形态 | 每用例建/删 schema，G1 实测可接受 | 套件扩大后评估每 worker 模板库（克隆 database）或事务回滚复用；Phase 4 默认 PG 时记录全量套件时长基线并设回归阈值 |
+
+#### 3.12.1 新增测试自然合规门禁（2026-12-28 补充）
+
+> 目标：新写的测试默认在全部 supported 测试后端通过，不依赖作者记忆与 pre-commit 自觉。事实真源见 §3.10 #22；与 §3.12 表格同等强制；模式清单/豁免/登记取值以真源为准，本节不另存清单；盘点证据见 [retro §8](./retro-test-suite-pg-adaptation-2026-12-28.md)。
+
+| 编号 | 要求 | 验收 / 守卫 |
+|---|---|---|
+| T-1 | **CI 强制 lint**：changed 与 full lint 均启用 `--sqlite-patterns`；pre-commit 仅作本地加速，不得作为唯一门禁；测试模板 DoD 命令与 CI 一致 | `lint.yml` 两个 job 均带 `--sqlite-patterns`；缺失即门禁回归 |
+| T-2 | **豁免与登记卫生**：`ALLOW_SQLITE_SYNTAX` 必须带原因/owner/移除阶段并与 `SQLITE_ONLY_TESTS`/`SQLITE_ONLY_SCAFFOLDS` 登记一致；`SQLITE_ONLY_*`、豁免文件数、`TEST_COMPAT_OBJECTS` 只降不升；模式清单补齐 `IFNULL`/`strftime`/`INSERT OR REPLACE`/`GROUP_CONCAT` 等并禁 `sqlite3` import | lint 规则 + 棘轮基线；缺元数据/不一致即失败；基线抬高需评审并写 reason |
+| T-3 | **登记必须被执行验证**：CI changed-test job 对新增/修改的测试文件在全部 supported 测试后端（至少 sqlite + pg）实际运行 `test_entry.py --file`；已登记文件内新增用例同样覆盖；全量后端回归放夜间/分片 | PR 双后端 changed 测试全绿才可合并；`TEST_READY_FILES` 仅作元数据/调度，不得替代执行；结果 JSON/摘要含 backend |
+| T-4 | **模板与写法规约**：模板展示 `db`/`make_ds`/`new_compat_conn` 等中性夹具，注明禁 `sqlite3`/`PRAGMA`/`sqlite_master`/后端名分支、种子使用与 PG 登记步骤；lint 以 banned-api 风格拦截驱动直连 | 新模板文件自身通过 lint；抽查新测试文件无直连驱动/后端名分支 |
+| T-5 | **strict 与差异声明**：新增/修改测试在 `PG_TEST_COMPAT=0` 下运行（不得依赖 compat 对象）；`DIALECT_DIFFS` 覆盖契约要求每条差异对每个 active 后端有处置与测试；用例级限制迁 `backend_only` marker 并强制 reason/removal_phase | strict changed job 绿；新增依赖 `TEST_COMPAT_OBJECTS` 即失败；marker 元数据校验 |
+| T-6 | **种子一致性与反馈成本**：参考种子跨后端一致性校验入 CI；session seed/隔离策略按 `BackendProfile` 能力分派（不再按 `!= BACKEND_PG` 判断）；长套件有统一超时指引与分片/模板库克隆路径 | 种子一致性校验失败阻断；新后端无需改 `conftest` 即获得会话优化；`test_entry` 超时默认值 ≥ 卡死守卫阈值并有文档说明 |
+| T-7 | **SQL 可移植性检查（过渡→目标）**：对新增/修改测试与服务层 SQL 字符串做方言感知解析/lint（sqlglot/sqlfluff），先告警后阻塞；翻译层改写优先迁 AST 规则，减少正则 | 解析失败/使用非可移植子集需登记 `DIALECT_DIFFS` 或改写；CI 记录规则命中趋势 |
 
 ### 3.13 部署与运维基础设施适配（PG 等价）
 
@@ -1049,6 +1090,9 @@ DoD：CI 矩阵与 schema-check 由 manifest/profile 派生；strict job 可见�
 | DB 类型逻辑中性化 | 运行时/业务层 import 测试模块 = 0；白名单外后端字面量分支只降不升；契约/生成物 `--check` 通过；fake backend 只改插件可跑通契约 smoke |
 | PG/SQLite SSOT 收敛 | 通用核心不 import PG 专有模块；运行时/迁移方言禁用规则同源；PG enum CHECK 不静默丢弃；硬编码 `generated_schema*.sql`/env 字面量清零（仅 profile/generator 白名单）；per-backend manifest 生成物 `--check` 通过；SSOT 守卫基线只降不升（§3.11.4） |
 | 新增后端成本可控性 | 新增 `experimental` 后端无需改核心分派模块（仅 profile + 插件）；`supported` 必备能力/provider/运维/CI 闭环缺一即拒绝 |
+| 新后端接入 | 未知/未注册后端 100% fail-fast；无注册表外后端分派；`BackendSpec` 组件齐全且准入套件全绿才可 `supported` |
+| 新增测试双后端合规 | CI 对新增/修改测试文件在全部 supported 测试后端实际执行且全绿；`--sqlite-patterns` 为阻塞门禁；跳过/豁免/兼容对象清单只降不升 |
+| 方言实现单点 | 生产适配器与测试兼容层共享方言兼容实现（无重复 `_pg_*` 规则）；新增方言字面量分支仅限白名单 |
 
 ---
 
@@ -1068,6 +1112,9 @@ DoD：CI 矩阵与 schema-check 由 manifest/profile 派生；strict job 可见�
 12. 三角色凭证管理：密码/DSN 的密钥管理方式（环境变量 / 密钥管理服务 / IAM 认证），以及发布流水线中 `meta_migrator` 凭证的持有方与审批。
 13. SQLite 过渡经济边界：Phase 4 前是否继续支持 SQLite 开发 profile；Phase 5 后 SQLite 只读回滚快照保留多久。
 14. 是否批准 Phase 1.6（中性化 + 生成 per-backend manifest + `db_ops` 门面）及其优先级/时间窗，以及按 §3.11.4 细化后的 WP1–WP11 拆分与 G1.6-P0-A / P0-B / P1 分批（WP1–WP4 先行冻结基线与去耦合；子任务/接口/DoD 见 §3.11.5）；下一候选后端（用于校准 §3.11.3 成本估算）是哪一类（PG 协议兼容 / 独立 SQL / 暂不新增）；per-backend test manifest 的生成器输入（测试标记约定 vs 显式登记文件）与迁移节奏；PG enum CHECK 的处置（真实渲染 vs 登记 `DIALECT_DIFFS` 并配双后端测试）。
+15. 中心化跳过清单迁移到 pytest marker 的节奏与兼容期：是否保留 `db_backends.py` 生成清单作为过渡、过渡期多长。
+16. 方言感知 SQL lint（sqlglot/sqlfluff）是否作为阻塞门禁、覆盖范围（仅新增/修改测试或含服务层 SQL）与目标方言集合。
+17. 是否将容器化/Testcontainers 类 DB 供给作为无预装 PG 开发者的默认形态（与便携 PG 并存的策略）。
 
 ---
 
@@ -1076,6 +1123,8 @@ DoD：CI 矩阵与 schema-check 由 manifest/profile 派生；strict job 可见�
 - 根因分析与本轮补充：[research-head-products-2026-12-16.md](./research-head-products-2026-12-16.md)
 - 多 DB 兼容方案研究（A–G 方案族与适配评估）：[research-multi-db-compat-2026-12-16.md](./research-multi-db-compat-2026-12-16.md)
 - DB 类型逻辑中性化与新增后端成本研究（行业对标 + 泄漏地图 + 成本模型）：[research-db-neutralization-and-new-backend-cost-2026-12-28.md](./research-db-neutralization-and-new-backend-cost-2026-12-28.md)
+- 全量测试套件 PG 适配改造清单：[plan-full-suite-pg-adaptation-2026-12-18.md](./plan-full-suite-pg-adaptation-2026-12-18.md)
+- 测试套件 PG 适配复盘（含 §8 DB 中性化与新增测试合规补充）：[retro-test-suite-pg-adaptation-2026-12-28.md](./retro-test-suite-pg-adaptation-2026-12-28.md)
 - 既有数据库原生能力调研：[db-native-multitenancy-2026-11-21.md](../spec-tenant-model-2026-11-17/db-native-multitenancy-2026-11-21.md)
 - 既有头部平台研究：[industry-research-platform-giants-2026-11-21.md](../spec-tenant-model-2026-11-17/industry-research-platform-giants-2026-11-21.md)
 - 原 spec SSOT 原则：[spec-tenant-model-2026-11-17/spec.md §3.8.1](../spec-tenant-model-2026-11-17/spec.md)（本 spec §3.10 继承并扩展到 PG 对象）

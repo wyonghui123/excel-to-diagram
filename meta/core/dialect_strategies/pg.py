@@ -243,6 +243,9 @@ _PGAD_INSERT_VALUES_RE = re.compile(
 _PGAD_UPDATE_SET_RE = re.compile(
     r'^\s*UPDATE\s+"?([A-Za-z_][A-Za-z0-9_]*)"?\s+SET\s+(.*?)(?:\s+WHERE\s+.*)?$',
     re.I | re.S)
+# [P2 批 115] 提取 SQL 引用的表名（供表级 boolean 列类型判定，解决同名歧义）
+_PGAD_TABLE_REF_RE = re.compile(
+    r'\b(?:FROM|JOIN|UPDATE|INTO)\s+("?[A-Za-z_][A-Za-z0-9_]*"?)', re.I)
 _PG_ON_CONFLICT_RE = re.compile(r"\bON\s+CONFLICT\b", re.IGNORECASE)
 _PG_RETURNING_RE = re.compile(r"\bRETURNING\b", re.IGNORECASE)
 _PG_DDL_PREFIX_RE = re.compile(r'\s*(?:CREATE|ALTER|DROP|TRUNCATE)\b', re.I)
@@ -676,6 +679,7 @@ class PGDialectStrategy:
     ddl_prefix_re = _PG_DDL_PREFIX_RE
     pgad_insert_values_re = _PGAD_INSERT_VALUES_RE
     pgad_update_set_re = _PGAD_UPDATE_SET_RE
+    pgad_table_ref_re = _PGAD_TABLE_REF_RE
     bool_literal_precheck_re = _PG_BOOL_LITERAL_PRECHECK_RE
     update_set_split_re = _PG_UPDATE_SET_SPLIT_RE
     update_assign_re = _PG_UPDATE_ASSIGN_RE

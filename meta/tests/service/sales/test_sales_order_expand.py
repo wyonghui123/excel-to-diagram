@@ -114,6 +114,12 @@ class _FakeDS:
                 and str(line.get('line_no') or '').isdigit()]
             # [P6-B4] 行序号改由 meta.core.line_sequence 统一取号，别名 max_seq
             return [{'max_seq': max(numbers) if numbers else None}]
+        if 'SELECT line_no FROM sales_order_lines WHERE order_id' in sql:
+            order_id = str(p[0])
+            return [
+                {'line_no': line.get('line_no')}
+                for line in self.lines.values()
+                if str(line.get('order_id')) == order_id]
         if 'FROM sales_order_lines WHERE parent_line_id' in sql:
             hit = any(str(line.get('parent_line_id')) == str(p[0])
                       for line in self.lines.values())
