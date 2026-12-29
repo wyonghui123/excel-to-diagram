@@ -1,3 +1,5 @@
+# [DEPRECATED 2026-12-29] 历史准入聚合根，无生产写方；见 docs/specs/spec-supplier-crm-app-ssot-2026-12-29.md
+# 替代：证书 supplier_certificate + 资格结论 supplier_qualification（SASS B1）
 # 供应商生命周期流程（聚合根）
 # 依据: docs/specs/spec-supplier-lifecycle-object-model-2026-12-03.md v0.7 §4.1 / §8 / §10.1-10.4 / §19.3 / §20.2
 #
@@ -5,8 +7,7 @@
 #   ① 单根 + 类型：request / registration / qualification / preferred /
 #      disqualification / change 六类由 type_definitions 承载，不建 6 套头表。
 #   ② 流程只产结论；结论落 supplier_qualification 投影，不回写 vendor_account。
-#      （注：原提及的 supplier_preferred / supplier_hold 投影对象已不存在（历史对象），
-#       本聚合根已无生产写方，废弃标注见 docs/specs/spec-supplier-crm-app-ssot-2026-12-29.md B5。）
+#      （注：历史投影对象已不存在；本聚合根已无生产写方，废弃标注见上方。）
 #   ③ 枚举 / 索引 / 状态 / 迁移边 / 编号 / 类型全部声明在本文件，迁移只建表。
 
 id: supplier_lifecycle_process
@@ -735,6 +736,7 @@ rules:
       confirm_message: "确认退回该流程？"
 
 ui_view_config:
+  skip_auto_menu: true
   list:
     columns:
       - {field: process_no, label: 流程编号, width: 160}

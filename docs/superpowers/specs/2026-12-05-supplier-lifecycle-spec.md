@@ -13,6 +13,17 @@
 
 ---
 
+## 历史对象（已废弃）
+
+> **[DEPRECATED 2026-12-29]** 以下旧准入聚合根无生产写方，保留表结构与 v450 FK（不 DROP、不删迁移）：
+> `supplier_lifecycle_process`、`supplier_process_participant`、`supplier_form_template`、
+> `supplier_form_template_version`、`supplier_form_response`、`supplier_form_answer`。
+>
+> **替代**：证书 `supplier_certificate` + 资格结论 `supplier_qualification`（SASS B1）。
+> 口径依据：`docs/specs/spec-supplier-crm-app-ssot-2026-12-29.md`（B5 / D-SS-5）。
+
+---
+
 ## 实现契约摘要（实现期只读本节）
 
 1. **阶段落在关系层，不上 party**：新增 `party_relation.lifecycle_stage`（仅 `role='vendor'` 使用），`party` 只做身份锚。

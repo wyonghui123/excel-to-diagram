@@ -249,7 +249,39 @@ def test_operator_readonly_projection_declared_writer():
     assert not problems, '; '.join(problems)
 
 
-# ── 4. migration-version-unique ──
+# ── 4. deprecated-object-no-menu（SASS B5）──
+
+DEPRECATED_SUPPLIER_OBJECTS = (
+    'supplier_lifecycle_process',
+    'supplier_process_participant',
+    'supplier_form_template',
+    'supplier_form_template_version',
+    'supplier_form_response',
+    'supplier_form_answer',
+)
+
+
+def test_deprecated_supplier_objects_have_no_menu_entry():
+    schemas = {object_id: (filename, data)
+               for object_id, filename, data in _iter_schemas()}
+    with open(INIT_MENU_SCRIPT, encoding='utf-8') as handle:
+        init_source = handle.read()
+    problems = []
+    for object_id in DEPRECATED_SUPPLIER_OBJECTS:
+        filename, data = schemas[object_id]
+        ui_config = data.get('ui_view_config') or {}
+        if ui_config.get('menu'):
+            problems.append('%s(%s): 废弃对象仍有 ui_view_config.menu'
+                            % (object_id, filename))
+        if ui_config.get('skip_auto_menu') is not True:
+            problems.append('%s(%s): 废弃对象须 skip_auto_menu: true'
+                            % (object_id, filename))
+        if re.search(r"['\"]%s['\"]" % re.escape(object_id), init_source):
+            problems.append('%s: system_menus 仍有条目' % object_id)
+    assert not problems, '; '.join(problems)
+
+
+# ── 5. migration-version-unique ──
 
 def test_migration_version_unique():
     report = migration_policy.duplicate_version_report(MIGRATIONS_DIR)

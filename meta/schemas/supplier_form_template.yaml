@@ -1,3 +1,4 @@
+# [DEPRECATED 2026-12-29] 历史准入聚合根，无生产写方；见 docs/specs/spec-supplier-crm-app-ssot-2026-12-29.md
 # 供应商生命周期 — 表单模板
 # 依据: docs/specs/spec-supplier-lifecycle-object-model-2026-12-03.md v0.7 §4.3 / §19.3
 #
@@ -201,6 +202,7 @@ indexes:
 relations: []
 
 ui_view_config:
+  skip_auto_menu: true
   list:
     detail_mode: drawer
     title: 供应商表单模板
