@@ -1284,8 +1284,14 @@ action_runtime:
       relation_id: "{id}"
       actor: "{actor}"
       reason_code: "qualification_passed"
+      qualification_decision: "{params.qualification_decision}"
+      qualification_valid_to: "{params.qualification_valid_to}"
+      qualification_category_id: "{params.qualification_category_id}"
+      qualification_org_id: "{params.qualification_org_id}"
+      qualification_site_id: "{params.qualification_site_id}"
+      qualification_conditions: "{params.qualification_conditions}"
     success_message: "供应商已准入合格"
-    description: "准入通过（prospective → qualified）"
+    description: "准入通过（prospective/temporary → qualified）；准入通过时产出供应商资格结论（supplier_qualification）"
     permission: party_relation:qualify
     governance: audit
     idempotent: true
@@ -1294,6 +1300,16 @@ action_runtime:
       required: [id]
       properties:
         id: {type: integer}
+        qualification_decision:
+          type: string
+          enum: [qualified, conditionally_qualified, not_qualified]
+          default: qualified
+          description: 资格结论决定（默认 qualified；not_qualified 不得用于准入通过动作）
+        qualification_valid_to: {type: string, format: date, description: 结论失效日（空则取必需证书最早失效日）}
+        qualification_category_id: {type: integer, description: 结论 scope — 品类（可空）}
+        qualification_org_id: {type: integer, description: 结论 scope — 采购组织（可空）}
+        qualification_site_id: {type: integer, description: 结论 scope — 供应商站点（可空）}
+        qualification_conditions: {type: string, description: 有条件合格时的条件说明}
   - action_ref: party_relation.grant_temporary
     service: "meta.services.supplier_lifecycle_service:SupplierLifecycleService"
     method: grant_temporary

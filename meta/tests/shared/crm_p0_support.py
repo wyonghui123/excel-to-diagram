@@ -63,6 +63,14 @@ class SqliteDS:
         cursor = self._conn.execute(sql, [data[key] for key in columns])
         return cursor.lastrowid
 
+    def update(self, table, row_id, data):
+        columns = list(data)
+        sql = 'UPDATE {0} SET {1} WHERE id = ?'.format(
+            table, ','.join('{0} = ?'.format(column) for column in columns))
+        cursor = self._conn.execute(
+            sql, [data[key] for key in columns] + [row_id])
+        return cursor.rowcount
+
     def commit(self):
         # key_template_engine / org_party_mirror_service 生成编码后会显式提交
         return self._conn.commit()
@@ -93,6 +101,8 @@ def new_connection():
     conn = sqlite3.connect(':memory:', isolation_level=None)
     conn.row_factory = sqlite3.Row
     schema_subset.create_tables(conn, TABLES)
+    # B1：准入通过会写入资格结论投影（supplier_qualification）
+    schema_subset.create_tables(conn, ['supplier_qualification'])
     for code, pattern in SEQUENCES:
         conn.execute(
             'INSERT INTO number_sequences '

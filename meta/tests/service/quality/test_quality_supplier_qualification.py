@@ -537,6 +537,37 @@ def test_plan_scope_guard_conditionally_checks_qualification(conn):
     conn.commit()
     assert inspection_plan_scope_valid(_ctx()).ok
 
+# --- B1 供应商资格结论收口：写入方 supply → 质量读方消费（D-SS-1 = A） ---
+
+def test_lifecycle_conclusion_feeds_quality_gate(conn):
+    from meta.services.supplier_qualification_service import (
+        SupplierQualificationService)
+    from meta.tests.shared.crm_p0_support import SqliteDS
+
+    _enable(conn)
+    conn.execute(
+        "UPDATE party_relations SET lifecycle_stage='qualified' WHERE id=11")
+    ds = SqliteDS(conn)
+    service = SupplierQualificationService(ds)
+    plan = {'org_id': 1, 'item_id': 3, 'supplier_id': 5}
+
+    before = qq.evaluate_supplier_qualification(
+        conn, plan, at_date='2026-12-01')
+    assert before['passed'] is False
+
+    service.record_conclusion(
+        11, 'qualified', actor='tester', valid_from='2026-01-01',
+        valid_to='2027-01-01', category_id=21, org_id=31)
+    after = qq.evaluate_supplier_qualification(
+        conn, plan, at_date='2026-12-01')
+    assert after['passed'] is True
+
+    service.refresh_conclusion_status(today='2027-02-01')
+    expired = qq.evaluate_supplier_qualification(
+        conn, plan, at_date='2026-12-01')
+    assert expired['passed'] is False
+
+
 # --- P2 PG 兼容（批 60）: 会话级种子克隆 PG 数据源 + 默认租户上下文 ---
 import pytest as _p2_pytest
 

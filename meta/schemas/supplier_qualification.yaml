@@ -1,11 +1,16 @@
 # 供应商生命周期 — 资格结论投影
 # 依据: docs/specs/spec-supplier-lifecycle-object-model-2026-12-03.md v0.7 §4.4 / §19.3 / §20.2
+#       docs/specs/spec-supplier-crm-app-ssot-2026-12-29.md §4-B1（D-SS-1 = A）
 #
-# 定位: 某 scope（relation + category + org + 可选 site）下的当前/历史资格结论。
-#   ① 本对象是投影：禁止任何 CRUD 直写（generic_api_mode: read_only），
-#      只允许资格流程定稿事务与到期/淘汰任务写入；
-#   ② 不声明 transitions（spec §20.2 #7）：状态由服务写入；
-#   ③ 同 scope 有效区间不允许重叠：部分唯一索引 + 定稿事务内重叠查询双重保证。
+# 定位: 某 scope（relation + 可选 category/org/site）下的当前/历史资格结论。
+#   ① 本对象是投影：禁止任何 CRUD 直写（generic_api_mode: read_only）；
+#      唯一生产写方 = SupplierQualificationService（meta.services.supplier_qualification_service，
+#      由 party_relation.qualify 调用 record_conclusion 产出结论），无通用 CRUD 写路径；
+#   ② 不声明 transitions（spec §20.2 #7）：状态由服务写入
+#      （active → expired 走 refresh_conclusion_status，active/expired → revoked 走 revoke_conclusion，
+#       同 scope 旧 active 被新结论覆盖时服务置 superseded + superseded_by_id）；
+#   ③ 同 scope 有效区间不允许重叠：部分唯一索引 + record_conclusion 重叠查询双重保证；
+#      一期 scope 以 relation 为核心，category/org/site 为可选收窄维度。
 
 id: supplier_qualification
 name: 供应商资格
@@ -105,8 +110,9 @@ fields:
     name: 品类
     type: integer
     db_column: category_id
-    required: true
-    description: 资格 scope — 品类（qualification_category 参考主数据）
+    required: false
+    nullable: true
+    description: 资格 scope — 品类（可空；为空表示不做品类收窄，qualification_category 参考主数据）
     semantics:
       meaning: 品类
       display:
@@ -123,8 +129,9 @@ fields:
     name: 采购组织
     type: integer
     db_column: org_id
-    required: true
-    description: 资格 scope — 采购组织
+    required: false
+    nullable: true
+    description: 资格 scope — 采购组织（可空；为空表示不做组织收窄）
     semantics:
       meaning: 采购组织
       display:
@@ -238,9 +245,10 @@ fields:
     name: 来源流程
     type: integer
     db_column: source_process_id
+    required: false
     nullable: true
     readonly: true
-    description: 产生该结论的资格流程（证据快照，流程删除置空）
+    description: 产生该结论的资格流程（可空，证据快照；流程删除置空）
     semantics:
       meaning: 来源流程
       display:
@@ -282,6 +290,7 @@ fields:
     name: 淘汰流程
     type: integer
     db_column: revoked_by_process_id
+    required: false
     nullable: true
     readonly: true
     description: 撤销该资格的淘汰流程（可空，证据快照）
@@ -360,14 +369,15 @@ fields:
     ui: { widget: datetime, editable: false, hidden_in_form: true }
 
 indexes:
-  # 部分唯一：同 scope 同起点不允许两条 active/expired（site_id 空按 0 归一）
+  # 部分唯一：同 scope 同起点不允许两条 active/expired（category/org/site 空按 0 归一，
+  # 避免 NULL 在唯一索引中互不相等导致重复）
   - fields: [relation_id, category_id, org_id, site_id, valid_from]
     unique: true
     type: partial
     name: uq_supplier_qualification_scope_start
-    db_columns: [relation_id, category_id, org_id, "COALESCE(site_id, 0)", valid_from]
+    db_columns: [relation_id, "COALESCE(category_id, 0)", "COALESCE(org_id, 0)", "COALESCE(site_id, 0)", valid_from]
     condition: "status IN ('active','expired')"
-    description: 同 scope 同起点唯一（site_id 为空按 0 归一）
+    description: 同 scope 同起点唯一（category/org/site 为空按 0 归一）
   # 区间重叠查询索引：定稿事务与门禁读取
   - fields: [relation_id, category_id, org_id, site_id, valid_from]
     name: idx_supplier_qualification_scope
@@ -400,7 +410,7 @@ relations:
     source_field: org_id
     target_field: id
     cardinality: N:1
-    description: 资格 scope 采购组织
+    description: 资格 scope 采购组织（可空）
   - id: supplier_qualification_to_category
     name: 资质品类
     type: reference
@@ -409,7 +419,7 @@ relations:
     target_field: id
     cardinality: N:1
     enforcement: application
-    description: 资格 scope 品类（参考主数据）
+    description: 资格 scope 品类（可空，参考主数据）
   - id: supplier_qualification_to_supplier_site
     name: 供应商站点
     type: reference
@@ -438,7 +448,7 @@ relations:
     enforcement: application
     on_delete: set_null
     reference_kind: evidence_snapshot
-    description: 产生该结论的资格流程（证据快照，删除流程不删资格）
+    description: 产生该结论的资格流程（可空，证据快照；删除流程不删资格）
   - id: supplier_qualification_to_revoke_process
     name: 淘汰流程
     type: reference

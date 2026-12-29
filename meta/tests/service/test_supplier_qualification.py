@@ -21,6 +21,9 @@ from meta.services.supplier_lifecycle_service import (  # noqa: E402
     SupplierLifecycleService,
 )
 from meta.services.supplier_qualification_service import (  # noqa: E402
+    ERROR_CONCLUSION_STATE_INVALID,
+    ERROR_DECISION_INVALID,
+    ERROR_OVERLAP,
     ERROR_QUALIFICATION_EXPIRED,
     STATUS_EXPIRED,
     STATUS_EXPIRING,
@@ -231,3 +234,161 @@ def test_qualify_allowed_with_valid_cert(env):
         [relation])[0]
     assert row['lifecycle_stage'] == 'qualified'
     assert row['status'] == 'active'
+
+
+# ── ⑥ 资格结论收口（B1 / D-SS-1 = A） ──
+
+def _conclusions(ds, relation_id):
+    return [dict(row) for row in ds.query(
+        'SELECT * FROM supplier_qualification WHERE relation_id = ? ORDER BY id',
+        [relation_id])]
+
+
+def test_qualify_records_active_conclusion_with_cert_valid_to(env):
+    conn, ds = env
+    party = _party(conn, '壬')
+    relation = _relation(conn, party, stage='prospective')
+    type_id = _type(conn)
+    _cert(conn, relation, type_id, valid_to='2027-12-01')
+
+    result = SupplierLifecycleService(ds).qualify(
+        relation, actor='tester', qualification_category_id=21,
+        qualification_org_id=31, qualification_conditions='首单复评')
+
+    rows = _conclusions(ds, relation)
+    assert len(rows) == 1
+    row = rows[0]
+    assert row['status'] == 'active'
+    assert row['decision'] == 'qualified'
+    assert row['category_id'] == 21
+    assert row['org_id'] == 31
+    assert row['valid_to'] == '2027-12-01'
+    assert row['valid_from'] == date.today().strftime('%Y-%m-%d')
+    assert row['qualification_no'].startswith('SQ-')
+    assert row['conditions'] == '首单复评'
+    assert result['qualification']['id'] == row['id']
+
+
+def test_qualify_rejects_not_qualified_decision(env):
+    conn, ds = env
+    party = _party(conn, '癸')
+    relation = _relation(conn, party, stage='prospective')
+    type_id = _type(conn)
+    _cert(conn, relation, type_id, valid_to='2027-12-01')
+
+    with pytest.raises(SupplierLifecycleError) as error:
+        SupplierLifecycleService(ds).qualify(
+            relation, actor='tester', qualification_decision='not_qualified')
+    assert error.value.code == ERROR_DECISION_INVALID
+    assert ds.query(
+        'SELECT lifecycle_stage FROM party_relations WHERE id = ?',
+        [relation])[0]['lifecycle_stage'] == 'prospective'
+    assert _conclusions(ds, relation) == []
+
+
+def test_record_conclusion_supersedes_old_active_same_scope(env):
+    conn, ds = env
+    party = _party(conn, '子')
+    relation = _relation(conn, party, stage='qualified')
+    service = SupplierQualificationService(ds)
+
+    first = service.record_conclusion(
+        relation, 'qualified', actor='tester', valid_from='2026-01-01',
+        valid_to='2027-01-01', category_id=21, org_id=31)
+    second = service.record_conclusion(
+        relation, 'conditionally_qualified', actor='tester',
+        valid_from='2026-12-01', valid_to='2027-12-01',
+        category_id=21, org_id=31)
+
+    rows = {row['id']: row for row in _conclusions(ds, relation)}
+    assert rows[first['id']]['status'] == 'superseded'
+    assert rows[first['id']]['valid_to'] == '2026-12-01'
+    assert rows[first['id']]['superseded_by_id'] == second['id']
+    assert rows[second['id']]['status'] == 'active'
+    assert rows[second['id']]['decision'] == 'conditionally_qualified'
+
+
+def test_record_conclusion_overlap_with_expired_rejected(env):
+    conn, ds = env
+    party = _party(conn, '丑')
+    relation = _relation(conn, party, stage='qualified')
+    ds.insert('supplier_qualification', {
+        'qualification_no': 'SQ-OLD-1', 'relation_id': relation,
+        'category_id': None, 'org_id': None, 'site_id': None,
+        'decision': 'qualified', 'status': 'expired',
+        'valid_from': '2026-01-01', 'valid_to': '2026-12-31',
+    })
+
+    with pytest.raises(SupplierQualificationError) as error:
+        SupplierQualificationService(ds).record_conclusion(
+            relation, 'qualified', actor='tester', valid_from='2026-12-01',
+            valid_to='2027-12-01')
+    assert error.value.code == ERROR_OVERLAP
+
+
+def test_record_conclusion_overlap_with_later_active_rejected(env):
+    conn, ds = env
+    party = _party(conn, '寅')
+    relation = _relation(conn, party, stage='qualified')
+    service = SupplierQualificationService(ds)
+    service.record_conclusion(
+        relation, 'qualified', actor='tester', valid_from='2027-03-01',
+        valid_to='2027-12-01')
+
+    with pytest.raises(SupplierQualificationError) as error:
+        service.record_conclusion(
+            relation, 'qualified', actor='tester', valid_from='2027-01-01',
+            valid_to='2027-06-01')
+    assert error.value.code == ERROR_OVERLAP
+
+
+def test_refresh_and_revoke_conclusion(env):
+    conn, ds = env
+    party = _party(conn, '卯')
+    relation = _relation(conn, party, stage='qualified')
+    service = SupplierQualificationService(ds)
+    created = service.record_conclusion(
+        relation, 'qualified', actor='tester', valid_from='2026-01-01',
+        valid_to='2026-06-01')
+
+    expired_ids = service.refresh_conclusion_status(today='2026-07-01')
+    assert expired_ids == [created['id']]
+    row = _conclusions(ds, relation)[0]
+    assert row['status'] == 'expired'
+
+    revoked = service.revoke_conclusion(
+        created['id'], actor='auditor', reason='证书造假',
+        revoked_by_process_id=None)
+    assert revoked['status'] == 'revoked'
+    assert revoked['revoked_reason'] == '证书造假'
+    assert revoked['revoked_at']
+
+    with pytest.raises(SupplierQualificationError) as error:
+        service.revoke_conclusion(created['id'], actor='auditor')
+    assert error.value.code == ERROR_CONCLUSION_STATE_INVALID
+
+
+def test_employee_compliance_reader_sees_lifecycle_conclusion(env):
+    conn, ds = env
+    from meta.services.employee_compliance_service import (
+        _supplier_qualification_decision)
+
+    party = _party(conn, '辰')
+    relation = _relation(conn, party, stage='prospective')
+    type_id = _type(conn)
+    _cert(conn, relation, type_id, valid_to='2027-12-01')
+    today_text = date.today().strftime('%Y-%m-%d')
+
+    assert _supplier_qualification_decision(
+        conn, [relation], today_text) is None
+
+    SupplierLifecycleService(ds).qualify(relation, actor='tester')
+    decision = _supplier_qualification_decision(
+        conn, [relation], today_text)
+    assert decision is not None
+    assert decision['decision'] == 'qualified'
+
+    SupplierQualificationService(ds).refresh_conclusion_status(
+        today='2027-12-02')
+    assert _supplier_qualification_decision(
+        conn, [relation], today_text) is None

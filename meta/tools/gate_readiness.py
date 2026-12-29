@@ -151,10 +151,33 @@ def _check_table_min(conn: sqlite3.Connection, check_id: str, *,
 
 
 def _check_supplier_qualification_rows(conn: sqlite3.Connection) -> Dict[str, Any]:
-    return _check_table_min(
+    """供应商资格结论就绪：写方登记已生效 + 存在 ≥1 条 active 结论（SASS B1）。"""
+    writer_issue = None
+    try:
+        from meta.services.supplier_qualification_service import (
+            SupplierQualificationService)
+        if not callable(getattr(SupplierQualificationService, 'record_conclusion', None)):
+            writer_issue = {
+                'code': 'WRITER_NOT_REGISTERED', 'field': 'supplier_qualification',
+                'message': 'supplier_qualification 写方未登记 record_conclusion',
+                'fix_hint': '确认 meta.services.supplier_qualification_service 已实现结论写入',
+            }
+    except Exception as exc:  # noqa: BLE001
+        writer_issue = {
+            'code': 'WRITER_NOT_REGISTERED', 'field': 'supplier_qualification',
+            'message': 'supplier_qualification 写方不可导入: %s' % exc,
+            'fix_hint': '确认 meta.services.supplier_qualification_service 可导入',
+        }
+    base = _check_table_min(
         conn, 'supplier_qualification_rows', table='supplier_qualification',
-        sql='SELECT COUNT(*) FROM supplier_qualification',
-        fix_hint='补齐供应商资质主数据 supplier_qualification 有效记录后再启用门禁')
+        sql="SELECT COUNT(*) FROM supplier_qualification WHERE status='active'",
+        fix_hint='先由供应商准入动作（party_relation.qualify）产出 active 资格结论再启用门禁')
+    base['writer_registered'] = writer_issue is None
+    if writer_issue:
+        base['ok'] = False
+        base['completeness'] = 0.0
+        base['issues'] = [writer_issue] + list(base.get('issues') or [])
+    return base
 
 
 def _check_supplier_vendor_relations(conn: sqlite3.Connection) -> Dict[str, Any]:

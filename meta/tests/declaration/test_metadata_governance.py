@@ -55,8 +55,7 @@ EVALUATION_ACTION_RUNTIME_ALLOWLIST = frozenset(EVALUATION_ACTION_OBJECTS)
 
 #: read_only 投影的声明写方：对象 id -> 模块路径 或 'PENDING'（仅过渡期允许）
 READONLY_DECLARED_WRITERS = {
-    # B1 完成后改为 'meta.services.supplier_qualification_service'
-    'supplier_qualification': 'PENDING',
+    'supplier_qualification': 'meta.services.supplier_qualification_service',
 }
 
 #: [存量基线 B0] 2026-12-29 前已存在的 read_only 投影（只减不增，新增必须登记写方）

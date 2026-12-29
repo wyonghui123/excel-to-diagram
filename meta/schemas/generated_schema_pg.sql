@@ -9397,8 +9397,8 @@ CREATE TABLE IF NOT EXISTS supplier_qualification (
     qualification_no VARCHAR(40) NOT NULL,
     relation_id INTEGER NOT NULL,
     vendor_account_id INTEGER,
-    category_id INTEGER NOT NULL,
-    org_id INTEGER NOT NULL,
+    category_id INTEGER,
+    org_id INTEGER,
     site_id INTEGER,
     decision VARCHAR(200) NOT NULL CHECK (decision IN ('qualified', 'conditionally_qualified', 'not_qualified')),
     score DOUBLE PRECISION,
@@ -17437,7 +17437,7 @@ CREATE UNIQUE INDEX IF NOT EXISTS ux_supplier_process_participant_uid ON supplie
 -- Indexes for 供应商资格
 CREATE INDEX IF NOT EXISTS idx_supplier_qualification_vendor_account_id ON supplier_qualification(tenant_id, vendor_account_id);
 CREATE INDEX IF NOT EXISTS idx_supplier_qualification_org_id ON supplier_qualification(tenant_id, org_id);
-CREATE UNIQUE INDEX IF NOT EXISTS uq_supplier_qualification_scope_start ON supplier_qualification(tenant_id, relation_id, category_id, org_id, COALESCE(site_id, 0), valid_from) WHERE status IN ('active','expired');
+CREATE UNIQUE INDEX IF NOT EXISTS uq_supplier_qualification_scope_start ON supplier_qualification(tenant_id, relation_id, COALESCE(category_id, 0), COALESCE(org_id, 0), COALESCE(site_id, 0), valid_from) WHERE status IN ('active','expired');
 CREATE INDEX IF NOT EXISTS idx_supplier_qualification_scope ON supplier_qualification(tenant_id, relation_id, category_id, org_id, site_id, valid_from);
 CREATE INDEX IF NOT EXISTS idx_supplier_qualification_review ON supplier_qualification(tenant_id, status, next_review_at);
 CREATE INDEX IF NOT EXISTS idx_supplier_qualification_tenant ON supplier_qualification(tenant_id);

@@ -49,6 +49,7 @@ ERROR_HAS_UNSETTLED = 'SUPPLIER_HAS_UNSETTLED_DOCUMENTS'
 ERROR_ONBOARDING_REQUIRED = 'SUPPLIER_ONBOARDING_REQUIRED'
 ERROR_BLACKLISTED = 'SUPPLIER_BLACKLISTED'
 ERROR_TEMPORARY_VALIDITY_INVALID = 'SUPPLIER_TEMPORARY_VALIDITY_INVALID'
+ERROR_QUALIFICATION_DECISION_INVALID = 'SUPPLIER_QUALIFICATION_DECISION_INVALID'
 
 #: 视为「已关闭、不构成在途承诺」的单据状态（FR-P0-08）
 CLOSED_PO_STATUSES = ('draft', 'closed', 'cancelled')
@@ -89,9 +90,26 @@ class SupplierLifecycleService:
         return self._apply('approve_registration', relation_id, actor=actor,
                            reason=reason, reason_code=reason_code)
 
-    def qualify(self, relation_id, actor=None, reason=None, reason_code=None):
+    def qualify(self, relation_id, actor=None, reason=None, reason_code=None,
+                qualification_decision=None, qualification_valid_to=None,
+                qualification_category_id=None, qualification_org_id=None,
+                qualification_site_id=None, qualification_conditions=None):
+        """准入通过（prospective/temporary → qualified），并产出资格结论。
+
+        结论默认 decision=qualified、valid_from=今日、valid_to=必需证书最早
+        失效日；显式传 not_qualified 会被稳定错误码拒绝（D-SS-1 = A）。
+        """
+        options = {
+            'qualification_decision': qualification_decision,
+            'qualification_valid_to': qualification_valid_to,
+            'qualification_category_id': qualification_category_id,
+            'qualification_org_id': qualification_org_id,
+            'qualification_site_id': qualification_site_id,
+            'qualification_conditions': qualification_conditions,
+        }
         return self._apply('qualify', relation_id, actor=actor,
-                           reason=reason, reason_code=reason_code)
+                           reason=reason, reason_code=reason_code,
+                           qualification_options=options)
 
     def suspend(self, relation_id, actor=None, reason=None, reason_code=None,
                 force=None):
@@ -224,7 +242,7 @@ class SupplierLifecycleService:
 
     def _apply(self, action: str, relation_id, *, actor=None, reason=None,
                reason_code=None, force=None, field_overrides=None,
-               record=None) -> Dict[str, Any]:
+               record=None, qualification_options=None) -> Dict[str, Any]:
         row = dict(record) if record is not None else self._load_relation(relation_id)
         if row.get('role') != 'vendor':
             raise SupplierLifecycleError(
@@ -256,8 +274,18 @@ class SupplierLifecycleService:
         reason_code_text = (reason_code or '').strip()
 
         # P1：合格前置（强制资质 + 已审批准入单）
-        if action == 'qualify' and reason_code_text != 'onboarding':
-            self._guard_qualify(row)
+        qualify_options = dict(qualification_options or {})
+        if action == 'qualify':
+            qualify_decision = str(
+                qualify_options.get('qualification_decision') or 'qualified').strip()
+            if qualify_decision not in ('qualified', 'conditionally_qualified'):
+                raise SupplierLifecycleError(
+                    ERROR_QUALIFICATION_DECISION_INVALID,
+                    '准入通过不能使用资格决定: %s' % qualify_decision,
+                    field_name=STAGE_COLUMN)
+            qualify_options['qualification_decision'] = qualify_decision
+            if reason_code_text != 'onboarding':
+                self._guard_qualify(row)
 
         # P1：再准入前置（无 active 黑名单）+ 自动建 readmit 草稿单
         if action == 'reapply':
@@ -320,6 +348,12 @@ class SupplierLifecycleService:
             raise SupplierLifecycleError(
                 ERROR_TRANSITION_INVALID, str(exc), field_name=STAGE_COLUMN)
 
+        # D-SS-1 = A：准入通过时由 SupplierQualificationService 产出 relation 级结论
+        qualification = None
+        if action == 'qualify':
+            qualification = self._record_qualification_conclusion(
+                row, actor, qualify_options)
+
         affected = 1
         if action == 'blacklist' and row.get('party2_id') is not None:
             self._ensure_blacklist_record(row, changed_at, changed_by,
@@ -333,7 +367,7 @@ class SupplierLifecycleService:
             self._cascade_vendor_categories(
                 row, from_stage, to_stage, reason_text)
 
-        return {
+        result = {
             'id': row.get('id'),
             'action': action,
             'from_stage': from_stage,
@@ -342,6 +376,9 @@ class SupplierLifecycleService:
             'affected_count': affected,
             'forced': forced,
         }
+        if qualification is not None:
+            result['qualification'] = qualification
+        return result
 
     def _open_commitments(self, party_id) -> Dict[str, int]:
         """统计在途承诺类单据（表缺失 / 读失败按 0 处理，不阻断动作）。"""
@@ -427,17 +464,38 @@ class SupplierLifecycleService:
 
         try:
             from meta.services.supplier_qualification_service import (
-                SupplierQualificationService)
+                SupplierQualificationError, SupplierQualificationService)
 
             SupplierQualificationService(self.ds).verify_for_qualify(
                 relation_id)
-        except Exception as error:  # noqa: BLE001
-            code = getattr(error, 'code', None)
-            if code:
-                raise SupplierLifecycleError(
-                    code, getattr(error, 'message', str(error)),
-                    field_name=STAGE_COLUMN)
-            logger.debug('[supplier_lifecycle] 资质校验跳过: %s', error)
+        except SupplierQualificationError as error:
+            raise SupplierLifecycleError(
+                error.code, error.message, field_name=STAGE_COLUMN)
+
+    def _record_qualification_conclusion(self, row, actor, options) -> Dict[str, Any]:
+        """准入通过后写入资格结论；领域错误转稳定错误码，非领域错误上抛。"""
+        from meta.services.supplier_qualification_service import (
+            SupplierQualificationError, SupplierQualificationService)
+
+        options = dict(options or {})
+        decision = str(options.get('qualification_decision') or 'qualified').strip()
+        today = date.today()
+        valid_to = options.get('qualification_valid_to')
+        service = SupplierQualificationService(self.ds)
+        if not valid_to:
+            cap = service.required_valid_to(row.get('id'), today=today)
+            valid_to = cap.strftime('%Y-%m-%d') if cap else None
+        try:
+            return service.record_conclusion(
+                relation_id=row.get('id'), decision=decision, actor=actor,
+                valid_from=today.strftime('%Y-%m-%d'), valid_to=valid_to,
+                category_id=options.get('qualification_category_id'),
+                org_id=options.get('qualification_org_id'),
+                site_id=options.get('qualification_site_id'),
+                conditions=options.get('qualification_conditions'))
+        except SupplierQualificationError as error:
+            raise SupplierLifecycleError(
+                error.code, error.message, field_name=STAGE_COLUMN)
 
     def _guard_reapply(self, row, actor) -> None:
         """再准入前置：无 active 黑名单；并确保存在 readmit 准入单。"""
