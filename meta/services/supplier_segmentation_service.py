@@ -7,7 +7,8 @@
     无交易 = ``unrated``。阈值可用控制参数
     ``supplier.segmentation.abc_a_threshold`` / ``..._b_threshold`` 覆盖。
   - Kraljic 象限：花费分位 × 供应风险分位；任一输入缺失返回 ``unknown``。
-  - 绩效等级：只消费绩效对象结果；当前绩效对象未落地（P2）→ ``None``。
+  - 绩效等级：只消费绩效对象确认结果（经 evaluation_plan_subject 关联，
+    取最近确认结果）；无确认结果 → ``None``。
   - 风险等级：资质到期、生命周期、黑名单信号 → low / medium / high。
 
 所有输出都带 ``as_of`` 与计算版本号 ``version``，便于复现（SEG-R05）。
@@ -126,13 +127,42 @@ class SupplierSegmentationService:
             'version': VERSION,
             'abc': abc,
             'kraljic': kraljic,
-            'performance': None,  # 绩效对象未落地（SEG-R04）
+            # [SASS B4 2026-12-29] SEG-R04 消费绩效对象确认结果
+            'performance': self._performance(relation.get('id')),
             'risk': risk_detail,
         }
 
     # ------------------------------------------------------------------
     # 数据读取
     # ------------------------------------------------------------------
+    def _performance(self, relation_id: Any) -> Optional[Dict[str, Any]]:
+        """最近一条 confirmed 绩效结果（经 evaluation_plan_subject 关联）。"""
+        try:
+            rows = self.ds.query(
+                'SELECT er.id AS result_id, er.grade AS grade, '
+                '       er.total_score AS normalized_score, '
+                '       ep.period_end AS period_end '
+                'FROM evaluation_results er '
+                'JOIN evaluation_plan_subjects eps '
+                '  ON eps.id = er.plan_subject_id '
+                'JOIN evaluation_plans ep ON ep.id = eps.plan_id '
+                "WHERE er.status = 'confirmed' "
+                '  AND eps.supplier_relation_id = ? '
+                'ORDER BY ep.period_end DESC, er.confirmed_at DESC, '
+                '         er.id DESC LIMIT 1',
+                [relation_id])
+        except Exception:  # noqa: BLE001 - 缺表按无绩效数据（不猜测）
+            return None
+        if not rows:
+            return None
+        row = dict(rows[0])
+        return {
+            'result_id': row.get('result_id'),
+            'grade': row.get('grade'),
+            'normalized_score': row.get('normalized_score'),
+            'period_end': row.get('period_end'),
+        }
+
     def _load_relation(self, vendor_relation_id: Any) -> Optional[Dict[str, Any]]:
         rows = self.ds.query(
             "SELECT id, party2_id, le_org_id, lifecycle_stage "

@@ -379,3 +379,82 @@ category_config:
   update_permission: evaluation_action:update
   delete_permission: evaluation_action:delete
   owner_auto_permission: false
+
+# ── [SASS B4 2026-12-29] 动作运行期（SS-05 / D-SS-4）──
+action_runtime:
+  - action_ref: evaluation_action.approve
+    service: "meta.services.evaluation_action_service:EvaluationActionService"
+    method: approve
+    arg_map:
+      action_id: "{id}"
+      actor: "{actor}"
+    success_message: "评估动作已审批"
+    description: "审批评估动作（suggested → approved）"
+    permission: evaluation_action:approve
+    governance: audit
+    idempotent: true
+    input_schema: &eval_action_schema
+      type: object
+      required: [id]
+      properties:
+        id: {type: integer}
+  - action_ref: evaluation_action.execute
+    service: "meta.services.evaluation_action_service:EvaluationActionService"
+    method: execute
+    arg_map:
+      action_id: "{id}"
+      actor: "{actor}"
+    success_message: "评估动作已执行"
+    description: "执行评估动作（approved → executed）"
+    permission: evaluation_action:execute
+    governance: audit
+    idempotent: true
+    input_schema: *eval_action_schema
+  - action_ref: evaluation_action.fail
+    service: "meta.services.evaluation_action_service:EvaluationActionService"
+    method: fail
+    arg_map:
+      action_id: "{id}"
+      actor: "{actor}"
+      reason: "{params.reason}"
+    success_message: "评估动作已标记失败"
+    description: "标记评估动作失败（approved → failed）"
+    permission: evaluation_action:fail
+    governance: audit
+    idempotent: true
+    input_schema:
+      type: object
+      required: [id]
+      properties:
+        id: {type: integer}
+        reason: {type: string}
+  - action_ref: evaluation_action.reject
+    service: "meta.services.evaluation_action_service:EvaluationActionService"
+    method: reject
+    arg_map:
+      action_id: "{id}"
+      actor: "{actor}"
+      reason: "{params.reason}"
+    success_message: "评估动作已驳回"
+    description: "驳回评估动作（suggested → rejected）"
+    permission: evaluation_action:reject
+    governance: audit
+    idempotent: true
+    input_schema:
+      type: object
+      required: [id]
+      properties:
+        id: {type: integer}
+        reason: {type: string}
+  - action_ref: evaluation_action.expire
+    service: "meta.services.evaluation_action_service:EvaluationActionService"
+    method: expire
+    arg_map:
+      action_id: "{id}"
+      actor: "{actor}"
+    success_message: "评估动作已过期"
+    description: "使评估动作过期（suggested → expired）"
+    permission: evaluation_action:expire
+    governance: audit
+    idempotent: true
+    input_schema: *eval_action_schema

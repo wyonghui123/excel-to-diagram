@@ -275,3 +275,53 @@ category_config:
   update_permission: evaluation_adjustment:update
   delete_permission: evaluation_adjustment:delete
   owner_auto_permission: false
+
+# ── [SASS B4 2026-12-29] 动作运行期（SS-05 / D-SS-4）──
+action_runtime:
+  - action_ref: evaluation_adjustment.approve
+    service: "meta.services.evaluation_result_service:EvaluationResultService"
+    method: transition_adjustment
+    arg_map:
+      adjustment_id: "{id}"
+      action: "approve"
+      actor: "{actor}"
+      reason: "{params.reason}"
+    success_message: "评估调整已审批"
+    description: "审批通过评估调整（pending → approved）"
+    permission: evaluation_adjustment:approve
+    governance: audit
+    idempotent: true
+    input_schema: &eval_adjustment_action_schema
+      type: object
+      required: [id]
+      properties:
+        id: {type: integer}
+        reason: {type: string}
+  - action_ref: evaluation_adjustment.reject
+    service: "meta.services.evaluation_result_service:EvaluationResultService"
+    method: transition_adjustment
+    arg_map:
+      adjustment_id: "{id}"
+      action: "reject"
+      actor: "{actor}"
+      reason: "{params.reason}"
+    success_message: "评估调整已驳回"
+    description: "驳回评估调整（pending → rejected）"
+    permission: evaluation_adjustment:reject
+    governance: audit
+    idempotent: true
+    input_schema: *eval_adjustment_action_schema
+  - action_ref: evaluation_adjustment.expire
+    service: "meta.services.evaluation_result_service:EvaluationResultService"
+    method: transition_adjustment
+    arg_map:
+      adjustment_id: "{id}"
+      action: "expire"
+      actor: "{actor}"
+      reason: "{params.reason}"
+    success_message: "评估调整已过期"
+    description: "使评估调整过期（approved → expired）"
+    permission: evaluation_adjustment:expire
+    governance: audit
+    idempotent: true
+    input_schema: *eval_adjustment_action_schema

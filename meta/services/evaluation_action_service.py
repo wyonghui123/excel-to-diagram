@@ -220,6 +220,20 @@ class EvaluationActionService:
                     error_factory=_transition_error)
         return self.get(action_id)
 
+    def fail(self, action_id: Any, actor: Any = None,
+             reason: Optional[str] = None) -> Dict[str, Any]:
+        """[SASS B4 2026-12-29] 标记执行失败（approved → failed）。"""
+        action = self.get(action_id)
+        if action.get('status') == 'failed':
+            return action
+        apply_state(self.ds, OBJECT, TABLE, 'fail', action_id,
+                    status_column='status', updated_at_column=None,
+                    extra_fields={'updated_by': actor,
+                                  'error_message': reason},
+                    reason_code=reason,
+                    error_factory=_transition_error)
+        return self.get(action_id)
+
     # ------------------------------------------------------------------ 执行
     def execute(self, action_id: Any, actor: Any = None) -> Dict[str, Any]:
         action = self.get(action_id)

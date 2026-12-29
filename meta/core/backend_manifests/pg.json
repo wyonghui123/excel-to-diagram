@@ -9029,6 +9029,12 @@
       "removal_phase": "Phase 5（SQLite 退役后清单随后端收敛）"
     },
     {
+      "path": "meta/tests/service/test_evaluation_wiring.py",
+      "reason": "PG 就绪测试文件（可在 PG/SQLite 双后端运行）",
+      "owner": "test-infra",
+      "removal_phase": "Phase 5（SQLite 退役后清单随后端收敛）"
+    },
+    {
       "path": "meta/tests/service/test_masterdata_snapshot_contract.py",
       "reason": "PG 就绪测试文件（可在 PG/SQLite 双后端运行）",
       "owner": "test-infra",
@@ -23613,6 +23619,12 @@
     {
       "test": "meta/tests/service/test_evaluation_services.py",
       "reason": "整文件复制 SQLite schema 快照并以 sqlite3.connect 直连 + SQLiteAdapter 验证评估域六类服务（SQLite 专有夹具）",
+      "owner": "test-infra",
+      "removal_phase": "P2/M3：改走 db fixture / PG 适配后移除"
+    },
+    {
+      "test": "meta/tests/service/test_evaluation_wiring.py",
+      "reason": "整文件复制 SQLite schema 快照并以 sqlite3.connect 直连 + SQLiteAdapter 验证评估菜单/action_runtime/通用动作路径/非法 object_type/绩效消费（SQLite 专有夹具）",
       "owner": "test-infra",
       "removal_phase": "P2/M3：改走 db fixture / PG 适配后移除"
     },

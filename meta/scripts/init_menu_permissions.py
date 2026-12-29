@@ -3122,6 +3122,105 @@ def init_menu_permissions(db_path):
             'show_in_sidebar': 1,
             'data_permission_hint': json.dumps({})
         },
+        # ── [SASS B4 2026-12-29] 评估域 3 条菜单（YAML 声明 → system_menus）──
+        {
+            'menu_code': 'evaluation-templates',
+            'menu_name': '评估模板',
+            'menu_path': '/evaluation-templates',
+            'icon': 'ClipboardList',
+            'color': '#6366f1',
+            'sort_order': 80,
+            'parent_menu': 'master-data',
+            'page_type': 'object_list',
+            'primary_object_type': 'evaluation_template',
+            'object_types': json.dumps(['evaluation_template']),
+            'bo_bindings': json.dumps([
+                {'bo_id': 'evaluation_template', 'role': 'primary',
+                 'include_actions': ['create', 'read', 'update', 'delete',
+                                     'list', 'publish', 'retire']},
+            ]),
+            'required_permissions': json.dumps([
+                'evaluation_template:read',
+                'evaluation_template:create',
+                'evaluation_template:update',
+                'evaluation_template:delete',
+                'evaluation_template:publish',
+                'evaluation_template:retire',
+            ]),
+            'description': '通用绩效评估模板（指标 / 权重 / 分类方案）',
+            'show_in_sidebar': 1,
+            'data_permission_hint': json.dumps({
+                'resource_types': ['evaluation_template'],
+                'message': '建议分配评估模板数据权限'
+            })
+        },
+        {
+            'menu_code': 'evaluation-plans',
+            'menu_name': '评估计划',
+            'menu_path': '/evaluation-plans',
+            'icon': 'CalendarClock',
+            'color': '#0ea5e9',
+            'sort_order': 81,
+            'parent_menu': 'master-data',
+            'page_type': 'object_list',
+            'primary_object_type': 'evaluation_plan',
+            'object_types': json.dumps(['evaluation_plan']),
+            'bo_bindings': json.dumps([
+                {'bo_id': 'evaluation_plan', 'role': 'primary',
+                 'include_actions': ['create', 'read', 'update', 'delete',
+                                     'list', 'run', 'score', 'submit',
+                                     'approve', 'close', 'cancel']},
+            ]),
+            'required_permissions': json.dumps([
+                'evaluation_plan:read',
+                'evaluation_plan:create',
+                'evaluation_plan:update',
+                'evaluation_plan:delete',
+                'evaluation_plan:run',
+                'evaluation_plan:score',
+                'evaluation_plan:submit',
+                'evaluation_plan:approve',
+                'evaluation_plan:close',
+                'evaluation_plan:cancel',
+            ]),
+            'description': '绩效评估计划（范围 / 周期 / 生命周期）',
+            'show_in_sidebar': 1,
+            'data_permission_hint': json.dumps({
+                'resource_types': ['evaluation_plan'],
+                'message': '建议分配评估计划数据权限'
+            })
+        },
+        {
+            'menu_code': 'evaluation-results',
+            'menu_name': '评估结果',
+            'menu_path': '/evaluation-results',
+            'icon': 'FileBarChart',
+            'color': '#10b981',
+            'sort_order': 82,
+            'parent_menu': 'master-data',
+            'page_type': 'object_list',
+            'primary_object_type': 'evaluation_result',
+            'object_types': json.dumps(['evaluation_result']),
+            'bo_bindings': json.dumps([
+                {'bo_id': 'evaluation_result', 'role': 'primary',
+                 'include_actions': ['create', 'read', 'update', 'delete',
+                                     'list', 'confirm', 'supersede']},
+            ]),
+            'required_permissions': json.dumps([
+                'evaluation_result:read',
+                'evaluation_result:create',
+                'evaluation_result:update',
+                'evaluation_result:delete',
+                'evaluation_result:confirm',
+                'evaluation_result:supersede',
+            ]),
+            'description': '绩效评估结果（得分 / 等级 / 确认）',
+            'show_in_sidebar': 1,
+            'data_permission_hint': json.dumps({
+                'resource_types': ['evaluation_result'],
+                'message': '建议分配评估结果数据权限'
+            })
+        },
     ]
 
     # ========== 菜单展示字段：YAML 单一事实（S4） ==========

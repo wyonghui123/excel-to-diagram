@@ -320,3 +320,38 @@ category_config:
   update_permission: evaluation_template:update
   delete_permission: evaluation_template:delete
   owner_auto_permission: false
+
+# ── [SASS B4 2026-12-29] 动作运行期（SS-05 / D-SS-4）──
+action_runtime:
+  - action_ref: evaluation_template.publish
+    service: "meta.services.evaluation_template_service:EvaluationTemplateService"
+    method: publish
+    arg_map:
+      template_id: "{id}"
+      actor: "{actor}"
+    success_message: "评估模板已发布"
+    description: "发布评估模板（draft → active）"
+    permission: evaluation_template:publish
+    governance: audit
+    idempotent: true
+    input_schema:
+      type: object
+      required: [id]
+      properties:
+        id: {type: integer}
+  - action_ref: evaluation_template.retire
+    service: "meta.services.evaluation_template_service:EvaluationTemplateService"
+    method: retire
+    arg_map:
+      template_id: "{id}"
+      actor: "{actor}"
+    success_message: "评估模板已停用"
+    description: "停用评估模板（active → retired）"
+    permission: evaluation_template:retire
+    governance: audit
+    idempotent: true
+    input_schema:
+      type: object
+      required: [id]
+      properties:
+        id: {type: integer}

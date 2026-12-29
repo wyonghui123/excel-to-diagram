@@ -842,6 +842,11 @@ class ApplicationBuilder:
             from meta.scripts.init_menu_permissions import init_menu_permissions
             init_menu_permissions(self._db_path)
             logger.info("[AppBuilder] Menu permissions initialized")
+        except ValueError:
+            # [SASS B4 2026-12-29] YAML 菜单声明与 system_menus 不一致为启动期
+            # 配置错误，必须 fail-fast（错误含 schema 文件名与菜单 code）
+            logger.error("[AppBuilder] init_menu_permissions declaration error")
+            raise
         except Exception as e:
             logger.error(f"[AppBuilder] init_menu_permissions failed: {e}")
         return self

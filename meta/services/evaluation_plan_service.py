@@ -58,6 +58,8 @@ ERROR_NO_SUBJECT = 'EVALUATION_PLAN_NO_SUBJECT'
 ERROR_SCOPE_EMPTY = 'EVALUATION_PLAN_SCOPE_EMPTY'
 ERROR_TRANSITION = 'EVALUATION_PLAN_TRANSITION_INVALID'
 ERROR_SUBJECT_NOT_FOUND = 'EVALUATION_PLAN_SUBJECT_NOT_FOUND'
+#: [SASS B4 2026-12-29] subject.object_type 非法（无法分派评估动作适配器）
+ERROR_SUBJECT_OBJECT_INVALID = 'EVALUATION_PLAN_SUBJECT_OBJECT_INVALID'
 
 
 class EvaluationPlanError(ValueError):
@@ -329,12 +331,24 @@ class EvaluationPlanService:
                            actor: Any = None,
                            reason: Optional[str] = None) -> Dict[str, Any]:
         rows = self.ds.query(
-            'SELECT id, plan_id, status FROM %s WHERE id = ?' % SUBJECT_TABLE,
-            [subject_id])
+            'SELECT id, plan_id, status, object_type FROM %s WHERE id = ?'
+            % SUBJECT_TABLE, [subject_id])
         if not rows:
             raise EvaluationPlanError(
                 ERROR_SUBJECT_NOT_FOUND, '计划对象 id=%s 不存在' % subject_id,
                 'id')
+        # [SASS B4 2026-12-29] 按 object_type 分派评估动作适配器；非法类型
+        # 返回明确领域错误而非未捕获异常（500）
+        from meta.services.evaluation_action_adapters import (
+            ActionAdapterError,
+            get_adapter,
+        )
+        object_type = rows[0].get('object_type')
+        try:
+            get_adapter(str(object_type or ''), self.ds)
+        except ActionAdapterError as exc:
+            raise EvaluationPlanError(
+                ERROR_SUBJECT_OBJECT_INVALID, str(exc), 'object_type') from exc
         extra: Dict[str, Any] = {'updated_by': actor}
         if action == 'skip':
             extra['skip_reason'] = reason

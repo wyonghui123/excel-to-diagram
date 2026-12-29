@@ -33,12 +33,8 @@ MIGRATIONS_DIR = os.path.join(REPO_ROOT, 'meta', 'migrations')
 INIT_MENU_SCRIPT = os.path.join(
     REPO_ROOT, 'meta', 'scripts', 'init_menu_permissions.py')
 
-#: [过渡白名单 B0] 3 条评估菜单尚未登记到 system_menus（B4 接线后清空）
-MENU_DECLARATION_ALLOWLIST = frozenset({
-    'evaluation-templates',
-    'evaluation-plans',
-    'evaluation-results',
-})
+#: [B4 已清空] 3 条评估菜单已登记到 system_menus
+MENU_DECLARATION_ALLOWLIST = frozenset()
 
 #: 本期需接线的 6 个带 transitions 的评估对象（SS-05 / D-SS-4）
 EVALUATION_ACTION_OBJECTS = (
@@ -50,8 +46,8 @@ EVALUATION_ACTION_OBJECTS = (
     'evaluation_action',
 )
 
-#: [过渡白名单 B0] 评估对象 action_runtime 尚未绑定（B4 接线后清空）
-EVALUATION_ACTION_RUNTIME_ALLOWLIST = frozenset(EVALUATION_ACTION_OBJECTS)
+#: [B4 已清空] 6 个评估对象已由 action_runtime 覆盖全部 transitions 动作
+EVALUATION_ACTION_RUNTIME_ALLOWLIST = frozenset()
 
 #: read_only 投影的声明写方：对象 id -> 模块路径 或 'PENDING'（仅过渡期允许）
 READONLY_DECLARED_WRITERS = {

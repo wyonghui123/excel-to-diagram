@@ -1923,6 +1923,8 @@ TEST_READY_FILES: Mapping[str, Tuple[str, ...]] = MappingProxyType({
         'meta/tests/service/test_person_contact_single_source.py',
         # [SASS B3 2026-12-29] 供应商默认委外地点守卫与读路径（D-SS-3）
         'meta/tests/service/test_vendor_default_site_guard.py',
+        # [SASS B4 2026-12-29] 评估域接线验收（SS-05 / D-SS-4）
+        'meta/tests/service/test_evaluation_wiring.py',
         'meta/tests/service/customer/test_customer_consignment_schema.py',
         # [P2 批 120] 待办池复判（test_app_db_routing 测试侧修复：平台库回落桩
         # 改打到 `meta.core.datasource.get_platform_data_source`，原模块级
@@ -17542,6 +17544,12 @@ SQLITE_ONLY_TESTS: Tuple[Dict[str, str], ...] = (
         'test': 'meta/tests/service/test_vendor_default_site_guard.py',
         'reason': '整文件以 crm_p0_support.new_connection / subcontract_fixtures（sqlite3 :memory: + shared.schema_subset）验证默认地点守卫、v711 视图边界与委外读路径（SQLite 专有夹具）',
         'removal_phase': 'P2/M3：改走 db fixture / make_ds 后移除',
+        'owner': 'test-infra',
+    },
+    {
+        'test': 'meta/tests/service/test_evaluation_wiring.py',
+        'reason': '整文件复制 SQLite schema 快照并以 sqlite3.connect 直连 + SQLiteAdapter 验证评估菜单/action_runtime/通用动作路径/非法 object_type/绩效消费（SQLite 专有夹具）',
+        'removal_phase': 'P2/M3：改走 db fixture / PG 适配后移除',
         'owner': 'test-infra',
     },
     {

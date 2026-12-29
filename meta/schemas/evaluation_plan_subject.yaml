@@ -241,3 +241,70 @@ category_config:
   update_permission: evaluation_plan_subject:update
   delete_permission: evaluation_plan_subject:delete
   owner_auto_permission: false
+
+# ── [SASS B4 2026-12-29] 动作运行期（SS-05 / D-SS-4）──
+#   经 evaluation_action_adapters.get_adapter(object_type, ds) 校验/分派；
+#   非法 object_type 由 transition_subject 转成领域错误 EVALUATION_PLAN_SUBJECT_OBJECT_INVALID
+action_runtime:
+  - action_ref: evaluation_plan_subject.score
+    service: "meta.services.evaluation_plan_service:EvaluationPlanService"
+    method: transition_subject
+    arg_map:
+      subject_id: "{id}"
+      action: "score"
+      actor: "{actor}"
+    success_message: "评估对象进入评分"
+    description: "开始评分（pending → scoring）"
+    permission: evaluation_plan_subject:score
+    governance: audit
+    idempotent: true
+    input_schema: &eval_subject_action_schema
+      type: object
+      required: [id]
+      properties:
+        id: {type: integer}
+  - action_ref: evaluation_plan_subject.submit
+    service: "meta.services.evaluation_plan_service:EvaluationPlanService"
+    method: transition_subject
+    arg_map:
+      subject_id: "{id}"
+      action: "submit"
+      actor: "{actor}"
+    success_message: "评估对象已提交"
+    description: "提交对象评分（scoring → submitted）"
+    permission: evaluation_plan_subject:submit
+    governance: audit
+    idempotent: true
+    input_schema: *eval_subject_action_schema
+  - action_ref: evaluation_plan_subject.complete
+    service: "meta.services.evaluation_plan_service:EvaluationPlanService"
+    method: transition_subject
+    arg_map:
+      subject_id: "{id}"
+      action: "complete"
+      actor: "{actor}"
+    success_message: "评估对象已完成"
+    description: "完成对象评估（submitted → completed）"
+    permission: evaluation_plan_subject:complete
+    governance: audit
+    idempotent: true
+    input_schema: *eval_subject_action_schema
+  - action_ref: evaluation_plan_subject.skip
+    service: "meta.services.evaluation_plan_service:EvaluationPlanService"
+    method: transition_subject
+    arg_map:
+      subject_id: "{id}"
+      action: "skip"
+      actor: "{actor}"
+      reason: "{params.reason}"
+    success_message: "评估对象已跳过"
+    description: "跳过评估对象（pending → skipped，需原因）"
+    permission: evaluation_plan_subject:skip
+    governance: audit
+    idempotent: true
+    input_schema:
+      type: object
+      required: [id, reason]
+      properties:
+        id: {type: integer}
+        reason: {type: string}
