@@ -34,7 +34,8 @@ CREATE TABLE type_definitions (
     name TEXT,
     level TEXT,
     scope_bo TEXT,
-    document_category TEXT
+    document_category TEXT,
+    tenant_id INTEGER NOT NULL DEFAULT 1
 );
 CREATE TABLE sales_orders (
     id INTEGER PRIMARY KEY,
@@ -44,7 +45,8 @@ CREATE TABLE sales_orders (
     refund_mode TEXT,
     org_id INTEGER,
     default_inventory_location_id INTEGER,
-    description TEXT
+    description TEXT,
+    tenant_id INTEGER NOT NULL DEFAULT 1
 );
 CREATE TABLE sales_order_lines (
     id INTEGER PRIMARY KEY,
@@ -56,20 +58,23 @@ CREATE TABLE sales_order_lines (
     qty_authorized REAL,
     status TEXT DEFAULT 'confirmed',
     plant_location_id INTEGER,
-    inventory_disposition TEXT
+    inventory_disposition TEXT,
+    tenant_id INTEGER NOT NULL DEFAULT 1
 );
 CREATE TABLE deliveries (
     id INTEGER PRIMARY KEY,
     order_id INTEGER,
     doc_type TEXT,
-    status TEXT DEFAULT 'open'
+    status TEXT DEFAULT 'open',
+    tenant_id INTEGER NOT NULL DEFAULT 1
 );
 CREATE TABLE delivery_lines (
     id INTEGER PRIMARY KEY,
     delivery_id INTEGER,
     order_line_id INTEGER,
     arrived_qty REAL DEFAULT 0,
-    rejected_qty REAL DEFAULT 0
+    rejected_qty REAL DEFAULT 0,
+    tenant_id INTEGER NOT NULL DEFAULT 1
 );
 """
 

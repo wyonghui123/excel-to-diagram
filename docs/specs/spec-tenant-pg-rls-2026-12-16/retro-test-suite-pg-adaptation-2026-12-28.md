@@ -28,7 +28,7 @@
 | 测试文件总数 | 1866 | `meta/tests/**/test_*.py` |
 | PG 白名单（`TEST_READY_FILES['pg']`） | **1753** | 登记口径 93.9%（1753/1866）、在范围 96.2%（1753/1823）；其中 367 文件含局部 sqlite-only 用例，10 个属豁免前缀 |
 | 有效实跑文件（白名单 − 整文件 skip 重叠） | **1628** | 实跑口径 87.2%（1628/1866）、在范围 89.3%（1628/1823） |
-| `SQLITE_ONLY_TESTS` | **2451** | 用例级登记（含迁移/文件直连/开发库依赖等）；其中整文件 151 条（125 条同时列入白名单用于 PG 下显式 skip、26 条仅登记不在白名单） |
+| `SQLITE_ONLY_TESTS` | **2421** | 用例级登记（含迁移/文件直连/开发库依赖等）；批 125 回收 33 条后（rebase 主线新增 3 条，2454 → 2421）；整文件约 151 条 |
 | `SQLITE_ONLY_SCAFFOLDS` | 18 | 脚手架级拒绝 |
 | 仅 sqlite-only 文件（整文件登记、不在白名单） | 26 | 文件级不在白名单，PG 侧全部 skip |
 | 豁免前缀文件 | 33 | e2e/performance/bo_action 共 43 个，减去已入白名单 10 个 |
@@ -61,7 +61,7 @@
 | P0（本次已执行） | 布尔改写表级 `discard` + 过期 schema 快照刷新 | 生产侧 `meta/core/sql_adapters.py`，附契约单测 |
 | P0（本次已执行） | 租户守卫 `'postgres'` 方言别名 | 生产侧 `meta/core/tenant_sql_guard.py`，附单测 |
 | P1 | 51 个 ★ 文件定性 | 已复判但均归因剔除（evaluation_plan 漂移 / schema 元模型漂移 / ON CONFLICT 不兼容 / 守卫分层漂移 / 开发库数据依赖 / 缺失脚本）；建议逐类开专项或正式标注「不纳入 PG 口径」，避免长期挂在待办池 |
-| P1 | `SQLITE_ONLY_TESTS` 2451 条债治理 | 按 `removal_phase` 聚合（迁移直连 / 文件系统模板库 / `:memory:` 手写 DDL / 开发库依赖），分批转 `make_ds` 或随对应模块退役 |
+| P1 | `SQLITE_ONLY_TESTS` 2421 条债治理 | 按 `removal_phase` 聚合（迁移直连 / 文件系统模板库 / `:memory:` 手写 DDL / 开发库依赖），分批转 `make_ds` 或随对应模块退役；2026-12-29 批 125 已回收 33 条（主线 2454 → 2421），剩余见 §10 |
 | P2 | CI 扩面 | `backend-pg` 目前仅跑 5 个核心文件；白名单 1753 文件未在 CI 常态回归，建议按目录抽样或夜间全量（`--sqlite-patterns` 已在 CI lint 全量/增量 job 启用，见 §9） |
 | P2 | 批 122 `doc_flow_lookup` 测试侧绕回 | 生产修复落地后，可将 `test_rule_package_delivery_service.py` 中「查列值判定」恢复为原 `is_active = 0` 断言（需在 PG 终验通过后） |
 | P3 | 复用测试替身漂移清理 | `test_db_support.py::_AdapterCompatConnection._pg_bool_column_names` 仍为独立全局实现（无表级判定），后续按需收敛到 adapter 单点 |
@@ -157,3 +157,32 @@ PG 适配在文件级按两套口径报告：登记口径 93.9%（1753/1866，�
 - **CI lint 缺口 N-1 关闭**：`.github/workflows/lint.yml` 的 `test-asset-lint`（全量 ratchet）与 `test-asset-lint-changed`（PR changed medium）均补 `--sqlite-patterns`；本地全量 `--fail-on high --sqlite-patterns` 实测 exit 0（存量冻结，只降不升）。
 - **统计口径修正**：覆盖率改为「登记 / 实跑」双口径（见 §2），避免把 125 个整文件 skip 文件算作 PG 实跑覆盖。
 - **全量登记门禁补齐（批 124，2026-12-29 追加）**：`lint_tests.py` 的 `unregistered-new-test` 原仅 `--changed` 生效，CI push 全量 job 查不到；现全量模式同样校验全部测试文件，87 个存量未登记文件按 ratchet 冻结进 `meta/tests/lint_baseline.json`。验证：未登记探针文件 `--changed HEAD` 被拦（exit 1）；全量 `--fail-on high --sqlite-patterns` exit 0（high=89 均 ≤ 基线），`--changed dec8bba9` exit 0（high=0/medium=13/low=17）。
+
+---
+
+## 10. SQLite-only 债审计产出的缺陷与长期项（2026-12-29，批 125）
+
+> 批 125 从 `SQLITE_ONLY_TESTS` 回收 33 条（主线 2454 → 2421；旧基线 2451 → 2418）。下列无法在用例层回收的项，按「生产 SQLite 文件直连缺陷」与「迁移入口仅接受 sqlite 文件路径（长期 providerize）」登记，不新建文档。
+
+### 10.1 生产 SQLite 文件直连依赖（缺陷台账，按优先级跟进）
+
+| 项 | 位置 | 现状 / 风险 | 建议收口方向 |
+|---|---|---|---|
+| TokenBlacklistService 文件分支 | `meta/services/token_blacklist_service.py`（`meta/token_blacklist.db`） | 批 51 已为 PG 平台库加数据源分支，但 SQLite 文件路径与建表逻辑仍保留；双后端行为需保持一致 | 统一经 `get_platform_data_source()`，文件分支仅限 SQLite profile；补 PG 回归 |
+| RuntimeDimensionResolver | `meta/core/` 运行期维度解析（`meta/architecture.db`） | 仍按默认平台库文件路径解析（SQLite fallback），PG 运行期依赖测试重定向钩子/禁止驱动守卫兜底 | 改 `get_platform_data_source()`；禁止硬编码 `architecture.db` 路径 |
+| 审计哈希链 | `meta/core/audit_hash.py` | 直连 SQLite 平台库（文件锁/工具脚本假设），PG 测试走守卫/重定向；跨库审计链校验尚未后端无关化 | 抽象 `audit_logs` 访问层，哈希链校验走统一数据源 |
+| 静态守卫 / 脚本工具 | `ssot_lint`、`execute_parity`、菜单可达性脚本（`meta/scripts/*`、`meta/tools/*`） | 以 SQLite 文件路径或 `sqlite3` 直读 `meta/architecture.db` 为默认；PG 部署下运维/守卫脚本不可直接复用 | 脚本入口探测运行时后端；文件路径仅作显式 `--db sqlite` 参数 |
+| 遗留迁移文件契约 | `meta/migrations/v135/v143/v215/v225/v4xx/v5xx/v6xx/v7xx` 等 | 仍以 `migrate(db_path)` / `verify(db_path)` 接收 SQLite 文件路径；批 125 已为 v717 提供 `migrate_pg(data_source)`，存量并非全部有 PG 路径 | 新迁移强制双入口（`migrate` SQLite + `migrate_pg` PG）；存量按 `removal_phase` 分批补 `migrate_pg` 或标注仅历史库回放 |
+| 运维端点（已显式化） | `meta/api/database_api.py`、`meta/api/db_admin_api.py` | 批 125 已加 PG 方言分支：`reindex` 走 `REINDEX TABLE`；`vacuum?mode=force` / `integrity-check` / `wal-checkpoint` / `db.backup` / `db.recover` 在非 SQLite 后端返回 **501 + 工具指引**。PG 等价运维能力（VACUUM/pg_dump/pg_restore/pg_amcheck）仍待接入 | 按 `db_ops` provider 能力实现 PG 运维动作，前端/脚本按 501 提示切换原生工具 |
+
+### 10.2 仅接受 sqlite 文件路径的迁移测试（长期 providerize，保留 skip）
+
+| 项 | 位置 | 保留原因 | 长期方案 |
+|---|---|---|---|
+| `test_v596_verify_passes` | `meta/tests/performance/test_performance_metadata_contract.py`（`SQLITE_ONLY_TESTS`） | 直接调用 `v596.verify(sqlite_path)` 校验 SQLite 迁移库文件，迁移入口仅接受文件路径 | 迁移 runner 提供后端无关 `verify` 入口（PG 走 data_source/连接），用例改走统一入口后移除登记 |
+| `migrate(db_path)` / `verify(db_path)` 契约类用例 | 各迁移幂等/回滚矩阵文件（`SQLITE_ONLY_TESTS` 中 `removal_phase` 指向迁移直连的条目） | 旧迁移只实现 SQLite 文件路径接口，PG 侧无等价 `verify` | 按批补 `migrate_pg(data_source)` / `verify_pg(ds)` 协议，测试按后端分派；无法后端无关的随迁移退役 |
+
+### 10.3 批 125 已落地（不在台账内，供追溯）
+
+- 回收 33 条用例：10 条 stale（5 CHECK、reservation closed、v2 权限、permission_set、export enum×2）+ 7 条 `source_line_id` 类型修复 + 16 条适配（export pagination、menu create、task_group 视图夹具、rule_hold 索引断言、database_api 5、p0 post_operations 5、db_admin 2）；主线 rebase 后 `excluded_tests` 2454 → 2421，`backend_manifest_baseline.json` 追加 SASS B2/B3/B4 新增 3 条整文件登记（count 2451 → 2454），迁移改号 `v717`（避让主线 v713 与在途 v716 税务迁移）；
+- 生产修复见 [plan-full-suite-pg-adaptation-2026-12-18.md](./plan-full-suite-pg-adaptation-2026-12-18.md) 批 125 记录。

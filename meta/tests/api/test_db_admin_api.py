@@ -35,8 +35,13 @@ class TestDBAdminAPI:
         assert body.get('success') is False
 
     def test_db_backup_creates_file(self, api_client, admin_headers):
-        """POST /db.backup 立即备份"""
+        """POST /db.backup 立即备份（PG 显式 501：sqlite3 直连备份仅支持文件库）"""
+        from meta.tests.test_db_support import current_backend
         resp = api_client.post('/api/v2/action/db.backup', json={}, headers=admin_headers)
+        if current_backend() != 'sqlite':
+            assert resp.status_code == 501, resp.get_data(as_text=True)
+            assert 'SQLite' in (resp.get_json() or {}).get('message', '')
+            return
         assert resp.status_code == 200
         body = resp.get_json()
         assert body.get('success') is True
@@ -62,7 +67,16 @@ class TestDBAdminAPI:
         assert 'backup_filename' in body.get('message', '')
 
     def test_db_recover_dry_run(self, api_client, admin_headers):
-        """POST /db.recover?dry_run=true 不实际恢复"""
+        """POST /db.recover?dry_run=true 不实际恢复（PG 显式 501）"""
+        from meta.tests.test_db_support import current_backend
+        if current_backend() != 'sqlite':
+            resp = api_client.post(
+                '/api/v2/action/db.recover',
+                json={'backup_filename': 'dummy.db', 'dry_run': True},
+                headers=admin_headers,
+            )
+            assert resp.status_code == 501, resp.get_data(as_text=True)
+            return
         # 先创建一个备份
         backup_resp = api_client.post('/api/v2/action/db.backup', json={}, headers=admin_headers)
         if backup_resp.status_code != 200:

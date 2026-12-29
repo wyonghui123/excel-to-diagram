@@ -73,7 +73,17 @@ class TestExportPagination:
                     wb = load_workbook(file_path, read_only=True)
                     if '领域' in wb.sheetnames:
                         ws = wb['领域']
-                        row_count = ws.max_row - 1
+                        # 操作模式列（首列）在模板占位行有默认值，判数据行需排除该列
+                        header = next(ws.iter_rows(
+                            min_row=1, max_row=1, values_only=True))
+                        skip_first = bool(header and header[0] == '操作模式')
+                        rows = []
+                        for r in ws.iter_rows(min_row=2, values_only=True):
+                            vals = r[1:] if skip_first else r
+                            if any(v is not None and str(v).strip() != ''
+                                   for v in vals):
+                                rows.append(r)
+                        row_count = len(rows)
                         assert row_count <= 2, \
                             f"当前页导出(page_size=2)应该只导出2条数据，实际导出 {row_count} 条"
                     wb.close()

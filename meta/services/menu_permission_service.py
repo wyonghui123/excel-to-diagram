@@ -371,15 +371,17 @@ class MenuPermissionService:
                 menu_data['menu_name'],
                 menu_data['menu_path'],
                 required_perms,
-                1 if menu_data.get('required_any_permission', False) else 0,
+                bool(menu_data.get('required_any_permission', False)),
                 menu_data.get('parent_menu'),
                 menu_data.get('icon'),
                 menu_data.get('sort_order', 0),
-                1 if menu_data.get('is_active', True) else 0,
+                bool(menu_data.get('is_active', True)),
                 data_hint
             ])
             
-            return cursor.lastrowid
+            # menu_permissions 主键为 menu_code（无自增 id 列）：PG 下 cursor.lastrowid
+            # 为 None，统一返回业务主键，双后端契约一致
+            return menu_data['menu_code']
         except Exception as e:
             print(f"[MenuPermService] 添加菜单权限失败: {e}")
             return None
@@ -412,11 +414,11 @@ class MenuPermissionService:
                 menu_data.get('menu_name'),
                 menu_data.get('menu_path'),
                 required_perms,
-                1 if menu_data.get('required_any_permission', False) else 0,
+                bool(menu_data.get('required_any_permission', False)),
                 menu_data.get('parent_menu'),
                 menu_data.get('icon'),
                 menu_data.get('sort_order', 0),
-                1 if menu_data.get('is_active', True) else 0,
+                bool(menu_data.get('is_active', True)),
                 data_hint,
                 menu_code
             ])

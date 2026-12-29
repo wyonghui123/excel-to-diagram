@@ -93,7 +93,7 @@ class ReceiptReversePrepareMixin:
                 return True
             rows = tenant_scoped_query(self.ds, 
                 'SELECT 1 FROM inventory_transactions t '
-                'JOIN receipt_lines l ON l.id = t.source_line_id '
+                'JOIN receipt_lines l ON CAST(l.id AS TEXT) = CAST(t.source_line_id AS TEXT) '
                 'JOIN receipts r ON r.id = l.receipt_id '
                 "WHERE l.source_line_id = ? "
                 "AND t.source_event_key = 'receipt:' || r.id || ':post' "

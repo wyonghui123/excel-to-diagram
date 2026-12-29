@@ -4597,7 +4597,7 @@ CREATE TABLE IF NOT EXISTS inventory_transactions (
     custodian_party_id INTEGER NOT NULL DEFAULT 0,
     source_doc_type VARCHAR(50) NOT NULL,
     source_doc_id VARCHAR(200) NOT NULL,
-    source_line_id INTEGER NOT NULL,
+    source_line_id VARCHAR(200) NOT NULL,
     source_event_key VARCHAR(200) NOT NULL,
     transfer_group_id VARCHAR(64),
     reversal_of_transaction_id INTEGER,

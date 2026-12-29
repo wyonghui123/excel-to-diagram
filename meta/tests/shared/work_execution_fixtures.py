@@ -263,6 +263,13 @@ def add_progress_views(conn):
     """按 v372 迁移原文建两个读时视图（AC-08 测试用）。"""
     from meta.migrations.v372__work_execution_progress_views import (
         GROUP_DDL, WAVE_DDL)
+    # WAVE_DDL 依赖 waves / wave_lines 及预留表 wave_line_id 列（PG 建视图时校验）
+    create_tables(conn, ['task_groups', 'waves', 'wave_lines'])
+    columns = [row[1] for row in conn.execute(
+        'PRAGMA table_info(inventory_reservations)')]
+    if 'wave_line_id' not in columns:
+        conn.execute('ALTER TABLE inventory_reservations '
+                     'ADD COLUMN wave_line_id INTEGER')
     conn.execute(GROUP_DDL)
     conn.execute(WAVE_DDL)
     conn.commit()

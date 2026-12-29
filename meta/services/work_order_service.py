@@ -3075,7 +3075,7 @@ def component_issue_qty_stream(ds, parent_ids
         'ON o.id = t.reversal_of_transaction_id '
         'JOIN inventory_transaction_types ty '
         'ON ty.id = COALESCE(o.transaction_type_id, t.transaction_type_id) '
-        'JOIN inventory_issue_lines il ON il.id = t.source_line_id '
+        'JOIN inventory_issue_lines il ON CAST(il.id AS TEXT) = CAST(t.source_line_id AS TEXT) '
         'WHERE il.component_id IN ({marks}) '
         "AND ty.code = '{issue}' "
         "AND COALESCE(o.source_doc_type, t.source_doc_type) = ? "

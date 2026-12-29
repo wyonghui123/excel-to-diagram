@@ -176,6 +176,8 @@ def ensure_tenant_columns(conn, tables):
 _DDL_OVERRIDES = (
     (TX_TABLE, 'source_doc_id INTEGER NOT NULL',
      'source_doc_id VARCHAR(200) NOT NULL'),
+    (TX_TABLE, 'source_line_id INTEGER NOT NULL',
+     'source_line_id VARCHAR(200) NOT NULL'),
 )
 
 

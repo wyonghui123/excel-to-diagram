@@ -2179,48 +2179,6 @@ SQLITE_ONLY_TESTS: Tuple[Dict[str, str], ...] = (
         'owner': 'test-infra',
     },
     {
-        'test': ('meta/tests/service/permission/test_permission_set.py'
-                 '::TestP13T4UIPermissionSetAPI::test_api_list_permission_sets'),
-        'reason': '用例经 create_app() 走 API 栈，PG 测试命名空间需先绑定用例数据源（计划 D-2）',
-        'removal_phase': 'P2/M3：create_app 测试绑定改造后移除',
-        'owner': 'test-infra',
-    },
-    {
-        'test': ('meta/tests/service/wave/test_wave_allocation_service.py'
-                 '::test_invalid_allocation_mode_rejected_by_db_check'),
-        'reason': '断言 SQLite schema 快照的 allocation_mode CHECK 约束；PG 快照以 VARCHAR 表达枚举，无 CHECK',
-        'removal_phase': 'P2/M3：PG 快照补 CHECK 或用例按后端断言后移除',
-        'owner': 'test-infra',
-    },
-    {
-        'test': ('meta/tests/service/non/test_non_move_execution.py'
-                 '::test_acceptance_results_mirror_db_check'),
-        'reason': '断言 SQLite schema 快照的 commission_result CHECK 约束；PG 快照以 VARCHAR 表达枚举，无 CHECK',
-        'removal_phase': 'P2/M3：PG 快照补 CHECK 或用例按后端断言后移除',
-        'owner': 'test-infra',
-    },
-    {
-        'test': ('meta/tests/service/work/test_work_execution_service.py'
-                 '::test_unknown_kind_rejected_by_enum'),
-        'reason': '断言 SQLite schema 快照的 task_kind CHECK 约束；PG 快照以 VARCHAR 表达枚举，无 CHECK',
-        'removal_phase': 'P2/M3：PG 快照补 CHECK 或用例按后端断言后移除',
-        'owner': 'test-infra',
-    },
-    {
-        'test': ('meta/tests/service/position/test_position_master_data.py'
-                 '::test_job_family_code_unique_and_status_enum'),
-        'reason': '断言 SQLite schema 快照的 status CHECK 约束；PG 快照以 VARCHAR 表达枚举，无 CHECK',
-        'removal_phase': 'P2/M3：PG 快照补 CHECK 或用例按后端断言后移除',
-        'owner': 'test-infra',
-    },
-    {
-        'test': ('meta/tests/service/position/test_position_master_data.py'
-                 '::test_position_defaults_and_enum_checks'),
-        'reason': '断言 SQLite schema 快照的 hiring_status CHECK 约束；PG 快照以 VARCHAR 表达枚举，无 CHECK',
-        'removal_phase': 'P2/M3：PG 快照补 CHECK 或用例按后端断言后移除',
-        'owner': 'test-infra',
-    },
-    {
         'test': ('meta/tests/unit/test_runtime_resolver_v101.py'
                  '::TestRuntimeResolverUpward::test_T2_version_direct'),
         'reason': '生产 RuntimeDimensionResolver._get_role_dim_scopes 经 safe_connect 直连 meta/architecture.db（SQLite 文件）',
@@ -2317,13 +2275,6 @@ SQLITE_ONLY_TESTS: Tuple[Dict[str, str], ...] = (
         'owner': 'test-infra',
     },
     {
-        'test': ('meta/tests/service/rule/test_rule_hold_service.py'
-                 '::test_active_query_uses_partial_index_not_scan'),
-        'reason': '用例使用 EXPLAIN QUERY PLAN 校验 SQLite 部分索引命中计划',
-        'removal_phase': 'P2/M3：改走后端无关执行计划断言后移除',
-        'owner': 'test-infra',
-    },
-    {
         'test': ('meta/tests/omni/test_omni_member_m1_metadata_contract.py'
                  '::test_migration_idempotent_verify_trigger_and_unique_index'),
         'reason': '用例自建 SQLite 文件并调用 v595.migrate/verify(db_path)（SQLite 专有迁移入口）',
@@ -2400,124 +2351,12 @@ SQLITE_ONLY_TESTS: Tuple[Dict[str, str], ...] = (
         'removal_phase': 'P2/M3：SubflowTemplateStore 改数据源注入后移除',
         'owner': 'test-infra',
     },
-    {
-        'test': ('meta/tests/api/test_db_admin_api.py'
-                 '::TestDBAdminAPI::test_db_backup_creates_file'),
-        'reason': 'db.backup 端点对 SQLite 数据文件执行文件级备份（sqlite3 直连），PG 后端无文件级备份语义',
-        'removal_phase': 'P2/M3：db_admin_api 备份/恢复实现 PG 分支后移除',
-        'owner': 'test-infra',
-    },
-    {
-        'test': ('meta/tests/api/test_db_admin_api.py'
-                 '::TestDBAdminAPI::test_db_recover_dry_run'),
-        'reason': 'db.recover 端点对 SQLite 备份文件做 dry_run 校验（sqlite3 直连），PG 后端无文件级恢复语义',
-        'removal_phase': 'P2/M3：db_admin_api 备份/恢复实现 PG 分支后移除',
-        'owner': 'test-infra',
-    },
     # P2 第六十一批 sqlite-only 登记（11）
-    {
-        'test': ('meta/tests/api/test_menu_permission_api.py'
-                 '::TestMenuPermissionAPI::test_create_then_update_then_delete_menu'),
-        'reason': '菜单权限 CRUD 依赖 SQLite base_test 菜单种子（PG 种子未初始化 menus/menu_permissions）',
-        'removal_phase': 'P2/M3：菜单种子纳入 PG 会话种子对齐后移除',
-        'owner': 'test-infra',
-    },
-    {
-        'test': ('meta/tests/service/serial/test_serial_adjustment_count_posting.py'
-                 '::test_status_transfer_changes_quality_only'),
-        'reason': '用例以字符串 source_line_id（1:out）写入 PG INTEGER 列（SQLite 动态类型容忍）',
-        'removal_phase': 'P2/M3：schema 类型漂移收敛或改用整型标识后移除',
-        'owner': 'test-infra',
-    },
-    {
-        'test': ('meta/tests/service/sales/test_sales_return_lifecycle.py'
-                 '::test_post_partial_restock_and_scrap'),
-        'reason': '用例以字符串 source_line_id（201:1）写入 PG INTEGER 列（SQLite 动态类型容忍）',
-        'removal_phase': 'P2/M3：schema 类型漂移收敛或改用整型标识后移除',
-        'owner': 'test-infra',
-    },
-    {
-        'test': ('meta/tests/service/sales/test_sales_return_lifecycle.py'
-                 '::test_post_is_idempotent_per_event_key'),
-        'reason': '用例以字符串 source_line_id（201:1）写入 PG INTEGER 列（SQLite 动态类型容忍）',
-        'removal_phase': 'P2/M3：schema 类型漂移收敛或改用整型标识后移除',
-        'owner': 'test-infra',
-    },
-    {
-        'test': ('meta/tests/service/sales/test_sales_return_lifecycle.py'
-                 '::test_post_return_to_customer_is_net_zero_and_counted'),
-        'reason': '用例以字符串 source_line_id（201:1）写入 PG INTEGER 列（SQLite 动态类型容忍）',
-        'removal_phase': 'P2/M3：schema 类型漂移收敛或改用整型标识后移除',
-        'owner': 'test-infra',
-    },
-    {
-        'test': ('meta/tests/service/sales/test_sales_return_lifecycle.py'
-                 '::test_post_repair_moves_to_blocked'),
-        'reason': '用例以字符串 source_line_id（201:1）写入 PG INTEGER 列（SQLite 动态类型容忍）',
-        'removal_phase': 'P2/M3：schema 类型漂移收敛或改用整型标识后移除',
-        'owner': 'test-infra',
-    },
-    {
-        'test': ('meta/tests/service/task/test_task_group_service.py'
-                 '::test_close_does_not_complete_tasks'),
-        'reason': '用例建视图引用不存在的 waves 表（SQLite 延迟解析容忍、PG 严格校验）',
-        'removal_phase': 'P2/M3：用例视图改引用真实表后移除',
-        'owner': 'test-infra',
-    },
-    {
-        'test': ('meta/tests/service/inventory/test_inventory_adjustment_service.py'
-                 '::test_status_transfer_posts_pair_and_keeps_batch_quality_status'),
-        'reason': '用例以字符串 source_line_id（1:out）写入 PG INTEGER 列（SQLite 动态类型容忍）',
-        'removal_phase': 'P2/M3：schema 类型漂移收敛或改用整型标识后移除',
-        'owner': 'test-infra',
-    },
-    {
-        'test': ('meta/tests/service/inventory/test_inventory_adjustment_service.py'
-                 '::test_status_transfer_from_blocked_bucket_allows_blocked_batch'),
-        'reason': '用例以字符串 source_line_id（1:out）写入 PG INTEGER 列（SQLite 动态类型容忍）',
-        'removal_phase': 'P2/M3：schema 类型漂移收敛或改用整型标识后移除',
-        'owner': 'test-infra',
-    },
     {
         'test': ('meta/tests/service/structured/test_structured_logger_integration.py'
                  '::test_structured_logger_log_business'),
         'reason': '用例触发生产 audit_hash.py 直连 meta/architecture.db（sqlite3），PG profile 禁止驱动守卫拦截',
         'removal_phase': 'P2/M3：audit_hash 改走当前后端数据源后移除',
-        'owner': 'test-infra',
-    },
-    {
-        'test': ('meta/tests/service/reservation/test_reservation_single_writer.py'
-                 '::test_closed_reservation_allows_qty_fix_but_stays_closed'),
-        'reason': 'inventory_reservations PG CHECK 约束未含 closed 状态（SQLite 无该约束）',
-        'removal_phase': 'P2/M3：reservation 状态枚举与 CHECK 约束对齐后移除',
-        'owner': 'test-infra',
-    },
-    {
-        'test': ('meta/tests/api/test_v2_api_permissions.py'
-                 '::TestV2APIPermissions::test_09_permission_role_association'),
-        'reason': '关联列表端点返回目标实体字段而非 target_id（SQLite 下该用例因角色创建失败未进入关联分支）',
-        'removal_phase': 'P2/M3：关联列表响应契约统一为含 target_id 后移除',
-        'owner': 'test-infra',
-    },
-    {
-        'test': ('meta/tests/import_export/test_export_pagination_and_options.py'
-                 '::TestExportPagination::test_current_page_export_respects_page_size'),
-        'reason': '用例断言导出 ≤2 行依赖 SQLite base_test 仅 1 条 domain（PG 种子 5 条 domain）',
-        'removal_phase': 'P2/M3：用例改为自建数据或按实际种子行数断言后移除',
-        'owner': 'test-infra',
-    },
-    {
-        'test': ('meta/tests/import_export/test_export_pagination_and_options.py'
-                 '::TestEnumDropdownFix::test_relationship_export_has_enum_dropdown'),
-        'reason': 'PG 会话种子下 relationship.relation_type 导出列未生成 enum 下拉（元数据枚举来源差异）',
-        'removal_phase': 'P2/M3：枚举下拉元数据来源后端无关化后移除',
-        'owner': 'test-infra',
-    },
-    {
-        'test': ('meta/tests/import_export/test_export_pagination_and_options.py'
-                 '::TestEnumDropdownFix::test_relationship_template_has_enum_dropdown'),
-        'reason': 'PG 会话种子下 relationship.relation_type 导入模板列未生成 enum 下拉（元数据枚举来源差异）',
-        'removal_phase': 'P2/M3：枚举下拉元数据来源后端无关化后移除',
         'owner': 'test-infra',
     },
     {
@@ -16351,66 +16190,6 @@ SQLITE_ONLY_TESTS: Tuple[Dict[str, str], ...] = (
         'test': 'meta/tests/service/org/test_org_role_assignment.py::OrgSecurityMappingHelperTest::test_mapping_helper_and_missing_mapping_error',
         'reason': '用例夹具自建 sqlite3 连接/SQLiteAdapter（setup/teardown 阶段，测试写法 SQLite 专有），PG 模式守卫拒绝',
         'removal_phase': 'P2/M3：改走 db fixture / make_ds 后移除',
-        'owner': 'test-infra',
-    },
-    {
-        'test': 'meta/tests/api/test_database_api.py::TestDatabaseAPI::test_vacuum_force_mode',
-        'reason': '端点执行 SQLite PRAGMA incremental_vacuum（PG 不支持 PRAGMA），属 SQLite 专属运维端点',
-        'removal_phase': 'P2/M4：database_api 运维端点按方言分流后移除',
-        'owner': 'test-infra',
-    },
-    {
-        'test': 'meta/tests/api/test_database_api.py::TestDatabaseAPI::test_analyze_admin_runs',
-        'reason': 'PG 整库 ANALYZE 超 statement_timeout(15s)，端点未按方言限定分析范围（SQLite 语义用例）',
-        'removal_phase': 'P2/M4：database_api 运维端点按方言分流后移除',
-        'owner': 'test-infra',
-    },
-    {
-        'test': 'meta/tests/api/test_database_api.py::TestDatabaseAPI::test_integrity_check_admin',
-        'reason': '端点执行 SQLite PRAGMA integrity_check（PG 不支持 PRAGMA），属 SQLite 专属运维端点',
-        'removal_phase': 'P2/M4：database_api 运维端点按方言分流后移除',
-        'owner': 'test-infra',
-    },
-    {
-        'test': 'meta/tests/api/test_database_api.py::TestDatabaseAPI::test_wal_checkpoint_valid_modes',
-        'reason': '端点依赖 SQLite WAL checkpoint（PostgreSQLAdapter 无 checkpoint 能力），属 SQLite 专属运维端点',
-        'removal_phase': 'P2/M4：database_api 运维端点按方言分流后移除',
-        'owner': 'test-infra',
-    },
-    {
-        'test': 'meta/tests/api/test_database_api.py::TestDatabaseAPI::test_reindex_admin',
-        'reason': '端点按表执行 SQLite REINDEX <table>（PG 语法/语义不同），属 SQLite 专属运维端点',
-        'removal_phase': 'P2/M4：database_api 运维端点按方言分流后移除',
-        'owner': 'test-infra',
-    },
-    {
-        'test': 'meta/tests/_consolidated/test_p0_other_domains.py::TestDatabaseAPI::test_post_operations[vacuum]',
-        'reason': '端点执行 SQLite VACUUM/PRAGMA 运维语句（PG 语法/语义不同），属 SQLite 专属运维端点',
-        'removal_phase': 'P2/M4：database_api 运维端点按方言分流后移除',
-        'owner': 'test-infra',
-    },
-    {
-        'test': 'meta/tests/_consolidated/test_p0_other_domains.py::TestDatabaseAPI::test_post_operations[analyze]',
-        'reason': '端点执行 SQLite ANALYZE 运维语句（PG 语法/语义不同），属 SQLite 专属运维端点',
-        'removal_phase': 'P2/M4：database_api 运维端点按方言分流后移除',
-        'owner': 'test-infra',
-    },
-    {
-        'test': 'meta/tests/_consolidated/test_p0_other_domains.py::TestDatabaseAPI::test_post_operations[integrity_check]',
-        'reason': '端点执行 SQLite PRAGMA integrity_check（PG 不支持 PRAGMA），属 SQLite 专属运维端点',
-        'removal_phase': 'P2/M4：database_api 运维端点按方言分流后移除',
-        'owner': 'test-infra',
-    },
-    {
-        'test': 'meta/tests/_consolidated/test_p0_other_domains.py::TestDatabaseAPI::test_post_operations[reindex]',
-        'reason': '端点执行 SQLite REINDEX 运维语句（PG 语法/语义不同），属 SQLite 专属运维端点',
-        'removal_phase': 'P2/M4：database_api 运维端点按方言分流后移除',
-        'owner': 'test-infra',
-    },
-    {
-        'test': 'meta/tests/_consolidated/test_p0_other_domains.py::TestDatabaseAPI::test_post_operations[wal_checkpoint]',
-        'reason': '端点依赖 SQLite WAL checkpoint（PostgreSQLAdapter 无 checkpoint 能力），属 SQLite 专属运维端点',
-        'removal_phase': 'P2/M4：database_api 运维端点按方言分流后移除',
         'owner': 'test-infra',
     },
     {

@@ -381,10 +381,11 @@ fields:
 
   - id: source_line_id
     name: 来源行
-    type: integer
+    type: string
     db_column: source_line_id
     required: true
-    description: 来源单据行主键；与 source_event_key 组成幂等键
+    max_length: 200
+    description: 来源单据行主键（多态引用：单据行主键或复合键如 '1:out'，统一按字符串存）；与 source_event_key 组成幂等键
     semantics:
       meaning: 来源行引用
 

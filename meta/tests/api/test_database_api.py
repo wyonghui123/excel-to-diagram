@@ -91,8 +91,13 @@ class TestDatabaseAPI:
         assert 'recommendation' in data
 
     def test_vacuum_force_mode(self, api_client, admin_headers):
-        """POST /vacuum?mode=force 真正执行 VACUUM"""
+        """POST /vacuum?mode=force 真正执行 VACUUM（PG 显式 501 不支持 incremental_vacuum）"""
+        from meta.tests.test_db_support import current_backend
         resp = api_client.post(f'{DB_URL}/vacuum?mode=force', headers=admin_headers)
+        if current_backend() != 'sqlite':
+            assert resp.status_code == 501
+            assert 'SQLite' in (resp.get_json() or {}).get('error', '')
+            return
         assert resp.status_code == 200
         body = resp.get_json()
         data = body['data']
@@ -119,8 +124,13 @@ class TestDatabaseAPI:
         assert data['status'] == 'completed'
 
     def test_integrity_check_admin(self, api_client, admin_headers):
-        """POST /integrity-check admin → PRAGMA integrity_check"""
+        """POST /integrity-check admin → SQLite 走 PRAGMA，PG 显式 501"""
+        from meta.tests.test_db_support import current_backend
         resp = api_client.post(f'{DB_URL}/integrity-check', headers=admin_headers)
+        if current_backend() != 'sqlite':
+            assert resp.status_code == 501
+            assert 'SQLite' in (resp.get_json() or {}).get('error', '')
+            return
         assert resp.status_code == 200
         body = resp.get_json()
         data = body['data']
@@ -136,12 +146,16 @@ class TestDatabaseAPI:
         assert resp.status_code == 400
 
     def test_wal_checkpoint_valid_modes(self, api_client, admin_headers):
-        """POST /wal-checkpoint mode ∈ {PASSIVE, TRUNCATE, RESTART, FULL}"""
+        """POST /wal-checkpoint mode ∈ {PASSIVE, TRUNCATE, RESTART, FULL}（PG 显式 501）"""
+        from meta.tests.test_db_support import current_backend
         for mode in ('PASSIVE', 'TRUNCATE', 'RESTART', 'FULL'):
             resp = api_client.post(
                 f'{DB_URL}/wal-checkpoint?mode={mode}',
                 headers=admin_headers,
             )
+            if current_backend() != 'sqlite':
+                assert resp.status_code == 501, f"mode={mode}: {resp.get_data(as_text=True)}"
+                continue
             assert resp.status_code == 200, f"mode={mode} failed: {resp.get_data(as_text=True)}"
             body = resp.get_json()
             assert 'data' in body

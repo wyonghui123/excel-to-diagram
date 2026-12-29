@@ -50,6 +50,11 @@ def _get_data_source():
     return _data_source
 
 
+def _is_sqlite_dialect(ds):
+    dialect = str(getattr(ds, 'dialect', 'sqlite') or 'sqlite').lower()
+    return dialect in ('sqlite', 'sqlite3')
+
+
 @database_bp.route('/health', methods=['GET'])
 @login_required
 def database_health():
@@ -125,6 +130,11 @@ def database_vacuum():
             "recommendation": "VACUUM recommended" if free_ratio > 30 else "No action needed"
         }})
     if mode == 'force':
+        if not _is_sqlite_dialect(ds):
+            return jsonify({
+                "error": "INCREMENTAL_VACUUM 仅支持 SQLite；"
+                         "当前后端请使用 VACUUM / pg_repack 等数据库原生维护工具"
+            }), 501
         try:
             ds.execute("PRAGMA incremental_vacuum")
             return jsonify({"data": {"action": "INCREMENTAL_VACUUM", "status": "completed"}})
@@ -140,7 +150,14 @@ def database_analyze():
         return jsonify({"error": "您没有执行此操作的权限，需要管理员权限"}), 403
     ds = _get_data_source()
     try:
-        ds.execute("ANALYZE")
+        if _is_sqlite_dialect(ds):
+            ds.execute("ANALYZE")
+        else:
+            # PG: 无表名 ANALYZE 会扫描全库（含系统目录），表多时触发锁溢出；
+            # 改为逐表 ANALYZE（仅当前 search_path 可见表）
+            for table in ds.list_tables():
+                safe = str(table).replace('"', '""')
+                ds.execute('ANALYZE "{0}"'.format(safe))
         return jsonify({"data": {"action": "ANALYZE", "status": "completed"}})
     except Exception as e:
         return jsonify({"error": str(e)}), 500
@@ -152,6 +169,11 @@ def database_integrity_check():
     if not is_admin():
         return jsonify({"error": "您没有执行此操作的权限，需要管理员权限"}), 403
     ds = _get_data_source()
+    if not _is_sqlite_dialect(ds):
+        return jsonify({
+            "error": "integrity-check 仅支持 SQLite（PRAGMA integrity_check）；"
+                     "当前后端请使用 pg_amcheck / pg_verify_checksums 等外部工具"
+        }), 501
     try:
         result = ds.query("PRAGMA integrity_check")
         return jsonify({"data": {"action": "integrity_check", "result": result}})
@@ -169,6 +191,11 @@ def database_wal_checkpoint():
     if mode not in ('PASSIVE', 'TRUNCATE', 'RESTART', 'FULL'):
         return jsonify({"error": "Invalid checkpoint mode: {0}".format(mode)}), 400
     ds = _get_data_source()
+    if not _is_sqlite_dialect(ds):
+        return jsonify({
+            "error": "wal-checkpoint 仅支持 SQLite WAL；"
+                     "当前后端请使用 CHECKPOINT / 归档工具"
+        }), 501
     try:
         if _checkpoint_manager:
             result = _checkpoint_manager.execute_checkpoint(mode)
@@ -188,8 +215,14 @@ def database_reindex():
     ds = _get_data_source()
     try:
         tables = ds.list_tables()
-        for table in tables:
-            ds.execute("REINDEX {0}".format(table))
+        if _is_sqlite_dialect(ds):
+            for table in tables:
+                ds.execute("REINDEX {0}".format(table))
+        else:
+            # PG: REINDEX TABLE "table"（按当前 search_path）；标识符转义双引号
+            for table in tables:
+                safe = str(table).replace('"', '""')
+                ds.execute('REINDEX TABLE "{0}"'.format(safe))
         return jsonify({"data": {"action": "REINDEX", "tables": tables, "status": "completed"}})
     except Exception as e:
         return jsonify({"error": str(e)}), 500

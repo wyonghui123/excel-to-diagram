@@ -93,9 +93,12 @@ class TestDatabaseAPI:
         ids=['vacuum', 'analyze', 'integrity_check', 'wal_checkpoint', 'reindex'],
     )
     def test_post_operations(self, path):
-        assert _request(
-            'post', f'/api/v1/system/database/{path}').status_code in [
-                200, 400, 401, 404, 410]
+        from meta.tests.test_db_support import current_backend
+        resp = _request('post', f'/api/v1/system/database/{path}')
+        if current_backend() != 'sqlite' and path in ('integrity-check', 'wal-checkpoint'):
+            assert resp.status_code == 501
+        else:
+            assert resp.status_code == 200
 
     def test_no_auth(self):
         from meta.tests.conftest import get_shared_app

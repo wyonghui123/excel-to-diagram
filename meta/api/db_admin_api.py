@@ -82,6 +82,22 @@ def _get_db_path() -> str:
     return get_meta_db_path()
 
 
+def _is_file_backed_sqlite() -> bool:
+    """当前运行后端是否为 SQLite 文件库（sqlite3 直连备份/恢复仅对文件库有效）"""
+    try:
+        from meta.core import db_ops
+        if not db_ops.provider_info().get('is_file_based', True):
+            return False
+    except Exception:
+        pass
+    try:
+        ds = get_data_source('sqlite', path=_get_db_path())
+        dialect = str(getattr(ds, 'dialect', 'sqlite') or 'sqlite').lower()
+        return dialect in ('sqlite', 'sqlite3')
+    except Exception:
+        return True
+
+
 def _get_backup_dir() -> str:
     """获取 backup 目录"""
     backup_dir = os.path.join(_PROJECT_ROOT, 'meta', 'backups')
@@ -241,6 +257,10 @@ def db_backup():
     """
     if not _require_admin():
         return error_response('您没有执行此操作的权限，需要管理员权限', code='E010', status=403)
+    if not _is_file_backed_sqlite():
+        return error_response(
+            'db.backup 仅支持 SQLite 文件库；当前后端请使用 pg_dump / db_ops backup',
+            code='E501', status=501)
 
     db_path = _get_db_path()
     backup_dir = _get_backup_dir()
@@ -309,6 +329,10 @@ def db_recover():
 
     if not backup_filename:
         return error_response('backup_filename 必填', code='E001')
+    if not _is_file_backed_sqlite():
+        return error_response(
+            'db.recover 仅支持 SQLite 文件库；当前后端请使用 pg_restore / db_ops recover',
+            code='E501', status=501)
 
     backup_dir = _get_backup_dir()
     backup_path = os.path.join(backup_dir, backup_filename)
