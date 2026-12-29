@@ -1,13 +1,16 @@
 # docs/specs 索引
 
 > **由 `scripts/gen_specs_index.py` 生成，请勿手工编辑。**
-> 共 662 篇 / 45 个分组；日期取自最近一次提交（不可用时退回文件 mtime），行数取自当前文件，状态取自正文「状态：」行。
+> 共 664 篇 / 45 个分组；日期取自最近一次提交（不可用时退回文件 mtime），行数取自当前文件，状态取自正文「状态：」行。
 > 校验：`python scripts/gen_specs_index.py --check`（不一致时重新生成即可）。
 
-## （根目录） (523)
+## （根目录） (525)
 
 - [Spec：定价与金额计算层统一收口（Decimal 真源 / 舍入 / 币种 / 税额 / 分摊）](spec-pricing-amount-layer-2026-12-28.md) · 1656 行 · 2026-12-29
+- [Spec：配置与 effectivity 深度（D5）及 EBOM↔MBOM 双结构对账（D2）细化](spec-plm-config-effectivity-mbom-recon-2026-12-06.md) — 待确认 · 760 行 · 2026-12-29
 - [研究：PLM effectivity 与 EBOM↔MBOM 对账 —— 头部产品对标（2026-12-28）](research-plm-effectivity-mbom-head-products-2026-12-28.md) · 254 行 · 2026-12-29
+- [其他头部产品税务模块研究（对标 Oracle Fusion / SAP 税务）](research-other-head-products-tax-module-2026-12-29.md) · 204 行 · 2026-12-29
+- [税务模块初步方案建议（基于 Oracle Fusion Tax / SAP 税务研究）](plan-tax-module-proposal-2026-12-29.md) · 250 行 · 2026-12-29
 - [头部产品供应商生命周期管理能力横向研究（2026-12-05）](research-supplier-lifecycle-landscape-2026-12-05.md) · 261 行 · 2026-12-28
 - [SAP 税务模块研究（S/4HANA 核心税 + Global Tax Management）](research-sap-tax-module-2026-12-19.md) · 312 行 · 2026-12-28
 - [其他头部产品“供应商信用”能力研究报告](research-other-head-products-supplier-credit-2026-12-19.md) · 200 行 · 2026-12-28
@@ -160,7 +163,6 @@
 - [HCM 员工自助与审批门户：实现任务分解](tasks-hcm-self-service-portal-2026-12-09.md) · 325 行 · 2026-12-10
 - [HCM 权限投影与席位绑定：实现任务分解](tasks-hcm-permission-projection-2026-12-08.md) · 655 行 · 2026-12-10
 - [研究：项目类型的四层对象模型（商务层 / 履约层 / 主数据层 / 结构配置层）](spec-project-type-object-model-research-2026-10-31.md) · 319 行 · 2026-12-10
-- [Spec：配置与 effectivity 深度（D5）及 EBOM↔MBOM 双结构对账（D2）细化](spec-plm-config-effectivity-mbom-recon-2026-12-06.md) — 待确认 · 760 行 · 2026-12-10
 - [HCM 员工自助与审批门户：实施规格](spec-hcm-employee-self-service-portal-2026-12-09.md) · 524 行 · 2026-12-10
 - [Workday 考勤深研：Time Tracking / Absence / Scheduling](research-workday-attendance-2026-12-10.md) · 445 行 · 2026-12-10
 - [PLM 头部产品能力对比研究](research-plm-leaders-capabilities-2026-12-06.md) · 300 行 · 2026-12-10
@@ -765,12 +767,12 @@
 
 ## spec-tenant-pg-rls-2026-12-16 (10)
 
-- [测试套件 PG 适配复盘（2026-12-28）](spec-tenant-pg-rls-2026-12-16/retro-test-suite-pg-adaptation-2026-12-28.md) · 143 行 · 2026-12-29
-- [研究附录：DB 类型逻辑中性化与新增后端成本分析（2026-12-28）](spec-tenant-pg-rls-2026-12-16/research-db-neutralization-and-new-backend-cost-2026-12-28.md) · 265 行 · 2026-12-29
+- [Spec：PostgreSQL + RLS FORCE 迁移与租户护栏收敛（路线 B）](spec-tenant-pg-rls-2026-12-16/spec.md) · 1130 行 · 2026-12-29
 - [新增数据库后端插件清单（Backend Plugin Checklist）](spec-tenant-pg-rls-2026-12-16/backend-plugin-checklist.md) · 185 行 · 2026-12-29
+- [测试套件 PG 适配复盘（2026-12-28）](spec-tenant-pg-rls-2026-12-16/retro-test-suite-pg-adaptation-2026-12-28.md) · 143 行 · 2026-12-28
+- [研究附录：DB 类型逻辑中性化与新增后端成本分析（2026-12-28）](spec-tenant-pg-rls-2026-12-16/research-db-neutralization-and-new-backend-cost-2026-12-28.md) · 265 行 · 2026-12-28
 - [全量测试套件 PG 适配改造清单（基础设施 → 写法 → 套件）](spec-tenant-pg-rls-2026-12-16/plan-full-suite-pg-adaptation-2026-12-18.md) — 草案（调研完成 · 1926 行 · 2026-12-28
 - [P2 全量测试套件 PG 适配 — 剩余待办池交接单（2026-12-28）](spec-tenant-pg-rls-2026-12-16/handover-p2-remaining-pool-2026-12-28.md) · 156 行 · 2026-12-28
-- [Spec：PostgreSQL + RLS FORCE 迁移与租户护栏收敛（路线 B）](spec-tenant-pg-rls-2026-12-16/spec.md) · 1130 行 · 2026-12-17
 - [多 DB 兼容方案研究（SQLite + PostgreSQL 双后端过渡期）（2026-12-16）](spec-tenant-pg-rls-2026-12-16/research-multi-db-compat-2026-12-16.md) · 94 行 · 2026-12-17
 - [头部产品「拓扑 → 部署架构 → 持续运营」基础设施研究（2026-12-17）](spec-tenant-pg-rls-2026-12-16/research-head-products-dev-ops-infra-2026-12-17.md) · 357 行 · 2026-12-17
 - [头部产品与一手资料补充研究：PostgreSQL RLS 多租户（2026-12-16）](spec-tenant-pg-rls-2026-12-16/research-head-products-2026-12-16.md) · 79 行 · 2026-12-17
