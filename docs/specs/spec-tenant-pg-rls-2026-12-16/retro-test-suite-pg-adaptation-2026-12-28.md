@@ -19,19 +19,22 @@
 - **SQLITE_ONLY_SCAFFOLDS**：脚手架级登记（18 条），旧 SQLite 专用脚手架按 D-3 显式拒绝。
 - **豁免前缀**：`e2e` / `performance` / `bo_action` 等不在双后端口径内的目录。
 
-## 2. 成果数字（截至批 122，commit `ce8dcdd`）
+## 2. 成果数字（截至批 123，2026-12-29 复盘收尾）
+
+> 口径说明：**登记口径** = `TEST_READY_FILES['pg']` 文件数 / 总数；**实跑口径** = 登记白名单扣除「整文件 `SQLITE_ONLY_TESTS`（与白名单重叠，PG 下整文件显式 skip）」后的实际执行文件数 / 总数。两者分母均给出「全量」与「在范围（扣除豁免前缀）」两组。
 
 | 指标 | 数值 | 说明 |
 |---|---|---|
-| 测试文件总数 | 1854 | `meta/tests/**/test_*.py` |
-| PG 白名单（`TEST_READY_FILES['pg']`） | **1741** | 覆盖率 93.9%；其中 487 文件含局部 sqlite-only 用例，10 个属豁免前缀 |
-| `SQLITE_ONLY_TESTS` | **2449** | 用例级登记（含迁移/文件直连/开发库依赖等） |
+| 测试文件总数 | 1866 | `meta/tests/**/test_*.py` |
+| PG 白名单（`TEST_READY_FILES['pg']`） | **1753** | 登记口径 93.9%（1753/1866）、在范围 96.2%（1753/1823）；其中 367 文件含局部 sqlite-only 用例，10 个属豁免前缀 |
+| 有效实跑文件（白名单 − 整文件 skip 重叠） | **1628** | 实跑口径 87.2%（1628/1866）、在范围 89.3%（1628/1823） |
+| `SQLITE_ONLY_TESTS` | **2451** | 用例级登记（含迁移/文件直连/开发库依赖等）；其中整文件 151 条（125 条同时列入白名单用于 PG 下显式 skip、26 条仅登记不在白名单） |
 | `SQLITE_ONLY_SCAFFOLDS` | 18 | 脚手架级拒绝 |
-| 仅 sqlite-only 文件（整文件登记） | 26 | 文件级不在白名单，PG 侧全部 skip |
-| 豁免前缀文件 | 33 | e2e/performance/bo_action 减去已入白名单 10 个 |
-| 待办池剩余 | 54 | 53 个已复判 ★（归因剔除）+ `test_db_support.py`（helper，非测试用例） |
+| 仅 sqlite-only 文件（整文件登记、不在白名单） | 26 | 文件级不在白名单，PG 侧全部 skip |
+| 豁免前缀文件 | 33 | e2e/performance/bo_action 共 43 个，减去已入白名单 10 个 |
+| 待办池剩余 | 0 | 批 120–122 已清零；原 ★ 项归因剔除、`test_db_support.py` 为 helper 非测试文件 |
 
-批 119 → 批 122 增量：`TEST_READY_FILES['pg']` 1736 → **1741**（+5 文件），`SQLITE_ONLY_TESTS` 2446 → **2449**（+3 条）。
+批 122 → 本次：大分支合入新增 12 个测试文件（6 个已在合入时登记）；本批补登记 6 个（5 个双后端可跑 + 1 个 `test_pricing_amount_wp3.py` 整文件 sqlite-only）。白名单 1741 → **1753**（+12），`SQLITE_ONLY_TESTS` 2449 → **2451**（+2），整文件登记 150 → 151，与白名单重叠 124 → 125。
 
 ## 3. 四条主线
 
@@ -58,8 +61,8 @@
 | P0（本次已执行） | 布尔改写表级 `discard` + 过期 schema 快照刷新 | 生产侧 `meta/core/sql_adapters.py`，附契约单测 |
 | P0（本次已执行） | 租户守卫 `'postgres'` 方言别名 | 生产侧 `meta/core/tenant_sql_guard.py`，附单测 |
 | P1 | 51 个 ★ 文件定性 | 已复判但均归因剔除（evaluation_plan 漂移 / schema 元模型漂移 / ON CONFLICT 不兼容 / 守卫分层漂移 / 开发库数据依赖 / 缺失脚本）；建议逐类开专项或正式标注「不纳入 PG 口径」，避免长期挂在待办池 |
-| P1 | `SQLITE_ONLY_TESTS` 2449 条债治理 | 按 `removal_phase` 聚合（迁移直连 / 文件系统模板库 / `:memory:` 手写 DDL / 开发库依赖），分批转 `make_ds` 或随对应模块退役 |
-| P2 | CI 扩面 | `backend-pg` 目前仅跑 5 个核心文件；白名单 1741 文件未在 CI 常态回归，建议按目录抽样或夜间全量 |
+| P1 | `SQLITE_ONLY_TESTS` 2451 条债治理 | 按 `removal_phase` 聚合（迁移直连 / 文件系统模板库 / `:memory:` 手写 DDL / 开发库依赖），分批转 `make_ds` 或随对应模块退役 |
+| P2 | CI 扩面 | `backend-pg` 目前仅跑 5 个核心文件；白名单 1753 文件未在 CI 常态回归，建议按目录抽样或夜间全量（`--sqlite-patterns` 已在 CI lint 全量/增量 job 启用，见 §9） |
 | P2 | 批 122 `doc_flow_lookup` 测试侧绕回 | 生产修复落地后，可将 `test_rule_package_delivery_service.py` 中「查列值判定」恢复为原 `is_active = 0` 断言（需在 PG 终验通过后） |
 | P3 | 复用测试替身漂移清理 | `test_db_support.py::_AdapterCompatConnection._pg_bool_column_names` 仍为独立全局实现（无表级判定），后续按需收敛到 adapter 单点 |
 
@@ -84,7 +87,7 @@
 
 ## 7. 结论
 
-PG 适配在文件级已覆盖 93.9%（1741/1854），剩余项均已定性或登记为显式技术债；本次修复了两处生产侧隐患（布尔改写表级判定/元数据过期、租户守卫方言别名）并补齐契约单测。后续工作重心从「批量纳白」转向「债治理与 CI 扩面」。
+PG 适配在文件级按两套口径报告：登记口径 93.9%（1753/1866，在范围 96.2%）；扣除 125 个整文件 sqlite-only 显式 skip 后，实跑口径 87.2%（1628/1866，在范围 89.3%）。剩余项均已定性或登记为显式技术债；本次修复了两处生产侧隐患（布尔改写表级判定/元数据过期、租户守卫方言别名）并补齐契约单测。后续工作重心从「批量纳白」转向「债治理与 CI 扩面」。
 
 ---
 
@@ -108,7 +111,7 @@ PG 适配在文件级已覆盖 93.9%（1741/1854），剩余项均已定性或�
 
 | # | 缺口（证据） | 影响 | 补充方向 |
 |---|---|---|---|
-| N-1 | **CI 未开 `--sqlite-patterns`**：pre-commit 带了，但 `lint.yml` 的 changed/full lint 与测试模板 DoD 命令都没带 | 绕过 pre-commit 的提交可落地 SQLite 专属写法 | CI changed/full lint 均启用 `--sqlite-patterns`；模板 DoD 同步 |
+| N-1 | **CI 未开 `--sqlite-patterns`**：pre-commit 带了，但 `lint.yml` 的 changed/full lint 与测试模板 DoD 命令都没带 | 绕过 pre-commit 的提交可落地 SQLite 专属写法 | **（2026-12-29 已修复，见 §9）** CI changed/full lint 均启用 `--sqlite-patterns`；模板 DoD 同步 |
 | N-2 | 模式面窄（7 条）且 `ALLOW_SQLITE_SYNTAX` 仅子串判断，不要求原因/owner/移除阶段/登记一致（已有 20 文件使用） | 逃生口无成本，债不可追踪 | 扩充模式（`IFNULL`/`strftime`/`INSERT OR REPLACE`/`GROUP_CONCAT` 等）；豁免头强制元数据并与登记一致；`SQLITE_ONLY_TESTS`/`SCAFFOLDS`/豁免文件数只降不升棘轮 |
 | N-3 | 登记是自声明，CI 从不运行新登记文件：`unregistered-new-test` 只要求加入 `TEST_READY_FILES['pg']`，但 PG job 仅跑 5 个固定文件；已登记文件内新增用例更完全绕过 PG CI | “已 PG 就绪”无法被验证，易假绿 | changed-test job 对新增/修改的测试文件实际跑全部 supported 测试后端；全量放夜间/分片；登记仅作元数据，执行通过才是准入 |
 | N-4 | 模板未教双后端写法：`test_file_template.py.tpl` 无中性夹具/禁直连/登记说明 | 照模板写的新测试不天然合规 | 模板展示 `db`/`make_ds`/`new_compat_conn` 用法与禁止项；DoD 含 lint + 登记；禁 `sqlite3` import（banned-api 风格） |
@@ -141,3 +144,15 @@ PG 适配在文件级已覆盖 93.9%（1741/1854），剩余项均已定性或�
 - [sqlfluff on PyPI](https://pypi.org/project/sqlfluff/)
 - [pytest-testcontainers on PyPI](https://pypi.org/project/pytest-testcontainers/)
 - [Integration Tests in CI: Real Databases and Service Containers](https://kindatechnical.com/continuous-integration-continuous-deployment/docker-compose-for-integration-testing.html)
+
+---
+
+## 9. 复盘收尾执行记录（2026-12-29，批 123）
+
+- **6 个未登记测试分级登记**（`meta/core/backend_test_registry.py` + `gen_backend_manifests.py --write` + `backend_manifest_baseline.json` 评审追加 1 条 excluded key）：
+  - 5 个双后端可跑加入 `TEST_READY_FILES['pg']`：`test_retail_amount_wp5.py`、`test_backend_plugin_contract.py`、`test_db_ops_facade.py`、`test_fake_backend_smoke.py`、`test_amount_types.py`；
+  - `test_pricing_amount_wp3.py` 整文件登记 `SQLITE_ONLY_TESTS`（并保留在白名单中以便 PG 下显式 skip）。
+  - 验证：SQLite 8 文件（6 新 + 2 修改）**108 passed**；PG 终验 6 文件 **65 passed / 11 skipped / 0 failed**（`test_pricing_amount_wp3.py` 11 例全部显式 skip，retail WP5 经 `_AdapterCompatConnection` 翻译 DDL 后 PG 全绿）。
+- **SQLite pattern lint 债务清零**：`lint_tests.py --changed dec8bba9 --fail-on medium --baseline meta/tests/lint_baseline.json --sqlite-patterns` 由 high=6 / medium=19 降到 **high=0 / medium=13（均 ≤ 基线）**，门禁通过。处理方式：6 个未登记文件登记后消除 `unregistered-new-test`；`test_pricing_amount_wp3.py` / `test_retail_amount_wp5.py` / `test_migration_providers.py` / `test_backend_manifests.py` 文件头补 `ALLOW_SQLITE_SYNTAX:<理由>`（其中 retail 经兼容层翻译 DDL，实测 PG 全绿）。
+- **CI lint 缺口 N-1 关闭**：`.github/workflows/lint.yml` 的 `test-asset-lint`（全量 ratchet）与 `test-asset-lint-changed`（PR changed medium）均补 `--sqlite-patterns`；本地全量 `--fail-on high --sqlite-patterns` 实测 exit 0（存量冻结，只降不升）。
+- **统计口径修正**：覆盖率改为「登记 / 实跑」双口径（见 §2），避免把 125 个整文件 skip 文件算作 PG 实跑覆盖。

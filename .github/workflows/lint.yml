@@ -62,8 +62,9 @@ jobs:
 
     # 测试资产规范的门禁：存量问题冻结在 meta/tests/lint_baseline.json（只降不升），
     # 新增/增加计数即阻断。纯 stdlib，无需安装依赖。
+    # --sqlite-patterns 与本地 pre-commit 对齐，防止新增 SQLite 专有测试写法漏检。
     - name: Lint test assets (ratchet)
-      run: python scripts/lint_tests.py --fail-on high --baseline meta/tests/lint_baseline.json
+      run: python scripts/lint_tests.py --fail-on high --baseline meta/tests/lint_baseline.json --sqlite-patterns
 
   test-asset-lint-changed:
     name: Test Asset Lint (changed, medium)
@@ -84,7 +85,7 @@ jobs:
     # 增量门禁：只判本 PR 改动的测试文件，历史问题由 baseline 冻结。
     # 比全量门禁严一档：medium 也阻断（skip 无 reason / 弱断言等新增用例常见姿势）。
     - name: Lint changed test assets (medium)
-      run: python scripts/lint_tests.py --changed origin/${{ github.base_ref }} --fail-on medium --baseline meta/tests/lint_baseline.json
+      run: python scripts/lint_tests.py --changed origin/${{ github.base_ref }} --fail-on medium --baseline meta/tests/lint_baseline.json --sqlite-patterns
 
   meta-lint:
     name: Meta Lint (doc-flow / R21)

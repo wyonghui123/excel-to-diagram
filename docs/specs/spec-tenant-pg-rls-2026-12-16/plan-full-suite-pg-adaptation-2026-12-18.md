@@ -10,7 +10,7 @@
 
 ## 1. 实测基线（2026-12-18 扫描）
 
-扫描范围：`meta/tests/**/test_*.py` 共 **1852** 个文件（2026-12-27 复核）；PG 就绪白名单已扩至 **1741** 个文件（按目录分批追加，见 §11；2026-12-23 批 80 清理 2 条重复登记、批 83 新增 2 个租户守卫文件、批 84 新增 2 个 omni/租户守卫文件、批 85 新增 16 个小文件、批 86 新增 4 个核心/契约文件、批 87 新增 6 个小文件、批 88 新增 2 个 inventory doubles 候选、批 89 新增 13 个 schema 类型修复后候选、批 90 新增 11 个小文件候选、批 91 新增 4 个候选、批 92 新增 2 个候选、批 93 新增 8 个候选、批 94 新增 11 个候选、批 95 新增 11 个候选、批 96 新增 11 个候选、批 97 新增 11 个候选、批 98 新增 12 个候选、批 99 新增 11 个候选、批 100 新增 12 个候选、批 101 新增 13 个候选、批 102 新增 4 个候选、批 103 新增 11 个候选、批 104 新增 7 个候选、批 105 新增 3 个候选、批 106 新增 3 个双后端守卫/桥接候选、批 107 新增 1 个 sqlite-pattern 池候选、批 108 新增 1 个 plain 超时专项候选、批 109 新增 4 个 PG 侧基础设施修复后双绿候选、批 110 新增 1 个 sqlite-pattern 池超时复判候选、批 111 新增 4 个 PG 侧基础设施修复后双绿候选、批 112 新增 11 个未归池小文件候选（10 个双后端全绿 + 1 个整文件直连 SQLite meta 库登记 sqlite-only）、批 113/114/115 为 PG 侧基础设施修复（白名单不变）、批 116 新增 3 个待办池复判后转绿候选（SQLite 基线修复 + 整文件 SQLite 专有夹具登记 sqlite-only）、批 117 新增 4 个种子/类型域待办池文件（玩具表补 tenant_id/stage_no 等新列后转绿，整文件登记 sqlite-only）、批 118 新增 2 个待办池复判文件（collab 数据源桩补 `_insert_returning_clause` 钩子 + 迁移契约合并文件，整文件登记 sqlite-only）、批 119 新增 13 个待办池复判文件（8 个 toy DDL/契约漂移测试侧修复后双绿 + 5 个 PG 直通，8 个整文件登记 sqlite-only）、批 120 新增 4 个待办池复判文件（2 个测试侧修复后双绿 + 2 个整文件登记 sqlite-only）；批 121 新增 4 个待办池复判文件（1 个双绿 + 3 个整文件登记 sqlite-only；含批 120 同组 4 文件重做）、批 122 新增 1 个待办池复判文件（双绿）；初始基线为 5 个文件 247 passed / 1 既有无关失败 / 11 skipped）。
+扫描范围：`meta/tests/**/test_*.py` 共 **1866** 个文件（2026-12-29 复核）；PG 就绪白名单已扩至 **1753** 个文件（登记口径 93.9% / 实跑口径 87.2%：125 个整文件 sqlite-only 与白名单重叠在 PG 下显式 skip，有效实跑 1628；按目录分批追加，见 §11；2026-12-23 批 80 清理 2 条重复登记、批 83 新增 2 个租户守卫文件、批 84 新增 2 个 omni/租户守卫文件、批 85 新增 16 个小文件、批 86 新增 4 个核心/契约文件、批 87 新增 6 个小文件、批 88 新增 2 个 inventory doubles 候选、批 89 新增 13 个 schema 类型修复后候选、批 90 新增 11 个小文件候选、批 91 新增 4 个候选、批 92 新增 2 个候选、批 93 新增 8 个候选、批 94 新增 11 个候选、批 95 新增 11 个候选、批 96 新增 11 个候选、批 97 新增 11 个候选、批 98 新增 12 个候选、批 99 新增 11 个候选、批 100 新增 12 个候选、批 101 新增 13 个候选、批 102 新增 4 个候选、批 103 新增 11 个候选、批 104 新增 7 个候选、批 105 新增 3 个候选、批 106 新增 3 个双后端守卫/桥接候选、批 107 新增 1 个 sqlite-pattern 池候选、批 108 新增 1 个 plain 超时专项候选、批 109 新增 4 个 PG 侧基础设施修复后双绿候选、批 110 新增 1 个 sqlite-pattern 池超时复判候选、批 111 新增 4 个 PG 侧基础设施修复后双绿候选、批 112 新增 11 个未归池小文件候选（10 个双后端全绿 + 1 个整文件直连 SQLite meta 库登记 sqlite-only）、批 113/114/115 为 PG 侧基础设施修复（白名单不变）、批 116 新增 3 个待办池复判后转绿候选（SQLite 基线修复 + 整文件 SQLite 专有夹具登记 sqlite-only）、批 117 新增 4 个种子/类型域待办池文件（玩具表补 tenant_id/stage_no 等新列后转绿，整文件登记 sqlite-only）、批 118 新增 2 个待办池复判文件（collab 数据源桩补 `_insert_returning_clause` 钩子 + 迁移契约合并文件，整文件登记 sqlite-only）、批 119 新增 13 个待办池复判文件（8 个 toy DDL/契约漂移测试侧修复后双绿 + 5 个 PG 直通，8 个整文件登记 sqlite-only）、批 120 新增 4 个待办池复判文件（2 个测试侧修复后双绿 + 2 个整文件登记 sqlite-only）；批 121 新增 4 个待办池复判文件（1 个双绿 + 3 个整文件登记 sqlite-only；含批 120 同组 4 文件重做）、批 122 新增 1 个待办池复判文件（双绿）；批 123（2026-12-29 复盘收尾）补登记大分支合入新增的 6 个测试文件（5 个双后端可跑 + 1 个整文件登记 sqlite-only；`SQLITE_ONLY_TESTS` 2449 → 2451，`backend_manifest_baseline.json` 评审追加 1 条）；初始基线为 5 个文件 247 passed / 1 既有无关失败 / 11 skipped）。
 
 ### 1.1 目录分布（文件数 / 含 SQLite 依赖数）
 
@@ -1794,6 +1794,18 @@
   - PG 终验：**19 passed / 0 failed / 0 skipped**（exit 0，约 5m26s）。
   - `lint_tests.py --changed` 门禁通过（high=0，medium 不高于基线）。
 
+### 批 123（2026-12-29，复盘收尾：大分支合入新增测试补登记 + lint/CI/文档收尾）
+
+- **新增登记（6 文件）**：`TEST_READY_FILES[BACKEND_PG]` 1741 → **1753**（大分支合入时已登记 6 个 + 本批补登记 6 个）：
+  - 5 个双后端可跑：`meta/tests/service/retail/test_retail_amount_wp5.py`（`_AdapterCompatConnection` 翻译 AUTOINCREMENT DDL）、`meta/tests/service/sql/test_backend_plugin_contract.py`、`meta/tests/service/sql/test_db_ops_facade.py`、`meta/tests/service/sql/test_fake_backend_smoke.py`、`meta/tests/unit/test_amount_types.py`；
+  - 1 个整文件 sqlite-only：`meta/tests/service/pricing/test_pricing_amount_wp3.py`（`sqlite3` 文件库 + `SQLiteAdapter` + SQLite 专有 DDL），同时登记 `SQLITE_ONLY_TESTS`（2449 → **2451**）与白名单以在 PG 下显式 skip；`meta/core/backend_manifests/pg.json` / `sqlite.json` 重生成，`docs/specs/spec-tenant-pg-rls-2026-12-16/backend_manifest_baseline.json` 评审追加 `meta/tests/service/pricing/test_pricing_amount_wp3.py`（count 2450 → 2451）。
+- **lint 债务清零**：`lint_tests.py --changed dec8bba9 --fail-on medium --baseline meta/tests/lint_baseline.json --sqlite-patterns` 由 high=6 / medium=19 → **high=0 / medium=13（均 ≤ 基线，exit 0）**；4 个文件头加 `ALLOW_SQLITE_SYNTAX:<理由>`（pricing / retail / migration_providers / backend_manifests）。
+- **CI 门禁 N-1**：`.github/workflows/lint.yml` 全量 `test-asset-lint` 与 PR `test-asset-lint-changed` 均补 `--sqlite-patterns`；本地全量 `--fail-on high --sqlite-patterns` 实测 exit 0（high=2 / medium=1649 / low=2152，均 ≤ 基线）。
+- **验证**：
+  - SQLite 基线：6 新文件 + 2 修改文件 **108 passed / 0 failed / 0 skipped**。
+  - PG 终验：6 文件 **65 passed / 11 skipped / 0 failed**（`test_pricing_amount_wp3.py` 11 例整文件显式 skip）。
+- **文档**：复盘补双口径（登记 1753 / 实跑 1628）；过时 handover 加 superseded 标注；计划 §1/§11/§12 同步。
+
 ## 12. 变更记录
 
 | 日期 | 变更 | 说明 |
@@ -1924,3 +1936,4 @@
 | 2026-12-28 | P2 第一百二十一批（待办池复判） | 池扫描复核 58 文件，分 6 组复跑 SQLite 基线（21 文件复判，含批 120 同组 4 文件重做）：4 文件转绿（`test_sales_order_expand.py` 玩具 `_FakeDS` 补 `dialect='postgresql'` + line_no 查询分支 + `information_schema`/UPDATE 租户参数分支；`test_app_db_routing.py` monkeypatch 改 `meta.core.datasource.get_platform_data_source`；`test_demand_trace_graph.py` 仅 `CREATE VIEW` 抛错 + 空游标；`test_crm_lead_convert_api.py` 直接全绿）；SQLite 77P / PG 28P+49S（3 文件 SQLITE_ONLY），登记 TEST_READY_FILES（1736 → **1740**）与 SQLITE_ONLY_TESTS（2446 → **2449**）；其余 17 文件（evaluation_plan 漂移 2、schema/元模型漂移 7、守卫/分层漂移 2、ON CONFLICT 漂移 2、开发库数据依赖/脚本型 3、缺失脚本 1）剔除不修，见 §11 |
 | 2026-12-28 | P2 第一百二十二批（待办池复判） | 处理待办池剩余 3 个未复判文件：`test_rule_package_delivery_service.py` 测试侧适配（`_doc_rule` 夹具补 9 个新增必填字段默认值、屏蔽行断言改列值判定）后 SQLite 19P + PG 19P 双绿，登记 TEST_READY_FILES（1740 → **1741**），SQLITE_ONLY_TESTS 不变（2449）；`test_resource_domain_p2b_schema.py`（字段 `semantics.business_key` 改顶层声明，2F）与 `test_supplier_sourcing_all.py`（v327 `ON CONFLICT(rule_id)` 与 `(tenant_id, rule_id)` 唯一约束不兼容，3F）归因剔除不修；待办池未复判项清零（剩余 51 均为已复判 ★ 项），见 §11 |
 | 2026-12-28 | 复盘与 P0 修复 | 新增复盘文档 `retro-test-suite-pg-adaptation-2026-12-28.md`（1741/1854 文件级覆盖、2449 条 SQLITE_ONLY 债、遗留风险与 backlog）；修复 `PostgreSQLAdapter` 布尔改写表级 `discard` + 过期 schema 快照刷新、租户守卫 `postgres` 方言别名，补契约单测，SQLite/PG 两文件各 41P 双绿，见 §11 |
+| 2026-12-29 | 复盘收尾（批 123） | 补登记大分支合入新增 6 测试（5 个双后端可跑 + `test_pricing_amount_wp3.py` 整文件 sqlite-only），白名单 1741 → 1753、`SQLITE_ONLY_TESTS` 2449 → 2451（baseline 追加 1 条）；sqlite-pattern lint 由 high=6/medium=19 降至 high=0/medium=13（≤ 基线）；CI `lint.yml` 全量与 PR changed 均补 `--sqlite-patterns`（N-1 关闭）；复盘覆盖率改双口径（登记 1753 / 实跑 1628），handover 加过时标注，见 §11 |

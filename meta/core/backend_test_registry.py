@@ -1927,6 +1927,15 @@ TEST_READY_FILES: Mapping[str, Tuple[str, ...]] = MappingProxyType({
         'meta/tests/service/sales/test_sales_order_expand.py',
         # [P2 批 122] 待办池复判（玩具 doc_flow_rule 夹具补新增必填字段 + 屏蔽行断言改为列值判定，SQLite 19P + PG 19P 双绿）。
         'meta/tests/service/package/test_rule_package_delivery_service.py',
+        # [P2 批 123] 复盘收尾：大分支合入新增测试登记（4 个无 SQLite 依赖直接双后端可跑；
+        # retail WP5 经 _AdapterCompatConnection 翻译 DDL 双后端可跑；
+        # pricing WP3 为整文件 SQLite 专有，此处登记以在 PG 下显式 skip）。
+        'meta/tests/service/pricing/test_pricing_amount_wp3.py',
+        'meta/tests/service/retail/test_retail_amount_wp5.py',
+        'meta/tests/service/sql/test_backend_plugin_contract.py',
+        'meta/tests/service/sql/test_db_ops_facade.py',
+        'meta/tests/service/sql/test_fake_backend_smoke.py',
+        'meta/tests/unit/test_amount_types.py',
     ),
 
     BACKEND_SQLITE: (),
@@ -17545,6 +17554,13 @@ SQLITE_ONLY_TESTS: Tuple[Dict[str, str], ...] = (
     {
         'test': 'meta/tests/service/demand/test_demand_trace_graph.py',
         'reason': '整文件以 sqlite3.connect(":memory:") 自建 doc_flow_edges / demand_trace 视图夹具验证追溯图服务与视图降级（SQLite 专有夹具；PG 终验 8E：pg profile 禁止驱动直连）',
+        'removal_phase': 'P2/M3：改走 db fixture / make_ds 后移除',
+        'owner': 'test-infra',
+    },
+    # ---- P2 第一百二十三批（2026-12-29，复盘收尾）：大分支合入新增测试登记 ----
+    {
+        'test': 'meta/tests/service/pricing/test_pricing_amount_wp3.py',
+        'reason': '整文件以 sqlite3.connect 自建文件库 + SQLiteAdapter + SQLite 专有 DDL（AUTOINCREMENT）验证定价确定服务（测试写法 SQLite 专有；PG 终验 E：禁止驱动直连）',
         'removal_phase': 'P2/M3：改走 db fixture / make_ds 后移除',
         'owner': 'test-infra',
     },

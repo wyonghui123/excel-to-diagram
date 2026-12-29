@@ -1,4 +1,5 @@
 # -*- coding: utf-8 -*-
+# ALLOW_SQLITE_SYNTAX: 整文件为 SQLite 专有用例（sqlite3 文件库 + SQLiteAdapter），已登记 SQLITE_ONLY_TESTS（批 123）
 """WP3 / FR-011~FR-014：定价确定服务一次计算 + 币种/税率/留痕统一测试。
 
 覆盖:
