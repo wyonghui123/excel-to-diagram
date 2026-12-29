@@ -1,9 +1,10 @@
 # 税务计税引擎细化设计（确定与计算、舍入聚合、快照、试算、路由）
 
-> 版本：v0.2（2026-12-29）
-> 状态：**细化设计（待实现，受门禁 G1 制约）**
+> 版本：v0.3（2026-12-29）
+> 状态：**细化设计（方案定稿；实现受门禁 G1 制约）**
 > 上游基线：[spec-tax-module-detailed-design-2026-12-29.md](spec-tax-module-detailed-design-2026-12-29.md)（v0.2，**步骤编号/字段/错误码/控制参数以该文为准**）、[plan-tax-module-implementation-2026-12-29.md](plan-tax-module-implementation-2026-12-29.md)、[plan-tax-module-metadata-driven-2026-12-29.md](plan-tax-module-metadata-driven-2026-12-29.md)（DM-1=A）、[research-tax-calculation-engines-2026-12-29.md](research-tax-calculation-engines-2026-12-29.md)
 > 定位：把详细设计 §5.1（步骤 0–11）、§5.4（税基/舍入/快照）、§5.5（规则求值）、§5.6（登记/豁免）、§6.1（模拟器）落到**可直接编码的接口与算法**：模块职责、函数签名、伪代码、字段口径、边界用例、错误映射、任务卡。
+> v0.3 说明：A-1…A-7 全部裁决（详见 §14，代码证据见详细设计 §11.3）；权限改双段式（`tax_determination:simulate`）；豁免/applicability 顺序冻结为 `applicability → 豁免 → registration → status → rate`；trace 存储与快照扩展键定案；G1 已核实为「缺 `compute_document_tax`、`pricing_snapshot.py`、`tax_codes.tax_rounding_level` 列」；`rounding.none` 为 `half_up` 旧别名（非不舍入）。
 > v0.2 相对 v0.1 的修正：① 删除 v0.1 自拟的 Fusion 式「9 步」编号，全部对齐详细设计步骤 0–11（豁免在步骤 3、规则在步骤 4、税基/计算在步骤 8/9）；② P1 税基只保留详细设计 §5.4.1 的「不含税 / 含税倒算」两种口径，删除 `quantity/gross_amount` 口径与 `TAX_QUANTITY_MISSING`（按数量/复合税移入 P3 预留）；③ 模拟器请求体对齐详细设计 §6.1 单行 `TaxContext`（非批量行数组），端点 `/api/v1/tax/simulate`（平台若统一 `/api/v2` 则平移）；④ 控制参数只用详细设计 §5.11 已定义项（删除 v0.1 自拟的 `tax.external.fail_mode`、`tax.calculation.strict`）；⑤ 规则重复命中不抛 `TAX_RULE_AMBIGUOUS`，按详细设计 §5.5.1 的确定性排序 `priority ASC, effective_from DESC, id ASC` 取第一条，后续记 `lower_priority_shadowed`；⑥ 舍入模式枚举对齐详细设计 §5.4.2 的 8 值。
 
 ---
@@ -15,7 +16,7 @@
    - `meta/core/tax_calculation.py`（L0 纯函数）：执行详细设计 §5.1 步骤 8–9 中的算术/聚合部分（输入 `TaxCalcParams` + 行金额/数量；输出 `TaxResultLine[]`），即本文件 §2 的 E0–E6。
    - service 层（IO）：`tax_config_loader.py` 装 `TaxConfigBundle`；`tax_determination_service.py` 负责解析、写回、快照、投影编排（详细设计 §5.1 步骤 10）；`tax_simulator_service.py`（§6.1）；`tax_trace_service.py`。
 2. **算术唯一**：`Decimal` 运算、舍入函数 `round_by_mode`、最大余数 `allocate`、含税倒算 `_inclusive_amounts`、`compute_document_tax`、`pricing-snapshot.v1` 均由金额层（`meta/core/amount_kernel.py` / `rounding.py` / `pricing_snapshot.py`）提供；税模块**禁止**自写 `quantize/round/sorted-by-remainder` 等算术实现，只传参、校验、记录 trace。
-3. **硬依赖 G1（金额层 WP12）**：`tax_rounding_level`（`tax_codes` additive 列）、`compute_document_tax`、`pricing_snapshot` 回放、`round_by_mode` 8 模式严格解析、`_inclusive_amounts` 落地前，E0–E6 与步骤 8/9 **只写代码与单测，不接生产保存路径**；默认 `tax.determination.mode=legacy`（详细介绍 §5.1 兼容口径）。
+3. **硬依赖 G1（金额层 WP12，2026-12-29 核实）**：**已有** `rounding.resolve_rounding_mode/round_by_mode`（8 值；`none/round→half_up`、`down→floor` 为旧别名）、`amount_kernel._inclusive_amounts`（v1/v2）、`compute_line_dual_run`、`compute_line`、`allocate`、`amount_types.TaxContext.tax_rounding_level` 与 `AMOUNT_TAX_ROUNDING_LEVEL` 映射；**缺失** `amount_kernel.compute_document_tax`、`meta/core/pricing_snapshot.py`（build/validate/replay/diff）、`tax_codes.tax_rounding_level`（YAML+DDL+seed+枚举一致性）。缺失项关闸前，E0–E6 与步骤 8/9 **只写代码与单测，不接生产保存路径**；默认 `tax.determination.mode=legacy`（详细设计 §5.1 兼容口径）。关闸任务见主清单 `MT-W0-01…MT-W0-03`。
 4. **不在本设计范围**：步骤 10 的过账/事实投影（详细设计 §5.7.3）、步骤 11 进项回收（P2）、申报取数/电子发票、多币种折算（走 `currency_convert`）、WHT（P3）、收付款/审批控制项。
 5. **上游冲突处理原则**：本文件与详细设计 v0.2 冲突时以详细设计为准；本文件只补充接口/算法/伪代码/测试细节。金额层接口名以 `spec-pricing-amount-layer-2026-12-28.md` 落地签名为准（不匹配时适配器隔离，不改税模块语义）。
 
@@ -102,7 +103,7 @@ class TaxResultLine:
 ### 1.4 舍入层级与精度优先级（与详细设计 §5.11 一致）
 
 1. `tax_rounding_level` 取值优先级：显式参数 > 单据策略 > `tax_codes.tax_rounding_level`（G1 新增列）> 控制参数 `AMOUNT_TAX_ROUNDING_LEVEL` > `line`。
-2. 舍入模式：`tax_codes.rounding`，缺省跟随金额层默认；允许值严格取详细设计 §5.4.2：`none / round / ceil / floor / half_up / half_even / toward_zero / away_from_zero`（`none` 表示不舍入，保留高精度；落账金额是否再收口由金额层 `round_by_mode('none')` 定义）。
+2. 舍入模式：`tax_codes.rounding`，缺省跟随金额层默认；8 值取详细设计 §5.4.2，但**已核实 `rounding.py` 中 `none/round` 是 `half_up` 的旧别名、`down` 是 `floor` 别名——`none` 不代表“不舍入”**。落账税额一律舍入到 `currency_decimals`；需要“不舍入”的高精度只用于审计字段（`tax_amount_pre_round`/`tax_base_amount` 4 位口径），不得作为落账值。
 3. 舍入精度：`currency_decimals`（税额落账精度）；`tax_base_amount` 4 位小数存储与比较（详细设计 §5.4.1/§5.4.2）。二者不是同一概念，不得混用。
 
 ---
@@ -168,7 +169,15 @@ def calculate_taxes(
 5. `zero_line`：`tax_amount == 0`、`tax_base_amount` 保留；`no_line`：不产出 `TaxResultLine`。
 6. 确定性：输入顺序打乱 → 输出序列按 `(line_seq, source_line_id)` 完全一致；同输入重复执行逐字段一致（Decimal scale 一致）。
 
-### 2.6 P3 预留（本期不建列、不写分支）
+### 2.6 已裁决口径（A-1/A-2 覆盖前文概括表述）
+
+1. **`allocate` 精确口径**（已核实 `amount_kernel.allocate`）：总额先按 `decimals/rounding` 规整；份额向零截断；余数按「份额小数绝对值降序 + 原始索引升序」逐最小单位补足；**权重必须非负**、允许 0（零权重行恒得 0）、权重和须 >0（否则抛 `AMOUNT_ALLOCATION_WEIGHT_ZERO`）。
+   - 税引擎权重统一传 `abs(tax_base_amount)`；行税额符号由组税额符号决定（红字/折扣行组税为负时，`allocate` 自身按符号对称处理，不得把负权重传入）。
+   - 组内全零权重（全为 0 金额行使然）且组税为 0 → 直接全部置 0，**不调用 `allocate`**；全零权重而组税 ≠0 → 抛 `TAX_ALLOCATION_INVARIANT_BROKEN`（属参数/配置错误，EC-02 必须有单测）。
+2. **含税倒算双版本**：`_inclusive_amounts` 已存在 v1/v2，由金额层控制参数（如 `inclusive_tax_first`/公式版本）决定，税引擎**不自行选择**，但必须把 `inclusive_formula_version` 写入 trace `ext` 与快照（若快照不允许扩展则仅 trace）。v2：`gross` 先按 `rounding` 舍入到 `currency_decimals`，`tax = round(gross × rate/(100+rate), rounding, tax_mode)`，`net = gross - tax`（net 吸收尾差）；v1（兼容）：`net = round(base/(1+rate), rounding)`，`tax = base - net`。两版均满足 `net + tax = gross`。
+3. **`line_behavior=zero_line` 且含税价**：同样经 `_inclusive_amounts` 取 `net`，但税率按 0 处理（税额 0，`net = gross` 舍入）；若含税行为发生，由 E2 明确处理并记 trace。
+
+### 2.7 P3 预留（本期不建列、不写分支）
 
 - 多税行/组合税码/税 on 税：数据结构预留 `TaxCalcParams.calc_sequence`；P3 在同一 `source_line_id` 展开多条参数，按 `calc_sequence ASC, tax_code_id ASC` 执行；税基引用 `basis_ref_lines`（Fusion 公式对象 / SAP 条件步骤思路），但仅支持「引用前序税行税额相加」这一受限形态，不做通用表达式 DSL。
 - 按数量计税：`basis_mode=quantity`（`quantity × unit_amount`）与 `gross_amount` 税基均留待 P3 需求触发，不在 P1 schema/error 中出现。
@@ -186,8 +195,8 @@ def calculate_taxes(
 | 0 | 预检 | 校验必填上下文（`org_id`、`direction`、`currency_id`、`business_date` 可推导）；构造 `TaxContext`；解析业务日期 `RC-01`（行 `tax_date` → 单据 `tax_date` → `posting_date` → `invoice_date` → 抛 `TAX_BUSINESS_DATE_MISSING`）；确定业务日历与 `as_of` | `context_snapshot`（脱敏后）、`business_date`、`business_date_source` | §5.1、RC-01 |
 | 1 | 税制与候选 | 手工税码则校验 active/方向（`TAX_CODE_INVALID`）并作为固定候选；否则按上下文匹配税制（`regimes` 按 country/direction/effective date），产出候选税种/税码集（P1 单候选路径 + `tax_code` 推导） | `regime_id`、`candidate_codes[]`、`manual_tax_code=true/false`、`suggested_tax_code_id`（手工时规则建议值，不生效） | §5.1 步骤 1 |
 | 2 | 供应地与辖区 | 若步骤 4 的 `place_of_supply` 规则尚未执行（详细设计说明其最先执行），先跑 `place_of_supply` 规则集取 `place_basis / jurisdiction`；否则按默认 basis（销售 `ship_to`、采购 `ship_from`）解析辖区 | `place_basis`、`jurisdiction_id`、`rule_hits[place_of_supply]` | §5.1 步骤 2、§5.5 |
-| 3 | 候选税码解析 | `applicability` 规则（`tax_code/tax_status/skip`）在步骤 4 阶段求值（详细设计把阶段规则统一放步骤 4，但逻辑上决定候选税码）；豁免匹配：仅当无手工税码时，按 §5.6.2 维度匹配取最特异一条，命中则替换候选为 `override_tax_code_id`（手工税码跳豁免，记 `exemption_skipped_manual`） | `suggested_tax_code_id`、`exemption_id`、`suppressed_tax_code_ids`、`skipped_by_rule` | §5.6.2、§5.5.3 |
-| 4 | 阶段规则求值 | 按详细设计 §5.5.1：阶段顺序 `place_of_supply → applicability → registration → status → rate`（`recovery` 仅在 P2）；每次取 `status=active` ∧ 生效期 ∧ 作用域匹配规则，排序 `priority ASC, effective_from DESC, id ASC`，逐条条件集求值，**命中第一条即停**，后续记 `lower_priority_shadowed`；结果引用对象运行时失效记 `result_invalid` 并继续下一条 | 每阶段 `{candidates[], matched_rule_id, result_type, result_ref_id, skipped_reasons[]}` | §5.5.1–5.5.4 |
+| 3 | 候选税码解析 | 按 RC-02 / A-7 冻结顺序：`applicability` 规则（在步骤 4 求值，逻辑上先于豁免）产出/确认候选税码；**无手工税码时**再按 §5.6.2 匹配豁免，命中即用 `override_tax_code_id` 替换候选并**不再复核 applicability**；手工税码跳过豁免（记 `exemption_skipped_manual`） | `suggested_tax_code_id`、`exemption_id`、`suppressed_tax_code_ids`、`skipped_by_rule` | §5.6.2、§5.5.3、RC-02 |
+| 4 | 阶段规则求值 | 按详细设计 §5.5.1：阶段顺序 `place_of_supply → applicability → registration → status → rate`（`recovery` 仅在 P2；`place_of_supply` 在步骤 2 前预求值并复用）；每次取 `status=active` ∧ 生效期 ∧ 作用域匹配规则，排序 `priority ASC, effective_from DESC, id ASC`，逐条条件集求值，**命中第一条即停**，后续记 `lower_priority_shadowed`；结果引用对象运行时失效记 `result_invalid` 并继续下一条。**豁免命中后仅继续 `registration/status/rate`，不再执行 `applicability` 复核** | 每阶段 `{candidates[], matched_rule_id, result_type, result_ref_id, skipped_reasons[]}` | §5.5.1–5.5.4、A-7 |
 | 5 | 税务登记号 | 第一方（`org_id`→法人 party 映射，缺失记 `first_party_not_mapped`）与对手方（`party_id`）按 `country_id + tax_type + active + 有效期` 查，排序 `is_primary DESC, valid_from DESC, id DESC`；多非主号记 `multiple_registrations` 警告 | `first_party_registration_id`、`counterparty_registration_id`、`effective_registration_role` | §5.6.1 |
 | 6 | 税状态与行行为 | 解析 `tax_status`（`tax_codes.tax_status_id` 默认，可被 `applicability/status` 规则覆盖）；派生 `line_behavior/tax_treatment/default_rate_required`；`no_line` 在此短路（不生成税行，trace 记 `not_applicable`） | `tax_status_id`、`line_behavior`、`tax_treatment` | §3.3、§5.1 步骤 6 |
 | 7 | 税率解析 | 若 `rate` 规则命中 `rate_row` 则校验其生效期与所属税码一致后直取；否则 `resolve_required_tax_rate(tax_code_id, business_date)`（现有 resolver，`rate_source=external` 未接引擎时抛 `TAX_EXTERNAL_RATE_UNSUPPORTED`）；`zero_line` 可无税率（按 0）；手工税率覆盖优先并标 `manual_rate_override`；`default_rate_required=false` 且无税率 → `rate_percent=0` | `rate_id`、`rate_percent`、`rate_source`、`rule_hits[rate]` | §5.1 步骤 7 |
@@ -269,7 +278,7 @@ class TaxConfigBundle:
 ### 5.1 信封与存储
 
 - 信封字段以详细设计 §5.3/§5.5 为准：`trace_version="tax-trace.v1"`、`trace_id`（UUID）、`tenant_id`、`source_doc_type/source_doc_id/source_line_id`、`mode ∈ {legacy, default, rules}`、`engine_version`、`bundle_hash`、`business_date`、`context_snapshot`（脱敏）、`steps[]`、`dual_run`、`warnings[]`。
-- 落库策略：`tax.trace.persist` 控制 `summary`（默认，仅存 `steps` 摘要 + 结果 + `snapshot_hash` + `bundle_hash`）/ `full`（完整条件求值与候选淘汰）；表为 `tax_determination_traces`（详细设计 §3 对象清单，只追加）；服务 `meta/services/tax/trace_service.py`，查询接口见详细设计 §6.2。
+- 落库策略（A-6 已裁决）：`tax.trace.persist` 控制 `summary`（正式单据默认：`steps` 摘要 + 结果 + `snapshot_hash` + `bundle_hash`）/ `full`（试算/诊断：完整条件求值与候选淘汰）。轨迹表为 `tax_determination_trace`（单数，以详细设计 §3 为准，只追加）：JSON 存 TEXT 列 `trace_json` + `trace_mode(summary|full)` + `trace_hash`；`full` 序列化 > 1 MiB 时**降级 summary 落库**并记 warning `trace_fallback_summary`，**禁止截断 JSON**。服务 `meta/services/tax/trace_service.py`，查询接口 `GET /api/v1/tax/traces`（权限 `tax_determination_trace:read`）。
 - 脱敏：不落完整税号、银行账号、姓名、地址明细；统一社会信用代码/税号只用 `mask_tax_id()`（保留后 4 位）或 sha256 前 12 位；因子值中的敏感键走白名单过滤，被过滤记 `redacted=true` 不落原值。
 
 ### 5.2 步骤事件结构（示例：命中 applicability 规则后进入计算）
@@ -320,7 +329,7 @@ class TaxConfigBundle:
 
 ## 6. 模拟器契约（对齐详细设计 §6.1，零写入）
 
-- 端点：`POST /api/v1/tax/simulate`（权限 `tax_simulate`；平台若统一前缀为 `/api/v2` 则平移，路径以详细设计 §6 为准）。
+- 端点：`POST /api/v1/tax/simulate`（A-5 冻结前缀 `/api/v1/tax`）；权限 `tax_determination:simulate`（MD-R5 双段式，旧名 `tax_simulate` 废止）；轨迹查询 `GET /api/v1/tax/traces`，权限 `tax_determination_trace:read`。
 - 请求体：**单行 `TaxContext`**（字段见详细设计 §6.1：`direction`、`business_date`、`org_id`、`country_id`、`party_id`、`item_id`、`item_tax_classification_id`、`party_tax_classification_id`、`ship_from_country/region`、`ship_to_country/region`、`currency_id`、`document_type`、`business_process`、`net_amount`、`quantity`、`price_includes_tax`、可选 `manual_tax_code_id`、可选 `as_of ∈ {business_date(默认), system}`），不得自定义批量行数组（批量试算属未来扩展，需另行评审）。
 - 行为：执行详细设计 §5.1 全流程（同一 `determine` + `calculate_taxes`，禁止独立「模拟算法」）；**零写入**：不写单据/快照/事实/轨迹表/期间；`as_of=system` 时忽略传入 `business_date`（按系统日）仅用于演示，响应带 `as_of=system` 标记；试算不执行步骤 10 写回、步骤 11 回收（P2）、取消/红冲类应用动作与用户控制项，响应 `limitations[]` 显式列出：`["no_writeback", "no_recovery_P2", "no_approval_controls", "no_reversal_actions"]`。
 - 响应：`{result, trace, snapshot}`（结构同详细设计 §5.3/§5.4.3）；`result` 为 `TaxResultLine[]`（单行时数组长度 0 或 1）；错误按详细设计 §5.10 返回（`ok(data)` / `error_response` 包装）。
@@ -420,7 +429,7 @@ class TaxConfigBundle:
 - **条件求值**：详细设计 §5.5.2 全部运算符（`eq/ne/in/not_in/gte/lte/between/is_null/is_not_null`、布尔）；空条件集 `all/any` 语义；`value_text` 非法解析记 warning；未知因子/类型不符 → `false` 或严格模式抛错。
 - **豁免与登记**：豁免特异性排序（限定维度多者优先）、过期过滤、手工税码跳豁免；登记号多号警告/缺失不阻断；辖区默认 basis（销售/采购）。
 - **trace**：full/summary 序列化；每阶段字段齐全；脱敏断言（无完整税号/姓名）；扩展段 `ext` schema 校验；`trace_ref` 与 `result` 关联。
-- **模拟器**：与真实路径同源一致（§6）；零写入断言（前后各表计数不变）；`as_of=system` 标记；`limitations[]` 存在；`tax_simulate` 权限校验。
+- **模拟器**：与真实路径同源一致（§6）；零写入断言（前后各表计数不变）；`as_of=system` 标记；`limitations[]` 存在；`tax_determination:simulate` 权限校验。
 - **快照**：字段齐全；`snapshot_hash` 稳定（同输入一致）；G1 就绪后 `replay_pricing_snapshot` 还原一致；改配置后旧快照回放不变。
 - **配置与一致性**：bundle 构建与索引；N+1 检测（查询计数断言）；非法配置严格/非严格路径；`dual_run` 差异仅告警不改主结果。
 - **回归门禁**：`metadata_gate` 全部 18 步通过；`rule_model_audit --strict` 通过（DM-1=A 下不新增规则目标声明）；`gen_specs_index.py --check` 通过。
@@ -439,8 +448,8 @@ class TaxConfigBundle:
 | EC-06 | `meta/core/tax_condition_eval.py` | 条件集求值（复用 `rule_predicate.OPERATOR_SPECS`）、条件结果结构、`tax.rule.strict` 行为；冻结 §5 trace 阶段 `reason` 枚举表与 trace 扩展段 schema | §12 条件求值测试通过；`reason` 枚举文档冻结（本文件 §5 附录或代码常量） |
 | EC-07 | `meta/services/tax/trace_service.py` | trace 构建/持久化（`summary/full`）、脱敏、查询服务（详细设计 §6.2） | 序列化/脱敏/查询测试；只追加断言 |
 | EC-08 | `meta/services/tax/tax_determination_service.py` | resolve 入口（供 `pricing_determination_service._resolve_tax_for_line` 委托，按 `tax.determination.mode` 分流）；步骤 10 编排（写回/事实/快照/期间/锁）；`legacy/default/rules` 开关 | 服务测试；legacy 回归零变化；新路径与模拟器一致 |
-| EC-09 | `meta/services/tax/tax_simulator_service.py` + api handler | §6 模拟器（单行 `TaxContext`、零写入、`as_of`、`limitations`、`tax_simulate` 权限） | 同源一致性/零写入/权限测试；接口契约测试 |
-| EC-10 | `meta/services/tax/rule_change_service.py`（轻治理，DM-1=A 补丁） | 规则增改审计（before/after 快照）+ 生效前新旧规则 diff 试算（复用同源纯函数）+ 只读 `tax_rule_projection` 预留；不登记 `rule_change_reports.json` | diff 试算单测；审计只追加；`rule_ids` 命名对齐快照再生 |
+| EC-09 | `meta/services/tax/tax_simulator_service.py` + api handler | §6 模拟器（单行 `TaxContext`、零写入、`as_of`、`limitations`、`tax_determination:simulate` 权限、`/api/v1/tax/simulate`） | 同源一致性/零写入/权限测试；接口契约测试 |
+| EC-10 | `meta/services/tax/tax_rule_change_service.py`（轻治理，DM-1=A 补丁） | 规则增改审计（before/after 快照）+ 生效前新旧规则 diff 试算（复用同源纯函数）+ 只读 `tax_rule_projection` 预留；不登记 `rule_change_reports.json` | diff 试算单测；审计只追加；`rule_ids` 命名对齐快照再生 |
 | EC-11 | `meta/core/tax_provider.py` + P2 providers/routes | P2 预留（§8）：本期仅建协议文件与 TODO 注明 P2，不建表不接线 | 协议单测（import 即可）；不产生未使用 schema |
 | EC-12 | 测试与 golden 数据 | 固化 §11 样例与 §12 矩阵；`dual_run` 对比工具（若金额层提供 `compute_line_dual_run` 则接入） | `python d:\filework\test.py` 相关用例全绿；G1 前后各跑一次记录差异 |
 
@@ -448,18 +457,19 @@ class TaxConfigBundle:
 
 ---
 
-## 14. 待确认与假设（实现前核对，避免二次返工）
+## 14. 已裁决事项（A-1…A-7，2026-12-29 冻结；证据见详细设计 §11.3）
 
-| # | 假设/待确认 | 当前处理 | 影响 |
-|---|---|---|---|
-| A-1 | 金额层 `allocate` 的冻结口径（最大余数 vs 末行吸收、并列规则、权重取税基还是预税额） | 以金额层规格/实现为准，引擎只传权重并记录 adjustments；本文件 §11 样例 5/6 的"尾差落到哪一行"随金额层而定 | 只影响分摊结果明细，不影响守恒断言 |
-| A-2 | `tax_codes.tax_rounding_level`（G1 列）是否已在 WP12 交付；控制参数 `AMOUNT_TAX_ROUNDING_LEVEL` 是否就绪 | 未就绪前默认 `line`，不得伪造列；以 `metadata_gate` schema 同步结果为准 | E4 聚合层级启用时点 |
-| A-3 | `pricing-snapshot.v1` JSON schema 是否允许附加键 | 优先只用详细设计 §5.4.3 既有键；附加信息进 trace `ext` | 快照结构 |
-| A-4 | `tax_statuses.line_behavior` P1 取值是否仅 `taxable/zero_line/no_line`（详细设计 §3.3） | 按详细设计三值；`exempt` 通过 `tax_treatment + zero_line` 表达，不建独立行为值 | 枚举与测试 |
-| A-5 | 平台 API 前缀 `/api/v1` 还是 `/api/v2` | 以详细设计 §6 的 `/api/v1/tax/simulate` 为准，前缀迁移统一处理 | 路由注册 |
-| A-6 | `tax_determination_traces` 大字段存储（TEXT vs 附件）与截断阈值 | 详细设计 §5.5 约定为准；本文件只规定字段完整性，full 模式超限时拒绝写入并告警（不静默截断） | 实现细节 |
-| A-7 | 步骤 3 豁免与 `applicability` 规则替换候选的执行先后（详细设计 §5.1 步骤 3 先于步骤 4 规则） | 先豁免替换、步骤 4 的 `applicability` 规则可基于替换后候选再作用（作用域匹配当前候选），最终以详细设计 §5.1/§5.6.2 为准；测试覆盖两者同时命中场景 | 命中顺序 |
+| # | 裁决结果 | 对实现的约束 |
+|---|---|---|
+| A-1 | 已核实 `amount_kernel.allocate`：最大余数分摊，余数按「份额小数绝对值降序 + 原始索引升序」补足；权重非负、零权重行恒 0、权重和须 >0（否则 `AMOUNT_ALLOCATION_WEIGHT_ZERO`）。税引擎权重 = `abs(tax_base_amount)`；全零权重且组税=0 直接全 0；全零权重而组税≠0 → `TAX_ALLOCATION_INVARIANT_BROKEN` | §2.3、§2.6.1；EC-02 必须覆盖零权重/负金额/并列余数 |
+| A-2 | `_inclusive_amounts`（v1/v2）、`compute_line_dual_run`、`rounding.round_by_mode` 已存在；`none/round→half_up`、`down→floor` 为旧别名，**`none` 非“不舍入”**；`amount_types` 已有 `tax_rounding_level` 字段与 `AMOUNT_TAX_ROUNDING_LEVEL` 映射；**缺失** `amount_kernel.compute_document_tax`、`meta/core/pricing_snapshot.py`、`tax_codes.tax_rounding_level` 列（G1 关闸项） | §1.4、§0.3、§2.6.2；G1 未过默认 `line` 且不接保存路径 |
+| A-3 | 快照只写 `pricing-snapshot.v1` 冻结字段；附加诊断（`round_adjustment`/聚合 `adjustments`/`bundle_hash`/`dual_run`/`inclusive_formula_version`）进 trace `ext`；若金额层 schema 允许扩展固定放 `snapshot.tax.ext`，不新增顶层键 | §5.1、§7；实现前核对 `pricing_snapshot.py` schema |
+| A-4 | P1 `line_behavior` 三值：`taxable/zero_line/no_line`；免税用 `tax_treatment=exempt + zero_line`，不新增行为值 | §1、EC-01 枚举常量 |
+| A-5 | API 前缀冻结 `/api/v1/tax`：`POST /api/v1/tax/simulate`、`GET /api/v1/tax/traces`；权限双段式 `tax_determination:simulate`、`tax_determination_trace:read`（旧名废止） | §5.1、§6、EC-07/EC-09 |
+| A-6 | 轨迹表 `tax_determination_trace`（单数）：`trace_json` TEXT + `trace_mode` + `trace_hash`；正式单据默认 summary、试算/诊断 full；full > 1 MiB 降级 summary 并记 warning `trace_fallback_summary`，禁止截断 JSON | §5.1、EC-07 |
+| A-7 | 冻结顺序 `applicability → 豁免 → registration → status → rate`；豁免替换候选后不再复核 applicability，继续 registration/status/rate；手工税码跳过豁免；trace 记 `suppressed_tax_code_ids/matched_candidates/exemption_override` | §3.1 步骤 3/4、§3.3；EC-05/EC-06 覆盖两者同时命中 |
 
 > 变更记录：
 > - v0.1（2026-12-29）首版。
 > - v0.2（2026-12-29）对齐详细设计 v0.2：步骤编号/字段/枚举/错误码/控制参数/模拟器/快照全面修正（见文首 v0.2 修正说明）；新增 §1 完整 DTO 与优先级、§2 伪代码化 E0–E6 与守恒断言、§3 步骤 0–11 引擎职责表与手工覆盖矩阵、§4 bundle 契约、§5 trace 示例与约束、§7 快照回放规则、§9 性能确定性、§11 数值样例、§13 EC 任务卡更新、§14 待确认假设。
+> - v0.3（2026-12-29）A-1…A-7 全部裁决并核实代码证据；新增 §2.6 已裁决口径（allocate/inclusive 双版本、zero_line 含税）；权限/端点双段式与 `/api/v1/tax` 前缀冻结；trace 存储与上限定案；豁免与 applicability 顺序冻结；G1 现状与缺失项清单化（§0）；EC-09/EC-10 文件与权限修正。

@@ -1,7 +1,9 @@
 # 税务模块细化设计（对象 / 关系 / 流程 / 逻辑）
 
 > 日期：2026-12-29
-> 状态：**草案（v0.2 细化设计，待评审；不进入实施）**
+> 状态：**v0.3（方案定稿；实现受门禁 G1 约束，不直接进入实施）**
+> 元数据合入：§10（MD-R1…MD-R8）｜决策冻结：§11（RC-01…RC-11 / DM-1…DM-5 / A-1…A-7）
+> 统一主清单：[plan-tax-module-master-tasks-2026-12-29.md](plan-tax-module-master-tasks-2026-12-29.md)
 > 上游：[plan-tax-module-proposal-2026-12-29.md](plan-tax-module-proposal-2026-12-29.md)（初步方案建议）
 > 对标依据：[research-fusion-tax-module-2026-12-19.md](research-fusion-tax-module-2026-12-19.md)、[research-sap-tax-module-2026-12-19.md](research-sap-tax-module-2026-12-19.md)、[research-other-head-products-tax-module-2026-12-29.md](research-other-head-products-tax-module-2026-12-29.md)
 > 依赖契约：[spec-pricing-amount-layer-2026-12-28.md](spec-pricing-amount-layer-2026-12-28.md)（`tax_rounding_level`、`pricing-snapshot.v1`、`compute_document_tax`）；实施前以该规格实际落地接口为准。
@@ -931,5 +933,73 @@ draft ──mark_preliminary──> preliminary ──finalize──> final ─�
 
 ---
 
-> 变更记录：v0.2（2026-12-29）细化对象字段、关系、确定流程、规则求值、计算与快照、期间与事实投影、API/测试/风险；v0.1 为初步方案建议（另文档）。
+---
+
+## 10. 元数据契约合入（MD-R1…MD-R8，v0.3 生效）
+
+> 本章为规范条款，由 [plan-tax-module-metadata-driven-2026-12-29.md](plan-tax-module-metadata-driven-2026-12-29.md) §3 合入；与前文表述不一致处以本章为准，其余细节（完整 YAML 骨架、画像、守卫清单）以该文 §4 为唯一落点。
+
+| 编号 | 合入条款（normative） | 落点 |
+|---|---|---|
+| **MD-R1** | §3 顶部加「元数据契约总则」：每个新增/扩展 BO 必须写齐元数据模板 12 类块（`states/transitions/rules/audit/deletion_policy/temporal_semantics/indexes/relations/ui_view_config/category_config/master_data_profile/authorization` 及守卫/枚举声明）；§3 字段表只是摘要，**以 YAML 为唯一模型**；新数值列统一 `type: number` + `constraints.numeric_range.decimal_places: 4` | §3 顶部 |
+| **MD-R2** | `tax_rules` 的 `result_ref_id` 拆为 4 个显式引用列（按 `result_type`：`tax_code_id/rate_id/tax_status_id/jurisdiction_id`，全部 nullable + 守卫校验恰好一个匹配）；`tax_conditions` 条件行统一 predicate `{factor_key, operator, value_json}`，`operator` 域 = `rule_predicate.OPERATOR_SPECS` 白名单，`factor_key` 由 fact provider 声明；`value_json` 形态见 §11 DM-2 | §3.6–3.8 |
+| **MD-R3** | `tax_statuses.line_behavior` 枚举 `tax_line_behavior`（`taxable/zero_line/no_line`）；`tax_rules.stage` 枚举 `tax_rule_stage`；`tax_rules.result_type` 枚举 `tax_rule_result_type`；全部枚举经 `value_help.enum` 三处同步（YAML/seed/DDL CHECK + 一致性测试），清单见元数据方案 §4.4 | §2.1、§3.1–3.8、§4.4 |
+| **MD-R4** | §5.8 期间状态机以元数据 `states/transitions` 为唯一真源（`draft→preliminary→final→locked` + `unlock/reopen`）；动作权限码 `tax_reporting_period:{preliminary,finalize,lock,unlock,reopen}`；服务禁止直写 `status`（走状态投影/转换框架），`rules[state_transition]` 由 `sync_transition_rules --write` 派生 | §5.8、§5.11 |
+| **MD-R5** | §5.11 权限码改**双段式**：`tax_determination:simulate`（替代 `tax_simulate`）、`tax_determination_trace:read`（替代 `tax_trace:read`）、补充 `tax_transaction_line:read/adjust`；无独立菜单的子表不建菜单；其余对象权限 `{object}:{action}` 两段式不变 | §5.11、§6 |
+| **MD-R6** | §5.1 规则求值复用 `rule_predicate` 语义 + `rule_decisions` typed envelope；新增 `TaxDeterminationDecision` 并登记 `rule_type_registry` / `rule_action_matrix`；`tax-trace.v1` 降为 `steps` 载荷 schema，外层复用平台 `rule_trace` 信封；模拟器参照 `rule_dry_run` 只读契约（只读、无副作用、`explain` 摘要），**入口自建、不接入平台 `rule_dry_run` 执行**（DM-1=A）；不登记 `RULE_TARGETS`、不登记 `rule_change_reports.json`，改轻量变更治理（审计 + diff 试算 + 只读 `tax_rule_projection` 预留） | §5.1、§5.5、§6 |
+| **MD-R7** | §3 所有带有效期对象声明 `temporal_semantics: half_open`；主数据对象声明 `master_data_profile` 并在 `meta/config/masterdata_classification.yaml` 登记（`tax_code` 在 reference/finance/tenant 组）；交易/日志类对象（trace/transaction_line/report_run）**不纳主数据**、不写 `master_data_profile` | §3 |
+| **MD-R8** | `tax_codes` additive 列（`regime_id/jurisdiction_id/tax_status_id/reporting_code`）与 `tax_classifications.default_tax_code_id` 必须带完整四件套（`value_help` / `ui.widget` / `ui.relation` / `semantics`）；枚举/字段引用以 `validate_ui_view_config.py` + `schema_lint` 校验 | §2.1、§2.3 |
+
+**权限与端点命名冻结（§10.1）**：权限一律双段式（`tax_determination:simulate`、`tax_determination_trace:read`、`tax_transaction_line:read/adjust` 等）；端点保持 `POST /api/v1/tax/simulate`、`GET /api/v1/tax/traces`（前缀 `/api/v1/tax` 冻结）；前文 §5.11/§6.1 中出现的旧权限名 `tax_simulate`/`tax_trace:read` 以本章为准废止。
+
+---
+
+## 11. 决策冻结（v0.3，2026-12-29）
+
+### 11.1 RC-01…RC-11（冻结）
+
+| 编号 | 冻结口径 |
+|---|---|
+| RC-01 | 业务日期优先级：行 `tax_date` → 单据 `tax_date` → `posting_date` → `invoice_date` → 抛 `TAX_BUSINESS_DATE_MISSING`（不取系统日兜底） |
+| RC-02 | 逻辑顺序：`applicability → 豁免 → registration → status → rate`（步骤编号仍按 §5.1 的 0–11；豁免命中细节见 §11.3 A-7） |
+| RC-03 | 税状态主从：`tax_statuses` 为唯一状态源，税码默认 `tax_status_id`，规则可覆盖，行行为由 `tax_statuses` 派生 |
+| RC-04 | 舍入层级控制参数 `AMOUNT_TAX_ROUNDING_LEVEL` 归金额层定义与解析，税模块只读；税码列 `tax_rounding_level` 按金额层 additive 方案新增 |
+| RC-05 | `draft/preliminary` 期间内 issue 同 `source_key` 原地 upsert；`final/locked` 后仅追加（更正/冲销事件） |
+| RC-06 | `source_key = {source_doc_type}:{source_doc_id}:{source_line_id}:{tax_code_id}:{event_type}:{seq}` |
+| RC-07 | `tax.determination.mode ∈ {legacy, default, rules}`，默认 `legacy` |
+| RC-08 | 税模块控制参数集中读取于 `meta/services/tax/tax_settings.py`，禁止散读 |
+| RC-09 | 期间归属唯一入口 `resolve_reporting_period(ds, org_id, tax_date)` |
+| RC-10 | 权限码按 §10.1 双段式（MD-R5 覆盖旧名） |
+| RC-11 | `customer_invoice_line` 无 `price_includes_tax` 列：由单据头标志下推（`inclusive_source=document`），无则按不含税（`default_false`）；来源写 trace |
+
+### 11.2 DM-1…DM-5（全部确认）
+
+| 编号 | 结论 |
+|---|---|
+| DM-1 | **A**：复用平台规则原语（`rule_predicate`/`extension_provider`/typed decision/`rule_trace` 信封），不登记 `RULE_TARGETS`、不纳入平台 `rule_dry_run`；附 3 条治理补丁（ID 命名对齐、轻量变更治理+diff 试算、只读 `tax_rule_projection` 预留）；改判 B 触发条件见元数据方案 §6 |
+| DM-2 | `value_json`（text）+ `rule_predicate` 解析校验；多值 JSON 数组，守卫 C4 校验类型/一致性/长度（默认 ≤50）；不建子表 |
+| DM-3 | 新建「税务配置」「税务工作台」两组菜单（财务域）；子表不建菜单 |
+| DM-4 | `tax_exemption` 单表多 nullable 引用列 + 守卫（`exemption_type` 恰好一个主维度非空） |
+| DM-5 | 7 个新主数据对象按 `masterdata_confirmations --check --strict-overdue` 逐项登记，不遗漏不逾期 |
+
+### 11.3 A-1…A-7 核对裁决（附代码/规格证据）
+
+| 编号 | 裁决 | 依据 |
+|---|---|---|
+| A-1 | 分摊口径已冻结为 `amount_kernel.allocate`：总额先按 `decimals/rounding` 规整，份额向零截断，余数按「份额小数绝对值降序 + 原始索引升序」逐最小单位补足；权重须非负、允许 0（零权重行恒 0）、权重和须 >0（否则 `AMOUNT_ALLOCATION_WEIGHT_ZERO`）。税引擎传入权重 `abs(tax_base_amount)`；全零权重且组税为 0 → 直接全 0 不调 `allocate`；全零权重而组税 ≠0 → `TAX_ALLOCATION_INVARIANT_BROKEN` | 已核实 `meta/core/amount_kernel.py` 的 `allocate`（行 373 起） |
+| A-2 | `amount_kernel._inclusive_amounts`（v1/v2）与 `compute_line_dual_run` 已存在；`rounding.py` 的 8 值中 `none/round→half_up`、`down→floor` 为旧别名，**`none` 不表示“不舍入”**；落账税额一律舍入到 `currency_decimals`，高精度值仅入 trace `tax_amount_pre_round`。`amount_types` 已有 `tax_rounding_level` 字段与控制参数映射；`tax_code.yaml` 仍缺 `tax_rounding_level` 列（G1 待新增） | 已核实 `rounding.py` L148/L170、`amount_kernel.py` L151/L230、`amount_types.py` L139/L160/L297、`tax_code.yaml` L292–298 |
+| A-3 | 快照只写 `pricing-snapshot.v1` 冻结字段；附加诊断（`round_adjustment`、聚合 `adjustments`、`bundle_hash`、`dual_run`）进 trace `ext`；若金额层 schema 允许扩展则固定放 `snapshot.tax.ext`，不得新增顶层键；`meta/core/pricing_snapshot.py` 未落地（G1） | `spec-pricing-amount-layer` §4.2.10 接口定义；仓库文件核实不存在 |
+| A-4 | P1 `line_behavior` 仅 `taxable/zero_line/no_line`；免税通过 `tax_treatment=exempt + zero_line` 表达，不新增行为值 | §3.3、MD-R3 |
+| A-5 | API 前缀冻结 `/api/v1/tax`（模拟器 `POST /api/v1/tax/simulate`、轨迹 `GET /api/v1/tax/traces`）；权限按 §10.1 双段式 | §6.1、MD-R5 |
+| A-6 | 轨迹表 `tax_determination_trace`：JSON 存 TEXT 列 `trace_json` + `trace_mode(summary|full)` + `trace_hash`；正式单据默认 summary，试算/诊断 `full`；`full` 序列化 > 1 MiB 时降级 summary 落库并记 warning `trace_fallback_summary`，**禁止截断 JSON**；脱敏规则见引擎 spec §5.1 | 详细设计 §3/M3-1、引擎 spec §5 |
+| A-7 | 顺序冻结：`applicability → 豁免 → registration → status → rate`；豁免命中即用 `override_tax_code_id` 替换候选并**不再复核 applicability**，仅继续 registration（party 维度）/status/rate 规则与税率解析；手工税码跳过豁免；trace 记 `suppressed_tax_code_ids`、`matched_candidates`、`exemption_override`（或无匹配原因） | §5.6.2、RC-02、L1 决策 |
+
+### 11.4 G1 现状（核实 2026-12-29，详见引擎 spec §0 与主清单 Wave 0）
+
+- **已有**：`rounding.resolve_rounding_mode/round_by_mode`（8 值 + 旧别名）、`amount_kernel._inclusive_amounts`（v1/v2）、`compute_line_dual_run`、`compute_line`、`allocate`、`amount_types.TaxContext.tax_rounding_level` 与 `AMOUNT_TAX_ROUNDING_LEVEL` 映射。
+- **缺失（Wave 0 关闸项）**：`amount_kernel.compute_document_tax`、`meta/core/pricing_snapshot.py`（build/validate/replay/diff）、`tax_code.yaml` + DDL + seed + 枚举的 `tax_rounding_level` 列、税侧新增文件（`tax_determination.py`/`tax_calculation.py` 为 Wave 2 任务）。
+
+---
+
+> 变更记录：v0.2（2026-12-29）细化对象字段、关系、确定流程、规则求值、计算与快照、期间与事实投影、API/测试/风险；v0.3（2026-12-29）合入 MD-R1…MD-R8（§10）、冻结 RC/DM/A 决策（§11）、权限改双段式、补 G1 核实结论；v0.1 为初步方案建议（另文档）。
 

@@ -1,7 +1,8 @@
 # 税务模块元数据模型驱动审视与实施任务
 
 > 日期：2026-12-29
-> 状态：**草案（审视结论 + 元数据落地模板 + 任务拆分，待评审）**
+> 状态：**v0.3（DM-1…DM-5 全部确认，任务可执行；MD-R1…MD-R8 已合入详细设计 v0.3 §10）**
+> 统一主清单：[plan-tax-module-master-tasks-2026-12-29.md](plan-tax-module-master-tasks-2026-12-29.md)
 > 审视对象：[spec-tax-module-detailed-design-2026-12-29.md](spec-tax-module-detailed-design-2026-12-29.md)（v0.2）
 > 前序产出：[plan-tax-module-implementation-2026-12-29.md](plan-tax-module-implementation-2026-12-29.md)（单一事实源审视，S-01…S-24 / RC-01…RC-11 / G0–G3）
 > 依据：平台既有 schema 写法（`meta/schemas/tax_rate.yaml`、`tax_code.yaml`、`tax_classification.yaml`、`party_tax_registration.yaml`、`customer_invoice_line.yaml`）与门禁工具实态（`meta/tools/metadata_gate.py`、`rule_model_audit.py`、`masterdata_meta_gate.py`、`validate_ui_view_config.py`、`rule_catalog.py`、`rule_execution_matrix.py`）。
@@ -337,10 +338,10 @@ validation_guards:
 | 编号 | 事项 | 默认建议 |
 |---|---|---|
 | DM-1 | 税规则是否真正接入平台规则模型（作为 `RULE_TARGETS` 目标 / 参与 `rule_dry_run`），还是只复用原语（predicate/fact provider/decision 信封）而不登记为目标 | **已确认 2026-12-29（用户认可）**：选项 A——复用平台规则原语（`rule_predicate` 算子白名单、`rule_fact_catalog` 的 `extension_provider`、typed decision envelope、`rule_trace` 信封），**不登记 `RULE_TARGETS`、不纳入平台 `rule_dry_run`**；对标依据见 [research-tax-calculation-engines-2026-12-29.md](research-tax-calculation-engines-2026-12-29.md) 与既有三份头部产品研究（无头部产品将税确定规则放进通用业务规则引擎）。附 3 条治理补丁：① 税规则 ID 命名对齐 `<object>:<kind>:<slug>` 并预留映射；② 自建轻量变更治理（规则变更审计 + 生效前新旧规则 diff 试算）；③ 预留只读 `tax_rule_projection` 供未来统一规则中心消费。改判选项 B 的触发条件：平台统一规则中心要求单一规则清单 / 税规则需被通用单据校验或审批引用 / AI 需经统一 rule API 读写税规则 |
-| DM-2 | 税规则条件值 `value_json` 形态（字符串化 JSON vs 结构化子表 `tax_condition_line_values`，用于 `in/not_in` 多值） | 先 `value_json`（text）+ `rule_predicate` 解析校验；多值用 JSON 数组，守卫 C4 校验类型与长度 |
-| DM-3 | `tax_regime`/`tax_jurisdiction`/`tax_status` 是否合并到既有「财务基础配置」菜单组，或新建「税务」一级菜单 | 新建「税务配置」与「税务工作台」两组菜单；子表不建菜单 |
-| DM-4 | `tax_exemption` 多维度挂点是拆成独立维度表，还是单表多 nullable 引用列 + 守卫 | 单表多 nullable 引用列 + 守卫（按 `exemption_type` 要求恰好一个主维度非空，与兼容维度可同填） |
-| DM-5 | 新增 7 个 BO 是否需要 `masterdata_confirmations` 登记确认项（MG-08） | 按 `masterdata_confirmations --check --strict-overdue` 输出登记，不遗漏 |
+| DM-2 | 税规则条件值 `value_json` 形态（字符串化 JSON vs 结构化子表 `tax_condition_line_values`，用于 `in/not_in` 多值） | **已确认 2026-12-29（用户批复处理 4 项收口）**：采用 `value_json`（text）+ `rule_predicate` 解析校验；多值用 JSON 数组；守卫 C4 校验类型、元素类型一致与数组长度上限（默认 50）；不建子表 |
+| DM-3 | `tax_regime`/`tax_jurisdiction`/`tax_status` 是否合并到既有「财务基础配置」菜单组，或新建「税务」一级菜单 | **已确认**：新建「税务配置」与「税务工作台」两组菜单（归财务域）；子表（`tax_condition_lines`、`tax_transaction_lines` 等）不建独立菜单 |
+| DM-4 | `tax_exemption` 多维度挂点是拆成独立维度表，还是单表多 nullable 引用列 + 守卫 | **已确认**：单表多 nullable 引用列 + 守卫（按 `exemption_type` 要求恰好一个主维度非空，兼容维度可同填）；不拆维度表 |
+| DM-5 | 新增 7 个 BO 是否需要 `masterdata_confirmations` 登记确认项（MG-08） | **已确认**：按 `masterdata_confirmations --check --strict-overdue` 输出逐项登记，不遗漏、不逾期；登记动作计入 Wave 1 任务卡 |
 
 > DM-1 决议附注（2026-12-29）：选项 A 已确认，计税引擎与元数据任务的进一步细化见 [spec-tax-calculation-engine-2026-12-29.md](spec-tax-calculation-engine-2026-12-29.md)（计算/舍入/聚合/trace/模拟器/路由/EC 任务卡）与 [research-tax-calculation-engines-2026-12-29.md](research-tax-calculation-engines-2026-12-29.md)（头部产品计税引擎对标）。
 
@@ -348,4 +349,6 @@ validation_guards:
 
 > 变更记录：
 > - v0.1（2026-12-29）首版：平台元数据基线（§1）、元数据驱动审视发现 MD-01…MD-16（§2）、spec 修订点 MD-R1…MD-R8（§3）、落地模板与画像/规则/枚举清单（§4）、元数据侧任务 T-M0…T-M5（§5）、风险待决策 DM-1…DM-5（§6）。
+> - v0.2（2026-12-29）DM-1 确认选项 A（3 条治理补丁）+ T-M1-4/T-M3-5/T-M3-6 修订。
+> - v0.3（2026-12-29）DM-2…DM-5 全部确认（值形态/菜单分组/豁免单表/确认项登记）；MD-R1…MD-R8 已合入详细设计 v0.3 §10；统一主清单见 [plan-tax-module-master-tasks-2026-12-29.md](plan-tax-module-master-tasks-2026-12-29.md)。
 > - v0.2（2026-12-29）：DM-1 确认选项 A（复用原语、不登记 `RULE_TARGETS`/`rule_change_reports`），同步修订 §4.2 `tax_rule` 行、§4.3 规则模型对接口径、T-M1-4、T-M3-5/T-M3-6；新增 3 条治理补丁与计税引擎细化文档引用。

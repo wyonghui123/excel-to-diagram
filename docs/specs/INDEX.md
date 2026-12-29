@@ -1,13 +1,13 @@
 # docs/specs 索引
 
 > **由 `scripts/gen_specs_index.py` 生成，请勿手工编辑。**
-> 共 671 篇 / 45 个分组；日期取自最近一次提交（不可用时退回文件 mtime），行数取自当前文件，状态取自正文「状态：」行。
+> 共 672 篇 / 45 个分组；日期取自最近一次提交（不可用时退回文件 mtime），行数取自当前文件，状态取自正文「状态：」行。
 > 校验：`python scripts/gen_specs_index.py --check`（不一致时重新生成即可）。
 
-## （根目录） (532)
+## （根目录） (533)
 
-- [税务模块细化设计（对象 / 关系 / 流程 / 逻辑）](spec-tax-module-detailed-design-2026-12-29.md) · 935 行 · 2026-12-29
-- [税务计税引擎细化设计（确定与计算、舍入聚合、快照、试算、路由）](spec-tax-calculation-engine-2026-12-29.md) · 465 行 · 2026-12-29
+- [税务模块细化设计（对象 / 关系 / 流程 / 逻辑）](spec-tax-module-detailed-design-2026-12-29.md) · 1005 行 · 2026-12-29
+- [税务计税引擎细化设计（确定与计算、舍入聚合、快照、试算、路由）](spec-tax-calculation-engine-2026-12-29.md) · 475 行 · 2026-12-29
 - [供应商 / CRM / 绩效评估领域应用层业务对象单一事实收口规格（SASS v1）](spec-supplier-crm-app-ssot-2026-12-29.md) · 406 行 · 2026-12-29
 - [质量模块 · 主数据启用与治理实施规格（实施规格 v1.2，2026-12-20）](spec-quality-master-data-2026-12-20.md) · 963 行 · 2026-12-29
 - [Spec：定价与金额计算层统一收口（Decimal 真源 / 舍入 / 币种 / 税额 / 分摊）](spec-pricing-amount-layer-2026-12-28.md) · 1656 行 · 2026-12-29
@@ -17,7 +17,8 @@
 - [研究：PLM effectivity 与 EBOM↔MBOM 对账 —— 头部产品对标（2026-12-28）](research-plm-effectivity-mbom-head-products-2026-12-28.md) · 254 行 · 2026-12-29
 - [其他头部产品税务模块研究（对标 Oracle Fusion / SAP 税务）](research-other-head-products-tax-module-2026-12-29.md) · 204 行 · 2026-12-29
 - [税务模块初步方案建议（基于 Oracle Fusion Tax / SAP 税务研究）](plan-tax-module-proposal-2026-12-29.md) · 250 行 · 2026-12-29
-- [税务模块元数据模型驱动审视与实施任务](plan-tax-module-metadata-driven-2026-12-29.md) · 351 行 · 2026-12-29
+- [税务模块元数据模型驱动审视与实施任务](plan-tax-module-metadata-driven-2026-12-29.md) · 354 行 · 2026-12-29
+- [税务模块 + 计税引擎统一实施主清单（去重合并版）](plan-tax-module-master-tasks-2026-12-29.md) · 127 行 · 2026-12-29
 - [税务模块单一事实源审视与实现方案](plan-tax-module-implementation-2026-12-29.md) · 199 行 · 2026-12-29
 - [头部产品供应商生命周期管理能力横向研究（2026-12-05）](research-supplier-lifecycle-landscape-2026-12-05.md) · 261 行 · 2026-12-28
 - [SAP 税务模块研究（S/4HANA 核心税 + Global Tax Management）](research-sap-tax-module-2026-12-19.md) · 312 行 · 2026-12-28
