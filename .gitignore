@@ -339,6 +339,8 @@ test_v19_picker_multi.py
 test_rename_out.txt
 verify_*.py
 verify_filter.py
+# P1-1 发布产物链校验工具（tools/lib/package_core.py 打包时强制调用，必须入仓）
+!tools/verify_release_pg_artifacts.py
 
 # 测试数据 (业务上传/导出)
 products_*.json
