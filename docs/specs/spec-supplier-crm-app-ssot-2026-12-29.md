@@ -1,12 +1,12 @@
 # 供应商 / CRM / 绩效评估领域应用层业务对象单一事实收口规格（SASS v1）
 
-> **日期**：2026-12-29 ｜ **状态**：待评审（只读审视，未改代码、未改动任何 schema/服务/迁移）
+> **日期**：2026-12-29 ｜ **状态**：决策已拍板（D-SS-1~5 均取 A 取向）；实施按 §4 细化批次 B0 → B6 → B1 → B2 → B3 → B4 → B5（元数据模型驱动审视见 §3.1）
 > **审视基线**：`main` @ `cd8356a3`（本次移植提交 `fecf4ce4` 之后由其他会话继续合并）
-> **性质**：从「领域应用层业务对象 — 单一事实（SSOT）」视角，对 2026-12-25~12-29 从 `crm-main` 移植的内容（CRM P0、绩效评估引擎、供应商生命周期 P2/P1、品类授权、vendor_site）及周边存量对象做真源核对，给出**待定决策项**与分批收口方案。
+> **性质**：从「领域应用层业务对象 — 单一事实（SSOT）」视角，对 2026-12-25~12-29 从 `crm-main` 移植的内容（CRM P0、绩效评估引擎、供应商生命周期 P2/P1、品类授权、vendor_site）及周边存量对象做真源核对，给出**已定决策、元数据模型驱动细化方案**与分批收口批次。
 > **范围约束**：只处理「同一个业务事实在对象/服务/读方之间的归属不一致」；不改业务语义；除 §4 中逐项列出并经确认的项外，不改 DDL、不删表、不改既有迁移文件。
-> **决策状态**：§3 的 D-SS-1 ~ D-SS-5 **全部为待定**（本规格不预设结论；头部产品对标依据见下方调研文档，最终取向由评审拍板）。
+> **决策状态**：D-SS-1 ~ D-SS-5 已于 2026-12-29 拍板（全部采纳 A 取向，D-SS-2 为 A+单向同步）；实现约束见 §3.1「元数据模型驱动审视」与 §4 细化批次。
 >
-> **对标调研**（决策依据，结论待定）
+> **对标调研**（决策依据，已支撑 2026-12-29 拍板）
 > - `docs/specs/research-supplier-crm-ssot-head-products-2026-12-29.md`（Oracle Fusion / SAP S/4 & Ariba / Workday / Coupa / Ivalua / JAGGAER / GEP / Zycus / Salesforce / Dynamics 365 / HCM 绩效 对标，按 T1~T4 主题列出候选取向）
 >
 > **上游依据**
@@ -41,15 +41,15 @@
 - **SS-06（P2）** `vendor_site` 有效状态派生有两份实现（v711 视图 SQL + `VendorSiteService.effective_status` Python），目前口径一致但无一致性测试。
 - **SS-07（P2）** 文档/注释里的迁移号漂移（`v465` 实为 v704、`v467` 实为 v711）；边界发现迁移重号 `v698`（PLM 会话 `e89348e9` 与 CRM 移植 `9749c87f` 撞号）。
 
-**待定决策（D-SS-1 ~ D-SS-5，全部待定；详见 §3 与调研 T1~T4）**
+**已定决策（D-SS-1 ~ D-SS-5，2026-12-29 拍板；详见 §3 / §3.1 与调研 T1~T4）**
 
-- D-SS-1（待定）：证书事实 = `supplier_qualifications`；`supplier_qualification` 投影的归属与处置未定——候选取向：A 补唯一生产服务（证书事实 + 结论对象两层）/ B 读方改读证书（放弃 decision/scope）/ C 冻结投影并加硬门；不允许未经拍板进入半接线状态。
-- D-SS-2（待定）：自然人联系方式与客商联系卡的边界未定——候选取向：A `person_contacts` 唯一真源 + `contacts` 快照 + `person_profiles.mobile/email` 退役 / B `contacts` 唯一 / C 三表并存各自声明 / D 三层分工（主体渠道对象 + 关系角色展示 + 旧列退役）。
-- D-SS-3（待定）：默认地点是否补「必须指向有效绑定」守卫、分包/闸门读路径是否统一走服务层有效口径、默认指针由谁维护、无效时阻断还是告警——均待拍板。
-- D-SS-4（待定）：`evaluation_*` 本期接线范围未定——候选取向：A 补齐 `action_runtime` + 菜单/权限种子 + segmentation 消费 / B 标 `本期待接线` 并关闭菜单声明 / C 只读渐进接线。
-- D-SS-5（待定）：旧聚合根 `supplier_lifecycle_process` 等标废弃 + 关 UI + 清死引用 / 删表（平台惯例不做）——待拍板。
+- D-SS-1 = **取向 A**：证书事实（`supplier_qualifications`）与结论对象（`supplier_qualification`）两层；`SupplierQualificationService` 成为唯一写方（`party_relation.qualify` 自动产出 relation 级结论），先保留 C 的安全网（门禁未就绪不得开启）。
+- D-SS-2 = **取向 A + 单向同步**：`person_contacts` 为自然人联系方式唯一真源；`contacts.mobile/email` 降为客商联系卡展示快照，`contact_service` 写已绑定自然人时单向同步 `person_contacts` 主值（`is_verified` 重置为 0）；`person_profiles.mobile/email` 停读、回填后标 deprecated（不 DROP）。
+- D-SS-3 = **取向 A**：`vendor_account` 写默认地点补 `vendor_default_site_valid` 守卫；`subcontract_service` 默认地点解析改走 `VendorSiteService` 并校验 `effective_status == 'active'`；新写入/提交阻断，存量读告警；维护约定为通用 BO + 守卫（不回写双写）。
+- D-SS-4 = **取向 A（本期接线）**：6 个带 transitions 的 `evaluation_*` 对象补 `action_runtime`；`init_menu_permissions.py` 登记 3 条评估菜单；`supplier_segmentation_service` 消费 `evaluation_result`；补回归测试并清理白名单。
+- D-SS-5 = **取向 A**：`supplier_lifecycle_process` / `supplier_process_participant` / `supplier_form_*`（4 个）标 deprecated、关闭 UI 暴露、清理死引用；不删表不删迁移。
 
-**实施批次**：B0 文档口径 → B1 资格收口 → B2 联系方式收口 → B3 默认地点守卫 → B4 评估接线 → B5 旧聚合根废弃标注 → B6 迁移重号处理。**各批依赖的 D-SS-x 未拍板前不执行**；每批独立提交、独立验收。
+**实施批次**：B0 文档口径 + 元数据安全网 → **B6 迁移重号（先行锁定编号）** → B1 资格收口 → B2 联系方式收口 → B3 默认地点守卫 → B4 评估接线 → B5 旧聚合根废弃标注。每批独立提交、独立验收；各批细化元数据改动见 §4。
 
 ---
 
@@ -129,7 +129,7 @@
 
 **影响**：同一个人既是某供应商联系人又是员工时，任意一处改手机/邮箱，另外两处不更新；自助申请改 `person_contacts` 后，自助首页与外部账号仍优先展示 `person_profiles` 旧值。
 
-**待定决策 D-SS-2（候选取向见调研 T2，不预设结论）**：
+**已定 D-SS-2：取向 A + 单向同步**（完整取向与对标见 §3 / 调研 T2）：
 
 - **取向 A**：自然人联系方式（多值 + 生效期）唯一真源 = `person_contacts`（HCM SS1）；`person_profiles.mobile/email` 退役；`contacts.mobile/email` 降为客商联系卡展示快照（可选：`contact_service` 写 `contacts` 时对已绑定 `party_id` 单向同步 `person_contacts` 主值）。
 - **取向 B**：`contacts` 唯一真源（CRM D5），HCM 改读 `contacts`。
@@ -154,11 +154,11 @@
 
 **影响**：默认地点可指向已过期/已失效/从未建立 `vendor_sites` 绑定的 `locations` 行，分包校验与 `effector` 视图将给出两套可用性结论；`vendor_site` 侧更新（失效/到期）不会影响默认指针。
 
-**待定决策 D-SS-3（候选取向见调研 T3，不预设结论）**：
+**已定 D-SS-3：取向 A（新写入/提交阻断，存量读告警）**（完整取向与对标见 §3 / 调研 T3）：
 - **取向 A**：① 在 `vendor_account` 写 `default_outsourcing_location_id` 时加守卫（`location_type='supplier_site'`、`locations.party_id = party2_id`、存在 `vendor_sites` 有效绑定）；② `subcontract_service` 的默认地点解析改走 `VendorSiteService.resolve_default_site` 并校验 `effective_status == 'active'`；③ 明确单向维护约定（通用 BO 维护 + 守卫，或 `VendorSiteService` mark-default 动作回写）。
 - **取向 B**：只补守卫、不动读路径。
 - **取向 C**：默认地点下沉到 `vendor_sites` 绑定层维护，`vendor_account` 指针改投影/缓存（需先改现规格口径）。
-- 附加待定：默认地点无效时 `subcontract_service` 阻断还是告警。
+- 无效处理（已定）：新写入/变更/提交阻断（领域错误）；既有单据查询返回只读告警派生字段，不阻断历史数据。
 
 ---
 
@@ -173,7 +173,7 @@
 - 唯一残留依赖：v450 `supplier_qualification` 投影的 `source_process_id NOT NULL` 指向 `supplier_lifecycle_process`（SS-01 的同一链条）。
 - 旧对象还留在自动菜单/权限/状态编目里（未 `skip_auto_menu`、无 `generic_api_mode: read_only`），用户可以从 UI 新建空的「流程」，无人消费。
 
-**待定处置 D-SS-5（与 D-SS-1 联动）**：候选取向——A 标 `deprecated`（schema 头部注释 + 规格书）、关闭 UI/菜单（`skip_auto_menu: true` 或等价开关）、清理头部对 `supplier_preferred/supplier_hold` 的死引用；B 删 schema/表（平台惯例不做）。表本身本期不 DROP。
+**已定 D-SS-5：取向 A（标废弃 + 关 UI + 清死引用，不删表）**：标 `deprecated`（schema 头部注释 + 规格书）、关闭 UI/菜单（`skip_auto_menu: true` 或等价开关）、清理头部对 `supplier_preferred/supplier_hold` 的死引用；表本身本期不 DROP。
 
 ---
 
@@ -189,7 +189,7 @@
 
 **影响**：评估对象作为真源已建，但(a)无可用入口（菜单/权限不落库，专 API 无），(b)即便从通用 BO 改了状态也不产出分数/结果，(c)供应商分级读模型的绩效维度永远是 None。属「真源立了、消费方未接、写路径空转」，不属双真源。
 
-**待定决策 D-SS-4（候选取向见调研 T4，不预设结论）**：
+**已定 D-SS-4：取向 A（本期接线）**（完整取向与对标见 §3 / 调研 T4）：
 - **取向 A（接线）**：给 `evaluation_plan.yaml`（及必要对象）补 `action_runtime` 绑定到 `evaluation_plan_service` 等；`init_menu_permissions.py` 补 3 条菜单与权限；`supplier_segmentation_service` 消费 `evaluation_result`；加「yaml 声明菜单必须全部登记」的回归测试（防复发）。
 - **取向 B（暂缓）**：移出 UI 菜单声明/置 `action_runtime` 为显式不可用并注明「本期待接线」，避免空转计划被误用；`supplier_segmentation_service` 注释改「本期待评估接线」。
 - **取向 C（只读渐进）**：先做计划/模板只读入口与 `evaluation_result` 消费，动作侧显式禁用直到二期。
@@ -203,7 +203,7 @@
 - 服务 `meta/services/vendor_site_service.py:118-147`（`VendorSiteService.effective_status`，Python）；
 - 头部注释（L15）与 L118 注释仍写「v467」，实际视图由 v711 创建（v467 是 `pii_export_gate`）→ 见 SS-07。
 
-**候选择向（待定）**：任选其一为唯一实现（如视图作为 SQL 单点、服务读视图/抽公共谓词，或服务作为单点、视图退役），或至少新增一条「视图与服务对边界日期（valid_from=今天、valid_to=今天、空值、inactive）逐档一致」的测试，并把注释改 v711。
+**已定处置（随 B3）**：有效期校验统一以 `VendorSiteService` 派生为读口径（不引入第二套实现），视图 `v711` 保持只读兼容；新增「视图与服务对边界日期（valid_from=今天、valid_to=今天、空值、inactive）逐档一致」的测试，并把注释改 v711。
 
 ---
 
@@ -232,67 +232,138 @@
 
 ---
 
-## 3. 待定决策（D-SS-1 ~ D-SS-5，**全部待定**；头部产品对标见 `research-supplier-crm-ssot-head-products-2026-12-29.md` T1~T4）
+## 3. 已定决策（D-SS-1 ~ D-SS-5，2026-12-29 拍板；对标见 `research-supplier-crm-ssot-head-products-2026-12-29.md` T1~T4）
 
-> 本表不设「推荐」结论；每项仅列候选取向与判断要点，最终取向待评审拍板后回填「已定」与理由。
+> 采纳 2026-12-29 专业建议：**全部取 A 取向**（D-SS-2 为 A + `contacts` 单向同步）。实施细节以 §3.1 元数据模型驱动审视与 §4 细化批次为准。
 
-| 编号 | 决策内容 | 候选取向（均待定） | 判断要点 | 状态 |
+| 编号 | 决策内容 | 已定取向 | 落地口径（摘要） | 状态 |
 |---|---|---|---|---|
-| D-SS-1 | 「供应商资格结论」真源归属 | A. 证书 `supplier_qualifications` 为事实，补「结论生成服务」写 `supplier_qualification`（解除 `source_process_id` 对旧 process 的强依赖或补来源）；B. 读方改读证书、放弃 decision/scope 维度（能力降级）；C. 维持现状仅标注未投产（开关保持 false） | 头部共性：证书事实与资格结论分层、结论带范围+有效期+来源（调研 T1）；A 保留 decision 与 scope 但需定触发点，C 零成本但须硬门防误启用 | 待定 |
-| D-SS-2 | 自然人/客商联系方式真源 | A. `person_contacts` 唯一，`person_profiles.mobile/email` 退役，`contacts.mobile/email` 快照；B. `contacts` 唯一（CRM D5），HCM 改读 contacts；C. 三表并存各自声明；D. 三层分工（`person_contacts` 唯一可写 + `contacts` 关系角色展示 + 旧列退役） | 头部共性：渠道对象独立多值可带生效期/验证，关系层可角色化引用/快照（调研 T2）；纯员工身份只能靠 `party_id` 锚定，`contacts` 挂 `party_relation` 覆盖不到 | 待定 |
-| D-SS-3 | 默认地点守卫与读路径 | A. 补 `vendor_account` 守卫 + `subcontract_service` 走服务有效口径（+维护约定二选一）；B. 只补守卫不动读路径；C. 默认地点改由 vendor_site 绑定层维护并回写 | 头部共性：交易可用性 = 关系状态 + 站点/组织绑定 + 有效期的联合判定（调研 T3）；读路径绕过有效期存在分包在过期地点执行的风险；无效时阻断/告警待定 | 待定 |
-| D-SS-4 | evaluation 应用层接线 | A. 补齐 `action_runtime` + 菜单/权限种子 + segmentation 消费；B. 本期待接线，关闭菜单声明并加门禁；C. 只读渐进（计划/模板只读 + result 消费，动作禁用） | 头部共性：对象化引擎 + 入口 + 结果消费闭环（调研 T4）；YAML 菜单声明已导致 `init_menu_permissions` 抛错，半接线状态须消除，但消除方式待定 | 待定 |
-| D-SS-5 | 旧聚合根处置 | A. 标废弃 + 关 UI + 清死引用；B. 删除 schema/表（按平台惯例不做） | 与 D-SS-1 联动，避免读者误以为存在流程实例 | 待定 |
+| D-SS-1 | 「供应商资格结论」真源归属 | **A：证书事实 + 结论对象两层**（保留 C 的短期安全网） | `SupplierQualificationService` 为 `supplier_qualification` 唯一写方；`party_relation.qualify` 通过后自动产出 relation 级 `qualified` 结论（valid_to=必需证书最早到期日）；`decision` 不由证书自动推导为其他值；门禁未就绪不得开启 | 已定 2026-12-29 |
+| D-SS-2 | 自然人/客商联系方式真源 | **A + 单向同步** | `person_contacts` 为自然人联系方式唯一真源（多值+生效期）；`contacts.mobile/email` 降为客商联系卡展示快照，`contact_service` 写已绑定自然人时单向同步 `person_contacts` 主值（变更后 `is_verified=0`）；`person_profiles.mobile/email` 停读、回填后标 deprecated（不 DROP） | 已定 2026-12-29 |
+| D-SS-3 | 默认地点守卫与读路径 | **A：补守卫 + 读路径走服务有效口径** | 新增守卫 `vendor_default_site_valid` 校验默认指针（supplier_site 类型、本供应商、存在 `vendor_sites` 绑定）；`subcontract_service` 改走 `VendorSiteService` 并校验 `effective_status == 'active'`；**新写入/提交阻断，存量读告警**；维护约定为通用 BO 维护 + 守卫（不回写双写） | 已定 2026-12-29 |
+| D-SS-4 | evaluation 应用层接线 | **A：本期接线** | 6 个带 transitions 的评估对象补 `action_runtime`；`init_menu_permissions.py` 登记 3 条菜单与权限；`supplier_segmentation_service` 消费 `evaluation_result`；新增回归测试并清空 B0 白名单 | 已定 2026-12-29 |
+| D-SS-5 | 旧聚合根处置 | **A：标废弃 + 关 UI + 清死引用**（不删表） | `supplier_lifecycle_process` / `supplier_process_participant` / `supplier_form_*`（4 个）头部标 DEPRECATED、`skip_auto_menu: true`、清理死引用；不删表、不删迁移 | 已定 2026-12-29 |
+
+### 3.1 元数据模型驱动审视（实现约束）
+
+> 视角：本平台的应用层以 **YAML schema（对象/字段/关系/模式）+ 行为绑定（transitions/action_runtime）+ 校验（guards/guard_registry）+ 迁移 + 种子脚本 + 生成物/测试门禁** 驱动。以下矩阵回答「每项决策改哪些元数据载体、由哪道门禁保证不回退」。
+
+| 维度 | D-SS-1 资格结论 | D-SS-2 联系方式 | D-SS-3 默认地点 | D-SS-4 评估接线 | D-SS-5 旧聚合根 |
+|---|---|---|---|---|---|
+| **对象层（YAML schema）** | `supplier_qualification.yaml`：`source_process_id`/`revoked_by_process_id`/`category_id`/`org_id` 改可空；头部声明唯一写方；保持 `generic_api_mode: read_only`、无 transitions | `contact.yaml` 字段 description + 头注释改口径；`person_profile.yaml` mobile/email 标 `deprecated: true`；`person_contact.yaml` 头部声明写入口 | `vendor_account.yaml` `guards:` 增 `vendor_default_site_valid`；字段 description 补约束；`vendor_site.yaml` 不变 | 6 个 `evaluation_*.yaml` 补 `action_runtime`（或显式 `action_runtime_disabled: true`）；3 个 `ui_view_config.menu` 保持 YAML 单源 | `supplier_lifecycle_process/participant/form_*` 头部 DEPRECATED + `skip_auto_menu: true` |
+| **行为层（action_runtime）** | `party_relation.yaml` 的 `qualify` 扩展可选 `qualification_*` 入参与 arg_map；`SupplierLifecycleService.qualify` 调结论写方（服务内部触发，不新增 BO action） | `contact_service` 保存钩子单向同步 `person_contacts`（无新 action） | 无新 action（守卫在通用写入路径生效） | 6 对象全部 transition 动作绑到既有 `evaluation_*_service`；subject 动作经 `evaluation_action_adapters.get_adapter(object_type)` 分派 | 移除/不声明菜单与动作 |
+| **校验层（guards）** | 读方不变（仍读 `supplier_qualification`）；门禁 `gate_readiness` 增「写方就绪 + ≥1 条 active 结论」 | 读路径集中于 `person_contacts`（服务层收敛，非 guard） | `guard_registry.@register('vendor_default_site_valid')`；有效期校验复用 `vendor_site_service` 派生（不引入第二套实现） | `permission` 与 transitions 权限一致；菜单/权限经 `required_permissions` 种子落库 | — |
+| **数据层（migration）** | 新迁移重建 `supplier_qualification`（可空 + `COALESCE` 唯一索引）；`source_process_id` 不再强制指向旧 process | 新迁移从 `person_profiles` 回填 `person_contacts`（幂等 `NOT EXISTS`）；不 DROP 旧列 | 不需要迁移（存量违规经只读巡检 `find_invalid_default_sites()` 输出） | 本次无需新迁移（`v705`/`v706` 已建评估表与参数） | 不删表/不删迁移 |
+| **种子层（菜单/权限）** | `supplier_qualification` 无菜单声明（保持） | 无菜单变更 | 无菜单变更 | `init_menu_permissions.py` `system_menus` 增 `evaluation-templates/plans/results` 3 条；`app_builder` 菜单异常改 fail-fast | 若旧对象有菜单声明则移除并同步删种子 |
+| **生成物/测试门禁** | `readonly-projection-writer` 登记断言；`schema-ddl-nullability-parity` | `person-contact-single-source` 跨表一致测试 | `vendor-default-site-guard` 单测 + `subcontract` 回归 | `schema-declared-menu-in-init-script`、`evaluation-action-runtime-bound` 白名单清零 | deprecated 清单断言（无菜单/无 system_menus 条目） |
+| **统一元数据硬规则（本规格新增）** | M1 只读投影必须有「声明写方」登记并在测试中断言（否则门禁不得就绪） | M2 带 `transitions` 的对象必须有 `action_runtime` 覆盖全部动作或显式禁用标记 | M3 YAML `ui_view_config.menu.code` 必须在 `init_menu_permissions.system_menus` 登记（且脚本启动异常不得被静默吞掉） | M4 Schema YAML 与迁移 DDL 的 nullable/必填必须一致（`supplier_qualification.source_process_id` 漂移即反例） | M5 主数据字段退役采用「停读 + 回填 + YAML deprecated + 不 DROP」 |
 
 ---
 
-## 4. 分批实施（每批独立提交、独立验收；**所依赖的 D-SS-x 未拍板不执行**）
+## 4. 分批实施（细化方案；每批独立提交、独立验收）
 
-### B0 — 文档口径（无代码风险；其中涉及 D-SS-2/D-SS-5 措辞的项待拍板后执行）
-- 改 `docs/superpowers/specs/2026-12-05-supplier-lifecycle-spec.md`：G11（L74）与 §4.4.2 对象名 `supplier_qualification` → `supplier_certificate`（表 `supplier_qualifications`），并注明 v450 旧 `supplier_qualification` 是废弃投影。
-- 改 `meta/schemas/contact.yaml` L7-8（v465→v704；「以本表为准」改为与 D-SS-2 一致的表述）。
-- 改 `meta/services/vendor_site_service.py` L15/L118 注释（v467→v711）。
-- 改 `supplier_lifecycle_process.yaml` 头部对 `supplier_preferred/supplier_hold` 的死引用（标注已不存在）。
-- **验收**：文档 diff 仅注释/规格；`python -m meta.tools.declaration_gate` 无新增违规；`python scripts/sync_all_generated.py` 无新增漂移（只改注释不涉及生成物）。
+> 执行顺序：**B0 → B6 → B1 → B2 → B3 → B4 → B5**（B6 先锁定迁移编号空间；B0 先把元数据安全网落下）。
 
-### B1 — 供应商资格收口（按 D-SS-1）
-- 若选 A：新增结论生成服务（消费 `supplier_qualifications` + 评估/评审结论），**唯一写方**写 `supplier_qualification`（或新建轻量结论表，须评审）；解除对 `supplier_lifecycle_process` 的强依赖（`source_process_id` 可空或改来源）；补迁移回填现有证书。
-- 若选 B：改 `quality_qualification_service`、`employee_compliance_service` 读 `supplier_qualifications`，同步改判定语义与 `scope_map` 契约（能力降级需评审确认）。
-- 若选 C（短期）：不动代码，改 `docs/runbooks/quality-gate-enablement.md:8,34` 与规格注明「投影未投产，开关不得开启」，并在 `gate_readiness` 增加「读表为空即未就绪」硬门。
-- **验收**：`python -m meta.tools.gate_readiness --gate quality_supplier_qualification --json` 结果与实际读表一致；`quality_qualification_service` / `employee_compliance_service` 相关测试；`python d:/filework/test.py --file meta/tests/service/test_quality_qualification_service.py,...`（按实际文件）。
+### B0 — 文档口径 + 元数据安全网（无行为变更，先行）
+- 文档：
+  - `docs/superpowers/specs/2026-12-05-supplier-lifecycle-spec.md`：G11（L74）与 §4.4.2 对象名 `supplier_qualification` → `supplier_certificate`（表 `supplier_qualifications`）；注明 v450 `supplier_qualification` 是结论投影，写方= `SupplierQualificationService`（B1）。
+  - `docs/runbooks/quality-gate-enablement.md:8,34` 与 `spec-quality-master-data-2026-12-20.md:685`：门禁开启前提补「须存在有效资格结论且写方已就绪（B1 完成），在此之前开关不得置 true」。
+  - `meta/schemas/contact.yaml` L7-8：版本注释 v465→v704（`v704__contact_info_backfill.py`），改写为「`person_contacts` 为自然人联系方式唯一真源；`contacts.mobile/email` 为客商联系卡展示快照」。
+  - `meta/services/vendor_site_service.py` L15/L118：v467→v711；`supplier_lifecycle_process.yaml` 头部死引用 `supplier_preferred/supplier_hold` 改为「已不存在（历史对象）」。
+- 元数据安全网（新增 `meta/tests/declaration/test_metadata_governance.py`，B0 落规则 + 过渡白名单，B4/B6 清空）：
+  - `schema-declared-menu-in-init-script`：扫描 `meta/schemas/*.yaml` 的 `ui_view_config.menu.code`，必须在 `init_menu_permissions.py` 的 `system_menus` 中同 code；B0 白名单允许 `evaluation-templates/plans/results`（B4 接线后清空）。
+  - `evaluation-action-runtime-bound`：带 `transitions` 的对象必须被 `action_runtime` 覆盖全部 action，或对象 YAML 显式 `action_runtime_disabled: true`；B0 白名单允许 `evaluation_*`（B4 清空）。
+  - `operator-readonly-projection-guard`：`generic_api_mode: read_only` 对象必须在测试登记表 `READONLY_DECLARED_WRITERS` 中声明写方模块（可导入 + 模块内存在对目标表的写 SQL）；`supplier_qualification` 在 B1 前登记为 `PENDING`，B1 完成后改为 `meta.services.supplier_qualification_service`。
+  - `migration-version-unique`：扫描 `meta/migrations/v(\d+)__*.py`，同号即失败；历史豁免仅 `v608` 与 B6 前的 `v698`。
+- `meta/core/app_builder.py:841-846`：暂不改；在 B4 菜单登记完成后把菜单声明 `ValueError` 从 `logger.error` 改为启动期 fail-fast（先补菜单再加严，避免部署即崩）。
+- **验收**：`python d:/filework/test.py --file meta/tests/declaration/test_metadata_governance.py`；`python -m meta.tools.declaration_gate`；`python scripts/sync_all_generated.py` 无新增漂移。
 
-### B2 — 联系方式收口（按 D-SS-2）
-- 改 `employee_self_service_service.py:278` 不再以 `person_profiles.mobile/email` 为主来源（改 `person_contacts` 主值），L287 保留多值列表；
-- 改 `external_worker_account_service.py:125-140` 统一以 `person_contacts` 为第一来源（或明确保留 fallback 并注记）；
-- `contact_service` 写入已绑定 `party_id` 时同步 `person_contacts` 主值（单向，若采纳 A+同步方案）；
-- 新增迁移（新号，不得与现有冲突）从 `person_contacts` 回填 `person_profiles` 遗留列一次；旧列置 deprecated 注释（不 DROP）。
-- **验收**：三个读路径对同一 `person_id` 返回一致；新增一致性测试；`init_menu_permissions` 不受影响。
+### B6 — 迁移重号（先行执行，锁定编号空间）
+- 首选方案 2（PLM 侧单文件）：`v698__add_item_structure_line_effectivity.py` 顺延至下一空闲号（当前为 v713，改前确认未被占用），同步改其测试/引用；需与该提交会话协调。
+- 兜底方案 1（CRM 侧 7 文件）：`v698__crm_enums.py`、`v699__contacts.py`、`v700__crm_leads.py`、`v701__crm_opportunities.py`、`v702__crm_opportunity_lines.py`、`v703__activities.py`、`v704__contact_info_backfill.py` 整体顺延 v713–v719，并更新 `db_backends.py`/测试引用。
+- 后续新迁移编号基线：B6 完成后从空闲号续编（B1 记 `vNEXT1`、B2 记 `vNEXT2`），不复用旧号。
+- **验收**：`migration-version-unique` 测试通过（仅 `v608` 历史豁免）；`python -m meta.tools.metadata_gate --steps migration_policy,migration_lint`；CRM 迁移测试全通过。
 
-### B3 — 默认地点守卫与读路径
-- `vendor_account.yaml` 增守卫（默认地点必须为该供应商有效 `vendor_sites` 绑定的 `locations`）；`guard_registry` 登记；
-- `subcontract_service.py:990-1015` 默认地点解析改走 `VendorSiteService.resolve_default_site` + `effective_status == 'active'`（不满足时按约定阻断/告警）；
-- 新增测试：过期/未绑定默认地点被拒或告警；v712 回填后默认指针与绑定一致。
-- **验收**：`python d:/filework/test.py --file meta/tests/service/test_vendor_site.py`、相关 subcontract 测试；`declaration_gate`。
+### B1 — 供应商资格收口（D-SS-1 = A）
+**对象层（`meta/schemas/supplier_qualification.yaml`）**
+- 保持 `generic_api_mode: read_only` + 无 transitions；头部写「唯一生产写方：`SupplierQualificationService`（无 CRUD 写路径）」；
+- 字段：`source_process_id`、`revoked_by_process_id`、`category_id`、`org_id` 改 `required: false`（nullable）——一期 scope 以 relation 为核心，category/org/site 可选收窄；
+- 关系：`..._to_source_process` / `..._to_revoke_process` / `..._to_category` / `..._to_org` 相应标注可空；字段 description 同步。
+**数据层（新迁移 `vNEXT1`）**
+- 重建 `supplier_qualification`：上述 4 列改可空；保留 `decision`/`status` CHECK 与全部索引；唯一索引改 `(tenant_id, relation_id, COALESCE(category_id,0), COALESCE(org_id,0), COALESCE(site_id,0), valid_from) WHERE status IN ('active','expired')`（避免 NULL 在唯一索引中不相等导致重复）；保留 `uid` 唯一约束；不删表、回滚说明随迁移头。
+- 同步消除 M4 漂移：v450 DDL `source_process_id NOT NULL` 与 YAML `nullable: true` 不一致，以本迁移对齐。
+**行为层**
+- `meta/services/supplier_qualification_service.py` 新增：
+  - `record_conclusion(relation_id, decision, actor, valid_from=None, valid_to=None, category_id=None, org_id=None, site_id=None, conditions=None, evidence_ref=None, next_review_at=None)`：校验 relation 为 vendor 且 stage ∈ {qualified, temporary}；decision 枚举校验；valid_to ≥ valid_from；同 scope 有效区间重叠抛稳定错误码 `SUPPLIER_QUALIFICATION_OVERLAP`；`qualification_no` 走既有编号服务（禁止直连 `number_sequences`，规避编号边界测试）；旧同 scope active 结论被覆盖时置 `superseded` + `superseded_by_id`；写入 `status='active'`，审计已由 aspect 覆盖。
+  - `refresh_conclusion_status(today=None)`（active 且 `valid_to < today` → `expired`）与 `revoke_conclusion(...)`（→ `revoked`，`revoked_by_process_id` 可空）。
+- `meta/schemas/party_relation.yaml` 的 `action_runtime` `party_relation.qualify`：`input_schema.properties` 增可选 `qualification_decision`（enum，默认 qualified）、`qualification_valid_to`、`qualification_category_id`、`qualification_org_id`、`qualification_site_id`、`qualification_conditions`；`arg_map` 以 `{params.x}` 传入；`description` 补「准入通过时产出供应商资格结论」。
+- `meta/services/supplier_lifecycle_service.py`：
+  - `qualify` 在 `_guard_qualify` 通过后调用 `record_conclusion`：缺省 `decision='qualified'`、`valid_from=today`、`valid_to=min(必需证书 valid_to)`；显式 `not_qualified` 与 qualify 同时出现按稳定错误码拒绝；
+  - **修复 L432-440**：`_guard_qualify` 的 `except Exception` 会把非领域异常降级为 `logger.debug('资质校验跳过')`，改为只捕获带 `code` 的 `SupplierQualificationError`，其余异常上抛（避免结论写入失败被静默吞掉）。
+- 不自动因 `suspend/revoke` 变更结论（结论与资格状态解耦，到期由 `refresh_conclusion_status` 处理）。
+**读方/门禁层**
+- `quality_qualification_service.py`（L14/L443）与 `employee_compliance_service.py`（L28/L830/L848）读口径保持不变（仍读 `supplier_qualification`）；补回归：`qualify` 后两读方通过；证书过期 + `refresh_conclusion_status` 后不通过。
+- `gate_readiness`（`quality_supplier_qualification`）：就绪条件增「写方登记已生效（B1 完成）+ 库中存在 ≥1 条 active 结论」。
+- **验收**：`python d:/filework/test.py --file meta/tests/service/test_supplier_qualification_service.py,meta/tests/service/test_supplier_lifecycle_service.py,meta/tests/service/test_quality_qualification_service.py,meta/tests/service/test_employee_compliance_service.py`（文件名以实查为准）；`python -m meta.tools.gate_readiness --gate quality_supplier_qualification --json`；`python -m meta.tools.metadata_gate --steps migration_policy,migration_lint`。
 
-### B4 — 评估接线（按 D-SS-4）
-- 若选 A：`evaluation_plan.yaml` 等补 `action_runtime`（绑定 `evaluation_plan_service` 等），`init_menu_permissions.py` 补 `evaluation-templates/plans/results` 菜单与权限；`supplier_segmentation_service` 消费 `evaluation_result` 替换 `'performance': None`；新增「YAML 声明菜单必须全部在初始化脚本登记」的回归测试；
-- 若选 B：移除 3 处 `menu:` 声明或改为不可见登记，并在规格/注释标注「本期待接线」；`supplier_segmentation_service` 注释更新。
-- **验收**：`init_menu_permissions` 不再抛 ValueError；evaluation 相关测试；`python d:/filework/test.py --file ...evaluation...`。
+### B2 — 联系方式收口（D-SS-2 = A + 单向同步）
+**对象层**
+- `contact.yaml`：`mobile`/`email` 的 `description` 补「客商联系卡展示快照（非自然人联系方式真源）」；不删字段。
+- `person_contact.yaml`：头部补「自然人联系方式唯一真源；写入口 = 自助服务 + `contact_service` 单向同步」；字段（多值 + `effective_start_date/effective_end_date` + `is_verified`）不变。
+- `person_profile.yaml`：`mobile`/`email` 标 `deprecated: true` + description 前缀 `[DEPRECATED 2026-12-29]`；不 DROP、不删列。
+**数据层（新迁移 `vNEXT2`）**
+- 回填 `person_contacts`：`person_profiles.mobile/email` 非空且该 person 在 `person_contacts` 无对应 `contact_type`（mobile/email）记录时插入 `is_primary=1`、`is_verified=0`、`effective_start_date=COALESCE(updated_at, date('now'))`；幂等（`INSERT ... WHERE NOT EXISTS`）。
+**服务层**
+- `employee_self_service_service.py:278`：改读 `person_contacts`（有效窗口 + `ORDER BY is_primary DESC, effective_start_date DESC, id DESC LIMIT 1`）；L287 多值列表保留。
+- `external_worker_account_service.py:125-140`：去掉 `person_profiles.email` 优先逻辑，统一读 `person_contacts`（无记录返回 None）。
+- `contact_service.py`：保存 `contacts` 时若 `party_id` 为自然人（`parties.party_type='person'`）且 mobile/email 非空 → 单向 upsert `person_contacts` 主值（已有主记录：更新 value、`effective_start_date=today`、`is_verified=0`；无则插入 `is_primary=1`、`is_verified=0`）；组织联系人（非 person 或无 party）不同步；不做反向覆盖。
+- **验收**：新增 `meta/tests/service/test_person_contact_single_source.py`（三读路径一致、单向同步与 is_verified 重置、组织联系人不同步、回填幂等）；`python d:/filework/test.py --file meta/tests/service/test_person_contact_single_source.py,meta/tests/service/test_employee_self_service_service.py,meta/tests/service/test_external_worker_account_service.py`（以实查为准）。
 
-### B5 — 旧聚合根废弃标注（按 D-SS-5）
-- `supplier_lifecycle_process.yaml`、`supplier_process_participant.yaml`、`supplier_form_*.yaml` 头部加 `DEPRECATED` 说明并关闭 UI 暴露（`skip_auto_menu: true` 并处置对应菜单/权限种子）；
-- 不删表、不删迁移；在 `spec-supplier-lifecycle-spec.md` 增加「历史对象」一节。
-- **验收**：`declaration_gate`、`rule_catalog --check`、`python scripts/sync_all_generated.py`（或对应生成步骤）通过。
+### B3 — 默认地点守卫与读路径（D-SS-3 = A）
+**校验层**
+- `meta/core/guard_registry.py` 新增 `@register('vendor_default_site_valid')`（与 `vendor_site_binding_valid` 同形）：
+  - 字段 `default_outsourcing_location_id` 为空 → 通过；
+  - 非空 → `locations.id` 存在、`location_type='supplier_site'`、`locations.party_id = party2_id`、存在 `vendor_sites` 绑定（`vendor_account_id = 当前账户` 且 `location_id = 指针`），否则 `GuardResult` 失败并给出具体原因（非站点 / 他供应商 / 未绑定）；
+  - 有效期不在此守卫内另写一套派生，读路径复用 `vendor_site_service` 派生/`v711` 口径（同时落实 SS-06 一致性测试）。
+- `meta/schemas/vendor_account.yaml` `guards:`（L692-718 附近）追加 `vendor_default_site_valid`，`fields: [default_outsourcing_location_id]`；字段 description 补「必须指向本供应商有效 `vendor_sites` 绑定的 supplier_site 地点」。
+**服务层**
+- `subcontract_service.py:1001-1010`：默认地点解析改走 `VendorSiteService.resolve_default_site`（或同源只读解析）+ `effective_status == 'active'` 校验：
+  - 新建/变更/提交：无效 → 领域错误（阻断）；
+  - 既有单据查询/列表：不阻断，返回只读告警派生字段（如 `default_location_warning`）；
+  - 删除直联 `locations` 取默认的旧路径。
+- `vendor_site_service.py`：新增只读巡检 `find_invalid_default_sites()`（输出 account/relation/pointer/原因）供 API/运维，不新建根目录脚本；注释修正 v467→v711。
+- SS-06：补「视图 vs 服务边界日期（valid_from=今天/valid_to=今天/空/inactive）逐档一致」测试（响应本规格 §2 SS-06 已定处置）。
+- **验收**：新增 `meta/tests/service/test_vendor_default_site_guard.py`（守卫 4 类拒绝 + 空值放行 + subcontract 新建阻断/存量读告警 + v712 数据全通过）；`python d:/filework/test.py --file meta/tests/service/test_vendor_default_site_guard.py,meta/tests/service/test_vendor_site_service.py,meta/tests/service/test_subcontract_service.py`（以实查为准）；`python -m meta.tools.declaration_gate`。
 
-### B6 — 迁移重号（与 PLM 会话确认后执行）
-- 方案 1：CRM 系列 v698–v704 整体顺延到 v713–v719（保持内部顺序，含迁移文件的 `requires_tables`/依赖检查与测试引用、`db_backends.py` 中登记路径）；
-- 方案 2：由 PLM 侧重编号其 v698；
-- **验收**：`meta/migrations` 无重复版本号（新增 lint/测试：`len(set(versions)) == len(versions)`）；`python -m meta.tools.metadata_gate --steps migration_policy,migration_lint`；CRM 迁移测试全通过。
-- 既有 `v608` 重复仅登记，另开单处理。
+### B4 — 评估接线（D-SS-4 = A，本期接线）
+**对象/行为层（action_runtime）**
+- 为 6 个带 transitions 的评估对象补 `action_runtime`（与 `party_relation.yaml` L1262 起同形：`action_ref / service / method / arg_map / success_message / description / permission / governance: audit / idempotent / input_schema`）：
+  - `evaluation_template.yaml`（publish/retire）、`evaluation_plan.yaml`（run/score/submit/approve/close/cancel）、`evaluation_plan_subject.yaml`（score/submit/complete/skip）、`evaluation_result.yaml`（confirm/supersede）、`evaluation_adjustment.yaml`（approve/reject/expire）、`evaluation_action.yaml`（approve/execute/fail/reject）；
+  - service 指向既有 `evaluation_*_service` 的 transition 方法（`evaluation_plan_service.transition(plan_id, action, ...)` 已有；其余按实际方法名绑定，实施时逐一核对）；`evaluation_plan_subject` 动作经 `evaluation_action_adapters.get_adapter(object_type, ds)` 按 `object_type ∈ {supplier, customer, item}` 分派，非法 object_type 返回明确领域错误而非 500；
+  - `permission` 与 transitions 中 `evaluation_*:<action>` 一致；`arg_map` 用 `{id}/{actor}/{params.*}`；
+  - 暂不启用的动作必须在对象 YAML 写 `action_runtime_disabled: true` 并注明原因（禁止只留 transitions 无 handler）。
+**种子层（菜单/权限）**
+- `meta/scripts/init_menu_permissions.py` `system_menus`（L367 起）追加 3 条（`page_type: object_list`、`parent: master-data`，展示字段与 YAML 声明一致，运行期由 YAML 覆盖）：
+  - `evaluation-templates`（path `/evaluation-templates`，sort 80，primary `evaluation_template`）、`evaluation-plans`（`/evaluation-plans`，sort 81，primary `evaluation_plan`）、`evaluation-results`（`/evaluation-results`，sort 82，primary `evaluation_result`）；
+  - `bo_bindings` 的 `include_actions` 覆盖 CRUD + 各自 transition 动作名；`required_permissions` 列 `evaluation_template:publish|retire|read`、`evaluation_plan:run|score|submit|approve|close|cancel|read`、`evaluation_result:confirm|supersede|read` 等；
+  - 不进 `MIGRATION_OWNED_MENUS`（脚本自有）。
+- `meta/core/app_builder.py:841-846`：菜单声明 `ValueError` 改为启动期 fail-fast（错误含 schema 文件名与菜单 code）。
+**服务层**
+- `supplier_segmentation_service.py:129`：`'performance': None` 改为 `self._load_performance(relation)`：取该 vendor relation 的 `evaluation_result.status='confirmed'` 最新一条（经 `evaluation_plan_subject.supplier_relation_id` join，按 `period_end/confirmed_at` 倒序 LIMIT 1），返回 `{grade, normalized_score, result_id, period_end}`（字段以 `evaluation_result.yaml` 实列为准）；无结果返回 `None`；SQL 走租户守卫（`apply_tenant_scope` 范式）；注释删除「绩效对象未落地（SEG-R04）」。
+**测试**
+- 新增 `meta/tests/service/test_evaluation_wiring.py`：① 3 菜单登记且 `init_menu_permissions._apply_yaml_menu_declarations` 不抛错；② 6 对象 transitions 与 action_runtime 全覆盖 + service 方法可导入；③ 通用动作路径跑通 plan `draft→running→scoring→reviewing→approved→closed` + template publish→plan create；④ confirmed result 后 segmentation `performance` 非空且字段正确；⑤ 无 result 时为 `None`。
+- 清理 B0 白名单（`schema-declared-menu-in-init-script`、`evaluation-action-runtime-bound`）。
+- **验收**：`python d:/filework/test.py --file meta/tests/service/test_evaluation_wiring.py,meta/tests/service/test_evaluation_services.py`；本地执行 `python meta/scripts/init_menu_permissions.py` 无 ValueError。
+
+### B5 — 旧聚合根废弃标注（D-SS-5 = A）
+- 对象层：`supplier_lifecycle_process.yaml`、`supplier_process_participant.yaml`、`supplier_form_template.yaml`、`supplier_form_template_version.yaml`、`supplier_form_response.yaml`、`supplier_form_answer.yaml` 头部加 `# [DEPRECATED 2026-12-29] 历史准入聚合根，无生产写方；见 docs/specs/spec-supplier-crm-app-ssot-2026-12-29.md`；`ui_view_config.skip_auto_menu: true`（已有则保持）；若存在 `menu:` 声明则移除并同步删 `system_menus` 条目。
+- 清理 `supplier_lifecycle_process.yaml` 头部对 `supplier_preferred/supplier_hold` 死引用；`2026-12-05-supplier-lifecycle-spec.md` 增「历史对象（已废弃）」小节，写明替代：证书 `supplier_certificate` + 结论 `supplier_qualification`（B1）。
+- 代码引用：全仓 grep `supplier_lifecycle_process|supplier_process_participant|supplier_form_`，仅保留 v450 迁移 FK 与历史测试引用；删除/停用仍在读这些表的业务路径；不删表、不删迁移。
+- **验收**：`declaration_gate`、`rule_catalog --check`、`python scripts/sync_all_generated.py`；元数据测试断言废弃清单对象无 menu 声明且无 `system_menus` 条目。
 
 ---
 
-## 5. 门禁与测试（建议新增）
+## 5. 门禁与测试（新增；随 B0/B1/B3/B4/B6 落地）
 
 | 建议门禁/测试 | 拦截的问题 | 落点 |
 |---|---|---|
@@ -302,6 +373,8 @@
 | `vendor-site-effective-parity` | 视图与 Python 派生不一致（SS-06） | `meta/tests/migrations/test_vendor_site_migrations.py` 或 service 测试补边界 |
 | `person-contact-single-source` | 三表读路径不一致（SS-02） | `meta/tests/service/` 新增跨表一致性用例 |
 | `evaluation-action-runtime-bound` | 评估动作无 handler 空转（SS-05） | 声明测试：带 `transitions` 的评估对象必须有 `action_runtime` 或显式标记 |
+| `schema-ddl-nullability-parity` | Schema YAML 与迁移 DDL 必填/可空漂移（B1 发现 `source_process_id`） | `meta/tests/migrations/`（本次触及表 `supplier_qualification`） |
+| `deprecated-object-no-menu` | 废弃对象仍有菜单入口（SS-04） | 复用 `meta/tests/declaration/test_metadata_governance.py` |
 
 **验证入口（遵循铁律）**：
 - 测试唯一入口：`python d:/filework/test.py --file <path>`（禁 pytest）
@@ -311,13 +384,16 @@
 
 ---
 
-## 6. 未决问题（评审需拍板）
+## 6. 拍板结论与实施期默认口径（非待决项）
 
-1. **D-SS-1 选 A/B/C**：若选 A，结论生成服务的触发点（证书审批 / 评估结果 / 手工评审）与 `decision` 字段来源需确认；若选 B，是否接受质量域失去 `decision` 与 `scope` 维度。
-2. **D-SS-2**：`contacts.mobile/email` 是保留为「联系卡独立事实」还是改读 `person_contacts`；`person_profiles.mobile/email` DROP 的时间点与回填方向。
-3. **D-SS-3**：`subcontract_service` 对默认地点无效时是阻断还是告警（影响既有分包单据）。
-4. **D-SS-4**：评估引擎本期的接线范围（仅计划/模板，还是含评分/结果/动作全部）；菜单权限种子与前端路由是否同步。
-5. **B6**：迁移重号由哪一侧改（影响 9749c87f 与 e89348e9 两批提交的归属会话）。
+D-SS-1 ~ D-SS-5 已于 2026-12-29 全部拍板（见 §3），无评审待决问题。以下为实施期默认口径（实现时按此执行，不再回评审）：
+
+1. **B6**：首选 PLM 单文件改号；若该会话不可协调，回落 CRM 7 文件顺延 v713–v719；以 git 冲突最小为准。
+2. **B1 编号与边界**：`qualification_no` 走既有编号服务（不直连 `number_sequences`）；`decision` 缺省 `qualified`，显式 `not_qualified` 不得与 `qualify` 同用；同 scope 有效区间重叠以稳定错误码拒绝，旧结论置 `superseded`。
+3. **B2 同步方向与验证**：`person_contacts` 为主；`contact_service` 仅单向同步（改值后 `is_verified=0` 待重验）；组织联系人不同步；`person_profiles.mobile/email` 不 DROP。
+4. **B3 无效处理**：新写入/变更/提交阻断、既有查询告警；守卫只校静态绑定（类型/归属/绑定存在），有效期由读路径按单一派生口径校验。
+5. **B4 动作范围**：6 个带 transitions 对象的全部动作绑 `action_runtime`；如某动作对应服务方法暂不齐，必须在对象 YAML 写 `action_runtime_disabled: true` 并登记验收清单，不得留 transitions 无 handler。
+6. **B5 旧表**：保留表结构与 v450 的 FK（不 DROP、不删迁移）。
 
 ---
 

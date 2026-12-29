@@ -1,6 +1,6 @@
 # 头部产品研究：供应商 / CRM / 绩效评估应用层业务对象单一事实对标（2026-12-29）
 
-> **状态**：调研完成，决策待定
+> **状态**：调研完成，已支撑 2026-12-29 拍板（D-SS-1~5 均取 A 取向；见 `spec-supplier-crm-app-ssot-2026-12-29.md` §3）
 > **服务规格**：[spec-supplier-crm-app-ssot-2026-12-29.md](spec-supplier-crm-app-ssot-2026-12-29.md)（SASS v1；本调研为 D-SS-1 ~ D-SS-4 提供头部产品依据，**不代替拍板**）
 > **目的**：针对 SASS 中「资格结论归属 / 自然人联系方式 / 默认地点与 site 有效期 / 绩效评估接线」四个待定项，回答头部产品（Oracle Fusion、SAP S/4HANA & Ariba、Workday、Coupa、Ivalua、JAGGAER、GEP、Zycus、Salesforce、Dynamics 365、HCM 绩效厂商）分别怎么建模，并列出**候选取向（待定）**。
 

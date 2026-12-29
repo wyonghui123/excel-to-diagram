@@ -7,7 +7,7 @@
 ## （根目录） (528)
 
 - [税务模块细化设计（对象 / 关系 / 流程 / 逻辑）](spec-tax-module-detailed-design-2026-12-29.md) · 935 行 · 2026-12-29
-- [供应商 / CRM / 绩效评估领域应用层业务对象单一事实收口规格（SASS v1）](spec-supplier-crm-app-ssot-2026-12-29.md) · 330 行 · 2026-12-29
+- [供应商 / CRM / 绩效评估领域应用层业务对象单一事实收口规格（SASS v1）](spec-supplier-crm-app-ssot-2026-12-29.md) · 406 行 · 2026-12-29
 - [Spec：定价与金额计算层统一收口（Decimal 真源 / 舍入 / 币种 / 税额 / 分摊）](spec-pricing-amount-layer-2026-12-28.md) · 1656 行 · 2026-12-29
 - [Spec：配置与 effectivity 深度（D5）及 EBOM↔MBOM 双结构对账（D2）细化](spec-plm-config-effectivity-mbom-recon-2026-12-06.md) — 待确认 · 760 行 · 2026-12-29
 - [头部产品研究：供应商 / CRM / 绩效评估应用层业务对象单一事实对标（2026-12-29）](research-supplier-crm-ssot-head-products-2026-12-29.md) · 209 行 · 2026-12-29
@@ -771,8 +771,8 @@
 ## spec-tenant-pg-rls-2026-12-16 (10)
 
 - [Spec：PostgreSQL + RLS FORCE 迁移与租户护栏收敛（路线 B）](spec-tenant-pg-rls-2026-12-16/spec.md) · 1130 行 · 2026-12-29
-- [测试套件 PG 适配复盘（2026-12-28）](spec-tenant-pg-rls-2026-12-16/retro-test-suite-pg-adaptation-2026-12-28.md) · 158 行 · 2026-12-29
-- [全量测试套件 PG 适配改造清单（基础设施 → 写法 → 套件）](spec-tenant-pg-rls-2026-12-16/plan-full-suite-pg-adaptation-2026-12-18.md) — 草案（调研完成 · 1939 行 · 2026-12-29
+- [测试套件 PG 适配复盘（2026-12-28）](spec-tenant-pg-rls-2026-12-16/retro-test-suite-pg-adaptation-2026-12-28.md) · 159 行 · 2026-12-29
+- [全量测试套件 PG 适配改造清单（基础设施 → 写法 → 套件）](spec-tenant-pg-rls-2026-12-16/plan-full-suite-pg-adaptation-2026-12-18.md) — 草案（调研完成 · 1949 行 · 2026-12-29
 - [P2 全量测试套件 PG 适配 — 剩余待办池交接单（2026-12-28）](spec-tenant-pg-rls-2026-12-16/handover-p2-remaining-pool-2026-12-28.md) · 158 行 · 2026-12-29
 - [新增数据库后端插件清单（Backend Plugin Checklist）](spec-tenant-pg-rls-2026-12-16/backend-plugin-checklist.md) · 185 行 · 2026-12-29
 - [研究附录：DB 类型逻辑中性化与新增后端成本分析（2026-12-28）](spec-tenant-pg-rls-2026-12-16/research-db-neutralization-and-new-backend-cost-2026-12-28.md) · 265 行 · 2026-12-28
