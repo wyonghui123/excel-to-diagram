@@ -79,6 +79,25 @@
 - **完整口径**：`docs/specs/spec-platform-layering-execution-kernel-2026-12-01.md`（FR-001~FR-014）；域划分背景见 `docs/architecture/16-platform-layering-and-domain-partition.md`。
 - 守卫失败**不得**放宽 `layering_baseline.json`（只降不升）；确需越层走 `cross_layer_exceptions` 并在 Spec 登记。
 
+### 9. 远程 Linux 机（tcloud-dev）执行约束（硬约束，优先级高于本地习惯）
+
+> 背景：VM-0-9 规格 4 vCPU / 3.66 GB 内存 / 40 GB 云盘。实测 `vite build` 峰值 RSS 2.0 GB、
+> 105–121 s 后 V8 堆溢出 `exit 134`（成功率 0/2）；单会话 agent 常驻约 646 MB RSS + 425 MB swap。
+
+- **禁止**在本机跑 `npm run build` / `vite build` / `npm run build:raw` 做验证。构建只在本地
+  Windows 机或 CI 上做；远程只接收产物。
+- 前端验证**只用** `node node_modules/vite/bin/vite.js preview --port <port>` 或已运行的服务端口，
+  改动后看 `curl -s -o /dev/null -w '%{http_code} %{time_total}' http://127.0.0.1:<port>/`。
+- **禁止**跑全量 pytest；**禁止** `-n`/xdist 并行（每 worker 一份 platform seed 库约 110 s、
+  约 90 MB RSS）。只允许单文件：`TEST_ENTRY=1 .venv/bin/python -m pytest <单个文件> -q`。
+- `pytest` 直接调用会被 `meta/tests/conftest.py::_block_unguarded_entry` 直接 `os._exit(1)`，
+  其提示里的 `d:\filework\test.py` 是 Windows 路径，Linux 上不存在；临时绕法只用
+  `TEST_ENTRY=1` + 单个文件，事后在该 worktree 内恢复 DB 快照。
+- **每轮先产出最小可运行改动**，再写分析/spec。禁止连续多轮只读代码不落代码
+  （2026-12-28 曾出现 7 小时零提交）。
+- **agent 并发上限 = 1**。内存余量约 2.2 GB，第二个会话栈 + 任何构建/浏览器都会触发 OOM 与 swap 抖动。
+- 大范围搜索必须带路径限定且避开 `.venv/`、`node_modules/`、`test_temp/`、`__pycache__/`。
+
 ## 技术栈
 
 - **前端**: Vue 3 + TypeScript + Vite + Element Plus + Pinia
