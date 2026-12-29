@@ -16,14 +16,15 @@ code 生成为 "--02"（只有分隔符 + 序号）。修复：兼容 source_bo_
 
 import os
 import tempfile
+from pathlib import Path
 
 import pytest
 
-from meta.core.datasource import get_data_source
 from meta.core.models import MetaObject, MetaField, registry
 from meta.core.action_context import ActionContext
 from meta.core.key_template_engine import KeyTemplateEngine
 from meta.core.interceptors.key_template_interceptor import KeyTemplateInterceptor
+from meta.tests import test_db_support as _tds
 
 
 pytestmark = pytest.mark.unit
@@ -35,7 +36,7 @@ class TestKeyTemplateInterceptor:
 
     def setup_method(self):
         self.db_path = os.path.join(tempfile.gettempdir(), f"test_kt_int_{os.getpid()}.db")
-        self.ds = get_data_source("sqlite", database=self.db_path)
+        self.ds = _tds.make_ds(Path(tempfile.mkdtemp(prefix='kt_int_')), 'kt_int.db')
         self.engine = KeyTemplateEngine(self.ds)
         self.interceptor = KeyTemplateInterceptor(engine=self.engine)
 
@@ -216,7 +217,7 @@ class TestRelationshipKeyTemplate:
 
     def setup_method(self):
         self.db_path = os.path.join(tempfile.gettempdir(), f"test_kt_rel_{os.getpid()}_{id(self)}.db")
-        self.ds = get_data_source("sqlite", database=self.db_path)
+        self.ds = _tds.make_ds(Path(tempfile.mkdtemp(prefix='kt_rel_')), 'kt_rel.db')
 
         # 🆕 准备 business_objects 表（REL 的 source/target 引用此表）
         self.ds.execute("""

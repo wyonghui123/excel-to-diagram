@@ -1,4 +1,5 @@
 # -*- coding: utf-8 -*-
+# ALLOW_SQLITE_SYNTAX: v543 迁移文件库用例为 sqlite-only 保留，其余用例已后端中性
 """履约编排 M1 接线测试（spec §9.2 / §13-M1）。
 
 覆盖：
@@ -20,7 +21,6 @@ from pathlib import Path
 
 import pytest
 
-from meta.core.datasource import get_data_source
 from meta.core.task_event_schema import ensure_task_event_tables
 from meta.core.task_schema import ensure_task_tables
 from meta.core.workflow_engine import (
@@ -54,6 +54,7 @@ from meta.services.fulfillment_templates import (
 )
 from meta.tests.factories._raw_sql_bridge import insert, update
 from meta.tests.shared.schema_subset import create_tables
+from meta.tests.test_db_support import new_compat_conn
 
 ORDERS = 'fulfillment_orders'
 LINES = 'fulfillment_order_lines'
@@ -73,22 +74,17 @@ STUB_DDL = (
 @pytest.fixture()
 def ds(tmp_path):
     register_fulfillment_actions()  # publish_workflow 校验节点 action_id 已注册（E14）
-    db_path = tmp_path / 'm1_wiring.db'
-    conn = sqlite3.connect(str(db_path))
-    try:
-        create_tables(conn, [ORDERS, LINES, RULES])
-        for ddl in STUB_DDL:
-            conn.execute(ddl)
-        # 外键目标最小行（真实 adapter 开启 FK 约束）
-        for table in ('sales_orders', 'customer_accounts', 'type_definitions', 'uoms'):
-            insert(conn, table, id=1)
-        insert(conn, 'sales_order_lines', rows=[{'id': 1}, {'id': 2}, {'id': 3}])
-        insert(conn, 'items', rows=[{'id': 100, 'item_type': 'goods'},
-                                    {'id': 200, 'item_type': 'service'}])
-        conn.commit()
-    finally:
-        conn.close()
-    source = get_data_source('sqlite', database=str(db_path))
+    source = new_compat_conn('m1_wiring.db')
+    create_tables(source, [ORDERS, LINES, RULES])
+    for ddl in STUB_DDL:
+        source.execute(ddl)
+    # 外键目标最小行（真实 adapter 开启 FK 约束）
+    for table in ('sales_orders', 'customer_accounts', 'type_definitions', 'uoms'):
+        insert(source, table, id=1)
+    insert(source, 'sales_order_lines', rows=[{'id': 1}, {'id': 2}, {'id': 3}])
+    insert(source, 'items', rows=[{'id': 100, 'item_type': 'goods'},
+                                  {'id': 200, 'item_type': 'service'}])
+    source.commit()
     # 快照里的 FK 目标（handling_units / orgs 等）不在本用例范围：关闭外键校验
     source.execute('PRAGMA foreign_keys = OFF')
     with source.transaction():
@@ -471,7 +467,13 @@ def test_progress_marks_complete_when_completion_step_done(ds):
     assert view['is_complete'] is True
     assert view['current_step'] is None
     assert view['jeopardy'] == 'none'
-    assert all(step['completed_at'] == stamp for step in view['steps'])
+    for step in view['steps']:
+        value = step['completed_at']
+        if isinstance(value, datetime):
+            normalized = value.strftime('%Y-%m-%dT%H:%M:%S')
+        else:
+            normalized = str(value).replace(' ', 'T')[:19]
+        assert normalized == stamp
 
 
 def test_progress_reads_expected_status_and_does_not_consume_change(ds):

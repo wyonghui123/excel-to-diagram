@@ -1951,6 +1951,7 @@
 | 2026-12-29 | SQLite-only 债回收试点（批 126） | 选取 top 存量文件 `test_pricing_determination_service.py` 33 条做夹具后端中性化试点：`_pricing_w1_helpers` 支持连接对象 + 玩具表补 `tenant_id` 与最小 `currencies`/`customer_accounts`/`party_relations`；SQLite 33P / PG 33P 双绿；`SQLITE_ONLY_TESTS` 2421 → **2388**（manifest 同步），见 §11 |
 | 2026-12-29 | SQLite-only 债回收（批 127） | 3 文件夹具后端中性化：`test_item_barcode_service.py`（23 条）、`test_signature_sign_page.py`（25 条登记 + 1 条新绿）、`test_job_ledger_all.py`（29 条登记 + 2 条新绿，保留 1 条文件库迁移专项 sqlite-only）改 `new_compat_conn`；SQLite 81P / PG 80P+1S 双绿；`SQLITE_ONLY_TESTS` 2388 → **2311**（manifest 同步），见 §11 |
 | 2026-12-29 | SQLite-only 债回收（批 128） | `test_collab_receiver.py` 夹具后端中性化：`SQLiteAdapter()` + 临时文件库 → 当前后端 `make_ds`（保留 adapter `update` 的 `version` 自增语义），DDL 走 `_AdapterCompatConnection` 翻译；`AUTOINCREMENT` 改 `INTEGER PRIMARY KEY`，`_doc_lines` 按 `line_no` 显式定序（PG 物理序不保证）；SQLite 25P / PG 25P 双绿；`SQLITE_ONLY_TESTS` 2311 → **2287**（manifest 同步），见 §11 |
+| 2026-12-30 | SQLite-only 债回收（批 129） | 4 文件夹具后端中性化：`test_key_template_all.py`（22 条）、`test_fulfillment_orchestration_wiring.py`（回收 22 条，保留 1 条 v543 迁移专项 sqlite-only）、`test_serial_number_all.py`（回收 19 条，保留 4 条 v202 迁移专项 sqlite-only）、`test_batch_selection_policy.py`（24 条）；`get_data_source('sqlite')` / `sqlite3.connect(':memory:')` → `make_ds` / `new_compat_conn`，`sqlite_master`/`PRAGMA` 内省改 `db_introspection`；SQLite 109P+1F（既有 YAML schema 断言漂移）/ PG 104P+1F+5S（同 1 条既有失败 + 5 条保留迁移专项）；`SQLITE_ONLY_TESTS` 2287 → **2200**（manifest 同步），见 §11 |
 
 ### P2 批 125 批次记录（2026-12-29，SQLite-only 债审计回收 33 条 + 运维端点能力 provider 化）
 
@@ -1989,3 +1990,13 @@
   - 玩具 DDL `id INTEGER PRIMARY KEY AUTOINCREMENT` → `INTEGER PRIMARY KEY`（compat 翻译层对两者均生成 IDENTITY），消除 lint `sqlite-only-pattern` medium。
   - `_doc_lines` 按 `line_no` 显式定序：PG 不保证无 `ORDER BY` 的物理顺序，首轮 PG 1F（`[2.0, 5.0] != [5.0, 2.0]`）。
 - **验证**：SQLite 25P / PG 25P 双绿；`gen_backend_manifests.py --check` ok；`lint_tests.py --changed HEAD --fail-on medium --sqlite-patterns` high=0/medium=0/low=0。
+
+### P2 批 129 批次记录（2026-12-30，SQLite-only 债回收 · 夹具后端中性化 4 文件，登记回收 87 条）
+
+- **回收范围（登记条目 87 条，`SQLITE_ONLY_TESTS` 2287 → 2200，manifest `excluded_tests` 同步 -87，`ready_test_files` 不变）**：
+  - `meta/tests/service/key/test_key_template_all.py`（22 条）：两个 `setup_method` 的 `get_data_source('sqlite', database=...)` → `_tds.make_ds(tempfile.mkdtemp(...), ...)`，DDL/查询保持原样（PG 适配器原生可执行）；
+  - `meta/tests/service/fulfillment/test_fulfillment_orchestration_wiring.py`（回收 22 条，保留 1 条）：夹具 `sqlite3.connect` + `get_data_source('sqlite')` → `new_compat_conn('m1_wiring.db')`（**注意**：不能把 `make_ds` 适配器直接交给 `ensure_task_tables`，PG 生成 DDL 的 `tenant_id DEFAULT current_setting('app.tenant_id')::int` 在非租户事务中报 `unrecognized configuration parameter`；`new_compat_conn` 的 DDL 翻译会把默认值回落为 1，与既有 workflow 测试一致）；保留 `test_v543_migration...`（文件库迁移专项，留待迁移 providerize）；`completed_at` 断言兼容 PG `datetime` 返回值；
+  - `meta/tests/service/serial/test_serial_number_all.py`（回收 19 条，保留 4 条）：服务层 `_db()` 由 `sqlite3.connect(':memory:')` 改 `new_compat_conn('serial_number.db')`；保留 4 条 `v202.migrate/verify/rollback` 文件库迁移专项；既有 YAML 断言 `business_key` 漂移用例在双后端均失败，与本批无关；
+  - `meta/tests/service/batch/test_batch_selection_policy.py`（24 条）：`_build_db()` 改 `new_compat_conn('batch_selection.db')`，玩具 DDL `AUTOINCREMENT` 改 `INTEGER PRIMARY KEY`；`PRAGMA table_info` / `sqlite_master` 内省改 `db_introspection.table_info/table_indexes/index_sql`（新增 `table_info`/`index_sql` 助手）；部分唯一索引断言归一 PG `indexdef` 引号/`::text` 形态。
+- **lint 豁免**：`test_fulfillment_orchestration_wiring.py`、`test_serial_number_all.py` 保留的文件库迁移专项为 sqlite-only，按仓库惯例在文件头加 `ALLOW_SQLITE_SYNTAX` 并注明理由（其余用例已后端中性）。
+- **验证**：SQLite 4 文件合并 109P+1F（既有 YAML schema 断言漂移），PG 4 文件合并 104P+1F+5S（同 1 条既有失败 + 5 条保留迁移专项 skip）；`gen_backend_manifests.py --check` ok（pg/sqlite 均 ok）；`lint_tests.py --changed HEAD --fail-on medium --sqlite-patterns` high=0/medium=0/low=5。

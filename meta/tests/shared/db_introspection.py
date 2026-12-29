@@ -27,10 +27,24 @@ def _quote_ident(name):
     return '"%s"' % str(name).replace('"', '""')
 
 
+def table_info(target, table):
+    """返回表列定义原始行（PRAGMA table_info 形态：cid/name/type/notnull/default/pk）。"""
+    return _rows(target, 'PRAGMA table_info(%s)' % _quote_ident(table))
+
+
 def table_columns(target, table):
     """返回表列名集合。"""
-    rows = _rows(target, 'PRAGMA table_info(%s)' % _quote_ident(table))
+    rows = table_info(target, table)
     return {row[1] for row in rows}
+
+
+def index_sql(target, index):
+    """返回索引建表 SQL（SQLite sqlite_master / PG 兼容视图）。"""
+    row = _exec(
+        target,
+        "SELECT sql FROM sqlite_master WHERE type='index' AND name=?",
+        [index]).fetchone()
+    return row[0] if row else None
 
 
 def has_column(target, table, column):

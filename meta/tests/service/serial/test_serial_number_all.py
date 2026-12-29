@@ -1,4 +1,5 @@
 # -*- coding: utf-8 -*-
+# ALLOW_SQLITE_SYNTAX: v202 迁移文件库用例为 sqlite-only 保留，服务层用例已后端中性
 """序列号对象模型测试合并文件（v202 迁移 + YAML schema + SerialNumberService）。
 
 合并自:
@@ -32,6 +33,7 @@ from meta.services.serial_number_service import (  # noqa: E402
     SerialNumberService,
 )
 from meta.tests.receipt_test_doubles import MemDS  # noqa: E402
+from meta.tests.test_db_support import new_compat_conn  # noqa: E402
 
 pytestmark = pytest.mark.unit
 
@@ -470,7 +472,7 @@ CREATE TABLE inventory_transactions (
 
 
 def _db():
-    conn = sqlite3.connect(':memory:')
+    conn = new_compat_conn('serial_number.db')
     conn.executescript(_SVC_SCHEMA)
     for _table, ddl in _SVC_MIGRATION.TABLES:
         conn.executescript(ddl)

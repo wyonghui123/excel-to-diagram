@@ -35,6 +35,12 @@ from meta.services.batch_selection_service import (  # noqa: E402
     BatchSelectionService,
     NoBatchMatchError,
 )
+from meta.tests.shared.db_introspection import (  # noqa: E402
+    index_sql,
+    table_indexes,
+    table_info,
+)
+from meta.tests.test_db_support import new_compat_conn  # noqa: E402
 
 pytestmark = pytest.mark.unit
 
@@ -42,15 +48,15 @@ SCHEMA_DIR = ROOT / 'meta' / 'schemas'
 
 BASE_SCHEMA = """
 CREATE TABLE items (
-    id INTEGER PRIMARY KEY AUTOINCREMENT, code TEXT,
+    id INTEGER PRIMARY KEY, code TEXT,
     base_uom INTEGER, item_group_id INTEGER
 );
-CREATE TABLE orgs (id INTEGER PRIMARY KEY AUTOINCREMENT, code TEXT);
-CREATE TABLE uoms (id INTEGER PRIMARY KEY AUTOINCREMENT, code TEXT,
+CREATE TABLE orgs (id INTEGER PRIMARY KEY, code TEXT);
+CREATE TABLE uoms (id INTEGER PRIMARY KEY, code TEXT,
                    uom_group_id INTEGER);
-CREATE TABLE item_groups (id INTEGER PRIMARY KEY AUTOINCREMENT, code TEXT);
+CREATE TABLE item_groups (id INTEGER PRIMARY KEY, code TEXT);
 CREATE TABLE attribute_definitions (
-    id INTEGER PRIMARY KEY AUTOINCREMENT, tenant_id INTEGER DEFAULT 0,
+    id INTEGER PRIMARY KEY, tenant_id INTEGER DEFAULT 0,
     code TEXT, name TEXT, data_type TEXT DEFAULT 'string',
     multi_value_flag INTEGER DEFAULT 0, status TEXT DEFAULT 'active'
 );
@@ -59,7 +65,7 @@ CREATE TABLE attribute_definitions (
 #: P3-2：候选集 JOIN 余额，夹具必须与真实段列一致
 BALANCE_DDL = """
 CREATE TABLE IF NOT EXISTS inventory_balances (
-    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    id INTEGER PRIMARY KEY,
     org_id INTEGER NOT NULL,
     location_id INTEGER NOT NULL,
     item_id INTEGER NOT NULL,
@@ -125,7 +131,7 @@ def _policy_table_ddl(conn):
 
 
 def _build_db(seed_batches=False):
-    conn = sqlite3.connect(':memory:')
+    conn = new_compat_conn('batch_selection.db')
     conn.executescript(BASE_SCHEMA)
     conn.executescript(BALANCE_DDL)
     _policy_table_ddl(conn)
@@ -228,24 +234,23 @@ def test_policy_yaml_declared():
 
 def test_policy_table_and_indexes_real():
     conn = _build_db()
-    info = {row[1]: row for row in conn.execute(
-        'PRAGMA table_info(batch_selection_policies)')}
+    info = {row[1]: row for row in table_info(conn, 'batch_selection_policies')}
     for col in ('code', 'name', 'scope_type', 'scope_ref', 'rule_json',
                 'priority', 'status', 'description'):
         assert col in info
     assert info['priority'][3] == 1
     assert str(info['priority'][4]) == '1'
 
+    indexes = table_indexes(conn, 'batch_selection_policies')
     for name in ('uq_batch_selection_policy_code',
                  'uq_batch_selection_policy_scope_priority',
                  'idx_batch_selection_policy_scope'):
-        assert conn.execute(
-            "SELECT name FROM sqlite_master WHERE type='index' AND name=?",
-            (name,)).fetchone() is not None
-    sql = conn.execute(
-        "SELECT sql FROM sqlite_master WHERE type='index' AND name=?",
-        ('uq_batch_selection_policy_scope_priority',)).fetchone()[0]
-    assert "WHERE status = 'active'" in sql
+        assert name in indexes
+    sql = index_sql(conn, 'uq_batch_selection_policy_scope_priority')
+    where_idx = sql.upper().find('WHERE')
+    assert where_idx >= 0
+    where_sql = sql[where_idx:]
+    assert 'status' in where_sql and "'active'" in where_sql
 
     with pytest.raises(sqlite3.IntegrityError):
         conn.execute(
