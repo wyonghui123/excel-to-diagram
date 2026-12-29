@@ -19,6 +19,7 @@ from datetime import date, datetime, timedelta
 from typing import Any, Dict, List, Optional
 
 from meta.core.parameter_reader import read_parameter
+from meta.core.tenant_sql_guard import apply_tenant_scope
 
 VERSION = 'seg-1'
 
@@ -128,29 +129,39 @@ class SupplierSegmentationService:
             'abc': abc,
             'kraljic': kraljic,
             # [SASS B4 2026-12-29] SEG-R04 消费绩效对象确认结果
-            'performance': self._performance(relation.get('id')),
+            'performance': self._load_performance(relation),
             'risk': risk_detail,
         }
 
     # ------------------------------------------------------------------
     # 数据读取
     # ------------------------------------------------------------------
-    def _performance(self, relation_id: Any) -> Optional[Dict[str, Any]]:
+    def _load_performance(
+            self, relation: Optional[Dict[str, Any]]
+    ) -> Optional[Dict[str, Any]]:
         """最近一条 confirmed 绩效结果（经 evaluation_plan_subject 关联）。"""
+        relation_id = (relation or {}).get('id')
+        if relation_id is None:
+            return None
+        sql = (
+            'SELECT er.id AS result_id, er.grade AS grade, '
+            '       er.total_score AS normalized_score, '
+            '       (SELECT ep.period_end FROM evaluation_plan_subjects eps '
+            '          JOIN evaluation_plans ep ON ep.id = eps.plan_id '
+            '         WHERE eps.id = er.plan_subject_id) AS period_end '
+            'FROM evaluation_results er '
+            "WHERE er.status = 'confirmed' "
+            '  AND er.plan_subject_id IN ('
+            '      SELECT id FROM evaluation_plan_subjects '
+            '      WHERE supplier_relation_id = ?) '
+            'ORDER BY period_end DESC, er.confirmed_at DESC, '
+            '         er.id DESC LIMIT 1'
+        )
+        sql, params = apply_tenant_scope(
+            sql, [relation_id], table='evaluation_results',
+            data_source=self.ds)
         try:
-            rows = self.ds.query(
-                'SELECT er.id AS result_id, er.grade AS grade, '
-                '       er.total_score AS normalized_score, '
-                '       ep.period_end AS period_end '
-                'FROM evaluation_results er '
-                'JOIN evaluation_plan_subjects eps '
-                '  ON eps.id = er.plan_subject_id '
-                'JOIN evaluation_plans ep ON ep.id = eps.plan_id '
-                "WHERE er.status = 'confirmed' "
-                '  AND eps.supplier_relation_id = ? '
-                'ORDER BY ep.period_end DESC, er.confirmed_at DESC, '
-                '         er.id DESC LIMIT 1',
-                [relation_id])
+            rows = self.ds.query(sql, params)
         except Exception:  # noqa: BLE001 - 缺表按无绩效数据（不猜测）
             return None
         if not rows:

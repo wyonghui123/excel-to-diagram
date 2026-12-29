@@ -17,6 +17,7 @@ import pytest  # noqa: E402
 
 from meta.core.guard_registry import GUARDS, GuardContext  # noqa: E402
 from meta.migrations import v711__vendor_site_effective_view as v711  # noqa: E402
+from meta.migrations import v712__vendor_site_backfill as v712  # noqa: E402
 from meta.services.subcontract_service import (  # noqa: E402
     SubcontractError,
     SubcontractService,
@@ -285,3 +286,30 @@ def test_view_and_service_effective_status_boundaries_match(env):
     assert [row['effective_status'] for row in view_rows] == expected
     assert [row['effective_status'] for row in view_rows] == [
         case[3] for case in cases]
+
+
+# ── 5. v712 回填后数据全通过且幂等 ──
+
+def test_v712_backfill_all_valid_and_idempotent(env):
+    conn, ds = env
+    supplier = _party(conn, '回填')
+    relation = _relation(conn, supplier)
+    location = _location(conn, supplier, code='VDS-V712')
+    _account(conn, relation, location, name='回填账户')
+    conn.commit()
+
+    v712.migrate_conn(conn)
+    conn.commit()
+    rows = conn.execute(
+        'SELECT party_relation_id, location_id FROM vendor_sites '
+        'WHERE party_relation_id = ?', (relation,)).fetchall()
+    assert len(rows) == 1
+    assert rows[0]['location_id'] == location
+    assert VendorSiteService(ds).find_invalid_default_sites() == []
+
+    v712.migrate_conn(conn)
+    conn.commit()
+    count = conn.execute(
+        'SELECT COUNT(*) FROM vendor_sites WHERE party_relation_id = ?',
+        (relation,)).fetchone()[0]
+    assert count == 1

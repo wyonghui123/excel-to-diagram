@@ -12,11 +12,15 @@
 # ALLOW_SQLITE_SYNTAX: 全 schema SQLite 临时库 + SQLiteAdapter 验证（已登记 SQLITE_ONLY_TESTS）
 from __future__ import annotations
 
+import glob
+import importlib
 import os
 import re
 import shutil
 import sqlite3
 from datetime import date
+
+import yaml
 
 import pytest
 
@@ -124,6 +128,31 @@ def test_three_evaluation_menus_declared_in_system_menus():
         assert ("'menu_code': '%s'" % code) in source, code
 
 
+def test_yaml_menu_declarations_apply_without_error():
+    from meta.scripts.init_menu_permissions import (
+        _apply_yaml_menu_declarations,
+    )
+
+    codes = []
+    for path in sorted(glob.glob(os.path.join(
+            _REPO_ROOT, 'meta', 'schemas', '*.yaml'))):
+        with open(path, encoding='utf-8') as stream:
+            raw = yaml.safe_load(stream) or {}
+        code = ((raw.get('ui_view_config') or {}).get('menu') or {}).get(
+            'code')
+        if code:
+            codes.append(code)
+    assert {'evaluation-templates', 'evaluation-plans',
+            'evaluation-results'}.issubset(set(codes))
+    entries = [{'menu_code': code} for code in codes]
+    _apply_yaml_menu_declarations(entries)
+    by_code = {item['menu_code']: item for item in entries}
+    assert by_code['evaluation-templates']['sort_order'] == 80
+    assert by_code['evaluation-templates']['parent_menu'] == 'master-data'
+    assert by_code['evaluation-plans']['sort_order'] == 81
+    assert by_code['evaluation-results']['sort_order'] == 82
+
+
 # ── 2. action_runtime 全覆盖 ──
 
 def test_all_evaluation_transitions_bound_to_action_runtime():
@@ -137,6 +166,10 @@ def test_all_evaluation_transitions_bound_to_action_runtime():
             spec = declared[ref].service_spec()
             assert spec and spec.get('method'), ref
             assert spec.get('arg_map', {}).get('actor') == '{actor}', ref
+            module_path, _sep, class_name = str(spec['service']).partition(':')
+            module = importlib.import_module(module_path)
+            service_cls = getattr(module, class_name)
+            assert callable(getattr(service_cls, spec['method'], None)), ref
 
 
 # ── 3. 通用动作路径 ──
@@ -281,7 +314,8 @@ def test_supplier_segmentation_consumes_confirmed_evaluation(ds):
     result = results.compute(subject["id"])
     results.confirm(result["id"])
 
-    segmentation_result = SupplierSegmentationService(ds).get_segmentation(
+    segmentation_service = SupplierSegmentationService(ds)
+    segmentation_result = segmentation_service.get_segmentation(
         relation_id, as_of=date(2026, 4, 1))
     performance = segmentation_result["performance"]
     assert performance is not None
@@ -290,3 +324,17 @@ def test_supplier_segmentation_consumes_confirmed_evaluation(ds):
     assert performance["normalized_score"] == pytest.approx(
         result["total_score"])
     assert segmentation.VERSION == segmentation_result["version"]
+
+
+def test_supplier_segmentation_performance_none_without_result(ds):
+    relation_id = ds.insert("party_relations", {
+        "party1_id": 1,
+        "party2_id": 992,
+        "role": "vendor",
+        "internal_mark": "external",
+        "status": "active",
+        "lifecycle_stage": "qualified",
+    })
+    segmentation_result = SupplierSegmentationService(ds).get_segmentation(
+        relation_id, as_of=date(2026, 4, 1))
+    assert segmentation_result["performance"] is None
