@@ -71,7 +71,7 @@ party（身份锚，party_archive）
 | G8 | 寻源邀请不校验供应商阶段 | [supplier_negotiation_supplier.yaml](../../../meta/schemas/supplier_negotiation_supplier.yaml) `vendor_account_id` L109、`invitation_status` L123–136 |
 | G9 | `vendor_account` 删除无反向约束 | [vendor_account.yaml](../../../meta/schemas/vendor_account.yaml) L71–76 |
 | G10 | `purchase_contracts.supplier_account_id` 有列无外键 | [generated_schema.sql](../../../meta/schemas/generated_schema.sql) 列在 L4805；FK 仅在 `purchase_orders` L4961、`supplier_negotiation_suppliers` L7013、`vendor_invoices` L7972 |
-| G11 | 无资质、无黑名单、无准入单、无分级/评估对象 | 已确认 schema 目录不存在 `supplier_qualification*` / `supplier_blacklist` / `supplier_assessment*` |
+| G11 | 无资质、无黑名单、无准入单、无分级/评估对象 | 已确认 schema 目录不存在 `supplier_blacklist` / `supplier_assessment*`；资质证书对象实现名为 `supplier_certificate`（表 `supplier_qualifications`）；旧对象 `supplier_qualification`（v450，单数）是**资格结论投影**（`generic_api_mode: read_only`，唯一生产写方 = `SupplierQualificationService`，见 `docs/specs/spec-supplier-crm-app-ssot-2026-12-29.md` B1） |
 
 其他引用 `supplier_account_id` 的对象（`consignment_settlement`、`consignment_consumption`、`purchase_receipt_delivery`、`receipt`、`sourcing_rule_line`、`supplier_response`、`employee`、`equipment`）属于结算/历史引用，本 spec 只把它们纳入 `vendor_account.restrict_on` 清单，不改其行为。
 
@@ -216,7 +216,7 @@ stateDiagram-v2
 | 关系 | `party_relation` | 既有 | 新增 `lifecycle_stage` + 临时期 `temporary_valid_from/to` | 扩展 |
 | 档案 | `vendor_account` | 既有 | 无状态（阶段在关系层） | 扩展约束 |
 | 配置 | `supplier_qualification_type` | `configuration` | active/inactive | P1 新建 |
-| 主数据 | `supplier_qualification` | `master_data` | valid/expiring/expired | P1 新建 |
+| 主数据 | `supplier_certificate`（表 `supplier_qualifications`） | `master_data` | valid/expiring/expired | P1 新建（结论投影另见 v450 `supplier_qualification`） |
 | 主数据 | `supplier_blacklist` | `master_data` | active/released/expired | P1 新建 |
 | 单据 | `supplier_onboarding` | `transactional` | draft/submitted/approved/rejected | P1 新建 |
 | 配置 | `supplier_assessment_template` | `configuration` | active/inactive | P2 新建 |
@@ -236,8 +236,9 @@ stateDiagram-v2
 | 黑名单事实 | `supplier_blacklist`（party 级，`status=active` 为命中判定） | 关系行 `lifecycle_stage='blacklisted'` 作为判定源；档案 `is_blacklisted` 布尔列 |
 | 黑名单 → 阶段 | `blacklist` 动作投影阶段；到期任务投影为 `exited` | 业务代码直接写 `lifecycle_stage='blacklisted'` |
 | 准入过程 | `supplier_onboarding`（状态 + 审批留痕） | 关系行存 `approved_by/approved_at` 作为审批真源 |
-| 资质有效性 | `supplier_qualification.status` + `valid_to` | 关系行存 `qualification_ok/is_qualified`；档案存证书文本 |
-| 资质挂载点 | `supplier_qualification.party_relation_id`（Q3 定后唯一） | 同时挂 `vendor_account_id` 形成双挂 |
+| 资质有效性（证书事实） | `supplier_certificate.status` + `valid_to`（表 `supplier_qualifications`） | 关系行存 `qualification_ok/is_qualified`；档案存证书文本 |
+| 资格结论 | `supplier_qualification`（v450 投影，唯一写方 = `SupplierQualificationService`） | 质量域 / 员工合规各自再存一份结论；无写方却把投影当真源 |
+| 资质挂载点 | `supplier_certificate.party_relation_id`（Q3 定后唯一） | 同时挂 `vendor_account_id` 形成双挂 |
 | site 身份与地址 | `locations(location_type='supplier_site')` 的 `code` / `address_id` / `party_id` | `vendor_site` 复制编码/地址；另建第二套 site 树 |
 | site 档案绑定 | `vendor_site(party_relation_id, location_id)` 单行 | `vendor_account` 内嵌 site 明细；同 relation 同 location 多行 |
 | 默认 site | `vendor_account.default_outsourcing_location_id`（既有 SS13） | `vendor_site.is_default` 形成第二默认真源 |
@@ -282,9 +283,9 @@ stateDiagram-v2
 | 状态迁移 | 顶层 `transitions` 为运行时真源（`load_transitions`），`rules`（`type: state_transition`）为派生产物，`platform_check` 校验两者一致 | 七条既有迁移 + 本次新增边在 `transitions` 与 `rules` 同步声明 |
 | 动作声明 | 简单迁移由 `rules` 派生按钮；复杂动作需 `actions` + `action_runtime`（`action_ref/service/method/arg_map/success_message`） | `qualify/suspend/resume/exit/blacklist/reapply` 走 `action_runtime`（含前置校验与 `status` 投影）；`approve_registration` 可纯迁移 |
 | 权限码 | `{object}:{verb}`（现有 `vendor_account:create`、`crm_opportunity:reopen`） | 阶段动作统一 `party_relation:{verb}`；准入单 `supplier_onboarding:{submit|approve|reject}`（修正 §6.3） |
-| 关系与外键 | `relations` 声明 `target/source_field/target_field/cardinality`，物理 FK 由生成器落到 `generated_schema.sql` | `supplier_qualification.party_relation_id → party_relations`；`purchase_contracts.supplier_account_id` 补 FK |
+| 关系与外键 | `relations` 声明 `target/source_field/target_field/cardinality`，物理 FK 由生成器落到 `generated_schema.sql` | `supplier_certificate.party_relation_id → party_relations`；`purchase_contracts.supplier_account_id` 补 FK |
 | 删除策略 | 主数据 `deletion_policy: restrict`，`restrict_on` 逐表声明 `table/foreign_key/message` | `vendor_account` 补齐 12 张表；新对象按引用方声明 |
-| 审计 | 主数据挂 `aspects: [audit_aspect]` | `vendor_account` 已有；`supplier_qualification` / `supplier_blacklist` 挂同一 aspect |
+| 审计 | 主数据挂 `aspects: [audit_aspect]` | `vendor_account` 已有；`supplier_certificate` / `supplier_blacklist` 挂同一 aspect |
 | 派生值 | 派生值走视图/查询，不建存储列 | `v_vendor_account_lifecycle` 提供阶段与资质状态，不落列 |
 | 日期窗口派生 | 平台计算字段仅支持 count / 聚合类，无日期表达式（`computed_field_query.py`）；`semantics.formula` 为预留扩展点 | site `effective_status` 走视图 `v_vendor_site_effective`，不声明 `computed: true`（§4.6.7） |
 | 单据编号 | 单据用 `number_range` 生成编号 | `supplier_onboarding` 用独立 `number_range` |
@@ -299,7 +300,7 @@ stateDiagram-v2
 | `party_relation` | `party_relation.yaml`（改） | 字段（含临时期）+ `enum_values`/`value_help`（七态）+ 9 条 `rules` + `action_runtime` + 索引 `(role, lifecycle_stage)`、`(lifecycle_stage, temporary_valid_to)` |
 | `vendor_account` | `vendor_account.yaml`（改） | `deletion_policy.restrict_on` 补齐；不加阶段/状态列 |
 | `supplier_qualification_type` | 新建 | `configuration` + `semantics.category: business_config` |
-| `supplier_qualification` | 新建 | `master_data` + `core_entity` + `audit_aspect` + `attachment` 引用 + `deletion_policy` |
+| `supplier_certificate`（表 `supplier_qualifications`） | 新建 | `master_data` + `core_entity` + `audit_aspect` + `attachment` 引用 + `deletion_policy`（旧 `supplier_qualification` 结论投影保留，写方 = `SupplierQualificationService`） |
 | `supplier_blacklist` | 新建（建议 `party_blocklist`） | `master_data` + `core_entity`，`party_id` 引用 |
 | `supplier_onboarding` | 新建 | `transactional` + `business_document` + `number_range` + `actions`/`action_runtime` |
 | `supplier_assessment*` | P2 新建 | `transactional` + `business_document` |
@@ -387,7 +388,12 @@ deletion_policy:
 | `is_attachment_required` | bool | 是否必须上传附件 |
 | `status` | enum | active/inactive |
 
-#### 4.4.2 `supplier_qualification`（主数据）
+#### 4.4.2 `supplier_certificate`（资质证书主数据，表 `supplier_qualifications`）
+
+> 命名说明（2026-12-29）：本对象实现名为 `supplier_certificate` / 表 `supplier_qualifications`（复数），
+> 承载证书事实（证书号、资质类型、有效期、附件、状态）；原 v450 已存在同名旧对象 `supplier_qualification`（单数）
+> 为**资格结论投影**（decision + scope + 有效期，`read_only`），其唯一生产写方为 `SupplierQualificationService`
+> （见 `docs/specs/spec-supplier-crm-app-ssot-2026-12-29.md` B1）。下文字段为证书事实字段。
 
 | 字段 | 类型 | 说明 |
 |---|---|---|
@@ -502,7 +508,7 @@ deletion_policy:
 | 默认 site | `vendor_account.default_outsourcing_location_id` | 删除原拟的 `vendor_site.is_default` | 修正后通过 |
 | site 启停 | `vendor_site.status`（手工真源） | `effective_status` 仅派生，不落列 | 通过 |
 | 关系生命周期 | `party_relation.lifecycle_stage` | site 不写回关系 | 通过 |
-| 黑名单 / 资质 | `supplier_blacklist`（party）/ `supplier_qualification`（relation） | 不下沉 site | 通过 |
+| 黑名单 / 资质 | `supplier_blacklist`（party）/ `supplier_certificate`（relation，表 `supplier_qualifications`） | 不下沉 site | 通过 |
 | 单据上的 site 引用 | 单据快照字段（新建时固化） | 不回放、不以快照反推绑定 | 通过 |
 
 **残差风险**：`locations.party_id` 是 party 级，`vendor_site.party_relation_id` 是法人级，二者可能因数据维护不一致而错配；由服务层绑定校验（AC4）单点兜底，不在 `locations` 上加关系级字段。
@@ -967,7 +973,7 @@ def check_can_commit(party_id, account_id, org_id, context) -> GateResult:
 | 阶段枚举（七态，P2 起） | 基本适用 | customer 侧暂不启用 `temporary`，其余可映射（见 14.3） |
 | 阶段审计字段 | 适用 | 直接复用 |
 | `supplier_blacklist` | 适用且更应 party 级 | 改名 `party_blocklist`，增加 `applies_to`（purchase/sales/both） |
-| `supplier_qualification*` | 部分适用 | 供应商=证书有效期；客户=KYC/授信/合同资质，字段差异大，P2 再抽象 |
+| `supplier_certificate*`（表 `supplier_qualifications`） | 部分适用 | 供应商=证书有效期；客户=KYC/授信/合同资质，字段差异大，P2 再抽象 |
 | `supplier_onboarding` | 适用 | 客户开户/授信审批同构，P2 抽象为 `party_onboarding` |
 | 绩效评估 / 分级 | 模式适用、指标不同 | 供应商=交付/质量；客户=RFM/贡献/回款，各自建模 |
 | `SupplierLifecycleGuardInterceptor` | 适用 | 建议实现即用中性名 `PartyLifecycleGuardInterceptor`，按 role 取规则 |
@@ -1036,7 +1042,7 @@ def check_can_commit(party_id, account_id, org_id, context) -> GateResult:
 | `supplier_blacklist` | `party_blocklist`（`applies_to`） |
 | `SupplierLifecycleGuardInterceptor` | `PartyLifecycleGuardInterceptor` |
 | `SupplierGateService` | `PartyGateService` |
-| `supplier_qualification*` | P2 再抽 `party_qualification*` |
+| `supplier_certificate*` | P2 再抽 `party_qualification*` |
 | `supplier_onboarding` | P2 再抽 `party_onboarding` |
 
 > 命名现在中立化的成本最低（尚无代码），P2 再改需迁移表名与索引，代价更高。

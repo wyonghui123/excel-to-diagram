@@ -682,7 +682,7 @@
 - 头部对标（SAP Quality Info Record：供应商+物料+工厂/采购组织、释放/冻结日期、免检量 QE、源头检验；Oracle Supplier Qualification 独立资格流程；Siemens/ETQ/Veeva 供应商评估/PPAP/SCAR/评分卡）：资质真源在供应商域，质量计划只读；条件合格须留痕；免检/豁免是独立机制，不能与资质门禁混用。
 
 **方案选型（推荐 A：控制参数 + 映射表 + 例外放行权限，开箱向后兼容）**
-1. **开关**：新增控制参数 def `quality.inspection.require_supplier_qualification`（domain `inventory`、value_type `boolean`、默认 `false`），经新迁移种子（幂等 upsert control_parameter_defs/values）。默认关闭，关闭时行为与现状完全一致；开启后按组织级可配。
+1. **开关**：新增控制参数 def `quality.inspection.require_supplier_qualification`（domain `inventory`、value_type `boolean`、默认 `false`），经新迁移种子（幂等 upsert control_parameter_defs/values）。默认关闭，关闭时行为与现状完全一致；开启后按组织级可配。**开启前提**：`supplier_qualification` 投影的写方 `SupplierQualificationService` 已就绪且存在有效结论（`spec-supplier-crm-app-ssot-2026-12-29.md` B1 完成）；在此之前开关不得置 `true`（否则全部供应商资质判定读到空表）。
 2. **范围映射（显式配置，不隐式猜测）**：新增控制参数 `quality.qualification.scope_map`（JSON，按 org 维护，含 `version` 供审计日志记录）
    ```json
    {"version": "2026-12-20",

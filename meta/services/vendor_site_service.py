@@ -12,7 +12,7 @@ Spec: docs/superpowers/specs/2026-12-05-supplier-lifecycle-spec.md §4.6
     本服务只做解析，不回写。
   · site 启停/到期不回写 ``party_relations.lifecycle_stage/status``。
 
-视图 ``v_vendor_site_effective``（migration v467）与本服务派生口径一致。
+视图 ``v_vendor_site_effective``（migration v711）与本服务派生口径一致。
 """
 
 import logging
@@ -115,7 +115,7 @@ class VendorSiteService:
             'status': transition.to_state,
         }
 
-    # ── 有效状态（读时派生；与 v467 视图同口径）──
+    # ── 有效状态（读时派生；与 v711 视图同口径）──
 
     @staticmethod
     def effective_status(record: Any, on_date: Any = None) -> str:

@@ -5,7 +5,10 @@
 # 定位:
 #   自然人在某个客商关系下的联系人档案。客户与供应商共用同一实体：
 #   party_relation_id 必有（客户 or 供应商关系），party_id（自然人）可空。
-#   手机 / 邮箱以本表为准（person_profile.mobile/email 由 v465 回填）。
+#   手机 / 邮箱口径（2026-12-29 SASS D-SS-2）：`person_contacts` 为自然人联系方式唯一真源；
+#   本表 `mobile/email` 降为客商联系卡展示快照（contact_service 写已绑定自然人时单向同步到
+#   `person_contacts`，is_verified 重置为 0）。`person_profiles.mobile/email` 由 v704
+#   （`v704__contact_info_backfill.py`）回填至 `person_contacts` 后停读并标 deprecated。
 #
 # 唯一性:
 #   (party_relation_id, party_id) 唯一索引由迁移建（平台无复合唯一原语）；

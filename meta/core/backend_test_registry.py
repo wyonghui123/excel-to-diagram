@@ -1917,6 +1917,8 @@ TEST_READY_FILES: Mapping[str, Tuple[str, ...]] = MappingProxyType({
         'meta/tests/service/test_crm_opportunity_service.py',
         'meta/tests/service/sales/test_sales_quotation_schema.py',
         'meta/tests/declaration/test_metadata_lifecycle_contract.py',
+        # [SASS B0 2026-12-29] 元数据治理门禁（4 道声明规则）
+        'meta/tests/declaration/test_metadata_governance.py',
         'meta/tests/service/customer/test_customer_consignment_schema.py',
         # [P2 批 120] 待办池复判（test_app_db_routing 测试侧修复：平台库回落桩
         # 改打到 `meta.core.datasource.get_platform_data_source`，原模块级

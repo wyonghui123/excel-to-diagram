@@ -4,8 +4,9 @@
 # 口径:
 #   ① 单根 + 类型：request / registration / qualification / preferred /
 #      disqualification / change 六类由 type_definitions 承载，不建 6 套头表。
-#   ② 流程只产结论；结论落 supplier_qualification / supplier_preferred /
-#      supplier_hold 投影，不回写 vendor_account。
+#   ② 流程只产结论；结论落 supplier_qualification 投影，不回写 vendor_account。
+#      （注：原提及的 supplier_preferred / supplier_hold 投影对象已不存在（历史对象），
+#       本聚合根已无生产写方，废弃标注见 docs/specs/spec-supplier-crm-app-ssot-2026-12-29.md B5。）
 #   ③ 枚举 / 索引 / 状态 / 迁移边 / 编号 / 类型全部声明在本文件，迁移只建表。
 
 id: supplier_lifecycle_process
