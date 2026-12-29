@@ -495,10 +495,16 @@ def test_p1_release_verifier_and_ops_common_lib_present():
     ):
         assert ("%s()" % fn) in lib_text, fn
 
+    # 两打包脚本已收口为薄封装（唯一实现 = tools/lib/package_core.py，2026-12-17 A7），
+    # 断言沿委托链检查：wrapper 委托 package_core，验证调用与标记名在 package_core / release_manifest。
     for name in ("scripts/build-deploy-package.sh", "scripts/build-deploy-package.ps1"):
         text = (REPO_ROOT / name).read_text(encoding="utf-8")
-        assert "verify_release_pg_artifacts.py" in text, name
-        assert "PG_ARTIFACTS_VERIFIED.json" in text, name
+        assert "tools.lib.package_core" in text, name
+    core_text = (REPO_ROOT / "tools/lib/package_core.py").read_text(encoding="utf-8")
+    assert "verify_release_pg_artifacts.py" in core_text
+    assert "PG_MARKER_NAME" in core_text
+    manifest_text = (REPO_ROOT / "tools/lib/release_manifest.py").read_text(encoding="utf-8")
+    assert "PG_ARTIFACTS_VERIFIED.json" in manifest_text
 
 
 def test_p1_ci_pg_compat_strict_observer_job_configured():
