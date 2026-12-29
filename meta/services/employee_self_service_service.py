@@ -275,7 +275,7 @@ def profile_snapshot(conn, ctx: SelfContext) -> Dict[str, Any]:
 
     sql, params = _scoped(
         conn,
-        'SELECT id, party_id, mobile, email FROM person_profiles WHERE party_id = ?',
+        'SELECT id, party_id FROM person_profiles WHERE party_id = ?',
         (ctx.party_id,), 'person_profiles')
     profile = _fetch_one(conn, sql, params) or {}
 
@@ -286,11 +286,17 @@ def profile_snapshot(conn, ctx: SelfContext) -> Dict[str, Any]:
                effective_start_date, effective_end_date
         FROM person_contacts
         WHERE person_id = ?
+          AND (effective_start_date IS NULL OR effective_start_date <= ?)
           AND (effective_end_date IS NULL OR effective_end_date >= ?)
-        ORDER BY is_primary DESC, id
+        ORDER BY is_primary DESC, effective_start_date DESC, id DESC
         """,
-        (ctx.party_id, today), 'person_contacts')
+        (ctx.party_id, today, today), 'person_contacts')
     contacts = _project_rows('person_contact', _fetch_all(conn, sql, params))
+    # 联系方式唯一真源 = person_contacts（D-SS-2）；profile.mobile/email 为派生展示值
+    mobile = next((row.get('value') for row in contacts
+                   if row.get('contact_type') == 'mobile' and row.get('value')), None)
+    email = next((row.get('value') for row in contacts
+                  if row.get('contact_type') == 'email' and row.get('value')), None)
 
     sql, params = _scoped(
         conn,
@@ -355,8 +361,8 @@ def profile_snapshot(conn, ctx: SelfContext) -> Dict[str, Any]:
         },
         'profile': {
             'id': profile.get('id'),
-            'mobile': profile.get('mobile'),
-            'email': profile.get('email'),
+            'mobile': mobile,
+            'email': email,
         },
         'contacts': contacts,
         'dependents': dependents,

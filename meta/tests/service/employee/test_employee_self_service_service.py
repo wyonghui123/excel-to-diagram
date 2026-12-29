@@ -221,6 +221,15 @@ def _seed_profile_rows(conn, party_id=101, tenant_id=1, id_offset=0):
          '2024-01-01', tenant_id))
     conn.execute(
         """
+        INSERT INTO person_contacts (
+            id, person_id, contact_type, value, is_primary, is_verified,
+            effective_start_date, tenant_id
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+        """,
+        (5 + id_offset, party_id, 'email', 'me@example.com', 0, 1,
+         '2024-01-01', tenant_id))
+    conn.execute(
+        """
         INSERT INTO dependents (
             id, person_id, full_name, relationship_code, birth_date,
             gender_code, effective_start_date, tenant_id
@@ -323,9 +332,10 @@ def test_profile_snapshot_masks_l2_and_hides_l3(db, monkeypatch):
 
     snapshot = profile_snapshot(db, ctx)
 
-    # L1: 本人联系方式明文
+    # L1: 本人联系方式明文；profile.mobile/email 从 person_contacts 派生（D-SS-2）
     assert snapshot['contacts'][0]['value'] == '13900002222'
-    assert snapshot['profile']['mobile'] == '13800001234'
+    assert snapshot['profile']['mobile'] == '13900002222'
+    assert snapshot['profile']['email'] == 'me@example.com'
 
     # L2: 证件号只给末四位派生键，原密文/哈希/明文不出现
     identification = snapshot['identifications'][0]
@@ -354,7 +364,7 @@ def test_profile_snapshot_isolated_by_tenant(db, monkeypatch):
 
     snapshot = profile_snapshot(db, ctx)
 
-    assert len(snapshot['contacts']) == 1
+    assert len(snapshot['contacts']) == 2
     assert len(snapshot['dependents']) == 1
     assert len(snapshot['identifications']) == 1
     assert len(snapshot['qualifications']) == 1

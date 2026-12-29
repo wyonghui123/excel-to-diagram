@@ -9035,6 +9035,12 @@
       "removal_phase": "Phase 5（SQLite 退役后清单随后端收敛）"
     },
     {
+      "path": "meta/tests/service/test_person_contact_single_source.py",
+      "reason": "PG 就绪测试文件（可在 PG/SQLite 双后端运行）",
+      "owner": "test-infra",
+      "removal_phase": "Phase 5（SQLite 退役后清单随后端收敛）"
+    },
+    {
       "path": "meta/tests/service/test_rebate_guard_interceptors.py",
       "reason": "PG 就绪测试文件（可在 PG/SQLite 双后端运行）",
       "owner": "test-infra",
@@ -23603,6 +23609,12 @@
       "reason": "整文件复制 SQLite schema 快照并以 sqlite3.connect 直连 + SQLiteAdapter 验证评估域六类服务（SQLite 专有夹具）",
       "owner": "test-infra",
       "removal_phase": "P2/M3：改走 db fixture / PG 适配后移除"
+    },
+    {
+      "test": "meta/tests/service/test_person_contact_single_source.py",
+      "reason": "整文件以 crm_p0_support.new_connection（sqlite3 :memory: + shared.schema_subset）验证自然人联系方式单一真源与 v715 回填迁移（SQLite 专有夹具）",
+      "owner": "test-infra",
+      "removal_phase": "P2/M3：改走 db fixture / make_ds 后移除"
     },
     {
       "test": "meta/tests/service/test_supplier_blacklist.py",

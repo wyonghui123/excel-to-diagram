@@ -22,6 +22,7 @@ from meta.services.auth_provider import _verify_password
 from meta.services.permission_service import PermissionService
 from meta.tests.factories.external_worker_account_fixture import (
     clear_parties,
+    clear_person_contacts,
     clear_person_profiles,
     seed_external_worker,
     seed_party,
@@ -215,7 +216,8 @@ class ProvisionWorkerAccountTest(unittest.TestCase):
         self.conn.executescript(OUTBOX_DDL)
         self.ds = _DS(self.conn)
         seed_party(self.conn)
-        seed_person_profile(self.conn)
+        seed_person_profile(self.conn, email='legacy@example.com')
+        seed_person_contact(self.conn, value='worker@example.com')
         seed_external_worker(self.conn)
 
     def tearDown(self):
@@ -293,13 +295,13 @@ class ProvisionWorkerAccountTest(unittest.TestCase):
         result = self._provision(external_worker_id=31)
         self.assertEqual(result['role_codes'], ['external_worker'])
 
-    def test_email_falls_back_to_person_contact(self):
-        clear_person_profiles(self.conn)
-        seed_person_contact(self.conn)
+    def test_email_reads_person_contact_not_legacy_profile(self):
+        # 旧列 person_profiles.email 已停读：即使保留 legacy@example.com，
+        # 也以 person_contacts 主邮箱为准（D-SS-2）。
         result = self._provision(external_worker_id=31)
         user = self.ds.query('SELECT * FROM users WHERE id = ?',
                              [result['user_id']])[0]
-        self.assertEqual(user['email'], 'contact@example.com')
+        self.assertEqual(user['email'], 'worker@example.com')
 
     # ── 守卫 ────────────────────────────────────────────────────────────
     def test_worker_not_found(self):
@@ -336,7 +338,8 @@ class ProvisionWorkerAccountTest(unittest.TestCase):
         self.assertEqual(self._count('users'), 1)
 
     def test_email_required(self):
-        clear_person_profiles(self.conn)
+        # 清空唯一真源 person_contacts；旧列 person_profiles.email 仍在也不接受
+        clear_person_contacts(self.conn)
         with self.assertRaises(svc.ExternalWorkerAccountError) as ctx:
             self._provision(external_worker_id=31)
         self.assertEqual(ctx.exception.code, 'WORKER_ACCOUNT_EMAIL_REQUIRED')

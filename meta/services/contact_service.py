@@ -66,6 +66,77 @@ def _now() -> str:
     return datetime.now().strftime('%Y-%m-%d %H:%M:%S')
 
 
+def _today() -> str:
+    return datetime.now().strftime('%Y-%m-%d')
+
+
+def _scoped_row(ds, sql: str, params: list, table: str):
+    sql, params = apply_tenant_scope(sql, params, table, data_source=ds)
+    return ds.execute(sql, params).fetchone()
+
+
+def sync_person_contact(ds, contact_id: Any,
+                        today: Optional[str] = None) -> Optional[Dict[str, Any]]:
+    """联系人保存后单向同步自然人主联系方式到 person_contacts（D-SS-2）。
+
+    仅当 party_id 指向自然人（parties.party_type='person'）时生效；
+    已有同类型主记录 → 更新 value / effective_start_date=today / is_verified=0；
+    无主记录 → 插入 is_primary=1、is_verified=0。组织联系人直接跳过。
+    """
+    if contact_id in (None, ''):
+        return None
+    contact = _scoped_row(
+        ds, 'SELECT id, party_id, mobile, email, tenant_id FROM contacts WHERE id = ?',
+        [contact_id], 'contacts')
+    if not contact:
+        return None
+    party_id = contact[1]
+    if party_id in (None, ''):
+        return None
+    party = _scoped_row(
+        ds, 'SELECT id, party_type FROM parties WHERE id = ?',
+        [party_id], 'parties')
+    if not party or (party[1] or '') != 'person':
+        return None
+
+    effective_date = today or _today()
+    tenant_id = contact[4] if len(contact) > 4 and contact[4] is not None else 1
+    synced: Dict[str, Any] = {}
+    for contact_type, raw in (('mobile', contact[2]), ('email', contact[3])):
+        value = str(raw or '').strip()
+        if not value:
+            continue
+        existing = _scoped_row(
+            ds,
+            'SELECT id FROM person_contacts WHERE person_id = ? '
+            'AND contact_type = ? AND is_primary = 1 ORDER BY id LIMIT 1',
+            [party_id, contact_type], 'person_contacts')
+        if existing:
+            ds.update('person_contacts', existing[0], {
+                'value': value,
+                'effective_start_date': effective_date,
+                'is_verified': 0,
+                'updated_at': _now(),
+            })
+            synced[contact_type] = {
+                'id': existing[0], 'action': 'updated', 'value': value}
+            continue
+        new_id = ds.insert('person_contacts', {
+            'person_id': party_id,
+            'contact_type': contact_type,
+            'value': value,
+            'is_primary': 1,
+            'is_verified': 0,
+            'effective_start_date': effective_date,
+            'tenant_id': tenant_id,
+            'created_at': _now(),
+            'updated_at': _now(),
+        })
+        synced[contact_type] = {
+            'id': new_id, 'action': 'inserted', 'value': value}
+    return synced
+
+
 class ContactService:
     """联系人写服务（action_runtime / 转化内部复用）。"""
 
@@ -110,6 +181,12 @@ class ContactService:
                 'CONTACT_CREATE_FAILED',
                 '联系人创建失败: {0}'.format(exc),
             ) from exc
+        self.sync_person_contact(contact_id)
         result = dict(data)
         result['id'] = contact_id
         return result
+
+    # ---- 自然人联系方式单向同步（D-SS-2） ----
+    def sync_person_contact(self, contact_id: Any,
+                            today: Optional[str] = None) -> Optional[Dict[str, Any]]:
+        return sync_person_contact(self.ds, contact_id, today=today)

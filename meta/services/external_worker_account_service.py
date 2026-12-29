@@ -122,23 +122,18 @@ def _find_user_by_username(ds, username: str) -> Optional[Dict[str, Any]]:
     return rows[0] if rows else None
 
 
-def _person_email(ds, person_id) -> str:
-    rows = _tenant_scoped_query(
-        ds, 'SELECT email FROM person_profiles WHERE party_id = ?',
-        [person_id], 'person_profiles')
-    for row in rows:
-        email = str(row.get('email') or '').strip()
-        if email:
-            return email
+def _person_email(ds, person_id) -> Optional[str]:
+    """自然人邮箱唯一真源 = person_contacts（D-SS-2）；无记录返回 None。"""
     rows = _tenant_scoped_query(
         ds, "SELECT value FROM person_contacts WHERE person_id = ? "
-            "AND contact_type = 'email' ORDER BY is_primary DESC, id",
+            "AND contact_type = 'email' "
+            "ORDER BY is_primary DESC, effective_start_date DESC, id DESC",
         [person_id], 'person_contacts')
     for row in rows:
         email = str(row.get('value') or '').strip()
         if email:
             return email
-    return ''
+    return None
 
 
 # ── 角色 ──────────────────────────────────────────────────────────────────
@@ -338,7 +333,7 @@ def provision_worker_account(external_worker_id=None, *,
     if not resolved_email:
         raise ExternalWorkerAccountError(
             'WORKER_ACCOUNT_EMAIL_REQUIRED',
-            '缺少邮箱（人员档案 / 人员联系均未提供）', 422)
+            '缺少邮箱（自然人联系方式 person_contacts 未提供）', 422)
 
     resolved_display_name = ((display_name or '').strip()
                              or str(party.get('name') or '').strip()

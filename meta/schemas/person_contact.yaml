@@ -2,7 +2,8 @@
 # 联系方式（person_contact）— HCM 人员档案扩展 P0-1
 # 依据: docs/specs/spec-hcm-person-qualification-mobility-outsourcing-2026-12-05.md §3.1 / §14 SS1
 # 定位: 自然人联系方式（多值 + 生效区间）。SS1 唯一真源 = 本表；
-#   person_profiles.mobile / email 迁移期只读，禁止新写入（旧列待 Contact 立项后 DROP）。
+#   写入口 = 自助服务（self_service_handlers）+ contact_service 单向同步（D-SS-2）；
+#   person_profiles.mobile / email 已停读并标 deprecated（旧列不 DROP）。
 # 约束: 同一 person 同一 contact_type 至多一条 is_primary
 #   （SQLite 不支持部分唯一索引 ⇒ 常规索引 + 服务层守卫，照 equipment_installation 先例）。
 # ============================================

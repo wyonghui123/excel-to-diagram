@@ -53,6 +53,23 @@ class ContactPrimaryGuardInterceptor(ServiceGuardInterceptor):
         ContactService(context.data_source).assert_single_primary(
             merged.get('party_relation_id'), exclude_id)
 
+    def after_action(self, context):
+        result = getattr(context, 'result', None)
+        if not (result and getattr(result, 'success', False)):
+            return
+        data = getattr(result, 'data', None) or {}
+        params = context.params if isinstance(context.params, dict) else {}
+        contact_id = (data.get('id') if isinstance(data, dict) else None)
+        if contact_id in (None, ''):
+            contact_id = context.object_id
+        if contact_id in (None, ''):
+            contact_id = params.get('id')
+        if contact_id in (None, ''):
+            return
+        from meta.services.contact_service import ContactService
+
+        ContactService(context.data_source).sync_person_contact(contact_id)
+
 
 # ---------------------------------------------------------------- 商机
 class CrmOpportunityGuardInterceptor(ServiceGuardInterceptor):

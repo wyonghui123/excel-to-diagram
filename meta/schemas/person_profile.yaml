@@ -135,7 +135,8 @@ fields:
     db_column: mobile
     nullable: true
     max_length: 32
-    description: 手机号（简位：临置于档案，Contact 立项时迁出；PII —— 不入审计）
+    description: "[DEPRECATED 2026-12-29] 手机号（旧列：已停读，唯一真源为 person_contacts；PII —— 不入审计）"
+    deprecated: true
     semantics:
       meaning: 手机号（PII；简位登记见头部注释）
       # [P3 2026-10-29] PII 字段级安全域：restricted ⇒ 导出链路排除该列
@@ -153,7 +154,8 @@ fields:
     db_column: email
     nullable: true
     max_length: 200
-    description: 电子邮箱（简位：临置于档案，Contact 立项时迁出；PII —— 不入审计）
+    description: "[DEPRECATED 2026-12-29] 电子邮箱（旧列：已停读，唯一真源为 person_contacts；PII —— 不入审计）"
+    deprecated: true
     semantics:
       meaning: 电子邮箱（PII；简位登记见头部注释）
       # [P3 2026-10-29] 同上：restricted ⇒ 导出排除；不影响写面 / UI / 日志

@@ -216,7 +216,7 @@ fields:
     db_column: mobile
     nullable: true
     max_length: 32
-    description: 手机号（联系方式以本表为准）
+    description: 手机号（客商联系卡展示快照，非自然人联系方式真源；自然人真源为 person_contacts）
     semantics:
       meaning: 手机号
       searchable: true
@@ -229,7 +229,7 @@ fields:
     db_column: email
     nullable: true
     max_length: 200
-    description: 邮箱（联系方式以本表为准）
+    description: 邮箱（客商联系卡展示快照，非自然人联系方式真源；自然人真源为 person_contacts）
     semantics:
       meaning: 邮箱
       searchable: true

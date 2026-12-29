@@ -1919,6 +1919,8 @@ TEST_READY_FILES: Mapping[str, Tuple[str, ...]] = MappingProxyType({
         'meta/tests/declaration/test_metadata_lifecycle_contract.py',
         # [SASS B0 2026-12-29] 元数据治理门禁（4 道声明规则）
         'meta/tests/declaration/test_metadata_governance.py',
+        # [SASS B2 2026-12-29] 自然人联系方式单一真源（D-SS-2）
+        'meta/tests/service/test_person_contact_single_source.py',
         'meta/tests/service/customer/test_customer_consignment_schema.py',
         # [P2 批 120] 待办池复判（test_app_db_routing 测试侧修复：平台库回落桩
         # 改打到 `meta.core.datasource.get_platform_data_source`，原模块级
@@ -17531,6 +17533,12 @@ SQLITE_ONLY_TESTS: Tuple[Dict[str, str], ...] = (
     {
         'test': 'meta/tests/service/test_crm_lead_service.py',
         'reason': '整文件以 crm_p0_support.new_connection（sqlite3 :memory: + shared.schema_subset）验证线索转化服务（SQLite 专有夹具；PG 终验 E：禁止驱动直连 + PG schema 生成物缺 CRM 表）',
+        'removal_phase': 'P2/M3：改走 db fixture / make_ds 后移除',
+        'owner': 'test-infra',
+    },
+    {
+        'test': 'meta/tests/service/test_person_contact_single_source.py',
+        'reason': '整文件以 crm_p0_support.new_connection（sqlite3 :memory: + shared.schema_subset）验证自然人联系方式单一真源与 v715 回填迁移（SQLite 专有夹具）',
         'removal_phase': 'P2/M3：改走 db fixture / make_ds 后移除',
         'owner': 'test-infra',
     },

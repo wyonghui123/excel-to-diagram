@@ -216,6 +216,11 @@ def clear_person_profiles(conn):
     conn.commit()
 
 
+def clear_person_contacts(conn):
+    conn.execute('DELETE FROM person_contacts')
+    conn.commit()
+
+
 def clear_parties(conn):
     conn.execute('DELETE FROM parties')
     conn.commit()
