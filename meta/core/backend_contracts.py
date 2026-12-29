@@ -54,6 +54,9 @@ __all__ = [
     'BackendProfile',
     'BACKEND_PROFILES',
     'DIALECT_DIFFS',
+    'DIALECT_DIFF_BOUNDARIES',
+    'DialectDiffImpl',
+    'resolve_dialect_diff_impl',
     'ForbiddenSqlPattern',
     'ColumnInfo',
     'DialectStrategy',
@@ -264,7 +267,7 @@ DIALECT_DIFFS: Tuple[Dict[str, Any], ...] = (
         'id': 'placeholder_qmark',
         'sqlite': '? 占位符',
         'pg': '%s 占位符（translate_sql_to_postgres）',
-        'impl': 'meta/core/sql_adapters.py::translate_sql_to_postgres',
+        'impl': 'strategy:pg#normalize_sql',
         'tests': (
             'meta/tests/service/sql/test_dialect_compat_matrix.py::test_placeholder_qmark_both_backends',
         ),
@@ -276,7 +279,7 @@ DIALECT_DIFFS: Tuple[Dict[str, Any], ...] = (
         'id': 'placeholder_percent_escape',
         'sqlite': '字面量 % 原样',
         'pg': 'psycopg2 插值下手写字面量 % 需转义为 %%',
-        'impl': 'meta/core/sql_adapters.py::translate_sql_to_postgres',
+        'impl': 'strategy:pg#normalize_sql',
         'tests': (
             'meta/tests/service/sql/test_dialect_compat_matrix.py::test_placeholder_literal_percent_both_backends',
         ),
@@ -288,7 +291,7 @@ DIALECT_DIFFS: Tuple[Dict[str, Any], ...] = (
         'id': 'ifnull_coalesce',
         'sqlite': 'IFNULL(a, b)',
         'pg': 'COALESCE(a, b)',
-        'impl': 'meta/core/sql_adapters.py::PostgreSQLAdapter.execute',
+        'impl': 'strategy:pg#rewrite_now_and_ifnull',
         'tests': (
             'meta/tests/service/sql/test_dialect_compat_matrix.py::test_ifnull_coalesce_both_backends',
         ),
@@ -300,7 +303,7 @@ DIALECT_DIFFS: Tuple[Dict[str, Any], ...] = (
         'id': 'datetime_now',
         'sqlite': "datetime('now')",
         'pg': 'CURRENT_TIMESTAMP（适配器归一为字符串）',
-        'impl': 'meta/core/sql_adapters.py::PostgreSQLAdapter.execute',
+        'impl': 'strategy:pg#rewrite_now_and_ifnull',
         'tests': (
             'meta/tests/service/sql/test_dialect_compat_matrix.py::test_datetime_now_both_backends',
         ),
@@ -312,7 +315,7 @@ DIALECT_DIFFS: Tuple[Dict[str, Any], ...] = (
         'id': 'insert_or_ignore',
         'sqlite': 'INSERT OR IGNORE INTO ...',
         'pg': 'INSERT INTO ... ON CONFLICT DO NOTHING',
-        'impl': 'meta/core/sql_adapters.py::PostgreSQLAdapter._translate_sqlite_insert_or',
+        'impl': 'strategy:pg#rewrite_insert_or',
         'tests': (
             'meta/tests/service/sql/test_dialect_compat_matrix.py::test_insert_or_ignore_both_backends',
         ),
@@ -324,7 +327,7 @@ DIALECT_DIFFS: Tuple[Dict[str, Any], ...] = (
         'id': 'insert_or_replace',
         'sqlite': 'INSERT OR REPLACE INTO ...（删旧插新，可换 id）',
         'pg': 'INSERT INTO ... ON CONFLICT (主键优先) DO UPDATE SET ...（多唯一列跨键冲突不等价，需改显式 ON CONFLICT）',
-        'impl': 'meta/core/sql_adapters.py::PostgreSQLAdapter._translate_sqlite_insert_or',
+        'impl': 'strategy:pg#rewrite_insert_or',
         'tests': (
             'meta/tests/service/sql/test_dialect_compat_matrix.py::test_insert_or_replace_both_backends',
         ),
@@ -336,7 +339,7 @@ DIALECT_DIFFS: Tuple[Dict[str, Any], ...] = (
         'id': 'on_conflict_do_update_columns',
         'sqlite': 'ON CONFLICT DO UPDATE SET col = excluded.col 允许裸列',
         'pg': 'SET/WHERE 表达式中裸目标列需表名限定避免与 excluded 混淆',
-        'impl': 'meta/core/sql_adapters.py::_pg_qualify_on_conflict_columns',
+        'impl': 'strategy:pg#qualify_on_conflict_columns',
         'tests': (
             'meta/tests/service/sql/test_dialect_compat_matrix.py::test_on_conflict_do_update_columns_both_backends',
         ),
@@ -348,7 +351,7 @@ DIALECT_DIFFS: Tuple[Dict[str, Any], ...] = (
         'id': 'pragma_table_info',
         'sqlite': 'PRAGMA table_info(t)',
         'pg': 'pg_attribute/pg_constraint 查询（适配器内建）',
-        'impl': 'meta/core/sql_adapters.py::PostgreSQLAdapter.execute',
+        'impl': 'strategy:pg#parse_pragma_table_info',
         'tests': (
             'meta/tests/service/sql/test_dialect_compat_matrix.py::test_pragma_table_info_both_backends',
         ),
@@ -360,7 +363,7 @@ DIALECT_DIFFS: Tuple[Dict[str, Any], ...] = (
         'id': 'rowid_to_id',
         'sqlite': 'rowid 伪列',
         'pg': '主键 id 列',
-        'impl': 'meta/core/sql_adapters.py::_pg_rewrite_rowid',
+        'impl': 'strategy:pg#rewrite_rowid',
         'tests': (
             'meta/tests/service/sql/test_dialect_compat_matrix.py::test_rowid_both_backends',
         ),
@@ -372,7 +375,7 @@ DIALECT_DIFFS: Tuple[Dict[str, Any], ...] = (
         'id': 'group_concat_to_string_agg',
         'sqlite': 'GROUP_CONCAT(expr [, sep])',
         'pg': 'string_agg(CAST(expr AS TEXT), sep)',
-        'impl': 'meta/core/sql_adapters.py::_pg_group_concat_sql',
+        'impl': 'strategy:pg#rewrite_sqlite_functions',
         'tests': (
             'meta/tests/service/sql/test_dialect_compat_matrix.py::test_group_concat_both_backends',
         ),
@@ -384,7 +387,7 @@ DIALECT_DIFFS: Tuple[Dict[str, Any], ...] = (
         'id': 'scalar_min_max_to_least_greatest',
         'sqlite': '标量 MIN(a, b) / MAX(a, b)',
         'pg': 'LEAST(a, b) / GREATEST(a, b)',
-        'impl': 'meta/core/sql_adapters.py::_pg_rewrite_sqlite_functions',
+        'impl': 'strategy:pg#rewrite_sqlite_functions',
         'tests': (
             'meta/tests/service/sql/test_dialect_compat_matrix.py::test_scalar_min_max_both_backends',
         ),
@@ -396,7 +399,7 @@ DIALECT_DIFFS: Tuple[Dict[str, Any], ...] = (
         'id': 'julianday_to_epoch',
         'sqlite': "JULIANDAY('YYYY-MM-DD')（绝对 Julian Day）",
         'pg': 'EXTRACT(EPOCH ...)/86400.0（epoch 天数，与 SQLite 相差固定偏移，仅差值语义等价）',
-        'impl': 'meta/core/sql_adapters.py::_pg_rewrite_sqlite_functions',
+        'impl': 'strategy:pg#rewrite_sqlite_functions',
         'tests': (
             'meta/tests/service/sql/test_dialect_compat_matrix.py::test_julianday_both_backends',
         ),
@@ -408,7 +411,7 @@ DIALECT_DIFFS: Tuple[Dict[str, Any], ...] = (
         'id': 'autoincrement_to_pk_trigger',
         'sqlite': 'INTEGER PRIMARY KEY AUTOINCREMENT（缺省 MAX(id)+1，显式 id 合法）',
         'pg': '普通 PRIMARY KEY + BEFORE INSERT 触发器模拟 MAX(id)+1',
-        'impl': 'meta/core/sql_adapters.py::translate_sqlite_ddl_to_postgres',
+        'impl': 'strategy:pg#translate_ddl',
         'tests': (
             'meta/tests/service/sql/test_dialect_compat_matrix.py::test_ddl_autoincrement_both_backends',
         ),
@@ -420,7 +423,7 @@ DIALECT_DIFFS: Tuple[Dict[str, Any], ...] = (
         'id': 'insert_returning_id_lastrowid',
         'sqlite': 'INSERT 后 cursor.lastrowid',
         'pg': '自动追加 RETURNING id 并回填 lastrowid',
-        'impl': 'meta/core/sql_adapters.py::PostgreSQLAdapter._maybe_append_returning_id',
+        'impl': 'strategy:pg#rewrite_returning_id',
         'tests': (
             'meta/tests/service/sql/test_dialect_compat_matrix.py::test_insert_lastrowid_both_backends',
         ),
@@ -432,7 +435,7 @@ DIALECT_DIFFS: Tuple[Dict[str, Any], ...] = (
         'id': 'datetime_value_normalization',
         'sqlite': '日期/时间以 TEXT 返回',
         'pg': 'query() 路径把 datetime/date 对象归一为 SQLite 风格字符串（原始 execute 游标仍为驱动对象）',
-        'impl': 'meta/core/sql_adapters.py::_pg_normalize_value',
+        'impl': 'strategy:pg#normalize_value',
         'tests': (
             'meta/tests/service/sql/test_dialect_compat_matrix.py::test_datetime_value_normalized_both_backends',
         ),
@@ -444,7 +447,7 @@ DIALECT_DIFFS: Tuple[Dict[str, Any], ...] = (
         'id': 'savepoint_error_isolation',
         'sqlite': '单条语句失败不中止事务',
         'pg': '事务内每条语句包 SAVEPOINT，失败 ROLLBACK TO SAVEPOINT 后事务可继续',
-        'impl': 'meta/core/sql_adapters.py::PostgreSQLAdapter._run_pg_statement',
+        'impl': 'strategy:pg#execute_with_savepoint',
         'tests': (
             'meta/tests/service/sql/test_dialect_compat_matrix.py::test_savepoint_error_isolation_both_backends',
         ),
@@ -456,7 +459,7 @@ DIALECT_DIFFS: Tuple[Dict[str, Any], ...] = (
         'id': 'strict_type_comparison',
         'sqlite': 'TEXT 与 INTEGER 比较按动态类型宽松处理',
         'pg': '强类型：text = integer 报错（不做翻译，必须修 SQL/参数类型）',
-        'impl': 'meta/core/sql_adapters.py::PostgreSQLAdapter.execute（边界，无翻译）',
+        'impl': 'registry:pg#strict_type_comparison',
         'tests': (
             'meta/tests/service/sql/test_dialect_compat_matrix.py::test_strict_type_comparison_boundary_both_backends',
         ),
@@ -468,7 +471,7 @@ DIALECT_DIFFS: Tuple[Dict[str, Any], ...] = (
         'id': 'grouping_strictness',
         'sqlite': 'GROUP BY 允许选择未分组/未聚合列',
         'pg': '严格 GroupingError（不做翻译，必须修 SQL）',
-        'impl': 'meta/core/sql_adapters.py::PostgreSQLAdapter.execute（边界，无翻译）',
+        'impl': 'registry:pg#grouping_strictness',
         'tests': (
             'meta/tests/service/sql/test_dialect_compat_matrix.py::test_grouping_strictness_boundary_both_backends',
         ),
@@ -478,6 +481,39 @@ DIALECT_DIFFS: Tuple[Dict[str, Any], ...] = (
     },
 )
 
+
+# 无翻译边界（仅登记行为差异，不改写 SQL）；稳定 key 解析为元数据
+DIALECT_DIFF_BOUNDARIES: Mapping[str, Mapping[str, str]] = MappingProxyType({
+    'registry:pg#strict_type_comparison': {
+        'backend': BACKEND_PG,
+        'reason': 'PG 服务端强类型比较（text = integer 报错），不做翻译，必须修 SQL/参数类型',
+    },
+    'registry:pg#grouping_strictness': {
+        'backend': BACKEND_PG,
+        'reason': 'PG 严格 GROUP BY（未分组/未聚合列报错），不做翻译，必须修 SQL',
+    },
+})
+
+
+@dataclass(frozen=True)
+class DialectDiffImpl:
+    """DIALECT_DIFFS impl 稳定 key 的解析结果。
+
+    kind:
+    - ``strategy``: 指向某后端的 ``DialectStrategy`` 可调用方法（handler 非空）；
+    - ``boundary``: 仅登记行为边界（无翻译），元数据在 DIALECT_DIFF_BOUNDARIES。
+    """
+
+    key: str
+    backend: str
+    kind: str
+    handler: Optional[Callable[..., Any]] = None
+    reason: str = ''
+
+
+_STRATEGY_IMPL_KEY_RE = re.compile(
+    r'^strategy:(?P<backend>[a-z][a-z0-9_]*)#(?P<method>[A-Za-z_][A-Za-z0-9_]*)$'
+)
 
 
 # ---------------------------------------------------------------------------
@@ -914,6 +950,49 @@ def resolve_provider(backend: Any, kind: str) -> Any:
     _PROVIDER_CACHE[key] = provider
     return provider
 
+
+def resolve_dialect_diff_impl(key: Any) -> DialectDiffImpl:
+    """解析 DIALECT_DIFFS.impl 稳定 key（strategy:<backend>#<method> 或
+    registry:<backend>#<id>）；非法/不可解析一律 fail-closed（BackendConfigError）。"""
+    if not isinstance(key, str) or not key.strip():
+        raise BackendConfigError('DIALECT_DIFFS impl key 必须为非空字符串: %r' % (key,))
+    normalized = key.strip()
+    boundary = DIALECT_DIFF_BOUNDARIES.get(normalized)
+    if boundary is not None:
+        backend = boundary['backend']
+        get_profile(backend)
+        return DialectDiffImpl(
+            key=normalized,
+            backend=backend,
+            kind='boundary',
+            reason=boundary.get('reason', ''),
+        )
+    match = _STRATEGY_IMPL_KEY_RE.match(normalized)
+    if not match:
+        raise BackendConfigError(
+            'DIALECT_DIFFS impl key 格式非法（需 strategy:<backend>#<method> '
+            '或 registry:<backend>#<id>）: %r' % (key,)
+        )
+    backend = match.group('backend')
+    method_name = match.group('method')
+    strategy = resolve_provider(backend, 'dialect_strategy')
+    strategy_backend = getattr(strategy, 'backend', None)
+    if strategy_backend != backend:
+        raise BackendConfigError(
+            'DIALECT_DIFFS impl key 后端不匹配: key=%r strategy.backend=%r'
+            % (key, strategy_backend)
+        )
+    handler = getattr(strategy, method_name, None)
+    if handler is None or not callable(handler):
+        raise BackendConfigError(
+            'DIALECT_DIFFS impl key 无法解析到策略方法: %r' % (key,)
+        )
+    return DialectDiffImpl(
+        key=normalized,
+        backend=backend,
+        kind='strategy',
+        handler=handler,
+    )
 
 def resolve_runtime_backend(
     raw: Optional[str] = None,

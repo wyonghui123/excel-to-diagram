@@ -14,7 +14,7 @@ from __future__ import annotations
 
 import datetime
 import re
-from typing import Any, Dict, List, Mapping, Optional, Tuple
+from typing import Any, Callable, Dict, List, Mapping, Optional, Tuple
 
 from meta.core.backend_contracts import (
     BACKEND_PG,
@@ -763,6 +763,121 @@ class PGDialectStrategy:
 
     def normalize_value(self, value: Any) -> Any:
         return _pg_normalize_value(value)
+
+    # -- WP9.2 稳定 key 对应方法：INSERT OR / RETURNING / SAVEPOINT 迁入策略 -----
+    def append_clause(self, sql: str, clause: str) -> str:
+        """在 SQL 主体（去尾分号）后追加一个子句。"""
+        body = (sql or '').rstrip()
+        if body.endswith(';'):
+            body = body[:-1].rstrip()
+        return '{0} {1}'.format(body, clause)
+
+    def rewrite_insert_or(
+        self,
+        command: str,
+        conflict_target_resolver: Optional[Callable[[str, List[str]], List[str]]] = None,
+    ) -> str:
+        """SQLite ``INSERT OR IGNORE/REPLACE`` → PG ``ON CONFLICT`` 等价写法。
+
+        ``conflict_target_resolver(table, columns) -> columns`` 由适配器注入，
+        用于查询 PG 唯一索引（保持策略层不直接依赖连接）。
+        """
+        m = self.insert_or_re.match(command or '')
+        if not m:
+            return command
+        verb = m.group(1).lower()
+        base = self.insert_or_re.sub("INSERT INTO ", command, count=1)
+        if self.on_conflict_re.search(base):
+            return base
+        if verb == 'ignore':
+            return self.append_clause(base, "ON CONFLICT DO NOTHING")
+        cols_m = self.insert_cols_re.match(base)
+        if not cols_m:
+            return self.append_clause(base, "ON CONFLICT DO NOTHING")
+        table = cols_m.group(1)
+        columns = [c.strip().strip('"') for c in cols_m.group(2).split(',') if c.strip()]
+        target: List[str] = []
+        if conflict_target_resolver is not None:
+            target = list(conflict_target_resolver(table, columns) or [])
+        if not target:
+            return self.append_clause(base, "ON CONFLICT DO NOTHING")
+        target_sql = ", ".join(target)
+        updatable = [c for c in columns if c not in target]
+        if not updatable:
+            return self.append_clause(
+                base, "ON CONFLICT ({0}) DO NOTHING".format(target_sql)
+            )
+        assignments = ", ".join(
+            "{0} = EXCLUDED.{0}".format(c) for c in updatable
+        )
+        return self.append_clause(
+            base,
+            "ON CONFLICT ({0}) DO UPDATE SET {1}".format(target_sql, assignments),
+        )
+
+    def rewrite_returning_id(
+        self,
+        command: str,
+        has_id_column: Optional[Callable[[str], bool]] = None,
+    ) -> Tuple[str, bool]:
+        """无 RETURNING 的 INSERT 自动追加 ``RETURNING id`` 以支持 lastrowid。
+
+        ``has_id_column(table) -> bool`` 由适配器注入（查询 information_schema）。
+        """
+        if not command or self.returning_re.search(command):
+            return command, False
+        m = self.insert_into_re.match(command)
+        if not m:
+            return command, False
+        body = command.strip()
+        if ';' in body.rstrip(';'):
+            return command, False
+        if has_id_column is None or not has_id_column(m.group(1)):
+            return command, False
+        return self.append_clause(command, "RETURNING id"), True
+
+    def execute_with_savepoint(self, target: Any, sql: str, args: Any) -> None:
+        """执行单条语句；事务内用独立游标包 SAVEPOINT，使被吞掉的失败语句
+        不污染整个事务（对齐 SQLite 单语句失败不中止事务的语义）。
+
+        ``target`` 为适配器实例，提供 ``_in_transaction``/``_tx_conn``/
+        ``_sp_cursor``/``_sp_seq``/``_cursor`` 状态属性。
+        """
+        if (
+            getattr(target, '_in_transaction', False)
+            and getattr(target, '_tx_conn', None) is not None
+        ):
+            if getattr(target, '_sp_cursor', None) is None:
+                target._sp_cursor = target._tx_conn.cursor()
+            target._sp_seq += 1
+            sp = 'pgsave_%d' % target._sp_seq
+            try:
+                target._sp_cursor.execute('SAVEPOINT ' + sp)
+            except Exception:  # noqa: BLE001
+                # psycopg2 不会为 SAVEPOINT 自动发 BEGIN：首语句前显式开启
+                target._sp_cursor.execute('BEGIN')
+                target._sp_cursor.execute('SAVEPOINT ' + sp)
+            try:
+                if args is not None:
+                    target._cursor.execute(sql, args)
+                else:
+                    target._cursor.execute(sql)
+            except Exception:
+                try:
+                    target._sp_cursor.execute('ROLLBACK TO SAVEPOINT ' + sp)
+                    target._sp_cursor.execute('RELEASE SAVEPOINT ' + sp)
+                except Exception:  # noqa: BLE001
+                    pass
+                raise
+            try:
+                target._sp_cursor.execute('RELEASE SAVEPOINT ' + sp)
+            except Exception:  # noqa: BLE001
+                pass
+            return
+        if args is not None:
+            target._cursor.execute(sql, args)
+        else:
+            target._cursor.execute(sql)
 
 
 _SINGLETON = PGDialectStrategy()

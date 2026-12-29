@@ -256,13 +256,17 @@ def _validate_dialect_diffs(path: Path, raw_entries: Any) -> List[Dict[str, Any]
         diff_id = _require_text(path, category, entry, 'id')
         _require_text(path, category, entry, 'sqlite')
         _require_text(path, category, entry, 'pg')
-        _require_text(path, category, entry, 'impl')
+        impl_key = _require_text(path, category, entry, 'impl')
         tests_raw = entry.get('tests')
         if not isinstance(tests_raw, list) or not tests_raw:
             _fail(path, '%s[%s] tests 必须为非空数组' % (category, diff_id))
         for nodeid in tests_raw:
             if not isinstance(nodeid, str) or not nodeid.strip():
                 _fail(path, '%s[%s] tests 含非法 nodeid: %r' % (category, diff_id, nodeid))
+        try:
+            contracts.resolve_dialect_diff_impl(impl_key)
+        except contracts.BackendConfigError as exc:
+            _fail(path, '%s[%s] impl key 无法解析: %s' % (category, diff_id, exc))
         _require_metadata(path, category, entry)
         if diff_id in seen:
             _fail(path, '%s 条目重复: %s' % (category, diff_id))

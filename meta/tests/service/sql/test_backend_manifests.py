@@ -213,10 +213,11 @@ def test_manifest_schema_contract_for_every_registered_backend():
         for entry in data["dialect_diffs"]:
             for field in ("id", "sqlite", "pg", "impl"):
                 assert isinstance(entry.get(field), str) and entry[field].strip()
-            impl_file = entry["impl"].split("::", 1)[0]
-            assert (REPO_ROOT / impl_file).is_file(), (
-                "dialect_diff impl 文件不存在: %s" % impl_file
-            )
+            resolved = contracts.resolve_dialect_diff_impl(entry["impl"])
+            assert resolved.backend in contracts.BACKEND_PROFILES
+            assert resolved.kind in ("strategy", "boundary")
+            if resolved.kind == "strategy":
+                assert callable(resolved.handler)
             assert entry["tests"], "dialect_diff tests 不能为空: %s" % entry["id"]
             for nodeid in entry["tests"]:
                 assert _nodeid_exists(nodeid), (

@@ -267,11 +267,18 @@ def _normalize_dialect_diffs(raw_entries: Iterable[Any]) -> List[Dict[str, Any]]
             raise ManifestGenerationError(
                 '%s[%s] tests 不能为空' % (category, diff_id)
             )
+        impl_key = _require_text(category, raw, 'impl')
+        try:
+            contracts.resolve_dialect_diff_impl(impl_key)
+        except contracts.BackendConfigError as exc:
+            raise ManifestGenerationError(
+                '%s[%s] impl key 无法解析: %s' % (category, diff_id, exc)
+            ) from exc
         entry: Dict[str, Any] = {
             'id': diff_id,
             'sqlite': _require_text(category, raw, 'sqlite'),
             'pg': _require_text(category, raw, 'pg'),
-            'impl': _require_text(category, raw, 'impl'),
+            'impl': impl_key,
             'tests': sorted(set(tests)),
         }
         entry.update(_validate_metadata(category, raw))

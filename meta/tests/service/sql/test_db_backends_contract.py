@@ -16,6 +16,7 @@
 
 from __future__ import annotations
 
+import ast
 import contextlib
 import dataclasses
 import os
@@ -226,17 +227,31 @@ def test_dialect_diffs_bounded_and_each_has_real_dual_backend_test():
     for entry in db.DIALECT_DIFFS:
         for key in ("id", "sqlite", "pg", "impl", "tests"):
             assert entry.get(key), "DIALECT_DIFFS[%s] 缺少 %s" % (entry.get("id"), key)
-        impl_file = entry["impl"].split("::", 1)[0]
-        assert (REPO_ROOT / impl_file).is_file(), "impl 文件不存在: %s" % impl_file
+        resolved = db.resolve_dialect_diff_impl(entry["impl"])
+        assert resolved.key == entry["impl"]
+        assert resolved.backend in db.BACKEND_PROFILES
+        assert resolved.kind in ("strategy", "boundary")
+        if resolved.kind == "strategy":
+            assert callable(resolved.handler), (
+                "DIALECT_DIFFS[%s] impl 未解析到可调用策略方法: %s"
+                % (entry["id"], entry["impl"])
+            )
         assert entry["tests"], "DIALECT_DIFFS[%s] 未映射测试" % entry["id"]
         for nodeid in entry["tests"]:
             path_part, _, func_part = nodeid.partition("::")
             assert func_part, "测试 nodeid 缺少函数名: %s" % nodeid
             test_file = REPO_ROOT / path_part
             assert test_file.is_file(), "映射测试文件不存在: %s" % path_part
-            assert ("def %s(" % func_part) in test_file.read_text(encoding="utf-8"), (
-                "映射测试函数不存在: %s" % nodeid
+            tree = ast.parse(
+                test_file.read_text(encoding="utf-8"), filename=str(test_file)
             )
+            test_names = {
+                node.name
+                for node in ast.walk(tree)
+                if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef))
+            }
+            func_name = func_part.split("::")[-1].split("[", 1)[0]
+            assert func_name in test_names, "映射测试函数不存在: %s" % nodeid
 
 
 def test_test_compat_objects_registry():

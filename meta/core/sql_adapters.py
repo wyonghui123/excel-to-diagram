@@ -5,7 +5,6 @@ SQL 数据源适配器
 提供关系型数据库的通用实现和具体适配器：
 - SQLDataSource: SQL 数据源基类
 - SQLiteAdapter: SQLite 适配器（支持连接池模式）
-- MySQLAdapter: MySQL 适配器（预留）
 - PostgreSQLAdapter: PostgreSQL 适配器（预留）
 """
 
@@ -1478,186 +1477,6 @@ class SQLiteAdapter(SQLDataSource):
         )
 
 
-class MySQLAdapter(SQLDataSource):
-    """MySQL 数据源适配器（预留实现）"""
-    
-    def __init__(self):
-        super().__init__()
-        self._in_transaction = False
-        self._savepoint_counter = 0
-    
-    @property
-    def source_type(self) -> DataSourceType:
-        return DataSourceType.MYSQL
-    
-    @property
-    def dialect(self) -> str:
-        return "mysql"
-    
-    def connect(self, **kwargs) -> bool:
-        """连接 MySQL 数据库"""
-        try:
-            import pymysql
-            self._connection = pymysql.connect(
-                host=kwargs.get("host", "localhost"),
-                port=kwargs.get("port", 3306),
-                user=kwargs.get("user", "root"),
-                password=kwargs.get("password", ""),
-                database=kwargs.get("database", ""),
-                charset=kwargs.get("charset", "utf8mb4"),
-            )
-            self._cursor = self._connection.cursor()
-            return True
-        except ImportError:
-            logger.error("pymysql not installed. Run: pip install pymysql")
-            return False
-        except Exception as e:
-            logger.error("MySQL connect failed: %s", str(e))
-            return False
-    
-    def disconnect(self) -> None:
-        if self._connection:
-            self._connection.close()
-            self._connection = None
-            self._cursor = None
-    
-    def _primary_key_clause(self) -> str:
-        return "PRIMARY KEY AUTO_INCREMENT"
-    
-    def _auto_increment_clause(self) -> str:
-        return "AUTO_INCREMENT"
-    
-    def _auto_increment_type(self) -> str:
-        return "INT"
-    
-    def _placeholders(self, count: int) -> str:
-        return ", ".join(["%s"] * count)
-    
-    def _placeholder(self) -> str:
-        return "%s"
-    
-    def table_exists(self, table_name: str) -> bool:
-        sql = "SHOW TABLES LIKE %s"
-        cursor = self.execute(sql, (table_name,))
-        return cursor.fetchone() is not None
-    
-    def get_table_columns(self, table_name: str) -> Dict[str, Dict]:
-        sql = "DESCRIBE {0}".format(table_name)
-        cursor = self.execute(sql)
-        columns = {}
-        
-        for row in cursor.fetchall():
-            columns[row[0]] = {
-                "type": row[1],
-                "required": row[2] == "NO",
-                "default": row[4],
-                "primary_key": row[3] == "PRI",
-            }
-        
-        return columns
-    
-    def drop_column(self, table_name: str, column_name: str) -> bool:
-        sql = "ALTER TABLE {0} DROP COLUMN {1}".format(table_name, column_name)
-        try:
-            self.execute(sql)
-            self.commit()
-            return True
-        except Exception as e:
-            logger.error("Drop column failed: %s", str(e))
-            return False
-    
-    def list_tables(self) -> List[str]:
-        sql = "SHOW TABLES"
-        cursor = self.execute(sql)
-        return [row[0] for row in cursor.fetchall()]
-    
-    def execute(self, command: str, params: Optional[tuple] = None) -> Any:
-        # [DTBO §13.20.1 M-E3 2026-12-27] 状态列写入守卫：绕过 apply_state 的直写拦截
-        from meta.core.status_write_guard import check_status_write
-        check_status_write(command)
-        # [T7.5] 与 SQLiteAdapter 同一改写入口（fail-closed + system_scope 白名单）
-        command, params = self._tenant_rewrite_sql(command, params)
-        if params:
-            return self._cursor.execute(command, params)
-        return self._cursor.execute(command)
-
-    @property
-    def in_transaction(self) -> bool:
-        return self._in_transaction
-
-    def begin_transaction(self) -> None:
-        if self._connection and not self._in_transaction:
-            self._connection.begin()
-            self._in_transaction = True
-
-    def commit(self) -> None:
-        if self._connection and self._in_transaction:
-            self._connection.commit()
-            self._in_transaction = False
-        self._flush_after_transaction()
-
-    def rollback(self) -> None:
-        if self._connection and self._in_transaction:
-            self._connection.rollback()
-            self._in_transaction = False
-        self._flush_after_transaction()
-
-    def set_savepoint(self, name: str = None) -> str:
-        if not self._in_transaction:
-            self.begin_transaction()
-        self._savepoint_counter += 1
-        sp_name = name or "sp_{0}".format(self._savepoint_counter)
-        self._cursor.execute("SAVEPOINT {0}".format(sp_name))
-        return sp_name
-
-    def rollback_to(self, savepoint_name: str) -> None:
-        if self._connection and self._in_transaction:
-            self._cursor.execute("ROLLBACK TO SAVEPOINT {0}".format(savepoint_name))
-
-    def release_savepoint(self, savepoint_name: str) -> None:
-        if self._connection and self._in_transaction:
-            self._cursor.execute("RELEASE SAVEPOINT {0}".format(savepoint_name))
-
-    # [M7.2 2026-06-05] JSON / FTS 抽象实现
-    def json_extract(self, field: str, path: str) -> str:
-        """PostgreSQL JSONB 提取：(field)::jsonb ->> 'path'."""
-        return f"({field})::jsonb ->> '{path}'"
-
-    def supports_full_text_search(self) -> bool:
-        return True  # tsvector
-
-    def build_fts_query(
-        self, table: str, columns: List[str], query: str,
-    ) -> tuple:
-        """PostgreSQL tsvector @@ plainto_tsquery 搜索."""
-        tsvector = ' || '.join(
-            f"to_tsvector('simple', coalesce({col}, ''))" for col in columns
-        )
-        return (
-            f"SELECT * FROM {table} WHERE {tsvector} @@ plainto_tsquery('simple', ?)",
-            [query],
-        )
-
-    # [M7.2 2026-06-05] JSON / FTS 抽象实现
-    def json_extract(self, field: str, path: str) -> str:
-        """MySQL JSON 提取：JSON_EXTRACT(field, '$.path')."""
-        return f"JSON_EXTRACT({field}, '$.{path}')"
-
-    def supports_full_text_search(self) -> bool:
-        return True  # FULLTEXT
-
-    def build_fts_query(
-        self, table: str, columns: List[str], query: str,
-    ) -> tuple:
-        """MySQL FULLTEXT 搜索."""
-        match_cols = ', '.join(columns)
-        return (
-            f"SELECT * FROM {table} WHERE MATCH({match_cols}) "
-            f"AGAINST (? IN NATURAL LANGUAGE MODE)",
-            [query],
-        )
-
-
 class _PGBufferedCursor:
     """单条语句结果缓冲游标：连接归还连接池后仍可读取结果。"""
 
@@ -2071,10 +1890,7 @@ class PostgreSQLAdapter(SQLDataSource):
 
     @staticmethod
     def _append_pg_clause(sql: str, clause: str) -> str:
-        body = sql.rstrip()
-        if body.endswith(';'):
-            body = body[:-1].rstrip()
-        return '{0} {1}'.format(body, clause)
+        return _pg_strategy().append_clause(sql, clause)
 
     def _pg_replace_conflict_target(self, table: str, columns: List[str]) -> List[str]:
         """为 ``INSERT OR REPLACE`` 选择可用的唯一索引列（主键优先）。"""
@@ -2105,37 +1921,9 @@ class PostgreSQLAdapter(SQLDataSource):
         return []
 
     def _translate_sqlite_insert_or(self, command: str) -> str:
-        """SQLite ``INSERT OR IGNORE/REPLACE`` → PG ``ON CONFLICT`` 等价写法。"""
-        strategy = _pg_strategy()
-        m = strategy.insert_or_re.match(command or '')
-        if not m:
-            return command
-        verb = m.group(1).lower()
-        base = strategy.insert_or_re.sub("INSERT INTO ", command, count=1)
-        if strategy.on_conflict_re.search(base):
-            return base
-        if verb == 'ignore':
-            return self._append_pg_clause(base, "ON CONFLICT DO NOTHING")
-        cols_m = strategy.insert_cols_re.match(base)
-        if not cols_m:
-            return self._append_pg_clause(base, "ON CONFLICT DO NOTHING")
-        table = cols_m.group(1)
-        columns = [c.strip().strip('"') for c in cols_m.group(2).split(',') if c.strip()]
-        target = self._pg_replace_conflict_target(table, columns)
-        if not target:
-            return self._append_pg_clause(base, "ON CONFLICT DO NOTHING")
-        target_sql = ", ".join(target)
-        updatable = [c for c in columns if c not in target]
-        if not updatable:
-            return self._append_pg_clause(
-                base, "ON CONFLICT ({0}) DO NOTHING".format(target_sql)
-            )
-        assignments = ", ".join(
-            "{0} = EXCLUDED.{0}".format(c) for c in updatable
-        )
-        return self._append_pg_clause(
-            base,
-            "ON CONFLICT ({0}) DO UPDATE SET {1}".format(target_sql, assignments),
+        """SQLite ``INSERT OR IGNORE/REPLACE`` → PG ``ON CONFLICT`` 等价写法（策略委托）。"""
+        return _pg_strategy().rewrite_insert_or(
+            command, self._pg_replace_conflict_target
         )
 
     def _table_has_id_column(self, table: str) -> bool:
@@ -2188,19 +1976,10 @@ class PostgreSQLAdapter(SQLDataSource):
         return found
 
     def _maybe_append_returning_id(self, command: str):
-        """无 RETURNING 的 INSERT 自动追加 ``RETURNING id`` 以支持 lastrowid。"""
-        strategy = _pg_strategy()
-        if not command or strategy.returning_re.search(command):
-            return command, False
-        m = strategy.insert_into_re.match(command)
-        if not m:
-            return command, False
-        body = command.strip()
-        if ';' in body.rstrip(';'):
-            return command, False
-        if not self._table_has_id_column(m.group(1)):
-            return command, False
-        return self._append_pg_clause(command, "RETURNING id"), True
+        """无 RETURNING 的 INSERT 自动追加 ``RETURNING id`` 以支持 lastrowid（策略委托）。"""
+        return _pg_strategy().rewrite_returning_id(
+            command, self._table_has_id_column
+        )
 
     def _placeholders(self, count: int) -> str:
         return ", ".join(["%s"] * count)
@@ -2350,40 +2129,8 @@ class PostgreSQLAdapter(SQLDataSource):
                     pass
 
     def _run_pg_statement(self, sql: str, args) -> None:
-        """执行单条语句；事务内用独立游标包 SAVEPOINT，使被吞掉的失败语句
-        不污染整个事务（对齐 SQLite 单语句失败不中止事务的语义）。"""
-        if self._in_transaction and self._tx_conn is not None:
-            if self._sp_cursor is None:
-                self._sp_cursor = self._tx_conn.cursor()
-            self._sp_seq += 1
-            sp = 'pgsave_%d' % self._sp_seq
-            try:
-                self._sp_cursor.execute('SAVEPOINT ' + sp)
-            except Exception:  # noqa: BLE001
-                # [P2 批 62] psycopg2 不会为 SAVEPOINT 自动发 BEGIN：首语句前显式开启
-                self._sp_cursor.execute('BEGIN')
-                self._sp_cursor.execute('SAVEPOINT ' + sp)
-            try:
-                if args is not None:
-                    self._cursor.execute(sql, args)
-                else:
-                    self._cursor.execute(sql)
-            except Exception:
-                try:
-                    self._sp_cursor.execute('ROLLBACK TO SAVEPOINT ' + sp)
-                    self._sp_cursor.execute('RELEASE SAVEPOINT ' + sp)
-                except Exception:  # noqa: BLE001
-                    pass
-                raise
-            try:
-                self._sp_cursor.execute('RELEASE SAVEPOINT ' + sp)
-            except Exception:  # noqa: BLE001
-                pass
-            return
-        if args is not None:
-            self._cursor.execute(sql, args)
-        else:
-            self._cursor.execute(sql)
+        """执行单条语句；事务内包 SAVEPOINT 隔离单语句失败（策略委托）。"""
+        _pg_strategy().execute_with_savepoint(self, sql, args)
 
     # -- [P2 批 52] SQLite 惯用 0/1 布尔写法 → PG boolean 归一 ---------------
     _PG_BOOL_TYPES = ('BOOLEAN', 'BOOL')
@@ -2933,5 +2680,4 @@ class PostgreSQLAdapter(SQLDataSource):
 
 
 DataSourceFactory.register(DataSourceType.SQLITE, SQLiteAdapter)
-DataSourceFactory.register(DataSourceType.MYSQL, MySQLAdapter)
 DataSourceFactory.register(DataSourceType.POSTGRESQL, PostgreSQLAdapter)
