@@ -2,8 +2,12 @@
 
 > **日期**：2026-12-29 ｜ **状态**：待评审（只读审视，未改代码、未改动任何 schema/服务/迁移）
 > **审视基线**：`main` @ `cd8356a3`（本次移植提交 `fecf4ce4` 之后由其他会话继续合并）
-> **性质**：从「领域应用层业务对象 — 单一事实（SSOT）」视角，对 2026-12-25~12-29 从 `crm-main` 移植的内容（CRM P0、绩效评估引擎、供应商生命周期 P2/P1、品类授权、vendor_site）及周边存量对象做真源核对，给出裁决与分批收口方案。
+> **性质**：从「领域应用层业务对象 — 单一事实（SSOT）」视角，对 2026-12-25~12-29 从 `crm-main` 移植的内容（CRM P0、绩效评估引擎、供应商生命周期 P2/P1、品类授权、vendor_site）及周边存量对象做真源核对，给出**待定决策项**与分批收口方案。
 > **范围约束**：只处理「同一个业务事实在对象/服务/读方之间的归属不一致」；不改业务语义；除 §4 中逐项列出并经确认的项外，不改 DDL、不删表、不改既有迁移文件。
+> **决策状态**：§3 的 D-SS-1 ~ D-SS-5 **全部为待定**（本规格不预设结论；头部产品对标依据见下方调研文档，最终取向由评审拍板）。
+>
+> **对标调研**（决策依据，结论待定）
+> - `docs/specs/research-supplier-crm-ssot-head-products-2026-12-29.md`（Oracle Fusion / SAP S/4 & Ariba / Workday / Coupa / Ivalua / JAGGAER / GEP / Zycus / Salesforce / Dynamics 365 / HCM 绩效 对标，按 T1~T4 主题列出候选取向）
 >
 > **上游依据**
 > - `docs/superpowers/specs/2026-12-05-supplier-lifecycle-spec.md`（§3.5 SSOT 规范、§4.4 资质、§4.6 vendor_site）
@@ -37,14 +41,15 @@
 - **SS-06（P2）** `vendor_site` 有效状态派生有两份实现（v711 视图 SQL + `VendorSiteService.effective_status` Python），目前口径一致但无一致性测试。
 - **SS-07（P2）** 文档/注释里的迁移号漂移（`v465` 实为 v704、`v467` 实为 v711）；边界发现迁移重号 `v698`（PLM 会话 `e89348e9` 与 CRM 移植 `9749c87f` 撞号）。
 
-**裁决（建议，待评审拍板；详见 §3）**
+**待定决策（D-SS-1 ~ D-SS-5，全部待定；详见 §3 与调研 T1~T4）**
 
-- D-SS-1：证书事实 = `supplier_qualifications`；`supplier_qualification` 投影**冻结废弃**或**补齐唯一生产服务**，二选一，不允许第三种半接线状态。
-- D-SS-2：分域承认「客商联系卡」与「自然人联系方式」是两件事；自然人联系方式唯一事实定为 `person_contacts`，`person_profiles.mobile/email` 走完弃用流程，`contacts.mobile/email` 明确降为联系卡展示快照（或改读 `person_contacts`）。
-- D-SS-3：默认地点补「必须指向有效绑定」守卫；分包/闸门读路径统一走服务层有效口径。
-- D-SS-4：`evaluation_*` 要么补齐 `action_runtime` + 菜单/权限种子接入应用层，要么在规格/门禁中显式标 `本期待接线` 并关掉对应 UI 动作与菜单声明。
+- D-SS-1（待定）：证书事实 = `supplier_qualifications`；`supplier_qualification` 投影的归属与处置未定——候选取向：A 补唯一生产服务（证书事实 + 结论对象两层）/ B 读方改读证书（放弃 decision/scope）/ C 冻结投影并加硬门；不允许未经拍板进入半接线状态。
+- D-SS-2（待定）：自然人联系方式与客商联系卡的边界未定——候选取向：A `person_contacts` 唯一真源 + `contacts` 快照 + `person_profiles.mobile/email` 退役 / B `contacts` 唯一 / C 三表并存各自声明 / D 三层分工（主体渠道对象 + 关系角色展示 + 旧列退役）。
+- D-SS-3（待定）：默认地点是否补「必须指向有效绑定」守卫、分包/闸门读路径是否统一走服务层有效口径、默认指针由谁维护、无效时阻断还是告警——均待拍板。
+- D-SS-4（待定）：`evaluation_*` 本期接线范围未定——候选取向：A 补齐 `action_runtime` + 菜单/权限种子 + segmentation 消费 / B 标 `本期待接线` 并关闭菜单声明 / C 只读渐进接线。
+- D-SS-5（待定）：旧聚合根 `supplier_lifecycle_process` 等标废弃 + 关 UI + 清死引用 / 删表（平台惯例不做）——待拍板。
 
-**实施批次**：B0 文档口径（无代码风险）→ B1 资格收口 → B2 联系方式收口 → B3 默认地点守卫 → B4 评估接线 → B5 旧聚合根废弃标注 → B6 迁移重号处理。每批独立提交、独立验收。
+**实施批次**：B0 文档口径 → B1 资格收口 → B2 联系方式收口 → B3 默认地点守卫 → B4 评估接线 → B5 旧聚合根废弃标注 → B6 迁移重号处理。**各批依赖的 D-SS-x 未拍板前不执行**；每批独立提交、独立验收。
 
 ---
 
@@ -124,9 +129,14 @@
 
 **影响**：同一个人既是某供应商联系人又是员工时，任意一处改手机/邮箱，另外两处不更新；自助申请改 `person_contacts` 后，自助首页与外部账号仍优先展示 `person_profiles` 旧值。
 
-**建议裁决 D-SS-2**：把两类事实拆开定性——
-1. **自然人联系方式（多值 + 生效期）**唯一真源 = `person_contacts`（HCM SS1 胜出）。`person_profiles.mobile/email` 列为遗留列：立即停止读（不再作为主来源），补迁移从 `person_contacts` 主值回填/同步一次，再走弃用（分期 DROP，另立迁移）。
-2. **客商联系卡**（`contacts`）属于「B2B 关系下的展示与联络快照」，允许保留 `mobile/email` 但语义改为「联系卡快照，非自然人联系方式真源」；若仍希望单点维护，则在 `contact_service` 写 `contacts` 时对已绑定 `party_id`（自然人）同步写 `person_contacts` 主值（仅单向，联调成本最低）。`contact.yaml:7-8` 的「以本表为准」必须改写，不能与 SS1 同时声称唯一真源。
+**待定决策 D-SS-2（候选取向见调研 T2，不预设结论）**：
+
+- **取向 A**：自然人联系方式（多值 + 生效期）唯一真源 = `person_contacts`（HCM SS1）；`person_profiles.mobile/email` 退役；`contacts.mobile/email` 降为客商联系卡展示快照（可选：`contact_service` 写 `contacts` 时对已绑定 `party_id` 单向同步 `person_contacts` 主值）。
+- **取向 B**：`contacts` 唯一真源（CRM D5），HCM 改读 `contacts`。
+- **取向 C**：三表并存，各自声明为「不同事实」。
+- **取向 D**：三层分工——`person_contacts`（自然人渠道唯一可写）/ `contacts`（关系层角色化展示，写时同步或只读派生）/ `person_profiles.mobile/email` 退役遗留列。
+
+无论选哪项，`contact.yaml:7-8` 的「以本表为准」都不能与 `person_contact.yaml` 的 SS1 同时自称唯一真源，必须随拍板结果同步改写措辞。
 
 ---
 
@@ -144,7 +154,11 @@
 
 **影响**：默认地点可指向已过期/已失效/从未建立 `vendor_sites` 绑定的 `locations` 行，分包校验与 `effector` 视图将给出两套可用性结论；`vendor_site` 侧更新（失效/到期）不会影响默认指针。
 
-**建议（D-SS-3）**：① 在 `vendor_account` 写 `default_outsourcing_location_id` 时加守卫（`location_type='supplier_site'`、`locations.party_id = party2_id`、存在 `vendor_sites` 有效绑定）；② `subcontract_service` 的默认地点解析改走 `VendorSiteService.resolve_default_site` 并校验 `effective_status == 'active'`（或明确为非阻断告警）；③ 定一个单向维护约定：要么默认指针冻结由通用 BO 维护（则至少补守卫），要么由 `VendorSiteService` 在 mark-default 动作中回写（则补 v712 之外的同步测试）。
+**待定决策 D-SS-3（候选取向见调研 T3，不预设结论）**：
+- **取向 A**：① 在 `vendor_account` 写 `default_outsourcing_location_id` 时加守卫（`location_type='supplier_site'`、`locations.party_id = party2_id`、存在 `vendor_sites` 有效绑定）；② `subcontract_service` 的默认地点解析改走 `VendorSiteService.resolve_default_site` 并校验 `effective_status == 'active'`；③ 明确单向维护约定（通用 BO 维护 + 守卫，或 `VendorSiteService` mark-default 动作回写）。
+- **取向 B**：只补守卫、不动读路径。
+- **取向 C**：默认地点下沉到 `vendor_sites` 绑定层维护，`vendor_account` 指针改投影/缓存（需先改现规格口径）。
+- 附加待定：默认地点无效时 `subcontract_service` 阻断还是告警。
 
 ---
 
@@ -159,7 +173,7 @@
 - 唯一残留依赖：v450 `supplier_qualification` 投影的 `source_process_id NOT NULL` 指向 `supplier_lifecycle_process`（SS-01 的同一链条）。
 - 旧对象还留在自动菜单/权限/状态编目里（未 `skip_auto_menu`、无 `generic_api_mode: read_only`），用户可以从 UI 新建空的「流程」，无人消费。
 
-**建议**：随 D-SS-1 一起处置——若 D-SS-1 选「废弃投影」，把 `supplier_lifecycle_process` / `supplier_process_participant` / `supplier_form_*` 标 `deprecated`（schema 头部注释 + 规格书）、关闭其 UI/菜单（`skip_auto_menu: true` 或等价开关）、清理头部对 `supplier_preferred/supplier_hold` 的死引用；表本身不在本期 DROP（平台只增不删惯例）。
+**待定处置 D-SS-5（与 D-SS-1 联动）**：候选取向——A 标 `deprecated`（schema 头部注释 + 规格书）、关闭 UI/菜单（`skip_auto_menu: true` 或等价开关）、清理头部对 `supplier_preferred/supplier_hold` 的死引用；B 删 schema/表（平台惯例不做）。表本身本期不 DROP。
 
 ---
 
@@ -175,9 +189,10 @@
 
 **影响**：评估对象作为真源已建，但(a)无可用入口（菜单/权限不落库，专 API 无），(b)即便从通用 BO 改了状态也不产出分数/结果，(c)供应商分级读模型的绩效维度永远是 None。属「真源立了、消费方未接、写路径空转」，不属双真源。
 
-**建议（D-SS-4）**：二选一并明确写进规格与门禁——
-- **接入**：给 `evaluation_plan.yaml`（及必要对象）补 `action_runtime` 绑定到 `evaluation_plan_service` 等；`init_menu_permissions.py` 补 3 条菜单与权限；`supplier_segmentation_service` 消费 `evaluation_result`；加「yaml 声明菜单必须全部登记」的回归测试（防复发）。
-- **暂缓**：移出 UI 菜单声明/置 `action_runtime` 为显式不可用并注明「本期待接线」，避免空转计划被误用；`supplier_segmentation_service` 注释改「本期待评估接线」。
+**待定决策 D-SS-4（候选取向见调研 T4，不预设结论）**：
+- **取向 A（接线）**：给 `evaluation_plan.yaml`（及必要对象）补 `action_runtime` 绑定到 `evaluation_plan_service` 等；`init_menu_permissions.py` 补 3 条菜单与权限；`supplier_segmentation_service` 消费 `evaluation_result`；加「yaml 声明菜单必须全部登记」的回归测试（防复发）。
+- **取向 B（暂缓）**：移出 UI 菜单声明/置 `action_runtime` 为显式不可用并注明「本期待接线」，避免空转计划被误用；`supplier_segmentation_service` 注释改「本期待评估接线」。
+- **取向 C（只读渐进）**：先做计划/模板只读入口与 `evaluation_result` 消费，动作侧显式禁用直到二期。
 
 ---
 
@@ -188,7 +203,7 @@
 - 服务 `meta/services/vendor_site_service.py:118-147`（`VendorSiteService.effective_status`，Python）；
 - 头部注释（L15）与 L118 注释仍写「v467」，实际视图由 v711 创建（v467 是 `pii_export_gate`）→ 见 SS-07。
 
-**建议**：任选其一为唯一实现（推荐视图作为 SQL 单点，服务直接读视图/抽公共谓词），或至少新增一条「视图与服务对边界日期（valid_from=今天、valid_to=今天、空值、inactive）逐档一致」的测试，并把注释改 v711。
+**候选择向（待定）**：任选其一为唯一实现（如视图作为 SQL 单点、服务读视图/抽公共谓词，或服务作为单点、视图退役），或至少新增一条「视图与服务对边界日期（valid_from=今天、valid_to=今天、空值、inactive）逐档一致」的测试，并把注释改 v711。
 
 ---
 
@@ -217,21 +232,23 @@
 
 ---
 
-## 3. 裁决（D-SS-1 ~ D-SS-5，待评审）
+## 3. 待定决策（D-SS-1 ~ D-SS-5，**全部待定**；头部产品对标见 `research-supplier-crm-ssot-head-products-2026-12-29.md` T1~T4）
 
-| 编号 | 裁决内容 | 备选 | 推荐 | 理由 |
+> 本表不设「推荐」结论；每项仅列候选取向与判断要点，最终取向待评审拍板后回填「已定」与理由。
+
+| 编号 | 决策内容 | 候选取向（均待定） | 判断要点 | 状态 |
 |---|---|---|---|---|
-| D-SS-1 | 「供应商资格结论」真源归属 | A. 证书 `supplier_qualifications` 为事实，补「结论生成服务」写 `supplier_qualification`（去掉 `source_process_id` 对旧 process 的强依赖或补来源）；B. 读方改读证书、放弃 decision/scope 维度（能力降级）；C. 维持现状仅标注未投产（开关保持 false） | **A**（保能力）；短期可先做 **C** 防误启用 | A 保留质量/合规的 decision 分级与 scope；C 零成本但必须配门禁阻止开关误开 |
-| D-SS-2 | 自然人联系方式真源 | A. `person_contacts` 唯一真源，`person_profiles.mobile/email` 退役，`contacts.mobile/email` 改快照语义；B. `contacts` 唯一真源（CRM D5），HCM 改读 contacts；C. 保持三表并存，各自声明为「不同事实」 | **A + `contacts` 写时同步 `person_contacts`**（低成本、与 HCM SS1 一致） | 自然人跨客商/员工身份只有 `party_id` 可锚定，`contacts` 挂在 `party_relation` 上无法覆盖纯员工身份 |
-| D-SS-3 | 默认地点守卫与读路径 | A. 补 `vendor_account` 守卫 + `subcontract_service` 走服务有效口径；B. 只补守卫不动读路径；C. 默认地点改由 vendor_site 动作维护并回写 | **A**（含单向维护约定二选一） | 读路径绕过有效期是真实业务风险（分包能在过期地点上执行） |
-| D-SS-4 | evaluation 应用层接线 | A. 补齐 `action_runtime` + 菜单/权限种子 + segmentation 消费；B. 本期待接线，关闭菜单声明并加门禁 | **A**（若资源允许）；否则 B + 明确禁启用 | YAML 菜单声明已导致 `init_menu_permissions` 抛错，必须二选一消除半状态 |
-| D-SS-5 | 旧聚合根处置 | A. 标废弃 + 关 UI + 清死引用；B. 删除 schema/表（按平台惯例不做） | **A** | 与 D-SS-1 绑定，避免读者误以为存在流程实例 |
+| D-SS-1 | 「供应商资格结论」真源归属 | A. 证书 `supplier_qualifications` 为事实，补「结论生成服务」写 `supplier_qualification`（解除 `source_process_id` 对旧 process 的强依赖或补来源）；B. 读方改读证书、放弃 decision/scope 维度（能力降级）；C. 维持现状仅标注未投产（开关保持 false） | 头部共性：证书事实与资格结论分层、结论带范围+有效期+来源（调研 T1）；A 保留 decision 与 scope 但需定触发点，C 零成本但须硬门防误启用 | 待定 |
+| D-SS-2 | 自然人/客商联系方式真源 | A. `person_contacts` 唯一，`person_profiles.mobile/email` 退役，`contacts.mobile/email` 快照；B. `contacts` 唯一（CRM D5），HCM 改读 contacts；C. 三表并存各自声明；D. 三层分工（`person_contacts` 唯一可写 + `contacts` 关系角色展示 + 旧列退役） | 头部共性：渠道对象独立多值可带生效期/验证，关系层可角色化引用/快照（调研 T2）；纯员工身份只能靠 `party_id` 锚定，`contacts` 挂 `party_relation` 覆盖不到 | 待定 |
+| D-SS-3 | 默认地点守卫与读路径 | A. 补 `vendor_account` 守卫 + `subcontract_service` 走服务有效口径（+维护约定二选一）；B. 只补守卫不动读路径；C. 默认地点改由 vendor_site 绑定层维护并回写 | 头部共性：交易可用性 = 关系状态 + 站点/组织绑定 + 有效期的联合判定（调研 T3）；读路径绕过有效期存在分包在过期地点执行的风险；无效时阻断/告警待定 | 待定 |
+| D-SS-4 | evaluation 应用层接线 | A. 补齐 `action_runtime` + 菜单/权限种子 + segmentation 消费；B. 本期待接线，关闭菜单声明并加门禁；C. 只读渐进（计划/模板只读 + result 消费，动作禁用） | 头部共性：对象化引擎 + 入口 + 结果消费闭环（调研 T4）；YAML 菜单声明已导致 `init_menu_permissions` 抛错，半接线状态须消除，但消除方式待定 | 待定 |
+| D-SS-5 | 旧聚合根处置 | A. 标废弃 + 关 UI + 清死引用；B. 删除 schema/表（按平台惯例不做） | 与 D-SS-1 联动，避免读者误以为存在流程实例 | 待定 |
 
 ---
 
-## 4. 分批实施（每批独立提交、独立验收；未评审通过不执行）
+## 4. 分批实施（每批独立提交、独立验收；**所依赖的 D-SS-x 未拍板不执行**）
 
-### B0 — 文档口径（无代码风险，可立即执行）
+### B0 — 文档口径（无代码风险；其中涉及 D-SS-2/D-SS-5 措辞的项待拍板后执行）
 - 改 `docs/superpowers/specs/2026-12-05-supplier-lifecycle-spec.md`：G11（L74）与 §4.4.2 对象名 `supplier_qualification` → `supplier_certificate`（表 `supplier_qualifications`），并注明 v450 旧 `supplier_qualification` 是废弃投影。
 - 改 `meta/schemas/contact.yaml` L7-8（v465→v704；「以本表为准」改为与 D-SS-2 一致的表述）。
 - 改 `meta/services/vendor_site_service.py` L15/L118 注释（v467→v711）。
