@@ -1806,6 +1806,15 @@
   - PG 终验：6 文件 **65 passed / 11 skipped / 0 failed**（`test_pricing_amount_wp3.py` 11 例整文件显式 skip）。
 - **文档**：复盘补双口径（登记 1753 / 实跑 1628）；过时 handover 加 superseded 标注；计划 §1/§11/§12 同步。
 
+### 批 124（2026-12-29，补齐全量登记门禁：`unregistered-new-test` 不再只在 `--changed` 生效）
+
+- **根因**：`unregistered-new-test` 原仅在 `--changed` 增量模式执行；CI `push main` 的全量 `test-asset-lint` 不带 `--changed`，本地 `--no-verify` merge + 直接 push 可让未登记测试漏过。
+- **修复**：`scripts/lint_tests.py` 的 `_unregistered_new_test_findings(files, base=None)` 支持全量模式（`base is None` 时校验全部传入测试文件；`--changed` 仍只校验新增文件）；`main()` 去掉 `args.changed is not None` 限制，全量 lint 同样执行登记校验。
+- **基线冻结**：全量首次启用发现 87 个存量未登记文件（43 个豁免前缀 + 44 个历史剔除/遗留文件），按 ratchet 机制冻结进 `meta/tests/lint_baseline.json`（新增 87 个 `unregistered-new-test|<rel>` key，不清理存量、只阻止新增）。
+- **验证**：
+  - 新增未登记探针测试在 `--changed HEAD --fail-on high --sqlite-patterns` 下 exit 1 命中 `unregistered-new-test`（验证后已删除探针文件）；已登记文件全量校验 0 finding。
+  - 全量 `lint_tests.py --fail-on high --baseline meta/tests/lint_baseline.json --sqlite-patterns` exit 0（high=89 / medium=1649 / low=2152，均 ≤ 基线）；`--changed dec8bba9 --fail-on medium --sqlite-patterns` exit 0（high=0 / medium=13 / low=17）。
+
 ## 12. 变更记录
 
 | 日期 | 变更 | 说明 |
@@ -1937,3 +1946,4 @@
 | 2026-12-28 | P2 第一百二十二批（待办池复判） | 处理待办池剩余 3 个未复判文件：`test_rule_package_delivery_service.py` 测试侧适配（`_doc_rule` 夹具补 9 个新增必填字段默认值、屏蔽行断言改列值判定）后 SQLite 19P + PG 19P 双绿，登记 TEST_READY_FILES（1740 → **1741**），SQLITE_ONLY_TESTS 不变（2449）；`test_resource_domain_p2b_schema.py`（字段 `semantics.business_key` 改顶层声明，2F）与 `test_supplier_sourcing_all.py`（v327 `ON CONFLICT(rule_id)` 与 `(tenant_id, rule_id)` 唯一约束不兼容，3F）归因剔除不修；待办池未复判项清零（剩余 51 均为已复判 ★ 项），见 §11 |
 | 2026-12-28 | 复盘与 P0 修复 | 新增复盘文档 `retro-test-suite-pg-adaptation-2026-12-28.md`（1741/1854 文件级覆盖、2449 条 SQLITE_ONLY 债、遗留风险与 backlog）；修复 `PostgreSQLAdapter` 布尔改写表级 `discard` + 过期 schema 快照刷新、租户守卫 `postgres` 方言别名，补契约单测，SQLite/PG 两文件各 41P 双绿，见 §11 |
 | 2026-12-29 | 复盘收尾（批 123） | 补登记大分支合入新增 6 测试（5 个双后端可跑 + `test_pricing_amount_wp3.py` 整文件 sqlite-only），白名单 1741 → 1753、`SQLITE_ONLY_TESTS` 2449 → 2451（baseline 追加 1 条）；sqlite-pattern lint 由 high=6/medium=19 降至 high=0/medium=13（≤ 基线）；CI `lint.yml` 全量与 PR changed 均补 `--sqlite-patterns`（N-1 关闭）；复盘覆盖率改双口径（登记 1753 / 实跑 1628），handover 加过时标注，见 §11 |
+| 2026-12-29 | 全量登记门禁补齐（批 124） | `lint_tests.py` 的 `unregistered-new-test` 扩展到全量模式（CI push 兜底），87 个存量未登记文件冻结进 `lint_baseline.json`；全量 `--fail-on high --sqlite-patterns` exit 0，`--changed HEAD` 探针确认新增未登记文件会被拦，见 §11 |
