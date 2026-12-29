@@ -521,6 +521,127 @@ class SqliteOpsProvider(OpsProvider):
     def backup_source_label(self, db_path=None):
         return _resolve_db_path(db_path)
 
+    # -- 维护操作（SQLite 原生实现） -------------------------------------
+    def maintenance_health_snapshot(self, data_source=None, db_path=None):
+        db_path = _resolve_db_path(db_path)
+        snapshot = {
+            'pool_stats': {},
+            'write_queue_stats': {},
+            'integrity': 'unknown',
+            'wal_info': {},
+            'db_size': '0B',
+            'status': None,
+        }
+        try:
+            ds = data_source
+            if ds is None:
+                from meta.core.datasource import get_data_source
+                ds = get_data_source('sqlite', path=db_path)
+            snapshot['pool_stats'] = ds.get_pool_stats()
+            snapshot['write_queue_stats'] = ds.get_write_queue_stats()
+        except Exception as exc:  # noqa: BLE001
+            snapshot['pool_stats'] = {'error': str(exc)}
+            snapshot['status'] = 'critical'
+
+        from meta.core.safe_connect import safe_connect_for_read
+        try:
+            with safe_connect_for_read(db_path) as conn:
+                check = conn.execute('PRAGMA integrity_check').fetchone()[0]
+            snapshot['integrity'] = check
+        except Exception as exc:  # noqa: BLE001
+            snapshot['integrity'] = 'error: %s' % exc
+        if snapshot['integrity'] != 'ok':
+            snapshot['status'] = 'critical'
+
+        try:
+            with safe_connect_for_read(db_path) as conn:
+                journal_mode = conn.execute('PRAGMA journal_mode').fetchone()[0]
+                wal_info = {'journal_mode': journal_mode}
+                if journal_mode.lower() == 'wal':
+                    wal_file = db_path + '-wal'
+                    wal_info['wal_file_size'] = _format_size(
+                        os.path.getsize(wal_file) if os.path.exists(wal_file) else 0)
+                    # [V007.39 BUG-FIX] TRUNCATE → PASSIVE
+                    busy = conn.execute('PRAGMA wal_checkpoint(PASSIVE)').fetchone()
+                    wal_info['checkpoint'] = {
+                        'busy': busy[0] if busy else None,
+                        'log_pages': busy[1] if busy else None,
+                        'checkpointed_pages': busy[2] if busy else None,
+                    }
+                snapshot['wal_info'] = wal_info
+        except Exception as exc:  # noqa: BLE001
+            snapshot['wal_info'] = {'error': str(exc)}
+
+        try:
+            if os.path.exists(db_path):
+                snapshot['db_size'] = _format_size(os.path.getsize(db_path))
+        except Exception:  # noqa: BLE001
+            pass
+        return snapshot
+
+    def maintenance_capabilities(self):
+        return {
+            'vacuum_force': True,
+            'analyze': True,
+            'reindex': True,
+            'integrity_check': True,
+            'wal_checkpoint': True,
+            'backup': True,
+            'recover': True,
+        }
+
+    def maintenance_vacuum_dry_run(self, data_source):
+        db_size = 0
+        db_path = getattr(data_source, '_db_path', None)
+        if db_path and os.path.exists(db_path):
+            db_size = os.path.getsize(db_path)
+        try:
+            freelist = data_source.query("PRAGMA freelist_count")
+            page_count = data_source.query("PRAGMA page_count")
+            free_count = freelist[0]['freelist_count'] if freelist else 0
+            total_pages = page_count[0]['page_count'] if page_count else 0
+            free_ratio = round(free_count / total_pages * 100, 1) if total_pages > 0 else 0
+        except Exception:  # noqa: BLE001 统计失败不阻断 dry-run
+            free_count = 0
+            total_pages = 0
+            free_ratio = 0
+        return {
+            'action': 'VACUUM',
+            'dry_run': True,
+            'current_size_bytes': db_size,
+            'page_count': total_pages,
+            'freelist_count': free_count,
+            'free_ratio_pct': free_ratio,
+            'recommendation': 'VACUUM recommended' if free_ratio > 30 else 'No action needed',
+        }
+
+    def maintenance_vacuum_force(self, data_source):
+        data_source.execute("PRAGMA incremental_vacuum")
+        return {'action': 'INCREMENTAL_VACUUM', 'status': 'completed'}
+
+    def maintenance_analyze(self, data_source):
+        data_source.execute("ANALYZE")
+        return {'action': 'ANALYZE', 'status': 'completed'}
+
+    def maintenance_reindex(self, data_source):
+        tables = data_source.list_tables()
+        for table in tables:
+            safe = str(table).replace('"', '""')
+            data_source.execute('REINDEX "{0}"'.format(safe))
+        return {'action': 'REINDEX', 'tables': tables, 'status': 'completed'}
+
+    def maintenance_integrity_check(self, data_source):
+        return {
+            'action': 'integrity_check',
+            'result': data_source.query("PRAGMA integrity_check"),
+        }
+
+    def maintenance_wal_checkpoint(self, data_source, mode, checkpoint_manager=None):
+        if checkpoint_manager:
+            return checkpoint_manager.execute_checkpoint(mode)
+        data_source.checkpoint(mode)
+        return {'action': 'wal_checkpoint', 'mode': mode, 'status': 'completed'}
+
 
 _SINGLETON = SqliteOpsProvider()
 

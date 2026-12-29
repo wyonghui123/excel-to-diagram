@@ -22,6 +22,7 @@ from typing import Any, Dict, List, Mapping, Optional, Sequence
 
 from meta.core.backend_contracts import (
     get_profile,
+    resolve_backend_for_dialect,
     resolve_provider,
     resolve_runtime_backend,
 )
@@ -30,7 +31,10 @@ __all__ = [
     'resolve_backend',
     'dispatch_backend',
     'provider_for',
+    'provider_for_dialect',
     'provider_info',
+    'maintenance_capabilities',
+    'maintenance_unsupported_message',
     'resolve_dsn',
     'mask_dsn',
     'health_checks',
@@ -65,6 +69,30 @@ def provider_for(
 ) -> Any:
     name = backend or resolve_backend(env=env)
     return resolve_provider(name, 'ops')
+
+
+def provider_for_dialect(
+    dialect: Optional[str] = None,
+    env: Optional[Mapping[str, str]] = None,
+) -> Any:
+    """按数据源方言解析 ops provider；未知方言时回退运行时后端。"""
+    backend = resolve_backend_for_dialect(dialect) if dialect else None
+    return provider_for(backend=backend, env=env)
+
+
+def maintenance_capabilities(
+    backend: Optional[str] = None,
+    env: Optional[Mapping[str, str]] = None,
+) -> Dict[str, bool]:
+    return provider_for(backend, env=env).maintenance_capabilities()
+
+
+def maintenance_unsupported_message(
+    operation: str,
+    backend: Optional[str] = None,
+    env: Optional[Mapping[str, str]] = None,
+) -> str:
+    return provider_for(backend, env=env).maintenance_unsupported_message(operation)
 
 
 def provider_info(

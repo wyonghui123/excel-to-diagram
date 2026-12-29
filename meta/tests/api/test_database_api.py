@@ -91,12 +91,12 @@ class TestDatabaseAPI:
         assert 'recommendation' in data
 
     def test_vacuum_force_mode(self, api_client, admin_headers):
-        """POST /vacuum?mode=force 真正执行 VACUUM（PG 显式 501 不支持 incremental_vacuum）"""
-        from meta.tests.test_db_support import current_backend
+        """POST /vacuum?mode=force 按当前后端声明的维护能力执行或返回 501"""
+        from meta.tests.test_db_support import current_maintenance_capabilities
         resp = api_client.post(f'{DB_URL}/vacuum?mode=force', headers=admin_headers)
-        if current_backend() != 'sqlite':
+        if not current_maintenance_capabilities().get('vacuum_force'):
             assert resp.status_code == 501
-            assert 'SQLite' in (resp.get_json() or {}).get('error', '')
+            assert (resp.get_json() or {}).get('error')
             return
         assert resp.status_code == 200
         body = resp.get_json()
@@ -124,12 +124,12 @@ class TestDatabaseAPI:
         assert data['status'] == 'completed'
 
     def test_integrity_check_admin(self, api_client, admin_headers):
-        """POST /integrity-check admin → SQLite 走 PRAGMA，PG 显式 501"""
-        from meta.tests.test_db_support import current_backend
+        """POST /integrity-check admin → 按当前后端能力执行或显式 501"""
+        from meta.tests.test_db_support import current_maintenance_capabilities
         resp = api_client.post(f'{DB_URL}/integrity-check', headers=admin_headers)
-        if current_backend() != 'sqlite':
+        if not current_maintenance_capabilities().get('integrity_check'):
             assert resp.status_code == 501
-            assert 'SQLite' in (resp.get_json() or {}).get('error', '')
+            assert (resp.get_json() or {}).get('error')
             return
         assert resp.status_code == 200
         body = resp.get_json()
@@ -146,14 +146,15 @@ class TestDatabaseAPI:
         assert resp.status_code == 400
 
     def test_wal_checkpoint_valid_modes(self, api_client, admin_headers):
-        """POST /wal-checkpoint mode ∈ {PASSIVE, TRUNCATE, RESTART, FULL}（PG 显式 501）"""
-        from meta.tests.test_db_support import current_backend
+        """POST /wal-checkpoint mode ∈ {PASSIVE, TRUNCATE, RESTART, FULL}（按能力 200/501）"""
+        from meta.tests.test_db_support import current_maintenance_capabilities
+        supported = current_maintenance_capabilities().get('wal_checkpoint')
         for mode in ('PASSIVE', 'TRUNCATE', 'RESTART', 'FULL'):
             resp = api_client.post(
                 f'{DB_URL}/wal-checkpoint?mode={mode}',
                 headers=admin_headers,
             )
-            if current_backend() != 'sqlite':
+            if not supported:
                 assert resp.status_code == 501, f"mode={mode}: {resp.get_data(as_text=True)}"
                 continue
             assert resp.status_code == 200, f"mode={mode} failed: {resp.get_data(as_text=True)}"

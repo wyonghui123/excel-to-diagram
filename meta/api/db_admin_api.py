@@ -11,7 +11,6 @@
 所有端点 admin only, 通过 existing g.current_user 检查。
 """
 import os
-import sqlite3
 import sys
 from datetime import datetime
 from typing import Any, Dict
@@ -27,7 +26,8 @@ if _PROJECT_ROOT not in sys.path:
 from flask import current_app, g  # noqa: E402
 
 from meta.services.auth_middleware import get_current_user, is_admin  # noqa: E402
-from meta.core.datasource import get_data_source  # noqa: E402
+from meta.core import db_ops  # noqa: E402
+from meta.core.datasource import get_platform_data_source  # noqa: E402
 from meta.core.db_path import get_meta_db_path
 from meta.api._response_contract import error_response, ok  # noqa: E402
 
@@ -82,20 +82,14 @@ def _get_db_path() -> str:
     return get_meta_db_path()
 
 
-def _is_file_backed_sqlite() -> bool:
-    """当前运行后端是否为 SQLite 文件库（sqlite3 直连备份/恢复仅对文件库有效）"""
-    try:
-        from meta.core import db_ops
-        if not db_ops.provider_info().get('is_file_based', True):
-            return False
-    except Exception:
-        pass
-    try:
-        ds = get_data_source('sqlite', path=_get_db_path())
-        dialect = str(getattr(ds, 'dialect', 'sqlite') or 'sqlite').lower()
-        return dialect in ('sqlite', 'sqlite3')
-    except Exception:
-        return True
+def _ops_provider(data_source=None):
+    """按当前平台数据源方言解析运维 provider（能力差异由 provider 承载）。"""
+    if data_source is None:
+        try:
+            data_source = get_platform_data_source()
+        except Exception:
+            data_source = None
+    return db_ops.provider_for_dialect(getattr(data_source, 'dialect', None))
 
 
 def _get_backup_dir() -> str:
@@ -124,8 +118,8 @@ def db_health():
     返回:
     - pool_stats: 当前 pool 状态 (acquire/release/wait 等)
     - write_queue_stats: 写队列状态
-    - integrity: DB 完整性 (PRAGMA integrity_check)
-    - wal_info: WAL 模式 + 状态
+    - integrity: DB 完整性（由 provider 提供）
+    - wal_info: 日志/检查点状态（由 provider 提供）
     - db_size: 主 DB 文件大小
     - backup_count: 备份数量
     - last_backup: 最新备份时间
@@ -151,63 +145,25 @@ def db_health():
         'message': 'db_health OK',
     }
 
-    # 1. Pool stats
+    # 1. 后端健康快照（差异由 ops provider 承载）
+    provider = None
+    snapshot = {}
     try:
-        # [DECORATIVE] v3.16 fix: 显式传 file-based DB path (v3.13 起 :memory: 不支持)
-        ds = get_data_source('sqlite', path=_get_db_path())
-        result['data']['pool_stats'] = ds.get_pool_stats()
-        result['data']['write_queue_stats'] = ds.get_write_queue_stats()
+        ds = get_platform_data_source()
+        provider = _ops_provider(ds)
+        snapshot = provider.maintenance_health_snapshot(
+            data_source=ds, db_path=_get_db_path())
     except Exception as e:
         result['data']['status'] = 'critical'
         result['data']['pool_stats'] = {'error': str(e)}
 
-    # 2. DB 完整性
-    db_path = _get_db_path()
-    try:
-        # [V007.46 BUG-FIX] 改用 safe_connect_for_read: 加 mmap_size=0
-        from meta.core.safe_connect import safe_connect_for_read
-        with safe_connect_for_read(db_path) as conn:
-            check = conn.execute('PRAGMA integrity_check').fetchone()[0]
-        result['data']['integrity'] = check
-        if check != 'ok':
-            result['data']['status'] = 'critical'
-    except Exception as e:
-        result['data']['integrity'] = f'error: {e}'
-        result['data']['status'] = 'critical'
+    for key in ('pool_stats', 'write_queue_stats', 'integrity', 'wal_info', 'db_size'):
+        if key in snapshot:
+            result['data'][key] = snapshot[key]
+    if snapshot.get('status'):
+        result['data']['status'] = snapshot['status']
 
-    # 3. WAL 模式
-    try:
-        # [V007.46 BUG-FIX] 改用 safe_connect_for_read
-        from meta.core.safe_connect import safe_connect_for_read
-        with safe_connect_for_read(db_path) as conn:
-            journal_mode = conn.execute('PRAGMA journal_mode').fetchone()[0]
-            wal_info = {
-                'journal_mode': journal_mode,
-            }
-            if journal_mode.lower() == 'wal':
-                wal_info['wal_file_size'] = _format_size(
-                    os.path.getsize(db_path + '-wal') if os.path.exists(db_path + '-wal') else 0
-                )
-                # checkpoint stats
-                # [V007.39 BUG-FIX] TRUNCATE → PASSIVE (TRUNCATE 截断 WAL → 读连接失效 → disk I/O error)
-                busy = conn.execute('PRAGMA wal_checkpoint(PASSIVE)').fetchone()
-                wal_info['checkpoint'] = {
-                    'busy': busy[0] if busy else None,
-                    'log_pages': busy[1] if busy else None,
-                    'checkpointed_pages': busy[2] if busy else None,
-                }
-            result['data']['wal_info'] = wal_info
-    except Exception as e:
-        result['data']['wal_info'] = {'error': str(e)}
-
-    # 4. DB size
-    try:
-        if os.path.exists(db_path):
-            result['data']['db_size'] = _format_size(os.path.getsize(db_path))
-    except Exception:
-        pass
-
-    # 5. Disk free
+    # 2. Disk free
     try:
         import shutil
         usage = shutil.disk_usage(_PROJECT_ROOT)
@@ -215,23 +171,23 @@ def db_health():
     except Exception:
         pass
 
-    # 6. Backup count + last backup
-    try:
-        backup_dir = _get_backup_dir()
-        backups = sorted([f for f in os.listdir(backup_dir) if f.endswith('.bak')])
-        result['data']['backup_count'] = len(backups)
-        if backups:
-            last = backups[-1]
-            full = os.path.join(backup_dir, last)
-            result['data']['last_backup'] = {
-                'filename': last,
-                'size': _format_size(os.path.getsize(full)),
-                'mtime': datetime.fromtimestamp(os.path.getmtime(full)).isoformat(),
-            }
-    except Exception:
-        pass
+    # 3. Backup count + last backup（备份文件识别由 provider 声明）
+    if provider is not None:
+        try:
+            backups = provider.list_backups(_get_backup_dir())
+            result['data']['backup_count'] = len(backups)
+            if backups:
+                last = backups[0]
+                result['data']['last_backup'] = {
+                    'filename': last.get('filename'),
+                    'size': last.get('size_label') or _format_size(last.get('size', 0)),
+                    'mtime': last.get('mtime_iso') or datetime.fromtimestamp(
+                        last.get('mtime', 0)).isoformat(),
+                }
+        except Exception:
+            pass
 
-    # 7. 状态决策
+    # 4. 状态决策
     pool = result['data']['pool_stats']
     if result['data']['status'] == 'critical':
         pass  # 已 critical
@@ -252,62 +208,39 @@ def db_health():
 def db_backup():
     """[DECORATIVE] v3.16: 立即备份 (admin only)
 
-    使用 SQLite 在线备份 API (不锁表)。
+    备份实现由 ops provider 提供（不支持的后端返回 501）。
     返回: filename, size, duration_ms
     """
     if not _require_admin():
         return error_response('您没有执行此操作的权限，需要管理员权限', code='E010', status=403)
-    if not _is_file_backed_sqlite():
+    provider = _ops_provider()
+    if not provider.maintenance_capabilities().get('backup'):
         return error_response(
-            'db.backup 仅支持 SQLite 文件库；当前后端请使用 pg_dump / db_ops backup',
+            provider.maintenance_unsupported_message('backup'),
             code='E501', status=501)
 
-    db_path = _get_db_path()
-    backup_dir = _get_backup_dir()
-    timestamp = datetime.now().strftime('%Y%m%d-%H%M%S')
-    backup_name = f'architecture.db.backup-{timestamp}.bak'
-    backup_path = os.path.join(backup_dir, backup_name)
-
-    start = datetime.now()
     try:
-        # SQLite 在线备份 API (支持热备份)
-        source = sqlite3.connect(db_path, timeout=30)
-        dest = sqlite3.connect(backup_path, timeout=30)
-        try:
-            source.backup(dest)
-        finally:
-            source.close()
-            dest.close()
-
-        # 验证备份完整性
-        check_conn = sqlite3.connect(backup_path, timeout=5)
-        try:
-            integrity = check_conn.execute('PRAGMA integrity_check').fetchone()[0]
-        finally:
-            check_conn.close()
-
-        duration_ms = (datetime.now() - start).total_seconds() * 1000
-        size = os.path.getsize(backup_path)
-
-        if integrity != 'ok':
-            # 删除损坏的备份
-            os.remove(backup_path)
-            return error_response(
-                f'备份后 integrity_check 失败: {integrity}',
-                code='E030',
-                status=500,
-            )
-
-        return ok({
-            'filename': backup_name,
-            'path': backup_path,
-            'size': _format_size(size),
-            'duration_ms': round(duration_ms, 1),
-            'integrity': integrity,
-            'created_at': start.isoformat(),
-        }, message='backup created')
+        result = provider.backup(
+            db_path=_get_db_path(),
+            backup_dir=_get_backup_dir(),
+        )
     except Exception as e:
         return error_response(f'备份失败: {e}', code='E030', status=500)
+    if not result.get('success'):
+        return error_response(
+            f"备份失败: {result.get('error', 'unknown')}",
+            code='E030',
+            status=500,
+        )
+
+    return ok({
+        'filename': result.get('filename'),
+        'path': result.get('path'),
+        'size': result.get('size'),
+        'duration_ms': result.get('duration_ms'),
+        'integrity': result.get('integrity'),
+        'created_at': result.get('created_at'),
+    }, message='backup created')
 
 
 # ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
@@ -329,9 +262,10 @@ def db_recover():
 
     if not backup_filename:
         return error_response('backup_filename 必填', code='E001')
-    if not _is_file_backed_sqlite():
+    provider = _ops_provider()
+    if not provider.maintenance_capabilities().get('recover'):
         return error_response(
-            'db.recover 仅支持 SQLite 文件库；当前后端请使用 pg_restore / db_ops recover',
+            provider.maintenance_unsupported_message('recover'),
             code='E501', status=501)
 
     backup_dir = _get_backup_dir()
@@ -340,55 +274,39 @@ def db_recover():
     if not os.path.exists(backup_path):
         return error_response(f'备份文件不存在: {backup_filename}', code='E030', status=404)
 
-    # 验证备份完整性
+    # 验证备份完整性（由 provider 提供跨后端实现）
     try:
-        check_conn = sqlite3.connect(backup_path, timeout=5)
-        try:
-            integrity = check_conn.execute('PRAGMA integrity_check').fetchone()[0]
-        finally:
-            check_conn.close()
-        if integrity != 'ok':
+        verify = provider.verify_backup(backup_path)
+        integrity = verify.get('integrity', 'unknown')
+        if not verify.get('valid'):
             return error_response(f'备份 integrity_check 失败: {integrity}', code='E030')
     except Exception as e:
         return error_response(f'备份验证失败: {e}', code='E030', status=500)
 
+    db_path = _get_db_path()
     if dry_run:
         return ok({
             'dry_run': True,
             'backup_filename': backup_filename,
             'integrity': integrity,
-            'would_recover_to': _get_db_path(),
+            'would_recover_to': db_path,
         }, message='dry run OK - 备份有效, 可执行实际恢复')
 
-    # 实际恢复: 备份当前 DB 到 .recover-backup, 然后从指定备份恢复
-    db_path = _get_db_path()
-    recover_backup_name = f'architecture.db.recover-backup-{datetime.now().strftime("%Y%m%d-%H%M%S")}.bak'
-    recover_backup_path = os.path.join(backup_dir, recover_backup_name)
-
     try:
-        # 1. 备份当前 DB (安全网)
-        source = sqlite3.connect(db_path, timeout=30)
-        dest = sqlite3.connect(recover_backup_path, timeout=30)
-        try:
-            source.backup(dest)
-        finally:
-            source.close()
-            dest.close()
-
-        # 2. 从指定备份恢复
-        source = sqlite3.connect(backup_path, timeout=30)
-        dest = sqlite3.connect(db_path, timeout=30)
-        try:
-            source.backup(dest)
-        finally:
-            source.close()
-            dest.close()
-
-        return ok({
-            'recovered_from': backup_filename,
-            'recovered_to': db_path,
-            'previous_state_backup': recover_backup_name,
-            'integrity_after': integrity,
-        }, message='recovery completed - 之前状态已备份到 ' + recover_backup_name)
+        result = provider.recover(db_path=db_path, backup_path=backup_path)
     except Exception as e:
         return error_response(f'恢复失败: {e}', code='E030', status=500)
+    if not result.get('success'):
+        return error_response(
+            f"恢复失败: {result.get('error', 'unknown')}",
+            code='E030',
+            status=500,
+        )
+
+    recover_backup_name = os.path.basename(result.get('safety_path') or '')
+    return ok({
+        'recovered_from': backup_filename,
+        'recovered_to': db_path,
+        'previous_state_backup': recover_backup_name or None,
+        'integrity_after': result.get('integrity_after', integrity),
+    }, message='recovery completed - 之前状态已备份到 ' + recover_backup_name)

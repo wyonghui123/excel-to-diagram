@@ -817,6 +817,64 @@ class PgOpsProvider(OpsProvider):
     def backup_source_label(self, db_path=None):
         return 'PostgreSQL (backend=pg, PG_DSN)'
 
+    # -- 维护操作（PG 原生实现） -----------------------------------------
+    def maintenance_health_snapshot(self, data_source=None, db_path=None):
+        snapshot = {
+            'pool_stats': {},
+            'write_queue_stats': {},
+            'integrity': 'not_supported',
+            'wal_info': {'supported': False},
+            'db_size': '0B',
+            'status': None,
+        }
+        try:
+            if data_source is not None:
+                connected = bool(getattr(data_source, 'is_connected', True))
+                snapshot['pool_stats'] = {'connected': connected}
+                snapshot['write_queue_stats'] = {'supported': False}
+        except Exception as exc:  # noqa: BLE001
+            snapshot['pool_stats'] = {'error': str(exc)}
+        return snapshot
+
+    def maintenance_capabilities(self):
+        return {
+            'vacuum_force': False,
+            'analyze': True,
+            'reindex': True,
+            'integrity_check': False,
+            'wal_checkpoint': False,
+            'backup': False,
+            'recover': False,
+        }
+
+    def maintenance_unsupported_message(self, operation):
+        hints = {
+            'vacuum_force': '请使用 VACUUM / pg_repack 等数据库原生维护工具',
+            'integrity_check': '请使用 pg_amcheck / pg_verify_checksums 等外部工具',
+            'wal_checkpoint': '请使用 CHECKPOINT / 归档工具',
+            'backup': '请使用 pg_dump / ops provider 的备份 CLI',
+            'recover': '请使用 pg_restore / ops provider 的恢复演练',
+        }
+        base = '{0} 当前后端不支持该维护操作'.format(operation)
+        hint = hints.get(operation)
+        return '{0}；{1}'.format(base, hint) if hint else base
+
+    def maintenance_analyze(self, data_source):
+        # 无表名 ANALYZE 会扫描全库（含系统目录），表多时触发锁溢出；
+        # 改为逐表 ANALYZE（仅当前 search_path 可见表）
+        tables = data_source.list_tables()
+        for table in tables:
+            safe = str(table).replace('"', '""')
+            data_source.execute('ANALYZE "{0}"'.format(safe))
+        return {'action': 'ANALYZE', 'status': 'completed'}
+
+    def maintenance_reindex(self, data_source):
+        tables = data_source.list_tables()
+        for table in tables:
+            safe = str(table).replace('"', '""')
+            data_source.execute('REINDEX TABLE "{0}"'.format(safe))
+        return {'action': 'REINDEX', 'tables': tables, 'status': 'completed'}
+
 
 _SINGLETON = PgOpsProvider()
 

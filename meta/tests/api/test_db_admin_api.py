@@ -35,12 +35,12 @@ class TestDBAdminAPI:
         assert body.get('success') is False
 
     def test_db_backup_creates_file(self, api_client, admin_headers):
-        """POST /db.backup 立即备份（PG 显式 501：sqlite3 直连备份仅支持文件库）"""
-        from meta.tests.test_db_support import current_backend
+        """POST /db.backup 立即备份（不支持该能力的后端显式 501）"""
+        from meta.tests.test_db_support import current_maintenance_capabilities
         resp = api_client.post('/api/v2/action/db.backup', json={}, headers=admin_headers)
-        if current_backend() != 'sqlite':
+        if not current_maintenance_capabilities().get('backup'):
             assert resp.status_code == 501, resp.get_data(as_text=True)
-            assert 'SQLite' in (resp.get_json() or {}).get('message', '')
+            assert (resp.get_json() or {}).get('message')
             return
         assert resp.status_code == 200
         body = resp.get_json()
@@ -67,9 +67,9 @@ class TestDBAdminAPI:
         assert 'backup_filename' in body.get('message', '')
 
     def test_db_recover_dry_run(self, api_client, admin_headers):
-        """POST /db.recover?dry_run=true 不实际恢复（PG 显式 501）"""
-        from meta.tests.test_db_support import current_backend
-        if current_backend() != 'sqlite':
+        """POST /db.recover?dry_run=true 不实际恢复（不支持该能力的后端显式 501）"""
+        from meta.tests.test_db_support import current_maintenance_capabilities
+        if not current_maintenance_capabilities().get('recover'):
             resp = api_client.post(
                 '/api/v2/action/db.recover',
                 json={'backup_filename': 'dummy.db', 'dry_run': True},

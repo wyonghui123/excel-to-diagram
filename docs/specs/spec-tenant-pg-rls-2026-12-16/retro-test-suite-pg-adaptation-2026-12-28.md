@@ -172,8 +172,8 @@ PG 适配在文件级按两套口径报告：登记口径 93.9%（1753/1866，�
 | RuntimeDimensionResolver | `meta/core/` 运行期维度解析（`meta/architecture.db`） | 仍按默认平台库文件路径解析（SQLite fallback），PG 运行期依赖测试重定向钩子/禁止驱动守卫兜底 | 改 `get_platform_data_source()`；禁止硬编码 `architecture.db` 路径 |
 | 审计哈希链 | `meta/core/audit_hash.py` | 直连 SQLite 平台库（文件锁/工具脚本假设），PG 测试走守卫/重定向；跨库审计链校验尚未后端无关化 | 抽象 `audit_logs` 访问层，哈希链校验走统一数据源 |
 | 静态守卫 / 脚本工具 | `ssot_lint`、`execute_parity`、菜单可达性脚本（`meta/scripts/*`、`meta/tools/*`） | 以 SQLite 文件路径或 `sqlite3` 直读 `meta/architecture.db` 为默认；PG 部署下运维/守卫脚本不可直接复用 | 脚本入口探测运行时后端；文件路径仅作显式 `--db sqlite` 参数 |
-| 遗留迁移文件契约 | `meta/migrations/v135/v143/v215/v225/v4xx/v5xx/v6xx/v7xx` 等 | 仍以 `migrate(db_path)` / `verify(db_path)` 接收 SQLite 文件路径；批 125 已为 v717 提供 `migrate_pg(data_source)`，存量并非全部有 PG 路径 | 新迁移强制双入口（`migrate` SQLite + `migrate_pg` PG）；存量按 `removal_phase` 分批补 `migrate_pg` 或标注仅历史库回放 |
-| 运维端点（已显式化） | `meta/api/database_api.py`、`meta/api/db_admin_api.py` | 批 125 已加 PG 方言分支：`reindex` 走 `REINDEX TABLE`；`vacuum?mode=force` / `integrity-check` / `wal-checkpoint` / `db.backup` / `db.recover` 在非 SQLite 后端返回 **501 + 工具指引**。PG 等价运维能力（VACUUM/pg_dump/pg_restore/pg_amcheck）仍待接入 | 按 `db_ops` provider 能力实现 PG 运维动作，前端/脚本按 501 提示切换原生工具 |
+| 遗留迁移文件契约 | `meta/migrations/v135/v143/v215/v225/v4xx/v5xx/v6xx/v7xx` 等 | 仍以 `migrate(db_path)` / `verify(db_path)` 接收 SQLite 文件路径；批 125 已为 v721 提供 `migrate_pg(data_source)`，存量并非全部有 PG 路径 | 新迁移强制双入口（`migrate` SQLite + `migrate_pg` PG）；存量按 `removal_phase` 分批补 `migrate_pg` 或标注仅历史库回放 |
+| 运维端点（能力 provider 化） | `meta/api/database_api.py`、`meta/api/db_admin_api.py`、`meta/core/ops_providers/` | 批 125 已按 `OpsProvider` 能力声明收口：API 不再按后端名/dialect 分支，全部经 `db_ops` provider 调用；`reindex` PG 走 `REINDEX TABLE`、`analyze` 逐表执行，其余非支持能力返回 **501 + provider 工具指引**。PG 等价运维能力（VACUUM/pg_dump/pg_restore/pg_amcheck）仍待接入 provider | 新增 DB 只需实现 `OpsProvider` 并声明 `maintenance_capabilities()`；API/测试无需改动，PG 原生工具能力后续补充到 `PgOpsProvider` |
 
 ### 10.2 仅接受 sqlite 文件路径的迁移测试（长期 providerize，保留 skip）
 
@@ -184,5 +184,6 @@ PG 适配在文件级按两套口径报告：登记口径 93.9%（1753/1866，�
 
 ### 10.3 批 125 已落地（不在台账内，供追溯）
 
-- 回收 33 条用例：10 条 stale（5 CHECK、reservation closed、v2 权限、permission_set、export enum×2）+ 7 条 `source_line_id` 类型修复 + 16 条适配（export pagination、menu create、task_group 视图夹具、rule_hold 索引断言、database_api 5、p0 post_operations 5、db_admin 2）；主线 rebase 后 `excluded_tests` 2454 → 2421，`backend_manifest_baseline.json` 追加 SASS B2/B3/B4 新增 3 条整文件登记（count 2451 → 2454），迁移改号 `v717`（避让主线 v713 与在途 v716 税务迁移）；
+- 回收 33 条用例：10 条 stale（5 CHECK、reservation closed、v2 权限、permission_set、export enum×2）+ 7 条 `source_line_id` 类型修复 + 16 条适配（export pagination、menu create、task_group 视图夹具、rule_hold 索引断言、database_api 5、p0 post_operations 5、db_admin 2）；主线 rebase 后 `excluded_tests` 2454 → 2421，`backend_manifest_baseline.json` 追加 SASS B2/B3/B4 新增 3 条整文件登记（count 2451 → 2454），迁移改号 `v721`（避让主线 v713 与 v716-v720 税务迁移）；
+- 后端中性化（2026-12-29 复审）：`OpsProvider` 新增 `maintenance_capabilities()` / `maintenance_unsupported_message()` / `maintenance_health_snapshot()` 与维护操作接口，SQLite/PG provider 各自实现；`database_api.py` / `db_admin_api.py` 移除 `sqlite3` 直连与 `_is_sqlite_dialect` / `_is_file_backed_sqlite` 分支（含 `_db_health` 也走 provider 快照与 `list_backups`）；测试新增 `test_db_support.current_maintenance_capabilities()`，运维端点用例按能力断言 200/501，`rule_hold` 改用跨后端 `db_introspection.table_indexes()` 验证部分索引，不再比较后端名；
 - 生产修复见 [plan-full-suite-pg-adaptation-2026-12-18.md](./plan-full-suite-pg-adaptation-2026-12-18.md) 批 125 记录。

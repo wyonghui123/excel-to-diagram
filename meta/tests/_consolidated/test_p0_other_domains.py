@@ -93,9 +93,13 @@ class TestDatabaseAPI:
         ids=['vacuum', 'analyze', 'integrity_check', 'wal_checkpoint', 'reindex'],
     )
     def test_post_operations(self, path):
-        from meta.tests.test_db_support import current_backend
+        from meta.tests.test_db_support import current_maintenance_capabilities
         resp = _request('post', f'/api/v1/system/database/{path}')
-        if current_backend() != 'sqlite' and path in ('integrity-check', 'wal-checkpoint'):
+        capability = {
+            'integrity-check': 'integrity_check',
+            'wal-checkpoint': 'wal_checkpoint',
+        }.get(path)
+        if capability and not current_maintenance_capabilities().get(capability):
             assert resp.status_code == 501
         else:
             assert resp.status_code == 200

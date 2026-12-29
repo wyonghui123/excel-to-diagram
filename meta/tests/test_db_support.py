@@ -320,6 +320,12 @@ def require_backend(backend: str) -> None:
         raise RuntimeError('测试数据库后端为 %r，此操作需要 %r' % (current, expected))
 
 
+def current_maintenance_capabilities():
+    """当前后端声明的维护能力（测试按能力而非后端名分支，新增后端自动适配）。"""
+    from meta.core import db_ops
+    return db_ops.maintenance_capabilities(backend=current_backend())
+
+
 class BackendTestProvider(Protocol):
     """测试 provider 协议（P0-1，静态类型约束；实现可为类实例或模块）。"""
 

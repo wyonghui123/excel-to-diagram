@@ -16,9 +16,8 @@
 
 from flask import Blueprint, request, jsonify
 from meta.services.auth_middleware import login_required, is_admin
-import os
 import logging
-from meta.core.db_path import get_meta_db_path
+from meta.core import db_ops
 
 logger = logging.getLogger(__name__)
 
@@ -44,15 +43,14 @@ def init_database_services(data_source=None, monitor=None, slow_query_logger=Non
 def _get_data_source():
     global _data_source
     if _data_source is None:
-        from meta.core.datasource import get_data_source
-        db_path = get_meta_db_path()
-        _data_source = get_data_source("sqlite", database=db_path)
+        from meta.core.datasource import get_platform_data_source
+        _data_source = get_platform_data_source()
     return _data_source
 
 
-def _is_sqlite_dialect(ds):
-    dialect = str(getattr(ds, 'dialect', 'sqlite') or 'sqlite').lower()
-    return dialect in ('sqlite', 'sqlite3')
+def _ops_provider(ds):
+    """按数据源方言解析运维 provider，维护操作不得按后端名分支。"""
+    return db_ops.provider_for_dialect(getattr(ds, 'dialect', None))
 
 
 @database_bp.route('/health', methods=['GET'])
@@ -106,38 +104,17 @@ def database_vacuum():
     if not is_admin():
         return jsonify({"error": "您没有执行此操作的权限，需要管理员权限"}), 403
     ds = _get_data_source()
+    provider = _ops_provider(ds)
     mode = request.args.get('mode', 'dry-run')
     if mode == 'dry-run':
-        db_size = 0
-        if hasattr(ds, '_db_path') and ds._db_path and os.path.exists(ds._db_path):
-            db_size = os.path.getsize(ds._db_path)
-        try:
-            freelist = ds.query("PRAGMA freelist_count")
-            page_count = ds.query("PRAGMA page_count")
-            free_count = freelist[0]['freelist_count'] if freelist else 0
-            total_pages = page_count[0]['page_count'] if page_count else 0
-            free_ratio = round(free_count / total_pages * 100, 1) if total_pages > 0 else 0
-        except Exception:
-            free_count = 0
-            total_pages = 0
-            free_ratio = 0
-        return jsonify({"data": {
-            "action": "VACUUM", "dry_run": True,
-            "current_size_bytes": db_size,
-            "page_count": total_pages,
-            "freelist_count": free_count,
-            "free_ratio_pct": free_ratio,
-            "recommendation": "VACUUM recommended" if free_ratio > 30 else "No action needed"
-        }})
+        return jsonify({"data": provider.maintenance_vacuum_dry_run(ds)})
     if mode == 'force':
-        if not _is_sqlite_dialect(ds):
+        if not provider.maintenance_capabilities().get('vacuum_force'):
             return jsonify({
-                "error": "INCREMENTAL_VACUUM 仅支持 SQLite；"
-                         "当前后端请使用 VACUUM / pg_repack 等数据库原生维护工具"
+                "error": provider.maintenance_unsupported_message('vacuum_force')
             }), 501
         try:
-            ds.execute("PRAGMA incremental_vacuum")
-            return jsonify({"data": {"action": "INCREMENTAL_VACUUM", "status": "completed"}})
+            return jsonify({"data": provider.maintenance_vacuum_force(ds)})
         except Exception as e:
             return jsonify({"error": str(e)}), 500
     return jsonify({"error": "Invalid mode. Use 'dry-run' (default) or 'force'"}), 400
@@ -149,16 +126,13 @@ def database_analyze():
     if not is_admin():
         return jsonify({"error": "您没有执行此操作的权限，需要管理员权限"}), 403
     ds = _get_data_source()
+    provider = _ops_provider(ds)
+    if not provider.maintenance_capabilities().get('analyze'):
+        return jsonify({
+            "error": provider.maintenance_unsupported_message('analyze')
+        }), 501
     try:
-        if _is_sqlite_dialect(ds):
-            ds.execute("ANALYZE")
-        else:
-            # PG: 无表名 ANALYZE 会扫描全库（含系统目录），表多时触发锁溢出；
-            # 改为逐表 ANALYZE（仅当前 search_path 可见表）
-            for table in ds.list_tables():
-                safe = str(table).replace('"', '""')
-                ds.execute('ANALYZE "{0}"'.format(safe))
-        return jsonify({"data": {"action": "ANALYZE", "status": "completed"}})
+        return jsonify({"data": provider.maintenance_analyze(ds)})
     except Exception as e:
         return jsonify({"error": str(e)}), 500
 
@@ -169,14 +143,13 @@ def database_integrity_check():
     if not is_admin():
         return jsonify({"error": "您没有执行此操作的权限，需要管理员权限"}), 403
     ds = _get_data_source()
-    if not _is_sqlite_dialect(ds):
+    provider = _ops_provider(ds)
+    if not provider.maintenance_capabilities().get('integrity_check'):
         return jsonify({
-            "error": "integrity-check 仅支持 SQLite（PRAGMA integrity_check）；"
-                     "当前后端请使用 pg_amcheck / pg_verify_checksums 等外部工具"
+            "error": provider.maintenance_unsupported_message('integrity_check')
         }), 501
     try:
-        result = ds.query("PRAGMA integrity_check")
-        return jsonify({"data": {"action": "integrity_check", "result": result}})
+        return jsonify({"data": provider.maintenance_integrity_check(ds)})
     except Exception as e:
         return jsonify({"error": str(e)}), 500
 
@@ -191,17 +164,13 @@ def database_wal_checkpoint():
     if mode not in ('PASSIVE', 'TRUNCATE', 'RESTART', 'FULL'):
         return jsonify({"error": "Invalid checkpoint mode: {0}".format(mode)}), 400
     ds = _get_data_source()
-    if not _is_sqlite_dialect(ds):
+    provider = _ops_provider(ds)
+    if not provider.maintenance_capabilities().get('wal_checkpoint'):
         return jsonify({
-            "error": "wal-checkpoint 仅支持 SQLite WAL；"
-                     "当前后端请使用 CHECKPOINT / 归档工具"
+            "error": provider.maintenance_unsupported_message('wal_checkpoint')
         }), 501
     try:
-        if _checkpoint_manager:
-            result = _checkpoint_manager.execute_checkpoint(mode)
-        else:
-            ds.checkpoint(mode)
-            result = {"action": "wal_checkpoint", "mode": mode, "status": "completed"}
+        result = provider.maintenance_wal_checkpoint(ds, mode, _checkpoint_manager)
         return jsonify({"data": result})
     except Exception as e:
         return jsonify({"error": str(e)}), 500
@@ -213,16 +182,12 @@ def database_reindex():
     if not is_admin():
         return jsonify({"error": "您没有执行此操作的权限，需要管理员权限"}), 403
     ds = _get_data_source()
+    provider = _ops_provider(ds)
+    if not provider.maintenance_capabilities().get('reindex'):
+        return jsonify({
+            "error": provider.maintenance_unsupported_message('reindex')
+        }), 501
     try:
-        tables = ds.list_tables()
-        if _is_sqlite_dialect(ds):
-            for table in tables:
-                ds.execute("REINDEX {0}".format(table))
-        else:
-            # PG: REINDEX TABLE "table"（按当前 search_path）；标识符转义双引号
-            for table in tables:
-                safe = str(table).replace('"', '""')
-                ds.execute('REINDEX TABLE "{0}"'.format(safe))
-        return jsonify({"data": {"action": "REINDEX", "tables": tables, "status": "completed"}})
+        return jsonify({"data": provider.maintenance_reindex(ds)})
     except Exception as e:
         return jsonify({"error": str(e)}), 500

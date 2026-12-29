@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""v717 —— inventory_transactions.source_line_id 改为字符串（多态来源行引用）。
+"""v721 —— inventory_transactions.source_line_id 改为字符串（多态来源行引用）。
 
 背景:
   `source_line_id` 在多态来源行下会出现复合字符串（如状态转换过账的
@@ -20,7 +20,7 @@ from meta.core.schema_generator import (
     rebuild_table_with_checks, sqlite_type_affinity)
 from meta.migrations._migration_schema import has_table, table_info_dict
 
-MIGRATION_NAME = 'v717__inventory_transaction_source_line_id'
+MIGRATION_NAME = 'v721__inventory_transaction_source_line_id'
 
 TARGET_TYPE = 'VARCHAR(200)'
 TABLE = 'inventory_transactions'
@@ -38,25 +38,25 @@ def prerequisites():
 def migrate(db_path, skip_backup=False):
     path = Path(db_path)
     if not path.exists():
-        print('[v717] DB 不存在: %s' % path)
+        print('[v721] DB 不存在: %s' % path)
         return False
     conn = sqlite3.connect(str(path), timeout=30)
     conn.isolation_level = None
     try:
         if not has_table(conn, TABLE):
-            print('[v717] [SKIP] 缺表 %s' % TABLE)
+            print('[v721] [SKIP] 缺表 %s' % TABLE)
             return True
         info = table_info_dict(conn, TABLE)
         have = info.get(COLUMN)
         if not have:
-            print('[v717] [SKIP] 缺列 %s.%s' % (TABLE, COLUMN))
+            print('[v721] [SKIP] 缺列 %s.%s' % (TABLE, COLUMN))
             return True
         if sqlite_type_affinity(have.get('type')) == sqlite_type_affinity(TARGET_TYPE):
-            print('[v717] [SKIP] %s.%s 已是 %s' % (TABLE, COLUMN, have.get('type')))
+            print('[v721] [SKIP] %s.%s 已是 %s' % (TABLE, COLUMN, have.get('type')))
             return True
         rebuild_table_with_checks(
             str(path), TABLE, {}, types={COLUMN: TARGET_TYPE}, conn=conn)
-        print('[v717] 重建表 %s: %s → %s' % (TABLE, COLUMN, TARGET_TYPE))
+        print('[v721] 重建表 %s: %s → %s' % (TABLE, COLUMN, TARGET_TYPE))
         return True
     finally:
         conn.close()
@@ -68,23 +68,23 @@ upgrade = migrate
 def verify(db_path):
     path = Path(db_path)
     if not path.exists():
-        print('[v717 verify] FAIL: DB 不存在')
+        print('[v721 verify] FAIL: DB 不存在')
         return False
     conn = sqlite3.connect(str(path), timeout=10)
     try:
         if not has_table(conn, TABLE):
-            print('[v717 verify] [SKIP] 缺表 %s' % TABLE)
+            print('[v721 verify] [SKIP] 缺表 %s' % TABLE)
             return True
         info = table_info_dict(conn, TABLE)
         have = info.get(COLUMN)
         if not have:
-            print('[v717 verify] [SKIP] 缺列 %s.%s' % (TABLE, COLUMN))
+            print('[v721 verify] [SKIP] 缺列 %s.%s' % (TABLE, COLUMN))
             return True
         if sqlite_type_affinity(have.get('type')) != sqlite_type_affinity(TARGET_TYPE):
-            print('[v717 verify] FAIL: %s.%s 类型 %s≠%s'
+            print('[v721 verify] FAIL: %s.%s 类型 %s≠%s'
                   % (TABLE, COLUMN, have.get('type'), TARGET_TYPE))
             return False
-        print('[v717 verify] PASS')
+        print('[v721 verify] PASS')
         return True
     finally:
         conn.close()
@@ -104,7 +104,7 @@ def rollback(db_path):
                     != sqlite_type_affinity('INTEGER'):
                 rebuild_table_with_checks(
                     str(path), TABLE, {}, types={COLUMN: 'INTEGER'}, conn=conn)
-        print('[v717 rollback] 完成')
+        print('[v721 rollback] 完成')
         return True
     finally:
         conn.close()
@@ -132,7 +132,7 @@ def migrate_pg(data_source):
         print('  + ALTER %s.%s %s → %s' % (TABLE, COLUMN, data_type, TARGET_TYPE))
         return True
     except Exception as error:
-        print('[v717 pg] 失败: %s' % error)
+        print('[v721 pg] 失败: %s' % error)
         return False
 
 
