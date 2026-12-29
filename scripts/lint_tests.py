@@ -940,22 +940,28 @@ def _registered_test_files():
     return registered
 
 
-def _unregistered_new_test_findings(files, base):
-    """新增测试文件必须登记 PG 白名单或 excluded_tests（存量未登记不追溯）。"""
-    added = _git_added_files(base)
-    if added is None:
-        return []
+def _unregistered_new_test_findings(files, base=None):
+    """测试文件必须登记 PG 白名单或 excluded_tests。
+
+    base 为 None = 全量模式：校验全部传入文件（存量未登记由 ratchet baseline 冻结）；
+    base 非 None = 增量模式：仅校验相对 base 新增的文件（不追溯存量）。
+    """
+    added = None
+    if base is not None:
+        added = _git_added_files(base)
+        if added is None:
+            return []
     registered = _registered_test_files()
     findings = []
     for path in files:
-        if path.resolve() not in added:
+        if added is not None and path.resolve() not in added:
             continue
         rel = path.relative_to(REPO_ROOT).as_posix()
         if rel in registered or path.name in registered:
             continue
         findings.append(Finding(
             rel, 1, "unregistered-new-test",
-            "新增测试文件未登记：加入 meta/core/backend_test_registry.py 的 TEST_READY_FILES"
+            "测试文件未登记：加入 meta/core/backend_test_registry.py 的 TEST_READY_FILES"
             "（PG 可运行）或 SQLITE_ONLY_TESTS（SQLite 专有写法，附 reason/removal_phase），"
             "再运行 scripts/gen_backend_manifests.py --write 生成 manifest"))
     return findings
@@ -1522,8 +1528,9 @@ def main(argv=None):
     # quarantine 清单只在扫全量目录时校验（--root 探针目录不掺入真实清单）
     if root == (REPO_ROOT / "meta" / "tests").resolve() and QUARANTINE_FILE.exists():
         findings.extend(scan_quarantine(QUARANTINE_FILE))
-    # 新增测试文件必须登记 PG 白名单 / SQLITE_ONLY_TESTS（仅 --changed 增量模式，不追溯存量）
-    if args.changed is not None and root == (REPO_ROOT / "meta" / "tests").resolve():
+    # 测试文件必须登记 PG 白名单 / SQLITE_ONLY_TESTS：
+    # --changed 只校验新增文件；全量校验所有文件（CI push 兜底，存量未登记由 baseline 冻结）
+    if root == (REPO_ROOT / "meta" / "tests").resolve():
         findings.extend(_unregistered_new_test_findings(files, args.changed))
     json_path = Path(args.json) if args.json else None
     report(findings, file_count, test_count, args.max_detail, json_path)
