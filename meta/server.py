@@ -10,8 +10,6 @@ import socket
 import time
 import atexit
 import signal
-import sqlite3
-import shutil
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
@@ -267,102 +265,15 @@ setup_trace_log_filter()
 
 
 def _preflight_db_check(db_path):
-    # [TEST-EFF P1-5] 测试态跳过整库 quick_check
-    # 165MB 库 PRAGMA quick_check 实测 1.35-1.56s，且 `create_app()` 每个测试
-    # 进程都要执行一次（--file/--single 的 802 个文件进程累计约 19 分钟）。
-    # 测试库主要由 test.py 的 SQLite backup 快照产生（backup 本身逐页读取，
-    # 损坏会在快照阶段报错），真损坏也会在首次 SQL 操作时以 DatabaseError
-    # 暴露，不需要预检兜底。仅在测试入口显式设 SKIP_DB_PREFLIGHT=1 才生效，
-    # 生产启动路径行为不变。
-    if os.environ.get('SKIP_DB_PREFLIGHT', '') in ('1', 'true', 'True'):
-        return
-    file_size = os.path.getsize(db_path) if os.path.exists(db_path) else 0
-    if file_size < 1024:
-        return
-    try:
-        conn = sqlite3.connect(db_path, timeout=5)
-        # [2026-11-09 P0] 用 quick_check 替代 integrity_check：
-        # 实测 157MB 库 quick_check 1.05s vs integrity_check 4.6-14.0s。
-        # quick_check 跳过 UNIQUE 与索引/表内容一致性校验，仍能发现页级损坏；
-        # 仅在 quick_check 报错时才升级到 integrity_check 取详细原因。
-        result = conn.execute("PRAGMA quick_check").fetchone()[0]
-        if result != "ok":
-            result = conn.execute("PRAGMA integrity_check").fetchone()[0]
-        conn.close()
-        if result == "ok":
-            return
-        logging.getLogger(__name__).error(
-            "[PREFLIGHT] DB integrity check FAILED: %s", result
-        )
-    except sqlite3.DatabaseError:
-        logging.getLogger(__name__).error("[PREFLIGHT] DB is corrupt")
-    except Exception as e:
-        logging.getLogger(__name__).error("[PREFLIGHT] DB preflight error: %s", e)
-
-    bak_path = db_path + '.bak'
-    if os.path.exists(bak_path):
-        shutil.copy2(bak_path, db_path)
-        try:
-            conn = sqlite3.connect(db_path, timeout=5)
-            result = conn.execute("PRAGMA quick_check").fetchone()[0]
-            conn.close()
-            if result == "ok":
-                logging.getLogger(__name__).warning(
-                    "[PREFLIGHT] Recovered DB from backup"
-                )
-                return
-        except Exception as e:
-            logging.getLogger(__name__).error(
-                "[PREFLIGHT] Backup recovery failed: %s", e
-            )
-    else:
-        logging.getLogger(__name__).error("[PREFLIGHT] No backup available")
-
-    sys.exit(1)
+    """SQLite 启动预检兼容入口（实现位于 runtime_providers.sqlite）。"""
+    from meta.core.runtime_providers.sqlite import preflight_db_check
+    return preflight_db_check(db_path)
 
 
 def _preflight_db_integrity_check(db_path):
-    """
-    DB 完整性预检 + 自动修复（Fix 2026-06-05）
-
-    在 _preflight_db_check 通过后调用，专门处理：
-    - 清理残留的 _bak_<table>_* 表（migration_remove_updated_at 中断的产物）
-    - 这些表对 PRAGMA integrity_check 是 "ok" 的，但会导致 INSERT 操作触发 FK 失败
-
-    Returns:
-        bool: 成功（True）/ 失败（False）
-    """
-    if not os.path.exists(db_path):
-        logging.getLogger(__name__).error(f'[DBIntegrity] DB not found: {db_path}')
-        return False
-
-    try:
-        conn = sqlite3.connect(db_path, timeout=5)
-        cur = conn.cursor()
-
-        # 1. 清理残留的 _bak_<table>_* 表
-        cur.execute(
-            "SELECT name FROM sqlite_master WHERE type='table' AND name LIKE '_bak_%'"
-        )
-        residual_baks = cur.fetchall()
-        for (bak_name,) in residual_baks:
-            logging.getLogger(__name__).warning(
-                f'[DBIntegrity] Cleaning residual _bak table: {bak_name}'
-            )
-            cur.execute(f'DROP TABLE IF EXISTS {bak_name}')
-        conn.commit()
-        conn.close()
-
-        if residual_baks:
-            logging.getLogger(__name__).info(
-                f'[DBIntegrity] Cleaned {len(residual_baks)} residual _bak tables'
-            )
-        else:
-            logging.getLogger(__name__).debug('[DBIntegrity] No residual _bak tables')
-        return True
-    except Exception as e:
-        logging.getLogger(__name__).error(f'[DBIntegrity] Check failed: {e}')
-        return False
+    """SQLite 完整性预检兼容入口（实现位于 runtime_providers.sqlite）。"""
+    from meta.core.runtime_providers.sqlite import preflight_db_integrity_check
+    return preflight_db_integrity_check(db_path)
 
 
 def _cleanup_resources(data_source):
@@ -394,15 +305,14 @@ def _cleanup_resources(data_source):
     except Exception as e:
         logger.warning("Orchestrated shutdown failed, falling back to single-source cleanup: %s", e)
 
-    # 兜底：编排不可用时，退回到只清理主数据源（原行为）
-    if data_source and hasattr(data_source, '_db_path'):
+    # 兜底：编排不可用时，退回到只清理主数据源（原行为，后端细节由 provider 承载）
+    if data_source is not None:
         try:
-            conn = sqlite3.connect(data_source._db_path, timeout=10)
-            conn.execute("PRAGMA wal_checkpoint(TRUNCATE)")
-            conn.close()
-            logger.info("Final WAL checkpoint TRUNCATE completed")
+            from meta.core.runtime_providers import resolve_runtime_provider
+            provider = resolve_runtime_provider(data_source=data_source)
+            provider.finalize_data_source(data_source)
         except Exception as e:
-            logger.warning("Final WAL checkpoint TRUNCATE failed: %s", e)
+            logger.warning("Final data source finalize failed: %s", e)
 
     if data_source and hasattr(data_source, '_write_queue') and data_source._write_queue:
         try:
@@ -494,9 +404,9 @@ def create_app(db_path=None):
     # [Phase 1.5 §3.13] 运行时按 DB_BACKEND 分支：SQLite 保留既有启动语义，
     #   PG 走统一工厂（强制 pg profile + PG_DSN）+ 迁移/RLS 前置检查，不做隐式 DDL。
     from meta.core.db_backends import (
-        BACKEND_PG, is_runtime_override_active,
-        resolve_runtime_backend, resolve_test_backend,
+        is_runtime_override_active, resolve_runtime_backend, resolve_test_backend,
     )
+    from meta.core.runtime_providers import RuntimeContext, resolve_runtime_provider
     # 测试命名空间（已显式注册测试运行时覆盖钩子且生效）下数据源由测试 provider 提供，
     # 启动分支必须与数据源方言一致，否则会跑 SQLite 专属预检（清理 _bak / WAL /
     # detect_runtime_config），既误伤 PG 隔离 schema，也会误关共享适配器连接。
@@ -505,76 +415,36 @@ def create_app(db_path=None):
         _backend = resolve_test_backend()
     else:
         _backend = resolve_runtime_backend()
-    _is_pg = _backend == BACKEND_PG
+    _runtime_provider = resolve_runtime_provider(backend=_backend)
+    _runtime_ctx = RuntimeContext(
+        backend=_backend,
+        db_path=db_path,
+        test_namespace=_test_ns,
+        strict=not _test_ns,
+    )
 
-    if db_path is None and not _is_pg:
-        # 单一解析入口（SQLITE_DB_PATH > ARCH_DB_PATH > 仓库内），与 init_menu_permissions
-        # 等处保持一致；此前这里硬编码仓库路径，显式传 db_path 的调用方（隔离实例 / 测试）
-        # 会在 menu 初始化时又写回仓库主库。
-        from meta.core.db_path import get_meta_db_path
-        db_path = get_meta_db_path()
+    if db_path is None:
+        # 单一解析入口由 provider 承载（SQLite: SQLITE_DB_PATH > ARCH_DB_PATH > 仓库内）
+        db_path = _runtime_provider.default_db_path()
+        _runtime_ctx.db_path = db_path
 
-    if not _is_pg:
-        _preflight_db_check(db_path)
-        _preflight_db_integrity_check(db_path)  # Fix 2026-06-05: 清理 _bak_* 残留
+    _runtime_provider.prepare_database(_runtime_ctx)
 
-        # [DECORATIVE] v3.18: 启动时强制 TRUNCATE checkpoint（清理残留 WAL，防止损坏）
-        try:
-            conn = sqlite3.connect(db_path, timeout=10)
-            conn.execute("PRAGMA wal_checkpoint(TRUNCATE)")
-            conn.close()
-            logging.getLogger(__name__).info("[PREFLIGHT] WAL checkpoint TRUNCATE completed")
-        except Exception as e:
-            logging.getLogger(__name__).warning("[PREFLIGHT] WAL checkpoint TRUNCATE failed: %s", e)
+    data_source = _runtime_provider.create_data_source(_runtime_ctx)
+    _runtime_ctx.data_source = data_source
 
-    data_source = create_runtime_data_source(None if _is_pg else db_path)
-
-    if _is_pg:
-        from meta.core.migration_runner import preflight_pg_runtime
-        # 测试命名空间下 PG 模板种子由测试基建构建（可能含已知 legacy 依赖迁移未执行），
-        # 仅告警不阻断应用启动；生产/部署路径保持 strict=True。
-        _pg_report = preflight_pg_runtime(data_source, strict=not _test_ns)
-        logging.getLogger(__name__).info(
-            "[PREFLIGHT][PG] backend=%s baseline_installed=%s rls_status=%s pending=%d",
-            _backend, _pg_report.get('baseline_installed'),
-            _pg_report.get('rls_status'), len(_pg_report.get('pending_migrations') or []),
-        )
-    else:
-        # [L0 视图依赖守卫] 依赖表缺失的视图从注册表摘除 ⇒ 请求得到确定的 4xx，
-        #   而不是 SELECT 时 no such table 的 500。正常部署零动作。
-        try:
-            from meta.core.view_dependency_guard import prune_unusable_views
-            _pruned_views = prune_unusable_views(data_source)
-            if _pruned_views:
-                logging.getLogger(__name__).warning(
-                    "[PREFLIGHT] Unusable views pruned: %s", _pruned_views
-                )
-        except Exception as e:
-            logging.getLogger(__name__).error(
-                "[PREFLIGHT] view dependency guard failed (non-fatal): %s", e
-            )
-
-        # [P5 补充 2026-07-26] 启动时检测 SQLite 运行时配置 (WAL/busy_timeout/...)
-        # 必须在任何 layer 调用 get_runtime_config() 之前完成
-        # 解决: DEMO 用户创建 product 时 RuntimeError: DB config not detected yet
-        try:
-            from meta.core.db_config_detector import detect_runtime_config
-            detect_runtime_config(db_path)
-            logging.getLogger(__name__).info(
-                "[PREFLIGHT] detect_runtime_config() called for db_path=%s", db_path
-            )
-        except Exception as e:
-            logging.getLogger(__name__).warning(
-                "[PREFLIGHT] detect_runtime_config failed (non-fatal): %s", e
-            )
+    _runtime_provider.server_startup_checks(_runtime_ctx)
 
     from meta.core.db_health_monitor import init_monitor
-    init_monitor(None if _is_pg else db_path, data_source=data_source)
+    init_monitor(
+        _runtime_provider.monitor_db_path(_runtime_ctx),
+        data_source=data_source,
+    )
     logging.getLogger(__name__).info("DBHealthMonitor initialized (backend=%s)", _backend)
 
     init_manage_services(data_source)
     init_auth_services(data_source)
-    if not _is_pg:
+    if _runtime_provider.supports_runtime_init:
         from meta.scripts.init_auth import init_auth_system
         init_auth_system(db_path)
         from meta.scripts.migrate_system_admin import run_migration
@@ -582,21 +452,19 @@ def create_app(db_path=None):
     init_user_services(data_source)
     init_permission_set_services(data_source)
     init_data_perm_services(data_source)
-    init_enum_services(data_source, None if _is_pg else db_path)
+    init_enum_services(data_source, _runtime_provider.service_db_path(_runtime_ctx))
     init_identity_services(data_source)
     init_association_services(data_source)
     init_org_services(data_source)
     init_org_function_services(data_source)
     
-    if not _is_pg:
+    if _runtime_provider.supports_runtime_init:
         init_change_notification_tables(data_source)
 
     init_database_services(data_source=data_source)
     init_audit_services(data_source=data_source)
 
-    if not _is_pg:
-        from meta.migrations.enhance_audit_log_v2 import enhance_audit_log
-        enhance_audit_log(db_path)
+    _runtime_provider.configure_audit_store(_runtime_ctx)
 
     # [全渠道 O-C1-T1] 售后退款端口必须注入（G-GEN-3，fail-closed）
     from meta.services.sales_order_refund_service import get_refund_port
@@ -730,29 +598,7 @@ def create_app(db_path=None):
     from telemetry import install_global_tracer
     install_global_tracer(bo_framework.interceptors)
 
-    if not _is_pg:
-        menu_auto_generator.persist_to_db(data_source)
-
-        # 用 create_app 已解析出的 db_path（显式参数优先），不要再次从 env 独立解析：
-        # 隔离实例/测试显式传 db_path 却没设 SQLITE_DB_PATH 时，会去初始化仓库主库。
-        init_menu_permissions(db_path)
-
-        # [roadmap v1.32.0 §6.2.4] 任务菜单与 task blueprint 同门：
-        # 禁用时不写种子 ⇒ 前端侧栏无数据（menus 表无该 menu_code）。
-        # 注意：不写种子不会删除已存在的菜单 —— 已跑过种子的实例若要彻底隐藏，
-        # 需一次性执行 UPDATE menus SET show_in_sidebar=0 WHERE menu_code LIKE 'task%'。
-        if is_module_enabled('tasks'):
-            init_task_menus(data_source)
-        else:
-            logging.getLogger(__name__).info("[PlatformModules] tasks 已禁用 → 跳过任务菜单种子初始化")
-
-        init_task_seed_data(data_source)
-
-        init_region_seed_data(data_source)
-    else:
-        logging.getLogger(__name__).info(
-            "[PG] 跳过运行时菜单/任务/区划种子与隐式 DDL（由迁移/基线装载负责）"
-        )
+    _runtime_provider.post_startup(_runtime_ctx)
 
     # [单据流 Phase 3 2026-11-08] 服务层单例注入（复用启动期 data_source，
     #   不新建第二个 DataSource 实例，避免事务与连接池分裂）。

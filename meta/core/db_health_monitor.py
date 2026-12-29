@@ -385,43 +385,46 @@ _global_monitor: Optional[object] = None
 _monitor_lock = threading.Lock()
 
 
-def _runtime_backend_is_pg() -> bool:
-    from meta.core.db_backends import BACKEND_PG, resolve_runtime_backend
-    return resolve_runtime_backend() == BACKEND_PG
-
-
 def get_monitor(db_path: str = None):
     global _global_monitor
     with _monitor_lock:
         if _global_monitor is None:
-            if db_path is None:
-                if _runtime_backend_is_pg():
-                    _global_monitor = PGHealthMonitor(None)
-                    return _global_monitor
-                db_path = get_meta_db_path()
-            elif str(db_path).startswith(("postgresql://", "postgres://")):
-                _global_monitor = PGHealthMonitor(None)
-                return _global_monitor
-            _global_monitor = DBHealthMonitor(db_path)
+            from meta.core.runtime_providers import (
+                RuntimeContext,
+                provider_for_connection,
+                resolve_runtime_provider,
+            )
+            provider = provider_for_connection(db_path) if db_path is not None else None
+            if provider is not None:
+                ctx = RuntimeContext(backend=provider.backend)
+            elif db_path is not None:
+                provider = resolve_runtime_provider()
+                ctx = RuntimeContext(backend=provider.backend, db_path=db_path)
+            else:
+                provider = resolve_runtime_provider()
+                ctx = RuntimeContext(
+                    backend=provider.backend,
+                    db_path=provider.default_db_path(),
+                )
+            _global_monitor = provider.create_health_monitor(ctx)
         return _global_monitor
 
 
 def init_monitor(db_path: str = None, thresholds: HealthThresholds = None,
                  data_source=None):
-    """初始化健康监控：PG 数据源 → PGHealthMonitor；SQLite → DBHealthMonitor。"""
+    """初始化健康监控：按 runtime provider 选择 SQLite/PG 监控实现。"""
     global _global_monitor
     with _monitor_lock:
-        dialect = str(getattr(data_source, "dialect", "") or "").lower()
-        if dialect in ("postgresql", "pg"):
-            _global_monitor = PGHealthMonitor(data_source, thresholds=thresholds)
-            logger.info("PGHealthMonitor initialized (backend=pg)")
-            return _global_monitor
+        from meta.core.runtime_providers import RuntimeContext, resolve_runtime_provider
+        provider = resolve_runtime_provider(data_source=data_source)
         if db_path is None:
-            if _runtime_backend_is_pg():
-                _global_monitor = PGHealthMonitor(data_source, thresholds=thresholds)
-                logger.info("PGHealthMonitor initialized (backend=pg)")
-                return _global_monitor
-            db_path = get_meta_db_path()
-        _global_monitor = DBHealthMonitor(db_path, thresholds=thresholds)
-        logger.info("DBHealthMonitor initialized for %s", db_path)
+            db_path = provider.default_db_path()
+        ctx = RuntimeContext(
+            backend=provider.backend,
+            db_path=db_path,
+            data_source=data_source,
+            thresholds=thresholds,
+        )
+        _global_monitor = provider.create_health_monitor(ctx)
+        logger.info("Health monitor initialized (backend=%s)", provider.backend)
         return _global_monitor

@@ -144,7 +144,9 @@ def test_baseline_entries_cover_s1_s10_evidence_points():
     assert not has("R1", "meta/core/sql_adapters.py", "meta.core.pg_rls")
     # WP3.1 后 datasource 运行时工厂经 override hook / adapter 注册表，不再直连测试包
     assert not has("R2", "meta/core/datasource.py", "meta.tests")
-    assert has("R3", "meta/core/app_builder.py")
+    # WP7.1 后 app_builder 经 runtime provider 分派，不再做后端相等比较
+    assert not has("R3", "meta/core/app_builder.py")
+    assert not has("R3", "meta/core/db_health_monitor.py")
     assert not has("R3", "meta/core/datasource.py")
     # WP5.1 后 schema_generator 经 SchemaDDLProvider 分派，不再做后端相等比较
     assert not has("R3", "meta/core/schema_generator.py")

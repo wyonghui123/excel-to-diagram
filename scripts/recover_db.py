@@ -32,13 +32,9 @@ Usage:
     3 - 损坏, 恢复失败
 """
 import argparse
-import gzip
 import json
 import os
-import shutil
-import sqlite3
 import sys
-import tempfile
 import time
 from datetime import datetime, timezone
 
@@ -57,11 +53,17 @@ RPO_TARGET_SEC = 1 * 3600
 
 
 def _format_size(size_bytes: int) -> str:
+    size = float(size_bytes)
     for unit in ['B', 'KB', 'MB', 'GB']:
-        if size_bytes < 1024:
-            return f'{size_bytes:.1f}{unit}'
-        size_bytes /= 1024
-    return f'{size_bytes:.1f}TB'
+        if size < 1024:
+            return '%.1f%s' % (size, unit)
+        size /= 1024
+    return '%.1fTB' % size
+
+
+def _provider_info() -> dict:
+    from meta.core.db_ops import provider_info
+    return provider_info()
 
 
 def diagnose(db_path: str) -> dict:
@@ -73,129 +75,14 @@ def diagnose(db_path: str) -> dict:
         'recommendation': 'recover_from_backup' | 'checkpoint' | 'none'
     }
     """
-    if not os.path.exists(db_path):
-        return {
-            'healthy': False,
-            'checks': {'file_exists': {'status': 'fail', 'detail': f'文件不存在: {db_path}'}},
-            'recommendation': 'recover_from_backup',
-        }
-
-    result = {
-        'healthy': True,
-        'checks': {},
-        'recommendation': 'none',
-    }
-
-    # Check 1: file_exists
-    result['checks']['file_exists'] = {'status': 'pass', 'detail': f'{_format_size(os.path.getsize(db_path))}'}
-
-    # Check 2-5: 需连接
-    conn = sqlite3.connect(db_path, timeout=10)
-    try:
-        # Check 2: integrity_check
-        try:
-            integrity = conn.execute('PRAGMA integrity_check').fetchone()[0]
-            if integrity == 'ok':
-                result['checks']['integrity_check'] = {'status': 'pass', 'detail': integrity}
-            else:
-                result['checks']['integrity_check'] = {'status': 'fail', 'detail': integrity}
-                result['healthy'] = False
-                result['recommendation'] = 'recover_from_backup'
-        except Exception as e:
-            result['checks']['integrity_check'] = {'status': 'fail', 'detail': str(e)}
-            result['healthy'] = False
-            result['recommendation'] = 'recover_from_backup'
-
-        # Check 3: quick_check (更快, 不彻底)
-        try:
-            quick = conn.execute('PRAGMA quick_check').fetchone()[0]
-            if quick == 'ok':
-                result['checks']['quick_check'] = {'status': 'pass', 'detail': quick}
-            else:
-                result['checks']['quick_check'] = {'status': 'fail', 'detail': quick}
-                if result['healthy']:
-                    result['healthy'] = False
-                    result['recommendation'] = 'recover_from_backup'
-        except Exception as e:
-            result['checks']['quick_check'] = {'status': 'fail', 'detail': str(e)}
-            if result['healthy']:
-                result['healthy'] = False
-                result['recommendation'] = 'recover_from_backup'
-
-        # Check 4: journal_mode
-        try:
-            journal = conn.execute('PRAGMA journal_mode').fetchone()[0]
-            if journal.lower() == 'wal':
-                result['checks']['journal_mode'] = {'status': 'pass', 'detail': journal}
-            else:
-                result['checks']['journal_mode'] = {'status': 'warn', 'detail': f'{journal} (推荐 WAL)'}
-                if result['recommendation'] == 'none':
-                    result['recommendation'] = 'checkpoint'
-        except Exception as e:
-            result['checks']['journal_mode'] = {'status': 'fail', 'detail': str(e)}
-
-        # Check 5: basic read
-        try:
-            r = conn.execute('SELECT 1').fetchone()
-            if r and r[0] == 1:
-                result['checks']['basic_read'] = {'status': 'pass', 'detail': 'SELECT 1 OK'}
-            else:
-                result['checks']['basic_read'] = {'status': 'fail', 'detail': f'结果异常: {r}'}
-                if result['healthy']:
-                    result['healthy'] = False
-                    result['recommendation'] = 'recover_from_backup'
-        except Exception as e:
-            result['checks']['basic_read'] = {'status': 'fail', 'detail': str(e)}
-            if result['healthy']:
-                result['healthy'] = False
-                result['recommendation'] = 'recover_from_backup'
-
-        # Check 6: data_version
-        try:
-            dv = conn.execute('PRAGMA data_version').fetchone()[0]
-            result['checks']['data_version'] = {'status': 'pass', 'detail': str(dv)}
-        except Exception as e:
-            result['checks']['data_version'] = {'status': 'warn', 'detail': str(e)}
-    finally:
-        conn.close()
-
-    return result
-
-
-_SQLITE_BACKUP_SUFFIXES = (
-    '.bak', '.db', '.sqlite', '.sqlite3', '.sql', '.db.gz', '.sql.gz', '.sqlite.gz',
-)
-
-
-def _iter_scan_dirs(backup_dir: str) -> list:
-    """备份文件可能位于给定目录本身或其 db 子目录（拓扑 backup_root/db）。"""
-    dirs = []
-    if backup_dir and os.path.isdir(backup_dir):
-        dirs.append(backup_dir)
-    db_sub = os.path.join(backup_dir, 'db') if backup_dir else ''
-    if db_sub and os.path.isdir(db_sub):
-        dirs.append(db_sub)
-    return dirs
+    from meta.core import db_ops
+    return db_ops.diagnose(db_path=db_path)
 
 
 def list_backups(backup_dir: str = DEFAULT_BACKUP_DIR) -> list:
-    """列出所有 SQLite 备份 (按时间倒序, 兼容 .bak 与 backup.sh 产物命名)"""
-    backups = []
-    for scan_dir in _iter_scan_dirs(backup_dir):
-        for f in os.listdir(scan_dir):
-            full = os.path.join(scan_dir, f)
-            if not os.path.isfile(full):
-                continue
-            if not f.lower().endswith(_SQLITE_BACKUP_SUFFIXES):
-                continue
-            backups.append({
-                'filename': f,
-                'path': full,
-                'mtime': os.path.getmtime(full),
-                'size': os.path.getsize(full),
-            })
-    backups.sort(key=lambda b: b['mtime'], reverse=True)
-    return backups
+    """列出所有备份 (按时间倒序, 经 provider 后缀能力过滤)"""
+    from meta.core import db_ops
+    return db_ops.list_backups(backup_dir=backup_dir)
 
 
 def _resolve_report_path(report_arg, backend: str, environment: str) -> str:
@@ -263,72 +150,6 @@ def _build_drill_report(*, backend: str, environment: str, backup_path: str,
     return report
 
 
-def _sqlite_drill(backup_path: str) -> dict:
-    """从备份文件恢复到临时副本并校验（不触碰现网 DB）。"""
-    steps = []
-    temp_dir = tempfile.mkdtemp(prefix='recover_drill_')
-    started = time.perf_counter()
-    restored_path = os.path.join(temp_dir, 'restored.db')
-    try:
-        if backup_path.endswith('.gz'):
-            steps.append(f'解压备份: {os.path.basename(backup_path)}')
-            with gzip.open(backup_path, 'rb') as src, open(restored_path, 'wb') as dst:
-                shutil.copyfileobj(src, dst)
-        else:
-            steps.append(f'复制备份到临时库: {os.path.basename(backup_path)}')
-            shutil.copy2(backup_path, restored_path)
-
-        conn = sqlite3.connect(restored_path)
-        try:
-            integrity = conn.execute('PRAGMA integrity_check').fetchone()[0]
-            tables = [r[0] for r in conn.execute(
-                "SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%'"
-            ).fetchall()]
-            steps.append(f'恢复后 integrity_check: {integrity} (tables={len(tables)})')
-            # AI-L9r：恢复后交付账本表/plan_hash 列校验（非平台最小库 not_applicable）
-            from tools.lib.package_delivery_ops import inspect_restored_ledgers
-            ledger_check = inspect_restored_ledgers(conn)
-            steps.append(
-                '恢复后交付账本校验: %s (applicable=%s)'
-                % (ledger_check.get('status'), ledger_check.get('applicable')))
-        finally:
-            conn.close()
-        elapsed_ms = int(round((time.perf_counter() - started) * 1000))
-        ledger_ok = bool(ledger_check.get('ok', True))
-        ok = integrity == 'ok' and ledger_ok
-        checks = {
-            'integrity_check': integrity,
-            'table_count': len(tables),
-            'ledger_tables': ledger_check,
-        }
-        error = None
-        if integrity != 'ok':
-            error = f'integrity_check 失败: {integrity}'
-        elif not ledger_ok:
-            error = ('恢复后交付账本表校验失败: missing_tables=%s '
-                     'missing_columns=%s' % (
-                         ledger_check.get('missing_tables'),
-                         ledger_check.get('missing_columns')))
-        return {
-            'ok': ok,
-            'restore_duration_ms': elapsed_ms,
-            'checks': checks,
-            'steps': steps,
-            'error': error,
-        }
-    except Exception as exc:
-        elapsed_ms = int(round((time.perf_counter() - started) * 1000))
-        return {
-            'ok': False,
-            'restore_duration_ms': elapsed_ms,
-            'checks': {},
-            'steps': steps,
-            'error': str(exc),
-        }
-    finally:
-        shutil.rmtree(temp_dir, ignore_errors=True)
-
-
 def _print_report_summary(report: dict, report_path: str = None) -> None:
     print(f'  演练结果: ok={report.get("ok")} backend={report.get("backend")}')
     print(f'  RTO 实测: {report.get("rto_seconds")}s (目标 <= {report.get("rto_target_seconds")}s, '
@@ -340,221 +161,9 @@ def _print_report_summary(report: dict, report_path: str = None) -> None:
 
 
 def recover_from_backup(db_path: str, backup_path: str) -> dict:
-    """从备份恢复 DB
-
-    流程:
-    1. 备份当前 DB 到 .recover-backup-{timestamp}.bak (安全网)
-    2. 从 backup_path 恢复到 db_path
-    3. 验证恢复后完整性
-    """
-    backup_dir = os.path.dirname(backup_path)
-    timestamp = datetime.now().strftime('%Y%m%d-%H%M%S')
-    safety_name = f'architecture.db.recover-backup-{timestamp}.bak'
-    safety_path = os.path.join(backup_dir, safety_name)
-
-    result = {'steps': []}
-
-    # Step 1: 验证备份完整性
-    try:
-        check_conn = sqlite3.connect(backup_path, timeout=5)
-        try:
-            backup_integrity = check_conn.execute('PRAGMA integrity_check').fetchone()[0]
-        finally:
-            check_conn.close()
-        if backup_integrity != 'ok':
-            return {
-                'success': False,
-                'error': f'备份 integrity_check 失败: {backup_integrity}',
-                'steps': result['steps'],
-            }
-        result['steps'].append(f'备份验证 OK: {backup_integrity}')
-    except Exception as e:
-        return {
-            'success': False,
-            'error': f'备份验证失败: {e}',
-            'steps': result['steps'],
-        }
-
-    # Step 2: 备份当前 DB (安全网)
-    try:
-        source = sqlite3.connect(db_path, timeout=30)
-        dest = sqlite3.connect(safety_path, timeout=30)
-        try:
-            source.backup(dest)
-        finally:
-            source.close()
-            dest.close()
-        result['steps'].append(f'当前 DB 备份到: {safety_name}')
-    except Exception as e:
-        return {
-            'success': False,
-            'error': f'安全网备份失败: {e}',
-            'steps': result['steps'],
-        }
-
-    # Step 3: 从备份恢复
-    try:
-        source = sqlite3.connect(backup_path, timeout=30)
-        dest = sqlite3.connect(db_path, timeout=30)
-        try:
-            source.backup(dest)
-        finally:
-            source.close()
-            dest.close()
-        result['steps'].append(f'从 {os.path.basename(backup_path)} 恢复到 {os.path.basename(db_path)}')
-    except Exception as e:
-        return {
-            'success': False,
-            'error': f'恢复失败: {e}',
-            'safety_path': safety_path,
-            'steps': result['steps'],
-        }
-
-    # Step 4: 验证恢复后
-    try:
-        check_conn = sqlite3.connect(db_path, timeout=5)
-        try:
-            after_integrity = check_conn.execute('PRAGMA integrity_check').fetchone()[0]
-        finally:
-            check_conn.close()
-        result['integrity_after'] = after_integrity
-        result['steps'].append(f'恢复后 integrity_check: {after_integrity}')
-    except Exception as e:
-        return {
-            'success': False,
-            'error': f'恢复后验证失败: {e}',
-            'safety_path': safety_path,
-            'steps': result['steps'],
-        }
-
-    result['success'] = True
-    result['safety_path'] = safety_path
-    return result
-
-
-def _resolve_ops_backend() -> str:
-    """后端分派统一入口（DB_BACKEND 默认 sqlite，PG 走 pg_ops）。"""
-    from meta.core.pg_ops import dispatch_backend
-    return dispatch_backend()
-
-
-def _list_pg_backups(backup_dir: str) -> list:
-    if not os.path.exists(backup_dir):
-        return []
-    backups = []
-    for f in os.listdir(backup_dir):
-        if not (f.endswith('.dump') or f.endswith('.pgdump')):
-            continue
-        full = os.path.join(backup_dir, f)
-        backups.append({
-            'filename': f,
-            'path': full,
-            'mtime': os.path.getmtime(full),
-            'size': os.path.getsize(full),
-        })
-    backups.sort(key=lambda b: b['mtime'], reverse=True)
-    return backups
-
-
-def _main_pg(args) -> int:
-    """PG 分支：健康诊断 + 备份选择 + 临时库恢复演练（row_security=off 行数校验）。"""
-    from meta.core.db_backends import BACKEND_PG
-    from meta.core.pg_ops import pg_health_checks, pg_restore_drill, resolve_ops_pg_dsn
-    from meta.core.pg_rls import ROLE_MIGRATOR
-
-    print('━━━ 1. 诊断 (PostgreSQL) ━━━')
-    try:
-        health = pg_health_checks()
-    except Exception as e:
-        print(f'[X] PG 健康检查失败: {e}')
-        return 1
-    for name, check in health['checks'].items():
-        icon = {'pass': '[OK]', 'warn': '[WARNING]', 'fail': '[X]'}.get(check['status'], '?')
-        print(f'  {icon} {name:20s} {check["status"]:6s} {check["detail"]}')
-    healthy = health['overall'] != 'unhealthy'
-    print()
-    print(f'后端: {BACKEND_PG} ({health["dsn"]})')
-    print(f'整体: {"[OK] 健康" if healthy else "[X] 异常"} ({health["overall"]})')
-    print()
-    if args.diagnose:
-        return 0 if healthy else 1
-    if healthy and not args.drill:
-        print('[OK] DB 健康, 无需恢复')
-        return 0
-
-    print('━━━ 2. 选择备份 ━━━')
-    backups = _list_pg_backups(args.backup_dir)
-    if not backups:
-        print(f'[X] 备份目录为空: {args.backup_dir}')
-        return 3
-    for i, b in enumerate(backups[:5]):
-        print(f'    {i+1}. {b["filename"]} ({_format_size(b["size"])}, '
-              f'{datetime.fromtimestamp(b["mtime"]).isoformat()})')
-    if args.from_backup:
-        target = next((b for b in backups if b['filename'] == args.from_backup), None)
-        if not target:
-            print(f'[X] 指定备份不存在: {args.from_backup}')
-            return 3
-        backup_path = target['path']
-    elif args.auto or args.drill:
-        backup_path = backups[0]['path']
-    else:
-        print('  干跑模式 - 不执行恢复')
-        print('  推荐: 用 --auto 或 --from-backup <filename>')
-        return 1
-
-    print()
-    print('━━━ 3. 恢复演练 (临时库 + row_security=off 行数校验) ━━━')
-    scratch_db = args.scratch_db or 'meta_restore_drill'
-    report_path = _resolve_report_path(args.report, 'pg', args.env)
-    started = time.perf_counter()
-    try:
-        info = resolve_ops_pg_dsn(role=ROLE_MIGRATOR)
-        result = pg_restore_drill(
-            info['dsn'], backup_path, scratch_db=scratch_db, keep=bool(args.keep_scratch))
-    except Exception as e:
-        print(f'[X] PG 恢复演练失败: {e}')
-        if args.drill or args.report:
-            elapsed_ms = int(round((time.perf_counter() - started) * 1000))
-            report = _build_drill_report(
-                backend='pg', environment=args.env, backup_path=backup_path,
-                ok=False, restore_duration_ms=elapsed_ms,
-                checks={'scratch_db': scratch_db, 'dropped': None},
-                error=str(e))
-            _write_drill_report(report_path, report)
-            _print_report_summary(report, report_path)
-        return 3
-    duration_ms = result.get('restore_duration_ms') or int(round((time.perf_counter() - started) * 1000))
-    print(f'  目标备份: {os.path.basename(backup_path)}')
-    print(f'  临时库: {scratch_db} (dropped={result.get("dropped")})')
-    print(f'  恢复耗时: {duration_ms}ms')
-    print(f'  比对表数: {result.get("tables_compared")}, '
-          f'源行数: {result.get("source_total_rows")}, '
-          f'恢复行数: {result.get("restored_total_rows")}')
-    print(f'  row_security=off: {result.get("row_security_off")}')
-    report = _build_drill_report(
-        backend='pg', environment=args.env, backup_path=backup_path,
-        ok=bool(result.get('ok')), restore_duration_ms=int(duration_ms),
-        checks={
-            'scratch_db': scratch_db,
-            'dropped': result.get('dropped'),
-            'tables_compared': result.get('tables_compared'),
-            'source_total_rows': result.get('source_total_rows'),
-            'restored_total_rows': result.get('restored_total_rows'),
-            'row_security_off': result.get('row_security_off'),
-            'mismatches': result.get('mismatches', []),
-        },
-        error=None if result.get('ok') else 'restore drill verification failed')
-    if args.drill or args.report:
-        _write_drill_report(report_path, report)
-        _print_report_summary(report, report_path)
-    if not result.get('ok'):
-        for mm in result.get('mismatches', []):
-            print(f'  [X] 行数不一致: {mm}')
-        print('[X] 恢复校验失败（疑似 RLS 静默丢行或恢复不完整）')
-        return 3
-    print('[OK] PG 恢复演练通过：备份可恢复且行数一致')
-    return 2
+    """从备份恢复 DB（经 provider 能力分派；仅文件型后端支持原地恢复）。"""
+    from meta.core import db_ops
+    return db_ops.recover(db_path=db_path, backup_path=backup_path)
 
 
 def main(argv=None):
@@ -568,8 +177,8 @@ def main(argv=None):
     parser.add_argument('--diagnose', action='store_true', help='仅诊断, 不恢复')
     parser.add_argument('--auto', action='store_true', help='自动从最新备份恢复')
     parser.add_argument('--from-backup', metavar='FILENAME', help='从指定备份恢复')
-    parser.add_argument('--scratch-db', default=None, help='PG 恢复演练临时库名 (默认 meta_restore_drill)')
-    parser.add_argument('--keep-scratch', action='store_true', help='PG 演练后保留临时库')
+    parser.add_argument('--scratch-db', default=None, help='恢复演练临时库名 (默认 meta_restore_drill)')
+    parser.add_argument('--keep-scratch', action='store_true', help='演练后保留临时库')
     parser.add_argument('--drill', action='store_true', help='强制执行恢复演练 (SQLite: 临时副本恢复+校验; PG: 临时库演练)')
     parser.add_argument('--report', default=None, help='演练报告 JSON 输出路径 (--drill 缺省写 var/drills/<date>-<env>-<backend>.json)')
     parser.add_argument('--env', default=os.environ.get('DEPLOY_ENV', 'production'),
@@ -600,31 +209,49 @@ def main(argv=None):
     print(f'[DECORATIVE] v3.16: DB 异常恢复')
     print(f'━' * 70)
     try:
-        backend = _resolve_ops_backend()
+        info = _provider_info()
     except Exception as e:
         print(f'[X] 后端解析失败: {e}')
         return 1
+    backend = info['backend']
+    can_in_place = bool(info.get('can_recover_in_place'))
+    is_file_based = bool(info.get('is_file_based'))
     print(f'数据库后端: {backend}')
-    if backend == 'pg':
-        print(f'备份目录: {args.backup_dir}')
-        print(f'时间: {datetime.now().isoformat()}')
-        print()
-        return _main_pg(args)
 
-    print(f'数据库: {args.db}')
+    if is_file_based:
+        print(f'数据库: {args.db}')
     print(f'备份目录: {args.backup_dir}')
     print(f'时间: {datetime.now().isoformat()}')
     print()
 
     # 1. 诊断
     print('━━━ 1. 诊断 ━━━')
-    diag = diagnose(args.db)
+    from meta.core import db_ops
+    if is_file_based:
+        diag = db_ops.diagnose(db_path=args.db)
+    else:
+        try:
+            health = db_ops.health_checks()
+        except Exception as e:
+            print(f'[X] 健康检查失败: {e}')
+            return 1
+        healthy = health['overall'] != 'unhealthy'
+        diag = {
+            'healthy': healthy,
+            'checks': health['checks'],
+            'recommendation': 'none' if healthy else 'restore_drill',
+            'dsn': health['dsn'],
+            'overall': health['overall'],
+        }
     for name, check in diag['checks'].items():
         icon = {'pass': '[OK]', 'warn': '[WARNING]', 'fail': '[X]'}.get(check['status'], '?')
         print(f'  {icon} {name:20s} {check["status"]:6s} {check["detail"]}')
     print()
+    if diag.get('dsn'):
+        print(f'后端: {backend} ({diag["dsn"]})')
     print(f'整体: {"[OK] 健康" if diag["healthy"] else "[X] 异常"}')
-    print(f'推荐: {diag["recommendation"]}')
+    if diag.get('recommendation'):
+        print(f'推荐: {diag["recommendation"]}')
     print()
 
     if args.diagnose and not args.drill:
@@ -640,9 +267,9 @@ def main(argv=None):
     if not backups:
         print(f'[X] 备份目录为空: {args.backup_dir}')
         if args.drill or args.report:
-            report_path = _resolve_report_path(args.report, 'sqlite', args.env)
+            report_path = _resolve_report_path(args.report, backend, args.env)
             report = _build_drill_report(
-                backend='sqlite', environment=args.env, backup_path='',
+                backend=backend, environment=args.env, backup_path='',
                 ok=False, restore_duration_ms=0,
                 checks={'backup_dir': args.backup_dir}, error='no backup found')
             _write_drill_report(report_path, report)
@@ -651,8 +278,9 @@ def main(argv=None):
 
     print(f'  找到 {len(backups)} 个备份 (最新 5):')
     for i, b in enumerate(backups[:5]):
-        print(f'    {i+1}. {b["filename"]} ({_format_size(b["size"])}, '
-              f'{datetime.fromtimestamp(b["mtime"]).isoformat()})')
+        size_label = b.get('size_label') or _format_size(b.get('size', 0))
+        mtime_iso = b.get('mtime_iso') or datetime.fromtimestamp(b.get('mtime', 0)).isoformat()
+        print(f'    {i+1}. {b["filename"]} ({size_label}, {mtime_iso})')
     print()
 
     if args.from_backup:
@@ -675,23 +303,45 @@ def main(argv=None):
         print(f'  推荐: 用 --auto 自动恢复, --drill 演练, 或 --from-backup <filename> 指定')
         return 1
 
-    if args.drill:
+    if args.drill or not can_in_place:
         print()
-        print('━━━ 3. 恢复演练 (SQLite 临时副本 + integrity_check) ━━━')
-        drill = _sqlite_drill(backup_path)
+        print(f'━━━ 3. 恢复演练 ({info.get("label", backend)}) ━━━')
+        scratch_db = args.scratch_db or 'meta_restore_drill'
+        report_path = _resolve_report_path(args.report, backend, args.env)
+        started = time.perf_counter()
+        try:
+            drill = db_ops.restore_drill(
+                backend=backend, backup_path=backup_path,
+                scratch_db=scratch_db, keep=bool(args.keep_scratch))
+        except Exception as e:
+            elapsed_ms = int(round((time.perf_counter() - started) * 1000))
+            print(f'[X] 恢复演练失败: {e}')
+            if args.drill or args.report:
+                report = _build_drill_report(
+                    backend=backend, environment=args.env, backup_path=backup_path,
+                    ok=False, restore_duration_ms=elapsed_ms,
+                    checks={'scratch_db': scratch_db, 'dropped': None},
+                    error=str(e))
+                _write_drill_report(report_path, report)
+                _print_report_summary(report, report_path)
+            return 3
+        duration_ms = drill.get('restore_duration_ms') or int(
+            round((time.perf_counter() - started) * 1000))
         for step in drill.get('steps', []):
             print(f'  → {step}')
         report = _build_drill_report(
-            backend='sqlite', environment=args.env, backup_path=backup_path,
-            ok=bool(drill.get('ok')), restore_duration_ms=int(drill.get('restore_duration_ms') or 0),
+            backend=backend, environment=args.env, backup_path=backup_path,
+            ok=bool(drill.get('ok')), restore_duration_ms=int(duration_ms),
             checks=drill.get('checks', {}), error=drill.get('error'))
-        report_path = _resolve_report_path(args.report, 'sqlite', args.env)
-        _write_drill_report(report_path, report)
-        _print_report_summary(report, report_path)
+        if args.drill or args.report:
+            _write_drill_report(report_path, report)
+            _print_report_summary(report, report_path)
         if not drill.get('ok'):
-            print(f'[X] SQLite 恢复演练失败: {drill.get("error")}')
+            for mm in drill.get('mismatches', []) or (drill.get('checks') or {}).get('mismatches', []):
+                print(f'  [X] 不一致: {mm}')
+            print(f'[X] 恢复演练失败: {drill.get("error")}')
             return 3
-        print('[OK] SQLite 恢复演练通过：备份可恢复且完整性校验通过')
+        print(f'[OK] {info.get("label", backend)} 恢复演练通过：备份可恢复且校验通过')
         return 2
 
     # 3. 恢复

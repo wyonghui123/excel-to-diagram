@@ -95,6 +95,36 @@ BACKEND_SPECIFIC_MODULE_ALLOWLIST: Tuple[Dict[str, str], ...] = (
         'backend': _contracts.BACKEND_SQLITE,
         'reason': 'SQLite 迁移策略 provider：迁移表 DDL 与表级锁配置（Phase 1.6 WP6.1）',
     },
+    {
+        'module': 'meta.core.ops_providers.pg_ops',
+        'backend': _contracts.BACKEND_PG,
+        'reason': 'PG 运维 provider：备份/恢复/健康检查/恢复演练（Phase 1.6 WP7.2）',
+    },
+    {
+        'module': 'meta.core.ops_providers.sqlite_ops',
+        'backend': _contracts.BACKEND_SQLITE,
+        'reason': 'SQLite 运维 provider：文件备份/恢复/诊断（Phase 1.6 WP7.2）',
+    },
+    {
+        'module': 'meta.core.runtime_providers.pg',
+        'backend': _contracts.BACKEND_PG,
+        'reason': 'PG 运行时 provider：预检/健康监控/无隐式 DDL 声明（Phase 1.6 WP7.1）',
+    },
+    {
+        'module': 'meta.core.runtime_providers.sqlite',
+        'backend': _contracts.BACKEND_SQLITE,
+        'reason': 'SQLite 运行时 provider：文件/WAL 预检、直连初始化与健康监控（Phase 1.6 WP7.1）',
+    },
+    {
+        'module': 'meta.core.isolation_providers.pg',
+        'backend': _contracts.BACKEND_PG,
+        'reason': 'PG 隔离 provider：RLS 机制声明与事务级租户 GUC 绑定（Phase 1.6 WP7.1）',
+    },
+    {
+        'module': 'meta.core.isolation_providers.sqlite',
+        'backend': _contracts.BACKEND_SQLITE,
+        'reason': 'SQLite 隔离 provider：应用层行过滤机制声明（Phase 1.6 WP7.1）',
+    },
 )
 
 __all__ = [

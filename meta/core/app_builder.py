@@ -3,8 +3,7 @@ import os
 import logging
 
 from flask import Flask
-from meta.core.datasource import create_runtime_data_source
-from meta.core.db_backends import BACKEND_PG, BACKEND_SQLITE
+from meta.core.runtime_providers import RuntimeContext, resolve_runtime_provider
 from meta.core.models import registry
 from meta.core.table_name_validator import invalidate_cache as invalidate_table_cache
 from meta.core.startup_checks import run_startup_checks
@@ -32,7 +31,8 @@ class ApplicationBuilder:
 
     def __init__(self, db_path=None):
         self._db_path = db_path or _default_db_path()
-        self._backend = BACKEND_SQLITE
+        self._backend = None
+        self._runtime_provider = None
         self._data_source = None
         self._app = None
         # [FR-5.3-5.7] 显式启用标志（默认关闭，需通过 with_* 启用）
@@ -41,20 +41,38 @@ class ApplicationBuilder:
         self._enable_auth_init = False
         self._enable_menu_init = False
 
+    def _get_runtime_provider(self):
+        if self._runtime_provider is None:
+            self._runtime_provider = resolve_runtime_provider(backend=self._backend)
+        return self._runtime_provider
+
+    def _runtime_context(self) -> RuntimeContext:
+        provider = self._get_runtime_provider()
+        return RuntimeContext(
+            backend=provider.backend,
+            db_path=self._db_path,
+            data_source=self._data_source,
+        )
+
     def with_data_source(self, db_path=None) -> 'ApplicationBuilder':
-        # [Phase 1.5 §3.13] 统一运行时入口：按 DB_BACKEND 分派 SQLite / PG
+        # [Phase 1.5 §3.13] 统一运行时入口：按 DB_BACKEND 分派 provider
         from meta.core.db_backends import resolve_runtime_backend
         backend = resolve_runtime_backend()
         self._backend = backend
-        if backend == BACKEND_PG:
-            self._db_path = db_path
-            self._data_source = create_runtime_data_source()
-            logger.info("[AppBuilder] Data source initialized (backend=pg)")
-            return self
-        path = db_path or self._db_path
+        provider = resolve_runtime_provider(backend=backend)
+        self._runtime_provider = provider
+        if provider.is_file_based:
+            path = provider.resolve_db_path(
+                db_path if db_path is not None else self._db_path
+            )
+        else:
+            path = db_path
         self._db_path = path
-        self._data_source = create_runtime_data_source(path)
-        logger.info("[AppBuilder] Data source initialized (backend=sqlite)")
+        ctx = RuntimeContext(backend=provider.backend, db_path=path)
+        self._data_source = provider.create_data_source(ctx)
+        logger.info(
+            "[AppBuilder] Data source initialized (backend=%s)", provider.backend
+        )
         return self
 
     def with_yaml_schemas(self, schema_dir=None) -> 'ApplicationBuilder':
@@ -179,7 +197,7 @@ class ApplicationBuilder:
 
     def with_services(self) -> 'ApplicationBuilder':
         ds = self._data_source
-        db_path = None if self._backend == BACKEND_PG else self._db_path
+        db_path = self._get_runtime_provider().service_db_path(self._runtime_context())
 
         _init_service(ds, 'manage', 'init_manage_services')
         _init_service(ds, 'auth', 'init_auth_services')
@@ -332,8 +350,12 @@ class ApplicationBuilder:
 
     def with_menu_auto_gen(self) -> 'ApplicationBuilder':
         from meta.core.menu_auto_generator import menu_auto_generator
-        if self._backend == BACKEND_PG:
-            logger.info("[AppBuilder] Menu auto-generation skipped on pg (run via meta_migrator)")
+        provider = self._get_runtime_provider()
+        if not provider.supports_runtime_init:
+            logger.info(
+                "[AppBuilder] Menu auto-generation skipped on %s (run via migrator)",
+                provider.backend,
+            )
             return self
         menu_auto_generator.persist_to_db(self._data_source)
         logger.info("[AppBuilder] Menu auto-generation complete")
@@ -727,7 +749,11 @@ class ApplicationBuilder:
         if self._enable_telemetry:
             try:
                 from meta.core.db_health_monitor import init_monitor
-                init_monitor(self._db_path, data_source=self._data_source)
+                provider = self._get_runtime_provider()
+                init_monitor(
+                    provider.monitor_db_path(self._runtime_context()),
+                    data_source=self._data_source,
+                )
                 logger.info("[AppBuilder] DB health monitor initialized")
             except Exception as e:
                 logger.warning(f"[AppBuilder] DBHealthMonitor init failed: {e}")
@@ -758,66 +784,9 @@ class ApplicationBuilder:
     # ==================== [FR-5.3-FR-5.7] 内部执行方法 ====================
 
     def _run_preflight_checks(self) -> 'ApplicationBuilder':
-        """[FR-5.3] 数据库预检：SQLite integrity + size；PG 基线/RLS 前置检查。"""
-        if self._backend == BACKEND_PG:
-            from meta.core.migration_runner import preflight_pg_runtime
-            from meta.core.db_health_monitor import PGHealthMonitor
-            report = preflight_pg_runtime(self._data_source)
-            logger.info(
-                "[AppBuilder] PG preflight: baseline=%s rls=%s pending=%s",
-                report.get("baseline_installed"), report.get("rls_status"),
-                len(report.get("pending_migrations") or []),
-            )
-            snap = PGHealthMonitor(self._data_source).collect_snapshot()
-            if snap.warnings:
-                logger.warning("[AppBuilder] PG health warnings: %s", "; ".join(snap.warnings))
-            return self
-        import os
-        import sqlite3
-        db_path = self._db_path
-        if not os.path.exists(db_path):
-            return self
-        try:
-            file_size = os.path.getsize(db_path)
-        except OSError as e:
-            logger.warning(f"[AppBuilder] Preflight: cannot stat DB: {e}")
-            return self
-        if file_size < 1024:
-            return self
-
-        # [L0 视图依赖守卫] 依赖表缺失的视图从注册表摘除（正常部署零动作）。
-        #   放在空库判断之后：临时空库不触发，避免误摘共享单例里的对象。
-        if self._data_source is not None:
-            try:
-                from meta.core.view_dependency_guard import prune_unusable_views
-                pruned = prune_unusable_views(self._data_source)
-                if pruned:
-                    logger.warning(f"[AppBuilder] Unusable views pruned: {pruned}")
-            except Exception as e:
-                logger.error(f"[AppBuilder] view dependency guard failed (non-fatal): {e}")
-
-        try:
-            conn = sqlite3.connect(db_path, timeout=5)
-            result = conn.execute("PRAGMA integrity_check").fetchone()[0]
-            conn.close()
-            if result == "ok":
-                logger.info(f"[AppBuilder] Preflight DB check: OK ({file_size} bytes)")
-            else:
-                # [2026-08-18] FAIL-FAST: DB 损坏时中止启动, 避免带伤运行几小时后才暴露
-                #   (v20260817 事故: 03:00 已 malformed 仍运行到 12:40 写入才失败).
-                #   中止前提示恢复方案 (用最近 quick_check=ok 的备份替换 + 重启).
-                raise RuntimeError(
-                    f"[AppBuilder] Preflight DB integrity_check FAILED: {result}. "
-                    f"DB 已损坏, 中止启动. 请用最近可用备份恢复 {db_path} 后重启. "
-                    f"(备份候选: *.bak.20260715_* / *.pre_v20260712_* / *.predeploy_*)"
-                )
-        except sqlite3.DatabaseError:
-            raise RuntimeError(
-                f"[AppBuilder] Preflight DB is corrupt: {db_path}. "
-                f"中止启动, 请先恢复 DB."
-            )
-        except Exception as e:
-            logger.error(f"[AppBuilder] Preflight DB error: {e}")
+        """[FR-5.3] 数据库预检：由 runtime provider 按后端口径执行。"""
+        provider = self._get_runtime_provider()
+        provider.startup_preflight(self._runtime_context())
         return self
 
     def _install_telemetry_tracer(self) -> 'ApplicationBuilder':
@@ -833,9 +802,13 @@ class ApplicationBuilder:
         return self
 
     def _run_auth_init(self) -> 'ApplicationBuilder':
-        """[FR-5.5] 初始化认证系统 + 迁移系统管理员（PG 由 migrator 负责，运行时不做隐式 DDL）"""
-        if self._backend == BACKEND_PG:
-            logger.info("[AppBuilder] Auth init skipped on pg (run via meta_migrator)")
+        """[FR-5.5] 初始化认证系统 + 迁移系统管理员（无隐式 DDL 后端由 migrator 负责）"""
+        provider = self._get_runtime_provider()
+        if not provider.supports_runtime_init:
+            logger.info(
+                "[AppBuilder] Auth init skipped on %s (run via migrator)",
+                provider.backend,
+            )
             return self
         try:
             from meta.scripts.init_auth import init_auth_system
@@ -853,9 +826,13 @@ class ApplicationBuilder:
         return self
 
     def _run_menu_init(self) -> 'ApplicationBuilder':
-        """[FR-5.6] 初始化菜单权限（PG 由 migrator 负责，跳过 SQLite 直连脚本）"""
-        if self._backend == BACKEND_PG:
-            logger.info("[AppBuilder] Menu init skipped on pg (run via meta_migrator)")
+        """[FR-5.6] 初始化菜单权限（无隐式 DDL 后端由 migrator 负责）"""
+        provider = self._get_runtime_provider()
+        if not provider.supports_runtime_init:
+            logger.info(
+                "[AppBuilder] Menu init skipped on %s (run via migrator)",
+                provider.backend,
+            )
             return self
         try:
             from meta.scripts.init_menu_permissions import init_menu_permissions
@@ -1012,25 +989,9 @@ def _init_audit_service(ds, db_path):
         from meta.core.audit_service import init_audit_services
         init_audit_services(data_source=ds)
 
-        dialect = str(getattr(ds, 'dialect', '') or '').lower()
-        if dialect not in ('sqlite', 'sqlite3'):
-            # PG：跳过 SQLite 直连脚本（enhance_audit_log / 文件级索引），仅接线异步审计
-            from meta.core.async_audit_writer import async_audit_writer
-            async_audit_writer.set_data_source(ds)
-            logger.debug("[AppBuilder] Audit service initialized (pg; sqlite-only scripts skipped)")
-            return
-
-        from meta.migrations.enhance_audit_log_v2 import enhance_audit_log
-        enhance_audit_log(db_path)
-
-        # [FR-008/009] 性能索引 v3: relationships + audit_logs 覆盖索引
-        import sqlite3
-        conn = sqlite3.connect(db_path)
-        try:
-            from meta.migrations.add_performance_indexes_v3 import create_indexes as create_v3_indexes
-            create_v3_indexes(conn)
-        finally:
-            conn.close()
+        provider = resolve_runtime_provider(data_source=ds)
+        ctx = RuntimeContext(backend=provider.backend, db_path=db_path, data_source=ds)
+        provider.configure_audit_store(ctx, include_indexes=True)
 
         from meta.core.async_audit_writer import async_audit_writer
         async_audit_writer.set_data_source(ds)

@@ -23,11 +23,9 @@ Exit codes:
 """
 import argparse
 import os
-import sqlite3
 import sys
 import time
 from datetime import datetime
-from pathlib import Path
 
 # [DECORATIVE] v3.16: 找项目根 (从 scripts/ 跑时)
 _HERE = os.path.dirname(os.path.abspath(__file__))
@@ -41,11 +39,12 @@ DEFAULT_BACKUP_DIR = os.path.join(_PROJECT_ROOT, 'meta', 'backups')
 
 def _format_size(size_bytes: int) -> str:
     """格式化为可读 size"""
+    size = float(size_bytes)
     for unit in ['B', 'KB', 'MB', 'GB']:
-        if size_bytes < 1024:
-            return f'{size_bytes:.1f}{unit}'
-        size_bytes /= 1024
-    return f'{size_bytes:.1f}TB'
+        if size < 1024:
+            return '%.1f%s' % (size, unit)
+        size /= 1024
+    return '%.1fTB' % size
 
 
 def _ensure_dir(path: str) -> None:
@@ -54,98 +53,34 @@ def _ensure_dir(path: str) -> None:
 
 
 def _resolve_ops_backend() -> str:
-    """后端分派统一入口（DB_BACKEND 默认 sqlite，PG 走 pg_ops）。"""
-    from meta.core.pg_ops import dispatch_backend
+    """后端分派统一入口（运行时后端解析，经 db_ops 中性门面）。"""
+    from meta.core.db_ops import dispatch_backend
     return dispatch_backend()
 
 
-def _backup_pg(backup_dir: str) -> dict:
-    """PG 备份：pg_dump -Fc --no-owner --no-acl + pg_restore --list 校验。"""
-    from meta.core.db_backends import BACKEND_PG
-    from meta.core.pg_ops import pg_dump_backup, resolve_ops_pg_dsn
-    from meta.core.pg_rls import ROLE_MIGRATOR
-
-    try:
-        info = resolve_ops_pg_dsn(role=ROLE_MIGRATOR)
-        _ensure_dir(backup_dir)
-        timestamp = datetime.now().strftime('%Y%m%d-%H%M%S')
-        filename = f'meta-{info["database"]}.pgdump-{timestamp}.dump'
-        result = pg_dump_backup(info['dsn'], os.path.join(backup_dir, filename))
-        result['backend'] = BACKEND_PG
-        return result
-    except Exception as e:
-        return {'success': False, 'backend': BACKEND_PG, 'error': str(e)}
+def _provider_info() -> dict:
+    from meta.core.db_ops import provider_info
+    return provider_info()
 
 
 def backup_db(db_path: str = DEFAULT_DB,
               backup_dir: str = DEFAULT_BACKUP_DIR,
               keep: int = 24) -> dict:
-    """执行一次 DB 备份（按后端分派：sqlite 文件备份 / pg_dump）。
+    """执行一次 DB 备份（按后端 provider 分派）。
 
     Returns: dict with keys {success, filename, size_bytes, duration_ms, integrity}
     """
+    from meta.core import db_ops
     try:
-        backend = _resolve_ops_backend()
+        info = _provider_info()
     except Exception as e:
         return {'success': False, 'error': f'后端解析失败: {e}'}
-    if backend != 'sqlite':
-        return _backup_pg(backup_dir)
-    return _backup_sqlite(db_path, backup_dir, keep)
-
-
-def _backup_sqlite(db_path: str = DEFAULT_DB,
-                   backup_dir: str = DEFAULT_BACKUP_DIR,
-                   keep: int = 24) -> dict:
-    """SQLite 文件备份（在线备份 API + integrity_check）。"""
-    if not os.path.exists(db_path):
-        return {'success': False, 'error': f'DB 不存在: {db_path}'}
-
-    _ensure_dir(backup_dir)
-    timestamp = datetime.now().strftime('%Y%m%d-%H%M%S')
-    backup_name = f'architecture.db.backup-{timestamp}.bak'
-    backup_path = os.path.join(backup_dir, backup_name)
-
-    start = datetime.now()
-    try:
-        # SQLite 在线备份 API (不锁表)
-        source = sqlite3.connect(db_path, timeout=30)
-        dest = sqlite3.connect(backup_path, timeout=30)
-        try:
-            source.backup(dest)
-        finally:
-            source.close()
-            dest.close()
-
-        # 验证完整性
-        check_conn = sqlite3.connect(backup_path, timeout=5)
-        try:
-            integrity = check_conn.execute('PRAGMA integrity_check').fetchone()[0]
-        finally:
-            check_conn.close()
-
-        duration_ms = (datetime.now() - start).total_seconds() * 1000
-        size_bytes = os.path.getsize(backup_path)
-
-        if integrity != 'ok':
-            os.remove(backup_path)
-            return {
-                'success': False,
-                'error': f'备份后 integrity_check 失败: {integrity}',
-                'integrity': integrity,
-            }
-
-        return {
-            'success': True,
-            'filename': backup_name,
-            'path': backup_path,
-            'size_bytes': size_bytes,
-            'size': _format_size(size_bytes),
-            'duration_ms': round(duration_ms, 1),
-            'integrity': integrity,
-            'created_at': start.isoformat(),
-        }
-    except Exception as e:
-        return {'success': False, 'error': str(e)}
+    return db_ops.backup(
+        backend=info['backend'],
+        db_path=db_path,
+        backup_dir=backup_dir,
+        keep=keep,
+    )
 
 
 def cleanup_old_backups(backup_dir: str = DEFAULT_BACKUP_DIR, keep: int = 24) -> int:
@@ -153,44 +88,27 @@ def cleanup_old_backups(backup_dir: str = DEFAULT_BACKUP_DIR, keep: int = 24) ->
 
     Returns: 删除数量
     """
-    if not os.path.exists(backup_dir):
-        return 0
-
-    backups = sorted(
-        [f for f in os.listdir(backup_dir)
-         if f.endswith('.bak') or f.endswith('.dump')],
-        key=lambda f: os.path.getmtime(os.path.join(backup_dir, f)),
-    )
-
-    to_delete = len(backups) - keep
-    if to_delete <= 0:
-        return 0
-
-    deleted = 0
-    for old in backups[:to_delete]:
-        try:
-            os.remove(os.path.join(backup_dir, old))
-            deleted += 1
-        except Exception as e:
-            print(f'  [WARNING] 删除失败 {old}: {e}')
-
-    return deleted
+    from meta.core import db_ops
+    return db_ops.cleanup_old_backups(
+        backup_dir=backup_dir, keep=keep)
 
 
 def list_backups(backup_dir: str = DEFAULT_BACKUP_DIR) -> list:
     """列出所有备份"""
-    if not os.path.exists(backup_dir):
-        return []
-
+    from meta.core import db_ops
+    items = db_ops.list_backups(backup_dir=backup_dir)
     backups = []
-    for f in sorted(os.listdir(backup_dir)):
-        if not (f.endswith('.bak') or f.endswith('.dump')):
-            continue
-        full = os.path.join(backup_dir, f)
+    for b in items:
+        size_label = b.get('size_label')
+        if not size_label:
+            size_label = _format_size(b.get('size', 0))
+        mtime = b.get('mtime_iso')
+        if not mtime:
+            mtime = datetime.fromtimestamp(b.get('mtime', 0)).isoformat()
         backups.append({
-            'filename': f,
-            'size': _format_size(os.path.getsize(full)),
-            'mtime': datetime.fromtimestamp(os.path.getmtime(full)).isoformat(),
+            'filename': b['filename'],
+            'size': size_label,
+            'mtime': mtime,
         })
     return backups
 
@@ -234,48 +152,38 @@ def main():
         return 0
 
     if args.check:
+        from meta.core import db_ops
         try:
-            backend = _resolve_ops_backend()
+            info = _provider_info()
         except Exception as e:
             print(f'[X] 后端解析失败: {e}')
             return 1
-        if backend == 'pg':
-            from meta.core.pg_ops import pg_health_checks
-            report = pg_health_checks()
-            print(f"[{'OK' if report['overall'] != 'unhealthy' else 'X'}] "
-                  f"PG 健康检查: {report['overall']} ({report['dsn']})")
-            for name, item in report['checks'].items():
-                print(f"  {name}: {item['status']} - {item['detail']}")
-            return 0 if report['overall'] != 'unhealthy' else 1
-        if not os.path.exists(args.db):
-            print(f'[X] DB 不存在: {args.db}')
-            return 1
-        conn = sqlite3.connect(args.db, timeout=5)
+        dsn = args.db if info.get('is_file_based') else None
         try:
-            integrity = conn.execute('PRAGMA integrity_check').fetchone()[0]
-        finally:
-            conn.close()
-        if integrity == 'ok':
-            print(f'[OK] DB integrity OK: {args.db} ({_format_size(os.path.getsize(args.db))})')
-            return 0
-        else:
-            print(f'[X] DB integrity 失败: {integrity}')
+            report = db_ops.health_checks(dsn=dsn)
+        except Exception as e:
+            print(f'[X] 健康检查失败: {e}')
             return 1
+        healthy = report['overall'] != 'unhealthy'
+        print(f"[{'OK' if healthy else 'X'}] "
+              f"{info.get('label', info['backend'])} 健康检查: "
+              f"{report['overall']} ({report['dsn']})")
+        for name, item in report['checks'].items():
+            print(f"  {name}: {item['status']} - {item['detail']}")
+        return 0 if healthy else 1
 
     if args.watch:
         watch_mode(args.watch, args.keep, args.db, args.backup_dir)
         return 0
 
-    # 一次性备份（按 DB_BACKEND 分派：sqlite=--db 路径 / pg=PG_DSN）
+    # 一次性备份（按运行时后端 provider 分派）
     try:
-        backend = _resolve_ops_backend()
+        info = _provider_info()
     except Exception as e:
         print(f'[X] 后端解析失败: {e}')
         return 1
-    if backend == 'pg':
-        print('开始备份: PostgreSQL (backend=pg, PG_DSN)')
-    else:
-        print(f'开始备份: {args.db}')
+    from meta.core import db_ops
+    print(f'开始备份: {db_ops.backup_source_label(db_path=args.db)}')
     result = backup_db(args.db, args.backup_dir, args.keep)
 
     if not result.get('success'):
@@ -287,7 +195,7 @@ def main():
     print(f'  大小:   {result["size"]} ({result["size_bytes"]:,} bytes)')
     print(f'  耗时:   {result["duration_ms"]}ms')
     print(f'  完整性: {result["integrity"]}')
-    if result.get('backend') == 'pg':
+    if result.get('format'):
         print(f'  格式:   {result.get("format")} ({", ".join(result.get("format_flags", []))})')
         print(f'  SHA256: {result.get("checksum_sha256")}')
 

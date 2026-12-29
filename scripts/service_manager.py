@@ -1915,34 +1915,34 @@ def _doctor_db_backend(problems):
     基线/RLS 生成物校验和/meta_app 角色属性/孤儿 schema；sqlite 保持原行为。"""
     print("\n[13] DB 后端 (DB_BACKEND)")
     try:
-        from meta.core.db_backends import BACKEND_PG, resolve_runtime_backend
-        backend = resolve_runtime_backend()
+        from meta.core import db_ops
+        backend = db_ops.resolve_backend()
+        info = db_ops.provider_info(backend=backend)
     except Exception as exc:  # noqa: BLE001 - 配置非法时报问题但不中断体检
         print(f"  [WARN] 后端解析失败: {exc}")
         problems.append(_doctor_problem(
             'doctor_db_backend_config', f"DB 后端配置非法: {exc}",
-            '检查 .env 的 DB_BACKEND / PG_DSN（参见 meta/core/db_backends.py）'))
+            '检查 .env 的 DB_BACKEND / 后端连接配置（参见 meta/core/db_backends.py）'))
         return
     print(f"  backend={backend}")
-    if backend != BACKEND_PG:
-        print("  SQLite profile — PG 专项检查跳过")
+    if info.get('is_file_based'):
+        print(f"  {info.get('label')} profile — 服务端专项检查跳过")
         return
     try:
-        from meta.core.pg_ops import pg_health_checks
-        report = pg_health_checks()
+        report = db_ops.health_checks(backend=backend)
     except Exception as exc:  # noqa: BLE001
-        print(f"  [FAIL] PG 健康检查失败: {exc}")
+        print(f"  [FAIL] 数据库健康检查失败: {exc}")
         problems.append(_doctor_problem(
-            'doctor_pg_health', f"PG 健康检查失败: {exc}",
-            '检查 PG_DSN / META_OPS_DSN、pg_isready 与网络连通性'))
+            'doctor_db_health', f"{info.get('label')} 健康检查失败: {exc}",
+            '检查后端连接配置、服务监听与网络连通性（db_ops health）'))
         return
     print(f"  dsn={report['dsn']} overall={report['overall']} summary={report['summary']}")
     for name, item in report['checks'].items():
         print(f"  [{item['status'].upper():5}] {name}: {item['detail']}")
         if item['status'] == 'fail':
             problems.append(_doctor_problem(
-                f'doctor_pg_{name}', f"PG {name}: {item['detail']}",
-                '按 spec §3.13 运维健康项排查（pg_ops health）'))
+                f'doctor_db_{name}', f"{info.get('label')} {name}: {item['detail']}",
+                '按 spec §3.13 运维健康项排查（db_ops health）'))
 
 
 def _doctor_instances(problems):
@@ -2111,7 +2111,7 @@ def doctor_command(fix: bool = False) -> int:
         mine = " ← 本会话" if sid == SESSION_ID else ""
         backend_info = e.get("db_backend_info") or {}
         pg_note = ""
-        if backend_info.get("db_backend") == "pg":
+        if backend_info.get("pg_schema_prefix") or backend_info.get("pg_test_database"):
             pg_note = (f"  pg_db={backend_info.get('pg_test_database') or '-'}"
                        f" pg_prefix={backend_info.get('pg_schema_prefix') or '-'}")
         print(f"  {sid}  slot={e.get('slot')}  pid={e.get('pid')}  "
