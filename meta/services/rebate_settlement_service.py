@@ -217,6 +217,13 @@ class RebateSettlementService:
                 contract_from = _parse_date(ref.get('period_from'))
                 contract_to = _parse_date(ref.get('period_to'))
 
+        if settlement_type in ('final', 'delta'):
+            self._assert_settlement_uniqueness({
+                'contract_id': contract_id,
+                'settlement_type': settlement_type,
+                'reference_settlement_id': ref.get('id') if ref else None,
+            })
+
         if snapshot_id:
             snapshot = self._volume().ensure_snapshot(snapshot_id)
             if snapshot.get('contract_id') != contract_id:
@@ -418,6 +425,7 @@ class RebateSettlementService:
         def precheck(row: Dict[str, Any]) -> Dict[str, Any]:
             self._ensure_declared_transition(
                 row, 'posted', '结算单状态不可过账')
+            self._assert_settlement_uniqueness(row)
             contract = self.get_contract(row['contract_id'])
             ctype = self.get_contract_type(contract)
             net = _dec(row.get('net_amount'))
@@ -551,6 +559,54 @@ class RebateSettlementService:
             raise RebateSettlementError(
                 'CONTRACT_NOT_SETTLEABLE',
                 '合同状态不可结算: {0}'.format(status))
+
+    def _assert_settlement_uniqueness(self, settlement: Dict[str, Any]) -> None:
+        """结算唯一性红线：final 仅一次、final 后禁 partial、同引用仅一个 delta。"""
+        settlement_type = settlement.get('settlement_type')
+        contract_id = settlement.get('contract_id')
+        exclude_id = settlement.get('id')
+        if settlement_type == 'final':
+            existing = self._settled_settlement(
+                contract_id, 'final', exclude_id)
+            if existing:
+                raise RebateSettlementError(
+                    'FINAL_ALREADY_SETTLED',
+                    '合同已有最终结算 {0}，最终结算只能成功一次'.format(
+                        existing.get('code') or existing.get('id')))
+        elif settlement_type == 'partial':
+            final = self._settled_settlement(contract_id, 'final', exclude_id)
+            if final:
+                raise RebateSettlementError(
+                    'FINAL_ALREADY_SETTLED',
+                    '最终结算 {0} 已过账，不允许再部分结算'.format(
+                        final.get('code') or final.get('id')))
+        elif settlement_type == 'delta':
+            reference_id = settlement.get('reference_settlement_id')
+            rows = self.ds.find(
+                SETTLEMENT_TABLE,
+                {'reference_settlement_id': reference_id}) or []
+            for row in rows:
+                if row.get('id') == exclude_id:
+                    continue
+                if (row.get('settlement_type') == 'delta'
+                        and row.get('status') in SETTLED_STATUSES):
+                    raise RebateSettlementError(
+                        'DELTA_ALREADY_SETTLED',
+                        '引用结算单已有差额结算 {0}，不允许重复差额'.format(
+                            row.get('code') or row.get('id')))
+
+    def _settled_settlement(self, contract_id: Any, settlement_type: str,
+                            exclude_id: Any = None
+                            ) -> Optional[Dict[str, Any]]:
+        ids = self._accrual().family_contract_ids(contract_id)
+        for cid in ids:
+            for row in self.ds.find(SETTLEMENT_TABLE, {'contract_id': cid}) or []:
+                if row.get('id') == exclude_id:
+                    continue
+                if (row.get('settlement_type') == settlement_type
+                        and row.get('status') in SETTLED_STATUSES):
+                    return row
+        return None
 
     def _resolve_delta_reference(self, reference_settlement_id: Any) -> Dict[str, Any]:
         if not reference_settlement_id:

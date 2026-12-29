@@ -19,6 +19,28 @@ document:
 deletion_policy:
   id: restrict
   mode: restrict
+  restrict_on:
+    - table: rebate_condition
+      foreign_key: contract_id
+      message: 该返利合同存在返利条件，请先删除条件
+    - table: rebate_eligibility
+      foreign_key: contract_id
+      message: 该返利合同存在资格记录，请先删除资格记录
+    - table: rebate_accrual
+      foreign_key: contract_id
+      message: 该返利合同存在应计记录，请先处理应计
+    - table: rebate_settlement
+      foreign_key: contract_id
+      message: 该返利合同存在结算单，请先处理结算单
+    - table: rebate_settlement_calendar
+      foreign_key: contract_id
+      message: 该返利合同存在结算日历，请先删除日历
+    - table: rebate_settlement_run
+      foreign_key: contract_id
+      message: 该返利合同存在结算运行记录，请先删除运行记录
+    - table: rebate_volume_snapshot
+      foreign_key: contract_id
+      message: 该返利合同存在业务量快照，请先删除快照
   cascade_delete: []
 
 audit:

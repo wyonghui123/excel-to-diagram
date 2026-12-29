@@ -1,4 +1,4 @@
-# -*- coding: utf-8 -*-
+﻿# -*- coding: utf-8 -*-
 """[C5 2026-11-21] 单据守卫注册表（TP-11）。
 
 背景：守卫原先写成专用拦截器（如 ``customer_consignment_guard_interceptor``），
@@ -3230,3 +3230,103 @@ from meta.core import org_guards  # noqa: E402,F401  (注册副作用)
 
 # [PTOM J0 2026-12-25] 旅程 / 旅程任务状态迁移守卫（blocking_tasks_clear / journey_active）导入即注册。
 from meta.core import journey_guards  # noqa: E402,F401  (注册副作用)
+
+# ---------------------------------------------------------------- 供应商地点（P2-04 2026-12-05）
+@register('vendor_site_binding_valid')
+def vendor_site_binding_valid(ctx: GuardContext) -> GuardResult:
+    """供应商地点绑定合法性（Spec §4.6 FR-P2-04 AC-4）。
+
+    规则：
+      1. ``valid_from <= valid_to``（valid_to 可空）；
+      2. location 必须存在且 ``location_type='supplier_site'``；
+      3. ``locations.party_id`` 必须等于关系的对手 party（``party_relations.party2_id``）；
+      4. 关系角色必须为 ``vendor``。
+    表缺失（精简夹具）时 fail-open。
+    """
+    data = ctx.effective_data
+    valid_from = str(data.get('valid_from') or '').strip()
+    valid_to = str(data.get('valid_to') or '').strip()
+    if valid_from and valid_to and valid_from > valid_to:
+        return GuardResult.fail(
+            '生效日期不得晚于失效日期（{0} > {1}）'.format(valid_from, valid_to),
+            'valid_to')
+
+    location_id = _to_int(data.get('location_id'))
+    relation_id = _to_int(data.get('party_relation_id'))
+    if not location_id or not relation_id:
+        return GuardResult.pass_()
+
+    location = _load_one(
+        ctx,
+        'SELECT id, location_type, party_id FROM locations WHERE id = ?',
+        [location_id])
+    if location is None:
+        return GuardResult.pass_()  # 夹具缺表：fail-open
+    if not location:
+        return GuardResult.fail('地点不存在', 'location_id')
+    location_type = str(location.get('location_type') or '').strip()
+    if location_type != 'supplier_site':
+        return GuardResult.fail(
+            '仅可绑定供应商地点（location_type=supplier_site，当前：{0}）'.format(
+                location_type or '未填'),
+            'location_id')
+    site_party = _to_int(location.get('party_id'))
+    if not site_party:
+        return GuardResult.fail('该地点未归属任何供应商主体', 'location_id')
+
+    relation = _load_one(
+        ctx,
+        'SELECT id, role, party2_id FROM party_relations WHERE id = ?',
+        [relation_id])
+    if relation is None:
+        return GuardResult.pass_()  # 夹具缺表：fail-open
+    if not relation:
+        return GuardResult.fail('供应商关系不存在', 'party_relation_id')
+    if str(relation.get('role') or '').strip() != 'vendor':
+        return GuardResult.fail('绑定对象必须是供应商关系（role=vendor）',
+                                'party_relation_id')
+    relation_party = _to_int(relation.get('party2_id'))
+    if relation_party and site_party != relation_party:
+        return GuardResult.fail(
+            '地点归属主体与关系对手不一致（地点 {0} / 关系 {1}）'.format(
+                site_party, relation_party),
+            'location_id')
+
+    # 唯一键 (party_relation_id, location_id)：更新自身时放行
+    existing = _load_one(
+        ctx,
+        'SELECT id FROM vendor_sites '
+        'WHERE party_relation_id = ? AND location_id = ? LIMIT 1',
+        [relation_id, location_id])
+    if existing:
+        current = _to_int(ctx.row_id) if ctx.row_id is not None else None
+        if current is None or _to_int(existing.get('id')) != current:
+            return GuardResult.fail('该供应商已绑定此地点，请勿重复绑定', 'location_id')
+    return GuardResult.pass_()
+
+
+@register('supplier_site_is_effective')
+def supplier_site_is_effective(ctx: GuardContext) -> GuardResult:
+    """下游单据 site 选择校验（P2-04，Spec §4.6 AC-3）。
+
+    单据显式选择 ``supplier_site_id`` 时要求有效状态为 ``active``；
+    未选 site 不阻断；表缺失（精简夹具）fail-open。
+    """
+    data = ctx.effective_data
+    site_id = data.get('supplier_site_id')
+    if _is_blank(site_id):
+        return GuardResult.pass_()
+    site = _load_one(
+        ctx, 'SELECT * FROM vendor_sites WHERE id = ? LIMIT 1', [site_id])
+    if site is None:
+        return GuardResult.pass_()  # 夹具缺表：fail-open
+    if not site:
+        return GuardResult.fail('供应商地点不存在', 'supplier_site_id')
+    from meta.services.vendor_site_service import VendorSiteService
+
+    effective = VendorSiteService.effective_status(site)
+    if effective != 'active':
+        return GuardResult.fail(
+            '供应商地点当前有效状态为 {0}，不允许用于新建承诺/收货'.format(effective),
+            'supplier_site_id')
+    return GuardResult.pass_()

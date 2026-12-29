@@ -13,6 +13,7 @@ from meta.core.seed_generator import render_migration
 DDL = """
 CREATE TABLE type_definitions (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
+    tenant_id INTEGER NOT NULL DEFAULT 1,
     scope_bo TEXT, level TEXT, code TEXT, name TEXT, status TEXT,
     document_category TEXT, line_category TEXT, is_default INTEGER,
     default_type_id INTEGER, number_sequence_id INTEGER,

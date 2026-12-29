@@ -82,6 +82,12 @@ class RuleProvider:
         from meta.core.doc_flow_rule_store import get_rule
         return get_rule(data_source, rule_id)
 
+    def get_scope_rule(self, data_source, rule_id: str,
+                       tenant_id: int = 0) -> Optional[dict]:
+        """按 (rule_id, tenant_id) 读取作用域规则（平台基线 tenant=0）。"""
+        from meta.core.doc_flow_rule_store import get_scope_rule
+        return get_scope_rule(data_source, rule_id, tenant_id)
+
     def upsert_doc_flow_rules(self, data_source, rules) -> int:
         """写入/更新单据流规则（DB 载体）。"""
         from meta.core.doc_flow_rule_store import upsert_rules
@@ -128,6 +134,12 @@ def set_rule_provider(provider: Optional[RuleProvider]) -> None:
 def get_doc_flow_rule(data_source, rule_id: str) -> Optional[dict]:
     """模块级便捷函数：单据流规则读取。"""
     return get_rule_provider().get_doc_flow_rule(data_source, rule_id)
+
+
+def get_scope_rule(data_source, rule_id: str,
+                   tenant_id: int = 0) -> Optional[dict]:
+    """模块级便捷函数：作用域规则读取。"""
+    return get_rule_provider().get_scope_rule(data_source, rule_id, tenant_id)
 
 
 def upsert_doc_flow_rules(data_source, rules) -> int:

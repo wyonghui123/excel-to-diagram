@@ -26,6 +26,14 @@ transition_verbs:
   - retry
   - retry_write
 
+  # ── 分配 / 跟进 / 资格（CRM 线索） ──
+  - assign
+  - start_follow
+  - qualify
+  - convert
+  - disqualify
+  - recycle
+
   # ── 审批判定 ──
   - approve
   - auto_approve
@@ -62,6 +70,13 @@ transition_verbs:
   - fail
   - mark_written
   - mark_failed
+
+  # ── 商机 / 活动（CRM） ──
+  - suspend
+  - win
+  - lose
+  - schedule
+  - reschedule
 
   # ── 收尾 / 冲销 ──
   - close
@@ -129,6 +144,28 @@ transition_verbs:
   - unblock
   - dead
   - replay
+  # ── 绩效评估引擎（evaluation_*，spec 2026-12-05 §11）──
+  - retire
+  - run
+  - score
+  - execute
+  - reset_override
+
+  # ── 供应商生命周期（party_relation，spec 2026-12-05）──
+  - approve_registration
+  - grant_temporary
+  - renew_temporary
+  - revoke_temporary
+  - resume_temporary
+  - resume_expired
+  - blacklist
+  - exit
+  - reapply
+
+  # ── 供应商品类授权（vendor_category，spec 2026-12-05）──
+  #   approve / reject / suspend / resume / reapply / create 已在上面登记；
+  #   activate / deactivate 用标准动作 id，不在此重复。
+  - revoke
 
 # 对象 id 与权限命名空间不一致的存量登记（action_ref 前缀允许取别名）：
 #   inspection / inspection_plan 的权限码沿用 quality_inspection:* / quality_plan:*，

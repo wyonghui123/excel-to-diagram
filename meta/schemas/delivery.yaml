@@ -310,6 +310,15 @@ fields:
       relation: location
       multiple: false
 
+  # [P2-04 2026-12-05] 供应商地点（薄绑定 vendor_site）
+  - id: supplier_site_id
+    name: 供应商地点
+    type: integer
+    db_column: supplier_site_id
+    nullable: true
+    semantics:
+      meaning: 供应商地点绑定（vendor_site）
+
   - id: to_party_id
     name: 接收方
     type: integer
@@ -955,6 +964,9 @@ guards:
       carrier_field: carrier_id
       name_field: carrier_name
       require_on_create: false
+  # [P2-04 2026-12-05] 供应商地点有效状态（新建收货/交货时校验，Spec §4.6 AC-3）
+  - name: supplier_site_is_effective
+    actions: [crud_create]
 
 indexes:
   - fields: [delivery_no]

@@ -17,8 +17,20 @@ def _obj(object_id):
 
 
 def test_status_block_falls_back_to_enum_values():
-    """sourcing_rule 只有 status 字段 enum_values，也应派生状态块。"""
-    block = derive_detail(_obj('sourcing_rule'))['status']
+    """无 states 时回退 status 字段的对象形态 enum_values 派生状态块。"""
+    obj = SimpleNamespace(
+        states=[],
+        document_profile=None,
+        fields=[SimpleNamespace(
+            id='status',
+            enum_values=[
+                {'value': 'draft', 'label': '草稿', 'color': 'default'},
+                {'value': 'active', 'label': '启用', 'color': 'success'},
+                {'value': 'inactive', 'label': '停用', 'color': 'info'},
+            ],
+        )],
+    )
+    block = _status_block(obj)
 
     assert block['field'] == 'status'
     assert [item['value'] for item in block['options']] == [
@@ -45,13 +57,17 @@ def test_status_block_prefers_states_catalog():
 
 
 def test_status_block_supports_scalar_enum_values():
-    """[FIX 2026-11-22] enum_values 为裸标量列表（supplier_negotiation）
-    时也应派生状态块，而不是整块退化为空。"""
-    block = derive_detail(_obj('supplier_negotiation'))['status']
+    """[FIX 2026-11-22] enum_values 为裸标量列表时也应派生状态块，
+    而不是整块退化为空。"""
+    obj = SimpleNamespace(
+        states=[],
+        document_profile=None,
+        fields=[SimpleNamespace(id='status', enum_values=['draft', 'published'])],
+    )
+    block = _status_block(obj)
 
     assert block['field'] == 'status'
-    assert [item['value'] for item in block['options']] == [
-        'draft', 'published', 'bidding_closed', 'evaluating', 'awarded', 'cancelled']
+    assert [item['value'] for item in block['options']] == ['draft', 'published']
     assert block['options'][0]['label'] == 'draft'
 
 

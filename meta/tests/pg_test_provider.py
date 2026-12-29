@@ -614,6 +614,24 @@ def _seed_pg_reference_data(schema: str) -> None:
                 pending.append(rec)
             insert_rows('number_sequences', ns_types, pending)
 
+        # 8. control_parameter_defs：按 code 补充（[P2 批 111] 历史迁移 <= 585 种下的
+        # 控制参数定义 PG 不重放，如 v558 招聘域 4 条参数；只补缺不覆盖既有定义）
+        cpd_types = col_types_of('control_parameter_defs')
+        if cpd_types:
+            cpd_ids = existing_map('control_parameter_defs', 'code', 'id')
+            next_id = max_id('control_parameter_defs') + 1
+            pending = []
+            for row in snapshot_rows('control_parameter_defs'):
+                code = row.get('code')
+                if not code or code in cpd_ids:
+                    continue
+                rec = {k: v for k, v in row.items() if k in cpd_types and k != 'id'}
+                rec['id'] = next_id
+                next_id += 1
+                cpd_ids[code] = rec['id']
+                pending.append(rec)
+            insert_rows('control_parameter_defs', cpd_types, pending)
+
         # 参考数据用显式 id 插入，需把自增序列推进到 MAX(id)+1，否则后续迁移
         # 走默认 id 插入会与已导入行主键冲突（如 v632 写 permission_set_permissions）。
         for table in (

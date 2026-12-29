@@ -40,6 +40,11 @@ defaults:
   - field: deliver_to_location_id
     from: receipt_from_order
 
+# [P2-04 2026-12-05] 供应商地点有效状态（新建收货时校验，Spec §4.6 AC-3）
+guards:
+  - name: supplier_site_is_effective
+    actions: [crud_create]
+
 field_sets:
   - id: export_min
     name: 最简导出
@@ -106,6 +111,13 @@ fields:
     name: 供应商
     type: integer
     db_column: from_party_id
+    nullable: true
+
+  # [P2-04 2026-12-05] 供应商地点（薄绑定 vendor_site）
+  - id: supplier_site_id
+    name: 供应商地点
+    type: integer
+    db_column: supplier_site_id
     nullable: true
 
   - id: supplier_delivery_no

@@ -36,9 +36,13 @@
 #      GR-Based Invoice Verification(收货基于发票校验) / SPERM(采购冻结) / LFABC(ABC 标识) 全不做；
 #      Oracle 的 TERMS_ID / TOLERANCE_ID / RETAINAGE_RATE(保留金比例) / BANK_CHARGE_BEARER /
 #      PAY_SITE_FLAG / PURCHASING_SITE_FLAG 全不做 —— 均随 D1「会计处置」与采购域挂起;
-#   ② **不建 site / site 级档案** —— Oracle supplier_site 的粒度含 PARTY_SITE_ID + PRC_BU_ID，
-#      我方无采购业务单元（PRC_BU）概念，且 site 级字段全是交易/采购控制项 ⇒ 本期只在 account 级;
-#   ③ **不建生效期** —— Oracle 供应商侧同样有 EFFECTIVE_*（与客户侧同一 TBD-14，不重复登记）;
+#   ② ~~**不建 site / site 级档案**~~ [P2-04 修订 2026-12-05] 更正为：**不建第二套 site 主数据**。
+#      site 身份/地址/编码继续由 `locations(location_type='supplier_site')` 承载（`party_id` 归属供应商、
+#      编码 `VS-<供应商编码>-<序号>`）；P2-04 只新增薄绑定 `vendor_site(party_relation_id, location_id)`
+#      承载档案属性与生效期，不复刻地址/编码（详见 spec 2026-12-05 §4.6）。因此仍不在 account 级建 site 明细。
+#   ③ ~~**不建生效期**~~ [P2-04 修订 2026-12-05] 更正为：**生效期不在本对象**。Oracle 供应商侧的
+#      EFFECTIVE_* 落在 `vendor_site.valid_from/valid_to`（绑定层），account 级不建生效期；
+#      与客户侧 TBD-14 的差异见 spec §4.6。;
 #   ④ ~~**不建 status**（同 D4：无生效期则启停无意义，且与 party_relation.internal_mark 重叠）~~;
 #      [生命周期 2026-10-07 修订注] 与 customer_account ④ 同口径：停用语义已落关系层
 #      （party_relation.status，两态瞬时开关 §5.4/D4），account 属其后 1:1 明细面，不重复建 status。
@@ -70,10 +74,48 @@ semantics:
 
 deletion_policy:
   # S19: 主数据禁止物理删除
-  # restrict_on 留空：vendor_account 当前零引用方（relation_id 是本对象向外的引用，不是入向引用）
+  # [2026-12-05 修正] 原注释「零引用方」错误：relation_id 是本对象向外的引用，
+  #   但本对象被 12 张业务表入向引用（采购订单/合同/发票/寻源/寄售/收货等）。
+  #   逐表声明 restrict_on，有引用时删除被拒（Spec FR-P0-09）。
   id: restrict
   mode: restrict
-  restrict_on: []
+  restrict_on:
+    - table: purchase_orders
+      foreign_key: supplier_account_id
+      message: 该供应商档案仍被采购订单引用，请先处理相关订单后再删除
+    - table: purchase_contracts
+      foreign_key: supplier_account_id
+      message: 该供应商档案仍被采购合同引用，请先处理相关合同后再删除
+    - table: vendor_invoices
+      foreign_key: supplier_account_id
+      message: 该供应商档案仍被供应商发票引用，请先处理相关发票后再删除
+    - table: supplier_negotiation_suppliers
+      foreign_key: vendor_account_id
+      message: 该供应商档案仍被寻源邀请引用，请先处理相关寻源单后再删除
+    - table: consignment_settlements
+      foreign_key: supplier_account_id
+      message: 该供应商档案仍被寄售结算单引用，请先处理相关结算后再删除
+    - table: consignment_consumptions
+      foreign_key: supplier_account_id
+      message: 该供应商档案仍被寄售消耗记录引用，请先处理相关记录后再删除
+    - table: deliveries
+      foreign_key: supplier_account_id
+      message: 该供应商档案仍被采购收货单引用，请先处理相关收货后再删除
+    - table: receipts
+      foreign_key: supplier_account_id
+      message: 该供应商档案仍被收货单引用，请先处理相关收货后再删除
+    - table: sourcing_rule_lines
+      foreign_key: supplier_account_id
+      message: 该供应商档案仍被寻源规则引用，请先调整相关规则后再删除
+    - table: supplier_responses
+      foreign_key: supplier_account_id
+      message: 该供应商档案仍被供应商响应引用，请先处理相关响应后再删除
+    - table: employees
+      foreign_key: supplier_account_id
+      message: 该供应商档案仍被员工引用，请先解除关联后再删除
+    - table: equipment
+      foreign_key: supplier_account_id
+      message: 该供应商档案仍被设备引用，请先解除关联后再删除
   cascade_delete: []
 
 audit:
@@ -479,6 +521,56 @@ fields:
       widget: number
       clearable: true
 
+  # [供应商分类与品类 P0 2026-12-05] 供应商类型 = 分类轴（存储），不是分级。
+  #   无默认值：旧行 NULL = 未分类；不得用默认值掩盖「尚未分类」事实。
+  - id: supplier_type
+    name: 供应商类型
+    type: string
+    db_column: supplier_type
+    nullable: true
+    max_length: 32
+    description: 供应商主体性质（制造商/贸易商/代理商/服务商/个人）；空 = 未分类
+    enum_values:
+      - value: manufacturer
+        label: 制造商
+        color: primary
+        category: manufacturer
+        description: 生产制造型企业
+      - value: trader
+        label: 贸易商
+        color: info
+        category: trader
+        description: 贸易/分销型企业
+      - value: agent
+        label: 代理商
+        color: info
+        category: agent
+        description: 代理/经纪型企业
+      - value: service_provider
+        label: 服务商
+        color: warning
+        category: service_provider
+        description: 服务提供型企业
+      - value: individual
+        label: 个人
+        color: info
+        category: individual
+        description: 个人供应商
+    value_help:
+      source:
+        type: enum
+        enum_type_id: supplier_type
+        sort_by: sort_order
+    semantics:
+      meaning: 供应商类型（分类轴）
+      filterable: true
+      filter_type: enum
+      filter_label: 供应商类型
+      filter_scope: local
+    ui:
+      widget: select
+      clearable: true
+
   - id: created_at
     name: 创建时间
     type: datetime
@@ -612,6 +704,21 @@ guards:
 # ============================================
 ui_view_config:
   skip_auto_menu: true
+  # [供应商分类与品类 P0 2026-12-05] 供应商档案详情页的 ASL 子表。
+  #   vendor_category 的 FK 是 vendor_relation_id（指向 party_relation），
+  #   而父对象 id 是 vendor_account.id；W2 由 AssociationSection 按 parent_key_field 过滤。
+  #   vendor_account.id ≠ party_relation.id ⇒ 过滤值必须取父记录的 relation_id
+  #   （parent_value_field），不能用父对象 id。
+  child_sections:
+    - child_object: vendor_category
+      title: 品类授权
+      display: tab
+      useMetaList: true
+      enableDetail: false
+      enableAutoCrud: false
+      pageSize: 20
+      parent_key_field: vendor_relation_id
+      parent_value_field: relation_id
   list:
     detail_mode: drawer
     title: 供应商档案
@@ -640,7 +747,7 @@ ui_view_config:
     sections:
       - title: 基本信息
         columns:
-          - fields: [name]
+          - fields: [name, supplier_type]
       - title: 税务
         columns:
           - fields: [tax_classification_id, default_payment_term_id]
@@ -653,6 +760,7 @@ ui_view_config:
         type: fieldGroup
         fields:
           - name
+          - supplier_type
           - tax_classification_id
           - default_payment_term_id
           - description

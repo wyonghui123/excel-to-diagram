@@ -352,6 +352,8 @@ _COUNTED = set()  # 进程内去重（controller 独占，替代原 .counted 文
 # session.testscollected。用 _SESSION 记住 session 以便在首个 report 时兜底。
 _SESSION = None
 _PROGRESS_TOTAL_SEEDED = False
+# [AIE-06 2026-12-27] sessionfinish 记录的退出码，供 unconfigure 判断是否需要做泄漏诊断
+_SESSION_EXITSTATUS = None
 
 # [TEST-EFF P0-3] 进度计数先在内存累加，0.5s 时间窗才落盘一次。
 # 旧实现每条 report 都走 文件锁 + 读整份 JSON + 原子写，1.5 万用例 =
@@ -603,8 +605,14 @@ def _persist_durations():
     """
     if os.environ.get('TEST_DURATIONS_NO_WRITE') == '1':
         return
+    # [AIE-06 2026-12-27] 仅 TEST_PERSIST_DURATIONS=1 或经 test.py 入口(TEST_ENTRY=1)时落盘；
+    # 直接跑 pytest 的会话不再同步写耗时画像。
+    if not (os.environ.get('TEST_PERSIST_DURATIONS') == '1'
+            or os.environ.get('TEST_ENTRY') == '1'):
+        return
     if not _FILE_DURATIONS:
         return
+    _phase_log('persist_durations:start')
     project_root = os.path.dirname(os.path.dirname(os.path.dirname(
         os.path.abspath(__file__))))
     path = Path(project_root) / 'test_temp' / 'test_durations.json'
@@ -633,6 +641,8 @@ def _persist_durations():
         tmp.replace(path)
     except Exception:
         pass
+    finally:
+        _phase_log('persist_durations:done')
 
 
 def _setup_strict_mode():
@@ -1077,6 +1087,7 @@ def pytest_configure(config):
     import tempfile
     import sys
 
+    _phase_log('pytest_configure:start')
     if not os.environ.get("TEST_ENTRY"):
         _block_unguarded_entry()
 
@@ -1160,6 +1171,7 @@ def pytest_configure(config):
     logging.getLogger('meta.services').setLevel(logging.WARNING)
     logging.getLogger('meta.api').setLevel(logging.WARNING)
     logging.getLogger('werkzeug').setLevel(logging.ERROR)
+    _phase_log('pytest_configure:done')
 
 
 _AUDIT_UNION_VIEW_CHECKED = False
@@ -1390,7 +1402,9 @@ def pytest_runtest_logreport(report):
 
 
 def pytest_sessionfinish(session, exitstatus):
-    _phase_log("sessionfinish(pytest 会话结束)")
+    global _SESSION_EXITSTATUS
+    _SESSION_EXITSTATUS = exitstatus
+    _phase_log("sessionfinish(pytest 会话结束) exitstatus=%s" % exitstatus)
     # [QUARANTINE] --quarantine 复跑里已通过 = 该红点可能已修复, 提示从清单移除
     if _QUARANTINE_RECOVERED:
         print('[QUARANTINE] %d 条隔离用例本轮已通过, 可从 meta/tests/quarantine.json 删除:'
@@ -1402,6 +1416,7 @@ def pytest_sessionfinish(session, exitstatus):
     if not _IS_XDIST_WORKER:
         # [TEST-EFF P0-3] 终态前强制刷新未落盘的计数，避免最后几条 report 丢失
         _flush_progress_updates(force=True)
+        _phase_log("sessionfinish:progress_flushed")
         progress = _read_progress()
         if progress:
             progress_info = progress.get("progress", {})
@@ -1411,8 +1426,10 @@ def pytest_sessionfinish(session, exitstatus):
             _write_live_dashboard_from_hook(
                 "completed", progress_info, elapsed, message=msg
             )
+        _phase_log("sessionfinish:progress_completed")
         # [TEST-EFF P0-1] 落盘本会话文件耗时画像（仅经 test.py 入口时有效）
         _persist_durations()
+    _phase_log("sessionfinish:done")
 
     # [TEST-EFF P1-4] 不在 sessionfinish 清理 worker_db：此时数据源/连接池仍开着，
     # os.remove 必然 WinError 32（旧实现靠"删不掉就算了"掩盖）。统一挪到
@@ -1442,15 +1459,19 @@ def _cleanup_worker_dbs():
     worker_dbs = glob.glob(os.path.join(_test_temp_dir, "worker_*.db"))
     for worker_db in worker_dbs:
         try:
-            # 先执行 WAL checkpoint
-            conn = sqlite3.connect(worker_db, timeout=5)
-            conn.execute("PRAGMA wal_checkpoint(TRUNCATE)")
-            conn.close()
+            wal_path = worker_db + "-wal"
+            shm_path = worker_db + "-shm"
+            # [AIE-06 2026-12-27] 仅当存在 -wal 时才 checkpoint（无 -wal 说明
+            # 已正常落盘，跳过 sqlite 连接可省去每个 worker_db 的打开/关闭开销）
+            if os.path.exists(wal_path):
+                conn = sqlite3.connect(worker_db, timeout=5)
+                try:
+                    conn.execute("PRAGMA wal_checkpoint(TRUNCATE)")
+                finally:
+                    conn.close()
 
             # 删除 worker_db 及其关联文件
             os.remove(worker_db)
-            wal_path = worker_db + "-wal"
-            shm_path = worker_db + "-shm"
             if os.path.exists(wal_path):
                 os.remove(wal_path)
             if os.path.exists(shm_path):
@@ -1493,7 +1514,14 @@ def _shutdown_test_resources():
 
 
 def _report_leaked_threads():
-    """[TEST-EFF P0-3] 只诊断不阻塞：daemon 线程不 join，非 daemon 线程有限 join。"""
+    """[TEST-EFF P0-3] 只诊断不阻塞：daemon 线程不 join，非 daemon 线程有限 join。
+
+    [AIE-06 2026-12-27] 默认关闭（仅 TEST_LEAK_CHECK=1 或本轮有失败时执行），
+    非 daemon 线程总等待上限 2s（原实现每个线程 1s 无上限）。
+    """
+    if (os.environ.get('TEST_LEAK_CHECK') != '1'
+            and _SESSION_EXITSTATUS in (0, None)):
+        return
     import threading
     me = threading.current_thread()
     leaked = [t for t in threading.enumerate()
@@ -1511,9 +1539,13 @@ def _report_leaked_threads():
             if frame is not None:
                 logger.warning("[TEST-EFF] thread %s stack:\n%s", t.name,
                                ''.join(traceback.format_stack(frame)[-8:]))
+    deadline = time.time() + 2.0
     for t in leaked:
         if not t.daemon:
-            t.join(timeout=1.0)
+            remaining = deadline - time.time()
+            if remaining <= 0:
+                break
+            t.join(timeout=min(1.0, remaining))
 
 
 def pytest_unconfigure(config):
@@ -1521,15 +1553,35 @@ def pytest_unconfigure(config):
 
     确保所有资源被正确释放。
     """
+    _phase_log("unconfigure:start")
     _shutdown_test_resources()
     _phase_log("unconfigure:shutdown_test_resources")
     _report_leaked_threads()
+    _phase_log("unconfigure:report_leaked_threads")
     _cleanup_worker_dbs()
-    _phase_log("unconfigure:leaks+worker_db清理")
+    _phase_log("unconfigure:cleanup_worker_dbs")
     _arm_exit_probe()
 
 # 确保 admin 用户状态为 active 且密码正确（防止 rate limiter 锁定）
 # 优化：改为 session 级别，只在测试会话开始时执行一次，节省约 4.5 分钟
+def _admin_password_matches(stored_hash, password) -> bool:
+    """[AIE-06 2026-12-27] 校验 PBKDF2 口令 hash 是否已匹配目标口令（不写库）。"""
+    try:
+        if not stored_hash or not stored_hash.startswith('PBKDF2$'):
+            return False
+        parts = stored_hash.split('$')
+        if len(parts) != 4:
+            return False
+        iterations = int(parts[1])
+        salt = parts[2]
+        computed = hashlib.pbkdf2_hmac(
+            'sha256', password.encode('utf-8'), salt.encode('utf-8'),
+            iterations).hex()
+        return secrets.compare_digest(computed, parts[3])
+    except Exception:
+        return False
+
+
 @pytest.fixture(autouse=True, scope="session")
 def reset_admin_user():
     import hashlib
@@ -1552,7 +1604,12 @@ def reset_admin_user():
     try:
         conn = sqlite3.connect(db_path)
         cursor = conn.cursor()
-        
+
+        # [AIE-06 2026-12-27] 先查已有列，仅对缺失列执行 ALTER（原实现每次会话
+        # 都对 5 个列各发一次注定失败的 ALTER + commit）。
+        cursor.execute("PRAGMA table_info(users)")
+        existing_cols = {r[1] for r in cursor.fetchall()}
+
         # [FIX 2026-06-09] 添加用户偏好字段（支持 test_date_format_api.py）
         preference_columns = [
             ('locale', "VARCHAR(20) DEFAULT 'zh-CN'"),
@@ -1562,40 +1619,49 @@ def reset_admin_user():
             ('hour_cycle', "INTEGER DEFAULT 24"),
         ]
         for col_name, col_def in preference_columns:
+            if col_name in existing_cols:
+                continue
             try:
                 cursor.execute(f"ALTER TABLE users ADD COLUMN {col_name} {col_def}")
                 conn.commit()
             except sqlite3.OperationalError as e:
                 if 'duplicate column' not in str(e).lower():
                     pass  # 列已存在，忽略
-        
+
         cursor.execute("SELECT password_hash, status FROM users WHERE username = 'admin'")
         row = cursor.fetchone()
         if row:
-            _original_hash = row[0]
-            _original_status = row[1]
+            # [AIE-06 2026-12-27] 仅当状态/口令 hash 与目标不一致时才写库；
+            # 已一致（常见情况）直接跳过 UPDATE 与 teardown 回滚。
+            if row[1] == 'active' and _admin_password_matches(row[0], 'admin123'):
+                pass
+            else:
+                _original_hash = row[0]
+                _original_status = row[1]
 
-            password = 'admin123'
-            iterations = 100000
-            salt = secrets.token_hex(16)
-            computed = hashlib.pbkdf2_hmac('sha256', password.encode('utf-8'), salt.encode('utf-8'), iterations).hex()
-            password_hash = 'PBKDF2$' + str(iterations) + '$' + salt + '$' + computed
+                password = 'admin123'
+                iterations = 100000
+                salt = secrets.token_hex(16)
+                computed = hashlib.pbkdf2_hmac('sha256', password.encode('utf-8'), salt.encode('utf-8'), iterations).hex()
+                password_hash = 'PBKDF2$' + str(iterations) + '$' + salt + '$' + computed
 
-            cursor.execute("UPDATE users SET status = 'active', password_hash = ?, locale = 'zh-CN', timezone = 'Asia/Shanghai', date_style = 'medium', time_style = 'short', hour_cycle = 24 WHERE username = 'admin'", (password_hash,))
-            conn.commit()
+                cursor.execute("UPDATE users SET status = 'active', password_hash = ?, locale = 'zh-CN', timezone = 'Asia/Shanghai', date_style = 'medium', time_style = 'short', hour_cycle = 24 WHERE username = 'admin'", (password_hash,))
+                conn.commit()
     except Exception:
         pass
 
     yield
 
-    if conn and _original_hash is not None:
+    if conn:
         try:
-            cursor = conn.cursor()
-            cursor.execute("UPDATE users SET status = ?, password_hash = ? WHERE username = 'admin'",
-                           (_original_status, _original_hash))
-            conn.commit()
-            conn.close()
+            if _original_hash is not None:
+                cursor = conn.cursor()
+                cursor.execute("UPDATE users SET status = ?, password_hash = ? WHERE username = 'admin'",
+                               (_original_status, _original_hash))
+                conn.commit()
         except Exception:
+            pass
+        finally:
             try:
                 conn.close()
             except Exception:

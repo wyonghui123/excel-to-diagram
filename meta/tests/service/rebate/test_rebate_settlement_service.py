@@ -938,3 +938,137 @@ def test_tax_split_residual_lands_on_last_line(ds, service):
                     {'settlement_id': settlement['id']})
     assert len(lines) == 2
     assert _d(row['tax_amount']) == sum(_d(l['tax_amount']) for l in lines)
+
+
+# ------------------------------------------------------------------ 唯一性红线
+def test_final_settlement_only_settles_once(ds, service):
+    contract_id = _ready_contract(ds)
+    _seed_invoice(ds, 'INV-1', '2026-01-10', 1000)
+    RebateAccrualService(ds).accrue(contract_id, as_of='2026-01-20')
+
+    first = service.create_settlement(
+        contract_id, 'final', '2026-01-01', '2026-01-31')
+    service.calculate(first['id'])
+    service.post(first['id'])
+
+    with pytest.raises(RebateSettlementError) as error:
+        service.create_settlement(
+            contract_id, 'final', '2026-02-01', '2026-02-28')
+    assert error.value.code == 'FINAL_ALREADY_SETTLED'
+
+
+def test_final_settlement_blocks_partial_posting(ds, service):
+    contract_id = _ready_contract(ds)
+    _seed_invoice(ds, 'INV-1', '2026-01-10', 1000)
+    RebateAccrualService(ds).accrue(contract_id, as_of='2026-01-20')
+
+    final = service.create_settlement(
+        contract_id, 'final', '2026-01-01', '2026-01-31')
+    service.calculate(final['id'])
+    service.post(final['id'])
+
+    partial = service.create_settlement(
+        contract_id, 'partial', '2026-01-01', '2026-01-31')
+    service.calculate(partial['id'])
+    with pytest.raises(RebateSettlementError) as error:
+        service.post(partial['id'])
+    assert error.value.code == 'FINAL_ALREADY_SETTLED'
+
+
+def test_delta_settlement_single_post_per_reference(ds, service):
+    contract_id = _ready_contract(ds)
+    _seed_invoice(ds, 'INV-1', '2026-01-10', 1000)
+    RebateAccrualService(ds).accrue(contract_id, as_of='2026-01-20')
+
+    base = service.create_settlement(
+        contract_id, 'final', '2026-01-01', '2026-01-31')
+    service.calculate(base['id'])
+    service.post(base['id'])
+
+    delta = service.create_settlement(
+        contract_id, 'delta', reference_settlement_id=base['id'])
+    service.calculate(delta['id'])
+    service.post(delta['id'])
+    assert service.get_settlement(delta['id'])['status'] in ('posted', 'closed')
+
+    with pytest.raises(RebateSettlementError) as error:
+        service.create_settlement(
+            contract_id, 'delta', reference_settlement_id=base['id'])
+    assert error.value.code == 'DELTA_ALREADY_SETTLED'
+
+
+# ------------------------------------------------------------------ 借项方向
+def test_supplier_debit_memo_for_negative_net_settlement(ds):
+    from meta.services.rebate_fulfillment import SupplierCreditMemoIssuer
+
+    _seed_supplier_master(ds)
+    ds.insert('type_definitions', {
+        'code': 'VENDOR_DEBIT_MEMO',
+        'name': '采购借项凭证',
+        'scope_bo': 'vendor_invoice',
+        'level': 'header',
+        'document_category': 'debit_memo',
+        'direction': 1,
+        'status': 'active',
+    })
+    contract_id = _ready_contract(ds, direction='supplier', partner_id=2001)
+    _seed_vendor_invoice(ds, 'PZ-1', '2026-01-10', 1000)
+    service = RebateSettlementService(ds)
+    settlement = service.create_settlement(
+        contract_id, 'partial', '2026-01-01', '2026-01-31')
+    service.calculate(settlement['id'])
+    settlement = service.get_settlement(settlement['id'])
+    settlement['net_amount'] = -_d(settlement['net_amount'])
+
+    doc_id = SupplierCreditMemoIssuer(ds)(settlement)
+    memo = ds.find_by_id('vendor_invoices', doc_id)
+    assert memo['document_category'] == 'debit_memo'
+    assert memo['direction'] == 1
+    assert _d(memo['net_amount']) > 0
+    assert _d(memo['net_amount']) == _line_total(ds, settlement['id'])
+
+
+def test_customer_issuer_uses_debit_memo_for_negative_net(monkeypatch):
+    from meta.services.customer_invoice_service import CustomerInvoiceService
+    from meta.services.rebate_fulfillment import CustomerCreditNoteIssuer
+
+    calls = {}
+
+    def _fake_debit(self, payload):
+        calls['debit'] = payload
+        return {'id': 9001}
+
+    def _fake_credit(self, payload):
+        calls['credit'] = payload
+        return {'id': 9002}
+
+    monkeypatch.setattr(CustomerInvoiceService, 'create_debit_memo', _fake_debit)
+    monkeypatch.setattr(
+        CustomerInvoiceService, 'create_credit_on_account', _fake_credit)
+
+    class _StubDS:
+        def find_by_id(self, table, key):
+            if table == 'rebate_contract':
+                return {'direction': 'customer', 'partner_id': 10,
+                        'org_id': 1, 'currency': 'CNY', 'tax_code_id': 5}
+            if table == 'items':
+                return {'base_uom': 7}
+            return None
+
+        def find(self, table, filters):
+            if table == 'rebate_settlement_line':
+                return [{'line_no': 1, 'item_id': 1, 'tax_code_id': 5,
+                         'volume_qty': 1, 'amount': 100,
+                         'tax_rate_percent': 13}]
+            if table == 'currencies':
+                return [{'id': 1, 'code': 'CNY'}]
+            return []
+
+    settlement = {
+        'id': 1, 'code': 'RB-1', 'contract_id': 10,
+        'net_amount': -100, 'currency': 'CNY', 'period_to': '2026-01-31',
+    }
+    result = CustomerCreditNoteIssuer(_StubDS())(settlement)
+    assert result == 9001
+    assert 'credit' not in calls
+    assert calls['debit']['lines'][0]['unit_price'] == '100.000000'

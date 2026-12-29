@@ -319,6 +319,22 @@ def register_domain_interceptors(bo_framework=None) -> None:
         # [MD-IDR 2026-12-22] 账户 relation_id 守卫改由 customer_account/vendor_account
         #   YAML guards（relation_target_exists + role_constraint）声明，由
         #   DeclarativeGuardInterceptor 统一执行；不再注册对象专属拦截器 wiring。
+        # [供应商生命周期 P0 2026-12-05] 阶段 / 投影写保护（P46）：
+        #   lifecycle_stage + 审计字段仅动作可写；customer 恒 NULL；
+        #   新建 vendor 关系不得直落 blacklisted/exited。
+        from meta.services.supplier_lifecycle_guard_interceptor import SupplierLifecycleGuardInterceptor
+        bo_framework.register_interceptor(SupplierLifecycleGuardInterceptor())
+        # [供应商品类 2026-12-05] 品类树写保护（P46）+ path 派生：
+        #   code 不可变 / status 仅动作可写 / 成环与深度校验 / 父变更重建子树。
+        from meta.services.supplier_category_guard_interceptor import SupplierCategoryGuardInterceptor
+        bo_framework.register_interceptor(SupplierCategoryGuardInterceptor())
+        from meta.services.supplier_category_service import SupplierCategoryService
+        ComputedFieldHandler.register_hook(
+            'supplier_category', SupplierCategoryService.derive_path)
+        # [供应商品类 W2 2026-12-05] ASL 写保护（P46）：
+        #   status/有效期/审批人仅动作可写；创建走统一校验；删除限未生效态。
+        from meta.services.vendor_category_guard_interceptor import VendorCategoryGuardInterceptor
+        bo_framework.register_interceptor(VendorCategoryGuardInterceptor())
         # [internal_mark 派生 2026-10-22] 落 ComputedFieldHandler：
         #   覆盖 bo_api / manage_api / Excel 导入三条写路径。
         from meta.services.party_relation_guard_service import derive_internal_mark_hook
@@ -331,6 +347,14 @@ def register_domain_interceptors(bo_framework=None) -> None:
     from meta.services.piece_rate_service import derive_on_create_hook
     ComputedFieldHandler.register_create_hook(
         'piece_rate_record', derive_on_create_hook)
+    # [CRM P0 2026-12-04] 客户经营守卫（P62）：主联系人唯一 / 商机阶段与终态 /
+    #   商机行金额重算 / 活动关联与时间。对象级短路，非 CRM 对象零开销。
+    from meta.services.crm_guard_interceptors import register_crm_guard_interceptors
+    register_crm_guard_interceptors(bo_framework)
+    # [REBATE 2026-12-05] 返利单据守卫（P62）：posted/closed/reversed 只读；
+    #   审批状态与单据状态仅动作端点可改。
+    from meta.services.rebate_guard_interceptors import register_rebate_guard_interceptors
+    register_rebate_guard_interceptors(bo_framework)
 
     _REGISTERED_FRAMEWORKS.add(bo_framework)
 

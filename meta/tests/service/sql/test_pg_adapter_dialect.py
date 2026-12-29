@@ -324,6 +324,28 @@ def test_pg_tenant_transaction_sets_guc_and_reuses_clean_conn():
     assert not adapter.in_transaction
 
 
+def test_pg_bool_rewrite_uses_table_level_column_types(monkeypatch):
+    """[P2 批 115] 同名 boolean 列按 SQL 引用表判定，不被其他表的 INTEGER 同名列屏蔽。"""
+    adapter = PostgreSQLAdapter()
+    # 全局集合仅含 enabled：is_active 因 print_bindings.is_active 为 INTEGER 被整体剔除
+    adapter._schema_meta_cache = {"_bool_col_names": {"enabled"}}
+    table_types = {
+        "menus": {"is_active": "BOOLEAN", "enabled": "BOOLEAN"},
+        "print_bindings": {"is_active": "INTEGER"},
+    }
+    monkeypatch.setattr(
+        adapter, "_pg_table_types", lambda table: table_types.get(table, {}))
+
+    # menus.is_active 是 BOOLEAN → 允许改写
+    assert adapter._rewrite_pg_bool_compare(
+        "SELECT * FROM menus WHERE is_active = 1"
+    ) == "SELECT * FROM menus WHERE is_active = TRUE"
+    # print_bindings.is_active 是 INTEGER → 保持原样
+    assert adapter._rewrite_pg_bool_compare(
+        "SELECT * FROM print_bindings WHERE is_active = 1"
+    ) == "SELECT * FROM print_bindings WHERE is_active = 1"
+
+
 def test_pg_tenant_transaction_rolls_back_on_error():
     conn = _FakeConn()
     pool = _FakePool(conn)

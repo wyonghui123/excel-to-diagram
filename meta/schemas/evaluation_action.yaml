@@ -1,0 +1,381 @@
+# 评估动作（事务对象）— 通用绩效评估引擎（spec 2026-12-05 §4.8 / §10）
+# 定位：评估结果驱动的业务动作建议与执行记录（挂起供应商、冻结信用、调整额度等）。
+# SSOT：动作只经域服务执行；执行前后快照与幂等键必须落库，保证可追溯与可重放。
+# 多态目标改为强类型可空外键：supplier_relation_id / vendor_category_id /
+# customer_relation_id / item_id，恰好一个非空由服务层校验。
+id: evaluation_action
+name: 评估动作
+table_name: evaluation_actions
+description: 评估结果驱动的业务动作（建议、审批、执行与回滚留痕）
+display_name_field: id
+object_type: entity
+bo_category: transactional
+bo_sub_category: document
+tenancy: tenant
+aspects: [audit_aspect]
+
+semantics:
+  category: business_object
+  sub_category: document
+  meaning: 评估动作
+  aliases:
+    - 评估动作
+    - EvaluationAction
+
+org_scope:
+  mode: global
+
+deletion_policy:
+  id: restrict
+  mode: restrict
+  cascade_delete: []
+
+audit:
+  enabled: true
+  create:
+    enabled: true
+    fields: all
+  update:
+    enabled: true
+    fields: changed_only
+    exclude: [id, created_at, updated_at]
+  delete:
+    enabled: true
+    fields: business_only
+    exclude: [id, created_at, updated_at]
+
+states:
+  - {code: suggested, label: 已建议, category: initial, seq: 1}
+  - {code: approved,  label: 已审批, seq: 2}
+  - {code: executed,  label: 已执行, seq: 3}
+  - {code: failed,    label: 执行失败, seq: 4}
+  - {code: rejected,  label: 已驳回, category: terminal, seq: 5}
+  - {code: expired,   label: 已失效, category: terminal, seq: 6}
+
+transitions:
+  - {action: approve, from: [suggested], to: approved, permission: "evaluation_action:approve"}
+  - {action: execute, from: [approved],  to: executed, permission: "evaluation_action:execute"}
+  - {action: fail,    from: [approved],  to: failed,   permission: "evaluation_action:fail"}
+  - {action: reject,  from: [suggested], to: rejected, permission: "evaluation_action:reject"}
+  - {action: expire,  from: [suggested, approved], to: expired, permission: "evaluation_action:expire"}
+
+alternative_keys:
+  - {id: idempotency_key, fields: [idempotency_key], unique: true, lookup: true}
+
+indexes:
+  - {name: idx_eval_action_result_status, fields: [result_id, status]}
+  - {name: idx_eval_action_supplier, fields: [supplier_relation_id]}
+  - {name: idx_eval_action_customer, fields: [customer_relation_id]}
+  - {name: idx_eval_action_item, fields: [item_id]}
+
+fields:
+  - id: id
+    name: ID
+    type: integer
+    db_column: id
+    required: true
+    unique: true
+    description: 技术主键
+    semantics:
+      meaning: 自增主键
+      primary_key: true
+      readonly_always: true
+    ui:
+      visible: false
+      editable: false
+
+  - id: result_id
+    name: 评估结果
+    type: integer
+    db_column: result_id
+    required: true
+    description: 触发动作的评估结果
+    semantics:
+      meaning: 评估结果引用
+    ui:
+      widget: input
+
+  - id: action_code
+    name: 动作编码
+    type: string
+    db_column: action_code
+    required: true
+    max_length: 50
+    description: 动作目录编码（suspend / set_abc / credit_hold 等）
+    semantics:
+      meaning: 动作编码
+      filterable: true
+      filter_type: enum
+    ui:
+      widget: input
+
+  - id: target_type
+    name: 目标类型
+    type: string
+    db_column: target_type
+    required: true
+    max_length: 20
+    description: 动作作用于供应商 / 客户 / 物料
+    enum_values:
+      - {value: supplier, label: 供应商, color: primary, is_initial: true}
+      - {value: customer, label: 客户, color: warning}
+      - {value: item,     label: 物料, color: info}
+    value_help:
+      source:
+        type: enum
+        enum_type_id: evaluation_object_type
+    semantics:
+      meaning: 动作目标类型
+      filterable: true
+      filter_type: enum
+    ui:
+      widget: select
+      readonly: true
+
+  - id: supplier_relation_id
+    name: 供应商关系
+    type: integer
+    db_column: supplier_relation_id
+    nullable: true
+    description: 供应商关系（ASL）ID；与客户、物料四选一
+    semantics:
+      meaning: 供应商关系引用
+    ui:
+      widget: input
+
+  - id: vendor_category_id
+    name: 供应商授权
+    type: integer
+    db_column: vendor_category_id
+    nullable: true
+    description: 供应商授权（ASL 行）ID；撤销授权等动作必填
+    semantics:
+      meaning: 供应商授权引用
+    ui:
+      widget: input
+
+  - id: customer_relation_id
+    name: 客户关系
+    type: integer
+    db_column: customer_relation_id
+    nullable: true
+    description: 客户关系 ID；与供应商、物料四选一
+    semantics:
+      meaning: 客户关系引用
+    ui:
+      widget: input
+
+  - id: item_id
+    name: 物料
+    type: integer
+    db_column: item_id
+    nullable: true
+    description: 物料 ID；与供应商、客户四选一
+    semantics:
+      meaning: 物料引用
+    ui:
+      widget: input
+
+  - id: payload
+    name: 动作参数
+    type: json
+    db_column: payload
+    nullable: true
+    description: 动作入参（目标值、原因、生效时间等）
+    semantics:
+      meaning: 动作参数
+    ui:
+      widget: textarea
+      rows: 4
+
+  - id: mode
+    name: 动作模式
+    type: string
+    db_column: mode
+    required: true
+    max_length: 20
+    default: recommend
+    description: 建议类 / 阻断类（阻断类必须审批）
+    enum_values:
+      - {value: recommend, label: 建议, color: info,    is_initial: true}
+      - {value: blocking,  label: 阻断, color: danger}
+    value_help:
+      source:
+        type: enum
+        enum_type_id: evaluation_action_mode
+    semantics:
+      meaning: 动作模式
+      filterable: true
+      filter_type: enum
+    ui:
+      widget: select
+      readonly: true
+
+  - id: status
+    name: 状态
+    type: string
+    db_column: status
+    required: true
+    max_length: 20
+    default: suggested
+    description: 状态（suggested / approved / executed / failed / rejected / expired）
+    enum_values:
+      - {value: suggested, label: 已建议,   color: info,    category: active, is_initial: true}
+      - {value: approved,  label: 已审批,   color: primary, category: active}
+      - {value: executed,  label: 已执行,   color: success, category: inactive}
+      - {value: failed,    label: 执行失败, color: danger,  category: inactive}
+      - {value: rejected,  label: 已驳回,   color: info,    category: inactive}
+      - {value: expired,   label: 已失效,   color: info,    category: inactive}
+    value_help:
+      source:
+        type: enum
+        enum_type_id: evaluation_action_status
+    semantics:
+      meaning: 动作状态
+      filterable: true
+      filter_type: enum
+    ui:
+      widget: select
+      readonly: true
+
+  - id: idempotency_key
+    name: 幂等键
+    type: string
+    db_column: idempotency_key
+    required: true
+    unique: true
+    max_length: 100
+    description: 动作幂等键（结果+动作+目标+载荷哈希），防止重复执行
+    semantics:
+      meaning: 幂等键
+      immutable: true
+      readonly: true
+    ui:
+      widget: input
+      readonly: true
+
+  - id: executed_by
+    name: 执行人
+    type: integer
+    db_column: executed_by
+    nullable: true
+    description: 动作执行人
+    semantics:
+      meaning: 执行人
+      readonly: true
+    ui:
+      widget: input
+      readonly: true
+
+  - id: executed_at
+    name: 执行时间
+    type: datetime
+    db_column: executed_at
+    nullable: true
+    description: 动作执行时间
+    semantics:
+      meaning: 执行时间
+      readonly: true
+    ui:
+      widget: datetime
+      readonly: true
+
+  - id: before_snapshot
+    name: 执行前快照
+    type: json
+    db_column: before_snapshot
+    nullable: true
+    description: 执行前目标对象关键字段快照（回滚依据）
+    semantics:
+      meaning: 执行前快照
+      readonly: true
+    ui:
+      widget: textarea
+      readonly: true
+
+  - id: after_snapshot
+    name: 执行后快照
+    type: json
+    db_column: after_snapshot
+    nullable: true
+    description: 执行后目标对象关键字段快照（审计依据）
+    semantics:
+      meaning: 执行后快照
+      readonly: true
+    ui:
+      widget: textarea
+      readonly: true
+
+  - id: rollback_ref
+    name: 回滚引用
+    type: string
+    db_column: rollback_ref
+    nullable: true
+    max_length: 100
+    description: 回滚批次/引用标识
+    semantics:
+      meaning: 回滚引用
+      readonly: true
+    ui:
+      widget: input
+      readonly: true
+
+  - id: error_message
+    name: 失败原因
+    type: text
+    db_column: error_message
+    nullable: true
+    description: 执行失败时的错误信息
+    semantics:
+      meaning: 执行失败原因
+      readonly: true
+    ui:
+      widget: textarea
+      readonly: true
+
+ui_view_config:
+  showChangeHistory: true
+  skip_auto_menu: true
+  list:
+    title: 评估动作
+    columns:
+      - {field: result_id, width: 160}
+      - {field: action_code, width: 160}
+      - {field: target_type, width: 100}
+      - {field: mode, width: 90}
+      - {field: status, width: 100, filterable: true, filter_type: select}
+      - {field: executed_at, width: 160, format: datetime}
+  form:
+    title: 评估动作
+    layout: vertical
+    sections:
+      - title: 基本信息
+        columns:
+          - {fields: [result_id, action_code]}
+          - {fields: [target_type, mode]}
+          - {fields: [status, idempotency_key]}
+      - title: 目标对象
+        columns:
+          - {fields: [supplier_relation_id, vendor_category_id]}
+          - {fields: [customer_relation_id, item_id]}
+      - title: 执行与回滚
+        columns:
+          - {fields: [payload]}
+          - {fields: [executed_by, executed_at]}
+          - {fields: [before_snapshot]}
+          - {fields: [after_snapshot, rollback_ref]}
+          - {fields: [error_message]}
+  detail:
+    layout: tabs
+    title: 评估动作详情
+    tabs:
+      - id: basic
+        label: 基本信息
+        type: fields
+        fields: [result_id, action_code, target_type, supplier_relation_id, vendor_category_id, customer_relation_id, item_id, payload, mode, status, idempotency_key, executed_by, executed_at, before_snapshot, after_snapshot, rollback_ref, error_message]
+
+category_config:
+  create_permission: evaluation_action:create
+  update_permission: evaluation_action:update
+  delete_permission: evaluation_action:delete
+  owner_auto_permission: false

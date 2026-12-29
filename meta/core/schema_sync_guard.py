@@ -199,19 +199,26 @@ def warm_guard_for_db(db_path: str, schema_dir: str = None) -> bool:
     返回 True 表示本次命中或落地成功。
     """
     import os
+    import time as _time
 
     from meta.core.datasource import get_data_source
     from meta.core.models import registry
     from meta.core.yaml_loader import get_yaml_schema_dir, register_from_directory
 
+    _t0 = _time.time()
     register_from_directory(schema_dir or get_yaml_schema_dir())
     objects = [registry.get(t) for t in registry.list_types()]
     objects = [obj for obj in objects if obj is not None]
     if not objects:
         raise RuntimeError("schema registry 为空，无法预热守卫")
+    _t1 = _time.time()
 
     data_source = get_data_source("sqlite", database=db_path)
     guarded_sync_schema(data_source, objects)
+    if os.environ.get('TEST_PHASE_TIMING') == '1':
+        _t2 = _time.time()
+        print(f'[TEST-PHASE] warm_guard: load={_t1 - _t0:.2f}s ({len(objects)} objects) '
+              f'sync={_t2 - _t1:.2f}s', flush=True)
     return True
 
 

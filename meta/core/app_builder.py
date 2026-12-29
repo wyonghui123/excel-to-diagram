@@ -451,6 +451,8 @@ class ApplicationBuilder:
         from meta.api.item_structure_effectivity_api import (
             item_structure_effectivity_bp,
         )
+        # [CRM P0 2026-12-04] 线索转化命令端点（幂等，单事务）。
+        from meta.api.crm_lead_api import crm_lead_bp
         from meta.api.inventory_aging_api import inventory_aging_bp
         # [P2-B 2026-12-13] ATP 只读端点（薄路由，公式来自既有端口）。
         from meta.api.inventory_atp_api import inventory_atp_bp
@@ -649,6 +651,8 @@ class ApplicationBuilder:
         app.register_blueprint(engineering_change_bp)
         # [PLM D5 2026-12-29] 物料结构 effectivity 只读解析视图。
         app.register_blueprint(item_structure_effectivity_bp)
+        # [CRM P0 2026-12-04] /api/v1/crm/leads/<id>/convert（线索转化）。
+        app.register_blueprint(crm_lead_bp)
         # [P8 2026-11-06] 库存库龄只读报表/明细（薄路由，不新增 View BO）。
         app.register_blueprint(inventory_aging_bp)
         # [P2-B 2026-12-13] /api/v1/inventory/atp（只读，零计算）。

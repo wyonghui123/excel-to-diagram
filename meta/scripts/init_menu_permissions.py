@@ -931,6 +931,34 @@ def init_menu_permissions(db_path):
             })
         },
         {
+            # [供应商分类与品类 P0 2026-12-05] 采购品类树（独立主数据）。
+            #   品类与物料组分离，只通过 item_groups.supplier_category_id 建立映射。
+            'menu_code': 'supplier-categories',
+            'menu_name': '采购品类',
+            'menu_path': '/supplier-categories',
+            'icon': 'Grid',
+            'color': '#0ea5e9',
+            'sort_order': 70,
+            'parent_menu': 'master-data',
+            'page_type': 'object_list',
+            'primary_object_type': 'supplier_category',
+            'object_types': json.dumps(['supplier_category']),
+            'bo_bindings': json.dumps([
+                {'bo_id': 'supplier_category', 'role': 'primary',
+                 'include_actions': ['create', 'read', 'update', 'delete', 'list',
+                                     'activate', 'deactivate', 'export']},
+            ]),
+            'required_permissions': json.dumps([
+                'supplier_category:create',
+                'supplier_category:read',
+                'supplier_category:update',
+                'supplier_category:delete',
+                'supplier_category:activate',
+                'supplier_category:deactivate',
+            ]),
+            'show_in_sidebar': 1,
+        },
+        {
             # [A15 2026-11-25] 仓储作业 —— 作业层域分组（波次 / 异常）。
             #   顶层分组容器统一 multi_object_hub（同 sales / master-data 口径），
             #   父容器不设权限门槛，子菜单各自声明 required_permissions。

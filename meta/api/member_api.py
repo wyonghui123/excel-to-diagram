@@ -260,6 +260,28 @@ def recompute_member(member_id: int):
     return jsonify({'success': True, 'data': result})
 
 
+@member_bp.route('/points/expire', methods=['POST'])
+@require_permission('member_growth_ledger:adjust')
+def expire_member_points():
+    """MP-T9 积分过期任务手工触发（薄封装，业务逻辑在服务层）。"""
+    payload = _body()
+    dry_run = payload.get('dry_run')
+    if isinstance(dry_run, str):
+        dry_run = dry_run.strip().lower() in ('1', 'true', 'yes')
+    max_expire = payload.get('max_expire')
+    try:
+        result = _growth_svc().expire_points(
+            payload.get('moment'), actor=_actor(),
+            batch_size=payload.get('batch_size') or 200,
+            max_expire=(as_int(max_expire) if max_expire is not None
+                        else None),
+            dry_run=bool(dry_run),
+            cursor=payload.get('cursor'))
+    except Exception as exc:  # noqa: BLE001
+        return _fail(exc)
+    return jsonify({'success': True, 'data': result})
+
+
 # ------------------------------------------------------------------ 同意/授权
 @member_bp.route('/consents', methods=['POST'])
 @require_permission_any('member_consent:create', 'member_consent:update')

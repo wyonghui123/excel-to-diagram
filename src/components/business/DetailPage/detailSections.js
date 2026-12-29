@@ -159,7 +159,7 @@ export function buildDetailSections({ entityMeta, effectiveMode, id, internalEdi
     const opts = defaults || {}
     sections.push({
       key: item.id || opts.key || 'history',
-      label: item.label || item.title || opts.label || '留言与活动',
+      label: item.label || item.title || opts.label || '留言与待办',
       icon: item.icon || 'history',
       type: 'association',
       association: 'activity_timeline',
@@ -454,11 +454,11 @@ export function buildDetailSections({ entityMeta, effectiveMode, id, internalEdi
         })
       })
 
-    // [CAP-27 2026-11-30] 单据留言与活动：facets 分支（销售订单无 tabs），与 tabs 分支同构
+    // [CAP-27 2026-11-30] 单据留言与待办：facets 分支（销售订单无 tabs），与 tabs 分支同构
     facets
       .filter(f => f.type === 'activity_timeline')
       .forEach(f => pushActivityTimelineSection(f, {
-        key: 'activity', label: '留言与活动', display: 'inline'
+        key: 'activity', label: '留言与待办', display: 'inline'
       }))
   } else {
     const visibleFields = (entityMeta?.fields || [])
@@ -586,7 +586,12 @@ export function buildDetailSections({ entityMeta, effectiveMode, id, internalEdi
         enableDetail: cs.enableDetail !== undefined ? cs.enableDetail : true,
         enableAutoCrud: cs.enableAutoCrud !== undefined ? cs.enableAutoCrud : false,
         rowMutability: cs.rowMutability || 'fullEditable',
-        extraRowActions: cs.extraRowActions || null
+        extraRowActions: cs.extraRowActions || null,
+        parentKeyField: cs.parent_key_field || '',
+        parentValueField: cs.parent_value_field || '',
+        parentFilterValue: cs.parent_value_field
+          ? (data?.[cs.parent_value_field] ?? null)
+          : null
       })
     } else if (cs.child_object) {
       sections.push({
@@ -607,7 +612,12 @@ export function buildDetailSections({ entityMeta, effectiveMode, id, internalEdi
         rowMutability: cs.rowMutability || 'fullEditable',
         inlineEdit: cs.inlineEdit || null,
         columns: cs.columns || null,
-        extraRowActions: cs.extraRowActions || null
+        extraRowActions: cs.extraRowActions || null,
+        parentKeyField: cs.parent_key_field || '',
+        parentValueField: cs.parent_value_field || '',
+        parentFilterValue: cs.parent_value_field
+          ? (data?.[cs.parent_value_field] ?? null)
+          : null
       })
     }
   }

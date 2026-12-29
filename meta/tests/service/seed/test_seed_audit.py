@@ -17,6 +17,7 @@ MIGRATIONS_DIR = Path(__file__).resolve().parents[3] / 'migrations'
 DDL = """
 CREATE TABLE type_definitions (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
+    tenant_id INTEGER NOT NULL DEFAULT 1,
     scope_bo TEXT, level TEXT, code TEXT, name TEXT, status TEXT,
     document_category TEXT, line_category TEXT, is_default INTEGER,
     default_type_id INTEGER, number_sequence_id INTEGER,

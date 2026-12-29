@@ -1,0 +1,406 @@
+# ============================================
+# 联系人（contacts，客商共用）
+# 依据: docs/specs/spec-crm-platform-2026-12-04.md §4.4 / P0-02
+#
+# 定位:
+#   自然人在某个客商关系下的联系人档案。客户与供应商共用同一实体：
+#   party_relation_id 必有（客户 or 供应商关系），party_id（自然人）可空。
+#   手机 / 邮箱以本表为准（person_profile.mobile/email 由 v465 回填）。
+#
+# 唯一性:
+#   (party_relation_id, party_id) 唯一索引由迁移建（平台无复合唯一原语）；
+#   每客商关系至多一个 is_primary=1，由 contact_service 守卫。
+# ============================================
+
+id: contact
+name: 联系人
+table_name: contacts
+description: 客商联系人档案（客户 / 供应商共用）
+display_name_field: name
+tenancy: tenant
+aspects: [audit_aspect]
+
+document:
+  number_field: contact_no
+  business_date_field: created_at
+  numbering:
+    id: contact_no
+    no_field: contact_no
+    date_field: created_at
+    type_table: null
+    fallback_sequence_code: CONTACT_NO
+
+authorization:
+  check: true
+  permissions:
+    read: contact:read
+    list: contact:read
+    create: contact:create
+    update: contact:update
+    delete: contact:delete
+
+semantics:
+  meaning: 客商联系人
+  category: master_data
+  business_key: [contact_no]
+  aliases:
+    - 联系人
+    - Contact
+
+deletion_policy:
+  id: restrict
+  mode: restrict
+  restrict_on:
+    - table: crm_opportunities
+      foreign_key: primary_contact_id
+      message: 该联系人仍是某商机的主联系人，不能删除
+    - table: activities
+      foreign_key: contact_id
+      message: 该联系人仍被活动引用，请先取消或迁移相关活动
+  cascade_delete: []
+
+org_scope:
+  mode: direct
+  field: org_id
+  write_check: true
+
+fields:
+  - id: id
+    name: ID
+    type: integer
+    db_column: id
+    required: true
+    unique: true
+    description: 技术主键
+    semantics:
+      meaning: 自增主键
+      primary_key: true
+
+  - id: contact_no
+    name: 联系人编号
+    type: string
+    db_column: contact_no
+    required: true
+    unique: true
+    max_length: 32
+    description: 联系人编号（CON-年月日-4 位流水）
+    semantics:
+      meaning: 联系人业务编号
+      business_key: true
+      immutable: true
+      readonly_always: true
+      data_category: code
+      searchable: true
+    ui:
+      widget: input
+      editable: false
+
+  - id: party_relation_id
+    name: 客商关系
+    type: integer
+    db_column: party_relation_id
+    required: true
+    description: 所属客商关系（客户 / 供应商）
+    semantics:
+      meaning: party_relation.id
+    ui:
+      widget: association
+      target_type: party_relation
+      display_field: name
+
+  - id: party_id
+    name: 自然人
+    type: integer
+    db_column: party_id
+    nullable: true
+    description: 自然人 party（person）；可空
+    semantics:
+      meaning: party.id
+    ui:
+      widget: association
+      target_type: party
+      display_field: name
+
+  - id: name
+    name: 姓名
+    type: string
+    db_column: name
+    required: true
+    max_length: 100
+    description: 联系人姓名
+    semantics:
+      meaning: 联系人姓名
+      searchable: true
+    ui:
+      widget: input
+
+  - id: title
+    name: 职务
+    type: string
+    db_column: title
+    nullable: true
+    max_length: 100
+    description: 职务
+    semantics:
+      meaning: 职务
+
+  - id: department
+    name: 部门
+    type: string
+    db_column: department
+    nullable: true
+    max_length: 100
+    description: 所属部门
+    semantics:
+      meaning: 部门
+
+  - id: decision_role
+    name: 决策角色
+    type: string
+    db_column: decision_role
+    nullable: true
+    max_length: 20
+    description: 决策角色
+    enum_values:
+      - value: economic
+        label: 经济决策者
+        color: primary
+      - value: technical
+        label: 技术决策者
+        color: info
+      - value: user
+        label: 使用者
+        color: default
+      - value: coach
+        label: 内线
+        color: warning
+    value_help:
+      source:
+        type: enum
+        enum_type_id: crm_decision_role
+        sort_by: sort_order
+      behavior:
+        validation: true
+        binding_strength: strict
+        multiple: false
+      presentation:
+        result_type: dropdown
+    semantics:
+      meaning: 决策角色
+      filterable: true
+      filter_type: enum
+      filter_label: 决策角色
+    ui:
+      widget: select
+
+  - id: is_primary
+    name: 主联系人
+    type: boolean
+    db_column: is_primary
+    required: true
+    default: false
+    description: 是否该客商关系的主联系人（每关系至多一个）
+    semantics:
+      meaning: 主联系人标记
+      filterable: true
+      filter_type: boolean
+    ui:
+      widget: switch
+
+  - id: mobile
+    name: 手机
+    type: string
+    db_column: mobile
+    nullable: true
+    max_length: 32
+    description: 手机号（联系方式以本表为准）
+    semantics:
+      meaning: 手机号
+      searchable: true
+    ui:
+      widget: input
+
+  - id: email
+    name: 邮箱
+    type: string
+    db_column: email
+    nullable: true
+    max_length: 200
+    description: 邮箱（联系方式以本表为准）
+    semantics:
+      meaning: 邮箱
+      searchable: true
+    ui:
+      widget: input
+
+  - id: owner_user_id
+    name: 负责人
+    type: integer
+    db_column: owner_user_id
+    nullable: true
+    description: 负责人（employee.id）
+    semantics:
+      meaning: 负责人
+    ui:
+      widget: association
+      target_type: employee
+      display_field: name
+
+  - id: org_id
+    name: 所属组织
+    type: integer
+    db_column: org_id
+    nullable: true
+    description: 所属组织（org.id）
+    semantics:
+      meaning: 所属组织
+    ui:
+      widget: association
+      target_type: org
+      display_field: name
+
+  - id: status
+    name: 状态
+    type: string
+    db_column: status
+    required: true
+    default: active
+    max_length: 20
+    description: 联系人状态
+    enum_values:
+      - value: active
+        label: 有效
+        color: success
+        is_initial: true
+      - value: inactive
+        label: 停用
+        color: muted
+    value_help:
+      source:
+        type: enum
+        enum_type_id: contact_status
+        sort_by: sort_order
+      behavior:
+        validation: true
+        binding_strength: strict
+        multiple: false
+      presentation:
+        result_type: dropdown
+    semantics:
+      meaning: 联系人状态
+      filterable: true
+      filter_type: enum
+      filter_label: 状态
+    ui:
+      widget: select
+
+relations:
+  - id: contact_to_party_relation
+    name: 客商关系
+    type: reference
+    target: party_relation
+    source_field: party_relation_id
+    target_field: id
+    cardinality: N:1
+  - id: contact_to_party
+    name: 自然人
+    type: reference
+    target: party
+    source_field: party_id
+    target_field: id
+    cardinality: N:1
+  - id: contact_to_owner
+    name: 负责人
+    type: reference
+    target: employee
+    source_field: owner_user_id
+    target_field: id
+    cardinality: N:1
+  - id: contact_to_org
+    name: 所属组织
+    type: reference
+    target: org
+    source_field: org_id
+    target_field: id
+    cardinality: N:1
+
+ui_view_config:
+  showChangeHistory: true
+  list:
+    detail_mode: page
+    title: 联系人
+    description: 客商联系人档案
+    columns:
+      - field: contact_no
+        width: 170
+        sortable: true
+      - field: name
+        width: 140
+      - field: party_relation_id
+        width: 200
+        render_as: association
+        target_type: party_relation
+        display_field: name
+      - field: title
+        width: 140
+      - field: decision_role
+        width: 120
+        filterable: true
+        filter_type: select
+      - field: is_primary
+        width: 100
+      - field: mobile
+        width: 140
+      - field: email
+        width: 200
+      - field: status
+        width: 100
+        filterable: true
+        filter_type: select
+    selection:
+      enabled: true
+      mode: multiple
+    searchFields: [contact_no, name, mobile, email]
+    actions:
+      - id: create
+        label: 新建联系人
+        icon: plus
+        type: primary
+        permission: contact:create
+      - id: export
+        label: 导出
+        icon: download
+        type: default
+    defaultSort:
+      field: contact_no
+      order: desc
+  form:
+    title: 联系人信息
+    layout: vertical
+    sections:
+      - title: 基本信息
+        columns:
+          - fields: [contact_no, name]
+          - fields: [party_relation_id, party_id]
+      - title: 职务与角色
+        columns:
+          - fields: [title, department]
+          - fields: [decision_role, is_primary]
+      - title: 联系方式
+        columns:
+          - fields: [mobile, email]
+          - fields: [owner_user_id, org_id]
+          - fields: [status]
+  detail:
+    layout: tabs
+    title: "联系人 {record.name}"
+    tabs:
+      - id: basic
+        label: 基本信息
+        type: fields
+        fields: [contact_no, name, party_relation_id, party_id, title, department,
+                 decision_role, is_primary, mobile, email, owner_user_id, org_id,
+                 status, created_at, updated_at]
+      - id: timeline
+        label: 留言与待办
+        type: activity_timeline

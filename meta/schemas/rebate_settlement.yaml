@@ -19,6 +19,13 @@ document:
 deletion_policy:
   id: restrict
   mode: restrict
+  restrict_on:
+    - table: rebate_settlement_line
+      foreign_key: settlement_id
+      message: 该结算单存在结算行，请先删除结算行后再删除
+    - table: rebate_settlement_calendar
+      foreign_key: settlement_id
+      message: 该结算单被结算日历引用，请先解除日历关联
   cascade_delete: []
 
 audit:

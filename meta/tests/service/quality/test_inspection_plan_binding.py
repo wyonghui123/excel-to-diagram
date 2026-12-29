@@ -9,7 +9,7 @@
   · resolve_plan / insert_inspection 支持 work_definition_operation_id。
 """
 import sqlite3
-from pathlib import Path
+import inspect
 
 import pytest
 
@@ -106,22 +106,23 @@ def test_resolve_plan_lines_for_plan_filters_by_operation_binding():
 def test_service_plan_lines_delegates_and_has_no_projection_sql():
     conn = _conn()
     calls = []
-    original = quality_module.resolve_plan_lines_for_plan
+    contracts = quality_module.quality_contracts
+    original = contracts.resolve_plan_lines_for_plan
 
     def fake(data_source, plan_id, work_definition_operation_id=None):
         calls.append((data_source, plan_id, work_definition_operation_id))
         return [{'line_no': 99}]
 
-    quality_module.resolve_plan_lines_for_plan = fake
+    contracts.resolve_plan_lines_for_plan = fake
     try:
         service = QualityInspectionService(conn)
         assert service._plan_lines(3, 11) == [{'line_no': 99}]
         assert calls == [(conn, 3, 11)]
     finally:
-        quality_module.resolve_plan_lines_for_plan = original
+        contracts.resolve_plan_lines_for_plan = original
         conn.close()
 
-    source = Path(quality_module.__file__).read_text(encoding='utf-8')
+    source = inspect.getsource(QualityInspectionService._plan_lines)
     assert 'JOIN inspection_characteristics' not in source
     assert 'FROM inspection_plan_lines l' not in source
     assert 'AS override_target' not in source

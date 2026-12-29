@@ -111,6 +111,13 @@ class TransitionService:
             self._declared = load_transitions().get(self.object_type) or ()
         return self._declared
 
+    def _axis_transitions(self) -> Sequence[Transition]:
+        """[供应商生命周期] 只保留与本次执行列一致的状态轴声明。"""
+        return tuple(
+            item for item in self._transitions()
+            if getattr(item, 'state_field', 'status') == self.status_column
+        )
+
     @property
     def declarations(self) -> Sequence[Transition]:
         """已加载的迁移声明（供调用方读取 applies_when 所需列）。"""
@@ -126,7 +133,7 @@ class TransitionService:
         [P4-5c] 声明了 `applies_when` 的对象必须传入记录上下文；多条变体
         同时命中抛 E_TRANSITION_AMBIGUOUS（选择逻辑只在 select_transition 一处）。
         """
-        transitions = self._transitions()
+        transitions = self._axis_transitions()
         if not transitions:
             if _undeclared_fail_open_allowed(self.object_type):
                 return None

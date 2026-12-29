@@ -1,0 +1,243 @@
+# 评估计划对象行（事务子对象）— 通用绩效评估引擎（spec 2026-12-05 §4.4）
+# 定位：计划展开后的单个被评估对象（供应商关系 / 客户关系 / 物料）。
+# 多态引用改为强类型可空外键：supplier_relation_id / customer_relation_id / item_id，
+# 恰好一个非空由服务层校验（平台 DSL 无跨表 CHECK）；object_type 保留为判别列。
+id: evaluation_plan_subject
+name: 评估对象
+table_name: evaluation_plan_subjects
+description: 评估计划下的单个被评估对象行
+display_name_field: id
+object_type: entity
+bo_category: transactional
+bo_sub_category: document
+tenancy: tenant
+aspects: [audit_aspect]
+
+semantics:
+  category: business_object
+  sub_category: document
+  meaning: 评估对象行
+  aliases:
+    - 评估对象
+    - EvaluationPlanSubject
+
+org_scope:
+  mode: global
+
+deletion_policy:
+  id: restrict
+  mode: restrict
+  restrict_on:
+    - table: evaluation_scores
+      foreign_key: plan_subject_id
+      message: 评估对象已有评分记录，请先删除评分后再删除对象行
+    - table: evaluation_results
+      foreign_key: plan_subject_id
+      message: 评估对象已有汇总结果，请先处理结果后再删除对象行
+  cascade_delete: []
+
+audit:
+  enabled: true
+  create:
+    enabled: true
+    fields: all
+  update:
+    enabled: true
+    fields: changed_only
+    exclude: [id, created_at, updated_at]
+  delete:
+    enabled: true
+    fields: business_only
+    exclude: [id, created_at, updated_at]
+
+states:
+  - {code: pending,   label: 待评分, category: initial, seq: 1}
+  - {code: scoring,   label: 评分中, seq: 2}
+  - {code: reviewing, label: 复核中, seq: 3}
+  - {code: done,      label: 已完成, category: terminal, seq: 4}
+  - {code: skipped,   label: 已跳过, category: terminal, seq: 5}
+
+transitions:
+  - {action: score,    from: [pending],   to: scoring,   permission: "evaluation_plan_subject:score"}
+  - {action: submit,   from: [scoring],   to: reviewing, permission: "evaluation_plan_subject:submit"}
+  - {action: complete, from: [reviewing], to: done,      permission: "evaluation_plan_subject:complete"}
+  - {action: skip,     from: [pending, scoring, reviewing], to: skipped, permission: "evaluation_plan_subject:skip"}
+
+indexes:
+  - {name: idx_eval_subject_plan_status, fields: [plan_id, status]}
+  - {name: idx_eval_subject_supplier, fields: [supplier_relation_id]}
+  - {name: idx_eval_subject_customer, fields: [customer_relation_id]}
+  - {name: idx_eval_subject_item, fields: [item_id]}
+
+fields:
+  - id: id
+    name: ID
+    type: integer
+    db_column: id
+    required: true
+    unique: true
+    description: 技术主键
+    semantics:
+      meaning: 自增主键
+      primary_key: true
+      readonly_always: true
+    ui:
+      visible: false
+      editable: false
+
+  - id: plan_id
+    name: 所属计划
+    type: integer
+    db_column: plan_id
+    required: true
+    description: 所属评估计划
+    semantics:
+      meaning: 所属计划引用
+    ui:
+      widget: input
+
+  - id: object_type
+    name: 对象类型
+    type: string
+    db_column: object_type
+    required: true
+    max_length: 20
+    description: 判别列，必须与计划一致
+    enum_values:
+      - {value: supplier, label: 供应商, color: primary, is_initial: true}
+      - {value: customer, label: 客户, color: warning}
+      - {value: item,     label: 物料, color: info}
+    value_help:
+      source:
+        type: enum
+        enum_type_id: evaluation_object_type
+    semantics:
+      meaning: 评估对象类型
+      filterable: true
+      filter_type: enum
+    ui:
+      widget: select
+      readonly: true
+
+  - id: supplier_relation_id
+    name: 供应商关系
+    type: integer
+    db_column: supplier_relation_id
+    nullable: true
+    description: 供应商关系（ASL）ID；与客户关系、物料三选一
+    semantics:
+      meaning: 供应商关系引用
+    ui:
+      widget: input
+
+  - id: customer_relation_id
+    name: 客户关系
+    type: integer
+    db_column: customer_relation_id
+    nullable: true
+    description: 客户关系 ID；与供应商关系、物料三选一
+    semantics:
+      meaning: 客户关系引用
+    ui:
+      widget: input
+
+  - id: item_id
+    name: 物料
+    type: integer
+    db_column: item_id
+    nullable: true
+    description: 物料 ID；与供应商关系、客户关系三选一
+    semantics:
+      meaning: 物料引用
+    ui:
+      widget: input
+
+  - id: subject_snapshot
+    name: 对象快照
+    type: json
+    db_column: subject_snapshot
+    nullable: true
+    description: 评估时点的名称、品类、分级、关键属性快照
+    semantics:
+      meaning: 评估对象快照
+    ui:
+      widget: textarea
+      rows: 4
+
+  - id: status
+    name: 状态
+    type: string
+    db_column: status
+    required: true
+    max_length: 20
+    default: pending
+    description: 状态（pending / scoring / reviewing / done / skipped）
+    enum_values:
+      - {value: pending,   label: 待评分, color: info,    category: active, is_initial: true}
+      - {value: scoring,   label: 评分中, color: primary, category: active}
+      - {value: reviewing, label: 复核中, color: warning, category: active}
+      - {value: done,      label: 已完成, color: success, category: inactive}
+      - {value: skipped,   label: 已跳过, color: info,    category: inactive}
+    value_help:
+      source:
+        type: enum
+        enum_type_id: evaluation_plan_subject_status
+    semantics:
+      meaning: 对象行状态
+      filterable: true
+      filter_type: enum
+    ui:
+      widget: select
+      readonly: true
+
+  - id: skip_reason
+    name: 跳过原因
+    type: string
+    db_column: skip_reason
+    nullable: true
+    max_length: 200
+    description: 跳过评估的原因
+    semantics:
+      meaning: 跳过原因
+    ui:
+      widget: input
+
+ui_view_config:
+  showChangeHistory: true
+  skip_auto_menu: true
+  list:
+    title: 评估对象
+    columns:
+      - {field: object_type, width: 100}
+      - {field: supplier_relation_id, width: 160}
+      - {field: customer_relation_id, width: 160}
+      - {field: item_id, width: 140}
+      - {field: status, width: 100, filterable: true, filter_type: select}
+      - {field: skip_reason, width: 200}
+  form:
+    title: 评估对象
+    layout: vertical
+    sections:
+      - title: 基本信息
+        columns:
+          - {fields: [plan_id, object_type]}
+          - {fields: [supplier_relation_id, customer_relation_id]}
+          - {fields: [item_id, status]}
+          - {fields: [skip_reason]}
+      - title: 对象快照
+        columns:
+          - {fields: [subject_snapshot]}
+  detail:
+    layout: tabs
+    title: 评估对象详情
+    tabs:
+      - id: basic
+        label: 基本信息
+        type: fields
+        fields: [plan_id, object_type, supplier_relation_id, customer_relation_id, item_id, status, skip_reason, subject_snapshot]
+
+category_config:
+  create_permission: evaluation_plan_subject:create
+  update_permission: evaluation_plan_subject:update
+  delete_permission: evaluation_plan_subject:delete
+  owner_auto_permission: false

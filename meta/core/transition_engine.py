@@ -49,6 +49,9 @@ ALLOWED_KEYS = frozenset({
     'applies_when',
     # [P2 2026-12-10] 通道/来源过滤：complete 只允许在提货、验收通道使用
     'applies_to',
+    # [供应商生命周期 2026-12-05] 状态轴：默认 status；同一对象存在第二条状态轴
+    #   （如 party_relation.lifecycle_stage）时显式声明，运行期按轴隔离解析。
+    'state_field',
 })
 
 #: gate 条件允许的运算符（受限表达式：只做字段比较，不允许 eval / 函数调用）
@@ -102,6 +105,10 @@ class Transition:
     applies_to_channels: Tuple[str, ...] = ()
     #: [P2] 来源过滤：调用方记录的 `source_object_type` 必须命中（空 = 不限）
     applies_to_source_types: Tuple[str, ...] = ()
+    #: [供应商生命周期] 状态轴列名；默认 status。第二条状态轴必须显式声明。
+    state_field: str = 'status'
+    #: rules[state_transition] 回落时保留规则 id（explainer 展示用）
+    rule_id: str = ''
     source: str = ''
 
     def matches(self, from_state: Any, action: str) -> bool:
@@ -247,6 +254,8 @@ def _parse_item(object_id: str, where: str, item: Any) -> Transition:
                                        'applies_when', APPLIES_WHEN_OPS),
         applies_to_channels=applies_to_channels,
         applies_to_source_types=applies_to_source_types,
+        state_field=str(item.get('state_field') or 'status').strip(),
+        rule_id=str(item.get('id') or '').strip(),
         source=where,
     )
 
@@ -373,12 +382,13 @@ def build_index(object_id: str,
     return index
 
 
-def _variants(transitions: Sequence[Transition]) -> Dict[Tuple[str, str], List[Transition]]:
-    """按 (from_state, action) 分组；同一 Transition 只出现一次。"""
-    groups: Dict[Tuple[str, str], List[Transition]] = {}
+def _variants(transitions: Sequence[Transition]) -> Dict[Tuple[str, str, str], List[Transition]]:
+    """按 (state_field, from_state, action) 分组；同一 Transition 只出现一次。"""
+    groups: Dict[Tuple[str, str, str], List[Transition]] = {}
     for transition in transitions:
+        axis = str(getattr(transition, 'state_field', '') or 'status').strip() or 'status'
         for from_state in transition.from_states:
-            bucket = groups.setdefault((from_state, transition.action), [])
+            bucket = groups.setdefault((axis, from_state, transition.action), [])
             if all(transition is not item for item in bucket):
                 bucket.append(transition)
     return groups
@@ -450,7 +460,7 @@ def check_applies_when(object_id: str, data: Dict[str, Any],
     groups = _variants(transitions)
     if not any(transition.applies_when for transition in transitions):
         # 无变体时仍需拦住「重复声明」：同 (from, action) 出现两次以上即重复
-        for (from_state, action), bucket in sorted(groups.items()):
+        for (_axis, from_state, action), bucket in sorted(groups.items()):
             if len(bucket) > 1:
                 problems.append(
                     '{0}: 动作 {1} 在状态 {2} 上重复声明（{3}）'.format(
@@ -489,7 +499,7 @@ def check_applies_when(object_id: str, data: Dict[str, Any],
                     '{0}: {1} 的 applies_when 引用未声明字段 {2}'.format(
                         object_id, transition.source, condition['field']))
 
-    for (from_state, action), bucket in sorted(groups.items()):
+    for (_axis, from_state, action), bucket in sorted(groups.items()):
         if len(bucket) < 2:
             continue
         defaulted = [item for item in bucket if not item.applies_when]
@@ -581,19 +591,38 @@ def find_transition(object_id: str, from_state: Any, action: str,
 
 def validate_schema(object_id: str, transitions: Sequence[Transition],
                     status_values: Optional[Iterable[str]] = None, *,
+                    state_values_by_field: Optional[Dict[str, Iterable[str]]] = None,
                     field_ids: Optional[Iterable[str]] = None,
                     effect_names: Optional[Iterable[str]] = None) -> List[str]:
-    """校验迁移与状态枚举 / 字段 / effect 取值域的一致性；返回问题列表（空 = 通过）。"""
+    """校验迁移与状态枚举 / 字段 / effect 取值域的一致性；返回问题列表（空 = 通过）。
+
+    `state_values_by_field` 用于同一对象存在多条状态轴时逐条按 `state_field`
+    取枚举；未提供时沿用 `status_values`（单轴对象的既有口径）。
+    """
     problems: List[str] = []
     allowed = set(str(value) for value in status_values) if status_values else None
     allowed_fields = set(str(value) for value in field_ids) if field_ids else None
     allowed_effects = set(str(value) for value in effect_names) if effect_names else None
+    per_field = None
+    if state_values_by_field is not None:
+        per_field = {
+            str(field): set(str(value) for value in values)
+            for field, values in state_values_by_field.items() if values
+        }
     for transition in transitions:
         if transition.action.strip() == '':
             problems.append('{0}: action 为空'.format(transition.source))
-        if allowed is not None:
+        if not str(getattr(transition, 'state_field', '') or '').strip():
+            problems.append('{0}: state_field 为空'.format(transition.source))
+        elif allowed_fields is not None and transition.state_field not in allowed_fields:
+            problems.append('{0}: state_field 引用未声明字段 {1}'.format(
+                transition.source, transition.state_field))
+        axis_allowed = allowed
+        if per_field is not None:
+            axis_allowed = per_field.get(transition.state_field)
+        if axis_allowed is not None:
             for state in list(transition.from_states) + [transition.to_state]:
-                if state not in allowed:
+                if state not in axis_allowed:
                     problems.append('{0}: 状态 {1} 不在枚举内'.format(
                         transition.source, state))
         if allowed_effects is not None:
@@ -802,6 +831,8 @@ def _rules_as_transitions(object_type: str, data: Dict[str, Any],
             object_type=object_type, action=action,
             from_states=from_states or ('',), to_state=to_state,
             permission=str(getattr(rule, 'action_ref', '') or '') or None,
+            state_field=state_field,
+            rule_id=str(getattr(rule, 'id', '') or ''),
             source='%s:rules[state_transition:%d]' % (object_type, index)))
     return result
 

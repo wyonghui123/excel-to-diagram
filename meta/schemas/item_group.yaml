@@ -239,6 +239,34 @@ fields:
       multiple: false
       clearable: true
 
+  # [供应商分类与品类 P0 2026-12-05] 物料组 → 采购品类唯一映射（可空）。
+  #   新增/改挂时必须指向 active 品类；既有映射允许继续指向已停用品类（历史可读）。
+  - id: supplier_category_id
+    name: 采购品类
+    type: integer
+    db_column: supplier_category_id
+    nullable: true
+    description: 物料组映射的采购品类（可空；一个物料组最多一个品类）
+    semantics:
+      meaning: 采购品类引用
+      display:
+        type: association
+        target_type: supplier_category
+        display_field: name
+        display_format: "{name}"
+    value_help:
+      type: bo
+      target_bo: supplier_category
+      value_field: id
+      display_field: name
+      code_field: code
+      apply_target_permissions: true
+    ui:
+      widget: select
+      relation: supplier_category
+      multiple: false
+      clearable: true
+
   - id: description
     name: 描述
     type: text
@@ -269,6 +297,9 @@ indexes:
   # [生命周期 2026-10-07] 状态筛选索引（停用组不进入新分类候选）
   - fields: [status]
     name: idx_item_group_status
+  # [供应商分类与品类 P0 2026-12-05] 按品类反查物料组
+  - fields: [supplier_category_id]
+    name: idx_item_group_supplier_category
 
 relations:
   - id: item_group_to_parent
@@ -389,6 +420,7 @@ ui_view_config:
         columns:
           - fields: [code, name]
           - fields: [parent_id]
+          - fields: [supplier_category_id]
           - fields: [status]
       - title: 其他信息
         columns:
@@ -405,6 +437,7 @@ ui_view_config:
           - code
           - name
           - parent_id
+          - supplier_category_id
           - status
           - description
 

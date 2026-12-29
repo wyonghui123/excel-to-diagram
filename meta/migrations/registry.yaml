@@ -1,4 +1,9 @@
 objects:
+  activity:
+    declaration_version: 1
+    migrations: []
+    transitions_hash: 0740601214d8e5c6
+    updated_at: '2026-12-05'
   address:
     declaration_version: 1
     migrations: []
@@ -59,6 +64,16 @@ objects:
     migrations: []
     transitions_hash: 0e97505f72fd44ba
     updated_at: '2026-11-23'
+  crm_lead:
+    declaration_version: 1
+    migrations: []
+    transitions_hash: 8c1116fa56bad030
+    updated_at: '2026-12-05'
+  crm_opportunity:
+    declaration_version: 1
+    migrations: []
+    transitions_hash: 7d69e4da9cbe9a48
+    updated_at: '2026-12-05'
   currency:
     declaration_version: 1
     migrations: []

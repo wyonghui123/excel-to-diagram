@@ -1468,9 +1468,84 @@ class RetailReturnService:
             extra={'stock_doc_refs': stock_refs,
                    'refund_payment_ids': payment_ids,
                    'reversal_of_return_id': row.get('reversal_of_return_id')})
+        self._reverse_member_points(row, actor=actor)
         return self._post_receipt(
             row, duplicate=False, refund_payment_ids=payment_ids,
             stock_doc_refs=stock_refs, adjustment_task_id=task_id)
+
+    # -------------------------------------------------------- M2 积分冲正（MP-T2）
+    def _reverse_member_points(self, row: Dict[str, Any],
+                               actor: Optional[str] = None) -> None:
+        """退货过账后按累计退款比例冲正原单积分（best-effort 不阻断过账）。"""
+        if row.get('reversal_of_return_id'):
+            return
+        original_id = as_int(row.get('original_transaction_id'))
+        if not original_id:
+            return
+        from meta.core.repository_support import table_exists
+        if not table_exists(self.ds, 'member_growth_ledgers'):
+            return
+        try:
+            from meta.services.member_growth_service import MemberGrowthService
+            originals = scoped_rows(
+                self.ds,
+                'SELECT net_amount FROM %s WHERE id = ?' % TXN_TABLE,
+                [original_id], TXN_TABLE)
+            if not originals:
+                return
+            original_paid = float(originals[0].get('net_amount') or 0)
+            refunded_rows = scoped_rows(
+                self.ds,
+                'SELECT refund_total FROM %s WHERE original_transaction_id = ? '
+                "AND status = 'posted' AND reversal_of_return_id IS NULL"
+                % RETURN_TABLE,
+                [original_id], RETURN_TABLE)
+            refund_cum = sum(float(item.get('refund_total') or 0)
+                             for item in refunded_rows)
+            if refund_cum <= 0:
+                refund_cum = float(row.get('refund_total') or 0)
+            MemberGrowthService(self.ds).reverse_for_return({
+                'original_source_doc_type': 'retail_transaction',
+                'original_source_doc_id': original_id,
+                'return_type': 'retail_return',
+                'return_id': as_int(row.get('id')),
+                'reason': 'POS 退货冲正',
+                'refund_amount': refund_cum,
+                'original_paid_amount': original_paid,
+            }, actor=actor)
+        except Exception as exc:  # noqa: BLE001 - 冲正失败不阻断退货过账
+            self._audit_member_reverse_failed(row, original_id, exc, actor)
+            self._task_member_reverse_failed(row, original_id, exc)
+
+    def _audit_member_reverse_failed(self, row: Dict[str, Any],
+                                     original_id: int, exc: Exception,
+                                     actor: Optional[str] = None) -> None:
+        try:
+            from meta.core.audit_service import write_business_audit
+            write_business_audit(
+                self.ds, 'retail_return', row.get('id'),
+                'omni.member.points_reverse_failed',
+                user_id=actor,
+                extra={'original_transaction_id': original_id,
+                       'return_id': row.get('id'),
+                       'error': '%s: %s' % (type(exc).__name__, exc)})
+        except Exception:  # noqa: BLE001
+            pass
+
+    def _task_member_reverse_failed(self, row: Dict[str, Any],
+                                    original_id: int, exc: Exception) -> None:
+        try:
+            from meta.services.member_growth_service import MemberGrowthService
+            MemberGrowthService(self.ds)._task(
+                'member_points_reverse_failed',
+                'member_points_reverse_failed:retail_return:%s'
+                % row.get('id'),
+                'POS 退货单 %s 会员积分冲正失败' % row.get('id'),
+                {'return_id': row.get('id'),
+                 'original_transaction_id': original_id,
+                 'reason': str(exc)})
+        except Exception:  # noqa: BLE001
+            pass
 
     def reverse_return(self, return_id: Any, payload: Dict[str, Any] = None,
                        actor: Optional[str] = None) -> Dict[str, Any]:

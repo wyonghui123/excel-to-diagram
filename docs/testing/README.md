@@ -52,6 +52,9 @@
 | `meta/tests/factories/`（14 个工厂） | 造数唯一入口：`build()` 只构造、`create()` 走真实 API（失败会静默 `id=-1`，必须断言）、`cleanup()` 逆序清理；注册表可枚举 | `python -m meta.tests.factories --list` → `from meta.tests.factories import ProductFactory` |
 | `meta/tests/quarantine.json` | 已知失败隔离清单：**每条必须有 `owner` + `expires_at`**；过期由 lint 判 high 阻断，收集期打印 `[QUARANTINE-EXPIRED]` | `python d:\filework\test.py --quarantine`（复跑通过的条目立即删除） |
 | `scripts/dirty_baseline.py` | 主工作树多会话「在途改动归属基线」：`save` 记录本会话 dirty 文件，`check --staged` 在 pre-commit 阶段提示 staged 是否混入基线内文件（advisory，不阻断） | `python scripts/dirty_baseline.py save` / `status` |
+| `scripts/sync_all_generated.py` | 生成物一键同步（AIE-04，2026-12-27）：按序调用 sync_schema / sync_state_catalog / gen_tenant_tables / gen_uid_type_codes / capability / rule_* 等 18 个生成器，把「改完 meta/schemas/*.yaml 忘记重生成」导致的 N 个漂移钩子连环失败收敛为一条命令；失败即停，幂等可重跑；`--migration-objects <id,...>` 追加 migration_registry 注册 | `python scripts/sync_all_generated.py [--dry-run]` |
+| `meta/tools/consistency_gate.py` | 一致性门禁单进程编排（AIE-03，2026-12-27）：把原 25 个漂移/守卫 pre-commit 钩子合并为单进程 step（直接 import 既有工具 `main()`，不复制判定逻辑；warmup `register_from_directory` 共享对象缓存）；`--changed-only` 按 staged 文件匹配各 step 的 files 正则（staged 为空回退全量），FAIL 不中断、末尾汇总 exit 1 | `python -m meta.tools.consistency_gate --changed-only\|--all\|--list [--json]` |
+| `scripts/compare_gate_parity.py` | consistency_gate 与旧 pre-commit 钩子对照脚本（AIE-03）：配置对照（entry/参数/files/always_run 逐项）+ 输出对照（旧 CLI 逐 step vs `gate --all`），`--skip-cli` 只做秒级配置对照 | `python scripts/compare_gate_parity.py [--skip-cli] [--json-out <path>]` |
 | `meta/tools/layer_acceptance.py` | 分层交付（L0-L5）验收命令集/检查清单统一入口（AI-L2，spec-layered-config-delivery §7）；命令统一走 `test.py`、schema/migration 门禁、`rule_model_audit --strict`、前端 lint | `python -m meta.tools.layer_acceptance --list`（`--layer L0 [--json|--run]`） |
 | `scripts/debug/verify/startup_breakdown.py` | `create_app()` 分段计时探针，输出 first/warm 两轮基线 | `python scripts/debug/verify/startup_breakdown.py --skip-preflight --json docs/testing/startup-baseline.json` |
 
@@ -70,3 +73,30 @@
 | `README.md` | 手写 | 本路由页 |
 | `test-efficiency-spec.md` | 手写 | 实现规格 + §11 变更记录（唯一决策日志，只追加不改写） |
 | `startup-baseline.json` | 工具生成 | `startup_breakdown.py` 输出；改链路后重新生成并 review diff |
+
+---
+
+## 5. AIE 迭代 SOP（移植 / 批量提交，AIE-07，2026-12-27）
+
+> 依据 `docs/specs/spec-agent-iteration-efficiency-2026-12-27.md` §3 AIE-07；目标是消除
+> 「逐提交等 34 个钩子跑完 + 逐个修生成物再重跑」的循环。
+
+1. 特性移植（ cherry-pick 多提交）：
+   - `git cherry-pick -x --no-verify <range>`；冲突多时用 `git cherry-pick -n <commit>` 逐个解冲突，
+     攒批后再一次性提交；**禁止**在移植任务里逐提交等 pre-commit 钩子跑完再修生成物。
+   - 每个特性收尾先跑一次生成物同步：`python scripts/sync_all_generated.py`
+     （`--dry-run` 可预演；失败即停、幂等可重跑；新增对象可加 `--migration-objects <id,...>`）。
+   - 相关测试：`TEST_PHASE_TIMING=1 python d:/filework/test.py --file <rel>`（Shell timeout ≥600s）；
+     新增测试文件必须登记 `meta/core/db_backends.py`（`PG_READY_TEST_FILES` 或 `SQLITE_ONLY_TESTS`）。
+   - 测试/同步通过后用 `git commit --no-verify` 做一次特性提交；合并前统一跑一次全量门禁：
+     `python -m pre_commit run --all-files`（本机若无 `pre-commit` 命令，用 `python -m pre_commit`）+ CI。
+2. 任何新增/修改 `meta/schemas/*.yaml` 的提交：先 `python scripts/sync_all_generated.py`，
+   再把生成物与 YAML 一起 `git add` 提交。
+3. 排查/验证顺序：秒级静态校验（`python -m meta.tools.sync_schema --check --against snapshot --tracked-only` /
+   `python -m meta.tools.consistency_gate --changed-only`）→ 单文件小测试 → 全量。
+4. 提交钩子现状（AIE-03/05）：pre-commit 仅保留 1 个聚合门禁 `consistency-gate`
+   （`python -m meta.tools.consistency_gate --changed-only`，等价原 25 个漂移/守卫钩子）+ 轻量独立钩子
+   （scan-ai-content / ruff-* / migration-policy-gate / test-asset-lint-changed）；
+   tenant 两个 pytest 钩子与 scan-ai-content-strict / scan-rules-emoji 在 `pre-push`。
+   `--changed-only` 只跑与 staged 文件匹配的 step，`--all` 强制全量；改动门禁自身时用
+   `python scripts/compare_gate_parity.py --skip-cli` 核对与旧口径配置一致。

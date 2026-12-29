@@ -1,0 +1,209 @@
+# 供应商资质类型（配置对象）
+# 依据: docs/superpowers/specs/2026-12-05-supplier-lifecycle-spec.md §3.4 / §3.6 / FR-P1-02
+#
+# 定位:
+#   资质类型配置：是否准入强制、证书有效期月数、到期提醒天数、是否必须附件。
+#   合格（qualified）前置校验只读本表；运行期不回写。
+#
+# 单一事实（SSOT）:
+#   资质类型只在 supplier_qualification_types 维护；supplier_qualifications
+#   通过 qualification_type_id 引用，不复制类型属性。
+
+id: supplier_qualification_type
+name: 供应商资质类型
+table_name: supplier_qualification_types
+display_name_field: name
+object_type: entity
+bo_category: configuration
+bo_sub_category: customizing
+description: 供应商资质类型配置：准入强制标记、有效期月数、到期提醒天数、附件要求。
+tenancy: tenant
+aspects: [audit_aspect]
+
+semantics:
+  category: master_data
+  sub_category: customizing
+  meaning: 供应商资质类型配置
+  business_key: [code]
+
+deletion_policy:
+  id: restrict
+  mode: restrict
+  cascade_delete: []
+
+audit:
+  enabled: true
+  create:
+    enabled: true
+    fields: all
+  update:
+    enabled: true
+    fields: changed_only
+    exclude: [id, created_at, updated_at]
+  delete:
+    enabled: true
+    fields: business_only
+    exclude: [id, created_at, updated_at]
+
+states:
+  - {code: active,   label: 启用, category: initial, seq: 1}
+  - {code: inactive, label: 停用, seq: 2}
+
+transitions:
+  - {action: deactivate, from: [active],   to: inactive, permission: "supplier_qualification_type:deactivate"}
+  - {action: activate,   from: [inactive], to: active,   permission: "supplier_qualification_type:activate"}
+
+alternative_keys:
+  - id: code
+    fields: [code]
+    unique: true
+    lookup: true
+
+indexes:
+  - name: idx_supplier_qualification_type_status
+    fields: [status]
+
+fields:
+  - id: id
+    name: ID
+    type: integer
+    db_column: id
+    required: true
+    unique: true
+    description: 技术主键
+    semantics:
+      meaning: 自增主键
+      primary_key: true
+      readonly_always: true
+    ui:
+      visible: false
+      editable: false
+
+  - id: code
+    name: 类型编码
+    type: string
+    db_column: code
+    required: true
+    unique: true
+    max_length: 40
+    description: 资质类型编码，租户内唯一
+    semantics:
+      meaning: 资质类型编码
+      business_key: true
+      immutable: true
+      data_category: code
+      searchable: true
+    ui:
+      widget: input
+
+  - id: name
+    name: 类型名称
+    type: string
+    db_column: name
+    required: true
+    max_length: 120
+    description: 资质类型名称
+    semantics:
+      meaning: 资质类型名称
+      searchable: true
+    ui:
+      widget: input
+
+  - id: is_required_for_qualify
+    name: 准入强制
+    type: boolean
+    db_column: is_required_for_qualify
+    required: true
+    default: true
+    description: 是否为准入强制资质：强制资质缺失或过期时不得转为合格
+    semantics:
+      meaning: 准入强制资质
+    ui:
+      widget: switch
+
+  - id: validity_months
+    name: 有效月数
+    type: integer
+    db_column: validity_months
+    nullable: true
+    description: 证书默认有效期（月）；空表示长期有效
+    semantics:
+      meaning: 证书默认有效月数
+    ui:
+      widget: number
+      clearable: true
+
+  - id: reminder_days
+    name: 到期提醒天数
+    type: integer
+    db_column: reminder_days
+    required: true
+    default: 30
+    description: 到期前 N 天标记为 expiring
+    semantics:
+      meaning: 到期提醒提前天数
+    ui:
+      widget: number
+
+  - id: is_attachment_required
+    name: 必须附件
+    type: boolean
+    db_column: is_attachment_required
+    required: true
+    default: false
+    description: 登记证书时是否必须上传附件
+    semantics:
+      meaning: 证书附件必填
+    ui:
+      widget: switch
+
+  - id: status
+    name: 状态
+    type: string
+    db_column: status
+    required: true
+    max_length: 20
+    default: active
+    description: 状态（active / inactive）
+    enum_values:
+      - {value: active,   label: 启用, color: success, category: active, is_initial: true}
+      - {value: inactive, label: 停用, color: info, category: inactive}
+    value_help:
+      source:
+        type: enum
+        enum_type_id: supplier_qualification_type_status
+        sort_by: sort_order
+    semantics:
+      meaning: 资质类型状态
+      filterable: true
+      filter_type: enum
+      filter_label: 状态
+    ui:
+      widget: select
+
+ui_view_config:
+  list:
+    title: 供应商资质类型
+    columns:
+      - {field: code, width: 140}
+      - {field: name, width: 180}
+      - {field: is_required_for_qualify, width: 100}
+      - {field: validity_months, width: 100}
+      - {field: reminder_days, width: 110}
+      - {field: is_attachment_required, width: 100}
+      - {field: status, width: 90}
+  form:
+    title: 供应商资质类型
+    layout: vertical
+    sections:
+      - title: 基本信息
+        columns:
+          - {fields: [code, name]}
+          - {fields: [status, is_required_for_qualify]}
+      - title: 有效期与提醒
+        columns:
+          - {fields: [validity_months, reminder_days]}
+          - {fields: [is_attachment_required]}
+  detail:
+    showChangeHistory: true
+    showRelations: true

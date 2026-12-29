@@ -49,13 +49,17 @@ repos:
         exclude: ^meta/(api/API_TEMPLATE\.py|tests/_tools/SUGGESTED_TEST_CASES\.py)$
         stages: [pre-commit]
 
-      # 5. 元模型 YAML 与生成物漂移检查
-      - id: schema-drift
-        name: Schema drift (YAML -> generated_schema.sql)
-        entry: python -m meta.tools.sync_schema --check --against snapshot --tracked-only
+      # [AIE-03 2026-12-27] 一致性门禁（单进程合并原 25 个漂移/守卫钩子）
+      # 依据 docs/specs/spec-agent-iteration-efficiency-2026-12-27.md §3 AIE-03。
+      # 已通过 scripts/compare_gate_parity.py 逐项对照（配置 0 不一致 / 输出 25 步一致），
+      # 旧 25 个钩子从本配置移除，CI (.github/workflows/schema-check.yml) 保留旧口径交叉校验。
+      # --changed-only: 按 git diff --cached --name-only 匹配各 step 的 files 正则（staged 为空时按全量）。
+      - id: consistency-gate
+        name: Consistency gate (single-process)
+        entry: python -m meta.tools.consistency_gate --changed-only
         language: system
         pass_filenames: false
-        files: ^meta/schemas/.*\.(yaml|yml|sql)$
+        always_run: true
         stages: [pre-commit]
 
       # 5a. 迁移政策硬门禁：重复版本 / 新迁移 6 契约函数 / migrate_pg / lint
@@ -68,39 +72,6 @@ repos:
         files: ^(meta/migrations/.*\.(py|sql)|meta/core/migration_(policy|runner)\.py|meta/tools/metadata_gate\.py|tools/migration_lint\.py|tools/migration_lint\.legacy\.yaml)$
         stages: [pre-commit]
 
-      # 5b. 租户表注册表漂移检查（与 CI schema-check 同款）
-      #     漏跑 gen_tenant_tables.py 会让 is_tenant_scoped 反向默认失效（表被当共享表）
-      - id: tenant-tables-drift
-        name: Tenant table registry drift
-        entry: python tools/gen_tenant_tables.py --check --tracked-only
-        language: system
-        pass_filenames: false
-        files: ^(meta/schemas/.*\.ya?ml|tools/gen_tenant_tables\.py|meta/core/tenant_tables_generated\.py)$
-        stages: [pre-commit]
-
-      # 5c. uid 类型码注册表漂移检查
-      #     新表漏登记会让 DataSource.insert 抛 UidError（表未在注册表登记类型码），
-      #     整批单据写不进去；--tracked-only 只比对已入库 schema，避免他人在途草稿误报。
-      - id: uid-type-codes-drift
-        name: uid type code registry drift
-        entry: python tools/gen_uid_type_codes.py --check --tracked-only
-        language: system
-        pass_filenames: false
-        files: ^(meta/schemas/.*\.ya?ml|meta/core/uid_scope\.py|tools/gen_uid_type_codes\.py|meta/uid_type_codes\.yaml)$
-        stages: [pre-commit]
-
-      # 5d. 分层域归属守卫（pre-commit 增量模式：只校验本次 staged 变更；
-      #     全量扫描由 meta/tests/test_layering_contract.py / CI 负责）
-      #     每个 schema 恰好命中一个域；同名 service 与 schema 域一致。
-      #     防宽前缀（如 ^skill / ^inventory_）跨域抢匹配或新建服务归错域。
-      - id: layering-domain-guard
-        name: Layering domain guard (schema unique + service aligned)
-        entry: python -m meta.tools.layering_domain_guard --changed-only
-        language: system
-        pass_filenames: false
-        files: ^(meta/schemas/.*\.ya?ml|meta/tests/layering_baseline\.json|meta/services/.*\.py)$
-        stages: [pre-commit]
-
       # 6. 规范文件 Emoji 检查
       - id: scan-rules-emoji
         name: Scan Rules Emoji
@@ -110,193 +81,7 @@ repos:
         always_run: true
         stages: [pre-push]
 
-      # 7. 消息目录契约校验（E/W/I/S、error_code、token 引用）
-      - id: message-catalog-check
-        name: Message catalog (--check)
-        entry: python -m meta.core.message_catalog --check
-        language: system
-        pass_filenames: false
-        files: ^(meta/messages/.*\.ya?ml|meta/core/message_catalog\.py|meta/core/error_codes\.py)$
-        stages: [pre-commit]
-
-      # 8. 声明闸门：schema 键合法 + 消费者已登记（DP-01E）
-      - id: declaration-gate
-        name: Declaration gate (schema keys + consumers)
-        entry: python -m meta.tools.declaration_gate
-        language: system
-        pass_filenames: false
-        files: ^(meta/schemas/.*\.ya?ml|meta/core/declaration_(schema|consumers)\.py|meta/core/relation_contract\.py)$
-        stages: [pre-commit]
-
-      # 8a. Party 合并引用注册表漂移检查（schema relations[].merge_policy -> generated）
-      - id: party-merge-registry
-        name: Party merge registry drift
-        entry: python -m meta.tools.party_merge_registry --check
-        language: system
-        pass_filenames: false
-        files: ^(meta/schemas/.*\.ya?ml|meta/generated/party_merge_registry\.json|meta/tools/party_merge_registry\.py|meta/core/party_merge_registry\.py)$
-        stages: [pre-commit]
-
-      # 8a-2. [SSOT-G1] 对象/字段退场注册表漂移检查（org_domain.yaml -> generated）
-      - id: legacy-registry
-        name: Legacy registry drift
-        entry: python -m meta.tools.legacy_registry --check
-        language: system
-        pass_filenames: false
-        files: ^(meta/config/(org|identity)_domain\.yaml|meta/generated/legacy_registry\.json|meta/tools/legacy_registry\.py|meta/core/legacy_registry\.py)$
-        stages: [pre-commit]
-
-      # 8a-3. [MD-META P1] 其余生成物漂移 hook（与 artifact_registry.yaml 一一对应；
-      #       ssot_lint --fast 跳过 artifact_drift 时无盲区）
-      - id: capability-matrix-drift
-        name: Capability matrix drift
-        entry: python -m meta.tools.gen_capability_matrix --check
-        language: system
-        pass_filenames: false
-        files: ^(meta/schemas/.*\.ya?ml|meta/config/bo_capability_baseline\.yaml|meta/generated/bo_capability_matrix\.yaml|meta/tools/gen_capability_matrix\.py)$
-        stages: [pre-commit]
-
-      - id: expense-ui-config-drift
-        name: Expense UI config drift
-        entry: python -m meta.tools.gen_expense_ui_config --check
-        language: system
-        pass_filenames: false
-        files: ^(meta/schemas/expense_.*\.ya?ml|meta/generated/expense_menus\.json|src/generated/expense.*|meta/tools/gen_expense_ui_config\.py)$
-        stages: [pre-commit]
-
-      - id: masterdata-registry-drift
-        name: Masterdata registry drift
-        entry: python -m meta.tools.masterdata_registry --check
-        language: system
-        pass_filenames: false
-        files: ^(meta/schemas/.*\.ya?ml|meta/config/masterdata_.*\.ya?ml|meta/quality/rules/.*\.ya?ml|meta/generated/masterdata_registry\.json|meta/tools/masterdata_registry\.py|meta/core/masterdata_registry\.py)$
-        stages: [pre-commit]
-
-      - id: rule-catalog-drift
-        name: Rule catalog drift
-        entry: python -m meta.tools.rule_catalog --check
-        language: system
-        pass_filenames: false
-        files: ^(meta/schemas/.*\.ya?ml|meta/schemas/\.rule_ids_snapshot\.json|meta/config/.*\.ya?ml|meta/generated/(rule_catalog|rule_execution_matrix)\.json|meta/tools/(rule_catalog|rule_execution_matrix)\.py|meta/core/rule_ids\.py)$
-        stages: [pre-commit]
-
-      - id: rule-data-config-matrix-drift
-        name: Rule data config matrix drift
-        entry: python -m meta.tools.rule_data_config_matrix --check
-        language: system
-        pass_filenames: false
-        files: ^(meta/schemas/.*\.ya?ml|meta/config/.*\.ya?ml|meta/generated/rule_data_config_matrix\.json|meta/tools/rule_data_config_matrix\.py)$
-        stages: [pre-commit]
-
-      - id: rule-execution-matrix-drift
-        name: Rule execution matrix drift
-        entry: python -m meta.tools.rule_execution_matrix --check
-        language: system
-        pass_filenames: false
-        files: ^(meta/schemas/.*\.ya?ml|meta/generated/rule_execution_matrix\.json|meta/config/rule_execution_exemptions\.json|meta/tools/rule_execution_matrix\.py|meta/core/rule_ids\.py|meta/services/.*\.py)$
-        stages: [pre-commit]
-
-      - id: rule-test-matrix-drift
-        name: Rule test matrix drift
-        entry: python -m meta.tools.rule_test_matrix --check
-        language: system
-        pass_filenames: false
-        files: ^(meta/schemas/.*\.ya?ml|meta/generated/rule_test_matrix\.json|meta/tests/generated/.*|meta/tools/rule_test_matrix\.py)$
-        stages: [pre-commit]
-
-      - id: state-field-matrix-drift
-        name: State field matrix drift
-        entry: python -m meta.tools.gen_state_field_matrix --check
-        language: system
-        pass_filenames: false
-        files: ^(meta/schemas/.*\.ya?ml|meta/generated/state_field_matrix\.yaml|meta/tools/gen_state_field_matrix\.py)$
-        stages: [pre-commit]
-
-      - id: state-codes-drift
-        name: State codes generated drift (DTBO-04)
-        entry: python -m meta.tools.sync_state_catalog --check-codes
-        language: system
-        pass_filenames: false
-        files: ^(meta/schemas/.*\.ya?ml|meta/generated/state_codes\.py|meta/tools/sync_state_catalog\.py)$
-        stages: [pre-commit]
-
-      - id: doc-flow-rules-drift
-        name: Doc flow rules generated drift (DTBO-06)
-        entry: python -m meta.tools.doc_flow_rule_catalog --check
-        language: system
-        pass_filenames: false
-        files: ^(meta/config/doc_flow_rules/.*\.ya?ml|meta/generated/doc_flow_rules\.py|meta/tools/doc_flow_rule_catalog\.py)$
-        stages: [pre-commit]
-
-      - id: masterdata-target
-        name: Masterdata target graph/report drift
-        entry: python -m meta.tools.masterdata_target_contract --check
-        language: system
-        pass_filenames: false
-        files: ^(meta/schemas/.*\.ya?ml|meta/config/(masterdata_target_domain|location_domain|masterdata_baselines)\.yaml|meta/generated/masterdata_target_(graph|report)\.json|meta/(core|tools)/masterdata_target_contract\.py)$
-        stages: [pre-commit]
-
-      # 8a. 租户声明完备性 lint（MDL-05/06/07，零 baseline）
-      - id: masterdata-declaration-lint
-        name: Tenant declaration completeness (MDL-05/06/07)
-        entry: python -m meta.tools.masterdata_lint --rule MDL-05,MDL-06,MDL-07
-        language: system
-        pass_filenames: false
-        files: ^(meta/schemas/.*\.ya?ml|meta/masterdata/lint_rules/(declarations|registry)\.py|meta/tools/masterdata_lint\.py)$
-        stages: [pre-commit]
-
-      # 8b. UI 视图配置校验（F4）：结构 / widget 词表 / 字段引用
-      - id: ui-view-config
-        name: UI view config (validate)
-        entry: python -m meta.tools.validate_ui_view_config
-        language: system
-        pass_filenames: false
-        files: ^(meta/schemas/.*\.ya?ml|meta/tools/ui_view_config\.schema\.json)$
-        stages: [pre-commit]
-
-      # 8c. 元数据审计单一出口（OMC-M2/M3）：组织域元数据模型 lint L-M1~L-M8 +
-      #     身份域 pack + UI 生命周期语义 + 声明/枚举/org_domain 汇总（单份 JSON 报告）。
-      #     --fast 跳过生成物子进程检查（schema-drift / tenant-tables / uid /
-      #     party-merge / legacy-registry 已有专属 hook 拦截），把耗时控制在门禁预算内；
-      #     全量审计用 `python -m meta.tools.ssot_lint --json`。
-      - id: ssot-lint
-        name: SSOT metadata audit (ssot_lint)
-        entry: python -m meta.tools.ssot_lint --fast
-        language: system
-        pass_filenames: false
-        files: ^(meta/schemas/.*\.ya?ml|meta/config/(org|identity)_domain\.yaml|meta/config/(masterdata_target_domain|location_domain|masterdata_baselines)\.yaml|meta/config/artifact_registry\.yaml|meta/generated/.*|meta/core/(org_domain|org_guards|guard_registry|transition_engine|yaml_loader|declaration_(schema|consumers)|legacy_registry|relation_contract|schema_generator|masterdata_target_contract)\.py|meta/core/interceptors/declarative_guard_interceptor\.py|meta/tools/(ssot_lint|metadata_model_lint|org_model_lint|validate_ui_view_config|declaration_gate|org_domain|masterdata_relation_lint|legacy_registry|masterdata_target_contract)\.py|meta/migrations/v\d+__.*(enums|employee_master).*\.py)$
-        stages: [pre-commit]
-
-      # 8d. PTOM 平台任务/案例/工作流对象层单一事实（M0，2026-12-25）
-      - id: ptom-gate
-        name: PTOM task/case/workflow object gate
-        entry: python -m meta.tools.ptom_gate --strict --check PTOM-01,PTOM-02,PTOM-03,PTOM-04,PTOM-05,PTOM-06,PTOM-07,PTOM-08,PTOM-09,PTOM-10,PTOM-11,PTOM-12,OC-01,OC-02,OC-03,OC-04,OC-05,OC-06,OC-07,OC-08,OC-09,OC-10
-        language: system
-        pass_filenames: false
-        files: ^(meta/schemas/.*\.ya?ml|meta/config/ptom_.*\.yaml|meta/tools/(ptom_gate|metadata_gate|schema_lint)\.py|meta/core/(task_event_schema|workflow_store|workflow_engine|child_task|event_contract|event_outbox)\.py|meta/services/.*\.py|meta/tests/architecture/test_(ptom_gate|object_contract_guard|object_boundary_guard|task_derivation_guard|approval_projection_guard|event_write_entry_guard)\.py)$
-        stages: [pre-commit]
-
-      # 9. docs/specs 索引重生（438 篇；只在 specs 变更时跑，约 0.3s）
-      #    命中后会自动改写 docs/specs/INDEX.md，需 git add 后重新提交
-      - id: specs-index
-        name: Specs index (auto-regen)
-        entry: python scripts/gen_specs_index.py
-        language: system
-        pass_filenames: false
-        files: ^docs/specs/.*\.md$
-        stages: [pre-commit]
-
-      # 10. 在途归属提示（非阻断）：staged 里混入会话基线内的他人改动时提示
-      #     基线由 `python scripts/dirty_baseline.py save` 建立；无基线则静默跳过
-      - id: dirty-baseline
-        name: Dirty baseline (advisory)
-        entry: python scripts/dirty_baseline.py check --staged
-        language: system
-        pass_filenames: false
-        always_run: true
-        stages: [pre-commit]
-
-      # 11. 租户 raw SQL 护栏（pre-commit + pre-push）：新增/修改查询漏 tenant 谓词即拦截。
+      # 11. 租户 raw SQL 护栏（pre-push）：新增/修改查询漏 tenant 谓词即拦截。
       #     用例位于 meta/tests/service/tenant/test_tenant_paths_all.py（旧路径缺
       #     tenant/ 且只跑 -k raw_sql 会漏掉账本/指纹/文件快照用例，已修正）。
       #     通过 d:\filework\test.py 受控入口执行（自动设置 TEST_ENTRY=1，绕过
@@ -309,7 +94,9 @@ repos:
         language: system
         pass_filenames: false
         files: ^(meta/.*\.py|meta/tests/service/tenant/.*\.json)$
-        stages: [pre-commit, pre-push]
+        # [AIE-05 2026-12-27] 移出 pre-commit：两钩子内部调 test.py，每次提交各耗
+        # 2.6~8.3 分钟（见 docs/specs/spec-agent-iteration-efficiency-2026-12-27.md）。
+        stages: [pre-push]
 
       # 11b. 租户静态盲区护栏（动态表名 / JOIN 租户表 / 直连 sqlite3；WP2 补盲）。
       - id: tenant-blindspot-guard
@@ -318,7 +105,7 @@ repos:
         language: system
         pass_filenames: false
         files: ^(meta/.*\.py|meta/tests/service/tenant/.*\.json)$
-        stages: [pre-commit, pre-push]
+        stages: [pre-push]
 
       # 12. 测试资产增量门禁：只看本次改动文件，历史问题由 baseline 冻结；
       #     比 CI 全量（--fail-on high）更严：medium 也拦（skip 无 reason / 弱断言等

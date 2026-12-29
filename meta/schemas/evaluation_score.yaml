@@ -1,0 +1,321 @@
+# 评估评分行（分析事实）— 通用绩效评估引擎（spec 2026-12-05 §4.5）
+# 定位：某个评估对象 × 某个指标的原始值、归一化分与加权分。
+# SSOT：weight_snapshot 与 weighted_score 是写入时点快照，读取以此为准；
+#       重算必须生成新结果版本，不原地改历史评分。
+id: evaluation_score
+name: 评估评分
+table_name: evaluation_scores
+description: 评估对象逐指标评分（原始值、归一化分、权重快照与加权分）
+display_name_field: id
+object_type: entity
+bo_category: analytical
+bo_sub_category: fact_table
+tenancy: tenant
+aspects: [audit_aspect]
+
+semantics:
+  category: business_object
+  sub_category: fact_table
+  meaning: 评估评分行
+  aliases:
+    - 评估评分
+    - EvaluationScore
+
+org_scope:
+  mode: global
+
+deletion_policy:
+  id: restrict
+  mode: restrict
+  cascade_delete: []
+
+audit:
+  enabled: true
+  create:
+    enabled: true
+    fields: all
+  update:
+    enabled: true
+    fields: changed_only
+    exclude: [id, created_at, updated_at]
+  delete:
+    enabled: true
+    fields: business_only
+    exclude: [id, created_at, updated_at]
+
+indexes:
+  - {name: idx_eval_score_subject, fields: [plan_subject_id, indicator_id]}
+  - {name: idx_eval_score_indicator, fields: [indicator_id]}
+
+fields:
+  - id: id
+    name: ID
+    type: integer
+    db_column: id
+    required: true
+    unique: true
+    description: 技术主键
+    semantics:
+      meaning: 自增主键
+      primary_key: true
+      readonly_always: true
+    ui:
+      visible: false
+      editable: false
+
+  - id: plan_subject_id
+    name: 评估对象
+    type: integer
+    db_column: plan_subject_id
+    required: true
+    description: 所属评估对象行
+    semantics:
+      meaning: 评估对象引用
+    ui:
+      widget: input
+      readonly: true
+
+  - id: indicator_id
+    name: 指标
+    type: integer
+    db_column: indicator_id
+    required: true
+    description: 评估指标
+    semantics:
+      meaning: 指标引用
+    ui:
+      widget: input
+      readonly: true
+
+  - id: raw_value
+    name: 原始值
+    type: decimal
+    db_column: raw_value
+    nullable: true
+    description: 取数原始值
+    semantics:
+      meaning: 指标原始值
+    ui:
+      widget: number
+      readonly: true
+
+  - id: normalized_score
+    name: 归一化分
+    type: decimal
+    db_column: normalized_score
+    nullable: true
+    description: 归一化到 0–100 的得分
+    semantics:
+      meaning: 归一化得分
+    ui:
+      widget: number
+      readonly: true
+
+  - id: weight_snapshot
+    name: 权重快照
+    type: decimal
+    db_column: weight_snapshot
+    required: true
+    description: 评分时点的指标权重（模板版本固定），不可编辑
+    semantics:
+      meaning: 指标权重快照
+      readonly: true
+    ui:
+      widget: number
+      readonly: true
+
+  - id: weighted_score
+    name: 加权分
+    type: decimal
+    db_column: weighted_score
+    nullable: true
+    description: 写入时快照 = normalized_score × weight_snapshot；读取以此为准
+    semantics:
+      meaning: 加权得分
+      readonly: true
+    ui:
+      widget: number
+      readonly: true
+
+  - id: value_source
+    name: 取值来源
+    type: string
+    db_column: value_source
+    required: true
+    max_length: 20
+    default: auto
+    description: 自动取数 / 人工评分 / 调整后
+    enum_values:
+      - {value: auto,     label: 自动取数, color: primary, is_initial: true}
+      - {value: manual,   label: 人工评分, color: info}
+      - {value: adjusted, label: 调整后,   color: warning}
+    value_help:
+      source:
+        type: enum
+        enum_type_id: evaluation_score_value_source
+    semantics:
+      meaning: 取值来源
+      filterable: true
+      filter_type: enum
+    ui:
+      widget: select
+      readonly: true
+
+  - id: as_of
+    name: 数据时点
+    type: datetime
+    db_column: as_of
+    required: true
+    description: 评分依据数据的时点
+    semantics:
+      meaning: 数据时点
+    ui:
+      widget: datetime
+      readonly: true
+
+  - id: quality_flag
+    name: 质量标记
+    type: string
+    db_column: quality_flag
+    required: true
+    max_length: 20
+    default: ok
+    description: 正常 / 估算 / 缺失 / 越界
+    enum_values:
+      - {value: ok,            label: 正常, color: success, is_initial: true}
+      - {value: estimated,     label: 估算, color: warning}
+      - {value: missing,       label: 缺失, color: danger}
+      - {value: out_of_range,  label: 越界, color: warning}
+    value_help:
+      source:
+        type: enum
+        enum_type_id: evaluation_score_quality_flag
+    semantics:
+      meaning: 数据质量标记
+      filterable: true
+      filter_type: enum
+    ui:
+      widget: select
+      readonly: true
+
+  - id: source_doc_type
+    name: 来源单据类型
+    type: string
+    db_column: source_doc_type
+    nullable: true
+    max_length: 50
+    description: 取数来源单据类型（可追溯）
+    semantics:
+      meaning: 来源单据类型
+    ui:
+      widget: input
+      readonly: true
+
+  - id: source_doc_id
+    name: 来源单据ID
+    type: integer
+    db_column: source_doc_id
+    nullable: true
+    description: 取数来源单据主键（可追溯）
+    semantics:
+      meaning: 来源单据主键
+    ui:
+      widget: input
+      readonly: true
+
+  - id: source_doc_no
+    name: 来源单据号
+    type: string
+    db_column: source_doc_no
+    nullable: true
+    max_length: 64
+    description: 取数来源单据编号（可追溯）
+    semantics:
+      meaning: 来源单据编号
+    ui:
+      widget: input
+      readonly: true
+
+  - id: evaluator_id
+    name: 评分人
+    type: integer
+    db_column: evaluator_id
+    nullable: true
+    description: 人工评分人
+    semantics:
+      meaning: 评分人
+    ui:
+      widget: input
+      readonly: true
+
+  - id: evaluated_at
+    name: 评分时间
+    type: datetime
+    db_column: evaluated_at
+    nullable: true
+    description: 人工评分时间
+    semantics:
+      meaning: 评分时间
+    ui:
+      widget: datetime
+      readonly: true
+
+  - id: comment
+    name: 评分说明
+    type: string
+    db_column: comment
+    nullable: true
+    max_length: 500
+    description: 评分说明
+    semantics:
+      meaning: 评分说明
+    ui:
+      widget: textarea
+      readonly: true
+
+ui_view_config:
+  showChangeHistory: true
+  skip_auto_menu: true
+  list:
+    title: 评估评分
+    columns:
+      - {field: plan_subject_id, width: 160}
+      - {field: indicator_id, width: 160}
+      - {field: raw_value, width: 120}
+      - {field: normalized_score, width: 120}
+      - {field: weight_snapshot, width: 110}
+      - {field: weighted_score, width: 110}
+      - {field: value_source, width: 110}
+      - {field: quality_flag, width: 100}
+      - {field: as_of, width: 160, format: datetime}
+  form:
+    title: 评估评分
+    layout: vertical
+    sections:
+      - title: 基本信息
+        columns:
+          - {fields: [plan_subject_id, indicator_id]}
+          - {fields: [raw_value, normalized_score]}
+          - {fields: [weight_snapshot, weighted_score]}
+          - {fields: [value_source, quality_flag]}
+          - {fields: [as_of]}
+      - title: 取数溯源
+        columns:
+          - {fields: [source_doc_type, source_doc_id]}
+          - {fields: [source_doc_no]}
+          - {fields: [evaluator_id, evaluated_at]}
+          - {fields: [comment]}
+  detail:
+    layout: tabs
+    title: 评估评分详情
+    tabs:
+      - id: basic
+        label: 基本信息
+        type: fields
+        fields: [plan_subject_id, indicator_id, raw_value, normalized_score, weight_snapshot, weighted_score, value_source, quality_flag, as_of, source_doc_type, source_doc_id, source_doc_no, evaluator_id, evaluated_at, comment]
+
+category_config:
+  create_permission: evaluation_score:create
+  update_permission: evaluation_score:update
+  delete_permission: evaluation_score:delete
+  owner_auto_permission: false

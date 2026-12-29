@@ -132,6 +132,65 @@ def doc_state_field(raw_doc: Mapping[str, Any]) -> str:
     return DEFAULT_STATE_FIELD
 
 
+def auxiliary_state_fields(raw_doc: Mapping[str, Any]) -> List[str]:
+    """除主状态字段外，在 transitions / rules 中显式声明的辅助状态轴（保序去重）。"""
+    main = doc_state_field(raw_doc)
+    result: List[str] = []
+    for item in raw_doc.get('transitions') or ():
+        if not isinstance(item, Mapping):
+            continue
+        axis = str(item.get('state_field') or '').strip()
+        if axis and axis != main and axis not in result:
+            result.append(axis)
+    for raw in raw_doc.get('rules') or ():
+        if not _is_state_transition_rule(raw):
+            continue
+        axis = str(raw.get('state_field') or '').strip()
+        if axis and axis != main and axis not in result:
+            result.append(axis)
+    return result
+
+
+def _field_enum_states(raw_doc: Mapping[str, Any],
+                       field: str) -> Tuple[List[str], Dict[str, str]]:
+    """辅助状态轴目录：从字段 inline enum_values 派生 codes / categories。
+
+    枚举 category 语义（如 terminal）不等同状态机终态锁定，辅助轴统一按 normal 处理，
+    避免把「枚举终态仍有合规出边」误报为 terminal_has_outgoing。
+    """
+    for item in raw_doc.get('fields') or ():
+        if not isinstance(item, Mapping):
+            continue
+        if str(item.get('id') or '').strip() != field:
+            continue
+        codes: List[str] = []
+        categories: Dict[str, str] = {}
+        # 部分对象（如 serial_number）未声明 document.state_field，但顶层 states
+        # 实际描述的就是该字段轴：同码状态继承 states 目录类别（terminal 等），
+        # 避免「已报废」终态因统一按 normal 处理被误报 missing_terminal_flag。
+        declared_categories = {
+            str(state.get('code') or '').strip(): str(state.get('category') or '').strip()
+            for state in (raw_doc.get('states') or ())
+            if isinstance(state, Mapping) and state.get('code')
+        }
+        for entry in item.get('enum_values') or ():
+            if isinstance(entry, Mapping):
+                value = entry.get('value')
+                if value in (None, ''):
+                    continue
+                code = str(value).strip()
+            else:
+                code = str(entry).strip()
+            if not code or code in codes:
+                continue
+            codes.append(code)
+            declared_category = declared_categories.get(code, '')
+            categories[code] = (
+                declared_category if declared_category in STATE_CATEGORIES else 'normal')
+        return codes, categories
+    return [], {}
+
+
 def _is_state_transition_rule(raw: Any) -> bool:
     if not isinstance(raw, Mapping):
         return False
@@ -199,17 +258,21 @@ def normalize_transitions(raw: Any) -> Tuple[List[Dict[str, Any]], List[StateIss
 
 def derive_rule_edges(transitions: Sequence[Mapping[str, Any]], *,
                       state_field: str = DEFAULT_STATE_FIELD,
+                      default_state_field: Optional[str] = None,
                       object_id: str = '') -> List[Dict[str, Any]]:
     """由 transitions 机械派生 rules[state_transition] 边集合。
 
     同一 (action, to, permission) 的多条 from 合并为一条边（from_states 保序并集）；
     ``action_ref`` 缺省 ``{object_id}:{action}``（有 permission 时以 permission 为准）。
+    未显式声明 state_field 的迁移归属对象主状态轴（default_state_field / 主字段），
+    不会因为按辅助轴过滤而被误归入辅助轴。
     """
     edges, _ = normalize_transitions(list(transitions or ()))
+    fallback_field = default_state_field or state_field or DEFAULT_STATE_FIELD
     grouped: Dict[Tuple[str, str, str], Dict[str, Any]] = {}
     order: List[Tuple[str, str, str]] = []
     for edge in edges:
-        field = edge.get('state_field') or state_field or DEFAULT_STATE_FIELD
+        field = edge.get('state_field') or fallback_field
         if field != (state_field or DEFAULT_STATE_FIELD):
             continue
         permission = edge.get('permission') or ''
@@ -274,33 +337,10 @@ def _rule_from_states(rule: Mapping[str, Any]) -> List[str]:
     return [str(s) for s in (rule.get('from_states') or [])]
 
 
-def compare_rule_edges(obj_id: str, raw_doc: Mapping[str, Any]) -> Dict[str, Any]:
-    """比较 transitions 派生边与 legacy rules 边（单一比较实现）。
-
-    只有同时存在 transitions 与同状态字段 rules 时才构成双轨比较；
-    transitions-only（如费控对象）视为合法单轨。
-    """
-    field = doc_state_field(raw_doc)
-    edges = derive_rule_edges(raw_doc.get('transitions') or (),
-                              state_field=field, object_id=obj_id)
-    rules = state_transition_rules(raw_doc, state_field=field)
-    result: Dict[str, Any] = {
-        'object': obj_id,
-        'state_field': field,
-        'missing': [],
-        'extra': [],
-        'edge_changed': [],
-        'legacy_rules_only': False,
-        'dual_track': bool(edges and rules),
-    }
-    if edges and not rules:
-        return result
-    if rules and not edges:
-        result['legacy_rules_only'] = True
-        return result
-    if not edges or not rules:
-        return result
-
+def _compare_rule_edges_on_axis(obj_id: str, edges: Sequence[Mapping[str, Any]],
+                                rules: Sequence[Mapping[str, Any]],
+                                result: Dict[str, Any]) -> None:
+    """单状态轴内的 transitions 派生边 vs rules 比对（结果并入 result）。"""
     for edge in edges:
         # 边覆盖口径：rules 是边级展示元数据（一条边一个规则），同 (状态字段, to)
         # 的既有规则并集已覆盖的 from 状态视为已覆盖；同边多动作（如 approve 别名）
@@ -326,6 +366,7 @@ def compare_rule_edges(obj_id: str, raw_doc: Mapping[str, Any]) -> Dict[str, Any
             result['edge_changed'].append({
                 'action': edge['action'],
                 'to_state': edge['to_state'],
+                'state_field': edge['state_field'],
                 'expected': list(edge['from_states']),
                 'actual': covered,
             })
@@ -354,6 +395,50 @@ def compare_rule_edges(obj_id: str, raw_doc: Mapping[str, Any]) -> Dict[str, Any
             'from_states': _rule_from_states(rule),
             'to_state': str(rule.get('to_state') or ''),
         })
+
+
+def compare_rule_edges(obj_id: str, raw_doc: Mapping[str, Any]) -> Dict[str, Any]:
+    """比较 transitions 派生边与 legacy rules 边（单一比较实现，逐状态轴聚合）。
+
+    主状态轴 + 辅助状态轴（transitions/rules 中显式声明 state_field != 主字段）
+    各自独立比对；只有同轴同时存在 transitions 与 rules 时才构成双轨比较。
+    transitions-only（如费控对象）视为合法单轨。
+    """
+    field = doc_state_field(raw_doc)
+    axes: List[str] = [field]
+    for axis in auxiliary_state_fields(raw_doc):
+        if axis not in axes:
+            axes.append(axis)
+    edges_by_axis = {
+        axis: derive_rule_edges(raw_doc.get('transitions') or (),
+                                state_field=axis, default_state_field=field,
+                                object_id=obj_id)
+        for axis in axes
+    }
+    edges_any = any(edges_by_axis.values())
+    rules_all = state_transition_rules(raw_doc)
+    result: Dict[str, Any] = {
+        'object': obj_id,
+        'state_field': field,
+        'axes': list(axes),
+        'missing': [],
+        'extra': [],
+        'edge_changed': [],
+        'legacy_rules_only': False,
+        'dual_track': False,
+    }
+    if not edges_any:
+        if rules_all:
+            result['legacy_rules_only'] = True
+        return result
+
+    for axis in axes:
+        edges = edges_by_axis[axis]
+        rules = state_transition_rules(raw_doc, state_field=axis)
+        if not edges or not rules:
+            continue
+        result['dual_track'] = True
+        _compare_rule_edges_on_axis(obj_id, edges, rules, result)
     return result
 
 
@@ -536,24 +621,48 @@ def validate(obj_id: str, raw_doc: Mapping[str, Any], *,
         declared.append(code)
         categories[code] = category
 
-    # ── transitions 结构 / 成员 / 重复 / 终态 ──
+    # ── transitions 结构 / 成员 / 重复 / 终态（按状态轴分组校验）──
     field = doc_state_field(raw_doc)
+    field_ids = {
+        str(item.get('id')) for item in (raw_doc.get('fields') or ())
+        if isinstance(item, Mapping) and item.get('id')
+    }
     edges, shape_issues = normalize_transitions(raw_doc.get('transitions'))
     for issue in shape_issues:
         issues.append(replace(issue, object=str(obj_id or '')))
+    edges_by_axis: Dict[str, List[Dict[str, Any]]] = {field: []}
     for edge in edges:
-        edge_field = str(edge.get('state_field') or '').strip()
-        if edge_field and edge_field != field:
+        edge_field = str(edge.get('state_field') or '').strip() or field
+        if edge_field != field and field_ids and edge_field not in field_ids:
             issues.append(_issue(
                 obj_id, 'transitions', 'unknown_state_field',
-                'transition %s 的 state_field=%s 与对象状态字段 %s 不一致' % (
+                'transition %s 的 state_field=%s 未在对象 fields 声明（主状态字段 %s）' % (
                     edge['source'], edge_field, field)))
-        edge['state_field'] = field
-    issues.extend(_check_edge_membership(obj_id, edges, declared, categories, field=field))
+            edge_field = field
+        if edge_field != field and not field_ids and edge_field != field:
+            # 无 fields 声明时无法确认辅助轴字段存在，保守按未知轴报错
+            if not _field_enum_states(raw_doc, edge_field)[0]:
+                issues.append(_issue(
+                    obj_id, 'transitions', 'unknown_state_field',
+                    'transition %s 的 state_field=%s 无法解析（主状态字段 %s）' % (
+                        edge['source'], edge_field, field)))
+                edge_field = field
+        edge['state_field'] = edge_field
+        edges_by_axis.setdefault(edge_field, []).append(edge)
+    issues.extend(_check_edge_membership(
+        obj_id, edges_by_axis.get(field, []), declared, categories, field=field))
+    for axis in sorted(k for k in edges_by_axis if k != field):
+        axis_codes, axis_categories = _field_enum_states(raw_doc, axis)
+        if not axis_codes:
+            continue
+        issues.extend(_check_edge_membership(
+            obj_id, edges_by_axis[axis], axis_codes, axis_categories, field=axis))
 
     # ── rules[state_transition] 成员 / 重复 / 派生一致 ──
-    rules = state_transition_rules(raw_doc)
-    declared_set = set(declared)
+    axis_catalog: Dict[str, List[str]] = {field: declared}
+    for axis in auxiliary_state_fields(raw_doc):
+        if axis != field:
+            axis_catalog[axis] = _field_enum_states(raw_doc, axis)[0]
     seen_edges: Dict[Tuple[str, str, Tuple[str, ...], str], str] = {}
     for index, raw in enumerate(raw_doc.get('rules') or []):
         if not _is_state_transition_rule(raw):
@@ -562,18 +671,25 @@ def validate(obj_id: str, raw_doc: Mapping[str, Any], *,
         from_states = [str(s) for s in (raw.get('from_states') or ())]
         to_state = str(raw.get('to_state') or '')
         label = str(raw.get('id') or 'rules[%d]' % index)
-        if declared_set and rule_field == field:
+        check_codes = axis_catalog.get(rule_field) or []
+        if not check_codes and rule_field != field and field_ids and rule_field not in field_ids \
+                and rule_field != DEFAULT_STATE_FIELD:
+            issues.append(_issue(
+                obj_id, 'rules[%d]' % index, 'unknown_state_field',
+                '%s 的 state_field=%s 未在对象 fields 声明' % (label, rule_field)))
+        if check_codes:
+            check_set = set(check_codes)
             for state in from_states:
                 if state in ('', '*'):
                     continue
-                if state not in declared_set:
+                if state not in check_set:
                     issues.append(_issue(
                         obj_id, 'rules[%d]' % index, 'unknown_from_state',
-                        '%s 引用了未在 states 声明的状态 %s' % (label, state)))
-            if to_state and to_state not in declared_set:
+                        '%s 引用了未在状态目录声明的状态 %s' % (label, state)))
+            if to_state and to_state not in check_set:
                 issues.append(_issue(
                     obj_id, 'rules[%d]' % index, 'unknown_to_state',
-                    '%s 引用了未在 states 声明的状态 %s' % (label, to_state)))
+                    '%s 引用了未在状态目录声明的状态 %s' % (label, to_state)))
         edge_key = (rule_field, str(raw.get('action_ref') or ''), tuple(from_states), to_state)
         if edge_key in seen_edges:
             issues.append(_issue(
@@ -640,9 +756,14 @@ def build_graph(obj_id: str, state_field: str = DEFAULT_STATE_FIELD, *,
             '%s: %s' % (obj_id, item.message) for item in structural))
 
     declared = engine.load_transitions(schema_dir).get(obj_id) or []
+    axis_declared = [
+        item for item in declared
+        if str(getattr(item, 'state_field', '') or DEFAULT_STATE_FIELD).strip()
+        == state_field
+    ]
     source = 'transitions'
-    if declared:
-        transitions = list(declared)
+    if axis_declared:
+        transitions = list(axis_declared)
     else:
         transitions = engine._rules_as_transitions(obj_id, data, state_field)
         source = 'rules'
@@ -651,25 +772,18 @@ def build_graph(obj_id: str, state_field: str = DEFAULT_STATE_FIELD, *,
             engine._STATE_GRAPH_CACHE[cache_key] = None
         return None
 
-    catalog = [item for item in (data.get('states') or []) if isinstance(item, dict)]
-    state_codes: List[str] = [str(item.get('code')) for item in catalog if item.get('code')]
-    categories: Dict[str, str] = {
-        str(item.get('code')): str(item.get('category') or '')
-        for item in catalog if item.get('code')
-    }
-    state_field_matches = state_field in (DEFAULT_STATE_FIELD, doc_field or DEFAULT_STATE_FIELD)
-    if not state_field_matches:
-        transitions = engine._rules_as_transitions(obj_id, data, state_field)
-    if source == 'transitions' and state_field != (doc_field or DEFAULT_STATE_FIELD):
-        transitions = engine._rules_as_transitions(obj_id, data, state_field)
-        source = 'rules'
-    if not transitions:
-        if use_cache:
-            engine._STATE_GRAPH_CACHE[cache_key] = None
-        return None
+    if state_field == (doc_field or DEFAULT_STATE_FIELD):
+        catalog = [item for item in (data.get('states') or []) if isinstance(item, dict)]
+        state_codes: List[str] = [str(item.get('code')) for item in catalog if item.get('code')]
+        categories: Dict[str, str] = {
+            str(item.get('code')): str(item.get('category') or '')
+            for item in catalog if item.get('code')
+        }
+    else:
+        state_codes, categories = _field_enum_states(data, state_field)
 
     # rules 回落字段的边集同样走统一成员/重复/终态校验
-    if source == 'rules' or not state_field_matches:
+    if source == 'rules':
         rule_edges = []
         for transition in transitions:
             rule_edges.append({

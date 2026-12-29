@@ -587,12 +587,17 @@ def _state_transition_rules(documents=None) -> List[Dict[str, Any]]:
     return result
 
 
-def _status_enum_values(documents=None) -> Dict[str, List[str]]:
-    """返回 {object_id: status 字段枚举值}，供 transitions 状态合法性校验。"""
-    result: Dict[str, List[str]] = {}
+def _state_enum_values(documents=None) -> Dict[str, Dict[str, List[str]]]:
+    """返回 {object_id: {state_field: 枚举值}}，供 transitions 逐条按状态轴校验。
+
+    单轴对象只有 status 一项；多轴对象（如 party_relation 的 status +
+    lifecycle_stage）逐字段登记，避免把第二条轴的迁移误判为枚举越界。
+    """
+    result: Dict[str, Dict[str, List[str]]] = {}
     for data in (documents if documents is not None else _schema_documents()):
+        axes: Dict[str, List[str]] = {}
         for field in (data.get('fields') or []):
-            if not isinstance(field, dict) or field.get('id') != 'status':
+            if not isinstance(field, dict) or not field.get('id'):
                 continue
             values = [
                 str(item.get('value'))
@@ -600,8 +605,9 @@ def _status_enum_values(documents=None) -> Dict[str, List[str]]:
                 if isinstance(item, dict) and item.get('value') not in (None, '')
             ]
             if values:
-                result[str(data['id'])] = values
-            break
+                axes[str(field['id'])] = values
+        if axes:
+            result[str(data['id'])] = axes
     return result
 
 
@@ -647,8 +653,8 @@ def collect_transitions() -> List[Dict[str, str]]:
     documents = _schema_documents()
     issues: List[Dict[str, str]] = []
 
-    # from / to 必须是 status 枚举内的值（spec §5.2）
-    status_values = _status_enum_values(documents)
+    # from / to 必须是所属状态轴枚举内的值（spec §5.2）
+    state_values = _state_enum_values(documents)
     field_ids = _field_ids(documents)
     from meta.core.effects_loader import declared_names as effect_names
 
@@ -661,7 +667,8 @@ def collect_transitions() -> List[Dict[str, str]]:
 
     for object_id, transitions in sorted(declared.items()):
         for problem in validate_schema(
-                object_id, transitions, status_values.get(object_id),
+                object_id, transitions, None,
+                state_values_by_field=state_values.get(object_id),
                 field_ids=field_ids.get(object_id),
                 effect_names=allowed_effects):
             issues.append(_issue(

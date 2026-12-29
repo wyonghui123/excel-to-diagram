@@ -26,7 +26,9 @@ CREATE TABLE approval_policy_conditions (
 CREATE TABLE approval_policy_steps (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     policy_id INTEGER, step_no INTEGER, approver_type TEXT,
-    approver_ref TEXT, approve_mode TEXT, created_at TEXT);
+    approver_ref TEXT, approve_mode TEXT,
+    stage_no INTEGER DEFAULT 1, action_type TEXT DEFAULT 'approve',
+    routing_json TEXT, sla_hours INTEGER, created_at TEXT);
 """
 
 

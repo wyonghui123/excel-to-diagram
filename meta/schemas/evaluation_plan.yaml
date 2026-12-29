@@ -1,0 +1,394 @@
+# 评估计划（事务对象）— 通用绩效评估引擎（spec 2026-12-05 §4.3）
+# 定位：一次评估运行的头：固化模板与版本、评估对象范围、统计周期、状态流转。
+# SSOT：计划只固化 template_id + 版本快照；指标权重等结构仍以模板为准，
+#       评分行写入 weight_snapshot，运行期不回收模板。
+id: evaluation_plan
+name: 评估计划
+table_name: evaluation_plans
+description: 绩效评估计划：固化模板版本、评估范围与统计周期
+display_name_field: code
+object_type: entity
+bo_category: transactional
+bo_sub_category: document
+tenancy: tenant
+aspects: [audit_aspect]
+
+semantics:
+  category: business_object
+  sub_category: document
+  meaning: 绩效评估计划
+  business_key: [code]
+  aliases:
+    - 评估计划
+    - EvaluationPlan
+
+org_scope:
+  mode: global
+
+deletion_policy:
+  id: restrict
+  mode: restrict
+  restrict_on:
+    - table: evaluation_plan_subjects
+      foreign_key: plan_id
+      message: 计划下仍有评估对象，请先删除对象行后再删除计划
+  cascade_delete: []
+
+audit:
+  enabled: true
+  create:
+    enabled: true
+    fields: all
+  update:
+    enabled: true
+    fields: changed_only
+    exclude: [id, created_at, updated_at]
+  delete:
+    enabled: true
+    fields: business_only
+    exclude: [id, created_at, updated_at]
+
+states:
+  - {code: draft,     label: 草稿,   category: initial, seq: 1}
+  - {code: running,   label: 执行中, seq: 2}
+  - {code: scoring,   label: 评分中, seq: 3}
+  - {code: reviewing, label: 复核中, seq: 4}
+  - {code: approved,  label: 已批准, seq: 5}
+  - {code: closed,    label: 已关闭, category: terminal, seq: 6}
+  - {code: cancelled, label: 已取消, category: terminal, seq: 7}
+
+transitions:
+  - {action: run,     from: [draft],   to: running,   permission: "evaluation_plan:run"}
+  - {action: score,   from: [running], to: scoring,   permission: "evaluation_plan:score"}
+  - {action: submit,  from: [scoring], to: reviewing, permission: "evaluation_plan:submit"}
+  - {action: approve, from: [reviewing], to: approved, permission: "evaluation_plan:approve"}
+  - {action: close,   from: [approved],  to: closed,   permission: "evaluation_plan:close"}
+  - {action: cancel,  from: [draft, running, scoring, reviewing, approved], to: cancelled, permission: "evaluation_plan:cancel"}
+
+alternative_keys:
+  - {id: code, fields: [code], unique: true, lookup: true}
+
+indexes:
+  - {name: idx_eval_plan_template, fields: [template_id]}
+  - {name: idx_eval_plan_period, fields: [period_start, period_end]}
+  - {name: idx_eval_plan_status, fields: [status]}
+
+fields:
+  - id: id
+    name: ID
+    type: integer
+    db_column: id
+    required: true
+    unique: true
+    description: 技术主键
+    semantics:
+      meaning: 自增主键
+      primary_key: true
+      readonly_always: true
+    ui:
+      visible: false
+      editable: false
+
+  - id: code
+    name: 计划编码
+    type: string
+    db_column: code
+    required: true
+    unique: true
+    max_length: 50
+    description: 计划编码，租户内唯一
+    semantics:
+      meaning: 计划编码
+      business_key: true
+      immutable: true
+      data_category: code
+      searchable: true
+    ui:
+      widget: input
+
+  - id: name
+    name: 计划名称
+    type: string
+    db_column: name
+    required: true
+    max_length: 120
+    description: 计划显示名称
+    semantics:
+      meaning: 计划名称
+      searchable: true
+    ui:
+      widget: input
+
+  - id: template_id
+    name: 评估模板
+    type: integer
+    db_column: template_id
+    required: true
+    description: 使用的评估模板
+    semantics:
+      meaning: 评估模板引用
+    ui:
+      widget: input
+
+  - id: template_version
+    name: 模板版本
+    type: integer
+    db_column: template_version
+    required: true
+    description: 创建计划时固化的模板版本
+    semantics:
+      meaning: 模板版本快照
+      readonly: true
+    ui:
+      widget: number
+      readonly: true
+
+  - id: object_type
+    name: 对象类型
+    type: string
+    db_column: object_type
+    required: true
+    max_length: 20
+    description: 供应商 / 客户 / 物料，必须与模板一致
+    enum_values:
+      - {value: supplier, label: 供应商, color: primary, is_initial: true}
+      - {value: customer, label: 客户, color: warning}
+      - {value: item,     label: 物料, color: info}
+    value_help:
+      source:
+        type: enum
+        enum_type_id: evaluation_object_type
+    semantics:
+      meaning: 评估对象类型
+      filterable: true
+      filter_type: enum
+    ui:
+      widget: select
+
+  - id: scope_type
+    name: 范围类型
+    type: string
+    db_column: scope_type
+    required: true
+    max_length: 20
+    default: all
+    description: 全部 / 按品类 / 按分群 / 指定清单
+    enum_values:
+      - {value: all,      label: 全部,     color: primary, is_initial: true}
+      - {value: category, label: 按品类,   color: info}
+      - {value: segment,  label: 按分群,   color: info}
+      - {value: selected, label: 指定清单, color: warning}
+    value_help:
+      source:
+        type: enum
+        enum_type_id: evaluation_plan_scope_type
+    semantics:
+      meaning: 评估范围类型
+      filterable: true
+      filter_type: enum
+    ui:
+      widget: select
+
+  - id: scope_filter
+    name: 范围条件
+    type: json
+    db_column: scope_filter
+    nullable: true
+    description: 品类、分级、供应商集合等范围条件
+    semantics:
+      meaning: 范围条件
+    ui:
+      widget: textarea
+      rows: 4
+
+  - id: period_type
+    name: 周期类型
+    type: string
+    db_column: period_type
+    required: true
+    max_length: 20
+    default: quarter
+    description: 月度 / 季度 / 年度 / 自定义
+    enum_values:
+      - {value: month,   label: 月度,   color: info}
+      - {value: quarter, label: 季度,   color: primary, is_initial: true}
+      - {value: year,    label: 年度,   color: info}
+      - {value: custom,  label: 自定义, color: warning}
+    value_help:
+      source:
+        type: enum
+        enum_type_id: evaluation_plan_period_type
+    semantics:
+      meaning: 评估周期类型
+      filterable: true
+      filter_type: enum
+    ui:
+      widget: select
+
+  - id: period_start
+    name: 周期开始
+    type: date
+    db_column: period_start
+    required: true
+    description: 评估数据窗口开始日期
+    semantics:
+      meaning: 评估周期开始
+      filterable: true
+      filter_type: date
+    ui:
+      widget: date
+
+  - id: period_end
+    name: 周期结束
+    type: date
+    db_column: period_end
+    required: true
+    description: 评估数据窗口结束日期
+    semantics:
+      meaning: 评估周期结束
+      filterable: true
+      filter_type: date
+    ui:
+      widget: date
+
+  - id: status
+    name: 状态
+    type: string
+    db_column: status
+    required: true
+    max_length: 20
+    default: draft
+    description: 计划状态（draft / running / scoring / reviewing / approved / closed / cancelled）
+    enum_values:
+      - {value: draft,     label: 草稿,   color: info,    category: active, is_initial: true}
+      - {value: running,   label: 执行中, color: primary, category: active}
+      - {value: scoring,   label: 评分中, color: primary, category: active}
+      - {value: reviewing, label: 复核中, color: warning, category: active}
+      - {value: approved,  label: 已批准, color: success, category: active}
+      - {value: closed,    label: 已关闭, color: info,    category: inactive}
+      - {value: cancelled, label: 已取消, color: info,    category: inactive}
+    value_help:
+      source:
+        type: enum
+        enum_type_id: evaluation_plan_status
+    semantics:
+      meaning: 计划状态
+      filterable: true
+      filter_type: enum
+    ui:
+      widget: select
+      readonly: true
+
+  - id: owner_employee_id
+    name: 负责人
+    type: integer
+    db_column: owner_employee_id
+    nullable: true
+    description: 计划负责人
+    semantics:
+      meaning: 计划负责人
+    ui:
+      widget: input
+
+  - id: reviewer_employee_id
+    name: 复核人
+    type: integer
+    db_column: reviewer_employee_id
+    nullable: true
+    description: 计划复核人
+    semantics:
+      meaning: 计划复核人
+    ui:
+      widget: input
+
+  - id: run_at
+    name: 执行时间
+    type: datetime
+    db_column: run_at
+    nullable: true
+    description: 开始执行时间
+    semantics:
+      meaning: 执行时间
+      readonly: true
+    ui:
+      widget: datetime
+      readonly: true
+
+  - id: closed_at
+    name: 关闭时间
+    type: datetime
+    db_column: closed_at
+    nullable: true
+    description: 计划关闭时间
+    semantics:
+      meaning: 关闭时间
+      readonly: true
+    ui:
+      widget: datetime
+      readonly: true
+
+ui_view_config:
+  showChangeHistory: true
+  skip_auto_menu: true
+  menu:
+    code: evaluation-plans
+    label: 评估计划
+    route: /evaluation-plans
+    icon: CalendarClock
+    color: '#0ea5e9'
+    sort_order: 81
+    parent: master-data
+  list:
+    detail_mode: drawer
+    title: 评估计划
+    description: 绩效评估计划
+    columns:
+      - {field: code, width: 160, sortable: true}
+      - {field: name, width: 200}
+      - {field: object_type, width: 110, filterable: true, filter_type: select}
+      - {field: period_type, width: 100}
+      - {field: period_start, width: 120, format: date}
+      - {field: period_end, width: 120, format: date}
+      - {field: status, width: 100, filterable: true, filter_type: select}
+      - {field: run_at, width: 160, format: datetime}
+    selection:
+      enabled: true
+      mode: multiple
+    searchFields: [code, name]
+    actions:
+      - {id: create, label: 新建计划, icon: plus, type: primary, permission: "evaluation_plan:create"}
+      - {id: run, label: 执行, icon: play, type: default, permission: "evaluation_plan:run"}
+      - {id: export, label: 导出, icon: download, type: default}
+    defaultSort: {field: period_start, order: desc}
+  form:
+    title: 评估计划
+    layout: vertical
+    sections:
+      - title: 基本信息
+        columns:
+          - {fields: [code, name]}
+          - {fields: [template_id, template_version]}
+          - {fields: [object_type, period_type]}
+      - title: 评估范围
+        columns:
+          - {fields: [scope_type]}
+          - {fields: [scope_filter]}
+      - title: 周期与人员
+        columns:
+          - {fields: [period_start, period_end]}
+          - {fields: [owner_employee_id, reviewer_employee_id]}
+          - {fields: [status]}
+  detail:
+    layout: tabs
+    title: "{record.name} 详情"
+    tabs:
+      - id: basic
+        label: 基本信息
+        type: fields
+        fields: [code, name, template_id, template_version, object_type, scope_type, scope_filter, period_type, period_start, period_end, status, owner_employee_id, reviewer_employee_id, run_at, closed_at]
+
+category_config:
+  create_permission: evaluation_plan:create
+  update_permission: evaluation_plan:update
+  delete_permission: evaluation_plan:delete
+  owner_auto_permission: false

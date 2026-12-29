@@ -72,6 +72,7 @@ view_definition: |
          CASE WHEN COALESCE(d.source_doc_type, '') <> 'unordered'
               THEN d.from_party_id END AS supplier_party_id,
          d.asn_no AS supplier_delivery_no,
+         d.supplier_site_id,
          d.org_id,
          d.purchase_org_id,
          d.inventory_org_id,
@@ -378,6 +379,44 @@ fields:
     ui:
       widget: select
       relation: party
+      multiple: false
+
+  # [P2-04 2026-12-05] 供应商地点（薄绑定 vendor_site）
+  - id: supplier_site_id
+    name: 供应商地点
+    type: integer
+    db_column: supplier_site_id
+    nullable: true
+    description: 收货对应的供应商地点（vendor_site；新建时要求有效状态 active）
+    semantics:
+      meaning: 供应商地点引用
+      display:
+        type: association
+        target_type: vendor_site
+        display_field: location_id
+        placeholder: "未指定"
+    value_help:
+      source:
+        type: bo
+        target_bo: vendor_site
+        value_field: id
+        display_field: location_id
+        apply_target_permissions: true
+      behavior:
+        multiple: false
+        validation: true
+        binding_strength: strict
+        min_search_length: 0
+      presentation:
+        result_type: dropdown
+        display_format: "{location_id}"
+        columns:
+          - field: location_id
+            label: 地点
+            width: 200
+    ui:
+      widget: select
+      relation: vendor_site
       multiple: false
       clearable: true
 

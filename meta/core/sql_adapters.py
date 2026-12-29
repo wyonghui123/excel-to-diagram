@@ -2231,6 +2231,40 @@ class PostgreSQLAdapter(SQLDataSource):
         self._schema_meta_cache['_bool_col_names'] = result
         return result
 
+    @staticmethod
+    def _pg_sql_tables(sql: str) -> List[str]:
+        """提取 SQL 引用的表名（小写去引号、去重）；FROM 后紧跟 '(' 的子查询忽略。"""
+        tables: List[str] = []
+        for match in _PGAD_TABLE_REF_RE.finditer(sql or ''):
+            name = match.group(1).strip('"').lower()
+            if name and name not in tables:
+                tables.append(name)
+        return tables
+
+    def _pg_bool_columns_for_sql(self, sql: str) -> set:
+        """本次 SQL 可安全按 boolean 改写的列名集合（表级判定优先）。
+
+        [P2 批 115] 全局 ``_pg_bool_column_names`` 会把「某些表 boolean、另一些表
+        integer」的同名列（如 is_active）整体剔除，导致 boolean 表上的
+        ``is_active = 1`` 不被改写、PG 报 ``operator does not exist: boolean = integer``。
+        这里按 SQL 引用的表读取真实列类型：仅当该列在所有被引用表中都是 boolean
+        才补入；被引用表中没有元数据时仍沿用全局集合。
+        """
+        base = self._pg_bool_column_names()
+        if not base:
+            # 探针被禁用或无布尔列元数据（如纯逻辑单测）：不做表级二次探测
+            return set()
+        names = set(base)
+        col_types: Dict[str, set] = {}
+        for table in self._pg_sql_tables(sql):
+            for col, dtype in self._pg_table_types(table).items():
+                col_types.setdefault(str(col).lower(), set()).add(dtype)
+        bool_types = set(self._PG_BOOL_TYPES)
+        for col, types in col_types.items():
+            if (types & bool_types) and types <= bool_types:
+                names.add(col)
+        return names
+
     @classmethod
     def _coerce_pg_value(cls, value, dtype: str):
         """按 PG 列类型归一 SQLite 夹具惯用值（bool/int 互换、空日期串→NULL）。"""
@@ -2330,7 +2364,7 @@ class PostgreSQLAdapter(SQLDataSource):
                 else:
                     pidx += segment.count('?')
             return self._stringify_int_params(out)
-        bool_names = self._pg_bool_column_names()
+        bool_names = self._pg_bool_columns_for_sql(sql)
         if bool_names and '?' in (sql or ''):
             pidx = 0
             for hit in strategy.placeholder_re.finditer(sql):
@@ -2352,7 +2386,7 @@ class PostgreSQLAdapter(SQLDataSource):
         # 查询（WHERE id = ?）也打一次 information_schema 并占用额外连接。
         if not strategy.bool_literal_precheck_re.search(sql):
             return sql
-        names = self._pg_bool_column_names()
+        names = self._pg_bool_columns_for_sql(sql)
         if not names:
             return sql
         return strategy.rewrite_bool_compare(sql, names)

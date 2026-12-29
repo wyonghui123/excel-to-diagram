@@ -437,6 +437,130 @@ def seed_party_group_role_scope(ds) -> tuple:
     return type_created, value_created
 
 
+# ── [2026-12-05] 供应商生命周期阶段字典（party_relation.lifecycle_stage）──
+# 值来源: meta/schemas/party_relation.yaml 的 lifecycle_stage 字段内联 enum_values。
+# 七态由状态机迁移（rules/transitions）定义，取值集合不可自助扩张；
+# 新增阶段必须同批补迁移规则 ⇒ mutability=locked。
+PARTY_LIFECYCLE_STAGE_ENUM_ID = 'party_lifecycle_stage'
+PARTY_LIFECYCLE_STAGE_VALUES = [
+    ('registered', '已登记', 0),
+    ('prospective', '潜在', 1),
+    ('temporary', '临时', 2),
+    ('qualified', '合格', 3),
+    ('suspended', '已暂停', 4),
+    ('blacklisted', '黑名单', 5),
+    ('exited', '已退出', 6),
+]
+
+
+def seed_party_lifecycle_stage(ds) -> tuple:
+    """注册 party_relation.lifecycle_stage 枚举类型及其值（幂等）。
+
+    值来源: meta/schemas/party_relation.yaml 的 lifecycle_stage 字段内联 enum_values。
+    category=system + mutability=locked（阶段集合由状态机定义，不可自助扩张）。
+    存量行同步 sort_order，保证插入 temporary 后显示顺序仍为生命周期顺序。
+    """
+    type_created = 0
+    value_created = 0
+    if not check_enum_type_exists(ds, PARTY_LIFECYCLE_STAGE_ENUM_ID):
+        create_enum_type(ds, PARTY_LIFECYCLE_STAGE_ENUM_ID,
+                         name='供应商生命周期阶段',
+                         description='供应商生命周期阶段（来自 party_relation.yaml 内联定义）',
+                         category='system', mutability='locked')
+        type_created = 1
+    for code, name, sort_order in PARTY_LIFECYCLE_STAGE_VALUES:
+        if not check_enum_value_exists(ds, PARTY_LIFECYCLE_STAGE_ENUM_ID, code):
+            create_enum_value(ds, PARTY_LIFECYCLE_STAGE_ENUM_ID, code, name, sort_order=sort_order)
+            value_created += 1
+        else:
+            ds.execute(
+                'UPDATE enum_values SET sort_order = ? '
+                'WHERE enum_type_id = ? AND code = ?',
+                [sort_order, PARTY_LIFECYCLE_STAGE_ENUM_ID, code])
+    ds.commit()
+    return type_created, value_created
+
+
+# ── [2026-12-05] 供应商生命周期 P1 内联枚举（资质类型/资质/黑名单/准入单）──
+# 值来源: 各自 schema YAML 字段内联 enum_values；集合由业务状态机定义 ⇒ locked。
+SUPPLIER_P1_ENUMS = [
+    ('supplier_qualification_type_status', '供应商资质类型状态',
+     'supplier_qualification_type.yaml',
+     [('active', '启用', 0), ('inactive', '停用', 1)]),
+    ('supplier_certificate_status', '供应商资质有效状态',
+     'supplier_certificate.yaml',
+     [('valid', '有效', 0), ('expiring', '即将到期', 1), ('expired', '已过期', 2)]),
+    ('supplier_blacklist_scope', '供应商黑名单适用范围',
+     'supplier_blacklist.yaml',
+     [('group', '集团', 0), ('legal_entity', '法人', 1)]),
+    ('supplier_blacklist_status', '供应商黑名单状态',
+     'supplier_blacklist.yaml',
+     [('active', '生效中', 0), ('released', '已解除', 1), ('expired', '已到期', 2)]),
+    ('supplier_onboarding_type', '供应商准入类型',
+     'supplier_onboarding.yaml',
+     [('initial', '首次准入', 0), ('change', '变更准入', 1), ('readmit', '再准入', 2)]),
+    ('supplier_onboarding_status', '供应商准入单状态',
+     'supplier_onboarding.yaml',
+     [('draft', '草稿', 0), ('submitted', '已提交', 1),
+      ('approved', '已通过', 2), ('rejected', '已驳回', 3)]),
+    # ── [2026-12-05] P2-04 供应商地点（薄绑定）──
+    ('vendor_site_type', '供应商地点用途',
+     'vendor_site.yaml',
+     [('factory', '工厂', 0), ('warehouse', '仓库', 1),
+      ('office', '办公', 2), ('receiving', '收货点', 3)]),
+    ('vendor_site_status', '供应商地点状态',
+     'vendor_site.yaml',
+     [('active', '启用', 0), ('inactive', '停用', 1)]),
+    # ── [2026-12-05] 供应商分类与品类（P0）──
+    ('supplier_category_type', '采购品类类型',
+     'supplier_category.yaml',
+     [('direct', '直接物料', 0), ('indirect', '间接采购', 1),
+      ('service', '服务', 2), ('capex', '资本支出', 3)]),
+    ('vendor_category_status', '供应商品类授权状态',
+     'vendor_category.yaml',
+     [('pending', '待审批', 0), ('approved', '已批准', 1),
+      ('suspended', '已挂起', 2), ('expired', '已到期', 3),
+      ('revoked', '已撤销', 4), ('rejected', '已拒绝', 5)]),
+    ('vendor_category_source', '供应商品类授权来源',
+     'vendor_category.yaml',
+     [('manual', '人工录入', 0), ('sourcing', '寻源结果', 1),
+      ('qualification', '资质准入', 2), ('temporary_grant', '临时授权', 3),
+      ('import', '导入', 4)]),
+    ('supplier_category_status', '采购品类状态',
+     'supplier_category.yaml',
+     [('active', '启用', 0), ('inactive', '停用', 1)]),
+    ('supplier_type', '供应商类型',
+     'vendor_account.yaml',
+     [('manufacturer', '制造商', 0), ('trader', '贸易商', 1),
+      ('agent', '代理商', 2), ('service_provider', '服务商', 3),
+      ('individual', '个人', 4)]),
+    ('vendor_category_decision', '供应商品类授权判定',
+     'vendor_category_authorization_event.yaml',
+     [('allow', '允许', 0), ('deny', '拒绝', 1)]),
+    ('vendor_category_gate_mode', '供应商品类闸门模式',
+     'vendor_category_authorization_event.yaml',
+     [('off', '关闭', 0), ('warn', '告警', 1), ('enforce', '强制', 2)]),
+]
+
+
+def seed_supplier_p1_enum(ds, enum_id: str, name: str, source: str,
+                          values: list) -> tuple:
+    """注册单个 P1 供应商内联枚举类型及其值（幂等）。"""
+    type_created = 0
+    value_created = 0
+    if not check_enum_type_exists(ds, enum_id):
+        create_enum_type(ds, enum_id,
+                         name=name,
+                         description='{0}（来自 {1} 内联定义）'.format(name, source),
+                         category='system', mutability='locked')
+        type_created = 1
+    for code, value_name, sort_order in values:
+        if not check_enum_value_exists(ds, enum_id, code):
+            create_enum_value(ds, enum_id, code, value_name, sort_order=sort_order)
+            value_created += 1
+    return type_created, value_created
+
+
 def _resolve_category_mutability(enum_class: type, dim_config: dict) -> tuple:
     """推导枚举类型的 (category, mutability)。
 
@@ -663,8 +787,15 @@ def _enum_declaration_fingerprint() -> tuple:
         (USER_STATUS_ENUM_ID, USER_STATUS_VALUES),
         (PARTY_RELATION_ROLE_ENUM_ID, PARTY_RELATION_ROLE_VALUES),
         (PARTY_GROUP_ROLE_SCOPE_ENUM_ID, PARTY_GROUP_ROLE_SCOPE_VALUES),
+        (PARTY_LIFECYCLE_STAGE_ENUM_ID, PARTY_LIFECYCLE_STAGE_VALUES),
         (ROUNDING_MODE_ENUM_ID, ROUNDING_MODE_VALUES),
     ):
+        pairs = [(code, get_enum_value_name(enum_type_id, code, name))
+                 for code, name, _ in values]
+        _add(enum_type_id, '', '', '', pairs)
+
+    # [2026-12-05] 供应商生命周期 P1 内联枚举（资质/黑名单/准入单）
+    for enum_type_id, _name, _src, values in SUPPLIER_P1_ENUMS:
         pairs = [(code, get_enum_value_name(enum_type_id, code, name))
                  for code, name, _ in values]
         _add(enum_type_id, '', '', '', pairs)
@@ -771,10 +902,19 @@ def _run_migration(ds, db_path: str) -> dict:
     for _enum_id, _seed, _src in (
         (PARTY_RELATION_ROLE_ENUM_ID, seed_party_relation_role, 'party_relation.yaml'),
         (PARTY_GROUP_ROLE_SCOPE_ENUM_ID, seed_party_group_role_scope, 'party_group.yaml'),
+        (PARTY_LIFECYCLE_STAGE_ENUM_ID, seed_party_lifecycle_stage, 'party_relation.yaml'),
     ):
         print(f"\n处理枚举: {_enum_id}（来自 {_src} 内联定义）")
         print("-" * 40)
         _t, _v = _seed(ds)
+        total_types_created += _t
+        total_values_created += _v
+
+    # [E] [2026-12-05] 供应商生命周期 P1 内联枚举落库
+    for _enum_id, _name, _src, _values in SUPPLIER_P1_ENUMS:
+        print(f"\n处理枚举: {_enum_id}（来自 {_src} 内联定义）")
+        print("-" * 40)
+        _t, _v = seed_supplier_p1_enum(ds, _enum_id, _name, _src, _values)
         total_types_created += _t
         total_values_created += _v
 
