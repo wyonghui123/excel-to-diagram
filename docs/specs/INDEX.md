@@ -1,12 +1,13 @@
 # docs/specs 索引
 
 > **由 `scripts/gen_specs_index.py` 生成，请勿手工编辑。**
-> 共 665 篇 / 45 个分组；日期取自最近一次提交（不可用时退回文件 mtime），行数取自当前文件，状态取自正文「状态：」行。
+> 共 666 篇 / 45 个分组；日期取自最近一次提交（不可用时退回文件 mtime），行数取自当前文件，状态取自正文「状态：」行。
 > 校验：`python scripts/gen_specs_index.py --check`（不一致时重新生成即可）。
 
-## （根目录） (526)
+## （根目录） (527)
 
 - [税务模块细化设计（对象 / 关系 / 流程 / 逻辑）](spec-tax-module-detailed-design-2026-12-29.md) · 935 行 · 2026-12-29
+- [供应商 / CRM / 绩效评估领域应用层业务对象单一事实收口规格（SASS v1）](spec-supplier-crm-app-ssot-2026-12-29.md) · 313 行 · 2026-12-29
 - [Spec：定价与金额计算层统一收口（Decimal 真源 / 舍入 / 币种 / 税额 / 分摊）](spec-pricing-amount-layer-2026-12-28.md) · 1656 行 · 2026-12-29
 - [Spec：配置与 effectivity 深度（D5）及 EBOM↔MBOM 双结构对账（D2）细化](spec-plm-config-effectivity-mbom-recon-2026-12-06.md) — 待确认 · 760 行 · 2026-12-29
 - [研究：PLM effectivity 与 EBOM↔MBOM 对账 —— 头部产品对标（2026-12-28）](research-plm-effectivity-mbom-head-products-2026-12-28.md) · 254 行 · 2026-12-29
