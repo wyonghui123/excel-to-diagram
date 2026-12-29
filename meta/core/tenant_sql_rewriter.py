@@ -29,6 +29,7 @@ from typing import Any, List, Optional, Sequence, Tuple
 import sqlglot
 from sqlglot import exp
 
+from meta.core.backend_contracts import ENV_TENANT_SQL_REWRITE
 from meta.core.tenancy import TENANT_SCOPED_TABLES
 from meta.core.tenant_errors import (
     TenantContextMissingError,
@@ -39,7 +40,7 @@ from meta.core.tenant_sql_guard import has_tenant_column
 
 logger = logging.getLogger(__name__)
 
-MODE_ENV = 'TENANT_SQL_REWRITE'
+MODE_ENV = ENV_TENANT_SQL_REWRITE
 MODE_OFF = 'off'
 MODE_SHADOW = 'shadow'
 MODE_ENFORCE = 'enforce'

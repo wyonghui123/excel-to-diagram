@@ -274,16 +274,18 @@ def _slot_backend_info(slot: int) -> dict:
     """[P1-4] 槽位后端 / PG 隔离信息（写入注册表；仅含库名，不含 DSN 凭证）。"""
     env = dict(os.environ)
     env["AGENT_SLOT"] = str(slot)
+    if str(PROJECT_ROOT) not in sys.path:
+        sys.path.insert(0, str(PROJECT_ROOT))
+    from meta.core import db_backends as _db
     info = {
-        "db_backend": (env.get("DB_BACKEND") or "sqlite").strip().lower() or "sqlite",
+        "db_backend": (
+            env.get(_db.ENV_RUNTIME_BACKEND) or _db.BACKEND_SQLITE
+        ).strip().lower() or _db.BACKEND_SQLITE,
         "pg_schema_prefix": None,
         "pg_application_name": None,
         "pg_test_database": None,
     }
     try:
-        if str(PROJECT_ROOT) not in sys.path:
-            sys.path.insert(0, str(PROJECT_ROOT))
-        from meta.core import db_backends as _db
         info["db_backend"] = _db.resolve_runtime_backend(env=env)
         pg_info = _db.pg_slot_isolation(env=env)
         info["pg_schema_prefix"] = pg_info["schema_prefix"]
@@ -438,6 +440,22 @@ def _find_instance(env_name: str, instance_id: str):
         f"实例 '{instance_id}' 不在环境 '{env_name}'；可用: {available}")
 
 
+def _sqlite_env_constants() -> dict:
+    """读取 SQLite profile 声明的 env 常量键（WP8.3 单一事实，避免散落字面量）。"""
+    if str(PROJECT_ROOT) not in sys.path:
+        sys.path.insert(0, str(PROJECT_ROOT))
+    from meta.core import db_backends as _db
+    return dict(_db.get_profile(_db.BACKEND_SQLITE).env_constants)
+
+
+def _doctor_db_path() -> Path:
+    """doctor 体检数据库路径：尊重运行时 env 覆盖，兜底走 db_path SSOT。"""
+    if str(PROJECT_ROOT) not in sys.path:
+        sys.path.insert(0, str(PROJECT_ROOT))
+    from meta.core.db_path import get_meta_db_path
+    return Path(get_meta_db_path())
+
+
 def _apply_instance(decl) -> dict:
     """把 InstanceDecl 转成运行期参数（纯函数，不触碰全局，便于单测）。
 
@@ -459,10 +477,11 @@ def _apply_instance(decl) -> dict:
         db_dir = str(Path(db_path).parent)
     else:
         db_dir = ""
+    sqlite_env = _sqlite_env_constants()
     backend_env = {
         "AGENT_PORT": str(decl.be_port),
-        "SQLITE_DB_PATH": db_path,
-        "SQLITE_DB_DIR": db_dir,
+        sqlite_env["sqlite_path"]: db_path,
+        sqlite_env["sqlite_dir"]: db_dir,
     }
     # 空 apps ⇒ 不注入，保持 legacy（ENABLED_APPS 未设置时不加载任何应用）
     if decl.apps:
@@ -1684,8 +1703,7 @@ def _doctor_asset_rule_drift(problems):
     import sqlite3
 
     print("\n[7] 资产域规则模型漂移")
-    db_env = os.environ.get("SQLITE_DB_PATH") or os.environ.get("ARCH_DB_PATH")
-    db_path = Path(db_env) if db_env else PROJECT_ROOT / "meta" / "architecture.db"
+    db_path = _doctor_db_path()
     if not db_path.exists():
         print(f"  (跳过) 数据库不存在: {db_path}")
         return
@@ -1754,8 +1772,7 @@ def _doctor_rule_trace_volume(problems):
     import sqlite3
 
     print("\n[9] 规则轨迹体量 (rule_traces)")
-    db_env = os.environ.get("SQLITE_DB_PATH") or os.environ.get("ARCH_DB_PATH")
-    db_path = Path(db_env) if db_env else PROJECT_ROOT / "meta" / "architecture.db"
+    db_path = _doctor_db_path()
     if not db_path.exists():
         print(f"  (跳过) 数据库不存在: {db_path}")
         return
@@ -1803,8 +1820,7 @@ def _doctor_hu_consistency(problems):
     print("\n[10] HU 五方一致性 (只读)")
     import sqlite3
 
-    db_env = os.environ.get("SQLITE_DB_PATH") or os.environ.get("ARCH_DB_PATH")
-    db_path = Path(db_env) if db_env else PROJECT_ROOT / "meta" / "architecture.db"
+    db_path = _doctor_db_path()
     if not db_path.exists():
         print(f"  (跳过) 数据库不存在: {db_path}")
         return
@@ -1846,8 +1862,7 @@ def _doctor_balance_drift(problems):
     hu_exceptions(BALANCE_HU_DRIFT)，不自动修复、不改 move 语义。
     """
     print("\n[11] 容器-余额漂移 (只读检查 + 异常入队)")
-    db_env = os.environ.get("SQLITE_DB_PATH") or os.environ.get("ARCH_DB_PATH")
-    db_path = Path(db_env) if db_env else PROJECT_ROOT / "meta" / "architecture.db"
+    db_path = _doctor_db_path()
     if not db_path.exists():
         print(f"  (跳过) 数据库不存在: {db_path}")
         return
@@ -1948,7 +1963,13 @@ def _doctor_db_backend(problems):
 def _doctor_instances(problems):
     """[8] 实例声明与冲突（§3.3.6）：.env 实例键 / 声明清单 / 跨会话冲突。"""
     print("\n[8] 实例声明与冲突 (deploy_topology.yaml)")
-    env_keys = ("ENABLED_APPS", "SQLITE_DB_PATH", "SQLITE_DB_DIR", "AGENT_PORT")
+    sqlite_env = _sqlite_env_constants()
+    env_keys = (
+        "ENABLED_APPS",
+        sqlite_env["sqlite_path"],
+        sqlite_env["sqlite_dir"],
+        "AGENT_PORT",
+    )
     env_file = PROJECT_ROOT / ".env"
     if env_file.exists():
         for line in env_file.read_text(encoding="utf-8", errors="ignore").splitlines():

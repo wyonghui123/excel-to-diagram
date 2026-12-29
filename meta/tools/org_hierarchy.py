@@ -22,14 +22,22 @@ from meta.services.org_hierarchy_service import OrgHierarchyService  # noqa: E40
 
 
 def _default_db() -> Path:
-    env = os.environ.get('ARCH_DB_PATH') or os.environ.get('DATABASE_PATH')
+    from meta.core.backend_contracts import BACKEND_SQLITE, get_profile
+    env_constants = get_profile(BACKEND_SQLITE).env_constants
+    env = (
+        os.environ.get(env_constants['sqlite_path_alias'])
+        or os.environ.get('DATABASE_PATH')
+    )
     if env:
         return Path(env)
-    for candidate in (ROOT / 'meta' / 'architecture.db',
-                      ROOT / 'architecture.db'):
+    from meta.core.db_path import get_meta_db_path
+    resolved = Path(get_meta_db_path())
+    if resolved.exists():
+        return resolved
+    for candidate in (ROOT / 'architecture.db',):
         if candidate.exists():
             return candidate
-    return ROOT / 'meta' / 'architecture.db'
+    return resolved
 
 
 def main(argv=None) -> int:

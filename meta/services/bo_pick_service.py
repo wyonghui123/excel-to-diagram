@@ -36,9 +36,11 @@ _BO_PICK_FIELDS = [
 
 def _default_db_path() -> str:
     """[V1.2.0] 默认 DB 路径 (跟 bo_framework 保持一致)"""
+    from meta.core.backend_contracts import BACKEND_SQLITE, get_profile
+    env_constants = get_profile(BACKEND_SQLITE).env_constants
     env_db_path = (
-        os.environ.get('SQLITE_DB_PATH')
-        or os.environ.get('ARCH_DB_PATH')
+        os.environ.get(env_constants['sqlite_path'])
+        or os.environ.get(env_constants['sqlite_path_alias'])
         or os.environ.get('TEST_DB_PATH')
     )
     if env_db_path:

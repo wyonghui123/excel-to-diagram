@@ -28,6 +28,8 @@ from datetime import datetime
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
+if str(ROOT) not in sys.path:
+    sys.path.insert(0, str(ROOT))
 TEST_ENTRY = ROOT.parent / 'test.py'
 RESULTS_DIR = ROOT / 'test_temp'
 DEFAULT_REGISTRY = (
@@ -130,7 +132,13 @@ def _run_batch(files: list, backend: str, timeout: int) -> dict:
     env = os.environ.copy()
     env['PYTHONIOENCODING'] = 'utf-8'
     if backend == 'pg':
-        if not (env.get('PG_TEST_DSN') or env.get('TEST_PG_DSN')):
+        from meta.core import db_backends as _db
+        profile = _db.get_profile(_db.BACKEND_PG)
+        test_dsn_key = profile.env_constants.get('test_dsn')
+        test_dsn_alias = profile.env_constants.get('test_dsn_alias')
+        aliases = (test_dsn_alias,) if test_dsn_alias else ()
+        if not (env.get(test_dsn_key)
+                or any(env.get(alias) for alias in aliases)):
             raise RuntimeError(
                 'PG 筛选需要 PG_TEST_DSN 环境变量'
                 '（示例 postgresql://meta_migrator@127.0.0.1:5432/meta_test）'

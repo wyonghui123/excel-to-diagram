@@ -392,10 +392,14 @@ def _scan_code(files: List[Path]) -> Tuple[Dict[str, Any], List[str]]:
 
 
 def _runtime_stats() -> Dict[str, Any]:
+    from meta.core.backend_contracts import (
+        ENV_TENANT_REQUIRE_CONTEXT,
+        ENV_TENANT_SQL_REWRITE,
+    )
     out: Dict[str, Any] = {
         "env": {
-            "TENANT_REQUIRE_CONTEXT": None,
-            "TENANT_SQL_REWRITE": None,
+            ENV_TENANT_REQUIRE_CONTEXT: None,
+            ENV_TENANT_SQL_REWRITE: None,
             "TENANT_ENFORCE_ENABLED": None,
         },
         "note": "进程内计数器快照；本脚本不执行业务流量，通常为 0",

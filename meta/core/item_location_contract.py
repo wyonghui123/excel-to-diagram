@@ -741,7 +741,12 @@ def check_item_location(schemas: Mapping[str, Mapping], *,
 
 # ------------------------------------------------------------------ 派生数据审计
 def _db_path(root: Optional[Path] = None) -> Optional[str]:
-    candidates = [os.environ.get('SQLITE_DB_PATH'), os.environ.get('ARCH_DB_PATH')]
+    from meta.core.backend_contracts import BACKEND_SQLITE, get_profile
+    env_constants = get_profile(BACKEND_SQLITE).env_constants
+    candidates = [
+        os.environ.get(env_constants['sqlite_path']),
+        os.environ.get(env_constants['sqlite_path_alias']),
+    ]
     if root is not None:
         candidates.append(str(Path(root) / 'meta' / 'architecture.db'))
     for item in candidates:

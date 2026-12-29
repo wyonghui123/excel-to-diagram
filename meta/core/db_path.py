@@ -17,6 +17,13 @@
 """
 import os
 
+from meta.core.backend_contracts import BACKEND_SQLITE, get_profile
+
+_SQLITE_ENV = get_profile(BACKEND_SQLITE).env_constants
+_SQLITE_PATH_ENV = _SQLITE_ENV['sqlite_path']
+_SQLITE_PATH_ENV_ALIASES = (_SQLITE_ENV['sqlite_path_alias'],)
+_SQLITE_DIR_ENV = _SQLITE_ENV['sqlite_dir']
+
 # db_path.py 位于 <repo>/meta/core/ → 上溯三级即 <repo>/
 _REPO_ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
@@ -27,7 +34,12 @@ def get_meta_db_path() -> str:
     `ARCH_DB_PATH` 为次级兼容项 —— 与 `intent_api` / `migration_runner` /
     `bo_framework` 等处既有的 `SQLITE_DB_PATH or ARCH_DB_PATH` 判断保持一致。
     """
-    env = os.environ.get('SQLITE_DB_PATH') or os.environ.get('ARCH_DB_PATH')
+    env = os.environ.get(_SQLITE_PATH_ENV)
+    if not env:
+        for alias in _SQLITE_PATH_ENV_ALIASES:
+            env = os.environ.get(alias)
+            if env:
+                break
     if env:
         return env
     # 上溯两级即 <repo>/meta/
@@ -44,7 +56,7 @@ def get_app_data_dir() -> str:
 
     **不创建目录** —— 建目录由数据源 / 迁移流程负责，本模块只做路径解析。
     """
-    env = os.environ.get('SQLITE_DB_DIR')
+    env = os.environ.get(_SQLITE_DIR_ENV)
     if env:
         return env
     return os.path.join(_REPO_ROOT, 'data')

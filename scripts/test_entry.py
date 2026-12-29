@@ -921,7 +921,9 @@ def _prepare_shared_db(cmd: list):
     """
     import sqlite3
 
-    if os.environ.get('SQLITE_DB_PATH') or os.environ.get('ARCH_DB_PATH'):
+    db = _db_backends()
+    sqlite_env_keys = (db.ENV_RUNTIME_SQLITE_PATH, *db.ENV_RUNTIME_SQLITE_PATH_ALIASES)
+    if any(os.environ.get(key) for key in sqlite_env_keys):
         return None  # 调用方已指定库 (worktree / 自定义)，不覆盖
 
     src = PROJECT_ROOT / 'meta' / 'architecture.db'
@@ -929,7 +931,7 @@ def _prepare_shared_db(cmd: list):
         return None
     if not _is_usable_source(src):
         print(f'[TEST-DB] 源库 {src} 是空壳库（几乎无业务表），跳过快照；'
-              '请提供真实开发库，或用 SQLITE_DB_PATH 指定库')
+              f'请提供真实开发库，或用 {db.ENV_RUNTIME_SQLITE_PATH} 指定库')
         return None
 
     _check_source_db_schema(src)
@@ -1481,7 +1483,11 @@ def _build_env(args, trace_id: str) -> dict:
         # 测试命名空间不继承运行时后端；profile 默认值强制覆盖（PG 等独立服务后端）
         env.pop(db.ENV_RUNTIME_BACKEND, None)
         env.update(profile.env_defaults)
-        for key in ('SQLITE_DB_PATH', 'ARCH_DB_PATH', 'TEST_DB_PATH'):
+        for key in (
+            db.ENV_RUNTIME_SQLITE_PATH,
+            *db.ENV_RUNTIME_SQLITE_PATH_ALIASES,
+            'TEST_DB_PATH',
+        ):
             env.pop(key, None)
     env['AGENT_PORT'] = str(args.port)
     env['AGENT_TRACE_ID'] = trace_id
@@ -1522,15 +1528,17 @@ def run_pytest(cmd: list, args) -> dict:
     backend = _current_test_backend(args)
     # [TEST-EFF P2-3b] 并行模式注入基础库快照，激活 conftest 的 per-worker 隔离
     # （仅本地文件后端 sqlite profile 声明 sqlite_path_env）
-    needs_sqlite_file = _db_backends().get_profile(backend).sqlite_path_env is not None
+    sqlite_profile = _db_backends().get_profile(backend)
+    needs_sqlite_file = sqlite_profile.sqlite_path_env is not None
     base_db = _prepare_shared_db(cmd) if needs_sqlite_file else None
     if base_db:
         # [TEST-EFF P2-3d] 非并行模式也走「模板 + 本轮副本」：测试写入副本，
         # 模板指纹得以保留，下一轮可直接复用（原实现写模板导致每轮重建 205MB）。
         if _parallel_workers(cmd) == 0:
             base_db = _make_run_copy(base_db, trace_id)
-        env['SQLITE_DB_PATH'] = base_db
-        env['ARCH_DB_PATH'] = base_db
+        env[sqlite_profile.sqlite_path_env] = base_db
+        for alias in sqlite_profile.sqlite_path_env_aliases:
+            env[alias] = base_db
         env['TEST_DB_PATH'] = base_db
     _mark('prepare_db(快照+本轮副本)')
 

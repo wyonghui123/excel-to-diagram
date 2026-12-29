@@ -1514,7 +1514,8 @@ def main(argv=None):
             total = len(files)
             files = [p for p in files if p.resolve() in changed]
             print(f"[changed] 相对 {args.changed} 有改动：{len(files)}/{total} 个测试文件")
-    env_backend = os.environ.get("TEST_DB_BACKEND", "").strip().lower()
+    from meta.core.backend_contracts import ENV_TEST_BACKEND
+    env_backend = os.environ.get(ENV_TEST_BACKEND, "").strip().lower()
     sqlite_patterns = args.sqlite_patterns or env_backend not in ("", "sqlite")
     findings, file_count, test_count = scan(
         files, strict=args.strict, sqlite_patterns=sqlite_patterns)
