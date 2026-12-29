@@ -6035,6 +6035,12 @@
       "removal_phase": "Phase 5（SQLite 退役后清单随后端收敛）"
     },
     {
+      "path": "meta/tests/service/migration/test_migration_providers.py",
+      "reason": "PG 就绪测试文件（可在 PG/SQLite 双后端运行）",
+      "owner": "test-infra",
+      "removal_phase": "Phase 5（SQLite 退役后清单随后端收敛）"
+    },
+    {
       "path": "meta/tests/service/migration/test_migration_runtime_all.py",
       "reason": "PG 就绪测试文件（可在 PG/SQLite 双后端运行）",
       "owner": "test-infra",

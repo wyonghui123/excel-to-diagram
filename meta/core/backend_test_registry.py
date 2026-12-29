@@ -626,6 +626,7 @@ TEST_READY_FILES: Mapping[str, Tuple[str, ...]] = MappingProxyType({
         'meta/tests/service/metadata/test_metadata_contract.py',
         'meta/tests/service/metrics/test_metrics_store_eng.py',
         'meta/tests/service/migration/test_migration_policy.py',
+        'meta/tests/service/migration/test_migration_providers.py',
         'meta/tests/service/mobility/test_mobility_forms_e2e.py',
         'meta/tests/service/mto/test_mto_completion_shadow_p05.py',
         'meta/tests/service/mto/test_mto_consignment_flow.py',

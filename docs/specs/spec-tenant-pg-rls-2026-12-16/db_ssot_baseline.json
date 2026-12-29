@@ -9,7 +9,7 @@
   "rules": {
     "R1": {
       "description": "通用核心 import PG 专有模块（白名单 provider/profile 外）",
-      "count": 12
+      "count": 11
     },
     "R2": {
       "description": "运行时/业务层 import meta.tests.*",
@@ -17,7 +17,7 @@
     },
     "R3": {
       "description": "白名单外后端字面量分支",
-      "count": 32
+      "count": 29
     },
     "R4": {
       "description": "硬编码生成物/快照名",
@@ -37,16 +37,6 @@
     }
   },
   "entries": [
-    {
-      "rule": "R1",
-      "file": "meta/core/migration_runner.py",
-      "key": "pg_import:meta.core.pg_ops:resolve_ops_pg_dsn",
-      "category": "pg_import",
-      "reason": "通用/消费模块直接 import PG 专有模块，应经 profile/provider 注入",
-      "owner": "platform-core",
-      "removal_phase": "Phase 6 (WP6.1)",
-      "line_at_snapshot": 2016
-    },
     {
       "rule": "R1",
       "file": "scripts/backup_db.py",
@@ -226,36 +216,6 @@
       "owner": "platform-core",
       "removal_phase": "Phase 7 (WP7.1)",
       "line_at_snapshot": 390
-    },
-    {
-      "rule": "R3",
-      "file": "meta/core/migration_runner.py",
-      "key": "backend_branch:170e5cfd67:if report[\"backend\"] != \"pg\":",
-      "category": "backend_branch",
-      "reason": "白名单外后端字面量分支，应经 profile/provider/能力位分派",
-      "owner": "platform-core",
-      "removal_phase": "Phase 6 (WP6.1)",
-      "line_at_snapshot": 1842
-    },
-    {
-      "rule": "R3",
-      "file": "meta/core/migration_runner.py",
-      "key": "backend_branch:98e13d774e:if backend == BACKEND_PG and args.rollback:",
-      "category": "backend_branch",
-      "reason": "白名单外后端字面量分支，应经 profile/provider/能力位分派",
-      "owner": "platform-core",
-      "removal_phase": "Phase 6 (WP6.1)",
-      "line_at_snapshot": 2009
-    },
-    {
-      "rule": "R3",
-      "file": "meta/core/migration_runner.py",
-      "key": "backend_branch:d143abadf6:if backend == BACKEND_PG:",
-      "category": "backend_branch",
-      "reason": "白名单外后端字面量分支，应经 profile/provider/能力位分派",
-      "owner": "platform-core",
-      "removal_phase": "Phase 6 (WP6.1)",
-      "line_at_snapshot": 2014
     },
     {
       "rule": "R3",

@@ -85,6 +85,16 @@ BACKEND_SPECIFIC_MODULE_ALLOWLIST: Tuple[Dict[str, str], ...] = (
         'backend': _contracts.BACKEND_SQLITE,
         'reason': 'SQLite 方言策略 provider：恒等翻译与表结构内省（Phase 1.6 WP9.1）',
     },
+    {
+        'module': 'meta.core.migration_providers.pg',
+        'backend': _contracts.BACKEND_PG,
+        'reason': 'PG 迁移策略 provider：基线/迁移表/锁配置/版本边界/兼容规则（Phase 1.6 WP6.1）',
+    },
+    {
+        'module': 'meta.core.migration_providers.sqlite',
+        'backend': _contracts.BACKEND_SQLITE,
+        'reason': 'SQLite 迁移策略 provider：迁移表 DDL 与表级锁配置（Phase 1.6 WP6.1）',
+    },
 )
 
 __all__ = [

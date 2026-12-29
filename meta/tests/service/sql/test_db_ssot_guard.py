@@ -148,7 +148,9 @@ def test_baseline_entries_cover_s1_s10_evidence_points():
     assert not has("R3", "meta/core/datasource.py")
     # WP5.1 后 schema_generator 经 SchemaDDLProvider 分派，不再做后端相等比较
     assert not has("R3", "meta/core/schema_generator.py")
-    assert has("R3", "meta/core/migration_runner.py")
+    # WP6.1/WP6.3 后 migration_runner 经 MigrationProvider 解析后端，不再做后端相等比较
+    assert not has("R3", "meta/core/migration_runner.py")
+    assert not has("R1", "meta/core/migration_runner.py")
     # WP2.5 后迁移基线路径/生成物名由 PG profile 注入，不再硬编码 generated_rls.sql
     assert not has("R4", "meta/core/migration_runner.py", "generated_rls.sql")
     assert not has("R4", "meta/core/pg_ops.py", "generated_rls.sql")
