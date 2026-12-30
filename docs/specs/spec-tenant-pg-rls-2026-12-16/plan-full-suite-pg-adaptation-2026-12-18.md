@@ -2161,3 +2161,4 @@
   - 夹具改造：`new_compat_conn(..., tmp_path=...)` 兼容连接 + `SQLITE_DB_PATH` 指向临时库；`connect_compat()` 统一替代测试侧 `sqlite3.connect`；移除未使用的慢速 session seed 夹具；补清租户严格模式；DDL 去 `AUTOINCREMENT` 与双引号字符串。
   - 测试基础设施增强：`new_compat_conn` 支持显式 `tmp_path`；新增 `connect_compat(db_path)`（PG 复用当前用例数据源，SQLite 按文件路径连接）；平台 SQLite 重定向改为动态匹配 `get_meta_db_path()`，支持测试 monkeypatch 临时库路径。
 - **验证**：SQLite 5 文件 134P/0F（22+26+33+35+18）；PG 5 文件 134P/0F（同分布）；`gen_backend_manifests.py --check` ok；`lint_tests.py --changed HEAD --fail-on medium --sqlite-patterns` high=0/medium=0/low=9。
+- **策略手册**：见 [剩余 SQLite-only 债务批量收敛分析与执行计划](./plan-batch-strategy-remaining-sqlite-only-debt-2026-12-30.md)。

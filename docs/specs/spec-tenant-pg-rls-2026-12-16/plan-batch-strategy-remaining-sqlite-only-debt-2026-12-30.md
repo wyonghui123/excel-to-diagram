@@ -1,0 +1,190 @@
+# P2 剩余 SQLite-only 债务批量收敛分析与执行计划（2026-12-30）
+
+> 状态：批 143 已验证并落地，本文固化此前分析与后续批量执行策略。
+> 真源：`meta/core/backend_test_registry.py`、`meta/core/backend_manifests/pg.json`
+> 关联文档：
+> - [全量 PG 适配计划](./plan-full-suite-pg-adaptation-2026-12-18.md)
+> - [全量 PG 适配复盘](./retro-test-suite-pg-adaptation-2026-12-28.md)
+> - [批 143 验证记录](./plan-full-suite-pg-adaptation-2026-12-18.md#L2153-L2163)
+
+---
+
+## 1. 结论摘要
+
+1. **剩余 1613 条不能继续按「整文件 4~6 条/批」推进**：92% 是用例级登记，且高度集中在已进入 PG ready 的测试文件中。
+2. **批量回收已经验证可行**：批 143 单批回收 **99 条**，5 个文件双后端各 **134P / 0F**，lint `high=0 / medium=0`。
+3. 后续应按 **「文件密度 + 夹具模式」** 分四条轨道推进：
+   - Track A：纯夹具型文件，模板化批量改造（最高 ROI，批 143 已验证）
+   - Track B：Top 高密度文件，逐文件改夹具一次解锁 10~30 条
+   - Track C：迁移路径 / PG schema 快照平台级修复，解锁迁移类存量
+   - Track D：永久 SQLite-only 分类，停止对 SQLite 适配器/连接池/事务机制测试做无效迁移
+
+---
+
+## 2. 剩余存量结构（批 143 后）
+
+快照口径：`SQLITE_ONLY_TESTS` 共 **1613 条**，涉及 **434 个文件**。
+
+| 维度 | 数量 | 说明 |
+|---|---:|---|
+| 用例级登记（含 `::`） | 1480 | 占比约 92%，主要靠改夹具批量解禁 |
+| 整文件登记（无 `::`） | 133 | 长尾，多为迁移/文件直连/SQLite 专属套件 |
+| 主群：PG ready 文件内 `sqlite3/SQLiteAdapter` 夹具 | 1275 | 分布在 **228 个文件**，这些文件均已在 PG ready 白名单 |
+| 其他用例级/整文件（迁移、文件直连、PRAGMA 等） | 338 | 含 133 条整文件登记；与迁移相关 199 条 |
+| 主群 Top 10 文件累计 | 182 | 高密度文件集中效应明显 |
+| 主群 Top 20 文件累计 | 308 | |
+| 主群 Top 30 文件累计 | 410 | 约占剩余总量 25% |
+
+### 2.1 主群用例级登记的成因
+
+这些条目不是「单个断言迁移不了」，而是文件夹具在 setup/teardown 直接使用旧式写法：
+
+- `sqlite3.connect(tmp_db)` + `executescript(...)` 建库造数
+- `get_data_source('sqlite', database=db_path)` / `SQLiteAdapter` 自建库
+- 测试夹具修改 `SQLITE_DB_PATH` / `DB_PATH` 后由 API 或服务读库
+- 历史上自动附加的 `_p2_bind_pg_seed_session` 会请求重型 `platform_migrated_seed` 模板，在未缓存时极慢
+
+因此，**改一次文件夹具即可解锁该文件在该群里的全部用例级登记**，而不是逐条处理。
+
+### 2.2 为什么整文件批处理效率低
+
+- 剩余整文件只有 133 条，且多数落在迁移/方言/文件直连等硬骨头；
+- 用例级大头 1275 条藏在已 ready 文件内，按整文件挑候选会直接错过；
+- 批 141/142 每批只回收 4~6 条，是因为在长尾整文件里捞，投入产出比低。
+
+---
+
+## 3. 四轨收敛策略
+
+### Track A：纯夹具型模板化批量改造（优先，已验证）
+
+适用特征：
+- 文件已在 PG ready；
+- 测试夹具只做 `sqlite3.connect` + DDL/seed 或 `get_data_source('sqlite', ...)`；
+- 不含 `SQLiteAdapter` 连接池/事务机制测试、不含自定义迁移调用或 `PRAGMA`。
+
+规模口径：批 143 前筛选候选约 47 文件 / 381 条；批 143 已完成 5 文件 / 99 条，剩余约 42 文件 / 282 条可继续按同一模板批量推进。
+
+已验证的改造模板：
+1. 建库连接统一改为：
+   ```python
+   from meta.tests.test_db_support import new_compat_conn
+   conn = new_compat_conn('test.db', tmp_path=tmp_path)
+   ```
+2. 环境变量指向同一临时路径，API/服务侧才能命中重定向：
+   ```python
+   monkeypatch.setenv('SQLITE_DB_PATH', str(tmp_path / 'test.db'))
+   # 旧 API 读 DB_PATH 时同时设置 DB_PATH=同一路径
+   ```
+3. 测试代码内直连统一改为：
+   ```python
+   from meta.tests.test_db_support import connect_compat
+   conn = connect_compat(db_path)
+   ```
+4. 补 autouse fixture 清租户严格模式：
+   ```python
+   @pytest.fixture(autouse=True)
+   def _relax_tenant_guard(monkeypatch):
+       monkeypatch.delenv('TENANT_GUARD_STRICT', raising=False)
+       monkeypatch.delenv('TENANT_REQUIRE_CONTEXT', raising=False)
+   ```
+5. 移除未使用的慢速 session seed 夹具（除非测试确实需要整套平台迁移种子）。
+6. DDL 归一化：去掉 `AUTOINCREMENT`；把 SQLite 双引号字符串改为单引号（避免 PG 当标识符解析）。
+7. 模块级共享库 fixture 改为函数级 `tmp_path`，避免 PG 每测试 teardown 清理 active DS 后类级连接失效。
+
+### Track B：高密度文件逐文件攻坚
+
+主群 Top 30 仍有约 410 条。按「单文件改夹具一次解锁十几到几十条」推进，优先级：
+- fixture 仅 `executescript` 建表 + seed + Flask test_client / 服务注入且生产代码走平台 `get_data_source` 的文件；
+- 如 `test_work_definition_sequence_graph.py`、`test_project_p2b1.py`、`test_write_scope_phase2_hook.py` 等，先做只读复判再改造；
+- 单批目标 8~12 个文件，验收后一次性提交。
+
+明确排除（不按 Track B 硬迁）：
+- `test_connection_pool.py`、`test_transaction_basic.py`、`test_transaction_advanced.py`、`test_datasource_cache.py`、`test_v007_41_safe_connect.py` 等直接测试 SQLite 适配器/连接池/事务/缓存机制的文件。
+
+### Track C：平台级修复解锁迁移类
+
+针对 199 条迁移相关登记与长尾整文件：
+1. 迁移入口支持当前后端适配器/schema，不再只接受 SQLite 文件路径；
+2. 补齐 PG `generated_schema_pg.sql` 缺表（CRM/供应商等），解除测试侧 `schema_subset.create_tables(..., backend='sqlite')` 的临时兼容；
+3. 修复视图/类型兼容与 SQL 重复赋值问题（如 `vendor_sites` 的 `date > text`、生命周期更新 SQL 重复 `status` 列）；
+4. 完成一项后用登记列表回扫，批量回收对应文件与用例。
+
+### Track D：永久 SQLite-only 分类
+
+建议将以下类别标记为永久 SQLite-only（独立清单/标记，不再作为可回收债务反复尝试）：
+- 直接测试 `SQLiteAdapter` / 连接池 / 写队列 / SQLite 事务语义；
+- SQLite 文件级迁移/诊断/备份/触发器测试；
+- 明确断言 `sqlite3.IntegrityError` 等 SQLite 驱动语义的测试；
+- `PRAGMA table_info` / SQLite 方言专属 helper。
+
+---
+
+## 4. 标准批量执行手册（批 143 验证版）
+
+1. **选候选**：从 `SQLITE_ONLY_TESTS` 聚合用例级条目到文件，按文件密度排序；过滤掉 `SQLiteAdapter` / `.migrate(` / `PRAGMA` 文件，输出批次清单。
+2. **改夹具**：按 Track A 模板改造选中文件；保持无 `current_backend() == 'sqlite'` 分支。
+3. **移除登记**：按 AST 字符偏移精确删除 `SQLITE_ONLY_TESTS` 中匹配路径的条目（含紧跟的逗号），避免破坏同段其他条目。
+4. **重生成 manifest**：
+   ```powershell
+   python scripts/gen_backend_manifests.py --write --backend pg
+   python scripts/gen_backend_manifests.py --check
+   ```
+5. **双后端验证**（逐文件顺序执行，不并发跑 PG）：
+   ```powershell
+   # PG
+   $env:AGENT_SLOT='15'; $env:TEST_PG_DSN='postgresql://meta_migrator@127.0.0.1:5432/meta_test'; $env:P2_SESSION_SEED='0'
+   python scripts/test_entry.py --db pg --file '<path>' --json 'x.json' --port 3076 --force --timeout 150 --no-perf-gate
+   # SQLite
+   $env:AGENT_SLOT='17'; $env:SQLITE_DB_PATH='D:\filework\excel-to-diagram\meta\architecture.db'
+   python scripts/test_entry.py --db sqlite --file '<path>' --json 'x.json' --port 3075 --force --timeout 150 --no-perf-gate
+   ```
+6. **lint 门禁**：
+   ```powershell
+   python scripts/lint_tests.py --changed HEAD --fail-on medium --sqlite-patterns
+   ```
+   必须 `high=0 / medium=0`；常见 medium 处理：
+   - `sqlite3-driver`：替换为 `connect_compat(...)`
+   - `AUTOINCREMENT`：DDL 去掉该关键字
+   - 新增未登记测试文件：不要提交临时调试测试
+7. **失败处理**：测试文件自动回退 `git checkout --`，恢复对应登记条目；保留原因写入批次记录。
+8. **收尾**：更新 plan/retro 计数与记录 → 清理 `test_temp` 临时脚本/json/log → 提交（trailer：`L1-Worktree: yes` / `L2-NoMain: yes` / `L3-NoStash0: yes`）→ push。
+
+---
+
+## 5. 批 143 验收证据（本次策略落地）
+
+- 提交：`62c376b5 test(p2): 批143 回收 99 条 SQLITE_ONLY_TESTS（用例级夹具批量后端中性化）`
+- 登记：`SQLITE_ONLY_TESTS` `1712 → 1613`（净回收 99 条，累计 841 条）
+- 覆盖文件与结果：
+  - `meta/tests/api/test_org_structure_api.py`：移除 22 条，22P
+  - `meta/tests/api/test_unified_permission_api.py`：移除 26 条，26P
+  - `meta/tests/service/derivation/test_derivation_pipeline.py`：移除 19 条，33P
+  - `meta/tests/service/effective/test_effective_intents.py`：移除 16 条，35P
+  - `meta/tests/service/menu/test_menu_reverse_derivation.py`：移除 16 条，18P
+- 双后端：PG 5 文件 **134P/0F**；SQLite 5 文件 **134P/0F**
+- manifest：`[MANIFEST] ok (pg, sqlite)`
+- lint：`high=0 / medium=0 / low=9`
+- 基础设施改动：
+  - `new_compat_conn(filename, tmp_path=None)` 支持显式临时目录
+  - 新增 `connect_compat(db_path)`（PG 复用当前用例数据源，SQLite 按路径连接）
+  - 平台 SQLite 重定向改为动态匹配 `get_meta_db_path()`，支持测试 monkeypatch `SQLITE_DB_PATH`
+
+---
+
+## 6. 风险与边界
+
+1. **不引入 `current_backend() == 'sqlite'` 分支**：兼容逻辑集中在 `meta/tests/test_db_support.py`，测试文件保持后端中性写法。
+2. **不伪装迁移/SQLite 语义**：迁移函数和 `PRAGMA` 类测试不做表面兼容，归入 Track C 或 Track D。
+3. **不做跨测试污染**：PG 用例数据源按测试函数生命周期创建；类/模块级共享 fixture 要改为函数级 `tmp_path`。
+4. **临时库文件名避免冲突**：同一测试内多个 `new_compat_conn` 使用不同文件名（如 `empty.db`），避免 SQLite 复用同路径文件。
+5. **慢速 session seed 夹具**：未缓存的 `platform_migrated_seed` 克隆可能超时；不依赖平台全套种子的文件应移除该夹具。
+
+---
+
+## 7. 后续执行优先级
+
+1. **继续 Track A**：按筛选脚本重跑剩余约 42 文件 / 282 条纯夹具候选，按 8~12 文件/批推进，预计单批回收几十到上百条。
+2. **再攻 Track B**：Top 30 高密度文件（当前约 410 条）逐文件改造，避开永久 SQLite-only 文件。
+3. **并行安排 Track C 平台修复**：补齐 PG schema 快照、迁移入口后端适配、修复重复 `status` 与视图类型兼容，解锁剩余迁移类 199 条及长尾整文件。
+4. **清理账面口径**：给 Track D 的永久 SQLite-only 条目打标/拆分口径，避免它们继续稀释回收率。
