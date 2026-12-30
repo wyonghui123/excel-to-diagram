@@ -2205,3 +2205,10 @@
   - Track B 尝试保留：`meta/tests/service/object/test_object_adaptation_role.py`（15 条）复核发现平台元数据漂移：`permission_set.yaml` 校验失败（`enable_permission_set` 引用未声明状态 `False`），导致 `permission_set` 未注册，全文件 19F；已回退并保留登记。
   - 其他高密度候选（`ops_server` / `multi_db_isolation` / `cs_p1_bulk_export_knowledge`）属于 SQLite 服务器/连接缓存/内存库专有行为，归 Track D 不硬迁。
 - **验证**：SQLite 1 文件 28P/0F；PG 1 文件 28P/0F；`gen_backend_manifests.py --check` ok；`lint_tests.py --changed HEAD --fail-on medium --sqlite-patterns` high=0/medium=0/low=1。
+
+### P2 批 149 批次记录（2026-12-30，Track B 单文件专项，净回收 8 条）
+
+- **回收范围（1 个 PG ready 文件内用例级登记共 8 条，`SQLITE_ONLY_TESTS` 1535 → 1527，累计 927）**：
+  - `meta/tests/service/task/test_task_scheduler.py`（移除 8 条，PG/SQLite 均 13P+2S）
+  - 改造要点：3 处手写 SQLite 临时库夹具合并为 `_make_scheduler_db()`（`new_compat_conn` + `tmp_path` + `SQLITE_DB_PATH`）；轮询/校验连接改 `connect_compat()`；DDL 去 `AUTOINCREMENT` 并 `DATETIME` → `TIMESTAMP`；移除慢速 session seed 夹具改租户宽松 autouse。
+- **验证**：SQLite 1 文件 13P/2S/0F；PG 1 文件 13P/2S/0F；`gen_backend_manifests.py --check` ok；`lint_tests.py --changed HEAD --fail-on medium --sqlite-patterns` high=0/medium=0/low=0。

@@ -18,20 +18,72 @@ from meta.core.task_handler import TaskHandler, TaskResult, TaskExecutionContext
 
 def _wait_db_count(db_path, sql, expected=1, timeout=3.0, interval=0.05):
     """有界等待: 轮询直到查询结果 >= expected 或超时, 返回最后一次 count。"""
+    from meta.tests.test_db_support import connect_compat
     deadline = time.monotonic() + timeout
     count = 0
     while True:
         try:
-            conn = sqlite3.connect(db_path)
-            try:
-                count = conn.execute(sql).fetchone()[0]
-            finally:
-                conn.close()
-        except sqlite3.Error:
+            conn = connect_compat(db_path)
+            count = conn.execute(sql).fetchone()[0]
+        except Exception:
             count = 0
         if count >= expected or time.monotonic() >= deadline:
             return count
         time.sleep(interval)
+
+
+_SCHED_TABLES = """
+CREATE TABLE IF NOT EXISTS task_queues (
+    id INTEGER PRIMARY KEY,
+    name VARCHAR(200) UNIQUE NOT NULL,
+    description TEXT,
+    priority INTEGER NOT NULL DEFAULT 50,
+    max_workers INTEGER NOT NULL DEFAULT 3,
+    timeout INTEGER NOT NULL DEFAULT 300,
+    enabled INTEGER DEFAULT 1,
+    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+);
+CREATE TABLE IF NOT EXISTS task_executions (
+    id INTEGER PRIMARY KEY,
+    name VARCHAR(500),
+    task_id INTEGER,
+    task_type VARCHAR(100),
+    handler VARCHAR(200),
+    status VARCHAR(50) DEFAULT 'pending',
+    trigger_type VARCHAR(50) DEFAULT 'cron',
+    queue VARCHAR(100) DEFAULT 'business',
+    priority INTEGER DEFAULT 50,
+    timeout INTEGER DEFAULT 300,
+    max_retries INTEGER DEFAULT 3,
+    started_at TIMESTAMP,
+    completed_at TIMESTAMP,
+    duration_ms INTEGER,
+    error_message TEXT,
+    retry_count INTEGER DEFAULT 0,
+    result TEXT,
+    queued_at TIMESTAMP,
+    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+);
+"""
+
+_COMPAT_DS = {}
+
+
+def _make_scheduler_db(tmp_path, monkeypatch, filename='task_scheduler.db'):
+    from meta.tests.test_db_support import new_compat_conn
+    path = str(tmp_path / filename)
+    monkeypatch.setenv('SQLITE_DB_PATH', path)
+    conn = new_compat_conn(filename, tmp_path=tmp_path)
+    conn.executescript(_SCHED_TABLES)
+    conn.commit()
+    _COMPAT_DS[path] = conn._adapter
+    return path
+
+
+def _scheduler_ds(path):
+    return _COMPAT_DS[path]
 
 
 class MockTaskHandler(TaskHandler):
@@ -127,57 +179,14 @@ class TestTaskQueueManager:
 class TestTaskSchedulerInit:
     
     @pytest.fixture
-    def temp_db(self):
-        fd, path = tempfile.mkstemp(suffix='.db')
-        os.close(fd)
-        conn = sqlite3.connect(path)
-        conn.executescript("""
-            CREATE TABLE IF NOT EXISTS task_queues (
-                id INTEGER PRIMARY KEY AUTOINCREMENT,
-                name VARCHAR(200) UNIQUE NOT NULL,
-                description TEXT,
-                priority INTEGER NOT NULL DEFAULT 50,
-                max_workers INTEGER NOT NULL DEFAULT 3,
-                timeout INTEGER NOT NULL DEFAULT 300,
-                enabled INTEGER DEFAULT 1,
-                created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
-                updated_at DATETIME DEFAULT CURRENT_TIMESTAMP
-            );
-            CREATE TABLE IF NOT EXISTS task_executions (
-                id INTEGER PRIMARY KEY AUTOINCREMENT,
-                name VARCHAR(500),
-                task_id INTEGER,
-                task_type VARCHAR(100),
-                handler VARCHAR(200),
-                status VARCHAR(50) DEFAULT 'pending',
-                trigger_type VARCHAR(50) DEFAULT 'cron',
-                queue VARCHAR(100) DEFAULT 'business',
-                priority INTEGER DEFAULT 50,
-                timeout INTEGER DEFAULT 300,
-                max_retries INTEGER DEFAULT 3,
-                started_at DATETIME,
-                completed_at DATETIME,
-                duration_ms INTEGER,
-                error_message TEXT,
-                retry_count INTEGER DEFAULT 0,
-                result TEXT,
-                queued_at DATETIME,
-                created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
-                updated_at DATETIME DEFAULT CURRENT_TIMESTAMP
-            );
-        """)
-        conn.commit()
-        conn.close()
+    def temp_db(self, tmp_path, monkeypatch):
+        path = _make_scheduler_db(tmp_path, monkeypatch, 'task_init.db')
         yield path
-        try:
-            os.unlink(path)
-        except PermissionError:
-            pass
-    
+        _COMPAT_DS.pop(path, None)
+
     @pytest.fixture
     def mock_data_source(self, temp_db):
-        from meta.core.datasource import get_data_source
-        return get_data_source("sqlite", database=temp_db)
+        return _scheduler_ds(temp_db)
     
     def test_init_scheduler(self, mock_data_source):
         scheduler = TaskScheduler(data_source=mock_data_source)
@@ -206,65 +215,20 @@ class TestTaskSchedulerInit:
 class TestTaskSchedulerLifecycle:
     
     @pytest.fixture
-    def scheduler_with_db(self):
+    def scheduler_with_db(self, tmp_path, monkeypatch):
+        path = _make_scheduler_db(tmp_path, monkeypatch, 'task_lifecycle.db')
         try:
-            fd, path = tempfile.mkstemp(suffix='.db')
-            os.close(fd)
-            conn = sqlite3.connect(path)
-            conn.executescript("""
-                CREATE TABLE IF NOT EXISTS task_queues (
-                    id INTEGER PRIMARY KEY AUTOINCREMENT,
-                    name VARCHAR(200) UNIQUE NOT NULL,
-                    description TEXT,
-                    priority INTEGER NOT NULL DEFAULT 50,
-                    max_workers INTEGER NOT NULL DEFAULT 3,
-                    timeout INTEGER NOT NULL DEFAULT 300,
-                    enabled INTEGER DEFAULT 1,
-                    created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
-                    updated_at DATETIME DEFAULT CURRENT_TIMESTAMP
-                );
-                CREATE TABLE IF NOT EXISTS task_executions (
-                    id INTEGER PRIMARY KEY AUTOINCREMENT,
-                    name VARCHAR(500),
-                    task_id INTEGER,
-                    task_type VARCHAR(100),
-                    handler VARCHAR(200),
-                    status VARCHAR(50) DEFAULT 'pending',
-                    trigger_type VARCHAR(50) DEFAULT 'cron',
-                    queue VARCHAR(100) DEFAULT 'business',
-                    priority INTEGER DEFAULT 50,
-                    timeout INTEGER DEFAULT 300,
-                    max_retries INTEGER DEFAULT 3,
-                    started_at DATETIME,
-                    completed_at DATETIME,
-                    duration_ms INTEGER,
-                    error_message TEXT,
-                    retry_count INTEGER DEFAULT 0,
-                    result TEXT,
-                    queued_at DATETIME,
-                    created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
-                    updated_at DATETIME DEFAULT CURRENT_TIMESTAMP
-                );
-            """)
-            conn.commit()
-            conn.close()
-            
-            from meta.core.datasource import get_data_source
-            ds = get_data_source("sqlite", database=path)
-            
+            ds = _scheduler_ds(path)
+
             scheduler = TaskScheduler(data_source=ds)
             scheduler.register_queue(QueueConfig(name='business', priority=50, max_workers=2))
-            
+
             yield scheduler, path
-            
+
             if scheduler.is_running():
                 scheduler.stop()
-            try:
-                os.unlink(path)
-            except PermissionError:
-                pass
-        except Exception as e:
-            pytest.fail(f"TaskScheduler disabled in test environment: {e}")
+        finally:
+            _COMPAT_DS.pop(path, None)
     
     def test_start_scheduler(self, scheduler_with_db):
         from meta.core.task_scheduler import DISABLE_TASK_SCHEDULER
@@ -327,62 +291,18 @@ class TestTaskSchedulerLifecycle:
 class TestTaskSchedulerFailureRetry:
     
     @pytest.fixture
-    def retry_scheduler(self):
-        fd, path = tempfile.mkstemp(suffix='.db')
-        os.close(fd)
-        conn = sqlite3.connect(path)
-        conn.executescript("""
-            CREATE TABLE IF NOT EXISTS task_queues (
-                id INTEGER PRIMARY KEY AUTOINCREMENT,
-                name VARCHAR(200) UNIQUE NOT NULL,
-                description TEXT,
-                priority INTEGER NOT NULL DEFAULT 50,
-                max_workers INTEGER NOT NULL DEFAULT 3,
-                timeout INTEGER NOT NULL DEFAULT 300,
-                enabled INTEGER DEFAULT 1,
-                created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
-                updated_at DATETIME DEFAULT CURRENT_TIMESTAMP
-            );
-            CREATE TABLE IF NOT EXISTS task_executions (
-                id INTEGER PRIMARY KEY AUTOINCREMENT,
-                name VARCHAR(500),
-                task_id INTEGER,
-                task_type VARCHAR(100),
-                handler VARCHAR(200),
-                status VARCHAR(50) DEFAULT 'pending',
-                trigger_type VARCHAR(50) DEFAULT 'cron',
-                queue VARCHAR(100) DEFAULT 'business',
-                priority INTEGER DEFAULT 50,
-                timeout INTEGER DEFAULT 300,
-                max_retries INTEGER DEFAULT 3,
-                started_at DATETIME,
-                completed_at DATETIME,
-                duration_ms INTEGER,
-                error_message TEXT,
-                retry_count INTEGER DEFAULT 0,
-                result TEXT,
-                queued_at DATETIME,
-                created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
-                updated_at DATETIME DEFAULT CURRENT_TIMESTAMP
-            );
-        """)
-        conn.commit()
-        conn.close()
-        
-        from meta.core.datasource import get_data_source
-        ds = get_data_source("sqlite", database=path)
-        
+    def retry_scheduler(self, tmp_path, monkeypatch):
+        path = _make_scheduler_db(tmp_path, monkeypatch, 'task_retry.db')
+        ds = _scheduler_ds(path)
+
         scheduler = TaskScheduler(data_source=ds)
         scheduler.register_queue(QueueConfig(name='business', priority=50, max_workers=2))
-        
+
         yield scheduler, path
-        
+
         if scheduler.is_running():
             scheduler.stop()
-        try:
-            os.unlink(path)
-        except PermissionError:
-            pass
+        _COMPAT_DS.pop(path, None)
     
     def test_execution_record_created(self, retry_scheduler):
         scheduler, db_path = retry_scheduler
@@ -400,10 +320,10 @@ class TestTaskSchedulerFailureRetry:
         
         _wait_db_count(db_path, "SELECT COUNT(*) FROM task_executions", expected=1)
         
-        conn = sqlite3.connect(db_path)
+        from meta.tests.test_db_support import connect_compat
+        conn = connect_compat(db_path)
         cursor = conn.execute("SELECT COUNT(*) FROM task_executions")
         count = cursor.fetchone()[0]
-        conn.close()
         
         assert count >= 1
         
@@ -414,18 +334,7 @@ class TestTaskSchedulerFailureRetry:
 import pytest as _p2_pytest
 
 
-@_p2_pytest.fixture(scope='session', autouse=True)
-def _p2_bind_pg_seed_session(request, tmp_path_factory):
-    from meta.core import db_backends as _p2_db
-    if _p2_db.resolve_test_backend() != _p2_db.BACKEND_PG:
-        yield
-        return
-    from meta.tests import test_db_support as _p2_tds
-    seed = request.getfixturevalue('platform_migrated_seed')
-    _p2_tds.bind_session_env(seed, tmp_path_factory.mktemp('seed'))
-    from meta.core.tenant_context import tenant_scope
-    try:
-        with tenant_scope(1):
-            yield
-    finally:
-        _p2_tds.release_session_env()
+@_p2_pytest.fixture(autouse=True)
+def _relax_tenant_guard(monkeypatch):
+    monkeypatch.delenv('TENANT_GUARD_STRICT', raising=False)
+    monkeypatch.delenv('TENANT_REQUIRE_CONTEXT', raising=False)
