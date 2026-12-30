@@ -22,18 +22,24 @@ from meta.core.derivation_executor import DerivationExecutor, DerivationResult, 
 from meta.tests.shared.db_schema import create_audit_logs
 
 
+_COMPAT_CONNS = {}
+
+
 def _create_test_db():
     """创建测试数据库"""
-    db_file = tempfile.NamedTemporaryFile(suffix='.db', delete=False)
-    db_path = db_file.name
-    db_file.close()
+    from pathlib import Path
+    from meta.tests.test_db_support import new_compat_conn
 
-    conn = sqlite3.connect(db_path)
+    tmp_dir = tempfile.mkdtemp(prefix='deriv_exec_')
+    db_path = os.path.join(tmp_dir, 'deriv_exec.db')
+    os.environ['SQLITE_DB_PATH'] = db_path
+    conn = new_compat_conn('deriv_exec.db', tmp_path=Path(tmp_dir))
+    _COMPAT_CONNS[db_path] = conn
     create_audit_logs(conn)
 
     conn.execute("""
         CREATE TABLE IF NOT EXISTS users (
-            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            id INTEGER PRIMARY KEY,
             username TEXT,
             display_name TEXT,
             email TEXT
@@ -42,7 +48,7 @@ def _create_test_db():
 
     conn.execute("""
         CREATE TABLE IF NOT EXISTS orgs (
-            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            id INTEGER PRIMARY KEY,
             name TEXT,
             code TEXT,
             created_at TEXT,
@@ -51,41 +57,39 @@ def _create_test_db():
     """)
 
     conn.commit()
-    conn.close()
-
     return db_path
 
 
 def _cleanup_db(db_path):
     """清理测试数据库"""
+    import shutil
+    _COMPAT_CONNS.pop(db_path, None)
     try:
-        os.unlink(db_path)
-    except:
+        shutil.rmtree(os.path.dirname(db_path))
+    except Exception:
         pass
 
 
 def _insert_audit_logs(db_path, logs):
     """插入测试数据"""
-    conn = sqlite3.connect(db_path)
+    conn = _COMPAT_CONNS[db_path]
     for log in logs:
         conn.execute("""
             INSERT INTO audit_logs (object_type, object_id, action, user_id, user_name, created_at, status)
             VALUES (?, ?, ?, ?, ?, ?, 'written')
         """, [log['object_type'], log['object_id'], log['action'], log['user_id'], log['user_name'], log['created_at']])
     conn.commit()
-    conn.close()
 
 
 def _insert_users(db_path, users):
     """插入用户数据"""
-    conn = sqlite3.connect(db_path)
+    conn = _COMPAT_CONNS[db_path]
     for user in users:
         conn.execute("""
             INSERT INTO users (id, username, display_name, email)
             VALUES (?, ?, ?, ?)
         """, [user['id'], user['username'], user['display_name'], user['email']])
     conn.commit()
-    conn.close()
 
 
 class MockDataSource:
@@ -94,7 +98,7 @@ class MockDataSource:
         self.db_path = db_path
 
     def execute(self, sql, params=None):
-        conn = sqlite3.connect(self.db_path)
+        conn = _COMPAT_CONNS[self.db_path]
         cursor = conn.cursor()
         if params:
             cursor.execute(sql, params)
@@ -104,7 +108,7 @@ class MockDataSource:
 
     def find(self, table, filters=None, order_by=None, limit=None):
         """模拟 DataSource.find() 方法"""
-        conn = sqlite3.connect(self.db_path)
+        conn = _COMPAT_CONNS[self.db_path]
         cursor = conn.cursor()
         
         where_parts = []
@@ -332,18 +336,7 @@ if __name__ == '__main__':
 import pytest as _p2_pytest
 
 
-@_p2_pytest.fixture(scope='session', autouse=True)
-def _p2_bind_pg_seed_session(request, tmp_path_factory):
-    from meta.core import db_backends as _p2_db
-    if _p2_db.resolve_test_backend() != _p2_db.BACKEND_PG:
-        yield
-        return
-    from meta.tests import test_db_support as _p2_tds
-    seed = request.getfixturevalue('platform_migrated_seed')
-    _p2_tds.bind_session_env(seed, tmp_path_factory.mktemp('seed'))
-    from meta.core.tenant_context import tenant_scope
-    try:
-        with tenant_scope(1):
-            yield
-    finally:
-        _p2_tds.release_session_env()
+@_p2_pytest.fixture(autouse=True)
+def _relax_tenant_guard(monkeypatch):
+    monkeypatch.delenv('TENANT_GUARD_STRICT', raising=False)
+    monkeypatch.delenv('TENANT_REQUIRE_CONTEXT', raising=False)

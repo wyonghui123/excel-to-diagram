@@ -2212,3 +2212,11 @@
   - `meta/tests/service/task/test_task_scheduler.py`（移除 8 条，PG/SQLite 均 13P+2S）
   - 改造要点：3 处手写 SQLite 临时库夹具合并为 `_make_scheduler_db()`（`new_compat_conn` + `tmp_path` + `SQLITE_DB_PATH`）；轮询/校验连接改 `connect_compat()`；DDL 去 `AUTOINCREMENT` 并 `DATETIME` → `TIMESTAMP`；移除慢速 session seed 夹具改租户宽松 autouse。
 - **验证**：SQLite 1 文件 13P/2S/0F；PG 1 文件 13P/2S/0F；`gen_backend_manifests.py --check` ok；`lint_tests.py --changed HEAD --fail-on medium --sqlite-patterns` high=0/medium=0/low=0。
+
+### P2 批 150 批次记录（2026-12-30，Track B 单文件专项，净回收 4 条）
+
+- **回收范围（1 个 PG ready 文件内用例级登记共 4 条，`SQLITE_ONLY_TESTS` 1527 → 1523，累计 931）**：
+  - `meta/tests/unit/test_derivation_executor.py`（移除 4 条，5P）
+  - 改造要点：测试临时库改用 `new_compat_conn` + `SQLITE_DB_PATH`，辅助插入/MockDataSource 统一复用 compat 连接；DDL 去 `AUTOINCREMENT`；移除慢速 session seed 夹具改租户宽松 autouse。
+- **验证**：SQLite 1 文件 5P/0F；PG 1 文件 5P/0F；`gen_backend_manifests.py --check` ok；`lint_tests.py --changed HEAD --fail-on medium --sqlite-patterns` high=0/medium=0/low=1。
+- **剩余候选复核**：`edge_offline_queue`（服务端直接 SQLite 文件）、`supplier_compare_api`（依赖 supplier_sourcing_all 模板库迁移脚本）、`auth_services`（token_blacklist SQLite 直连）、`permission_cache_perf`（L3 SQLite :memory: 设计）、`v007_50_audit_union_view`（迁移脚本 sqlite3 直连）均属 Track C/D，未硬迁。
