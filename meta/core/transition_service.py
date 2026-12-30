@@ -191,6 +191,8 @@ class TransitionService:
             else:
                 params.append(now_str())
         for column, value in extra.items():
+            if column == self.status_column:
+                continue
             sets.append('{0} = ?'.format(column))
             params.append(value)
 

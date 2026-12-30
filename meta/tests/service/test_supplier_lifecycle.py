@@ -57,6 +57,20 @@ class _QueryStub:
         key = (params or [None])[0]
         return self.rows.get(key, [])
 
+    def execute(self, sql, params=None):
+        stub = self
+
+        class _Cursor:
+            description = []
+
+            def fetchall(self):
+                return []
+
+            def fetchone(self):
+                return None
+
+        return _Cursor()
+
 
 def _context(object_id, action, params, old_data=None, rows=None):
     return SimpleNamespace(
@@ -186,6 +200,13 @@ def test_unrelated_object_not_guarded():
 
 
 # ── ② 七动作服务 ──
+
+@pytest.fixture(autouse=True)
+def _tenant_context():
+    from meta.core.tenant_context import tenant_scope
+    with tenant_scope(1):
+        yield
+
 
 @pytest.fixture()
 def env():

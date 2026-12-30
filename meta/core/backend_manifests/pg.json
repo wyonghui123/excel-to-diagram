@@ -9065,6 +9065,12 @@
       "removal_phase": "Phase 5（SQLite 退役后清单随后端收敛）"
     },
     {
+      "path": "meta/tests/service/test_supplier_blacklist.py",
+      "reason": "PG 就绪测试文件（可在 PG/SQLite 双后端运行）",
+      "owner": "test-infra",
+      "removal_phase": "Phase 5（SQLite 退役后清单随后端收敛）"
+    },
+    {
       "path": "meta/tests/service/test_supplier_category.py",
       "reason": "PG 就绪测试文件（可在 PG/SQLite 双后端运行）",
       "owner": "test-infra",
@@ -9096,6 +9102,30 @@
     },
     {
       "path": "meta/tests/service/test_supplier_gate.py",
+      "reason": "PG 就绪测试文件（可在 PG/SQLite 双后端运行）",
+      "owner": "test-infra",
+      "removal_phase": "Phase 5（SQLite 退役后清单随后端收敛）"
+    },
+    {
+      "path": "meta/tests/service/test_supplier_lifecycle.py",
+      "reason": "PG 就绪测试文件（可在 PG/SQLite 双后端运行）",
+      "owner": "test-infra",
+      "removal_phase": "Phase 5（SQLite 退役后清单随后端收敛）"
+    },
+    {
+      "path": "meta/tests/service/test_supplier_lifecycle_jobs.py",
+      "reason": "PG 就绪测试文件（可在 PG/SQLite 双后端运行）",
+      "owner": "test-infra",
+      "removal_phase": "Phase 5（SQLite 退役后清单随后端收敛）"
+    },
+    {
+      "path": "meta/tests/service/test_supplier_onboarding.py",
+      "reason": "PG 就绪测试文件（可在 PG/SQLite 双后端运行）",
+      "owner": "test-infra",
+      "removal_phase": "Phase 5（SQLite 退役后清单随后端收敛）"
+    },
+    {
+      "path": "meta/tests/service/test_supplier_qualification.py",
       "reason": "PG 就绪测试文件（可在 PG/SQLite 双后端运行）",
       "owner": "test-infra",
       "removal_phase": "Phase 5（SQLite 退役后清单随后端收敛）"
@@ -18631,44 +18661,14 @@
       "removal_phase": "P2/M3：改走 db fixture / PG 适配后移除"
     },
     {
-      "test": "meta/tests/service/test_supplier_blacklist.py",
-      "reason": "生命周期服务更新 SQL 存在重复赋值 status 列（SQLite 容忍、PG 语法拒绝），且夹具缺 vendor_categories 引用表；整文件保留 SQLite-only",
-      "owner": "test-infra",
-      "removal_phase": "生命周期更新 SQL 去重 + 夹具补齐引用表后移除"
-    },
-    {
       "test": "meta/tests/service/test_supplier_category_launch_import.py",
       "reason": "整文件以 sqlite3.connect 临时库验证品类上线导入脚本（SQLite 专有夹具）",
       "owner": "test-infra",
       "removal_phase": "P2/M3：改走 db fixture / make_ds 后移除"
     },
     {
-      "test": "meta/tests/service/test_supplier_lifecycle.py",
-      "reason": "整文件以 sqlite3.connect 临时库自建表验证供应商生命周期状态机（SQLite 专有夹具）",
-      "owner": "test-infra",
-      "removal_phase": "P2/M3：改走 db fixture / make_ds 后移除"
-    },
-    {
       "test": "meta/tests/service/test_supplier_lifecycle_backfill.py",
       "reason": "整文件以 sqlite3.connect 临时库验证 v707 生命周期回填迁移（SQLite 专有夹具）",
-      "owner": "test-infra",
-      "removal_phase": "P2/M3：改走 db fixture / make_ds 后移除"
-    },
-    {
-      "test": "meta/tests/service/test_supplier_lifecycle_jobs.py",
-      "reason": "整文件以 sqlite3.connect 临时库自建表验证供应商生命周期到期作业（SQLite 专有夹具）；PG 仍报重复赋值 status 列 + 缺 vendor_categories 引用表",
-      "owner": "test-infra",
-      "removal_phase": "P2/M3：生命周期 SQL 去重 + 补齐 vendor_categories 后移除"
-    },
-    {
-      "test": "meta/tests/service/test_supplier_onboarding.py",
-      "reason": "准入单状态流转复用生命周期更新 SQL，重复赋值 status 列被 PG 拒绝，且夹具缺 vendor_categories 引用表；整文件保留 SQLite-only",
-      "owner": "test-infra",
-      "removal_phase": "生命周期更新 SQL 去重 + 夹具补齐引用表后移除"
-    },
-    {
-      "test": "meta/tests/service/test_supplier_qualification.py",
-      "reason": "整文件以 sqlite3.connect 临时库自建表验证供应商资质证书服务（SQLite 专有夹具）",
       "owner": "test-infra",
       "removal_phase": "P2/M3：改走 db fixture / make_ds 后移除"
     },

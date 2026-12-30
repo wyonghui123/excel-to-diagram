@@ -38,10 +38,17 @@ TODAY = date(2026, 12, 5)
 PARTY = 601
 
 
+@pytest.fixture(autouse=True)
+def _tenant_context():
+    from meta.core.tenant_context import tenant_scope
+    with tenant_scope(1):
+        yield
+
+
 @pytest.fixture()
 def env():
     conn = crm_p0_support.new_connection()
-    schema_subset.create_tables(conn, ['supplier_blacklists'])
+    schema_subset.create_tables(conn, ['supplier_blacklists'], backend='sqlite')
     yield conn, crm_p0_support.SqliteDS(conn)
     conn.close()
 

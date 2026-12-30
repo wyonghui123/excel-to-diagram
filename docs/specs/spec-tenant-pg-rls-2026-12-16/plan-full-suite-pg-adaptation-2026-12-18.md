@@ -2220,3 +2220,15 @@
   - 改造要点：测试临时库改用 `new_compat_conn` + `SQLITE_DB_PATH`，辅助插入/MockDataSource 统一复用 compat 连接；DDL 去 `AUTOINCREMENT`；移除慢速 session seed 夹具改租户宽松 autouse。
 - **验证**：SQLite 1 文件 5P/0F；PG 1 文件 5P/0F；`gen_backend_manifests.py --check` ok；`lint_tests.py --changed HEAD --fail-on medium --sqlite-patterns` high=0/medium=0/low=1。
 - **剩余候选复核**：`edge_offline_queue`（服务端直接 SQLite 文件）、`supplier_compare_api`（依赖 supplier_sourcing_all 模板库迁移脚本）、`auth_services`（token_blacklist SQLite 直连）、`permission_cache_perf`（L3 SQLite :memory: 设计）、`v007_50_audit_union_view`（迁移脚本 sqlite3 直连）均属 Track C/D，未硬迁。
+
+### P2 批 151–152 批次记录（2026-12-30，整文件解禁专项，净回收 5 条 / 真实测试 +106）
+
+- **回收范围（5 个整文件 SQLITE_ONLY 解禁，`SQLITE_ONLY_TESTS` 1523 → 1518，累计 936；整文件条目 133 → 128）**：
+  - 批 151：`meta/tests/service/test_supplier_lifecycle.py`（47P）、`meta/tests/service/test_supplier_qualification.py`（23P）、`meta/tests/service/test_supplier_lifecycle_jobs.py`（8P）
+  - 批 152：`meta/tests/service/test_supplier_blacklist.py`（13P）、`meta/tests/service/test_supplier_onboarding.py`（15P）
+- **改造要点**：
+  - 复用 `meta/tests/shared/crm_p0_support.py` 的兼容连接，`TABLES` 补 `vendor_categories`；
+  - 夹具 `schema_subset.create_tables(..., backend='sqlite')` 让 PG 兼容层翻译 SQLite DDL；
+  - 用例加 autouse `tenant_scope(1)`，`_QueryStub` 补 `execute` stub；
+  - 平台修复 `meta/core/transition_service.py`：`extra_sets` 跳过与 `status_column` 同名列，避免 PG 生成 `SET status = ?, status = ?`（SQLite 容忍、PG 语法拒绝）。
+- **验证**：SQLite 5 文件 47P+23P+8P+13P+15P=106P/0F；PG 5 文件 47P+23P+8P+13P+15P=106P/0F；PG `test_transition_all.py` 37P/0F；`gen_backend_manifests.py --check` ok；`lint_tests.py --changed HEAD --fail-on medium --sqlite-patterns` high=0/medium=0/low=1（101 个 test_* 函数）。

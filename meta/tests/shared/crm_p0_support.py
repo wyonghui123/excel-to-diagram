@@ -24,6 +24,7 @@ TABLES = (
     'number_sequences',
     'enum_types',
     'enum_values',
+    'vendor_categories',
 )
 
 #: 商机阶段种子：顺序即 enum_values.sort_order（服务层唯一真源）。
