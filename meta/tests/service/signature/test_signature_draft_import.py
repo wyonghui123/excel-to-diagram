@@ -8,23 +8,20 @@
   - A-ES-10 外部托管请求发起/撤回抛 NotSupported
 """
 
-import sqlite3
-
 import pytest
 
-from meta.core.datasource import get_data_source
 from meta.migrations import v437__e_signature as v437
 from meta.services.signature import service
 from meta.services.signature.providers.base import NotSupported
+from meta.tests import test_db_support as _tds
 
 
 @pytest.fixture
 def ds(tmp_path):
-    path = tmp_path / 'signature.db'
-    conn = sqlite3.connect(str(path))
+    conn = _tds.new_compat_conn('signature.db', tmp_path=tmp_path)
+    assert v437.migrate_conn(conn) is True
+    yield conn
     conn.close()
-    assert v437.migrate(path) is True
-    return get_data_source('sqlite', database=str(path))
 
 
 def _participant(name='供应商甲', order_no=1):

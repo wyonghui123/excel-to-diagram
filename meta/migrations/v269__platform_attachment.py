@@ -166,10 +166,8 @@ def _seed_enum(conn):
 
 # ------------------------------------------------------------------- migrate
 
-def migrate(db_path: Path, skip_backup: bool = False) -> bool:
-    db_path = Path(db_path)
+def migrate_conn(conn) -> bool:
     print('[v269] 开始: 平台级附件（2 表 + 5 索引 + 码表）')
-    conn = _connect(db_path)
     try:
         _do_tables(conn)
         _seed_enum(conn)
@@ -180,6 +178,13 @@ def migrate(db_path: Path, skip_backup: bool = False) -> bool:
     except Exception:
         conn.rollback()
         raise
+
+
+def migrate(db_path: Path, skip_backup: bool = False) -> bool:
+    db_path = Path(db_path)
+    conn = _connect(db_path)
+    try:
+        return migrate_conn(conn)
     finally:
         conn.close()
 

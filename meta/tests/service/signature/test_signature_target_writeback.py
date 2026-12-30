@@ -1,4 +1,5 @@
 # -*- coding: utf-8 -*-
+# ALLOW_SQLITE_SYNTAX: 夹具 ENUM_DDL 经 new_compat_conn 翻译（AUTOINCREMENT 由兼容层改写为 PG IDENTITY），双后端已验证。
 """电子签署 P1：签署件回写（D-ES-08）。
 
 覆盖：
@@ -9,19 +10,18 @@
 """
 
 import hashlib
-import sqlite3
 from io import BytesIO
 
 import pytest
 from werkzeug.datastructures import FileStorage
 
-from meta.core.datasource import get_data_source
 from meta.migrations import v269__platform_attachment as v269
 from meta.migrations import v437__e_signature as v437
 from meta.services import attachment_service, attachment_storage
 from meta.services.signature import providers as provider_registry
 from meta.services.signature import service
 from meta.services.signature.providers.base import RateLimit, SignatureProviderAdapter
+from meta.tests import test_db_support as _tds
 
 TARGET_TABLE = 'purchase_contracts'
 BO_ID = 1001
@@ -81,18 +81,14 @@ def ds(tmp_path, monkeypatch):
     monkeypatch.setenv('ATTACHMENT_MAX_PER_TARGET', '0')
     attachment_storage.reset()
 
-    path = tmp_path / 'signature.db'
-    conn = sqlite3.connect(str(path))
-    try:
-        conn.executescript(ENUM_DDL)
-        conn.commit()
-    finally:
-        conn.close()
-    assert v269.migrate(path) is True
-    assert v437.migrate(path) is True
+    conn = _tds.new_compat_conn('signature.db', tmp_path=tmp_path)
+    conn.executescript(ENUM_DDL)
+    conn.commit()
+    assert v269.migrate_conn(conn) is True
+    assert v437.migrate_conn(conn) is True
 
     _ensure_registry()
-    data_source = get_data_source('sqlite', database=str(path))
+    data_source = conn
     data_source.execute(TARGET_DDL)
     data_source.insert(TARGET_TABLE, {
         'id': BO_ID, 'tenant_id': 1, 'status': 'active',
@@ -109,6 +105,7 @@ def ds(tmp_path, monkeypatch):
         attachment_storage.reset()
         provider_registry._ADAPTERS.pop(FakeAdapter.NAME, None)
         provider_registry._cache.pop(FakeAdapter.NAME, None)
+        conn.close()
 
 
 def _use_fake_adapter():

@@ -8,18 +8,17 @@
   - 催办调用适配器；外部托管 / 终态请求拒绝
 """
 
-import sqlite3
 from datetime import datetime
 
 import pytest
 
-from meta.core.datasource import get_data_source
 from meta.migrations import v437__e_signature as v437
 from meta.services.signature import providers as provider_registry
 from meta.services.signature import service
 from meta.services.signature.providers.base import (CallbackEvent, NotSupported,
                                                     RateLimit,
                                                     SignatureProviderAdapter)
+from meta.tests import test_db_support as _tds
 
 
 class PollAdapter(SignatureProviderAdapter):
@@ -66,11 +65,9 @@ class NoQueryAdapter(PollAdapter):
 
 @pytest.fixture
 def ds(tmp_path):
-    path = tmp_path / 'signature.db'
-    conn = sqlite3.connect(str(path))
-    conn.close()
-    assert v437.migrate(path) is True
-    data_source = get_data_source('sqlite', database=str(path))
+    conn = _tds.new_compat_conn('signature.db', tmp_path=tmp_path)
+    assert v437.migrate_conn(conn) is True
+    data_source = conn
     for adapter in (PollAdapter, NoQueryAdapter):
         provider_registry._ADAPTERS[adapter.NAME] = adapter
         provider_registry._cache.pop(adapter.NAME, None)
@@ -82,6 +79,7 @@ def ds(tmp_path):
         for adapter in (PollAdapter, NoQueryAdapter):
             provider_registry._ADAPTERS.pop(adapter.NAME, None)
             provider_registry._cache.pop(adapter.NAME, None)
+        conn.close()
 
 
 def _draft(ds):

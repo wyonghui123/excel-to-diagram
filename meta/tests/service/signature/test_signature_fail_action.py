@@ -10,25 +10,24 @@
 """
 
 import json
-import sqlite3
 
 import pytest
 from flask import Flask, g
 
 from meta.api import signature_api
-from meta.core.datasource import get_data_source
 from meta.jobs import signature_jobs  # noqa: F401 - 确保作业模块可导入
 from meta.migrations import v437__e_signature as v437
 from meta.services.signature import service
 from meta.services.signature import ui as signature_ui
+from meta.tests import test_db_support as _tds
 
 
 @pytest.fixture
 def ds(tmp_path):
-    path = tmp_path / 'signature.db'
-    sqlite3.connect(str(path)).close()
-    assert v437.migrate(path) is True
-    return get_data_source('sqlite', database=str(path))
+    conn = _tds.new_compat_conn('signature.db', tmp_path=tmp_path)
+    assert v437.migrate_conn(conn) is True
+    yield conn
+    conn.close()
 
 
 def _seed_provider(ds, tenant_id=1, code='esign_cn'):

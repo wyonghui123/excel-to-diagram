@@ -9,26 +9,24 @@
   - ``variant=signed|source`` 强制取件；非法 variant 400，无已签件 404
 """
 
-import sqlite3
-
 import pytest
 from flask import Flask
 
 from meta.api import signature_api
-from meta.core.datasource import get_data_source
 from meta.migrations import v269__platform_attachment as v269
 from meta.migrations import v437__e_signature as v437
 from meta.services import attachment_service
 from meta.services.signature import service
+from meta.tests import test_db_support as _tds
 
 
 @pytest.fixture
 def ds(tmp_path):
-    path = tmp_path / 'signature.db'
-    sqlite3.connect(str(path)).close()
-    assert v437.migrate(path) is True
-    assert v269.migrate(path) is True
-    return get_data_source('sqlite', database=str(path))
+    conn = _tds.new_compat_conn('signature.db', tmp_path=tmp_path)
+    assert v437.migrate_conn(conn) is True
+    assert v269.migrate_conn(conn) is True
+    yield conn
+    conn.close()
 
 
 def _participant(name='供应商甲'):

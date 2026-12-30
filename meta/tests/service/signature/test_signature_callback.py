@@ -12,26 +12,24 @@
 import hashlib
 import hmac
 import json
-import sqlite3
 
 import pytest
 
-from meta.core.datasource import get_data_source
 from meta.migrations import v437__e_signature as v437
 from meta.services.signature import providers as registry
 from meta.services.signature import service
 from meta.services.signature.providers.base import CallbackVerificationError, NotSupported
+from meta.tests import test_db_support as _tds
 
 SECRET = 'test-secret'
 
 
 @pytest.fixture
 def ds(tmp_path):
-    path = tmp_path / 'signature.db'
-    conn = sqlite3.connect(str(path))
+    conn = _tds.new_compat_conn('signature.db', tmp_path=tmp_path)
+    assert v437.migrate_conn(conn) is True
+    yield conn
     conn.close()
-    assert v437.migrate(path) is True
-    return get_data_source('sqlite', database=str(path))
 
 
 def _seed_provider(ds, code='esign_cn'):

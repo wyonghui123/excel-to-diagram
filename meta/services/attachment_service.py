@@ -19,6 +19,7 @@ from meta.core.error_codes import ErrorCode
 from meta.core.enum_resolver import validate_enum_value
 from meta.core.link_roles import LinkRoleError, validate_link_role
 from meta.core.tenant_sql_guard import (
+    has_tenant_column,
     tenant_condition,
     tenant_insert_parts,
     tenant_scoped_execute,
@@ -153,7 +154,10 @@ def _tid(tenant_id: Optional[int] = None) -> Optional[int]:
 def _tenant_condition(table: str, tenant_id: Optional[int] = None,
                       prefix: str = '') -> tuple:
     """租户谓词（旧库无列 / 强制隔离关闭时返回空串）。"""
-    return tenant_condition(table, _ds(), _tid(tenant_id), prefix)
+    ds = _ds()
+    if not has_tenant_column(ds, table):
+        return ('', [])
+    return tenant_condition(table, ds, _tid(tenant_id), prefix)
 
 
 def _get_attachment(attachment_id: int,
@@ -502,8 +506,11 @@ def _insert_attachment(data: Dict[str, Any]) -> int:
               data['storage_backend'], data['storage_key'], data['category'],
               data['status'], data['scan_status'], data['uploaded_by'],
               data['uploaded_at'], data['description']]
-    tenant_col, tenant_vals = tenant_insert_parts(
-        ds, ATTACHMENT_TABLE, tenant_id=data.get('tenant_id'))
+    if has_tenant_column(ds, ATTACHMENT_TABLE):
+        tenant_col, tenant_vals = tenant_insert_parts(
+            ds, ATTACHMENT_TABLE, tenant_id=data.get('tenant_id'))
+    else:
+        tenant_col, tenant_vals = '', []
     if tenant_col:
         columns.append('tenant_id')
         values.extend(tenant_vals)
@@ -524,8 +531,11 @@ def _insert_link(data: Dict[str, Any]) -> int:
               str(data['target_id']),
               data['link_role'], data['seq'], 1 if data['is_primary'] else 0,
               data['visibility'], data['status'], data['description']]
-    tenant_col, tenant_vals = tenant_insert_parts(
-        ds, LINK_TABLE, tenant_id=data.get('tenant_id'))
+    if has_tenant_column(ds, LINK_TABLE):
+        tenant_col, tenant_vals = tenant_insert_parts(
+            ds, LINK_TABLE, tenant_id=data.get('tenant_id'))
+    else:
+        tenant_col, tenant_vals = '', []
     if tenant_col:
         columns.append('tenant_id')
         values.extend(tenant_vals)
@@ -692,7 +702,7 @@ def _cleanup_blob(storage, stored) -> None:
     if not getattr(stored, 'created', False):
         return
     try:
-        clause, extra = tenant_condition(ATTACHMENT_TABLE, _ds())
+        clause, extra = _tenant_condition(ATTACHMENT_TABLE)
         sql = ('SELECT COUNT(*) AS n FROM %s WHERE storage_key = ?'
                % ATTACHMENT_TABLE)
         params = [stored.storage_key]

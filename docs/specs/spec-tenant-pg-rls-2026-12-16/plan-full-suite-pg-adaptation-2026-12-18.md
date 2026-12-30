@@ -2277,3 +2277,11 @@
   - `meta/tests/service/signature/test_signature_ui_actions.py`（15 条）：`v437__e_signature.py` 抽 `migrate_conn(conn)`（`migrate` 改薄包装），测试夹具改 `new_compat_conn('signature_ui.db', tmp_path)` + `migrate_conn`。
   - `meta/tests/service/doc_flow/test_doc_flow_metrics.py`（1 条）：夹具早已使用兼容连接，清理失效用例级登记。
 - **验证**：4 文件 SQLite 20P / 43P / 15P / 22P、PG 20P / 43P / 15P / 22P 全部 0F；`gen_backend_manifests.py --check` OK；`lint_tests.py --changed HEAD --fail-on medium --sqlite-patterns` high=0/medium=0/low=8。
+
+### P2 批 157 批次记录（2026-12-31，Track A 大批量回收 62 条）
+
+- **回收范围（11 文件 62 条用例级登记，`SQLITE_ONLY_TESTS` 1445 → 1383）**：signature 测试全家桶（`api_list` 8 / `fail_action` 8 / `callback` 7 / `events_api` 3 / `expiry_job` 5 / `document_preview` 5 / `draft_import` 6 / `poll` 5 / `create_entry` 4 / `evidence` 7 / `target_writeback` 4；按文件实际登记合计 62 条）。
+  - 夹具统一改 `_tds.new_compat_conn('signature.db', tmp_path=tmp_path)` + `v437.migrate_conn(conn)`；`v269__platform_attachment.py` 抽 `migrate_conn(conn)` 供 `create_entry` / `evidence` / `target_writeback` 复用；`evidence` / `target_writeback` 的 `ENUM_DDL` 经兼容连接翻译并补文件级 `ALLOW_SQLITE_SYNTAX` 理由。
+  - 平台侧修复 `meta/services/attachment_service.py`：`_tenant_condition` 先 `has_tenant_column` 再调 `tenant_condition`（无 tenant_id 列的 attachments / attachment_links 不再在 PG 严格模式抛 `TenantScopeMisuseError`）；`_insert_attachment` / `_insert_link` 仅在表有 tenant_id 列时调 `tenant_insert_parts`；`_cleanup_blob` 改走 `_tenant_condition`。
+- **验证**：11 文件 signature SQLite 64P、PG 64P；回归 attachment 3 文件 SQLite 25P、PG 12P/13S 全部 0F；`gen_backend_manifests.py --check` OK；`lint_tests.py --changed HEAD --fail-on medium --sqlite-patterns` high=0/medium=0/low=14。
+- **遗留**：`test_signature_model.py` 3 条（模块级 path 夹具 + 迁移断言）暂保留登记。

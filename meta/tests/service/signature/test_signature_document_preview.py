@@ -9,24 +9,23 @@
 """
 
 import json
-import sqlite3
 
 import pytest
 from flask import Flask
 
-from meta.core.datasource import get_data_source
 from meta.migrations import v437__e_signature as v437
 from meta.services import attachment_service
 from meta.services.signature import service
 from meta.api import signature_api
+from meta.tests import test_db_support as _tds
 
 
 @pytest.fixture
 def ds(tmp_path):
-    path = tmp_path / 'signature.db'
-    sqlite3.connect(str(path)).close()
-    assert v437.migrate(path) is True
-    return get_data_source('sqlite', database=str(path))
+    conn = _tds.new_compat_conn('signature.db', tmp_path=tmp_path)
+    assert v437.migrate_conn(conn) is True
+    yield conn
+    conn.close()
 
 
 def _seed_provider(ds, code='esign_cn'):
