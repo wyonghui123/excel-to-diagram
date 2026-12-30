@@ -2196,3 +2196,12 @@
   - 夹具改造：`fresh_db` / `db_with_user` 改 `tmp_path` + `SQLITE_DB_PATH` + `new_compat_conn(...)`；测试直连改 `connect_compat()`；`get_data_source('sqlite')` 改复用当前 compat `_adapter`；移除慢速 session seed 夹具改租户宽松 autouse。
 - **验证**：SQLite 1 文件 6P/0F；PG 1 文件 6P/0F；`gen_backend_manifests.py --check` ok；`lint_tests.py --changed HEAD --fail-on medium --sqlite-patterns` high=0/medium=0。
 - **批量效率说明**：批 143–147 已把「纯夹具可改」的集中型文件基本吃完；剩余 ≥10 条的高密度文件多为迁移脚本（`.migrate`）、SQLite 专有 DDL/PRAGMA/SQLiteAdapter 或平台租户 schema 问题，需走 Track B/C 单文件专项，不能再用简单 codemod 大批量产出。
+
+### P2 批 148 批次记录（2026-12-30，Track B 单文件专项，净回收 8 条）
+
+- **回收范围（1 个 PG ready 文件内用例级登记共 8 条，`SQLITE_ONLY_TESTS` 1543 → 1535，累计 919）**：
+  - `meta/tests/service/f1/test_f1_le_org_legal_entity_view.py`（移除 8 条，28P）
+  - 改造要点：`legal_entity_ds` 改 `tmp_path` + `SQLITE_DB_PATH` + `new_compat_conn(...)._adapter`；`org_functions` DDL 去 `AUTOINCREMENT`、布尔默认改 `FALSE`；PG 下先 `SELECT set_config('app.tenant_id', '1', false)` 以兼容 YAML tenant 表默认值；移除慢速 session seed 夹具改租户宽松 autouse。
+  - Track B 尝试保留：`meta/tests/service/object/test_object_adaptation_role.py`（15 条）复核发现平台元数据漂移：`permission_set.yaml` 校验失败（`enable_permission_set` 引用未声明状态 `False`），导致 `permission_set` 未注册，全文件 19F；已回退并保留登记。
+  - 其他高密度候选（`ops_server` / `multi_db_isolation` / `cs_p1_bulk_export_knowledge`）属于 SQLite 服务器/连接缓存/内存库专有行为，归 Track D 不硬迁。
+- **验证**：SQLite 1 文件 28P/0F；PG 1 文件 28P/0F；`gen_backend_manifests.py --check` ok；`lint_tests.py --changed HEAD --fail-on medium --sqlite-patterns` high=0/medium=0/low=1。

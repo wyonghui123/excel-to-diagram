@@ -104,29 +104,33 @@ def view_objs():
 
 
 @pytest.fixture()
-def legal_entity_ds(tmp_path, view_objs):
+def legal_entity_ds(tmp_path, monkeypatch, view_objs):
     """临时 SQLite 库: orgs 基表 + org_functions + org_legal_entity 视图
 
     造 3 个 org: 两个只有 administrative 职能（非法人）、一个带 legal_entity 职能
     ⇒ 视图应只返回后者。
     """
-    from meta.core.datasource import (
-        _clear_data_source_cache_for_testing, get_data_source,
-    )
+    from meta.core.datasource import _clear_data_source_cache_for_testing
     from meta.core.schema_generator import sync_schema_from_meta
     from meta.tests.factories._raw_sql_bridge import insert
+    from meta.tests.test_db_support import new_compat_conn
 
-    ds = get_data_source("sqlite", database=str(tmp_path / 'le_org_view.db'))
+    db_path = str(tmp_path / 'le_org_view.db')
+    monkeypatch.setenv('SQLITE_DB_PATH', db_path)
+    ds = new_compat_conn('le_org_view.db', tmp_path=tmp_path)._adapter
+    from meta.core import db_backends as _db
+    if _db.resolve_test_backend() == _db.BACKEND_PG:
+        ds.execute("SELECT set_config('app.tenant_id', '1', false)")
     sync_schema_from_meta(ds, list(view_objs))
     # [视图谓词依赖 org_functions 一对多子表] 该表由 v073 迁移建、不在任何 BO YAML 中
     # ⇒ 视图 CREATE 之前须先存在，否则 SQLite 建视图不报错但查询期报 no such table。
     # 建表走 ds.execute（DDL 不受 table_name_validator 约束）。
     ds.execute(
         'CREATE TABLE IF NOT EXISTS org_functions ('
-        '  id INTEGER PRIMARY KEY AUTOINCREMENT,'
+        '  id INTEGER PRIMARY KEY,'
         '  org_id INTEGER NOT NULL,'
         '  function_type TEXT NOT NULL,'
-        '  is_primary BOOLEAN DEFAULT 0,'
+        '  is_primary BOOLEAN DEFAULT FALSE,'
         '  UNIQUE(org_id, function_type))'
     )
 
@@ -479,18 +483,7 @@ class TestForeignKeyIntact:
 import pytest as _p2_pytest
 
 
-@_p2_pytest.fixture(scope='session', autouse=True)
-def _p2_bind_pg_seed_session(request, tmp_path_factory):
-    from meta.core import db_backends as _p2_db
-    if _p2_db.resolve_test_backend() != _p2_db.BACKEND_PG:
-        yield
-        return
-    from meta.tests import test_db_support as _p2_tds
-    seed = request.getfixturevalue('platform_migrated_seed')
-    _p2_tds.bind_session_env(seed, tmp_path_factory.mktemp('seed'))
-    from meta.core.tenant_context import tenant_scope
-    try:
-        with tenant_scope(1):
-            yield
-    finally:
-        _p2_tds.release_session_env()
+@_p2_pytest.fixture(autouse=True)
+def _relax_tenant_guard(monkeypatch):
+    monkeypatch.delenv('TENANT_GUARD_STRICT', raising=False)
+    monkeypatch.delenv('TENANT_REQUIRE_CONTEXT', raising=False)
