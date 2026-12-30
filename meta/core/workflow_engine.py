@@ -117,7 +117,11 @@ def _json_text(value: Any) -> Optional[str]:
     if value is None or value == "" or value == [] or value == {}:
         return None
     if isinstance(value, str):
-        return value
+        try:
+            json.loads(value)
+            return value
+        except ValueError:
+            return json.dumps(value, ensure_ascii=False)
     return json.dumps(value, ensure_ascii=False, default=str)
 
 

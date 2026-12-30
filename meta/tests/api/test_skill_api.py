@@ -8,7 +8,6 @@
 # ALLOW_RAW_SQL: 本测试用隔离临时库建最小表并直接造数。
 
 import os
-import sqlite3
 from types import SimpleNamespace
 
 os.environ.setdefault('ALLOW_RAW_SQL', '1')
@@ -19,9 +18,9 @@ from flask import Flask
 from meta.api import self_service_api
 from meta.api.self_service_api import init_self_service_api, self_service_bp
 from meta.api.skill_api import init_skill_api, skill_bp
-from meta.core.sql_adapters import SQLiteAdapter
 from meta.services import auth_middleware as auth_mw
 from meta.tests.shared.schema_subset import create_tables
+from meta.tests.test_db_support import new_compat_conn
 
 pytestmark = pytest.mark.unit
 
@@ -93,25 +92,18 @@ def _seed(conn):
 
 @pytest.fixture()
 def world(tmp_path, monkeypatch):
-    db_path = tmp_path / 'skill_api.db'
-    conn = sqlite3.connect(str(db_path))
-    try:
-        create_tables(conn, TABLES)
-        _seed(conn)
-    finally:
-        conn.close()
-    adapter = SQLiteAdapter()
-    adapter.connect(path=str(db_path))
-    adapter.execute('PRAGMA foreign_keys=OFF')
+    monkeypatch.delenv('TENANT_GUARD_STRICT', raising=False)
+    conn = new_compat_conn('skill_api.db')
+    create_tables(conn, TABLES)
+    _seed(conn)
     app = Flask(__name__)
     app.config['TESTING'] = True
-    init_self_service_api(adapter)
-    init_skill_api(adapter)
+    init_self_service_api(conn)
+    init_skill_api(conn)
     app.register_blueprint(self_service_bp)
     app.register_blueprint(skill_bp)
-    yield SimpleNamespace(client=app.test_client(), ds=adapter,
-                          db_path=str(db_path))
-    adapter.disconnect()
+    yield SimpleNamespace(client=app.test_client(), ds=conn, db_path=None)
+    conn.close()
 
 
 def test_self_declare_evidence_submit_and_admin_verify(world):

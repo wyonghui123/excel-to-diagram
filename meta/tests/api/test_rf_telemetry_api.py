@@ -23,21 +23,22 @@ from meta.api.rf_telemetry_api import (
     reset_rf_telemetry_ds,
     rf_telemetry_bp,
 )
-from meta.core.datasource import get_data_source
 from meta.services.auth_middleware import token_blacklist_service
 from meta.services.token_service import TokenService
+from meta.tests.test_db_support import new_compat_conn
 
 AUTH = {'Authorization': 'Bearer test-token'}
 
 
 def _event(event_id='evt-00000001', event_type='rf_step_scan', **props):
-    body = {'event_id': event_id, 'type': event_type, 'ts': 1730000000000}
+    body = {'event_id': event_id, 'type': event_type, 'ts': 1730000000}
     body.update(props)
     return body
 
 
 @pytest.fixture()
 def rf_client(tmp_path, monkeypatch):
+    monkeypatch.delenv('TENANT_GUARD_STRICT', raising=False)
     monkeypatch.setattr(
         TokenService,
         'verify_token',
@@ -47,7 +48,7 @@ def rf_client(tmp_path, monkeypatch):
     )
     monkeypatch.setattr(
         token_blacklist_service, 'is_blacklisted', lambda token: False)
-    ds = get_data_source('sqlite', database=str(tmp_path / 'rf_telemetry.db'))
+    ds = new_compat_conn('rf_telemetry.db')
     init_rf_telemetry_ds(ds)
     app = Flask(__name__)
     app.config['TESTING'] = True
@@ -55,7 +56,7 @@ def rf_client(tmp_path, monkeypatch):
     with app.test_client() as client:
         yield client, ds
     reset_rf_telemetry_ds()
-    ds.disconnect()
+    ds.close()
 
 
 def test_duplicate_event_id_is_idempotent(rf_client):

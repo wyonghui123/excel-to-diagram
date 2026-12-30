@@ -18,8 +18,6 @@
 import json
 import logging
 import os
-import shutil
-import sqlite3
 import sys
 
 import pytest
@@ -29,12 +27,12 @@ sys.path.insert(0, ROOT)
 
 from meta.core.models import registry  # noqa: E402
 from meta.core.schema_generator import SchemaGenerator  # noqa: E402
-from meta.core.sql_adapters import SQLiteAdapter  # noqa: E402
 from meta.services.pricing_determination_service import (  # noqa: E402
     REASON_NEGATIVE_AMOUNT, PricingDeterminationService,
 )
 from meta.services.pricing_service import PricingService  # noqa: E402
 from meta.tests.factories._raw_sql_bridge import insert, update  # noqa: E402
+from meta.tests.test_db_support import new_compat_conn  # noqa: E402
 
 TABLES = ["key_schema", "lookup_sequence", "rate_type", "rate_table",
           "rate_record", "calc_procedure", "calc_procedure_step",
@@ -68,8 +66,9 @@ STEPS = [
 ]
 
 
-def _create_schema(conn):
-    """按 yaml 声明真建表（与被测服务实际查询的列一致）。"""
+@pytest.fixture(scope='module')
+def _schema_sql():
+    """按 yaml 声明生成建表语句，模块内只加载一次注册表。"""
     previous = logging.root.manager.disable
     logging.disable(logging.CRITICAL)
     try:
@@ -77,12 +76,20 @@ def _create_schema(conn):
     finally:
         logging.disable(previous)
     gen = SchemaGenerator("sqlite")
+    stmts = []
     for name in TABLES:
         mo = registry.get(name)
         assert mo is not None, f"{name} 未注册"
-        conn.execute(gen.generate_create_table(mo))
-        for idx in gen.generate_create_index(mo):
-            conn.execute(idx)
+        stmts.append(gen.generate_create_table(mo))
+        stmts.extend(idx.replace("COALESCE(valid_from, '')",
+                                 "COALESCE(valid_from, '1970-01-01 00:00:00')")
+                     for idx in gen.generate_create_index(mo))
+    return stmts
+
+
+def _create_schema(conn, schema_sql):
+    for sql in schema_sql:
+        conn.execute(sql)
     conn.commit()
 
 
@@ -155,47 +162,34 @@ def _seed_rule(ds):
            created_at=NOW, updated_at=NOW)
 
 
-@pytest.fixture(scope='module')
-def _db_template(tmp_path_factory):
-    """建表 + 三条种子数据的模板库：模块内只跑一次。
+@pytest.fixture(autouse=True)
+def _relax_tenant_guard(monkeypatch):
+    monkeypatch.delenv('TENANT_GUARD_STRICT', raising=False)
 
-    [TEST-EFF 2026-12-11] 原先每个用例重建 schema + 种子（约 0.6s/例 × 13 例），
-    改为模板 + 文件拷贝，用例间仍是独立库文件。
-    """
-    path = tmp_path_factory.mktemp('discount_tpl') / 'discount.db'
-    conn = sqlite3.connect(str(path))
-    try:
-        _create_schema(conn)
-        _seed(conn)
-        _seed_rule(conn)
-        conn.commit()
-    finally:
-        conn.close()
-    return path
+
+def _make_db(schema_sql):
+    conn = new_compat_conn('pricing_discount.db')
+    _create_schema(conn, schema_sql)
+    _seed(conn)
+    _seed_rule(conn)
+    conn.commit()
+    return conn
 
 
 @pytest.fixture()
-def db_path(tmp_path, _db_template):
-    path = tmp_path / 'discount.db'
-    shutil.copyfile(str(_db_template), str(path))
-    return path
-
-
-@pytest.fixture()
-def conn(db_path):
-    """引擎测试用裸连接（落库走 SAVEPOINT 路径）。"""
-    c = sqlite3.connect(str(db_path))
+def conn(_schema_sql):
+    """引擎测试用连接（落库走 SAVEPOINT 路径）。"""
+    c = _make_db(_schema_sql)
     yield c
     c.close()
 
 
 @pytest.fixture()
-def ds(db_path):
+def ds(_schema_sql):
     """确定服务测试用数据源适配器（提供 query / 连接池）。"""
-    adapter = SQLiteAdapter()
-    assert adapter.connect(path=str(db_path))
-    yield adapter
-    adapter.disconnect()
+    c = _make_db(_schema_sql)
+    yield c
+    c.close()
 
 
 def _price(conn, item_id, qty=1.0, **kw):

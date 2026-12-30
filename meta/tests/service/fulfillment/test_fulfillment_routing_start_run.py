@@ -31,16 +31,17 @@ pytestmark = pytest.mark.unit
 
 
 @pytest.fixture()
-def ds(tmp_path):
-    from meta.core.datasource import get_data_source
+def ds(tmp_path, monkeypatch):
+    from meta.tests.test_db_support import new_compat_conn
 
-    source = get_data_source("sqlite", database=str(tmp_path / "b4b_routing.db"))
+    monkeypatch.delenv('TENANT_GUARD_STRICT', raising=False)
+    source = new_compat_conn('b4b_routing.db')
     with source.transaction():
         ensure_task_tables(source)
         ensure_task_event_tables(source)
         source.execute(
             "CREATE TABLE fulfillment_routing_rules ("
-            "id INTEGER PRIMARY KEY AUTOINCREMENT, priority INTEGER, "
+            "id INTEGER PRIMARY KEY, priority INTEGER, "
             "item_type TEXT, procurement_type TEXT, delivery_mode TEXT, "
             "site_id INTEGER, workflow_key TEXT, is_default INTEGER DEFAULT 0, "
             "enabled INTEGER DEFAULT 1, remark TEXT)")
@@ -60,6 +61,7 @@ def ds(tmp_path):
     )
     register_fulfillment_actions()
     yield source
+    source.close()
 
 
 def _run_ids(ds, run_id):

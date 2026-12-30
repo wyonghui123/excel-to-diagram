@@ -4,7 +4,6 @@
 from __future__ import annotations
 
 import json
-import sqlite3
 
 import pytest
 from flask import Flask
@@ -23,6 +22,7 @@ from meta.services.omni_cs_action_service import (
 from meta.services.token_service import TokenService
 from meta.tests.shared.mocks import MemDataSource
 from meta.tests.shared.schema_subset import create_tables
+from meta.tests.test_db_support import new_compat_conn
 
 pytestmark = pytest.mark.unit
 
@@ -111,9 +111,9 @@ def _seed(conn):
 def _conn():
     from meta.core import event_outbox as _event_outbox
 
-    conn = sqlite3.connect(':memory:', isolation_level=None)
+    conn = new_compat_conn('cs_actions.db')
     create_tables(conn, TABLES)
-    conn.executescript(_event_outbox.OUTBOX_DDL)
+    conn.execute(_event_outbox.OUTBOX_DDL)
     for sql in (_event_outbox.OUTBOX_INDEX_DDL,
                 _event_outbox.OUTBOX_DEDUPE_INDEX_DDL,
                 _event_outbox.OUTBOX_PENDING_INDEX_DDL):
