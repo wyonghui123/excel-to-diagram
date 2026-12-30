@@ -15,6 +15,13 @@ from datetime import date, timedelta  # noqa: E402
 
 import pytest
 
+
+@pytest.fixture(autouse=True)
+def _relax_tenant_guard(monkeypatch):
+    monkeypatch.delenv('TENANT_GUARD_STRICT', raising=False)
+    monkeypatch.delenv('TENANT_REQUIRE_CONTEXT', raising=False)
+
+
 from meta.services.supplier_gate_service import (
     ERROR_RELATION_INVALID,
     ERROR_TEMPORARY_CONTRACT_FORBIDDEN,
@@ -32,7 +39,7 @@ ORG_SELF = 1
 @pytest.fixture()
 def env():
     conn = crm_p0_support.new_connection()
-    schema_subset.create_tables(conn, ['vendor_accounts'])
+    schema_subset.create_tables(conn, ['vendor_accounts'], backend='sqlite')
     yield conn, crm_p0_support.SqliteDS(conn)
     conn.close()
 

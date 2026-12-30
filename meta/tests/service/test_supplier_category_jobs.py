@@ -16,6 +16,12 @@ from datetime import date  # noqa: E402
 
 import pytest  # noqa: E402
 
+
+@pytest.fixture(autouse=True)
+def _relax_tenant_guard(monkeypatch):
+    monkeypatch.delenv('TENANT_GUARD_STRICT', raising=False)
+    monkeypatch.delenv('TENANT_REQUIRE_CONTEXT', raising=False)
+
 from meta.jobs import supplier_category_jobs as jobs  # noqa: E402
 from meta.services.vendor_category_service import (  # noqa: E402
     ERROR_INVALID_TRANSITION,
@@ -30,7 +36,7 @@ TODAY = date(2026, 12, 5)
 @pytest.fixture()
 def env():
     conn = crm_p0_support.new_connection()
-    schema_subset.create_tables(conn, ['supplier_categories', 'vendor_categories'])
+    schema_subset.create_tables(conn, ['supplier_categories', 'vendor_categories'], backend='sqlite')
     yield conn, crm_p0_support.SqliteDS(conn)
     conn.close()
 

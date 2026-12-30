@@ -6,6 +6,13 @@ from types import SimpleNamespace
 
 import pytest
 
+
+@pytest.fixture(autouse=True)
+def _relax_tenant_guard(monkeypatch):
+    monkeypatch.delenv('TENANT_GUARD_STRICT', raising=False)
+    monkeypatch.delenv('TENANT_REQUIRE_CONTEXT', raising=False)
+
+
 from meta.core.exceptions import ValidationFailedError
 from meta.services.supplier_category_guard_interceptor import (
     SupplierCategoryGuardInterceptor,
@@ -28,7 +35,7 @@ from meta.tests.shared.schema_subset import create_tables
 
 def _new_ds():
     conn = crm_p0_support.new_connection()
-    create_tables(conn, ['supplier_categories'])
+    create_tables(conn, ['supplier_categories'], backend='sqlite')
     conn.executescript(
         'CREATE TABLE vendor_categories ('
         'id INTEGER PRIMARY KEY, supplier_category_id INTEGER);'

@@ -14,6 +14,12 @@ os.environ.setdefault('ALLOW_RAW_SQL', '1')
 
 import pytest  # noqa: E402
 
+
+@pytest.fixture(autouse=True)
+def _relax_tenant_guard(monkeypatch):
+    monkeypatch.delenv('TENANT_GUARD_STRICT', raising=False)
+    monkeypatch.delenv('TENANT_REQUIRE_CONTEXT', raising=False)
+
 from meta.services.supplier_lifecycle_service import (  # noqa: E402
     ERROR_HAS_UNSETTLED,
     SupplierLifecycleError,
@@ -30,7 +36,8 @@ def env():
         'purchase_contracts',
         'vendor_accounts',
         'vendor_invoices',
-    ])
+        'vendor_categories',
+    ], backend='sqlite')
     yield conn, crm_p0_support.SqliteDS(conn)
     conn.close()
 

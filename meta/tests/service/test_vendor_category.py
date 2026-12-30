@@ -7,6 +7,13 @@ from types import SimpleNamespace
 
 import pytest
 
+
+@pytest.fixture(autouse=True)
+def _relax_tenant_guard(monkeypatch):
+    monkeypatch.delenv('TENANT_GUARD_STRICT', raising=False)
+    monkeypatch.delenv('TENANT_REQUIRE_CONTEXT', raising=False)
+
+
 from meta.core.exceptions import ValidationFailedError
 from meta.services.supplier_category_service import SupplierCategoryService
 from meta.services.supplier_lifecycle_service import SupplierLifecycleService
@@ -48,7 +55,7 @@ LATER = (TODAY + timedelta(days=60)).isoformat()
 
 def _new_env():
     conn = crm_p0_support.new_connection()
-    create_tables(conn, ['supplier_categories', 'vendor_categories'])
+    create_tables(conn, ['supplier_categories', 'vendor_categories'], backend='sqlite')
     return conn, crm_p0_support.SqliteDS(conn)
 
 

@@ -2125,3 +2125,16 @@
   - `meta/tests/service/test_crm_lead_service.py` / `test_activity_service.py` / `test_crm_opportunity_service.py`（整文件 3 条）：`shared/crm_p0_support.new_connection` 改 `new_compat_conn` + 清租户严格模式；PG 快照暂缺 CRM 表，测试夹具显式按 SQLite 快照 DDL 经兼容连接翻译建表（后续 PG 快照补齐后移除）；
   - 尝试 `meta/tests/omni/test_omni_after_sale_p0.py`（1 条）：其夹具依赖 v669 SQLite 触发器（`RAISE(ABORT)`）验证 append-only，PG 无等价迁移，已回退改动并保留登记。
 - **验证**：SQLite 7 文件 78P/0F（2+16+25+9+9+8+9）；PG 7 文件 78P/0F（同分布）；`gen_backend_manifests.py --check` ok；`lint_tests.py --changed HEAD --fail-on medium --sqlite-patterns` high=0/medium=0/low=4。
+
+### P2 批 141 批次记录（2026-12-30，SQLite-only 债回收 · 供应商/品类夹具复用 crm_p0_support，净回收 6 条）
+
+- **回收范围（整文件 6 条，`SQLITE_ONLY_TESTS` 1722 → 1716，累计 738；`ready_test_files` +6）**：
+  - `meta/tests/service/test_supplier_category.py`（12P）
+  - `meta/tests/service/test_supplier_category_jobs.py`（6P）
+  - `meta/tests/service/test_supplier_exit.py`（7P；夹具补 `vendor_categories` 引用表）
+  - `meta/tests/service/test_supplier_gate.py`（18P）
+  - `meta/tests/service/test_supplier_segmentation.py`（9P）
+  - `meta/tests/service/test_vendor_category.py`（18P）
+  - 统一处理：各文件补 autouse 清租户严格模式；测试内 `schema_subset.create_tables(...)` 显式 `backend='sqlite'`（PG 快照缺 CRM/供应商表，由兼容连接翻译建表；PG 快照补齐后移除）。
+  - 尝试后保留（整文件 2 条，已回退改动）：`test_supplier_blacklist.py` / `test_supplier_onboarding.py` — 生命周期更新 SQL 重复赋值 `status` 列（SQLite 容忍、PG 语法拒绝），且夹具缺 `vendor_categories` 引用表。
+- **验证**：SQLite 6 文件 70P/0F（12+6+7+18+9+18）；PG 6 文件 70P/0F（同分布）；`gen_backend_manifests.py --check` ok；`lint_tests.py --changed HEAD --fail-on medium --sqlite-patterns` high=0/medium=0/low=29。
