@@ -2188,3 +2188,11 @@
   - 夹具改造：`temp_db` 改 `tmp_path` + `SQLITE_DB_PATH` + `new_compat_conn(...)`；数据源使用 `conn._adapter`（避免新增 `get_data_source('sqlite')` lint）；移除慢速 session seed 夹具改租户宽松 autouse。
   - 尝试后保留并回退：`meta/tests/service/f1/test_f1_le_org_legal_entity_view.py`（8 条，PG 下 `sync_schema_from_meta` 生成的 `tenant_id` 默认依赖 `current_setting('app.tenant_id')` 未初始化，待平台租户会话配置修复后再回收）。
 - **验证**：SQLite 1 文件 41P/0F；PG 1 文件 41P/0F；`gen_backend_manifests.py --check` ok；`lint_tests.py --changed HEAD --fail-on medium --sqlite-patterns` high=0/medium=0/low=1。
+
+### P2 批 147 批次记录（2026-12-30，SQLite-only 债回收 · Track A 夹具批量，净回收 5 条）
+
+- **回收范围（1 个 PG ready 文件内用例级登记共 5 条，`SQLITE_ONLY_TESTS` 1548 → 1543，累计 911）**：
+  - `meta/tests/service/audit/test_audit_log_3bugs_fix.py`（移除 5 条，6P）
+  - 夹具改造：`fresh_db` / `db_with_user` 改 `tmp_path` + `SQLITE_DB_PATH` + `new_compat_conn(...)`；测试直连改 `connect_compat()`；`get_data_source('sqlite')` 改复用当前 compat `_adapter`；移除慢速 session seed 夹具改租户宽松 autouse。
+- **验证**：SQLite 1 文件 6P/0F；PG 1 文件 6P/0F；`gen_backend_manifests.py --check` ok；`lint_tests.py --changed HEAD --fail-on medium --sqlite-patterns` high=0/medium=0。
+- **批量效率说明**：批 143–147 已把「纯夹具可改」的集中型文件基本吃完；剩余 ≥10 条的高密度文件多为迁移脚本（`.migrate`）、SQLite 专有 DDL/PRAGMA/SQLiteAdapter 或平台租户 schema 问题，需走 Track B/C 单文件专项，不能再用简单 codemod 大批量产出。

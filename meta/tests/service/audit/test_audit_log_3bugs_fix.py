@@ -25,22 +25,27 @@ def _flush_async_writer(timeout=3.0):
         pass
 
 
+_COMPAT_DS = {}
+
+
+def _compat_ds(path):
+    return _COMPAT_DS[path]
+
+
 @pytest.fixture
-def fresh_db():
+def fresh_db(tmp_path, monkeypatch):
     """建一个完整的 audit_logs 表 (含 agent_session_id, 跟生产一致)"""
-    fd, path = tempfile.mkstemp(suffix='.db')
-    os.close(fd)
-    conn = sqlite3.connect(path)
+    from meta.tests.test_db_support import new_compat_conn
+    path = str(tmp_path / 'audit_3bugs.db')
+    monkeypatch.setenv('SQLITE_DB_PATH', path)
+    conn = new_compat_conn('audit_3bugs.db', tmp_path=tmp_path)
+    _COMPAT_DS[path] = conn._adapter
     # audit_logs 40 列真源统一由 shared/db_schema 提供, 避免手写 DDL 落后于生产
     from meta.tests.shared.db_schema import create_audit_logs
     create_audit_logs(conn)
     conn.commit()
-    conn.close()
     yield path
-    try:
-        os.unlink(path)
-    except Exception:
-        pass
+    _COMPAT_DS.pop(path, None)
 
 
 # ============================================================
@@ -52,11 +57,10 @@ class TestStructuredLoggerAuditFieldExpansion:
 
     def test_create_with_dict_new_data_should_expand_fields(self, fresh_db):
         """CREATE 传 new_data=dict 时, 应展开为每字段一行 + 不依赖 fallback `_record`"""
-        from meta.core.datasource import get_data_source
         from meta.services.structured_logger import StructuredLogger
         from meta.services.async_audit_writer import async_audit_writer
 
-        ds = get_data_source("sqlite", database=fresh_db)
+        ds = _compat_ds(fresh_db)
         async_audit_writer.set_data_source(ds)
 
         logger = StructuredLogger()
@@ -73,7 +77,8 @@ class TestStructuredLoggerAuditFieldExpansion:
         )
         _flush_async_writer()
 
-        conn = sqlite3.connect(fresh_db)
+        from meta.tests.test_db_support import connect_compat
+        conn = connect_compat(fresh_db)
         conn.row_factory = sqlite3.Row
         rows = conn.execute(
             "SELECT field_name, old_value, new_value, action FROM audit_logs WHERE trace_id = 'trace-bug1'"
@@ -95,11 +100,10 @@ class TestStructuredLoggerAuditFieldExpansion:
 
     def test_update_with_dict_old_new_data_should_show_diff(self, fresh_db):
         """UPDATE 传 old_data + new_data 时, 应只写有变化的字段行"""
-        from meta.core.datasource import get_data_source
         from meta.services.structured_logger import StructuredLogger
         from meta.services.async_audit_writer import async_audit_writer
 
-        ds = get_data_source("sqlite", database=fresh_db)
+        ds = _compat_ds(fresh_db)
         async_audit_writer.set_data_source(ds)
 
         logger = StructuredLogger()
@@ -116,7 +120,8 @@ class TestStructuredLoggerAuditFieldExpansion:
         )
         _flush_async_writer()
 
-        conn = sqlite3.connect(fresh_db)
+        from meta.tests.test_db_support import connect_compat
+        conn = connect_compat(fresh_db)
         conn.row_factory = sqlite3.Row
         rows = conn.execute(
             "SELECT field_name, old_value, new_value FROM audit_logs WHERE trace_id = 'trace-bug1-upd'"
@@ -135,11 +140,10 @@ class TestStructuredLoggerAuditFieldExpansion:
 
     def test_associate_with_field_name_still_uses_field_name_branch(self, fresh_db):
         """ASSOCIATE 传 field_name + new_data 时, 应保持单行 (旧行为), 不被 Bug1 修复破坏"""
-        from meta.core.datasource import get_data_source
         from meta.services.structured_logger import StructuredLogger
         from meta.services.async_audit_writer import async_audit_writer
 
-        ds = get_data_source("sqlite", database=fresh_db)
+        ds = _compat_ds(fresh_db)
         async_audit_writer.set_data_source(ds)
 
         logger = StructuredLogger()
@@ -159,7 +163,8 @@ class TestStructuredLoggerAuditFieldExpansion:
         )
         _flush_async_writer()
 
-        conn = sqlite3.connect(fresh_db)
+        from meta.tests.test_db_support import connect_compat
+        conn = connect_compat(fresh_db)
         conn.row_factory = sqlite3.Row
         rows = conn.execute(
             "SELECT field_name, old_value, new_value FROM audit_logs WHERE trace_id = 'trace-bug1-assoc'"
@@ -182,11 +187,13 @@ class TestGetObjectDisplayNullFallback:
     """Bug 3: display_field 为 NULL 时, get_object_display 应回退到其他字段"""
 
     @pytest.fixture
-    def db_with_user(self):
+    def db_with_user(self, tmp_path, monkeypatch):
         """建一个临时 DB, 里面有 display_name=NULL 的用户"""
-        fd, path = tempfile.mkstemp(suffix='.db')
-        os.close(fd)
-        conn = sqlite3.connect(path)
+        from meta.tests.test_db_support import new_compat_conn
+        path = str(tmp_path / 'audit_users.db')
+        monkeypatch.setenv('SQLITE_DB_PATH', path)
+        conn = new_compat_conn('audit_users.db', tmp_path=tmp_path)
+        _COMPAT_DS[path] = conn._adapter
         conn.executescript("""
             CREATE TABLE users (
                 id INTEGER PRIMARY KEY,
@@ -200,27 +207,21 @@ class TestGetObjectDisplayNullFallback:
             VALUES (2, 'p14_user', 'Real Name', 'p14@example.com');
         """)
         conn.commit()
-        conn.close()
         yield path
-        try:
-            os.unlink(path)
-        except Exception:
-            pass
+        _COMPAT_DS.pop(path, None)
 
     def test_display_name_null_should_fallback_to_username(self, db_with_user):
-        from meta.core.datasource import get_data_source
         from meta.core.model_utils import get_object_display
 
-        ds = get_data_source("sqlite", database=db_with_user)
+        ds = _compat_ds(db_with_user)
         # 用户 display_name=NULL, username='p13_user' → 应回退到 username
         result = get_object_display('user', 1, ds)
         assert result == 'p13_user', f"display_name=NULL 时应回退到 username, 实际: {result!r}"
 
     def test_display_name_present_still_uses_username(self, db_with_user):
-        from meta.core.datasource import get_data_source
         from meta.core.model_utils import get_object_display
 
-        ds = get_data_source("sqlite", database=db_with_user)
+        ds = _compat_ds(db_with_user)
         # user.yaml display_name_field: username → 即使 display_name 有值也以 username 为准
         result = get_object_display('user', 2, ds)
         assert result == 'p14_user', f"user 展示字段是 username, 实际: {result!r}"
@@ -282,18 +283,7 @@ class TestDissociateAuditLog:
 import pytest as _p2_pytest
 
 
-@_p2_pytest.fixture(scope='session', autouse=True)
-def _p2_bind_pg_seed_session(request, tmp_path_factory):
-    from meta.core import db_backends as _p2_db
-    if _p2_db.resolve_test_backend() != _p2_db.BACKEND_PG:
-        yield
-        return
-    from meta.tests import test_db_support as _p2_tds
-    seed = request.getfixturevalue('platform_migrated_seed')
-    _p2_tds.bind_session_env(seed, tmp_path_factory.mktemp('seed'))
-    from meta.core.tenant_context import tenant_scope
-    try:
-        with tenant_scope(1):
-            yield
-    finally:
-        _p2_tds.release_session_env()
+@_p2_pytest.fixture(autouse=True)
+def _relax_tenant_guard(monkeypatch):
+    monkeypatch.delenv('TENANT_GUARD_STRICT', raising=False)
+    monkeypatch.delenv('TENANT_REQUIRE_CONTEXT', raising=False)
