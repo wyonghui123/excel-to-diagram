@@ -2172,3 +2172,11 @@
   - 夹具改造：`new_compat_conn(..., tmp_path=...)` + `SQLITE_DB_PATH` 指向临时库；`connect_compat()` 替代测试侧 `sqlite3.connect`；移除慢速 session seed 夹具改租户宽松 autouse；DDL 去 `AUTOINCREMENT`；intent 适配器夹具从 class scope 改函数级。
   - 尝试后保留并回退：`meta/tests/service/object/test_object_adaptation_role.py`（15 条，PG 下平台元数据注册表缺 `permission_set` 对象，待平台修复后再回收）。
 - **验证**：SQLite 3 文件 45P/0F（17+14+14）；PG 3 文件 45P/0F（同分布）；`gen_backend_manifests.py --check` ok；`lint_tests.py --changed HEAD --fail-on medium --sqlite-patterns` high=0/medium=0。
+
+### P2 批 145 批次记录（2026-12-30，SQLite-only 债回收 · Track A 夹具批量，净回收 19 条）
+
+- **回收范围（2 个 PG ready 文件内用例级登记共 19 条，`SQLITE_ONLY_TESTS` 1570 → 1551，累计 903）**：
+  - `meta/tests/service/phase2/test_phase2_integration.py`（移除 11 条，11P）
+  - `meta/tests/service/object/test_object_owd.py`（移除 8 条，16P）
+  - 夹具改造：module fixture 改函数级 `tmp_path`；`new_compat_conn(..., tmp_path=...)` + `SQLITE_DB_PATH` 指向临时库；`connect_compat()` 替代测试侧 `sqlite3.connect`；空库场景使用独立 `empty.db`；去 `AUTOINCREMENT`；移除慢速 session seed 夹具改租户宽松 autouse。
+- **验证**：SQLite 2 文件 27P/0F（11+16）；PG 2 文件 27P/0F（同分布）；`gen_backend_manifests.py --check` ok；`lint_tests.py --changed HEAD --fail-on medium --sqlite-patterns` high=0/medium=0/low=4。

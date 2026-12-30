@@ -25,6 +25,8 @@ import tempfile
 
 import pytest
 
+from meta.tests.test_db_support import connect_compat, new_compat_conn
+
 _PROJECT_ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))))
 sys.path.insert(0, _PROJECT_ROOT)
 
@@ -32,16 +34,16 @@ os.environ['TEST_ENTRY'] = '1'
 os.environ['ALLOW_RAW_SQL'] = '1'
 
 
-@pytest.fixture(scope="module")
-def owd_test_db():
+@pytest.fixture()
+def owd_test_db(tmp_path, monkeypatch):
     """创建含 object_owd 表的测试 DB"""
-    tmp_dir = tempfile.mkdtemp(prefix='owd_test_')
-    db_path = os.path.join(tmp_dir, 'test.db')
+    db_path = str(tmp_path / 'test.db')
+    monkeypatch.setenv('SQLITE_DB_PATH', db_path)
 
-    conn = sqlite3.connect(db_path)
+    conn = new_compat_conn('test.db', tmp_path=tmp_path)
     conn.executescript('''
         CREATE TABLE object_owd (
-            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            id INTEGER PRIMARY KEY,
             bo_id VARCHAR(100) NOT NULL UNIQUE,
             default_visibility VARCHAR(50) NOT NULL DEFAULT 'private',
             default_permission_level VARCHAR(50) NOT NULL DEFAULT 'none',
@@ -51,7 +53,7 @@ def owd_test_db():
         );
 
         CREATE TABLE permission_rules_v2 (
-            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            id INTEGER PRIMARY KEY,
             permission_set_id INTEGER NOT NULL,
             resource_type VARCHAR(200) NOT NULL,
             permission_level VARCHAR(50) DEFAULT 'read',
@@ -62,7 +64,7 @@ def owd_test_db():
         );
 
         CREATE TABLE permission_set_effective_intents (
-            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            id INTEGER PRIMARY KEY,
             permission_set_id INTEGER NOT NULL,
             bo_id VARCHAR(100) NOT NULL,
             action_name VARCHAR(100) NOT NULL,
@@ -83,7 +85,6 @@ def owd_test_db():
             ('audit_log', 'private', 'none');
     ''')
     conn.commit()
-    conn.close()
     return db_path
 
 
@@ -128,14 +129,13 @@ class TestLoadObjectOwd:
         owd = self.pipeline._load_object_owd()
         assert owd['enum_value']['visibility'] == 'public_read_write'
 
-    def test_load_owd_table_not_exists_returns_empty(self):
+    def test_load_owd_table_not_exists_returns_empty(self, tmp_path, monkeypatch):
         """object_owd 表不存在时返回空 dict"""
-        tmp_dir = tempfile.mkdtemp(prefix='no_owd_')
-        empty_db = os.path.join(tmp_dir, 'test.db')
-        conn = sqlite3.connect(empty_db)
+        empty_db = str(tmp_path / 'empty.db')
+        monkeypatch.setenv('SQLITE_DB_PATH', empty_db)
+        conn = new_compat_conn('empty.db', tmp_path=tmp_path)
         conn.execute('CREATE TABLE permission_rules_v2 (id INTEGER PRIMARY KEY)')
         conn.commit()
-        conn.close()
 
         from meta.core.effective_intent_dao import EffectiveIntentDAO
         from meta.core.derivation_pipeline import PermissionDerivationPipeline
@@ -279,7 +279,7 @@ class TestDeriveWithOwd:
     def test_derive_applies_owd_for_unconfigured_bo(self):
         """derive() 后, 未配置的 BO (enum_type) 应有 OWD intent"""
         # 只配置 product 规则
-        conn = sqlite3.connect(self.db_path)
+        conn = connect_compat(self.db_path)
         conn.execute(
             "INSERT INTO permission_rules_v2 (permission_set_id, resource_type, permission_level, include_conditions) "
             "VALUES (300, 'product', 'read', ?)",
@@ -300,7 +300,7 @@ class TestDeriveWithOwd:
 
     def test_derive_private_bo_no_owd_intent(self):
         """derive() 后, private BO 不应有 OWD intent"""
-        conn = sqlite3.connect(self.db_path)
+        conn = connect_compat(self.db_path)
         conn.execute(
             "INSERT INTO permission_rules_v2 (permission_set_id, resource_type, permission_level, include_conditions) "
             "VALUES (301, 'product', 'read', ?)",
@@ -322,18 +322,7 @@ class TestDeriveWithOwd:
 import pytest as _p2_pytest
 
 
-@_p2_pytest.fixture(scope='session', autouse=True)
-def _p2_bind_pg_seed_session(request, tmp_path_factory):
-    from meta.core import db_backends as _p2_db
-    if _p2_db.resolve_test_backend() != _p2_db.BACKEND_PG:
-        yield
-        return
-    from meta.tests import test_db_support as _p2_tds
-    seed = request.getfixturevalue('platform_migrated_seed')
-    _p2_tds.bind_session_env(seed, tmp_path_factory.mktemp('seed'))
-    from meta.core.tenant_context import tenant_scope
-    try:
-        with tenant_scope(1):
-            yield
-    finally:
-        _p2_tds.release_session_env()
+@_p2_pytest.fixture(autouse=True)
+def _relax_tenant_guard(monkeypatch):
+    monkeypatch.delenv('TENANT_GUARD_STRICT', raising=False)
+    monkeypatch.delenv('TENANT_REQUIRE_CONTEXT', raising=False)

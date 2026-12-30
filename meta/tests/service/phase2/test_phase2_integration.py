@@ -17,6 +17,8 @@ import tempfile
 
 import pytest
 
+from meta.tests.test_db_support import connect_compat, new_compat_conn
+
 _PROJECT_ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))))
 sys.path.insert(0, _PROJECT_ROOT)
 
@@ -24,19 +26,19 @@ os.environ['TEST_ENTRY'] = '1'
 os.environ['ALLOW_RAW_SQL'] = '1'
 
 
-@pytest.fixture(scope="module")
-def integration_db():
+@pytest.fixture()
+def integration_db(tmp_path, monkeypatch):
     """创建完整集成测试 DB: 含推导管道所需的所有表"""
-    tmp_dir = tempfile.mkdtemp(prefix='p2_integ_')
-    db_path = os.path.join(tmp_dir, 'test.db')
+    db_path = str(tmp_path / 'test.db')
+    monkeypatch.setenv('SQLITE_DB_PATH', db_path)
 
-    conn = sqlite3.connect(db_path)
+    conn = new_compat_conn('test.db', tmp_path=tmp_path)
     conn.executescript('''
         -- Layer 2: 统一规则表
         -- [A1 2026-10-06] 列名 role_id → permission_set_id，对齐 Spec 16 改名
         --   (permission_rule.yaml 字段 id: permission_set_id, 标注 [P2-11 2026-08-29])
         CREATE TABLE permission_rules_v2 (
-            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            id INTEGER PRIMARY KEY,
             permission_set_id INTEGER NOT NULL,
             resource_type VARCHAR(200) NOT NULL,
             permission_level VARCHAR(50) DEFAULT 'read',
@@ -50,7 +52,7 @@ def integration_db():
 
         -- Layer 1: 事实表
         CREATE TABLE permission_set_effective_intents (
-            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            id INTEGER PRIMARY KEY,
             permission_set_id INTEGER NOT NULL,
             bo_id VARCHAR(100) NOT NULL,
             action_name VARCHAR(100) NOT NULL,
@@ -83,7 +85,6 @@ def integration_db():
         INSERT INTO org_members VALUES (999, 1);
     ''')
     conn.commit()
-    conn.close()
     return db_path
 
 
@@ -100,7 +101,7 @@ class TestPipelineToAdapterIntegration:
         from meta.core.intent_scope_adapter import IntentScopeAdapter
 
         # Step 1: 插入 permission_rules_v2 规则
-        conn = sqlite3.connect(integration_db)
+        conn = connect_compat(integration_db)
         conn.execute(
             "INSERT INTO permission_rules_v2 (permission_set_id, resource_type, permission_level, include_conditions) "
             "VALUES (100, 'product', 'read', ?)",
@@ -139,7 +140,7 @@ class TestPipelineToAdapterIntegration:
         from meta.core.intent_scope_adapter import IntentScopeAdapter
 
         # 插入 write 级别规则
-        conn = sqlite3.connect(integration_db)
+        conn = connect_compat(integration_db)
         conn.execute(
             "INSERT INTO permission_rules_v2 (permission_set_id, resource_type, permission_level, include_conditions) "
             "VALUES (101, 'product', 'write', ?)",
@@ -212,7 +213,7 @@ class TestDataScopeBoundaries:
         from meta.core.intent_scope_adapter import IntentScopeAdapter
 
         # 直接 SQL 插入 NULL data_scope
-        conn = sqlite3.connect(integration_db)
+        conn = connect_compat(integration_db)
         conn.execute(
             "INSERT INTO permission_set_effective_intents (permission_set_id, bo_id, action_name, data_scope) "
             "VALUES (300, 'product', 'read', NULL)"
@@ -236,7 +237,7 @@ class TestDataScopeBoundaries:
         from meta.core.effective_intent_dao import EffectiveIntentDAO
         from meta.core.intent_scope_adapter import IntentScopeAdapter
 
-        conn = sqlite3.connect(integration_db)
+        conn = connect_compat(integration_db)
         conn.execute(
             "INSERT INTO permission_set_effective_intents (permission_set_id, bo_id, action_name, data_scope) "
             "VALUES (301, 'product', 'read', '{}')"
@@ -259,7 +260,7 @@ class TestDataScopeBoundaries:
         from meta.core.effective_intent_dao import EffectiveIntentDAO
         from meta.core.intent_scope_adapter import IntentScopeAdapter
 
-        conn = sqlite3.connect(integration_db)
+        conn = connect_compat(integration_db)
         conn.execute(
             "INSERT INTO permission_set_effective_intents (permission_set_id, bo_id, action_name, data_scope) "
             "VALUES (302, 'product', 'read', 'invalid json {{{')"
@@ -436,18 +437,7 @@ class TestStaleIntentStillUsable:
 import pytest as _p2_pytest
 
 
-@_p2_pytest.fixture(scope='session', autouse=True)
-def _p2_bind_pg_seed_session(request, tmp_path_factory):
-    from meta.core import db_backends as _p2_db
-    if _p2_db.resolve_test_backend() != _p2_db.BACKEND_PG:
-        yield
-        return
-    from meta.tests import test_db_support as _p2_tds
-    seed = request.getfixturevalue('platform_migrated_seed')
-    _p2_tds.bind_session_env(seed, tmp_path_factory.mktemp('seed'))
-    from meta.core.tenant_context import tenant_scope
-    try:
-        with tenant_scope(1):
-            yield
-    finally:
-        _p2_tds.release_session_env()
+@_p2_pytest.fixture(autouse=True)
+def _relax_tenant_guard(monkeypatch):
+    monkeypatch.delenv('TENANT_GUARD_STRICT', raising=False)
+    monkeypatch.delenv('TENANT_REQUIRE_CONTEXT', raising=False)
