@@ -187,3 +187,11 @@ PG 适配在文件级按两套口径报告：登记口径 93.9%（1753/1866，�
 - 回收 33 条用例：10 条 stale（5 CHECK、reservation closed、v2 权限、permission_set、export enum×2）+ 7 条 `source_line_id` 类型修复 + 16 条适配（export pagination、menu create、task_group 视图夹具、rule_hold 索引断言、database_api 5、p0 post_operations 5、db_admin 2）；主线 rebase 后 `excluded_tests` 2454 → 2421，`backend_manifest_baseline.json` 追加 SASS B2/B3/B4 新增 3 条整文件登记（count 2451 → 2454），迁移改号 `v721`（避让主线 v713 与 v716-v720 税务迁移）；
 - 后端中性化（2026-12-29 复审）：`OpsProvider` 新增 `maintenance_capabilities()` / `maintenance_unsupported_message()` / `maintenance_health_snapshot()` 与维护操作接口，SQLite/PG provider 各自实现；`database_api.py` / `db_admin_api.py` 移除 `sqlite3` 直连与 `_is_sqlite_dialect` / `_is_file_backed_sqlite` 分支（含 `_db_health` 也走 provider 快照与 `list_backups`）；测试新增 `test_db_support.current_maintenance_capabilities()`，运维端点用例按能力断言 200/501，`rule_hold` 改用跨后端 `db_introspection.table_indexes()` 验证部分索引，不再比较后端名；
 - 生产修复见 [plan-full-suite-pg-adaptation-2026-12-18.md](./plan-full-suite-pg-adaptation-2026-12-18.md) 批 125 记录。
+
+### 10.4 Track C 平台改造落地（批 153，2026-12-30）
+
+- `generated_schema_pg.sql` 重新生成，补齐 22 张缺失表并移除 3 张过期表，PG 快照与 YAML 一致（600 表）；
+- 新增 `v722__party_lifecycle_stage_enum_seed.py` 补齐 `party_lifecycle_stage` 枚举，LINT-11 恢复全绿；
+- `generated_schema.sql` 重新生成对齐 generator 顺序（600 表内容无变化），`verify_release_pg_artifacts.py` PASS；
+- 验证：SQLite schema/migration 契约测试与 PG schema_projection / pg_adapter_dialect / migration_providers 全绿；
+- 剩余 Track C：迁移入口兼容适配器/schema（项 1）与登记列表回扫（项 4）。

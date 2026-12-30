@@ -2232,3 +2232,11 @@
   - 用例加 autouse `tenant_scope(1)`，`_QueryStub` 补 `execute` stub；
   - 平台修复 `meta/core/transition_service.py`：`extra_sets` 跳过与 `status_column` 同名列，避免 PG 生成 `SET status = ?, status = ?`（SQLite 容忍、PG 语法拒绝）。
 - **验证**：SQLite 5 文件 47P+23P+8P+13P+15P=106P/0F；PG 5 文件 47P+23P+8P+13P+15P=106P/0F；PG `test_transition_all.py` 37P/0F；`gen_backend_manifests.py --check` ok；`lint_tests.py --changed HEAD --fail-on medium --sqlite-patterns` high=0/medium=0/low=1（101 个 test_* 函数）。
+
+### P2 批 153 批次记录（2026-12-30，Track C 平台改造，登记数不变 / 平台基线修复）
+
+- **平台改造**：
+  - 重新生成 `meta/schemas/generated_schema_pg.sql`：补齐 22 张 PG 缺失表（`crm_*` / `supplier_*` / `vendor_*` / `evaluation_*` / `activities` / `contacts` / `classification_schemes`），移除 3 张过期表（`permission_sets` / `products` / `versions`）；PG 快照 600 表与 YAML 期望 DDL 一致。
+  - 新增 `meta/migrations/v722__party_lifecycle_stage_enum_seed.py`：幂等补齐 `party_lifecycle_stage` 枚举 7 值，修复 LINT-11「主数据枚举真源缺失」。
+  - 重新生成 `meta/schemas/generated_schema.sql` 对齐当前 generator 顺序（600 表内容无变化），`verify_release_pg_artifacts.py` 由 FAIL 恢复 PASS。
+- **验证**：`sync_schema --check --against snapshot --source postgresql/sqlite` 均 OK（含 Schema Lint 全绿）；`verify_release_pg_artifacts.py` PASS；SQLite schema/migration 契约 7 文件 42P/0F（schema_projection 6P、schema_lint_enum_truth 2P、sync_schema_hash 4P、drift_allowlist 7P、schema_generator 13P、migration_rollback_declaration 4P、migration_declaration_chain 6P）；补充 schema_single_source / v559 enum seed lint 全绿；PG schema_projection 6P、pg_adapter_dialect 33P、migration_providers 6P 全绿。

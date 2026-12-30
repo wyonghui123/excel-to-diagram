@@ -110,6 +110,13 @@
 3. 修复视图/类型兼容与 SQL 重复赋值问题（如 `vendor_sites` 的 `date > text`、生命周期更新 SQL 重复 `status` 列）；
 4. 完成一项后用登记列表回扫，批量回收对应文件与用例。
 
+**Track C 执行记录（批 153，2026-12-30）**：
+- ✅ 项 2：`generated_schema_pg.sql` 由 `sync_schema --generate --source postgresql` 重新生成，补齐 22 张缺失表（CRM/供应商/评估等），并移除 `permission_sets` / `products` / `versions` 3 张过期表；PG 快照现与 YAML 期望 DDL 一致（600 表）。
+- ✅ 同步项 3 平台侧：`transition_service.apply` 跳过 `extra_sets` 中与 `status_column` 同名列（批 151–152 已落地，修 PG 重复 `status` 赋值）。
+- ✅ LINT-11 平台底座：新增 `meta/migrations/v722__party_lifecycle_stage_enum_seed.py`，幂等补齐 `party_lifecycle_stage` 枚举 7 值，恢复主数据枚举静态真源；`schema_lint` 全绿。
+- ✅ `generated_schema.sql` 重新生成对齐当前 generator 规范顺序（内容 600 表无变化），`verify_release_pg_artifacts.py` 恢复通过。
+- 后续项 1（迁移入口兼容适配器/schema）与项 4（回扫迁移类登记）仍待推进。
+
 ### Track D：永久 SQLite-only 分类
 
 建议将以下类别标记为永久 SQLite-only（独立清单/标记，不再作为可回收债务反复尝试）：
