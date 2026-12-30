@@ -17,6 +17,8 @@ import tempfile
 
 import pytest
 
+from meta.tests.test_db_support import new_compat_conn
+
 _PROJECT_ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))))
 sys.path.insert(0, _PROJECT_ROOT)
 
@@ -24,16 +26,16 @@ os.environ['TEST_ENTRY'] = '1'
 os.environ['ALLOW_RAW_SQL'] = '1'
 
 
-@pytest.fixture(scope="class")
-def adapter_db():
+@pytest.fixture()
+def adapter_db(tmp_path, monkeypatch):
     """创建测试 DB: 含 role_effective_intents + 业务表"""
-    tmp_dir = tempfile.mkdtemp(prefix='adapter_')
-    db_path = os.path.join(tmp_dir, 'test.db')
+    db_path = str(tmp_path / 'test.db')
+    monkeypatch.setenv('SQLITE_DB_PATH', db_path)
 
-    conn = sqlite3.connect(db_path)
+    conn = new_compat_conn('test.db', tmp_path=tmp_path)
     conn.executescript('''
         CREATE TABLE permission_set_effective_intents (
-            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            id INTEGER PRIMARY KEY,
             permission_set_id INTEGER NOT NULL,
             bo_id VARCHAR(100) NOT NULL,
             action_name VARCHAR(100) NOT NULL,
@@ -62,7 +64,6 @@ def adapter_db():
             (4, 'P4', 'Product 4', 900, 100, 'active', 1);
     ''')
     conn.commit()
-    conn.close()
     return db_path
 
 
@@ -318,18 +319,7 @@ class TestIntentScopeAdapter:
 import pytest as _p2_pytest
 
 
-@_p2_pytest.fixture(scope='session', autouse=True)
-def _p2_bind_pg_seed_session(request, tmp_path_factory):
-    from meta.core import db_backends as _p2_db
-    if _p2_db.resolve_test_backend() != _p2_db.BACKEND_PG:
-        yield
-        return
-    from meta.tests import test_db_support as _p2_tds
-    seed = request.getfixturevalue('platform_migrated_seed')
-    _p2_tds.bind_session_env(seed, tmp_path_factory.mktemp('seed'))
-    from meta.core.tenant_context import tenant_scope
-    try:
-        with tenant_scope(1):
-            yield
-    finally:
-        _p2_tds.release_session_env()
+@_p2_pytest.fixture(autouse=True)
+def _relax_tenant_guard(monkeypatch):
+    monkeypatch.delenv('TENANT_GUARD_STRICT', raising=False)
+    monkeypatch.delenv('TENANT_REQUIRE_CONTEXT', raising=False)

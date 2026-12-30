@@ -2162,3 +2162,13 @@
   - 测试基础设施增强：`new_compat_conn` 支持显式 `tmp_path`；新增 `connect_compat(db_path)`（PG 复用当前用例数据源，SQLite 按文件路径连接）；平台 SQLite 重定向改为动态匹配 `get_meta_db_path()`，支持测试 monkeypatch 临时库路径。
 - **验证**：SQLite 5 文件 134P/0F（22+26+33+35+18）；PG 5 文件 134P/0F（同分布）；`gen_backend_manifests.py --check` ok；`lint_tests.py --changed HEAD --fail-on medium --sqlite-patterns` high=0/medium=0/low=9。
 - **策略手册**：见 [剩余 SQLite-only 债务批量收敛分析与执行计划](./plan-batch-strategy-remaining-sqlite-only-debt-2026-12-30.md)。
+
+### P2 批 144 批次记录（2026-12-30，SQLite-only 债回收 · Track A 夹具批量，净回收 43 条）
+
+- **回收范围（3 个 PG ready 文件内用例级登记共 43 条，`SQLITE_ONLY_TESTS` 1613 → 1570，累计 884）**：
+  - `meta/tests/service/write/test_write_scope_phase2_hook.py`（移除 17 条，17P）
+  - `meta/tests/service/permission/test_permission_system_comparator.py`（移除 14 条，14P）
+  - `meta/tests/service/intent/test_intent_scope_adapter.py`（移除 12 条，14P）
+  - 夹具改造：`new_compat_conn(..., tmp_path=...)` + `SQLITE_DB_PATH` 指向临时库；`connect_compat()` 替代测试侧 `sqlite3.connect`；移除慢速 session seed 夹具改租户宽松 autouse；DDL 去 `AUTOINCREMENT`；intent 适配器夹具从 class scope 改函数级。
+  - 尝试后保留并回退：`meta/tests/service/object/test_object_adaptation_role.py`（15 条，PG 下平台元数据注册表缺 `permission_set` 对象，待平台修复后再回收）。
+- **验证**：SQLite 3 文件 45P/0F（17+14+14）；PG 3 文件 45P/0F（同分布）；`gen_backend_manifests.py --check` ok；`lint_tests.py --changed HEAD --fail-on medium --sqlite-patterns` high=0/medium=0。

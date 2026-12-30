@@ -23,6 +23,8 @@ from unittest.mock import patch, MagicMock
 
 import pytest
 
+from meta.tests.test_db_support import connect_compat, new_compat_conn
+
 _PROJECT_ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.dirname(
     os.path.dirname(os.path.abspath(__file__))))))
 sys.path.insert(0, _PROJECT_ROOT)
@@ -32,16 +34,16 @@ os.environ['ALLOW_RAW_SQL'] = '1'
 
 
 @pytest.fixture
-def comparison_db():
+def comparison_db(tmp_path, monkeypatch):
     """创建对比测试 DB: 含新系统 Intent + 业务表"""
-    tmp_dir = tempfile.mkdtemp(prefix='p4_cmp_')
-    db_path = os.path.join(tmp_dir, 'test.db')
+    db_path = str(tmp_path / 'test.db')
+    monkeypatch.setenv('SQLITE_DB_PATH', db_path)
 
-    conn = sqlite3.connect(db_path)
+    conn = new_compat_conn('test.db', tmp_path=tmp_path)
     conn.executescript('''
         -- 新系统: Layer 1 事实表
         CREATE TABLE permission_set_effective_intents (
-            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            id INTEGER PRIMARY KEY,
             permission_set_id INTEGER NOT NULL,
             bo_id VARCHAR(100) NOT NULL,
             action_name VARCHAR(100) NOT NULL,
@@ -68,7 +70,6 @@ def comparison_db():
         INSERT INTO permission_sets VALUES (100, 'Role A');
     ''')
     conn.commit()
-    conn.close()
     return db_path
 
 
@@ -90,7 +91,7 @@ class TestCompareSingle:
         from meta.core.permission_system_comparator import PermissionSystemComparator
 
         # 新系统: role 100 对 product read 有 Intent (owner_id=999)
-        conn = sqlite3.connect(comparison_db)
+        conn = connect_compat(comparison_db)
         conn.execute(
             "INSERT INTO permission_set_effective_intents (permission_set_id, bo_id, action_name, data_scope) "
             "VALUES (100, 'product', 'read', ?)",
@@ -122,7 +123,7 @@ class TestCompareSingle:
         """新旧系统都拒绝 → match=True"""
         from meta.core.permission_system_comparator import PermissionSystemComparator
 
-        conn = sqlite3.connect(comparison_db)
+        conn = connect_compat(comparison_db)
         conn.execute(
             "INSERT INTO permission_set_effective_intents (permission_set_id, bo_id, action_name, data_scope) "
             "VALUES (100, 'product', 'read', ?)",
@@ -156,7 +157,7 @@ class TestCompareSingle:
         from meta.core.permission_system_comparator import PermissionSystemComparator
 
         # 新系统: 允许所有 (空 include)
-        conn = sqlite3.connect(comparison_db)
+        conn = connect_compat(comparison_db)
         conn.execute(
             "INSERT INTO permission_set_effective_intents (permission_set_id, bo_id, action_name, data_scope) "
             "VALUES (100, 'product', 'read', '{\"include\":[],\"exclude\":[]}')"
@@ -218,7 +219,7 @@ class TestCompareBatch:
         """批量对比 → 统计匹配率"""
         from meta.core.permission_system_comparator import PermissionSystemComparator
 
-        conn = sqlite3.connect(comparison_db)
+        conn = connect_compat(comparison_db)
         conn.execute(
             "INSERT INTO permission_set_effective_intents (permission_set_id, bo_id, action_name, data_scope) "
             "VALUES (100, 'product', 'read', ?)",
@@ -257,7 +258,7 @@ class TestCompareBatch:
         from meta.core.permission_system_comparator import PermissionSystemComparator
 
         # 新系统允许所有, 旧系统限制
-        conn = sqlite3.connect(comparison_db)
+        conn = connect_compat(comparison_db)
         conn.execute(
             "INSERT INTO permission_set_effective_intents (permission_set_id, bo_id, action_name, data_scope) "
             "VALUES (100, 'product', 'read', '{\"include\":[],\"exclude\":[]}')"
@@ -345,7 +346,7 @@ class TestReportGeneration:
         from meta.core.permission_system_comparator import PermissionSystemComparator
 
         # 新系统允许所有, 旧系统限制
-        conn = sqlite3.connect(comparison_db)
+        conn = connect_compat(comparison_db)
         conn.execute(
             "INSERT INTO permission_set_effective_intents (permission_set_id, bo_id, action_name, data_scope) "
             "VALUES (100, 'product', 'read', '{\"include\":[],\"exclude\":[]}')"
@@ -381,7 +382,7 @@ class TestCompareRole:
         """对比角色的所有 Intent 对应的记录"""
         from meta.core.permission_system_comparator import PermissionSystemComparator
 
-        conn = sqlite3.connect(comparison_db)
+        conn = connect_compat(comparison_db)
         conn.execute(
             "INSERT INTO permission_set_effective_intents (permission_set_id, bo_id, action_name, data_scope) "
             "VALUES (100, 'product', 'read', ?)",
@@ -441,7 +442,7 @@ class TestRuntimeVariableReplacement:
         from meta.core.permission_system_comparator import PermissionSystemComparator
 
         # 新系统: owner_id=${user.id}
-        conn = sqlite3.connect(comparison_db)
+        conn = connect_compat(comparison_db)
         conn.execute(
             "INSERT INTO permission_set_effective_intents (permission_set_id, bo_id, action_name, data_scope) "
             "VALUES (100, 'product', 'read', ?)",
@@ -475,7 +476,7 @@ class TestRuntimeVariableReplacement:
         from meta.core.permission_system_comparator import PermissionSystemComparator
 
         # 新系统: owner_id=${user.id}
-        conn = sqlite3.connect(comparison_db)
+        conn = connect_compat(comparison_db)
         conn.execute(
             "INSERT INTO permission_set_effective_intents (permission_set_id, bo_id, action_name, data_scope) "
             "VALUES (100, 'product', 'read', ?)",
@@ -507,18 +508,7 @@ class TestRuntimeVariableReplacement:
 import pytest as _p2_pytest
 
 
-@_p2_pytest.fixture(scope='session', autouse=True)
-def _p2_bind_pg_seed_session(request, tmp_path_factory):
-    from meta.core import db_backends as _p2_db
-    if _p2_db.resolve_test_backend() != _p2_db.BACKEND_PG:
-        yield
-        return
-    from meta.tests import test_db_support as _p2_tds
-    seed = request.getfixturevalue('platform_migrated_seed')
-    _p2_tds.bind_session_env(seed, tmp_path_factory.mktemp('seed'))
-    from meta.core.tenant_context import tenant_scope
-    try:
-        with tenant_scope(1):
-            yield
-    finally:
-        _p2_tds.release_session_env()
+@_p2_pytest.fixture(autouse=True)
+def _relax_tenant_guard(monkeypatch):
+    monkeypatch.delenv('TENANT_GUARD_STRICT', raising=False)
+    monkeypatch.delenv('TENANT_REQUIRE_CONTEXT', raising=False)

@@ -28,6 +28,8 @@ from unittest.mock import MagicMock, patch
 
 import pytest
 
+from meta.tests.test_db_support import connect_compat, new_compat_conn
+
 _PROJECT_ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))))
 sys.path.insert(0, _PROJECT_ROOT)
 
@@ -36,15 +38,15 @@ os.environ['ALLOW_RAW_SQL'] = '1'
 
 
 @pytest.fixture
-def write_hook_db():
+def write_hook_db(tmp_path, monkeypatch):
     """创建测试 DB (含 role_effective_intents + 业务表)"""
-    tmp_dir = tempfile.mkdtemp(prefix='write_hook_')
-    db_path = os.path.join(tmp_dir, 'test.db')
+    db_path = str(tmp_path / 'test.db')
+    monkeypatch.setenv('SQLITE_DB_PATH', db_path)
 
-    conn = sqlite3.connect(db_path)
+    conn = new_compat_conn('test.db', tmp_path=tmp_path)
     conn.executescript('''
         CREATE TABLE permission_set_effective_intents (
-            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            id INTEGER PRIMARY KEY,
             permission_set_id INTEGER NOT NULL,
             bo_id VARCHAR(100) NOT NULL,
             action_name VARCHAR(100) NOT NULL,
@@ -105,7 +107,6 @@ def write_hook_db():
             (3, 'R3', 'Rel 3', 1, 3, 999, 999, 'public');
     ''')
     conn.commit()
-    conn.close()
     return db_path
 
 
@@ -129,7 +130,7 @@ def write_mock_context(write_hook_db):
     ds.db_path = write_hook_db
 
     def execute(sql, params=None):
-        conn = sqlite3.connect(write_hook_db)
+        conn = connect_compat(write_hook_db)
         cursor = conn.execute(sql, params or [])
         rows = cursor.fetchall()
         cols = [c[0] for c in cursor.description] if cursor.description else []
@@ -368,7 +369,7 @@ class TestWriteScopePhase2Hook:
         set_flag('effective_intents_enabled', True)
 
         # 删除所有 Intent
-        conn = sqlite3.connect(write_hook_db)
+        conn = connect_compat(write_hook_db)
         conn.execute('DELETE FROM permission_set_effective_intents')
         conn.commit()
         conn.close()
@@ -454,7 +455,7 @@ class TestWriteScopePhase2Hook:
         write_mock_context.params = {'src_id': 1, 'tgt_id': 3}
 
         # 补充 Intent: relationship update
-        conn = sqlite3.connect(write_hook_db)
+        conn = connect_compat(write_hook_db)
         conn.execute(
             "INSERT INTO permission_set_effective_intents (permission_set_id, bo_id, action_name, data_scope, source) "
             "VALUES (100, 'relationship', 'update', '{}', 'derived')"
@@ -487,7 +488,7 @@ class TestWriteScopePhase2Hook:
         write_mock_context.params = {'src_id': 1, 'tgt_id': 2}
 
         # relationship 的 Intent: owner_id=${user.id}
-        conn = sqlite3.connect(write_hook_db)
+        conn = connect_compat(write_hook_db)
         conn.execute(
             "INSERT INTO permission_set_effective_intents (permission_set_id, bo_id, action_name, data_scope, source) "
             "VALUES (100, 'relationship', 'update', "
@@ -512,7 +513,7 @@ class TestWriteScopePhase2Hook:
         set_flag('effective_intents_enabled', True)
 
         # 修改 Intent: 空 include (允许所有)
-        conn = sqlite3.connect(write_hook_db)
+        conn = connect_compat(write_hook_db)
         conn.execute(
             "UPDATE permission_set_effective_intents SET data_scope = "
             "'{\"include\":[],\"exclude\":[]}' "
@@ -543,7 +544,7 @@ class TestWriteScopePhase2Hook:
         set_flag('effective_intents_enabled', True)
 
         # 修改 Intent: 空 include + exclude owner_id=888
-        conn = sqlite3.connect(write_hook_db)
+        conn = connect_compat(write_hook_db)
         conn.execute(
             "UPDATE permission_set_effective_intents SET data_scope = "
             "'{\"include\":[],\"exclude\":[{\"field\":\"owner_id\",\"op\":\"=\",\"value\":888}]}' "
@@ -567,18 +568,7 @@ class TestWriteScopePhase2Hook:
 import pytest as _p2_pytest
 
 
-@_p2_pytest.fixture(scope='session', autouse=True)
-def _p2_bind_pg_seed_session(request, tmp_path_factory):
-    from meta.core import db_backends as _p2_db
-    if _p2_db.resolve_test_backend() != _p2_db.BACKEND_PG:
-        yield
-        return
-    from meta.tests import test_db_support as _p2_tds
-    seed = request.getfixturevalue('platform_migrated_seed')
-    _p2_tds.bind_session_env(seed, tmp_path_factory.mktemp('seed'))
-    from meta.core.tenant_context import tenant_scope
-    try:
-        with tenant_scope(1):
-            yield
-    finally:
-        _p2_tds.release_session_env()
+@pytest.fixture(autouse=True)
+def _relax_tenant_guard(monkeypatch):
+    monkeypatch.delenv('TENANT_GUARD_STRICT', raising=False)
+    monkeypatch.delenv('TENANT_REQUIRE_CONTEXT', raising=False)

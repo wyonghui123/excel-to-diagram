@@ -1,6 +1,6 @@
 # P2 剩余 SQLite-only 债务批量收敛分析与执行计划（2026-12-30）
 
-> 状态：批 143 已验证并落地，本文固化此前分析与后续批量执行策略。
+> 状态：批 143 已验证并落地，批 144 继续回收 43 条（`1613 → 1570`，累计 884）；本文固化分析与后续批量执行策略，§2 统计为批 143 快照。
 > 真源：`meta/core/backend_test_registry.py`、`meta/core/backend_manifests/pg.json`
 > 关联文档：
 > - [全量 PG 适配计划](./plan-full-suite-pg-adaptation-2026-12-18.md)
