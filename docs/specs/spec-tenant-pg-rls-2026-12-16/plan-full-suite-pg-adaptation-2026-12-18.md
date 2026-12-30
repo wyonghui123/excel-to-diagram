@@ -2180,3 +2180,11 @@
   - `meta/tests/service/object/test_object_owd.py`（移除 8 条，16P）
   - 夹具改造：module fixture 改函数级 `tmp_path`；`new_compat_conn(..., tmp_path=...)` + `SQLITE_DB_PATH` 指向临时库；`connect_compat()` 替代测试侧 `sqlite3.connect`；空库场景使用独立 `empty.db`；去 `AUTOINCREMENT`；移除慢速 session seed 夹具改租户宽松 autouse。
 - **验证**：SQLite 2 文件 27P/0F（11+16）；PG 2 文件 27P/0F（同分布）；`gen_backend_manifests.py --check` ok；`lint_tests.py --changed HEAD --fail-on medium --sqlite-patterns` high=0/medium=0/low=4。
+
+### P2 批 146 批次记录（2026-12-30，SQLite-only 债回收 · Track A 夹具批量，净回收 3 条）
+
+- **回收范围（1 个 PG ready 文件内用例级登记共 3 条，`SQLITE_ONLY_TESTS` 1551 → 1548，累计 906）**：
+  - `meta/tests/service/audit/test_audit_handlers_comprehensive.py`（移除 3 条，41P）
+  - 夹具改造：`temp_db` 改 `tmp_path` + `SQLITE_DB_PATH` + `new_compat_conn(...)`；数据源使用 `conn._adapter`（避免新增 `get_data_source('sqlite')` lint）；移除慢速 session seed 夹具改租户宽松 autouse。
+  - 尝试后保留并回退：`meta/tests/service/f1/test_f1_le_org_legal_entity_view.py`（8 条，PG 下 `sync_schema_from_meta` 生成的 `tenant_id` 默认依赖 `current_setting('app.tenant_id')` 未初始化，待平台租户会话配置修复后再回收）。
+- **验证**：SQLite 1 文件 41P/0F；PG 1 文件 41P/0F；`gen_backend_manifests.py --check` ok；`lint_tests.py --changed HEAD --fail-on medium --sqlite-patterns` high=0/medium=0/low=1。
