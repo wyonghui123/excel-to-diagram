@@ -6,6 +6,13 @@ import csv
 
 import pytest
 
+
+@pytest.fixture(autouse=True)
+def _relax_tenant_guard(monkeypatch):
+    monkeypatch.delenv('TENANT_GUARD_STRICT', raising=False)
+    monkeypatch.delenv('TENANT_REQUIRE_CONTEXT', raising=False)
+
+
 from meta.scripts.import_supplier_category_launch import SqliteDS
 from meta.scripts.supplier_category_gate_rollout import (
     GAP_COLUMNS,
@@ -26,7 +33,7 @@ TABLES = ['vendor_category_authorization_events', 'control_parameter_defs',
 @pytest.fixture()
 def env():
     conn = crm_p0_support.new_connection()
-    create_tables(conn, TABLES)
+    create_tables(conn, TABLES, backend='sqlite')
     ds = SqliteDS(conn)
     yield conn, ds
     conn.close()

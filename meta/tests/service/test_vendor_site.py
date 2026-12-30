@@ -16,6 +16,13 @@ from datetime import date  # noqa: E402
 
 import pytest  # noqa: E402
 
+
+@pytest.fixture(autouse=True)
+def _relax_tenant_guard(monkeypatch):
+    monkeypatch.delenv('TENANT_GUARD_STRICT', raising=False)
+    monkeypatch.delenv('TENANT_REQUIRE_CONTEXT', raising=False)
+
+
 from meta.core.guard_registry import GUARDS, GuardContext  # noqa: E402
 from meta.services.supplier_gate_service import (  # noqa: E402
     SupplierGateError,
@@ -38,7 +45,7 @@ def env():
     conn = crm_p0_support.new_connection()
     schema_subset.create_tables(
         conn, ['vendor_sites', 'locations', 'party_relations',
-               'vendor_accounts'])
+               'vendor_accounts'], backend='sqlite')
     yield conn, crm_p0_support.SqliteDS(conn)
     conn.close()
 

@@ -1955,6 +1955,10 @@ TEST_READY_FILES: Mapping[str, Tuple[str, ...]] = MappingProxyType({
         'meta/tests/service/test_supplier_gate.py',
         'meta/tests/service/test_supplier_segmentation.py',
         'meta/tests/service/test_vendor_category.py',
+        # [P2 批 142] 供应商品类闸门/地点服务测试夹具后端中性化。
+        'meta/tests/service/test_supplier_category_gate.py',
+        'meta/tests/service/test_supplier_category_gate_rollout.py',
+        'meta/tests/service/test_vendor_site.py',
     ),
 
     BACKEND_SQLITE: (),
@@ -12682,19 +12686,6 @@ SQLITE_ONLY_TESTS: Tuple[Dict[str, str], ...] = (
 
 
     {
-        'test': 'meta/tests/service/test_supplier_category_gate.py',
-        'reason': '整文件以 sqlite3.connect 临时库自建表验证品类提交闸门（SQLite 专有夹具）',
-        'removal_phase': 'P2/M3：改走 db fixture / make_ds 后移除',
-        'owner': 'test-infra',
-    },
-    {
-        'test': 'meta/tests/service/test_supplier_category_gate_rollout.py',
-        'reason': '整文件以 sqlite3.connect 临时库验证闸门灰度工具（SQLite 专有夹具）',
-        'removal_phase': 'P2/M3：改走 db fixture / make_ds 后移除',
-        'owner': 'test-infra',
-    },
-
-    {
         'test': 'meta/tests/service/test_supplier_category_launch_import.py',
         'reason': '整文件以 sqlite3.connect 临时库验证品类上线导入脚本（SQLite 专有夹具）',
         'removal_phase': 'P2/M3：改走 db fixture / make_ds 后移除',
@@ -12716,14 +12707,8 @@ SQLITE_ONLY_TESTS: Tuple[Dict[str, str], ...] = (
     },
     {
         'test': 'meta/tests/service/test_supplier_lifecycle_jobs.py',
-        'reason': '整文件以 sqlite3.connect 临时库自建表验证供应商生命周期到期作业（SQLite 专有夹具）',
-        'removal_phase': 'P2/M3：改走 db fixture / make_ds 后移除',
-        'owner': 'test-infra',
-    },
-    {
-        'test': 'meta/tests/service/test_vendor_site.py',
-        'reason': '整文件以 sqlite3 内存库自建表验证供应商地点绑定/生效状态/闸门（SQLite 专有夹具）',
-        'removal_phase': 'P2/M3：改走 db fixture / make_ds 后移除',
+        'reason': '整文件以 sqlite3.connect 临时库自建表验证供应商生命周期到期作业（SQLite 专有夹具）；PG 仍报重复赋值 status 列 + 缺 vendor_categories 引用表',
+        'removal_phase': 'P2/M3：生命周期 SQL 去重 + 补齐 vendor_categories 后移除',
         'owner': 'test-infra',
     },
     {
@@ -12842,8 +12827,8 @@ SQLITE_ONLY_TESTS: Tuple[Dict[str, str], ...] = (
 
     {
         'test': 'meta/tests/service/test_vendor_default_site_guard.py',
-        'reason': '整文件以 crm_p0_support.new_connection / subcontract_fixtures（sqlite3 :memory: + shared.schema_subset）验证默认地点守卫、v711 视图边界与委外读路径（SQLite 专有夹具）',
-        'removal_phase': 'P2/M3：改走 db fixture / make_ds 后移除',
+        'reason': '整文件以 crm_p0_support.new_connection / subcontract_fixtures（sqlite3 :memory: + shared.schema_subset）验证默认地点守卫、v711 视图边界与委外读路径（SQLite 专有夹具）；PG 快照缺 vendor_sites 表且 v711 视图 date 与 text 比较报错',
+        'removal_phase': 'P2/M3：PG 快照补齐 + 视图类型兼容后移除',
         'owner': 'test-infra',
     },
     {
@@ -12852,13 +12837,6 @@ SQLITE_ONLY_TESTS: Tuple[Dict[str, str], ...] = (
         'removal_phase': 'P2/M3：改走 db fixture / PG 适配后移除',
         'owner': 'test-infra',
     },
-    {
-        'test': 'meta/tests/service/test_person_contact_single_source.py',
-        'reason': '整文件以 crm_p0_support.new_connection（sqlite3 :memory: + shared.schema_subset）验证自然人联系方式单一真源与 v715 回填迁移（SQLite 专有夹具）',
-        'removal_phase': 'P2/M3：改走 db fixture / make_ds 后移除',
-        'owner': 'test-infra',
-    },
-
     # ---- P2 第一百二十批（2026-12-28，PG 适配）：待办池复判，SQLite 基线全绿但整文件开 SQLite app 库（1 条）----
     {
         'test': 'meta/tests/service/app/test_app_db_routing.py',

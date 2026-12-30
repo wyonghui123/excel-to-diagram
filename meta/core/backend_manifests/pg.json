@@ -9071,6 +9071,18 @@
       "removal_phase": "Phase 5（SQLite 退役后清单随后端收敛）"
     },
     {
+      "path": "meta/tests/service/test_supplier_category_gate.py",
+      "reason": "PG 就绪测试文件（可在 PG/SQLite 双后端运行）",
+      "owner": "test-infra",
+      "removal_phase": "Phase 5（SQLite 退役后清单随后端收敛）"
+    },
+    {
+      "path": "meta/tests/service/test_supplier_category_gate_rollout.py",
+      "reason": "PG 就绪测试文件（可在 PG/SQLite 双后端运行）",
+      "owner": "test-infra",
+      "removal_phase": "Phase 5（SQLite 退役后清单随后端收敛）"
+    },
+    {
       "path": "meta/tests/service/test_supplier_category_jobs.py",
       "reason": "PG 就绪测试文件（可在 PG/SQLite 双后端运行）",
       "owner": "test-infra",
@@ -9102,6 +9114,12 @@
     },
     {
       "path": "meta/tests/service/test_vendor_default_site_guard.py",
+      "reason": "PG 就绪测试文件（可在 PG/SQLite 双后端运行）",
+      "owner": "test-infra",
+      "removal_phase": "Phase 5（SQLite 退役后清单随后端收敛）"
+    },
+    {
+      "path": "meta/tests/service/test_vendor_site.py",
       "reason": "PG 就绪测试文件（可在 PG/SQLite 双后端运行）",
       "owner": "test-infra",
       "removal_phase": "Phase 5（SQLite 退役后清单随后端收敛）"
@@ -19621,28 +19639,10 @@
       "removal_phase": "P2/M3：改走 db fixture / PG 适配后移除"
     },
     {
-      "test": "meta/tests/service/test_person_contact_single_source.py",
-      "reason": "整文件以 crm_p0_support.new_connection（sqlite3 :memory: + shared.schema_subset）验证自然人联系方式单一真源与 v715 回填迁移（SQLite 专有夹具）",
-      "owner": "test-infra",
-      "removal_phase": "P2/M3：改走 db fixture / make_ds 后移除"
-    },
-    {
       "test": "meta/tests/service/test_supplier_blacklist.py",
       "reason": "生命周期服务更新 SQL 存在重复赋值 status 列（SQLite 容忍、PG 语法拒绝），且夹具缺 vendor_categories 引用表；整文件保留 SQLite-only",
       "owner": "test-infra",
       "removal_phase": "生命周期更新 SQL 去重 + 夹具补齐引用表后移除"
-    },
-    {
-      "test": "meta/tests/service/test_supplier_category_gate.py",
-      "reason": "整文件以 sqlite3.connect 临时库自建表验证品类提交闸门（SQLite 专有夹具）",
-      "owner": "test-infra",
-      "removal_phase": "P2/M3：改走 db fixture / make_ds 后移除"
-    },
-    {
-      "test": "meta/tests/service/test_supplier_category_gate_rollout.py",
-      "reason": "整文件以 sqlite3.connect 临时库验证闸门灰度工具（SQLite 专有夹具）",
-      "owner": "test-infra",
-      "removal_phase": "P2/M3：改走 db fixture / make_ds 后移除"
     },
     {
       "test": "meta/tests/service/test_supplier_category_launch_import.py",
@@ -19664,9 +19664,9 @@
     },
     {
       "test": "meta/tests/service/test_supplier_lifecycle_jobs.py",
-      "reason": "整文件以 sqlite3.connect 临时库自建表验证供应商生命周期到期作业（SQLite 专有夹具）",
+      "reason": "整文件以 sqlite3.connect 临时库自建表验证供应商生命周期到期作业（SQLite 专有夹具）；PG 仍报重复赋值 status 列 + 缺 vendor_categories 引用表",
       "owner": "test-infra",
-      "removal_phase": "P2/M3：改走 db fixture / make_ds 后移除"
+      "removal_phase": "P2/M3：生命周期 SQL 去重 + 补齐 vendor_categories 后移除"
     },
     {
       "test": "meta/tests/service/test_supplier_onboarding.py",
@@ -19682,15 +19682,9 @@
     },
     {
       "test": "meta/tests/service/test_vendor_default_site_guard.py",
-      "reason": "整文件以 crm_p0_support.new_connection / subcontract_fixtures（sqlite3 :memory: + shared.schema_subset）验证默认地点守卫、v711 视图边界与委外读路径（SQLite 专有夹具）",
+      "reason": "整文件以 crm_p0_support.new_connection / subcontract_fixtures（sqlite3 :memory: + shared.schema_subset）验证默认地点守卫、v711 视图边界与委外读路径（SQLite 专有夹具）；PG 快照缺 vendor_sites 表且 v711 视图 date 与 text 比较报错",
       "owner": "test-infra",
-      "removal_phase": "P2/M3：改走 db fixture / make_ds 后移除"
-    },
-    {
-      "test": "meta/tests/service/test_vendor_site.py",
-      "reason": "整文件以 sqlite3 内存库自建表验证供应商地点绑定/生效状态/闸门（SQLite 专有夹具）",
-      "owner": "test-infra",
-      "removal_phase": "P2/M3：改走 db fixture / make_ds 后移除"
+      "removal_phase": "P2/M3：PG 快照补齐 + 视图类型兼容后移除"
     },
     {
       "test": "meta/tests/service/transaction/test_transaction_advanced.py::TestAllOrNone::test_all_or_none_false_partial_success",

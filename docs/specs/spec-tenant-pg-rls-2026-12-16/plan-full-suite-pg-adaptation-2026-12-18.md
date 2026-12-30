@@ -2138,3 +2138,14 @@
   - 统一处理：各文件补 autouse 清租户严格模式；测试内 `schema_subset.create_tables(...)` 显式 `backend='sqlite'`（PG 快照缺 CRM/供应商表，由兼容连接翻译建表；PG 快照补齐后移除）。
   - 尝试后保留（整文件 2 条，已回退改动）：`test_supplier_blacklist.py` / `test_supplier_onboarding.py` — 生命周期更新 SQL 重复赋值 `status` 列（SQLite 容忍、PG 语法拒绝），且夹具缺 `vendor_categories` 引用表。
 - **验证**：SQLite 6 文件 70P/0F（12+6+7+18+9+18）；PG 6 文件 70P/0F（同分布）；`gen_backend_manifests.py --check` ok；`lint_tests.py --changed HEAD --fail-on medium --sqlite-patterns` high=0/medium=0/low=29。
+
+### P2 批 142 批次记录（2026-12-30，SQLite-only 债回收 · 品类闸门/地点/自然人夹具后端中性化，净回收 4 条）
+
+- **回收范围（整文件 4 条，`SQLITE_ONLY_TESTS` 1716 → 1712，累计 742；`ready_test_files` +3，`test_person_contact_single_source.py` 原已在 ready）**：
+  - `meta/tests/service/test_supplier_category_gate_rollout.py`（6P）
+  - `meta/tests/service/test_vendor_site.py`（20P）
+  - `meta/tests/service/test_supplier_category_gate.py`（11P）
+  - `meta/tests/service/test_person_contact_single_source.py`（6P）
+  - 统一处理：各文件补 autouse 清租户严格模式；`schema_subset.create_tables(...)` / `create_tables(...)` 显式 `backend='sqlite'`。
+  - 尝试后保留（整文件 2 条，已回退改动）：`test_supplier_lifecycle_jobs.py`（生命周期更新 SQL 重复赋值 `status` + 缺 `vendor_categories` 引用表）；`test_vendor_default_site_guard.py`（PG 快照缺 `vendor_sites` 表 + v711 视图 `date > text` 类型不兼容）。
+- **验证**：SQLite 4 文件 43P/0F（6+20+11+6）；PG 4 文件 43P/0F（同分布）；`gen_backend_manifests.py --check` ok；`lint_tests.py --changed HEAD --fail-on medium --sqlite-patterns` high=0/medium=0/low=4。

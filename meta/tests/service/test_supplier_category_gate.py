@@ -17,6 +17,13 @@ from datetime import date, timedelta
 
 import pytest
 
+
+@pytest.fixture(autouse=True)
+def _relax_tenant_guard(monkeypatch):
+    monkeypatch.delenv('TENANT_GUARD_STRICT', raising=False)
+    monkeypatch.delenv('TENANT_REQUIRE_CONTEXT', raising=False)
+
+
 import meta.services.supplier_category_gate_service as gate_module
 from meta.services.supplier_category_gate_service import (
     SupplierCategoryGateError,
@@ -49,7 +56,7 @@ def _new_env():
         'item_groups',
         'items',
         'orgs',
-    ])
+    ], backend='sqlite')
     return conn, crm_p0_support.SqliteDS(conn)
 
 
@@ -332,7 +339,7 @@ def test_resolve_vendor_relation_returns_relation_id(env):
 
 def test_gate_mode_read_from_control_parameter(env):
     conn, ds = env
-    create_tables(conn, ['control_parameter_defs', 'control_parameter_values'])
+    create_tables(conn, ['control_parameter_defs', 'control_parameter_values'], backend='sqlite')
     conn.execute(
         'INSERT INTO control_parameter_defs '
         '(code, name, domain, value_type, default_value, status, created_at) '

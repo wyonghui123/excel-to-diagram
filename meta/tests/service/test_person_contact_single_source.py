@@ -15,6 +15,13 @@ from datetime import date  # noqa: E402
 
 import pytest  # noqa: E402
 
+
+@pytest.fixture(autouse=True)
+def _relax_tenant_guard(monkeypatch):
+    monkeypatch.delenv('TENANT_GUARD_STRICT', raising=False)
+    monkeypatch.delenv('TENANT_REQUIRE_CONTEXT', raising=False)
+
+
 from meta.migrations import v715__person_contact_backfill as backfill  # noqa: E402
 from meta.services import compliance_record_service  # noqa: E402
 from meta.services import employee_self_service_service as self_service  # noqa: E402
@@ -39,7 +46,7 @@ def _new_env():
         'dependents',
         'person_identifications',
         'qualification_holdings',
-    ])
+    ], backend='sqlite')
     return conn
 
 
