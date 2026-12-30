@@ -105,7 +105,7 @@ def _rollback_conn(conn: sqlite3.Connection) -> bool:
 def rollback(target) -> bool:
     conn = None
     close_after = False
-    if isinstance(target, sqlite3.Connection):
+    if hasattr(target, "execute"):
         conn = target
     else:
         path = Path(target)

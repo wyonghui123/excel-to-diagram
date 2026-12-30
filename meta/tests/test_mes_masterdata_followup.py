@@ -1,5 +1,6 @@
 # -*- coding: utf-8 -*-
 # ALLOW_RAW_SQL: 本文件仅使用内存 SQLite 夹具验证守卫/迁移，不触碰真实库
+# ALLOW_SQLITE_SYNTAX: 夹具通过 new_compat_conn 翻译 SQLite DDL/PRAGMA 到 PG，双后端已验证
 """生产执行（MES）主数据 followup 测试（PE-M1~PE-M8 声明/守卫/迁移）。
 
 依据: docs/specs/spec-mes-masterdata-followup-2026-12-18.md
@@ -11,7 +12,6 @@
   PE-M5 process_instruction 参数守卫声明
   PE-M8 生成 DDL 一致性
 """
-import sqlite3
 from pathlib import Path
 
 import pytest
@@ -25,6 +25,7 @@ from meta.migrations import v655__equipment_calibration_life as v620  # noqa: E4
 from meta.migrations import v656__work_order_operation_snapshot as v621  # noqa: E402
 from meta.migrations import v657__inspection_plan_line_operation_binding as v622  # noqa: E402
 from meta.tests.shared.mocks import MemDataSource  # noqa: E402
+from meta.tests.test_db_support import new_compat_conn  # noqa: E402
 
 _SCHEMA_DIR = Path(__file__).resolve().parents[1] / 'schemas'
 
@@ -63,7 +64,7 @@ def _ctx(params, source=None, old_data=None, object_id='x'):
 
 
 def _conn_with(sql_script, tables=()):
-    conn = sqlite3.connect(':memory:', isolation_level=None)
+    conn = new_compat_conn('mes_masterdata_followup.db')
     for statement in sql_script:
         conn.execute(statement)
     return conn, MemDataSource(conn)
@@ -312,7 +313,7 @@ def test_guard_process_instruction_parameters():
 # 迁移
 # ════════════════════════════════════════
 def test_v620_equipment_migration_idempotent_and_rollback():
-    conn = sqlite3.connect(':memory:', isolation_level=None)
+    conn = new_compat_conn('mes_masterdata_followup.db')
     try:
         conn.execute('CREATE TABLE equipment (id INTEGER PRIMARY KEY, '
                      'asset_class TEXT)')
@@ -333,7 +334,7 @@ def test_v620_equipment_migration_idempotent_and_rollback():
 
 
 def test_v621_work_order_operation_migration_idempotent():
-    conn = sqlite3.connect(':memory:', isolation_level=None)
+    conn = new_compat_conn('mes_masterdata_followup.db')
     try:
         conn.execute('CREATE TABLE work_order_operations (id INTEGER PRIMARY KEY)')
         assert v621.migrate_conn(conn) is True
@@ -350,7 +351,7 @@ def test_v621_work_order_operation_migration_idempotent():
 
 
 def test_v622_inspection_plan_line_migration_idempotent():
-    conn = sqlite3.connect(':memory:', isolation_level=None)
+    conn = new_compat_conn('mes_masterdata_followup.db')
     try:
         conn.execute('CREATE TABLE inspection_plan_lines (id INTEGER PRIMARY KEY)')
         assert v622.migrate_conn(conn) is True

@@ -24,9 +24,34 @@
 
 import json
 import os
-import sqlite3
 import tempfile
 import pytest
+
+from meta.tests.test_db_support import new_compat_conn
+
+
+_COMPAT_CONNS = {}
+
+
+def _compat_conn(key):
+    if key not in _COMPAT_CONNS:
+        _COMPAT_CONNS[key] = new_compat_conn('b137_compat.db')
+    return _COMPAT_CONNS[key]
+
+
+def _exec_script(conn, script):
+    for stmt in str(script).split(';'):
+        if stmt.strip():
+            conn.execute(stmt)
+
+
+def _noop_close(_conn):
+    pass
+
+
+@pytest.fixture(autouse=True)
+def _relax_tenant_guard(monkeypatch):
+    monkeypatch.delenv('TENANT_GUARD_STRICT', raising=False)
 
 from meta.tests.shared.db_schema import create_audit_logs
 
@@ -36,9 +61,9 @@ def fresh_db():
     """建一个 temp DB, 含完整 audit_logs + versions/sub_domains/service_modules/roles"""
     fd, path = tempfile.mkstemp(suffix='.db')
     os.close(fd)
-    conn = sqlite3.connect(path)
+    conn = _compat_conn(path)
     create_audit_logs(conn)
-    conn.executescript("""
+    _exec_script(conn, """
         -- 架构数据表 (复数, 跟生产一致)
         CREATE TABLE versions (
             id INTEGER PRIMARY KEY, code TEXT, name TEXT
@@ -64,7 +89,7 @@ def fresh_db():
         INSERT INTO users VALUES (10079, 'spec19_delegate', 'Spec19 受托管理员');
     """)
     conn.commit()
-    conn.close()
+    _noop_close(conn)
 
     # 注册架构表到白名单 (模拟生产环境 registry)
     from meta.core.table_name_validator import register_table_name, invalidate_cache
@@ -89,11 +114,10 @@ def fresh_db():
 @pytest.fixture
 def audit_svc(fresh_db):
     """建 AuditService 实例"""
-    from meta.core.datasource import get_data_source
     from meta.services.audit_service import AuditService
     from meta.services.async_audit_writer import async_audit_writer
 
-    ds = get_data_source('sqlite', database=fresh_db)
+    ds = _compat_conn(fresh_db)
     async_audit_writer.set_data_source(ds)
     return AuditService(ds)
 
@@ -200,11 +224,11 @@ class TestAuditLogIntegrationR018:
             },
         )
 
-        conn = sqlite3.connect(fresh_db)
+        conn = _compat_conn(fresh_db)
         rows = conn.execute(
             "SELECT field_name, new_value FROM audit_logs WHERE object_type='service_module' AND object_id=999 ORDER BY id"
         ).fetchall()
-        conn.close()
+        _noop_close(conn)
 
         by_field = {r[0]: r[1] for r in rows}
         # version_id 应是 JSON 含 target_display
@@ -227,11 +251,11 @@ class TestAuditLogIntegrationR018:
             new_data={},  # 空
         )
 
-        conn = sqlite3.connect(fresh_db)
+        conn = _compat_conn(fresh_db)
         rows = conn.execute(
             "SELECT field_name, new_value FROM audit_logs WHERE object_type='role' AND object_id=999"
         ).fetchall()
-        conn.close()
+        _noop_close(conn)
 
         # 应只有一行 _record
         assert len(rows) == 1
@@ -255,11 +279,11 @@ class TestRenderValueHelper:
             new_data={'version_id': 764},
         )
 
-        conn = sqlite3.connect(fresh_db)
+        conn = _compat_conn(fresh_db)
         rows = conn.execute(
             "SELECT new_value FROM audit_logs WHERE object_type='service_module' AND object_id=888 AND field_name='version_id'"
         ).fetchall()
-        conn.close()
+        _noop_close(conn)
 
         assert len(rows) == 1
         val = rows[0][0]
@@ -297,11 +321,11 @@ class TestSystemFieldsFilterR018:
             },
         )
 
-        conn = sqlite3.connect(fresh_db)
+        conn = _compat_conn(fresh_db)
         rows = conn.execute(
             "SELECT field_name FROM audit_logs WHERE object_type='permission_set' AND object_id=12345 ORDER BY id"
         ).fetchall()
-        conn.close()
+        _noop_close(conn)
 
         field_names = {r[0] for r in rows}
         # 业务字段应保留
@@ -327,11 +351,11 @@ class TestSystemFieldsFilterR018:
             new_data={'name': 'New', 'updated_at': '2026-09-15', 'id': 100},
         )
 
-        conn = sqlite3.connect(fresh_db)
+        conn = _compat_conn(fresh_db)
         rows = conn.execute(
             "SELECT field_name FROM audit_logs WHERE object_type='user' AND object_id=100 AND action='UPDATE'"
         ).fetchall()
-        conn.close()
+        _noop_close(conn)
 
         field_names = {r[0] for r in rows}
         # 仅应记录 name 变化 (updated_at/id 被过滤)
@@ -352,11 +376,11 @@ class TestSystemFieldsFilterR018:
             },
         )
 
-        conn = sqlite3.connect(fresh_db)
+        conn = _compat_conn(fresh_db)
         rows = conn.execute(
             "SELECT field_name FROM audit_logs WHERE object_type='service_module' AND object_id=777"
         ).fetchall()
-        conn.close()
+        _noop_close(conn)
 
         field_names = {r[0] for r in rows}
         # version_id 必须保留 (FK 是核心信息, 不能被冗余前缀误过滤)
@@ -376,11 +400,11 @@ class TestSystemFieldsFilterR018:
             },
         )
 
-        conn = sqlite3.connect(fresh_db)
+        conn = _compat_conn(fresh_db)
         rows = conn.execute(
             "SELECT field_name FROM audit_logs WHERE object_type='service_module' AND object_id=888"
         ).fetchall()
-        conn.close()
+        _noop_close(conn)
 
         field_names = {r[0] for r in rows}
         # version_id 保留, version_name 过滤
@@ -491,13 +515,12 @@ class TestExtraDataUtf8R018:
             },
         )
 
-        import sqlite3
-        conn = sqlite3.connect(fresh_db)
+        conn = _compat_conn(fresh_db)
         # 读 raw text (sqlite 默认 UTF-8 解码)
         raw = conn.execute(
             "SELECT extra_data FROM audit_logs WHERE object_id=99999"
         ).fetchone()[0]
-        conn.close()
+        _noop_close(conn)
 
         # raw 应直接含 UTF-8 中文 (而非 \uXXXX 转义)
         assert chinese_name in raw, \
@@ -525,32 +548,12 @@ class TestExtraDataUtf8R018:
             extra_data=original,
         )
 
-        conn = sqlite3.connect(fresh_db)
+        conn = _compat_conn(fresh_db)
         raw = conn.execute(
             "SELECT extra_data FROM audit_logs WHERE object_id=99998"
         ).fetchone()[0]
-        conn.close()
+        _noop_close(conn)
 
         parsed = json.loads(raw)
         assert parsed['name'] == '薪酬预算', f"name 解码错误: {parsed.get('name')!r}"
         assert parsed['description'] == '用于管理薪酬预算的权限'
-
-# --- P2 PG 兼容（批 70）: 会话级种子克隆 PG 数据源 + 默认租户上下文 ---
-import pytest as _p2_pytest
-
-
-@_p2_pytest.fixture(scope='session', autouse=True)
-def _p2_bind_pg_seed_session(request, tmp_path_factory):
-    from meta.core import db_backends as _p2_db
-    if _p2_db.resolve_test_backend() != _p2_db.BACKEND_PG:
-        yield
-        return
-    from meta.tests import test_db_support as _p2_tds
-    seed = request.getfixturevalue('platform_migrated_seed')
-    _p2_tds.bind_session_env(seed, tmp_path_factory.mktemp('seed'))
-    from meta.core.tenant_context import tenant_scope
-    try:
-        with tenant_scope(1):
-            yield
-    finally:
-        _p2_tds.release_session_env()

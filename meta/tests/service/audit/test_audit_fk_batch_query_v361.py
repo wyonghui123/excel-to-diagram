@@ -11,12 +11,37 @@
 """
 import json
 import os
-import sqlite3
 import tempfile
 from collections import defaultdict
 from unittest.mock import MagicMock
 
 import pytest
+
+from meta.tests.test_db_support import new_compat_conn
+
+
+_COMPAT_CONNS = {}
+
+
+def _compat_conn(key):
+    if key not in _COMPAT_CONNS:
+        _COMPAT_CONNS[key] = new_compat_conn('b137_compat.db')
+    return _COMPAT_CONNS[key]
+
+
+def _exec_script(conn, script):
+    for stmt in str(script).split(';'):
+        if stmt.strip():
+            conn.execute(stmt)
+
+
+def _noop_close(_conn):
+    pass
+
+
+@pytest.fixture(autouse=True)
+def _relax_tenant_guard(monkeypatch):
+    monkeypatch.delenv('TENANT_GUARD_STRICT', raising=False)
 
 
 @pytest.fixture
@@ -24,8 +49,8 @@ def fresh_db():
     """建一个 temp DB, 含 relationship 9 FK 涉及的 5 张表"""
     fd, path = tempfile.mkstemp(suffix='.db')
     os.close(fd)
-    conn = sqlite3.connect(path)
-    conn.executescript("""
+    conn = _compat_conn(path)
+    _exec_script(conn, """
         CREATE TABLE versions (
             id INTEGER PRIMARY KEY, code TEXT, name TEXT
         );
@@ -57,7 +82,7 @@ def fresh_db():
         INSERT INTO business_objects VALUES (902, 'BO2', '客户BO');
     """)
     conn.commit()
-    conn.close()
+    _noop_close(conn)
 
     # 注册架构表到白名单
     from meta.core.table_name_validator import register_table_name, invalidate_cache
@@ -79,8 +104,7 @@ def fresh_db():
 class _FakeDataSource:
     """Mock data_source — 记录 ds.find 调用次数, 返回指定表数据"""
     def __init__(self, db_path):
-        self._conn = sqlite3.connect(db_path)
-        self._conn.row_factory = sqlite3.Row
+        self._conn = _compat_conn(db_path)
         self.find_calls = []  # [(table, filters, ts), ...]
 
     def find(self, table_name, filters=None, order_by=None, limit=None):
@@ -372,23 +396,3 @@ class TestBatchQuerySemanticsEquivalent:
         assert '应收子域' in result['sub_domain_id'], (
             f"中文应是 UTF-8 直接字符, 实际: {result['sub_domain_id']!r}"
         )
-
-# --- P2 PG 兼容（批 69）: 会话级种子克隆 PG 数据源 + 默认租户上下文 ---
-import pytest as _p2_pytest
-
-
-@_p2_pytest.fixture(scope='session', autouse=True)
-def _p2_bind_pg_seed_session(request, tmp_path_factory):
-    from meta.core import db_backends as _p2_db
-    if _p2_db.resolve_test_backend() != _p2_db.BACKEND_PG:
-        yield
-        return
-    from meta.tests import test_db_support as _p2_tds
-    seed = request.getfixturevalue('platform_migrated_seed')
-    _p2_tds.bind_session_env(seed, tmp_path_factory.mktemp('seed'))
-    from meta.core.tenant_context import tenant_scope
-    try:
-        with tenant_scope(1):
-            yield
-    finally:
-        _p2_tds.release_session_env()

@@ -1959,6 +1959,7 @@
 | 2026-12-30 | SQLite-only 债回收（批 134） | 6 文件夹具后端中性化：`test_pricing_discount.py`（13 条）、`test_orchestration_change.py`（12 条）、`test_cs_actions.py`（10 条）、`test_rf_telemetry_api.py`（5 条）、`test_fulfillment_routing_start_run.py`（4 条）、`test_skill_api.py`（4 条）；`sqlite3`/`SQLiteAdapter`/`get_data_source('sqlite')`/临时文件 → `new_compat_conn`，pricing 索引表达式改中性时间字面量，routing 断言去 JSON 双重编码，RF 事件 ts 改 PG integer 范围；生产 `workflow_engine.py::_json_text` 对非 JSON 字符串按 JSON 编码（PG JSON 列可写、SQLite 读取语义不变）；SQLite 49P / PG 49P 双绿；`SQLITE_ONLY_TESTS` 1976 → **1928**（manifest 同步），见 §11 |
 | 2026-12-30 | SQLite-only 债回收（批 135） | 5 文件夹具后端中性化：`test_message_center_retry.py`（16 条）、`test_position_hierarchy.py`（11 条）、`test_org_role_assignment.py`（11 条）、`test_public_verify_api.py`（9 条）、`test_dimension_tree_endpoint.py`（8 条）；直连 sqlite3/临时文件 → `new_compat_conn`，v291 死信表结构由夹具按兼容 DDL 重建，兼容连接层补 `pragma_table_info()` 表值函数与 `substr(timestamp)` CAST 翻译，v663 迁移 SQL 改 `CAST(... AS TEXT)`；SQLite 60P / PG 60P 双绿；`SQLITE_ONLY_TESTS` 1928 → **1873**（manifest 同步），见 §11 |
 | 2026-12-30 | SQLite-only 债回收（批 136） | 3 文件夹具后端中性化：`test_audit_service_comprehensive.py`（27 条）、`test_permission_unified_semantic.py`（22 条）、`test_masterdata_enterprise_validation.py`（5 条）；临时 sqlite3 文件/`get_data_source('sqlite')` → `new_compat_conn` 单连接共享，P2 session seed 夹具移除、测试夹具清 `TENANT_GUARD_STRICT`；audit 用例 `user_id` 改整数 1001 以匹配 PG INTEGER 列，生产 `AuditService.get_user_activities` 兼容 PG datetime `created_at`；SQLite 60P / PG 60P 双绿；`SQLITE_ONLY_TESTS` 1873 → **1819**（manifest 同步），见 §11 |
+| 2026-12-30 | SQLite-only 债回收（批 137） | 3 文件夹具后端中性化：`test_audit_log_fk_structuring_r018.py`（17 条）、`test_audit_fk_batch_query_v361.py`（12 条）、`test_mes_masterdata_followup.py`（5 条）；临时 sqlite3 文件/内存库/多连接 → 兼容连接按路径缓存复用同 schema，DDL 脚本按分号拆分执行，夹具清 `TENANT_GUARD_STRICT`；v655/v656/v657 迁移 `rollback` 接受任意带 `execute` 的连接对象（兼容 PG 适配连接）；SQLite 51P / PG 51P 双绿；`SQLITE_ONLY_TESTS` 1819 → **1785**（manifest 同步），见 §11 |
 
 ### P2 批 125 批次记录（2026-12-29，SQLite-only 债审计回收 33 条 + 运维端点能力 provider 化）
 
@@ -2080,3 +2081,12 @@
   - `meta/tests/test_masterdata_enterprise_validation.py`（5 条）：`:memory:` sqlite3 → `new_compat_conn('masterdata_enterprise.db')`，`_SqliteQueryAdapter` 补 `execute` 委托（租户探针可调用），清 `TENANT_GUARD_STRICT`。
 - **生产修复**：`meta/core/audit_service.py::get_user_activities` 将 `created_at` 统一转 ISO 文本再与起始时间比较并截取日期，兼容 PG 返回 datetime 对象（SQLite 字符串行为不变）。
 - **验证**：SQLite 3 文件合并 60P（12.60s）；PG 60P（首轮 6F：audit datetime 比较 1F + 未清租户守卫 5F，修复后全绿）；`gen_backend_manifests.py --check` ok；`lint_tests.py --changed HEAD --fail-on medium --sqlite-patterns` high=0/medium=0/low=6。
+
+### P2 批 137 批次记录（2026-12-30，SQLite-only 债回收 · 夹具后端中性化 3 文件，登记回收 34 条）
+
+- **回收范围（登记条目 34 条，`SQLITE_ONLY_TESTS` 1819 → 1785，manifest `excluded_tests` 同步 -34，`ready_test_files` 不变）**：
+  - `meta/tests/service/audit/test_audit_log_fk_structuring_r018.py`（17 条）：临时 sqlite3 文件/get_data_source('sqlite') → 模块级 `_compat_conn(path)` 按路径缓存同一兼容连接，`executescript` 改为分号拆分执行，移除 P2 session seed 夹具并清租户守卫；
+  - `meta/tests/service/audit/test_audit_fk_batch_query_v361.py`（12 条）：`_FakeDataSource` 内部 sqlite3 → 兼容连接，执行脚本拆分 + 清租户守卫；
+  - `meta/tests/test_mes_masterdata_followup.py`（5 条）：内存 sqlite3 → `new_compat_conn('mes_masterdata_followup.db')`，PRAGMA 由兼容层翻译。
+- **生产修复**：`v655__equipment_calibration_life.py`、`v656__work_order_operation_snapshot.py`、`v657__inspection_plan_line_operation_binding.py` 的 `rollback(target)` 由 `isinstance(sqlite3.Connection)` 改为 `hasattr(target, 'execute')`，兼容 PG 适配连接。
+- **验证**：SQLite 3 文件合并 51P（`test_mes_masterdata_followup.py` 14P 修复后）；PG 51P（r018 25P + fk batch 12P + mes 14P）；`gen_backend_manifests.py --check` ok；`lint_tests.py --changed HEAD --fail-on medium --sqlite-patterns` high=0/medium=0/low=0。
