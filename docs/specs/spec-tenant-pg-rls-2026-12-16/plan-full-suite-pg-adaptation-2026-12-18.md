@@ -2102,3 +2102,15 @@
   - `meta/tests/service/project/test_project_p15.py`（5 条，`TestMigration::` 4 条保留登记）：`_db()` 改 `new_compat_conn`，清租户严格模式；
   - `meta/tests/service/project/test_project_labor_view.py`（6 条，`TestMigration::` 3 条保留登记）：聚合视图夹具改 `new_compat_conn`，视图 DDL 由兼容连接执行。
 - **验证**：SQLite 6 文件逐跑 68P（5+5+15+13+21+9）；PG 6 文件逐跑 59P+9S（保留登记的迁移用例跳过，0F）；`gen_backend_manifests.py --check` ok；`lint_tests.py --changed HEAD --fail-on medium --sqlite-patterns` high=0/medium=0/low=4。
+
+### P2 批 139 批次记录（2026-12-30，SQLite-only 债回收 · 夹具后端中性化 6 文件，净回收 13 条）
+
+- **回收范围（删除 16 条、回填 3 条保留登记，净 -13 条，`SQLITE_ONLY_TESTS` 1742 → 1729，累计 725；`ready_test_files` +1 登记 `test_member_growth_wiring.py`，manifest 同步）**：
+  - `meta/tests/service/work/test_masterdata_wiring.py`（5 条 guard 用例）：`_assign_conn` 改 `new_compat_conn('masterdata_wiring.db')` + 执行 schema，清租户严格模式；文件内既有 D-series 用例保持原样；
+  - `meta/tests/omni/test_cs_workbench.py`（5 条，`test_migration_v611_seeds_idempotent_and_rollback` 原已保留；`test_detail_sidebars_masked_and_scoped` / `test_projection_has_no_physical_table_and_is_readonly` 回填保留）：`_build_conn` 改 `new_compat_conn`，fresh PG schema 由 `SchemaGenerator` 补建 `cs_case_view`，`sqlite_master` 查询补 `type='view'`；
+  - `meta/tests/service/quality/test_inspection_plan_binding.py`（整文件 1 条）：`_conn` 改 `new_compat_conn` + 清租户严格模式；
+  - `meta/tests/omni/test_omni_member_pos_member_ref.py`（原整文件 1 条删除；严格模式预检无交易 id 导致 PG `audit_logs.object_id` 非空约束失败，回填该单测 1 条 SQLite-only，其余 5 条回收）：`env` 改 `new_compat_conn`，POS actor 改数值串，DDL 去 `AUTOINCREMENT`；
+  - `meta/tests/omni/test_member_growth_wiring.py`（整文件 1 条）：`env` 改 `new_compat_conn`，补入 PG 白名单，POS actor 改数值串；
+  - `meta/tests/service/collab/test_collab_source_uid.py`（整文件 1 条）：`adapter` 改 `new_compat_conn`，清租户严格模式。
+- **共享兼容层修复（`meta/tests/test_db_support.py`）**：PG `PRAGMA table_info` 翻译与 `_pg_column_types` 元数据查询改为内联安全表名、去掉绑定参数，避免 `_coerce_pg_params` 递归刷新 schema metadata 导致超时；`_rewrite_pg_bool_sql` 仅在 SQL 命中空串/0-1 比较时才懒加载日期/布尔列名。
+- **验证**：SQLite 6 文件 48P（6+6+12+8+11+5，masterdata 只跑本批 5 条 guard）；PG 6 文件 44P+4S/0F（inspection 6P、omni 5P+1S、member_growth 12P、collab 8P、cs 8P+3S、masterdata 5P guard）；`gen_backend_manifests.py --check` ok；`lint_tests.py --changed HEAD --fail-on medium --sqlite-patterns` high=0/medium=0/low=3。

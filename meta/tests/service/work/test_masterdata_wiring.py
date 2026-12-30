@@ -7,7 +7,6 @@
     update 排除自身、仅改状态短路、单次委托 validate_assignment；
   · 生产报工成功自动累计设备 COUNT 寿命（TIME 跳过、缺表/缺列 fail-open）。
 """
-import sqlite3
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -28,6 +27,13 @@ from meta.tests.shared.work_execution_d_fixtures import (
     COMPONENT_ITEM_ID, OUTPUT_COPRODUCT_ID, OUTPUT_PRIMARY_ID, PROD_TASK_ID,
     WORK_OPERATION_ID, add_production_task, build_d_series_db, new_ds,
 )
+from meta.tests.test_db_support import new_compat_conn
+
+
+@pytest.fixture(autouse=True)
+def _relax_tenant_guard(monkeypatch):
+    monkeypatch.delenv('TENANT_GUARD_STRICT', raising=False)
+    monkeypatch.delenv('TENANT_REQUIRE_CONTEXT', raising=False)
 
 # ── EM-P1-2 资源分配守卫 ────────────────────────────────────────────
 
@@ -107,7 +113,7 @@ CREATE TABLE work_order_operations (
 
 
 def _assign_conn():
-    conn = sqlite3.connect(':memory:', isolation_level=None)
+    conn = new_compat_conn('masterdata_wiring.db')
     conn.executescript(_ASSIGN_SCHEMA)
     conn.execute(
         "INSERT INTO resources (id, code, resource_kind, is_active) "

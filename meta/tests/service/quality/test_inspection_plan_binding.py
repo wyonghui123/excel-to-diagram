@@ -8,7 +8,6 @@
   · QualityInspectionService._plan_lines 只委托 resolver（无重复投影 SQL）；
   · resolve_plan / insert_inspection 支持 work_definition_operation_id。
 """
-import sqlite3
 import inspect
 
 import pytest
@@ -24,6 +23,14 @@ from meta.tests.shared.quality_fixtures import (
     seed_quality_fixture,
 )
 from meta.tests.shared.schema_subset import create_tables
+from meta.tests.test_db_support import new_compat_conn
+
+
+@pytest.fixture(autouse=True)
+def _relax_tenant_guard(monkeypatch):
+    monkeypatch.delenv('TENANT_GUARD_STRICT', raising=False)
+    monkeypatch.delenv('TENANT_REQUIRE_CONTEXT', raising=False)
+
 
 _BINDING_TABLES = list(QUALITY_TABLES) + ['work_definition_operations']
 
@@ -59,7 +66,7 @@ INSERT INTO inspection_plan_lines
 
 
 def _conn():
-    conn = sqlite3.connect(':memory:', isolation_level=None)
+    conn = new_compat_conn('inspection_plan_binding.db')
     create_tables(conn, _BINDING_TABLES)
     seed_quality_fixture(conn)
     conn.executescript(_BINDING_SEED_SQL)

@@ -322,22 +322,27 @@ _PG_PRAGMA_TABLE_INFO_SQL = (
 )
 
 
+def _inline_pragma_table_name(template, name):
+    literal = "'" + name.replace("'", "''") + "'"
+    return template.replace('%s', literal), None
+
+
 def _translate_pragma_for_pg(sql):
     """PG 侧模拟 SQLite 常用 PRAGMA，返回 ``(sql, params)`` 或 None。"""
     if not sql:
         return None
     m = _PG_PRAGMA_INDEX_LIST_RE.match(sql)
     if m:
-        return _PG_PRAGMA_INDEX_LIST_SQL, (m.group(1),)
+        return _inline_pragma_table_name(_PG_PRAGMA_INDEX_LIST_SQL, m.group(1))
     m = _PG_PRAGMA_INDEX_INFO_RE.match(sql)
     if m:
-        return _PG_PRAGMA_INDEX_INFO_SQL, (m.group(1),)
+        return _inline_pragma_table_name(_PG_PRAGMA_INDEX_INFO_SQL, m.group(1))
     m = _PG_PRAGMA_FK_LIST_RE.match(sql)
     if m:
-        return _PG_PRAGMA_FK_LIST_SQL, (m.group(1),)
+        return _inline_pragma_table_name(_PG_PRAGMA_FK_LIST_SQL, m.group(1))
     m = _PG_PRAGMA_TABLE_INFO_RE.match(sql)
     if m:
-        return _PG_PRAGMA_TABLE_INFO_SQL, (m.group(1),)
+        return _inline_pragma_table_name(_PG_PRAGMA_TABLE_INFO_SQL, m.group(1))
     return None
 
 
@@ -1147,17 +1152,20 @@ class _AdapterCompatConnection:
             r"NULLIF\(\s*([A-Za-z_][A-Za-z0-9_.]*)\s*,\s*''\s*\)",
             r"CASE WHEN CAST(\1 AS TEXT) = '' THEN NULL ELSE \1 END",
             sql, flags=re.I)
-        dates = self._pg_date_column_names()
-        if dates:
-            date_alt = '|'.join(
-                re.escape(name) for name in sorted(dates, key=len, reverse=True))
-            sql = re.sub(
-                r'("?(?:%s)"?)\s*(?:=|<>|!=)\s*\'\''
-                % date_alt,
-                lambda m: '%s %s NULL' % (
-                    m.group(1),
-                    'IS NOT' if ('<' in m.group(0) or '!' in m.group(0)) else 'IS'),
-                sql, flags=re.I)
+        if re.search(r"(?:=|<>|!=)\s*''", sql):
+            dates = self._pg_date_column_names()
+            if dates:
+                date_alt = '|'.join(
+                    re.escape(name) for name in sorted(dates, key=len, reverse=True))
+                sql = re.sub(
+                    r'("?(?:%s)"?)\s*(?:=|<>|!=)\s*\'\''
+                    % date_alt,
+                    lambda m: '%s %s NULL' % (
+                        m.group(1),
+                        'IS NOT' if ('<' in m.group(0) or '!' in m.group(0)) else 'IS'),
+                    sql, flags=re.I)
+        if not re.search(r'=\s*[01]\b', sql):
+            return sql
         names = self._pg_bool_column_names()
         if not names:
             return sql
@@ -1271,10 +1279,12 @@ class _AdapterCompatConnection:
         cols = self._bool_columns.get(key)
         if cols is None:
             try:
+                literal = key.replace("'", "''")
                 rows = self._adapter.execute(
                     "SELECT column_name FROM information_schema.columns "
-                    "WHERE table_schema = current_schema() AND table_name = %s "
-                    "AND data_type = 'boolean'", (key,)).fetchall()
+                    "WHERE table_schema = current_schema() AND "
+                    "table_name = '%s' AND data_type = 'boolean'"
+                    % literal).fetchall()
                 cols = {str(row[0]).lower() for row in rows}
             except Exception:  # noqa: BLE001 - 元数据不可用时跳过转换
                 cols = set()
@@ -1287,10 +1297,11 @@ class _AdapterCompatConnection:
         cols = self._pg_col_types.get(key)
         if cols is None:
             try:
+                literal = key.replace("'", "''")
                 rows = self._adapter.execute(
                     "SELECT column_name, data_type FROM information_schema.columns "
-                    "WHERE table_schema = current_schema() AND table_name = %s",
-                    (key,)).fetchall()
+                    "WHERE table_schema = current_schema() AND "
+                    "table_name = '%s'" % literal).fetchall()
                 cols = {str(row[0]).lower(): str(row[1] or '').lower()
                         for row in rows}
             except Exception:  # noqa: BLE001 - 元数据不可用时跳过转换

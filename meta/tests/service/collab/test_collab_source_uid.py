@@ -5,8 +5,6 @@
       §4.4 来源引用口径 / §13 S3
 """
 
-import sqlite3
-
 import pytest
 
 from meta.core import tenant_sql_guard
@@ -19,6 +17,7 @@ from meta.core.collab_ref import (
 from meta.core.sql_adapters import SQLDataSource
 from meta.core.table_name_validator import register_table_name
 from meta.core.uid import is_valid_uid
+from meta.tests.test_db_support import new_compat_conn
 
 pytestmark = pytest.mark.unit
 
@@ -32,6 +31,8 @@ register_table_name(TEST_TABLE)
 @pytest.fixture(autouse=True)
 def _env_and_guard_cache(monkeypatch):
     monkeypatch.setenv("INSTANCE_CODE", "SZ01")
+    monkeypatch.delenv('TENANT_GUARD_STRICT', raising=False)
+    monkeypatch.delenv('TENANT_REQUIRE_CONTEXT', raising=False)
     tenant_sql_guard.reset_tenant_column_cache()
     yield
     tenant_sql_guard.reset_tenant_column_cache()
@@ -82,7 +83,7 @@ class _StubDataSource:
 
 @pytest.fixture
 def adapter():
-    conn = sqlite3.connect(":memory:")
+    conn = new_compat_conn('collab_source_uid.db')
     conn.execute(
         "CREATE TABLE %s (id INTEGER PRIMARY KEY, uid TEXT)" % SOURCE_TABLE
     )

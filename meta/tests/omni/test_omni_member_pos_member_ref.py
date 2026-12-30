@@ -3,11 +3,16 @@
 """M1 POS 交易 member_ref 校验与自动 bind 测试（MP-T15 / §3.10）。"""
 from __future__ import annotations
 
-import sqlite3
 
 import pytest
 
 pytestmark = pytest.mark.unit
+
+
+@pytest.fixture(autouse=True)
+def _relax_tenant_guard(monkeypatch):
+    monkeypatch.delenv('TENANT_GUARD_STRICT', raising=False)
+    monkeypatch.delenv('TENANT_REQUIRE_CONTEXT', raising=False)
 
 from meta.migrations import v593__omni_member_metadata as v593  # noqa: E402
 from meta.migrations import v595__omni_member_attribution as v595  # noqa: E402
@@ -28,11 +33,12 @@ from meta.tests.service.retail.test_retail_transaction_service import (  # noqa:
     _today,
 )
 from meta.tests.shared.db_schema import create_audit_logs  # noqa: E402
-from meta.tests.shared.mocks import MemDataSource  # noqa: E402
+from meta.tests.shared.mocks import MemDataSource
+from meta.tests.test_db_support import new_compat_conn  # noqa: E402
 
 MEMBER_EXT_DDL = """
 CREATE TABLE IF NOT EXISTS parties (
-    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    id INTEGER PRIMARY KEY,
     code VARCHAR(50) NOT NULL,
     name VARCHAR(200) NOT NULL,
     party_type VARCHAR(30) NOT NULL DEFAULT 'person',
@@ -42,7 +48,7 @@ CREATE TABLE IF NOT EXISTS parties (
     tenant_id INTEGER NOT NULL DEFAULT 1
 );
 CREATE TABLE IF NOT EXISTS person_profiles (
-    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    id INTEGER PRIMARY KEY,
     party_id INTEGER NOT NULL,
     mobile VARCHAR(50),
     email VARCHAR(200),
@@ -52,14 +58,14 @@ CREATE TABLE IF NOT EXISTS person_profiles (
     updated_by VARCHAR(50)
 );
 CREATE TABLE IF NOT EXISTS control_parameter_defs (
-    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    id INTEGER PRIMARY KEY,
     code TEXT, name TEXT, domain TEXT, value_type TEXT,
     default_value TEXT, description TEXT,
     status TEXT DEFAULT 'active', tenant_id INTEGER DEFAULT 1,
     created_at TEXT
 );
 CREATE TABLE IF NOT EXISTS control_parameter_values (
-    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    id INTEGER PRIMARY KEY,
     control_parameter_id INTEGER, org_id INTEGER,
     specificity_rank INTEGER DEFAULT 100, value TEXT,
     status TEXT DEFAULT 'active', tenant_id INTEGER DEFAULT 1
@@ -69,7 +75,7 @@ CREATE TABLE IF NOT EXISTS control_parameter_values (
 
 @pytest.fixture
 def env():
-    conn = sqlite3.connect(':memory:', isolation_level=None)
+    conn = new_compat_conn('omni_member_ref.db')
     conn.execute(
         'CREATE TABLE locations (id INTEGER PRIMARY KEY, code TEXT, name TEXT, '
         'org_id INTEGER, warehouse_role TEXT, status TEXT, tenant_id INTEGER)')
@@ -130,7 +136,7 @@ def test_active_member_ref_marks_receipt_and_auto_binds(env):
     conn, ds = env
     member = _member(ds, '13800138501')
     receipt = RetailTransactionService(ds).submit(
-        _payload(member_ref=member['member_no']), actor='pos01')
+        _payload(member_ref=member['member_no']), actor='1001')
     assert receipt['member_ref_valid'] is True
     assert receipt['member_usable'] is True
     assert receipt['member_normalized_to'] is None
@@ -155,7 +161,7 @@ def test_frozen_member_ref_not_usable_and_not_bound(env):
     MemberAccountService(ds).change_status(
         member['id'], 'frozen', reason='风控', actor='tester')
     receipt = RetailTransactionService(ds).submit(
-        _payload(member_ref=member['member_no']), actor='pos01')
+        _payload(member_ref=member['member_no']), actor='1001')
     assert receipt['member_ref_valid'] is True
     assert receipt['member_usable'] is False
     assert receipt['status'] == 'posted'
@@ -169,7 +175,7 @@ def test_merged_member_ref_normalizes_and_binds_survivor(env):
     MemberAccountService(ds).merge_accounts(
         source['id'], target['id'], '重复注册', actor='tester')
     receipt = RetailTransactionService(ds).submit(
-        _payload(member_ref=source['member_no']), actor='pos01')
+        _payload(member_ref=source['member_no']), actor='1001')
     assert receipt['member_ref_valid'] is True
     assert receipt['member_usable'] is True
     assert receipt['member_normalized_to'] == target['member_no']
@@ -181,7 +187,7 @@ def test_merged_member_ref_normalizes_and_binds_survivor(env):
 def test_unknown_and_closed_member_ref_warn_without_rejecting(env):
     conn, ds = env
     service = RetailTransactionService(ds)
-    missing = service.submit(_payload(member_ref='M-NOT-EXIST'), actor='pos01')
+    missing = service.submit(_payload(member_ref='M-NOT-EXIST'), actor='1001')
     assert missing['member_ref_valid'] is False
     assert missing['member_usable'] is False
     assert missing['status'] == 'posted'
@@ -193,7 +199,7 @@ def test_unknown_and_closed_member_ref_warn_without_rejecting(env):
         closed_member['id'], 'closed', reason='注销', actor='tester')
     closed = service.submit(_payload(
         member_ref=closed_member['member_no'], local_seq=1288,
-        receipt_no='S010-POS03-00001288'), actor='pos01')
+        receipt_no='S010-POS03-00001288'), actor='1001')
     assert closed['member_ref_valid'] is False
     assert any(item['code'] == 'MEMBER_REF_NOT_ACTIVE'
                for item in closed['warnings'])
@@ -209,7 +215,7 @@ def test_strict_mode_rejects_member_ref_before_persisting(env):
     _strict(ds, True)
     service = RetailTransactionService(ds)
     with pytest.raises(RetailError) as exc:
-        service.submit(_payload(member_ref='M-NOT-EXIST'), actor='pos01')
+        service.submit(_payload(member_ref='M-NOT-EXIST'), actor='1001')
     assert exc.value.code == 'MEMBER_REF_NOT_FOUND'
     assert conn.execute(
         'SELECT COUNT(*) FROM retail_transactions').fetchone()[0] == 0
@@ -219,7 +225,7 @@ def test_strict_mode_rejects_member_ref_before_persisting(env):
 
     member = _member(ds, '13800138506')
     receipt = service.submit(
-        _payload(member_ref=member['member_no']), actor='pos01')
+        _payload(member_ref=member['member_no']), actor='1001')
     assert receipt['member_ref_valid'] is True
     assert receipt['status'] == 'posted'
 
@@ -233,7 +239,7 @@ def test_resolve_exception_is_isolated_and_audited(env, monkeypatch):
 
     monkeypatch.setattr(MemberResolveService, 'resolve', _boom)
     receipt = RetailTransactionService(ds).submit(
-        _payload(member_ref=member['member_no']), actor='pos01')
+        _payload(member_ref=member['member_no']), actor='1001')
     assert receipt['status'] == 'posted'
     assert receipt['member_ref_valid'] is False
     assert conn.execute(

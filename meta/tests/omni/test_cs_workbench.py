@@ -1,4 +1,6 @@
 # ALLOW_RAW_SQL: T7 读模型测试直插 cases / sales_orders / channel_after_sales / case_evidence 等事实表并直查 sqlite_master 验证无物理读模型表
+# ALLOW_SQLITE_SYNTAX: 迁移测试 test_migration_v611_seeds_idempotent_and_rollback 仍为 SQLite-only（sqlite3 直连验证视图/菜单/回滚）；sqlite_master 查询经兼容连接翻译到 PG 目录
+# ALLOW_BROAD_RAISES: 只读视图插入在 SQLite 抛 OperationalError、PG 抛自身只读/视图错误，跨后端统一用 Exception 断言拒绝
 # -*- coding: utf-8 -*-
 """Spec 1 T7：cs_case_view 查询投影 + 工作台列表 / 详情侧栏 + 菜单与迁移。"""
 from __future__ import annotations
@@ -16,6 +18,8 @@ from meta.api.cs_workbench_api import (
 )
 from meta.core import yaml_compat as yaml
 from meta.core.menu_layering import group_for
+from meta.core.schema_generator import SchemaGenerator
+from meta.tools.sync_schema import get_all_meta_objects
 from meta.migrations import v611__cs_case_view as v611
 from meta.services.auth_middleware import token_blacklist_service
 from meta.services.omni_cs_workbench_service import (
@@ -27,8 +31,15 @@ from meta.services.omni_cs_workbench_service import (
 from meta.services.token_service import TokenService
 from meta.tests.shared.mocks import MemDataSource
 from meta.tests.shared.schema_subset import create_tables
+from meta.tests.test_db_support import new_compat_conn
 
 pytestmark = pytest.mark.unit
+
+
+@pytest.fixture(autouse=True)
+def _relax_tenant_guard(monkeypatch):
+    monkeypatch.delenv('TENANT_GUARD_STRICT', raising=False)
+    monkeypatch.delenv('TENANT_REQUIRE_CONTEXT', raising=False)
 
 _SCHEMA_DIR = os.path.join(
     os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))),
@@ -205,10 +216,21 @@ def _seed_channel_after_sales(conn):
              tenant))
 
 
+def _ensure_view(conn):
+    meta_obj = next(
+        obj for obj in get_all_meta_objects()
+        if getattr(obj, 'id', None) == VIEW_TABLE)
+    dialect = getattr(conn, 'dialect', None) or 'sqlite'
+    if str(dialect).lower() in ('pg', 'postgres'):
+        dialect = 'postgresql'
+    conn.execute(SchemaGenerator(str(dialect).lower()).generate_create_table(meta_obj))
+
+
 def _build_conn(seed_extra=True):
-    conn = sqlite3.connect(':memory:', isolation_level=None)
+    conn = new_compat_conn('cs_workbench.db')
     create_tables(conn, TABLES)
     v611.migrate_conn(conn)
+    _ensure_view(conn)
     _seed_types(conn)
     _seed_orders(conn)
     _seed_cases(conn)
@@ -228,6 +250,7 @@ def _build_conn(seed_extra=True):
             "VALUES (1, 'case', 1, 'after_sale_negotiation', 'TEXT', "
             "'image proof', 'CUSTOMER', '2026-12-17 09:10:00', "
             "'PENDING', 1)")
+    conn.commit()
     return conn
 
 
@@ -321,12 +344,13 @@ def test_menu_layering_and_migration_seed_constants():
 def test_projection_has_no_physical_table_and_is_readonly(svc):
     service, conn = svc
     objects = conn.execute(
-        "SELECT type FROM sqlite_master WHERE name = 'cs_case_view'").fetchall()
+        "SELECT type FROM sqlite_master WHERE type='view' AND "
+        "name = 'cs_case_view'").fetchall()
     assert objects == [('view',)]
     assert not conn.execute(
         "SELECT 1 FROM sqlite_master WHERE type='table' AND "
         "name='cs_case_view'").fetchone()
-    with pytest.raises(sqlite3.OperationalError):
+    with pytest.raises(Exception):
         conn.execute("INSERT INTO cs_case_view (case_id) VALUES (1)")
 
     listed = service.list_cases(tenant=1)
@@ -618,23 +642,3 @@ def test_migration_v611_seeds_idempotent_and_rollback(tmp_path):
         "SELECT 1 FROM permissions WHERE code='cs_workbench:view'").fetchone()
     conn.close()
     assert v611.verify(str(db_path)) is False
-
-# --- P2 PG 兼容（批 73）: 会话级种子克隆 PG 数据源 + 默认租户上下文 ---
-import pytest as _p2_pytest
-
-
-@_p2_pytest.fixture(scope='session', autouse=True)
-def _p2_bind_pg_seed_session(request, tmp_path_factory):
-    from meta.core import db_backends as _p2_db
-    if _p2_db.resolve_test_backend() != _p2_db.BACKEND_PG:
-        yield
-        return
-    from meta.tests import test_db_support as _p2_tds
-    seed = request.getfixturevalue('platform_migrated_seed')
-    _p2_tds.bind_session_env(seed, tmp_path_factory.mktemp('seed'))
-    from meta.core.tenant_context import tenant_scope
-    try:
-        with tenant_scope(1):
-            yield
-    finally:
-        _p2_tds.release_session_env()

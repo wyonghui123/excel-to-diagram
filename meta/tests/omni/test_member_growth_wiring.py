@@ -1,18 +1,23 @@
 # ALLOW_RAW_SQL: 会员积分 POS 接线测试用内存 sqlite 直查账本/审计/任务表验证副作用
-# ALLOW_SQLITE_SYNTAX: 整文件以 sqlite3.connect(':memory:') 手写零售/会员表结构校验 POS 积分接线（已登记 SQLITE_ONLY_TESTS）
+# ALLOW_SQLITE_SYNTAX: 夹具 DDL 经 new_compat_conn 翻译到 PG，双后端已验证
 # -*- coding: utf-8 -*-
 """MP-T1 / MP-T2：POS 成交入账、作废/退货冲正接线测试。"""
 from __future__ import annotations
 
 import io
 import json
-import sqlite3
 from contextlib import redirect_stdout
 from datetime import datetime, timedelta
 
 import pytest
 
 pytestmark = pytest.mark.unit
+
+
+@pytest.fixture(autouse=True)
+def _relax_tenant_guard(monkeypatch):
+    monkeypatch.delenv('TENANT_GUARD_STRICT', raising=False)
+    monkeypatch.delenv('TENANT_REQUIRE_CONTEXT', raising=False)
 
 from meta.migrations import v586__omni_policy_metadata as v586  # noqa: E402
 from meta.migrations import v593__omni_member_metadata as v593  # noqa: E402
@@ -32,7 +37,8 @@ from meta.tests.service.retail.test_retail_transaction_service import (  # noqa:
     _today,
 )
 from meta.tests.shared.db_schema import create_audit_logs  # noqa: E402
-from meta.tests.shared.mocks import MemDataSource  # noqa: E402
+from meta.tests.shared.mocks import MemDataSource
+from meta.tests.test_db_support import new_compat_conn  # noqa: E402
 
 MEMBER_EXT_DDL = """
 CREATE TABLE IF NOT EXISTS parties (
@@ -81,7 +87,7 @@ CREATE TABLE IF NOT EXISTS retail_returns (
 
 @pytest.fixture
 def env():
-    conn = sqlite3.connect(':memory:', isolation_level=None)
+    conn = new_compat_conn('member_growth_wiring.db')
     conn.execute(
         'CREATE TABLE locations (id INTEGER PRIMARY KEY, code TEXT, name TEXT, '
         'org_id INTEGER, warehouse_role TEXT, status TEXT, tenant_id INTEGER)')
@@ -156,7 +162,7 @@ def test_pos_submit_earns_points_and_growth(env):
     conn, ds = env
     member = _member(ds)
     receipt = RetailTransactionService(ds).submit(
-        _hundred_payload(member_ref=member['member_no']), actor='pos01')
+        _hundred_payload(member_ref=member['member_no']), actor='1001')
     txn_id = receipt['transaction_id']
 
     entries = _rows(
@@ -188,8 +194,8 @@ def test_pos_replay_does_not_double_earn(env):
     member = _member(ds, '13800138702')
     payload = _hundred_payload(member_ref=member['member_no'], local_seq=2002)
     service = RetailTransactionService(ds)
-    first = service.submit(payload, actor='pos01')
-    second = service.submit(payload, actor='pos01')
+    first = service.submit(payload, actor='1001')
+    second = service.submit(payload, actor='1001')
     assert second['duplicate'] is True
     assert second['transaction_id'] == first['transaction_id']
     count = _rows(
@@ -200,7 +206,7 @@ def test_pos_replay_does_not_double_earn(env):
 
 def test_pos_without_member_ref_skips_earn_with_audit(env):
     conn, ds = env
-    receipt = RetailTransactionService(ds).submit(_payload(), actor='pos01')
+    receipt = RetailTransactionService(ds).submit(_payload(), actor='1001')
     assert receipt['status'] == 'posted'
     txn_id = receipt['transaction_id']
 
@@ -225,7 +231,7 @@ def test_pos_frozen_member_skips_earn(env):
         member['id'], 'frozen', reason='风控', actor='tester')
     receipt = RetailTransactionService(ds).submit(
         _hundred_payload(member_ref=member['member_no'], local_seq=2003),
-        actor='pos01')
+        actor='1001')
     assert receipt['status'] == 'posted'
     assert receipt['member_usable'] is False
 
@@ -254,7 +260,7 @@ def test_earn_payload_contract(env, monkeypatch):
     monkeypatch.setattr(MemberGrowthService, 'earn_for_order', spy)
     RetailTransactionService(ds).submit(
         _hundred_payload(member_ref=member['member_no'], local_seq=2004),
-        actor='pos01')
+        actor='1001')
     assert len(captured) == 1
     payload = captured[0]
     assert payload['channel'] == 'pos'
@@ -272,7 +278,7 @@ def test_pos_earn_uses_points_valid_days_parameter(env):
     service = RetailTransactionService(ds)
     first = service.submit(
         _hundred_payload(member_ref=member['member_no'], local_seq=2005),
-        actor='pos01')
+        actor='1001')
     first_rows = _rows(
         conn, "SELECT * FROM member_growth_ledgers "
         "WHERE source_doc_id = ? AND change_type = 'earn'",
@@ -285,7 +291,7 @@ def test_pos_earn_uses_points_valid_days_parameter(env):
         "WHERE code = 'member.points_valid_days'")
     second = service.submit(
         _hundred_payload(member_ref=member['member_no'], local_seq=2006),
-        actor='pos01')
+        actor='1001')
     second_rows = _rows(
         conn, "SELECT * FROM member_growth_ledgers "
         "WHERE source_doc_id = ? AND change_type = 'earn'",
@@ -313,7 +319,7 @@ def test_earn_failure_isolated_and_retry_idempotent(env, monkeypatch):
     service = RetailTransactionService(ds)
     receipt = service.submit(
         _hundred_payload(member_ref=member['member_no'], local_seq=2007),
-        actor='pos01')
+        actor='1001')
     txn_id = receipt['transaction_id']
     assert receipt['status'] == 'posted'
     assert _rows(
@@ -336,8 +342,8 @@ def test_earn_failure_isolated_and_retry_idempotent(env, monkeypatch):
     txn = service.require_transaction(txn_id)
     ctx = {'usable': True, 'member_id': member['id'], 'reason': None,
            'member_ref': member['member_no']}
-    service._post_member_points(txn, ctx, actor='pos01')
-    service._post_member_points(txn, ctx, actor='pos01')
+    service._post_member_points(txn, ctx, actor='1001')
+    service._post_member_points(txn, ctx, actor='1001')
     earns = _rows(
         conn, "SELECT * FROM member_growth_ledgers "
         "WHERE member_id = ? AND change_type = 'earn'", (member['id'],))
@@ -352,9 +358,9 @@ def test_pos_void_reverses_points(env):
     service = RetailTransactionService(ds)
     receipt = service.submit(
         _hundred_payload(member_ref=member['member_no'], local_seq=2008),
-        actor='pos01')
+        actor='1001')
     txn_id = receipt['transaction_id']
-    result = service.void(txn_id, {'reason': '误操作'}, actor='pos01')
+    result = service.void(txn_id, {'reason': '误操作'}, actor='1001')
     reversal_id = result['reversal']['id']
 
     entries = _rows(
@@ -390,9 +396,9 @@ def test_pos_void_without_earn_skips_reverse(env):
     service = RetailTransactionService(ds)
     receipt = service.submit(
         _payload(local_seq=2009, receipt_no='S010-POS03-00002009'),
-        actor='pos01')
+        actor='1001')
     txn_id = receipt['transaction_id']
-    result = service.void(txn_id, {'reason': '无会员单'}, actor='pos01')
+    result = service.void(txn_id, {'reason': '无会员单'}, actor='1001')
     assert result['original']['status'] == 'voided'
 
     assert _rows(
@@ -414,7 +420,7 @@ def test_reverse_for_return_partial_cumulative(env):
     member = _member(ds, '13800138708')
     receipt = RetailTransactionService(ds).submit(
         _hundred_payload(member_ref=member['member_no'], local_seq=2010),
-        actor='pos01')
+        actor='1001')
     txn_id = receipt['transaction_id']
     growth = MemberGrowthService(ds)
     base = {
@@ -461,7 +467,7 @@ def test_return_hook_accumulates_refund_total(env):
     member = _member(ds, '13800138709')
     receipt = RetailTransactionService(ds).submit(
         _hundred_payload(member_ref=member['member_no'], local_seq=2011),
-        actor='pos01')
+        actor='1001')
     txn_id = receipt['transaction_id']
     hook = RetailReturnService(ds)
 
@@ -493,7 +499,7 @@ def test_return_hook_skips_reversal_of_return(env):
     member = _member(ds, '13800138710')
     receipt = RetailTransactionService(ds).submit(
         _hundred_payload(member_ref=member['member_no'], local_seq=2012),
-        actor='pos01')
+        actor='1001')
     txn_id = receipt['transaction_id']
     RetailReturnService(ds)._reverse_member_points(
         {'id': 503, 'original_transaction_id': txn_id,
