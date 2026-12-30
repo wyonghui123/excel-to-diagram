@@ -2258,3 +2258,13 @@
   - `meta/core/backend_test_registry.py`：移除该文件 2 条用例级 `SQLITE_ONLY_TESTS` 登记（`test_yaml_migration_generated_schema_aligned` / `test_v596_verify_passes`），`SQLITE_ONLY_TESTS` 1518 → 1516；`meta/core/backend_manifests/pg.json` 重生成并通过 `--check`。
 - **验证**：`test_performance_metadata_contract.py` SQLite 7P/0F、PG 7P/0F；`state_machine_contract` / `yaml_loader` / `rule_declaration_wiring` / `schema_projection` 均通过（`test_state_machine_single_source.py` 3 项既有 `legacy_rules_only` 失败与本批无关）；`lint_tests.py --changed HEAD --fail-on medium --sqlite-patterns` high=0/medium=0/low=0。
 - **剩余**：Track C 项 1 平台入口与项 4 回扫机制已就绪；迁移类登记仍有约 234 文件 / 711 条待按 `migrate_pg` / `verify_pg` 协议逐批迁移。
+
+### P2 批 155 批次记录（2026-12-31，Track A/C 混合批量回收 25 条）
+
+- **回收范围（3 文件 25 条用例级登记，`SQLITE_ONLY_TESTS` 1516 → 1491）**：
+  - `meta/tests/service/contract/test_contract_clause_rule_service.py`（10 条）：`v446__contract_clause_rules.py` 抽出 `migrate_conn(conn)`（原 `migrate(db_path)` 改为薄包装）；测试 `_prepare_db` 改 `new_compat_conn('clause_rules.db', tmp_path)` 并调用 `migrate_conn`，`_insert` / `_ds` 复用同一兼容连接，删除 `get_data_source('sqlite', ...)`。
+  - `meta/tests/service/platform/test_platform_common_all.py`（8 条）：`_outbox_ds` / `_template_ds` 改 `new_compat_conn`；修复 `meta/core/event_outbox.py::replay_dead_range` 严格模式误把无 tenant_id 列的 `event_outbox` 送入 `apply_tenant_scope`（改为 `has_tenant_column` 为真才套租户作用域）。
+  - `meta/tests/service/serial/test_serial_write_ssot.py`（7 条）：`_db()` 改 `new_compat_conn('serial_write_ssot.db')`；修复 `SerialNumberService._find_txn_id` 的 `doc_type IS ?`（SQLite 专用）为标准 `((doc_type = ?) OR (doc_type IS NULL AND ? IS NULL))`，兼容 PG。
+  - 三文件中仍保留 v230 / v419 迁移 sqlite-only 用例登记；platform / serial 文件头按规范补 `ALLOW_SQLITE_SYNTAX` 文件级理由。contract 文件无遗留 SQLite 写法。
+- **暂缓**：`test_doc_flow_rule_admin_service.py`（8 条夹具用例）在 PG 下遇到 `audit_logs.object_id` INTEGER 与规则 `resource_id='test_rule'`（字符串）不兼容，且测试会话 `tenant_scope(1)` 与平台 tenant 0 断言冲突，保留原登记待审计表口径统一后处理。
+- **验证**：3 文件 SQLite 10P / 47P / 9P、PG 10P / 46P(1S) / 8P(1S) 全部 0F；`gen_backend_manifests.py --check` OK；`lint_tests.py --changed HEAD --fail-on medium --sqlite-patterns` high=0/medium=0/low=2。

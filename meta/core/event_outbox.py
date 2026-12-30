@@ -35,7 +35,7 @@ from typing import Any, Dict, List, Optional, Tuple
 
 from meta.core.app_loader import EVENT_TRIGGERS
 from meta.core.event_names import EventNameError, validate_event_name
-from meta.core.tenant_sql_guard import apply_tenant_scope
+from meta.core.tenant_sql_guard import apply_tenant_scope, has_tenant_column
 
 logger = logging.getLogger(__name__)
 
@@ -766,8 +766,10 @@ def replay_dead_range(data_source, *, from_at: Any = None, to_at: Any = None,
     # outbox 表按发布方库隔离：无 tenant_id 列时 apply_tenant_scope 原样返回，
     # 有列时自动补谓词（统一走租户分发器，避免静态口径漏检）。
     sql = f"SELECT id FROM {OUTBOX_TABLE} WHERE {' AND '.join(conditions)}"
-    sql, scoped_params = apply_tenant_scope(
-        sql, params, OUTBOX_TABLE, data_source=data_source)
+    scoped_params = list(params)
+    if has_tenant_column(data_source, OUTBOX_TABLE):
+        sql, scoped_params = apply_tenant_scope(
+            sql, params, OUTBOX_TABLE, data_source=data_source)
     rows = data_source.execute(
         sql + " ORDER BY id ASC LIMIT ?",
         (*scoped_params, max(int(limit), 1)),

@@ -176,19 +176,23 @@ def _do_seed(conn: sqlite3.Connection) -> None:
         print('  - [CREATE] 平台规则 {0}'.format(rule_key))
 
 
+def migrate_conn(conn) -> bool:
+    print('[v446] 开始: 合同条款触发规则表 + 平台种子')
+    _do_table(conn)
+    _do_enum(conn)
+    _do_seed(conn)
+    conn.commit()
+    print('[v446] 迁移提交完成')
+    return True
+
+
 def migrate(db_path: Path, skip_backup: bool = False) -> bool:
     if not db_path.exists():
         print('[v446] DB 不存在: {0}'.format(db_path))
         return False
     conn = sqlite3.connect(str(db_path), timeout=10)
     try:
-        print('[v446] 开始: 合同条款触发规则表 + 平台种子')
-        _do_table(conn)
-        _do_enum(conn)
-        _do_seed(conn)
-        conn.commit()
-        print('[v446] 迁移提交完成')
-        return True
+        return migrate_conn(conn)
     except Exception as e:
         conn.rollback()
         print('[v446] 失败: {0}'.format(e))

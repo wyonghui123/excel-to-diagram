@@ -12,15 +12,14 @@ contract_clause_rules），不触达主库，故对 raw-SQL 守卫做文件级�
 """
 import importlib.util
 import json
-import sqlite3
 from datetime import date
 from pathlib import Path
 
 import pytest
 
-from meta.core.datasource import get_data_source
 from meta.services import contract_clause_rule_service as service
 from meta.services import strategic_contract_clause_triggers as triggers
+from meta.tests import test_db_support as _tds
 
 _PROJECT_ROOT = Path(__file__).resolve().parents[4]
 _MIGRATION_PATH = (_PROJECT_ROOT / 'meta' / 'migrations'
@@ -34,25 +33,22 @@ def _load_migration():
     return module
 
 
-def _prepare_db(tmp_path) -> Path:
-    db_path = tmp_path / 'clause_rules.db'
-    db_path.touch()
+def _prepare_db(tmp_path):
+    conn = _tds.new_compat_conn('clause_rules.db', tmp_path)
     migration = _load_migration()
-    assert migration.migrate(db_path) is True
-    conn = sqlite3.connect(str(db_path))
+    assert migration.migrate_conn(conn) is True
     conn.execute(
         'CREATE TABLE IF NOT EXISTS contract_types ('
         'id INTEGER PRIMARY KEY, code TEXT, name TEXT, status TEXT)')
     conn.commit()
-    conn.close()
-    return db_path
+    return conn
 
 
-def _insert(db_path: Path, *, tenant_id: int, rule_key: str,
+def _insert(db_path, *, tenant_id: int, rule_key: str,
             when: dict, codes: list, contract_type_id=None, priority=100,
             enabled=1, status='active', version='v1',
             effective_from=None, effective_to=None) -> None:
-    conn = sqlite3.connect(str(db_path))
+    conn = db_path
     conn.execute(
         'INSERT INTO contract_clause_rules ('
         ' tenant_id, rule_key, contract_type_id, when_json, '
@@ -64,11 +60,10 @@ def _insert(db_path: Path, *, tenant_id: int, rule_key: str,
          json.dumps(codes, ensure_ascii=False, sort_keys=True),
          priority, enabled, status, version, effective_from, effective_to))
     conn.commit()
-    conn.close()
 
 
-def _ds(db_path: Path):
-    return get_data_source('sqlite', database=str(db_path))
+def _ds(db_path):
+    return db_path
 
 
 @pytest.fixture(autouse=True)

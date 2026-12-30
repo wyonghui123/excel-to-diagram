@@ -2656,11 +2656,13 @@ class SerialNumberService:
         """按 (serial_id, txn_type, doc_type, doc_id, line_id) 反查既有事件。"""
         if fields.get('doc_id') is None or fields.get('line_id') is None:
             return None
+        doc_type = fields.get('doc_type')
         rows = tenant_scoped_query(self.ds, 
             'SELECT id FROM %s WHERE serial_id = ? AND txn_type = ? '
-            'AND doc_type IS ? AND doc_id = ? AND line_id = ?'
+            'AND ((doc_type = ?) OR (doc_type IS NULL AND ? IS NULL)) '
+            'AND doc_id = ? AND line_id = ?'
             % _serial_tx_table(),
-            [serial_id, txn_type, fields.get('doc_type'),
+            [serial_id, txn_type, doc_type, doc_type,
              fields.get('doc_id'), fields.get('line_id')])
         return rows[0].get('id') if rows else None
 

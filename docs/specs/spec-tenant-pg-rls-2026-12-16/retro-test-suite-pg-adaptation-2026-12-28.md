@@ -195,4 +195,5 @@ PG 适配在文件级按两套口径报告：登记口径 93.9%（1753/1866，�
 - `generated_schema.sql` 重新生成对齐 generator 顺序，`verify_release_pg_artifacts.py` PASS；
 - 验证：SQLite schema/migration 契约测试与 PG schema_projection / pg_adapter_dialect / migration_providers 全绿；
 - 批 154 完成 Track C 收尾：布尔状态轴归一化修复 + 快照 603 表回补；迁移入口支持 `verify_pg` / `verify_conn` + PG `schema_table_sql` 含 CHECK 约束；`test_performance_metadata_contract.py` 解除 2 条用例级登记（1518 → 1516），SQLite/PG 均 7P/0F；lint high=0/medium=0/low=0。
+- 批 155 批量回收 25 条：contract 规则服务 10 条（v446 `migrate_conn` + 兼容连接）、platform outbox/template 8 条（`replay_dead_range` 修正无 tenant_id 表严格模式调用）、serial 写入口 7 条（`_find_txn_id` `doc_type IS ?` 改标准 null-safe 比较）；`SQLITE_ONLY_TESTS` 1516 → 1491，三文件 SQLite/PG 双后端 0F；`test_doc_flow_rule_admin_service.py` 因 PG `audit_logs.object_id` INTEGER 与字符串 resource_id 冲突暂缓。
 - 剩余：Track C 迁移类登记约 234 文件 / 711 条，按 `migrate_pg` / `verify_pg` 协议逐批迁移。

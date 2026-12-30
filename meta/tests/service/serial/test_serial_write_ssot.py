@@ -1,4 +1,5 @@
 # -*- coding: utf-8 -*-
+# ALLOW_SQLITE_SYNTAX: 夹具经 new_compat_conn 翻译到 PG；v419 迁移用例仍登记 SQLite-only，双后端已验证。
 """M5 统一写入口（SSOT）回归：建号幂等 / 事件幂等 / 反冲还原 / 投影重建。
 
 依据: docs/specs/spec-serial-domain-2026-12-01.md §7.8 T-22 ~ T-29
@@ -16,6 +17,7 @@ import meta.migrations.v419__serial_txn_unique_anchor as v419  # noqa: E402
 from meta.services.serial_number_service import (  # noqa: E402
     SerialNumberService, normalize_serial_no,
 )
+from meta.tests import test_db_support as _tds  # noqa: E402
 from meta.tests.receipt_test_doubles import MemDS  # noqa: E402
 
 NOW = '2026-12-01 00:00:00'
@@ -28,7 +30,7 @@ LOCATION_ID = 7
 # 夹具
 # ----------------------------------------------------------------------------
 def _db():
-    conn = sqlite3.connect(':memory:', isolation_level=None)
+    conn = _tds.new_compat_conn('serial_write_ssot.db')
     conn.executescript(
         """
         CREATE TABLE items (

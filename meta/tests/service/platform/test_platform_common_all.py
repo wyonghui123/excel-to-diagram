@@ -1,4 +1,5 @@
 # -*- coding: utf-8 -*-
+# ALLOW_SQLITE_SYNTAX: 夹具经 new_compat_conn 翻译到 PG；v230 迁移用例仍登记 SQLite-only，双后端已验证。
 """平台通用能力单测合并版（无 pytestmark）。
 
 覆盖:
@@ -38,6 +39,7 @@ from meta.core.event_outbox import (
 from meta.core.models import AuditConfig, MetaObject
 from meta.core.yaml_loader import parse_audit_config
 from meta.services import notification_template_service as templates
+from meta.tests import test_db_support as _tds
 
 REPO_ROOT = Path(__file__).resolve().parents[4]
 if str(REPO_ROOT) not in sys.path:
@@ -69,7 +71,7 @@ T0 = datetime(2026, 11, 16, 12, 0, 0, tzinfo=timezone.utc)
 # ─────────────────────────────────────────────────────────────────────────────
 
 def _outbox_ds():
-    conn = sqlite3.connect(':memory:')
+    conn = _tds.new_compat_conn('platform_outbox.db')
     ensure_outbox_table(conn)
     return conn
 
@@ -190,7 +192,7 @@ def test_outbox_stats_delivered_24h():
 # ─────────────────────────────────────────────────────────────────────────────
 
 def _template_ds():
-    conn = sqlite3.connect(':memory:')
+    conn = _tds.new_compat_conn('platform_templates.db')
     assert templates.ensure_notification_templates(conn) == 5
     assert templates.ensure_notification_templates(conn) == 0
     return conn
