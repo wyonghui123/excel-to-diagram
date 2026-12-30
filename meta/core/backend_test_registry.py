@@ -3244,55 +3244,6 @@ SQLITE_ONLY_TESTS: Tuple[Dict[str, str], ...] = (
         'owner': 'test-infra',
     },
     {
-        'test': ('meta/tests/service/fulfillment/test_step_hold_dispatch.py'
-                 '::test_pending_task_not_promoted_until_release'),
-        'reason': '用例自建 SQLite 文件/连接（sqlite3 直连或 SQLiteAdapter）验证迁移/夹具，PG profile 驱动守卫拦截；SQLite 下正常执行',
-        'removal_phase': 'P2/M3：用例夹具改走后端无关数据源或拆入 sqlite-only 套件后移除',
-        'owner': 'test-infra',
-    },
-    {
-        'test': ('meta/tests/service/fulfillment/test_step_hold_dispatch.py'
-                 '::test_ready_task_rejects_claim'),
-        'reason': '用例自建 SQLite 文件/连接（sqlite3 直连或 SQLiteAdapter）验证迁移/夹具，PG profile 驱动守卫拦截；SQLite 下正常执行',
-        'removal_phase': 'P2/M3：用例夹具改走后端无关数据源或拆入 sqlite-only 套件后移除',
-        'owner': 'test-infra',
-    },
-    {
-        'test': ('meta/tests/service/fulfillment/test_step_hold_dispatch.py'
-                 '::test_in_progress_task_suspended_and_released_back'),
-        'reason': '用例自建 SQLite 文件/连接（sqlite3 直连或 SQLiteAdapter）验证迁移/夹具，PG profile 驱动守卫拦截；SQLite 下正常执行',
-        'removal_phase': 'P2/M3：用例夹具改走后端无关数据源或拆入 sqlite-only 套件后移除',
-        'owner': 'test-infra',
-    },
-    {
-        'test': ('meta/tests/service/fulfillment/test_step_hold_dispatch.py'
-                 '::test_terminal_task_only_records_event'),
-        'reason': '用例自建 SQLite 文件/连接（sqlite3 直连或 SQLiteAdapter）验证迁移/夹具，PG profile 驱动守卫拦截；SQLite 下正常执行',
-        'removal_phase': 'P2/M3：用例夹具改走后端无关数据源或拆入 sqlite-only 套件后移除',
-        'owner': 'test-infra',
-    },
-    {
-        'test': ('meta/tests/service/fulfillment/test_step_hold_dispatch.py'
-                 '::test_compensating_task_rejects_hold'),
-        'reason': '用例自建 SQLite 文件/连接（sqlite3 直连或 SQLiteAdapter）验证迁移/夹具，PG profile 驱动守卫拦截；SQLite 下正常执行',
-        'removal_phase': 'P2/M3：用例夹具改走后端无关数据源或拆入 sqlite-only 套件后移除',
-        'owner': 'test-infra',
-    },
-    {
-        'test': ('meta/tests/service/fulfillment/test_step_hold_dispatch.py'
-                 '::test_unknown_hold_code_rejected'),
-        'reason': '用例自建 SQLite 文件/连接（sqlite3 直连或 SQLiteAdapter）验证迁移/夹具，PG profile 驱动守卫拦截；SQLite 下正常执行',
-        'removal_phase': 'P2/M3：用例夹具改走后端无关数据源或拆入 sqlite-only 套件后移除',
-        'owner': 'test-infra',
-    },
-    {
-        'test': ('meta/tests/service/fulfillment/test_step_hold_dispatch.py'
-                 '::test_progress_exposes_holds_detail'),
-        'reason': '用例自建 SQLite 文件/连接（sqlite3 直连或 SQLiteAdapter）验证迁移/夹具，PG profile 驱动守卫拦截；SQLite 下正常执行',
-        'removal_phase': 'P2/M3：用例夹具改走后端无关数据源或拆入 sqlite-only 套件后移除',
-        'owner': 'test-infra',
-    },
-    {
         'test': 'meta/tests/service/employment/test_employment_assignment_model.py::test_assignment_type_enum_and_secondary_coexistence',
         'reason': '用例断言 sqlite3.IntegrityError 异常语义（PG 抛 psycopg2 异常类型，测试写法 SQLite 专有）',
         'removal_phase': 'P2/M3：异常断言改为后端无关（捕获适配器异常基类）后移除',
@@ -10593,76 +10544,6 @@ SQLITE_ONLY_TESTS: Tuple[Dict[str, str], ...] = (
         'owner': 'test-infra',
     },
     {
-        'test': ('meta/tests/unit/test_doc_flow_action_executor.py'
-                 '::TestDeriveHandler::test_replayed_entries_are_passed_through'),
-        'reason': '用例夹具自建 sqlite3 连接/SQLiteAdapter（setup/teardown 阶段，测试写法 SQLite 专有），PG 模式守卫拒绝',
-        'removal_phase': 'P2/M3：改走 db fixture / make_ds 后移除',
-        'owner': 'test-infra',
-    },
-    {
-        'test': ('meta/tests/unit/test_doc_flow_action_executor.py'
-                 '::TestDeriveHandler::test_service_error_is_returned_as_failure'),
-        'reason': '用例夹具自建 sqlite3 连接/SQLiteAdapter（setup/teardown 阶段，测试写法 SQLite 专有），PG 模式守卫拒绝',
-        'removal_phase': 'P2/M3：改走 db fixture / make_ds 后移除',
-        'owner': 'test-infra',
-    },
-    {
-        'test': ('meta/tests/unit/test_doc_flow_action_executor.py'
-                 '::TestDeriveHandler::test_source_id_list_creates'),
-        'reason': '用例夹具自建 sqlite3 连接/SQLiteAdapter（setup/teardown 阶段，测试写法 SQLite 专有），PG 模式守卫拒绝',
-        'removal_phase': 'P2/M3：改走 db fixture / make_ds 后移除',
-        'owner': 'test-infra',
-    },
-    {
-        'test': ('meta/tests/unit/test_doc_flow_action_executor.py'
-                 '::TestReverseHandler::test_cancel_reverses_once_and_replays'),
-        'reason': '用例夹具自建 sqlite3 连接/SQLiteAdapter（setup/teardown 阶段，测试写法 SQLite 专有），PG 模式守卫拒绝',
-        'removal_phase': 'P2/M3：改走 db fixture / make_ds 后移除',
-        'owner': 'test-infra',
-    },
-    {
-        'test': ('meta/tests/unit/test_doc_flow_action_executor.py'
-                 '::TestReverseHandler::test_compensate_appends_reversal_edge'),
-        'reason': '用例夹具自建 sqlite3 连接/SQLiteAdapter（setup/teardown 阶段，测试写法 SQLite 专有），PG 模式守卫拒绝',
-        'removal_phase': 'P2/M3：改走 db fixture / make_ds 后移除',
-        'owner': 'test-infra',
-    },
-    {
-        'test': ('meta/tests/unit/test_doc_flow_action_executor.py'
-                 '::TestReverseHandler::test_none_mode_skips'),
-        'reason': '用例夹具自建 sqlite3 连接/SQLiteAdapter（setup/teardown 阶段，测试写法 SQLite 专有），PG 模式守卫拒绝',
-        'removal_phase': 'P2/M3：改走 db fixture / make_ds 后移除',
-        'owner': 'test-infra',
-    },
-    {
-        'test': ('meta/tests/unit/test_doc_flow_action_executor.py'
-                 '::TestReverseHandler::test_partial_creates_counter_edge'),
-        'reason': '用例夹具自建 sqlite3 连接/SQLiteAdapter（setup/teardown 阶段，测试写法 SQLite 专有），PG 模式守卫拒绝',
-        'removal_phase': 'P2/M3：改走 db fixture / make_ds 后移除',
-        'owner': 'test-infra',
-    },
-    {
-        'test': ('meta/tests/unit/test_doc_flow_action_executor.py'
-                 '::TestReverseHandler::test_partial_requires_ref_id'),
-        'reason': '用例夹具自建 sqlite3 连接/SQLiteAdapter（setup/teardown 阶段，测试写法 SQLite 专有），PG 模式守卫拒绝',
-        'removal_phase': 'P2/M3：改走 db fixture / make_ds 后移除',
-        'owner': 'test-infra',
-    },
-    {
-        'test': ('meta/tests/unit/test_doc_flow_action_executor.py'
-                 '::TestReverseHandler::test_unknown_mode_returns_failure'),
-        'reason': '用例夹具自建 sqlite3 连接/SQLiteAdapter（setup/teardown 阶段，测试写法 SQLite 专有），PG 模式守卫拒绝',
-        'removal_phase': 'P2/M3：改走 db fixture / make_ds 后移除',
-        'owner': 'test-infra',
-    },
-    {
-        'test': ('meta/tests/unit/test_doc_flow_action_executor.py'
-                 '::TestReverseHandler::test_update_creates_red_ink_edge'),
-        'reason': '用例夹具自建 sqlite3 连接/SQLiteAdapter（setup/teardown 阶段，测试写法 SQLite 专有），PG 模式守卫拒绝',
-        'removal_phase': 'P2/M3：改走 db fixture / make_ds 后移除',
-        'owner': 'test-infra',
-    },
-    {
         'test': ('meta/tests/service/signature/test_signature_fail_action.py'
                  '::test_allowed_actions_follow_can_fail'),
         'reason': '用例夹具自建 sqlite3 连接/SQLiteAdapter（setup/teardown 阶段，测试写法 SQLite 专有），PG 模式守卫拒绝',
@@ -10857,82 +10738,6 @@ SQLITE_ONLY_TESTS: Tuple[Dict[str, str], ...] = (
     {
         'test': ('meta/tests/service/audit/test_audit_retention.py'
                  '::test_single_run_capped_at_1000_rows'),
-        'reason': '用例夹具自建 sqlite3 连接/SQLiteAdapter（setup/teardown 阶段，测试写法 SQLite 专有），PG 模式守卫拒绝',
-        'removal_phase': 'P2/M3：改走 db fixture / make_ds 后移除',
-        'owner': 'test-infra',
-    },
-    {
-        'test': ('meta/tests/service/message/test_message_center_inbox.py'
-                 '::TestInboxAPI::test_get_inbox'),
-        'reason': '用例夹具自建 sqlite3 连接/SQLiteAdapter（setup/teardown 阶段，测试写法 SQLite 专有），PG 模式守卫拒绝',
-        'removal_phase': 'P2/M3：改走 db fixture / make_ds 后移除',
-        'owner': 'test-infra',
-    },
-    {
-        'test': ('meta/tests/service/message/test_message_center_inbox.py'
-                 '::TestInboxAPI::test_get_unread_count'),
-        'reason': '用例夹具自建 sqlite3 连接/SQLiteAdapter（setup/teardown 阶段，测试写法 SQLite 专有），PG 模式守卫拒绝',
-        'removal_phase': 'P2/M3：改走 db fixture / make_ds 后移除',
-        'owner': 'test-infra',
-    },
-    {
-        'test': 'meta/tests/service/message/test_message_center_inbox.py::TestInboxAPI::test_read_all',
-        'reason': '用例夹具自建 sqlite3 连接/SQLiteAdapter（setup/teardown 阶段，测试写法 SQLite 专有），PG 模式守卫拒绝',
-        'removal_phase': 'P2/M3：改走 db fixture / make_ds 后移除',
-        'owner': 'test-infra',
-    },
-    {
-        'test': ('meta/tests/service/message/test_message_center_inbox.py'
-                 '::TestInboxAPI::test_read_item'),
-        'reason': '用例夹具自建 sqlite3 连接/SQLiteAdapter（setup/teardown 阶段，测试写法 SQLite 专有），PG 模式守卫拒绝',
-        'removal_phase': 'P2/M3：改走 db fixture / make_ds 后移除',
-        'owner': 'test-infra',
-    },
-    {
-        'test': ('meta/tests/service/message/test_message_center_inbox.py'
-                 '::TestInboxAPI::test_read_missing_item_404'),
-        'reason': '用例夹具自建 sqlite3 连接/SQLiteAdapter（setup/teardown 阶段，测试写法 SQLite 专有），PG 模式守卫拒绝',
-        'removal_phase': 'P2/M3：改走 db fixture / make_ds 后移除',
-        'owner': 'test-infra',
-    },
-    {
-        'test': ('meta/tests/service/message/test_message_center_inbox.py'
-                 '::test_cannot_operate_other_users_inbox[0]'),
-        'reason': '用例夹具自建 sqlite3 连接/SQLiteAdapter（setup/teardown 阶段，测试写法 SQLite 专有），PG 模式守卫拒绝',
-        'removal_phase': 'P2/M3：改走 db fixture / make_ds 后移除',
-        'owner': 'test-infra',
-    },
-    {
-        'test': ('meta/tests/service/message/test_message_center_inbox.py'
-                 '::test_dismiss_excluded_from_unread_but_kept_in_all[0]'),
-        'reason': '用例夹具自建 sqlite3 连接/SQLiteAdapter（setup/teardown 阶段，测试写法 SQLite 专有），PG 模式守卫拒绝',
-        'removal_phase': 'P2/M3：改走 db fixture / make_ds 后移除',
-        'owner': 'test-infra',
-    },
-    {
-        'test': ('meta/tests/service/message/test_message_center_inbox.py'
-                 '::test_dispatch_twice_is_idempotent[0]'),
-        'reason': '用例夹具自建 sqlite3 连接/SQLiteAdapter（setup/teardown 阶段，测试写法 SQLite 专有），PG 模式守卫拒绝',
-        'removal_phase': 'P2/M3：改走 db fixture / make_ds 后移除',
-        'owner': 'test-infra',
-    },
-    {
-        'test': ('meta/tests/service/message/test_message_center_inbox.py'
-                 '::test_in_app_delivery_creates_inbox_row[0]'),
-        'reason': '用例夹具自建 sqlite3 连接/SQLiteAdapter（setup/teardown 阶段，测试写法 SQLite 专有），PG 模式守卫拒绝',
-        'removal_phase': 'P2/M3：改走 db fixture / make_ds 后移除',
-        'owner': 'test-infra',
-    },
-    {
-        'test': ('meta/tests/service/message/test_message_center_inbox.py'
-                 '::test_inbox_text_uses_metadata_labels[0]'),
-        'reason': '用例夹具自建 sqlite3 连接/SQLiteAdapter（setup/teardown 阶段，测试写法 SQLite 专有），PG 模式守卫拒绝',
-        'removal_phase': 'P2/M3：改走 db fixture / make_ds 后移除',
-        'owner': 'test-infra',
-    },
-    {
-        'test': ('meta/tests/service/message/test_message_center_inbox.py'
-                 '::test_read_flags_and_unread_count[0]'),
         'reason': '用例夹具自建 sqlite3 连接/SQLiteAdapter（setup/teardown 阶段，测试写法 SQLite 专有），PG 模式守卫拒绝',
         'removal_phase': 'P2/M3：改走 db fixture / make_ds 后移除',
         'owner': 'test-infra',
@@ -13111,69 +12916,6 @@ SQLITE_ONLY_TESTS: Tuple[Dict[str, str], ...] = (
         'owner': 'test-infra',
     },
     {
-        'test': ('meta/tests/service/doc_flow/test_doc_flow_metrics.py'
-                 '::test_metric_envelopes_and_legacy_compat'),
-        'reason': '用例夹具自建 sqlite3 连接/SQLiteAdapter（setup/teardown 阶段，测试写法 SQLite 专有），PG 模式守卫拒绝',
-        'removal_phase': 'P2/M3：改走 db fixture / make_ds 后移除',
-        'owner': 'test-infra',
-    },
-    {
-        'test': ('meta/tests/service/doc_flow/test_doc_flow_metrics.py'
-                 '::test_metric_pool_and_tenant_isolation'),
-        'reason': '用例夹具自建 sqlite3 连接/SQLiteAdapter（setup/teardown 阶段，测试写法 SQLite 专有），PG 模式守卫拒绝',
-        'removal_phase': 'P2/M3：改走 db fixture / make_ds 后移除',
-        'owner': 'test-infra',
-    },
-    {
-        'test': ('meta/tests/service/doc_flow/test_doc_flow_metrics.py'
-                 '::test_metrics_batch_single_sql_and_zero_writes'),
-        'reason': '用例夹具自建 sqlite3 连接/SQLiteAdapter（setup/teardown 阶段，测试写法 SQLite 专有），PG 模式守卫拒绝',
-        'removal_phase': 'P2/M3：改走 db fixture / make_ds 后移除',
-        'owner': 'test-infra',
-    },
-    {
-        'test': ('meta/tests/service/doc_flow/test_doc_flow_metrics.py'
-                 '::test_metrics_returned_returnable_basis_unresolved'),
-        'reason': '用例夹具自建 sqlite3 连接/SQLiteAdapter（setup/teardown 阶段，测试写法 SQLite 专有），PG 模式守卫拒绝',
-        'removal_phase': 'P2/M3：改走 db fixture / make_ds 后移除',
-        'owner': 'test-infra',
-    },
-    {
-        'test': ('meta/tests/service/doc_flow/test_doc_flow_metrics.py'
-                 '::test_metrics_strict_over_basis_and_request_errors'),
-        'reason': '用例夹具自建 sqlite3 连接/SQLiteAdapter（setup/teardown 阶段，测试写法 SQLite 专有），PG 模式守卫拒绝',
-        'removal_phase': 'P2/M3：改走 db fixture / make_ds 后移除',
-        'owner': 'test-infra',
-    },
-    {
-        'test': ('meta/tests/service/doc_flow/test_doc_flow_metrics.py'
-                 '::test_returnable_preview_zero_write_basis_unresolved'),
-        'reason': '用例夹具自建 sqlite3 连接/SQLiteAdapter（setup/teardown 阶段，测试写法 SQLite 专有），PG 模式守卫拒绝',
-        'removal_phase': 'P2/M3：改走 db fixture / make_ds 后移除',
-        'owner': 'test-infra',
-    },
-    {
-        'test': ('meta/tests/service/doc_flow/test_doc_flow_metrics.py'
-                 '::test_reversal_preview_rejects_ambiguous_anchor'),
-        'reason': '用例夹具自建 sqlite3 连接/SQLiteAdapter（setup/teardown 阶段，测试写法 SQLite 专有），PG 模式守卫拒绝',
-        'removal_phase': 'P2/M3：改走 db fixture / make_ds 后移除',
-        'owner': 'test-infra',
-    },
-    {
-        'test': ('meta/tests/service/doc_flow/test_doc_flow_metrics.py'
-                 '::test_reversal_preview_tiers_zero_write_and_downstream_block'),
-        'reason': '用例夹具自建 sqlite3 连接/SQLiteAdapter（setup/teardown 阶段，测试写法 SQLite 专有），PG 模式守卫拒绝',
-        'removal_phase': 'P2/M3：改走 db fixture / make_ds 后移除',
-        'owner': 'test-infra',
-    },
-    {
-        'test': ('meta/tests/service/doc_flow/test_doc_flow_metrics.py'
-                 '::test_service_tenant_authorization_and_cross_tenant_reject'),
-        'reason': '用例夹具自建 sqlite3 连接/SQLiteAdapter（setup/teardown 阶段，测试写法 SQLite 专有），PG 模式守卫拒绝',
-        'removal_phase': 'P2/M3：改走 db fixture / make_ds 后移除',
-        'owner': 'test-infra',
-    },
-    {
         'test': ('meta/tests/service/doc_flow/test_doc_flow_rule_admin_service.py'
                  '::test_deprecate_and_tenant_isolation'),
         'reason': '用例夹具自建 sqlite3 连接/SQLiteAdapter（setup/teardown 阶段，测试写法 SQLite 专有），PG 模式守卫拒绝',
@@ -13742,29 +13484,8 @@ SQLITE_ONLY_TESTS: Tuple[Dict[str, str], ...] = (
         'owner': 'test-infra',
     },
     {
-        'test': ('meta/tests/service/doc_flow/test_doc_flow_metrics.py'
-                 '::test_preview_downstream_block_force_allows_plan'),
-        'reason': '用例夹具自建 sqlite3 连接/SQLiteAdapter（setup/teardown 阶段，测试写法 SQLite 专有），PG 模式守卫拒绝',
-        'removal_phase': 'P2/M3：改走 db fixture / make_ds 后移除',
-        'owner': 'test-infra',
-    },
-    {
         'test': ('meta/tests/service/doc_flow/test_doc_flow_identity_append.py'
                  '::test_v680_consumed_view_excludes_non_quantity_edges'),
-        'reason': '用例夹具自建 sqlite3 连接/SQLiteAdapter（setup/teardown 阶段，测试写法 SQLite 专有），PG 模式守卫拒绝',
-        'removal_phase': 'P2/M3：改走 db fixture / make_ds 后移除',
-        'owner': 'test-infra',
-    },
-    {
-        'test': ('meta/tests/service/doc_flow/test_doc_flow_metrics.py'
-                 '::test_collab_edge_excluded_from_all_quantity_metrics'),
-        'reason': '用例夹具自建 sqlite3 连接/SQLiteAdapter（setup/teardown 阶段，测试写法 SQLite 专有），PG 模式守卫拒绝',
-        'removal_phase': 'P2/M3：改走 db fixture / make_ds 后移除',
-        'owner': 'test-infra',
-    },
-    {
-        'test': ('meta/tests/service/doc_flow/test_doc_flow_metrics.py'
-                 '::test_reversal_preview_rejects_non_quantity_and_unknown_kind_edges'),
         'reason': '用例夹具自建 sqlite3 连接/SQLiteAdapter（setup/teardown 阶段，测试写法 SQLite 专有），PG 模式守卫拒绝',
         'removal_phase': 'P2/M3：改走 db fixture / make_ds 后移除',
         'owner': 'test-infra',

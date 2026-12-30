@@ -9,13 +9,12 @@
 
 import os
 import sys
-import tempfile
 import pytest
 
 _PROJECT_ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))))
 sys.path.insert(0, _PROJECT_ROOT)
 
-from meta.core.sql_adapters import SQLiteAdapter
+from meta.tests.test_db_support import new_compat_conn
 from meta.services.notification_inbox_service import NotificationInboxService
 from meta.services.change_event_dispatcher import ChangeEventDispatcher
 
@@ -29,7 +28,7 @@ _MIGRATION_SQL = os.path.join(
 
 _CHANGE_EVENTS_DDL = """
     CREATE TABLE IF NOT EXISTS change_events (
-        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        id INTEGER PRIMARY KEY,
         object_type TEXT NOT NULL,
         object_id INTEGER NOT NULL,
         event_type TEXT NOT NULL,
@@ -51,7 +50,7 @@ _CHANGE_EVENTS_DDL = """
 
 _CHANGE_SUBSCRIPTIONS_DDL = """
     CREATE TABLE IF NOT EXISTS change_subscriptions (
-        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        id INTEGER PRIMARY KEY,
         user_id INTEGER,
         object_type TEXT NOT NULL,
         event_types TEXT,
@@ -76,11 +75,13 @@ def _execute_sql_file(adapter, path):
             adapter.execute(sql)
 
 
+@pytest.fixture(autouse=True)
+def _relax_tenant_guard(monkeypatch):
+    monkeypatch.delenv('TENANT_GUARD_STRICT', raising=False)
+
+
 def _make_ds():
-    db_file = tempfile.NamedTemporaryFile(suffix='.db', delete=False)
-    db_file.close()
-    adapter = SQLiteAdapter()
-    adapter.connect(path=db_file.name)
+    adapter = new_compat_conn('message_center_inbox.db')
     adapter.execute(_CHANGE_EVENTS_DDL)
     adapter.execute(_CHANGE_SUBSCRIPTIONS_DDL)
     _execute_sql_file(adapter, _MIGRATION_SQL)
@@ -93,18 +94,13 @@ def _make_ds():
         'created_at': '2026-11-14T10:00:00',
     })
     adapter.commit()
-    return adapter, db_file.name
+    return adapter, None
 
 
 def _cleanup(ds, db_path):
-    """先释放连接池再删文件，否则 Windows 上 WinError 32。"""
     try:
-        ds.disconnect()
+        ds.close()
     except Exception:
-        pass
-    try:
-        os.unlink(db_path)
-    except OSError:
         pass
 
 

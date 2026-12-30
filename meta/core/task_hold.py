@@ -427,7 +427,7 @@ def _hold_event_rows(data_source, *, task_id: Optional[str] = None,
         where.append("e.task_id = ?")
         params.append(task_id)
     sql += " WHERE " + " AND ".join(where)
-    sql += " ORDER BY e.occurred_at ASC, e.rowid ASC"
+    sql += " ORDER BY e.occurred_at ASC"
     return data_source.execute(sql, tuple(params)).fetchall()
 
 
@@ -436,15 +436,21 @@ def active_hold_modes(data_source, task_id: str) -> Dict[str, str]:
 
     缺失 `mode` 的历史事件按 `record` 处理（P1 前写入的 hold 不阻断执行）。
     """
+    counts: Dict[str, int] = {}
     modes: Dict[str, str] = {}
     for _tid, event_type, code, mode, _actor, _reason, _at in \
             _hold_event_rows(data_source, task_id=str(task_id)):
         if not code:
             continue
+        code = str(code)
         if event_type == "hold":
-            modes[str(code)] = str(mode or HOLD_MODE_RECORD)
+            counts[code] = counts.get(code, 0) + 1
+            modes[code] = str(mode or HOLD_MODE_RECORD)
         else:
-            modes.pop(str(code), None)
+            counts[code] = counts.get(code, 0) - 1
+            if counts[code] <= 0:
+                counts.pop(code, None)
+                modes.pop(code, None)
     return modes
 
 
@@ -462,6 +468,7 @@ def active_hold_details(data_source, *, task_id: Optional[str] = None,
     Returns:
         [{task_id, hold_code, mode, actor, reason, since}, ...]
     """
+    counts: Dict[Tuple[str, str], int] = {}
     active: Dict[Tuple[str, str], Dict[str, Any]] = {}
     for tid, event_type, code, mode, actor, reason, occurred in \
             _hold_event_rows(data_source, task_id=task_id, run_id=run_id):
@@ -469,6 +476,7 @@ def active_hold_details(data_source, *, task_id: Optional[str] = None,
             continue
         key = (str(tid), str(code))
         if event_type == "hold":
+            counts[key] = counts.get(key, 0) + 1
             active[key] = {
                 "task_id": str(tid),
                 "hold_code": str(code),
@@ -478,7 +486,10 @@ def active_hold_details(data_source, *, task_id: Optional[str] = None,
                 "since": occurred,
             }
         else:
-            active.pop(key, None)
+            counts[key] = counts.get(key, 0) - 1
+            if counts[key] <= 0:
+                counts.pop(key, None)
+                active.pop(key, None)
     return sorted(active.values(), key=lambda d: (d["task_id"], d["hold_code"]))
 
 

@@ -13,9 +13,6 @@ from __future__ import annotations
 
 import pytest
 
-from meta.core.datasource import (
-    _clear_data_source_cache_for_testing, get_data_source,
-)
 from meta.core.doc_flow_metrics import (
     DocFlowMetricsError, list_metric_specs, load_metric_config, query_metrics,
     validate_metric_config,
@@ -25,6 +22,7 @@ from meta.core.doc_flow_preview import (
 )
 from meta.core.doc_flow_schema import ensure_doc_flow_edge_tables
 from meta.services.doc_flow_service import DocFlowService, DocFlowServiceError
+from meta.tests.test_db_support import new_compat_conn
 
 pytestmark = pytest.mark.unit
 
@@ -34,14 +32,11 @@ _SOURCE_BO = "df_metrics_source"
 
 @pytest.fixture
 def ds(tmp_path, monkeypatch):
-    monkeypatch.setenv("SQLITE_DB_DIR", str(tmp_path / "db"))
-    _clear_data_source_cache_for_testing()
-    data_source = get_data_source(
-        "sqlite", database=str(tmp_path / "doc_flow_metrics.db"))
+    monkeypatch.delenv("TENANT_GUARD_STRICT", raising=False)
+    data_source = new_compat_conn('doc_flow_metrics.db')
     ensure_doc_flow_edge_tables(data_source)
     yield data_source
-    data_source.disconnect()
-    _clear_data_source_cache_for_testing()
+    data_source.close()
 
 
 def _insert_edge(ds, *, edge_id, source_id="1", source_item="",
@@ -243,7 +238,7 @@ def test_metrics_batch_single_sql_and_zero_writes(ds):
     assert [item["used"] for item in result["items"]] == [
         pytest.approx(2.0), pytest.approx(4.0), pytest.approx(6.0),
     ]
-    assert len(recorder.calls) <= 2  # PRAGMA table_info + 1 条聚合 SQL
+    assert len(recorder.calls) <= 2  # 表字段探测 + 1 条聚合 SQL
     for sql in recorder.calls:
         upper = sql.upper()
         assert "INSERT" not in upper
@@ -526,7 +521,8 @@ def test_collab_edge_excluded_from_all_quantity_metrics(ds):
     _insert_edge(ds, edge_id="c1", source_id="1", quantity=99.0,
                  edge_kind="collab", rule_id="collab.link", target_id="T9")
     after = {m: _query(ds, m, subject, base_qty=10.0) for m in metrics}
-    assert after == before
+    assert {m: {k: v for k, v in after[m].items() if k != "as_of"} for m in metrics} == \
+        {m: {k: v for k, v in before[m].items() if k != "as_of"} for m in metrics}
     breakdown_kinds = {
         b.get("edge_kind") for b in after["consumed"].get("breakdowns") or []}
     assert "collab" not in breakdown_kinds

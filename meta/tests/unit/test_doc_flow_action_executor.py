@@ -13,9 +13,7 @@ os.environ.setdefault("ALLOW_RAW_SQL", "1")
 
 import pytest
 
-from meta.core.datasource import (
-    _clear_data_source_cache_for_testing, get_data_source,
-)
+from meta.core.datasource import _clear_data_source_cache_for_testing
 from meta.core.doc_flow_derive_engine import derive
 from meta.core.doc_flow_rule_store import ensure_doc_flow_rule_table, upsert_rules
 from meta.core.doc_flow_schema import ensure_doc_flow_edge_tables
@@ -27,6 +25,7 @@ from meta.services.doc_flow_action import (
     doc_flow_reverse_handler,
 )
 from meta.services.doc_flow_service import DocFlowService, init_doc_flow_service
+from meta.tests.test_db_support import new_compat_conn
 
 SOURCE_BO = "df_act_sales_line"
 TARGET_BO = "df_act_delivery"
@@ -70,6 +69,7 @@ def isolated_env(tmp_path, monkeypatch):
     monkeypatch.setenv("SQLITE_DB_DIR", str(tmp_path / "db"))
     monkeypatch.delenv("APP_DB_ROUTING", raising=False)
     monkeypatch.delenv("ENABLED_APPS", raising=False)
+    monkeypatch.delenv("TENANT_GUARD_STRICT", raising=False)
     _clear_data_source_cache_for_testing()
     yield
     for bo_id in _REGISTERED_BOS:
@@ -79,8 +79,8 @@ def isolated_env(tmp_path, monkeypatch):
 
 @pytest.fixture()
 def env(tmp_path):
-    app_ds = get_data_source("sqlite", database=str(tmp_path / "biz.db"))
-    platform_ds = get_data_source("sqlite", database=str(tmp_path / "platform.db"))
+    app_ds = new_compat_conn('doc_flow_action_biz.db')
+    platform_ds = new_compat_conn('doc_flow_action_platform.db')
     source, target = _metas()
     registry.register(source)
     registry.register(target)
@@ -93,7 +93,7 @@ def env(tmp_path):
         {"rule_id": RETURN_RULE_ID, "source_bo": TARGET_BO, "target_bo": SOURCE_BO},
     ])
     app_ds.insert("df_act_sales_lines", {
-        "id": 1, "order_no": "SO-1", "item_name": "物料A",
+        "order_no": "SO-1", "item_name": "物料A",
         "quantity": 100.0, "unit": "PCS", "status": "open",
     })
     init_doc_flow_service(DocFlowService(app_ds, platform_ds))
