@@ -7,18 +7,23 @@
 
 运行: python d:\\filework\\test.py --file meta/tests/api/test_crm_permissions.py
 """
-# ALLOW_SQLITE_SYNTAX: 数据权限条件模板用内存 sqlite3 自建最小表验证（已登记 SQLITE_ONLY_TESTS）
+# ALLOW_SQLITE_SYNTAX: 数据权限条件模板最小表 DDL 经 new_compat_conn 翻译到 PG，双后端已验证
 import os
 
 os.environ.setdefault('ALLOW_RAW_SQL', '1')
 
-import sqlite3
-
 import pytest
 
 from meta.services.condition_permission_service import ConditionPermissionService
+from meta.tests.test_db_support import new_compat_conn
 
 pytestmark = pytest.mark.unit
+
+
+@pytest.fixture(autouse=True)
+def _relax_tenant_guard(monkeypatch):
+    monkeypatch.delenv('TENANT_GUARD_STRICT', raising=False)
+    monkeypatch.delenv('TENANT_REQUIRE_CONTEXT', raising=False)
 
 
 class _DS:
@@ -38,7 +43,7 @@ class _DS:
 
 def _build_db():
     """销售组织 10(总部) ├─ 11(华东) ； 20(华南，平级)。"""
-    conn = sqlite3.connect(':memory:')
+    conn = new_compat_conn('crm_permissions.db')
     conn.executescript('''
         CREATE TABLE users (
             id INTEGER PRIMARY KEY,
@@ -52,14 +57,14 @@ def _build_db():
             parent_id INTEGER
         );
         CREATE TABLE employee_data_scopes (
-            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            id INTEGER PRIMARY KEY,
             code TEXT UNIQUE,
             name TEXT,
             condition_template TEXT,
             status TEXT DEFAULT 'active'
         );
         CREATE TABLE crm_leads (
-            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            id INTEGER PRIMARY KEY,
             lead_no TEXT,
             name TEXT,
             owner_user_id INTEGER,

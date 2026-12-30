@@ -2114,3 +2114,14 @@
   - `meta/tests/service/collab/test_collab_source_uid.py`（整文件 1 条）：`adapter` 改 `new_compat_conn`，清租户严格模式。
 - **共享兼容层修复（`meta/tests/test_db_support.py`）**：PG `PRAGMA table_info` 翻译与 `_pg_column_types` 元数据查询改为内联安全表名、去掉绑定参数，避免 `_coerce_pg_params` 递归刷新 schema metadata 导致超时；`_rewrite_pg_bool_sql` 仅在 SQL 命中空串/0-1 比较时才懒加载日期/布尔列名。
 - **验证**：SQLite 6 文件 48P（6+6+12+8+11+5，masterdata 只跑本批 5 条 guard）；PG 6 文件 44P+4S/0F（inspection 6P、omni 5P+1S、member_growth 12P、collab 8P、cs 8P+3S、masterdata 5P guard）；`gen_backend_manifests.py --check` ok；`lint_tests.py --changed HEAD --fail-on medium --sqlite-patterns` high=0/medium=0/low=3。
+
+### P2 批 140 批次记录（2026-12-30，SQLite-only 债回收 · 夹具后端中性化 7 文件，净回收 7 条）
+
+- **回收范围（整文件 7 条，`SQLITE_ONLY_TESTS` 1729 → 1722，累计 732；`ready_test_files` +1 登记 `test_crm_permissions.py`）**：
+  - `meta/tests/api/test_crm_permissions.py`（整文件 1 条）：内存 sqlite3 改 `new_compat_conn` + 清租户严格模式；
+  - `meta/tests/service/automation/test_automation_task_service.py`（整文件 1 条）：`get_data_source('sqlite')` 改 `new_compat_conn` + 清租户严格模式 + `INSTANCE_CODE`；
+  - `meta/tests/service/alert/test_alert_event_service.py`（整文件 1 条）：sqlite3 连接改 `new_compat_conn`；`alert_event_fixture.seed_alert_profile` 的 `INSERT OR REPLACE` 改先删后插（SQLite/PG 等价）；
+  - `meta/tests/omni/test_omni_after_sale_service.py`（整文件 1 条）：夹具复用 `build_omni_conn` 的 PG 兼容连接，清租户严格模式，局部 DDL 去 `AUTOINCREMENT`；
+  - `meta/tests/service/test_crm_lead_service.py` / `test_activity_service.py` / `test_crm_opportunity_service.py`（整文件 3 条）：`shared/crm_p0_support.new_connection` 改 `new_compat_conn` + 清租户严格模式；PG 快照暂缺 CRM 表，测试夹具显式按 SQLite 快照 DDL 经兼容连接翻译建表（后续 PG 快照补齐后移除）；
+  - 尝试 `meta/tests/omni/test_omni_after_sale_p0.py`（1 条）：其夹具依赖 v669 SQLite 触发器（`RAISE(ABORT)`）验证 append-only，PG 无等价迁移，已回退改动并保留登记。
+- **验证**：SQLite 7 文件 78P/0F（2+16+25+9+9+8+9）；PG 7 文件 78P/0F（同分布）；`gen_backend_manifests.py --check` ok；`lint_tests.py --changed HEAD --fail-on medium --sqlite-patterns` high=0/medium=0/low=4。

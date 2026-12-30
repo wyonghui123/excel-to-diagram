@@ -12,15 +12,22 @@
 
 import pytest
 
-from meta.core.datasource import get_data_source
 from meta.services.automation_task_service import (
     AutomationTaskError,
     AutomationTaskService,
 )
+from meta.tests.test_db_support import new_compat_conn
+
+
+@pytest.fixture(autouse=True)
+def _relax_tenant_guard(monkeypatch):
+    monkeypatch.delenv('TENANT_GUARD_STRICT', raising=False)
+    monkeypatch.delenv('TENANT_REQUIRE_CONTEXT', raising=False)
+    monkeypatch.setenv('INSTANCE_CODE', 'SZ01')
 
 DDL = (
     """CREATE TABLE number_sequences (
-        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        id INTEGER PRIMARY KEY,
         code VARCHAR(64) NOT NULL,
         name VARCHAR(128),
         pattern VARCHAR(128),
@@ -30,7 +37,7 @@ DDL = (
         scope_fields TEXT
     )""",
     """CREATE TABLE automation_tasks (
-        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        id INTEGER PRIMARY KEY,
         task_no VARCHAR(32) NOT NULL,
         task_type VARCHAR(20) NOT NULL,
         equipment_id INTEGER,
@@ -53,7 +60,7 @@ DDL = (
         uid VARCHAR(40)
     )""",
     """CREATE TABLE device_events (
-        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        id INTEGER PRIMARY KEY,
         event_id VARCHAR(64) NOT NULL,
         connection_id INTEGER NOT NULL,
         mapping_id INTEGER,
@@ -83,13 +90,15 @@ SEQUENCE = {
 
 
 @pytest.fixture()
-def ds(tmp_path):
-    source = get_data_source('sqlite', database=str(tmp_path / 'task.db'))
-    for ddl in DDL:
-        source.execute(ddl)
+def ds():
+    source = new_compat_conn('automation_task.db')
+    source.execute(DDL[0])
+    source.execute(DDL[1])
+    source.execute(DDL[2])
     source.insert('number_sequences', dict(SEQUENCE))
     source.commit()
     yield source
+    source.close()
 
 
 def _service(ds):

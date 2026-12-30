@@ -4,22 +4,26 @@
 fixture 精简库：v694.migrate_conn 建两表 + alert_type_profiles 24 种子 +
 event_outbox / audit_logs 最小 DDL（hcm_p1_flow_fixture 同构）。
 """
-import sqlite3
-
 import pytest
 
 from meta.core.alert_type_profile import alert_type_label
 from meta.services import alert_event_service as svc
 from meta.services.alert_event_read_model import legacy_task_projection, worklist
 from meta.tests.factories import alert_event_fixture as fixture
+from meta.tests.test_db_support import new_compat_conn
 
 pytestmark = pytest.mark.unit
 
 
+@pytest.fixture(autouse=True)
+def _relax_tenant_guard(monkeypatch):
+    monkeypatch.delenv('TENANT_GUARD_STRICT', raising=False)
+    monkeypatch.delenv('TENANT_REQUIRE_CONTEXT', raising=False)
+
+
 @pytest.fixture()
-def ds(tmp_path):
-    conn = sqlite3.connect(str(tmp_path / 'alert_svc.db'))
-    conn.row_factory = sqlite3.Row
+def ds():
+    conn = new_compat_conn('alert_svc.db')
     fixture.create_alert_schema(conn)
     yield conn
     conn.close()

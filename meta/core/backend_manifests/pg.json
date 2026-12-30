@@ -215,6 +215,12 @@
       "removal_phase": "Phase 5（SQLite 退役后清单随后端收敛）"
     },
     {
+      "path": "meta/tests/api/test_crm_permissions.py",
+      "reason": "PG 就绪测试文件（可在 PG/SQLite 双后端运行）",
+      "owner": "test-infra",
+      "removal_phase": "Phase 5（SQLite 退役后清单随后端收敛）"
+    },
+    {
       "path": "meta/tests/api/test_data_permission_api.py",
       "reason": "PG 就绪测试文件（可在 PG/SQLite 双后端运行）",
       "owner": "test-infra",
@@ -10645,12 +10651,6 @@
       "removal_phase": "P2/M3：改走 db fixture / make_ds 后移除"
     },
     {
-      "test": "meta/tests/api/test_crm_permissions.py",
-      "reason": "整文件以 sqlite3.connect(\":memory:\") 自建 users/employee_data_scopes 表验证 CRM 数据权限条件模板（SQLite 专有夹具）",
-      "owner": "test-infra",
-      "removal_phase": "P2/M3：改走 db fixture / make_ds 后移除"
-    },
-    {
       "test": "meta/tests/api/test_device_ingest_api.py",
       "reason": "整文件以 get_data_source(\"sqlite\", database=tmp_path) 自建 DDL/种子验证设备事件接入端点（SQLite 专有夹具；PG 终验 13E：禁止 SQLiteAdapter 回退）",
       "owner": "test-infra",
@@ -13610,15 +13610,9 @@
     },
     {
       "test": "meta/tests/omni/test_omni_after_sale_p0.py",
-      "reason": "整文件以 sqlite3.connect(':memory:') 手写 DDL 验证全渠道售后 P0 链路（测试写法 SQLite 专有）",
+      "reason": "夹具依赖 v669 SQLite 触发器（RAISE(ABORT)）验证 append-only 约束，PG 无等价迁移实现；整文件保留 SQLite-only",
       "owner": "test-infra",
-      "removal_phase": "P2/M3：改走 db fixture / make_ds 后移除"
-    },
-    {
-      "test": "meta/tests/omni/test_omni_after_sale_service.py",
-      "reason": "整文件以 omni_fixtures.build_omni_conn 手写 SQLite DDL（AUTOINCREMENT 建表）验证售后服务流程（SQLite 专有夹具）",
-      "owner": "test-infra",
-      "removal_phase": "P2/M3：改走 db fixture / make_ds 后移除"
+      "removal_phase": "v669 触发器 PG 等价迁移落地后移除"
     },
     {
       "test": "meta/tests/omni/test_omni_cs_case_metadata.py::test_close_code_dictionary_extensible_without_code_change",
@@ -13785,12 +13779,6 @@
     {
       "test": "meta/tests/service/2026/test_2026_08_28_schema_rename_migration.py::test_rename_user_groups_to_orgs",
       "reason": "用例夹具自建 sqlite3 连接/SQLiteAdapter（teardown 阶段，测试写法 SQLite 专有），PG 模式守卫拒绝",
-      "owner": "test-infra",
-      "removal_phase": "P2/M3：改走 db fixture / make_ds 后移除"
-    },
-    {
-      "test": "meta/tests/service/alert/test_alert_event_service.py",
-      "reason": "整文件以 sqlite3.connect + alert_event_fixture 手写 SQLite 表结构验证 AlertEventService（SQLite 专有夹具；? 占位符直查）",
       "owner": "test-infra",
       "removal_phase": "P2/M3：改走 db fixture / make_ds 后移除"
     },
@@ -14309,12 +14297,6 @@
       "reason": "用例夹具自建 sqlite3 连接/SQLiteAdapter（setup/teardown 阶段，测试写法 SQLite 专有），PG 模式守卫拒绝",
       "owner": "test-infra",
       "removal_phase": "P2/M3：改走 db fixture / make_ds 后移除"
-    },
-    {
-      "test": "meta/tests/service/automation/test_automation_task_service.py",
-      "reason": "整文件以 get_data_source('sqlite') 副本库验证自动化任务服务（SQLite 专有数据源夹具）",
-      "owner": "test-infra",
-      "removal_phase": "P2/M3：改用 db fixture 后移除"
     },
     {
       "test": "meta/tests/service/batches/test_batches.py::test_batch_unique_and_check_constraints_real",
@@ -19573,28 +19555,10 @@
       "removal_phase": "P2/M3：改走 db fixture / make_ds 后移除"
     },
     {
-      "test": "meta/tests/service/test_activity_service.py",
-      "reason": "整文件以 crm_p0_support.new_connection（sqlite3 :memory: + shared.schema_subset）验证 CRM 活动服务（SQLite 专有夹具；PG 终验 E：禁止驱动直连 + PG schema 生成物缺 CRM 表）",
-      "owner": "test-infra",
-      "removal_phase": "P2/M3：改走 db fixture / make_ds 后移除"
-    },
-    {
       "test": "meta/tests/service/test_crm_chain_guards.py",
       "reason": "整文件经 crm_p0_support 以 sqlite3.connect(\":memory:\") 自建表验证 CRM 上下游与金额链守卫（SQLite 专有夹具）",
       "owner": "test-infra",
       "removal_phase": "P2/M3：crm_p0_support 改走 db fixture / make_ds 后移除"
-    },
-    {
-      "test": "meta/tests/service/test_crm_lead_service.py",
-      "reason": "整文件以 crm_p0_support.new_connection（sqlite3 :memory: + shared.schema_subset）验证线索转化服务（SQLite 专有夹具；PG 终验 E：禁止驱动直连 + PG schema 生成物缺 CRM 表）",
-      "owner": "test-infra",
-      "removal_phase": "P2/M3：改走 db fixture / make_ds 后移除"
-    },
-    {
-      "test": "meta/tests/service/test_crm_opportunity_service.py",
-      "reason": "整文件以 crm_p0_support.new_connection（sqlite3 :memory: + shared.schema_subset）验证商机服务（SQLite 专有夹具；PG 终验 E：禁止驱动直连 + PG schema 生成物缺 CRM 表）",
-      "owner": "test-infra",
-      "removal_phase": "P2/M3：改走 db fixture / make_ds 后移除"
     },
     {
       "test": "meta/tests/service/test_crm_p0_metadata.py",

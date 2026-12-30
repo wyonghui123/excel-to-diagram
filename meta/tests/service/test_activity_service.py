@@ -30,6 +30,12 @@ from meta.tests.shared.crm_p0_support import (  # noqa: E402
 )
 
 
+@pytest.fixture(autouse=True)
+def _relax_tenant_guard(monkeypatch):
+    monkeypatch.delenv('TENANT_GUARD_STRICT', raising=False)
+    monkeypatch.delenv('TENANT_REQUIRE_CONTEXT', raising=False)
+
+
 @pytest.fixture()
 def env():
     conn = new_connection()

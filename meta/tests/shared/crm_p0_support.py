@@ -10,6 +10,7 @@ import sqlite3
 os.environ.setdefault('ALLOW_RAW_SQL', '1')
 
 from meta.tests.shared import schema_subset  # noqa: E402
+from meta.tests.test_db_support import new_compat_conn  # noqa: E402
 
 TABLES = (
     'parties',
@@ -98,11 +99,11 @@ class SqliteDS:
 
 
 def new_connection():
-    conn = sqlite3.connect(':memory:', isolation_level=None)
-    conn.row_factory = sqlite3.Row
-    schema_subset.create_tables(conn, TABLES)
+    conn = new_compat_conn('crm_p0.db')
+    # PG 快照暂缺 CRM 表，显式按 SQLite 快照 DDL 建表，由兼容连接翻译到 PG。
+    schema_subset.create_tables(conn, TABLES, backend='sqlite')
     # B1：准入通过会写入资格结论投影（supplier_qualification）
-    schema_subset.create_tables(conn, ['supplier_qualification'])
+    schema_subset.create_tables(conn, ['supplier_qualification'], backend='sqlite')
     for code, pattern in SEQUENCES:
         conn.execute(
             'INSERT INTO number_sequences '

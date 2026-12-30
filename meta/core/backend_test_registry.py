@@ -1946,6 +1946,8 @@ TEST_READY_FILES: Mapping[str, Tuple[str, ...]] = MappingProxyType({
         'meta/tests/unit/test_amount_types.py',
         # [P2 批 139] 会员成长接线夹具后端中性化（new_compat_conn 双后端验证）。
         'meta/tests/omni/test_member_growth_wiring.py',
+        # [P2 批 140] CRM 数据权限内存夹具改 new_compat_conn 双后端验证。
+        'meta/tests/api/test_crm_permissions.py',
     ),
 
     BACKEND_SQLITE: (),
@@ -12448,12 +12450,7 @@ SQLITE_ONLY_TESTS: Tuple[Dict[str, str], ...] = (
         'removal_phase': 'P2/M3：改用 db fixture 后移除',
         'owner': 'test-infra',
     },
-    {
-        'test': 'meta/tests/service/automation/test_automation_task_service.py',
-        'reason': "整文件以 get_data_source('sqlite') 副本库验证自动化任务服务（SQLite 专有数据源夹具）",
-        'removal_phase': 'P2/M3：改用 db fixture 后移除',
-        'owner': 'test-infra',
-    },
+
     {
         'test': 'meta/tests/service/app/test_app_table_name_collision_probe.py',
         'reason': "整文件以 get_data_source('sqlite') 副本库验证应用表名冲突探测（SQLite 专有数据源夹具）",
@@ -12485,12 +12482,7 @@ SQLITE_ONLY_TESTS: Tuple[Dict[str, str], ...] = (
         'removal_phase': 'P2/M3：改用 db fixture 后移除',
         'owner': 'test-infra',
     },
-    {
-        'test': 'meta/tests/omni/test_omni_after_sale_p0.py',
-        'reason': "整文件以 sqlite3.connect(':memory:') 手写 DDL 验证全渠道售后 P0 链路（测试写法 SQLite 专有）",
-        'removal_phase': 'P2/M3：改走 db fixture / make_ds 后移除',
-        'owner': 'test-infra',
-    },
+
     {
         'test': 'meta/tests/performance/test_concurrent_load.py',
         'reason': "整文件以 copy_sqlite_file 复制模板库 + get_data_source('sqlite') 做并发读压测（SQLite 文件模板夹具）",
@@ -12607,19 +12599,9 @@ SQLITE_ONLY_TESTS: Tuple[Dict[str, str], ...] = (
         'removal_phase': 'P2/M3：迁移验证改走 provider 双后端后移除',
         'owner': 'test-infra',
     },
-    {
-        'test': 'meta/tests/service/alert/test_alert_event_service.py',
-        'reason': '整文件以 sqlite3.connect + alert_event_fixture 手写 SQLite 表结构验证 AlertEventService（SQLite 专有夹具；? 占位符直查）',
-        'removal_phase': 'P2/M3：改走 db fixture / make_ds 后移除',
-        'owner': 'test-infra',
-    },
+
     # ---- P2 第一百零七批（2026-12-26）：sqlite_pattern 池 SQLite 基线全绿候选整文件登记（1 条）----
-    {
-        'test': 'meta/tests/omni/test_omni_after_sale_service.py',
-        'reason': '整文件以 omni_fixtures.build_omni_conn 手写 SQLite DDL（AUTOINCREMENT 建表）验证售后服务流程（SQLite 专有夹具）',
-        'removal_phase': 'P2/M3：改走 db fixture / make_ds 后移除',
-        'owner': 'test-infra',
-    },
+
     # ---- P2 第一百一十批（2026-12-27）：sqlite_pattern 池超时 6 文件复判，SQLite 基线全绿 + SQLite 文件路径契约（1 条）----
     {
         'test': 'meta/tests/service/health/test_health_apps_visibility_20260925.py',
@@ -12651,12 +12633,7 @@ SQLITE_ONLY_TESTS: Tuple[Dict[str, str], ...] = (
         'owner': 'test-infra',
     },
     # ---- CRM P0 移植（2026-12-27）：整文件以 sqlite3 :memory: 自建最小表结构验证（4 条）----
-    {
-        'test': 'meta/tests/api/test_crm_permissions.py',
-        'reason': '整文件以 sqlite3.connect(":memory:") 自建 users/employee_data_scopes 表验证 CRM 数据权限条件模板（SQLite 专有夹具）',
-        'removal_phase': 'P2/M3：改走 db fixture / make_ds 后移除',
-        'owner': 'test-infra',
-    },
+
     {
         'test': 'meta/tests/service/test_crm_p0_metadata.py',
         'reason': '整文件以 sqlite3.connect(":memory:") 自建 contacts 表验证唯一索引/外键约束（SQLite 专有夹具）',
@@ -12817,6 +12794,12 @@ SQLITE_ONLY_TESTS: Tuple[Dict[str, str], ...] = (
         'removal_phase': 'P2/M3：审计 object_id 语义在 PG 落库补齐后移除',
         'owner': 'test-infra',
     },
+    {
+        'test': 'meta/tests/omni/test_omni_after_sale_p0.py',
+        'reason': '夹具依赖 v669 SQLite 触发器（RAISE(ABORT)）验证 append-only 约束，PG 无等价迁移实现；整文件保留 SQLite-only',
+        'removal_phase': 'v669 触发器 PG 等价迁移落地后移除',
+        'owner': 'test-infra',
+    },
     # ---- P2 第一百一十七批（2026-12-28，待办池复判）：种子/类型域玩具表补新列后转绿，整文件 SQLite 专有夹具（4 条）----
     {
         'test': 'meta/tests/service/seed/test_seed_approval.py',
@@ -12876,18 +12859,8 @@ SQLITE_ONLY_TESTS: Tuple[Dict[str, str], ...] = (
         'removal_phase': 'P2/M3：改走 db fixture / make_ds 后移除',
         'owner': 'test-infra',
     },
-    {
-        'test': 'meta/tests/service/test_activity_service.py',
-        'reason': '整文件以 crm_p0_support.new_connection（sqlite3 :memory: + shared.schema_subset）验证 CRM 活动服务（SQLite 专有夹具；PG 终验 E：禁止驱动直连 + PG schema 生成物缺 CRM 表）',
-        'removal_phase': 'P2/M3：改走 db fixture / make_ds 后移除',
-        'owner': 'test-infra',
-    },
-    {
-        'test': 'meta/tests/service/test_crm_lead_service.py',
-        'reason': '整文件以 crm_p0_support.new_connection（sqlite3 :memory: + shared.schema_subset）验证线索转化服务（SQLite 专有夹具；PG 终验 E：禁止驱动直连 + PG schema 生成物缺 CRM 表）',
-        'removal_phase': 'P2/M3：改走 db fixture / make_ds 后移除',
-        'owner': 'test-infra',
-    },
+
+
     {
         'test': 'meta/tests/service/test_vendor_default_site_guard.py',
         'reason': '整文件以 crm_p0_support.new_connection / subcontract_fixtures（sqlite3 :memory: + shared.schema_subset）验证默认地点守卫、v711 视图边界与委外读路径（SQLite 专有夹具）',
@@ -12906,12 +12879,7 @@ SQLITE_ONLY_TESTS: Tuple[Dict[str, str], ...] = (
         'removal_phase': 'P2/M3：改走 db fixture / make_ds 后移除',
         'owner': 'test-infra',
     },
-    {
-        'test': 'meta/tests/service/test_crm_opportunity_service.py',
-        'reason': '整文件以 crm_p0_support.new_connection（sqlite3 :memory: + shared.schema_subset）验证商机服务（SQLite 专有夹具；PG 终验 E：禁止驱动直连 + PG schema 生成物缺 CRM 表）',
-        'removal_phase': 'P2/M3：改走 db fixture / make_ds 后移除',
-        'owner': 'test-infra',
-    },
+
     # ---- P2 第一百二十批（2026-12-28，PG 适配）：待办池复判，SQLite 基线全绿但整文件开 SQLite app 库（1 条）----
     {
         'test': 'meta/tests/service/app/test_app_db_routing.py',

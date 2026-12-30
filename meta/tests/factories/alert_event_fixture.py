@@ -66,9 +66,12 @@ def seed_alert_profile(conn: sqlite3.Connection, alert_type: str,
                        action_required: int = 1,
                        assignee_role: str = 'channel_ops',
                        task_priority: str = 'P1') -> None:
-    """覆盖式写入一条 profile（INSERT OR REPLACE）。"""
+    """覆盖式写入一条 profile（先删后插，SQLite/PG 等价）。"""
     conn.execute(
-        'INSERT OR REPLACE INTO alert_type_profiles '
+        'DELETE FROM alert_type_profiles WHERE alert_type = ?',
+        [alert_type])
+    conn.execute(
+        'INSERT INTO alert_type_profiles '
         '(alert_type, severity, is_action_required, assignee_role, '
         'task_priority, is_enabled) VALUES (?, ?, ?, ?, ?, ?)',
         [alert_type, severity, action_required, assignee_role,

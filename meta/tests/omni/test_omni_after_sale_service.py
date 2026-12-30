@@ -17,13 +17,20 @@ from meta.services.omni_common import OmniError, dumps_json
 from meta.tests.inventory_test_doubles import ITEM_ID, LOCATION_ID, ORG_ID, UOM_ID
 from meta.tests.omni.omni_fixtures import add_rule, build_omni_conn
 
+
+@pytest.fixture(autouse=True)
+def _relax_tenant_guard(monkeypatch):
+    monkeypatch.delenv('TENANT_GUARD_STRICT', raising=False)
+    monkeypatch.delenv('TENANT_REQUIRE_CONTEXT', raising=False)
+
+
 MOMENT = '2026-12-16 10:00:00'
 _ACTIVE_DS = None
 _DOC_SEQ = {'n': 0}
 
 EXTRA2_DDL = """
 CREATE TABLE IF NOT EXISTS case_types (
-    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    id INTEGER PRIMARY KEY,
     code TEXT NOT NULL,
     name TEXT NOT NULL,
     domain TEXT,
@@ -46,7 +53,7 @@ CREATE TABLE IF NOT EXISTS case_types (
     uid TEXT
 );
 CREATE TABLE IF NOT EXISTS cases (
-    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    id INTEGER PRIMARY KEY,
     case_no TEXT NOT NULL,
     case_type_id INTEGER,
     case_type_code TEXT,
@@ -109,7 +116,7 @@ CREATE TABLE IF NOT EXISTS type_definitions (
     status TEXT DEFAULT 'active'
 );
 CREATE TABLE IF NOT EXISTS sales_orders (
-    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    id INTEGER PRIMARY KEY,
     order_no TEXT,
     document_type_id INTEGER,
     order_date TEXT,
@@ -143,7 +150,7 @@ CREATE TABLE IF NOT EXISTS sales_orders (
     tenant_id INTEGER DEFAULT 1
 );
 CREATE TABLE IF NOT EXISTS sales_order_lines (
-    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    id INTEGER PRIMARY KEY,
     order_id INTEGER NOT NULL,
     line_no INTEGER,
     line_type_id INTEGER,
@@ -176,7 +183,7 @@ CREATE TABLE IF NOT EXISTS sales_order_lines (
     tenant_id INTEGER DEFAULT 1
 );
 CREATE TABLE IF NOT EXISTS case_lines (
-    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    id INTEGER PRIMARY KEY,
     tenant_id INTEGER DEFAULT 1,
     case_id INTEGER,
     line_no INTEGER,
@@ -201,7 +208,7 @@ CREATE TABLE IF NOT EXISTS case_lines (
     updated_by TEXT
 );
 CREATE TABLE IF NOT EXISTS case_links (
-    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    id INTEGER PRIMARY KEY,
     tenant_id INTEGER DEFAULT 1,
     case_id INTEGER,
     relation TEXT,
@@ -214,7 +221,7 @@ CREATE TABLE IF NOT EXISTS case_links (
     updated_by TEXT
 );
 CREATE TABLE IF NOT EXISTS holds (
-    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    id INTEGER PRIMARY KEY,
     tenant_id INTEGER DEFAULT 1,
     object_type TEXT,
     record_id TEXT,
@@ -239,7 +246,7 @@ CREATE TABLE IF NOT EXISTS task_idempotency (
     completed_at DATETIME
 );
 CREATE TABLE IF NOT EXISTS sales_order_schedules (
-    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    id INTEGER PRIMARY KEY,
     tenant_id INTEGER DEFAULT 1,
     order_id INTEGER,
     line_id INTEGER,
@@ -255,7 +262,7 @@ CREATE TABLE IF NOT EXISTS sales_order_schedules (
     updated_by TEXT
 );
 CREATE TABLE IF NOT EXISTS store_profiles (
-    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    id INTEGER PRIMARY KEY,
     tenant_id INTEGER DEFAULT 1,
     location_id INTEGER,
     store_id INTEGER,
@@ -304,7 +311,7 @@ CREATE TABLE IF NOT EXISTS store_shifts (
     updated_at DATETIME
 );
 CREATE TABLE IF NOT EXISTS deliveries (
-    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    id INTEGER PRIMARY KEY,
     tenant_id INTEGER DEFAULT 1,
     delivery_no TEXT,
     doc_type TEXT,
@@ -324,7 +331,7 @@ CREATE TABLE IF NOT EXISTS deliveries (
     updated_at DATETIME
 );
 CREATE TABLE IF NOT EXISTS delivery_lines (
-    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    id INTEGER PRIMARY KEY,
     tenant_id INTEGER DEFAULT 1,
     delivery_id INTEGER,
     line_no INTEGER,
@@ -340,7 +347,7 @@ CREATE TABLE IF NOT EXISTS delivery_lines (
     updated_at DATETIME
 );
 CREATE TABLE IF NOT EXISTS inventory_issues (
-    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    id INTEGER PRIMARY KEY,
     tenant_id INTEGER DEFAULT 1,
     issue_no TEXT,
     issue_date TEXT,
@@ -358,7 +365,7 @@ CREATE TABLE IF NOT EXISTS inventory_issues (
     updated_at DATETIME
 );
 CREATE TABLE IF NOT EXISTS inventory_issue_lines (
-    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    id INTEGER PRIMARY KEY,
     tenant_id INTEGER DEFAULT 1,
     inventory_issue_id INTEGER,
     line_no INTEGER,
@@ -375,7 +382,7 @@ CREATE TABLE IF NOT EXISTS inventory_issue_lines (
     updated_at DATETIME
 );
 CREATE TABLE IF NOT EXISTS channel_order_exts (
-    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    id INTEGER PRIMARY KEY,
     sales_order_id INTEGER,
     shop_id INTEGER,
     external_order_no TEXT,
