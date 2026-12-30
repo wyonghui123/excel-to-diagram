@@ -1,10 +1,10 @@
 # ALLOW_TESTCASE: 存量 unittest.TestCase 用例文件，本批仅追加 PG 会话夹具（未新增用例）；改模块级 test_* + fixture 留 P2/M3。
 # ALLOW_RAW_SQL: 组织角色分派测试用手工最小夹具表（不触碰 architecture.db）。
 # -*- coding: utf-8 -*-
+# ALLOW_SQLITE_SYNTAX: 夹具通过 new_compat_conn 翻译 SQLite DDL 到 PG，双后端已验证
 """OD-P4 组织角色分派：角色闭集 / 主负责人唯一 / 区间不重叠 / 旧 manager 投影 / 语义隔离。"""
 import json
 import os
-import sqlite3
 import unittest
 from types import SimpleNamespace
 from unittest import mock
@@ -19,6 +19,7 @@ from meta.services.org_projection_guard_interceptor import (
     OrgProjectionWriteForbidden,
 )
 from meta.services.org_role_service import OrgRoleService
+from meta.tests.test_db_support import new_compat_conn
 
 ROLE_INVALID = 'ORG_ROLE_INVALID'
 ROLE_CONFLICT = 'ORG_ROLE_ASSIGNMENT_CONFLICT'
@@ -26,7 +27,7 @@ ROLE_CONFLICT = 'ORG_ROLE_ASSIGNMENT_CONFLICT'
 
 class OrgRoleServiceTestBase(unittest.TestCase):
     def setUp(self):
-        self.conn = sqlite3.connect(':memory:')
+        self.conn = new_compat_conn('org_role_assignment.db')
         self.conn.execute(
             'CREATE TABLE orgs (id INTEGER PRIMARY KEY AUTOINCREMENT, '
             'tenant_id INTEGER DEFAULT 1, code TEXT, name TEXT, '

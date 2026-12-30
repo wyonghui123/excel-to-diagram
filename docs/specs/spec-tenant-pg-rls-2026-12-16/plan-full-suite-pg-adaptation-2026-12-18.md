@@ -1957,6 +1957,7 @@
 | 2026-12-30 | SQLite-only 债回收（批 132） | 4 文件夹具后端中性化：`test_message_center_inbox.py`（10 条）、`test_doc_flow_metrics.py`（12 条）、`test_doc_flow_action_executor.py`（10 条）、`test_step_hold_dispatch.py`（8 条）；sqlite 临时文件/`SQLiteAdapter`/`get_data_source('sqlite')`/原生 `sqlite3.connect` → `new_compat_conn`，清 `TENANT_GUARD_STRICT`，时间戳断言忽略 `as_of`、去掉显式 id 插入避免 PG 序列冲突；生产 `task_hold.py` 去掉 `rowid` 排序并改 hold 计数派生（PG 秒级时间戳并列时保持语义正确）；SQLite 52P / PG 51P+1S 双绿；`SQLITE_ONLY_TESTS` 2069 → **2029**（manifest 同步），见 §11 |
 | 2026-12-30 | SQLite-only 债回收（批 133） | 8 文件夹具后端中性化：`test_single_point_trace.py`（5 条）、`test_v_audit_split_double.py`（9 条）、`test_transition_all.py`（4 条）、`test_ac008_cartesion.py`（4 条）、`test_change_event_interceptor.py`（6 条）、`test_shipment_advice.py`（9 条）、`test_orchestration_ssot_guards.py`（5 条）、`test_audit_hash_chain.py`（11 条）；退化为 `new_compat_conn`，`AUTOINCREMENT` 去方言，模块级夹具改函数级隔离、`transition_conformance` 夹具改兼容表工厂，审计哈希链夹具改整数 id/非零点时间戳；生产 `change_event_dispatcher.py` 补 PG 缺表识别；SQLite 97P / PG 97P 双绿；`SQLITE_ONLY_TESTS` 2029 → **1976**（manifest 同步），见 §11 |
 | 2026-12-30 | SQLite-only 债回收（批 134） | 6 文件夹具后端中性化：`test_pricing_discount.py`（13 条）、`test_orchestration_change.py`（12 条）、`test_cs_actions.py`（10 条）、`test_rf_telemetry_api.py`（5 条）、`test_fulfillment_routing_start_run.py`（4 条）、`test_skill_api.py`（4 条）；`sqlite3`/`SQLiteAdapter`/`get_data_source('sqlite')`/临时文件 → `new_compat_conn`，pricing 索引表达式改中性时间字面量，routing 断言去 JSON 双重编码，RF 事件 ts 改 PG integer 范围；生产 `workflow_engine.py::_json_text` 对非 JSON 字符串按 JSON 编码（PG JSON 列可写、SQLite 读取语义不变）；SQLite 49P / PG 49P 双绿；`SQLITE_ONLY_TESTS` 1976 → **1928**（manifest 同步），见 §11 |
+| 2026-12-30 | SQLite-only 债回收（批 135） | 5 文件夹具后端中性化：`test_message_center_retry.py`（16 条）、`test_position_hierarchy.py`（11 条）、`test_org_role_assignment.py`（11 条）、`test_public_verify_api.py`（9 条）、`test_dimension_tree_endpoint.py`（8 条）；直连 sqlite3/临时文件 → `new_compat_conn`，v291 死信表结构由夹具按兼容 DDL 重建，兼容连接层补 `pragma_table_info()` 表值函数与 `substr(timestamp)` CAST 翻译，v663 迁移 SQL 改 `CAST(... AS TEXT)`；SQLite 60P / PG 60P 双绿；`SQLITE_ONLY_TESTS` 1928 → **1873**（manifest 同步），见 §11 |
 
 ### P2 批 125 批次记录（2026-12-29，SQLite-only 债审计回收 33 条 + 运维端点能力 provider 化）
 
@@ -2058,3 +2059,14 @@
   - `meta/tests/api/test_skill_api.py`（4 条）：`sqlite3`/`SQLiteAdapter` → `new_compat_conn('skill_api.db')` + `create_tables` + 种子，`init_self_service_api`/`init_skill_api` 注入 compat 连接，清 `TENANT_GUARD_STRICT`。
 - **生产修复**：`meta/core/workflow_engine.py::_json_text` 对非合法 JSON 的字符串使用 `json.dumps` 编码（PG JSON 列接受合法 JSON 字符串，SQLite 经 `_decode` round-trip 读取语义保持一致）。
 - **验证**：SQLite 6 文件合并 49P（22.38s）；PG 49P（pricing 13P；orchestration+routing 首轮 13P/3F→routing 复跑 4P；routing+rf+skill+cs 合并 24P；修复点：pricing 索引 PG timestamp 空串与租户守卫、routing JSON `line_refs` 需合法 JSON、RF `ts` 超 PG integer、skill 单条 `PRAGMA table_info` 偶发 PG OOM 复跑通过）；`gen_backend_manifests.py --check` ok；`lint_tests.py --changed HEAD --fail-on medium --sqlite-patterns` high=0/medium=0/low=6。
+
+### P2 批 135 批次记录（2026-12-30，SQLite-only 债回收 · 夹具后端中性化 5 文件，登记回收 55 条）
+
+- **回收范围（登记条目 55 条，`SQLITE_ONLY_TESTS` 1928 → 1873，manifest `excluded_tests` 同步 -55，`ready_test_files` 不变）**：
+  - `meta/tests/service/message/test_message_center_retry.py`（16 条）：`SQLiteAdapter` + 临时文件 → 函数级 `new_compat_conn('message_center.db')`，迁移 SQL 通过兼容执行，v291 死信表/索引改由夹具按兼容 DDL 重建，`next_retry_at` 兼容 PG datetime 对象；
+  - `meta/tests/service/hcm/test_position_hierarchy.py`（11 条）：`:memory:` sqlite3 → `new_compat_conn('position_hierarchy.db')`，清租户守卫；
+  - `meta/tests/service/org/test_org_role_assignment.py`（11 条）：`:memory:` sqlite3 → `new_compat_conn('org_role_assignment.db')`；
+  - `meta/tests/api/test_public_verify_api.py`（9 条）：sqlite3 + `SQLiteAdapter` + 临时文件 → `new_compat_conn('public_verify.db')`，`_audits` 直接读兼容连接；
+  - `meta/tests/service/dimension/test_dimension_tree_endpoint.py`（8 条）：`MockDataSource` sqlite3/row_factory/cursor → 兼容连接 `execute`，临时文件移除。
+- **兼容层/生产修复**：`meta/tests/test_db_support.py` 兼容连接新增 `pragma_table_info('t')` 表值函数与 `substr(timestamp, ...)` 的 `CAST(... AS TEXT)` 改写（仅 PG 路径）；`meta/migrations/v663__org_domain_role_position_hierarchy.py` 迁移 SQL 的 `substr(effective_from/created_at, ...)` 统一改 `SUBSTR(CAST(... AS TEXT), ...)`（SQLite/PG 双兼容）。
+- **验证**：SQLite 5 文件合并 60P（27.20s）；PG 60P（首轮 15F 均为 `substr(timestamp)` 类型错误 + 1F message `fromisoformat` 收到 datetime 对象；修复后 position/org 25P、其余 35P 已绿）；`gen_backend_manifests.py --check` ok；`lint_tests.py --changed HEAD --fail-on medium --sqlite-patterns` high=0/medium=0/low=2。

@@ -1,11 +1,11 @@
 # -*- coding: utf-8 -*-
+# ALLOW_SQLITE_SYNTAX: 夹具通过 new_compat_conn 翻译 SQLite DDL 到 PG，双后端已验证
 """T4: 公开核验 API 契约（零 PII / 503 / 429 / 审计）。
 
 对应规格：spec-hcm-self-service-portal-p1-2026-12-10.md §6（T4）。
 # ALLOW_RAW_SQL: 隔离临时库直接建审计表。
 """
 
-import sqlite3
 from types import SimpleNamespace
 
 import pytest
@@ -13,7 +13,7 @@ from flask import Flask
 
 from meta.api.public_verify_api import public_verify_bp, init_public_verify_api
 from meta.core import document_verify_code as codes
-from meta.core.sql_adapters import SQLiteAdapter
+from meta.tests.test_db_support import new_compat_conn
 from meta.services import document_verification_service as verification
 from meta.services import rate_limiter as rate_limiter_module
 from meta.services.rate_limiter import rate_limiter
@@ -68,19 +68,15 @@ def _record(**overrides):
 
 
 @pytest.fixture()
-def world(tmp_path, monkeypatch):
-    db_path = tmp_path / 'public_verify.db'
-    conn = sqlite3.connect(str(db_path))
-    conn.executescript(_ACCESS_AUDIT_DDL)
-    conn.commit()
-    conn.close()
-
-    adapter = SQLiteAdapter()
-    adapter.connect(path=str(db_path))
+def world(monkeypatch):
+    monkeypatch.delenv('TENANT_GUARD_STRICT', raising=False)
+    ds = new_compat_conn('public_verify.db')
+    ds.execute(_ACCESS_AUDIT_DDL)
+    ds.commit()
 
     app = Flask(__name__)
     app.config['TESTING'] = True
-    init_public_verify_api(adapter)
+    init_public_verify_api(ds)
     app.register_blueprint(public_verify_bp)
 
     verification.reset_registry()
@@ -90,21 +86,17 @@ def world(tmp_path, monkeypatch):
     monkeypatch.setattr(rate_limiter_module, 'MAX_LOGIN_ATTEMPTS_PER_IP', 3)
     monkeypatch.setattr(rate_limiter_module, 'LOGIN_LOCKOUT_DURATION_MINUTES', 5)
 
-    yield SimpleNamespace(client=app.test_client(), ds=adapter, db_path=str(db_path))
+    yield SimpleNamespace(client=app.test_client(), ds=ds)
 
     verification.reset_registry()
     rate_limiter.clear()
-    adapter.disconnect()
+    ds.close()
 
 
-def _audits(db_path):
-    conn = sqlite3.connect(db_path)
-    try:
-        return conn.execute(
-            'SELECT result, reason, user_name FROM access_audit_logs '
-            'ORDER BY id').fetchall()
-    finally:
-        conn.close()
+def _audits(ds):
+    return ds.execute(
+        'SELECT result, reason, user_name FROM access_audit_logs '
+        'ORDER BY id').fetchall()
 
 
 def test_unassembled_registry_returns_503(world):
@@ -127,7 +119,7 @@ def test_valid_code_returns_whitelist_only(world):
         'issuer': '示例科技有限公司',
     }, '响应必须只含白名单字段（零 PII）'
 
-    audits = _audits(world.db_path)
+    audits = _audits(world.ds)
     assert len(audits) == 1
     result, reason, user_name = audits[0]
     assert result == 'valid' and user_name == 'anonymous'
@@ -171,7 +163,7 @@ def test_unknown_code_returns_404_not_found(world):
     response = world.client.get(URL.format(codes.new_code()))
     assert response.status_code == 404
     assert response.get_json() == {'result': 'not_found'}
-    assert _audits(world.db_path)[-1][0] == 'not_found'
+    assert _audits(world.ds)[-1][0] == 'not_found'
 
 
 def test_malformed_code_returns_invalid_without_lookup(world):
@@ -180,7 +172,7 @@ def test_malformed_code_returns_invalid_without_lookup(world):
     assert response.status_code == 200
     assert response.get_json()['result'] == 'invalid'
     # 畸形码不查库，但仍写审计
-    assert _audits(world.db_path)[-1][0] == 'invalid'
+    assert _audits(world.ds)[-1][0] == 'invalid'
 
 
 def test_repeated_misses_trigger_429_with_retry_after(world):

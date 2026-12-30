@@ -1,13 +1,14 @@
 # ALLOW_TESTCASE: 存量 unittest.TestCase 用例文件，本批仅追加 PG 会话夹具（未新增用例）；改模块级 test_* + fixture 留 P2/M3。
 # ALLOW_RAW_SQL: 岗位汇报线测试用手工最小夹具表（不触碰 architecture.db）。
 # -*- coding: utf-8 -*-
+# ALLOW_SQLITE_SYNTAX: 夹具通过 new_compat_conn 翻译 SQLite DDL 到 PG，双后端已验证
 """OD-P4 岗位报告线：边回填 / reports_to·matrix·project / 单父无环 / 直属经理推导。"""
-import sqlite3
 import unittest
 
 from meta.core.domain_error import DomainError
 from meta.migrations import v663__org_domain_role_position_hierarchy as v628
 from meta.services.position_hierarchy_service import PositionHierarchyService
+from meta.tests.test_db_support import new_compat_conn
 
 TYPE_INVALID = 'POSITION_HIERARCHY_TYPE_INVALID'
 CYCLE_CODE = 'POSITION_HIERARCHY_CYCLE'
@@ -15,7 +16,7 @@ CYCLE_CODE = 'POSITION_HIERARCHY_CYCLE'
 
 class PositionHierarchyTestBase(unittest.TestCase):
     def setUp(self):
-        self.conn = sqlite3.connect(':memory:')
+        self.conn = new_compat_conn('position_hierarchy.db')
         self.conn.execute(
             'CREATE TABLE position (id INTEGER PRIMARY KEY AUTOINCREMENT, '
             'tenant_id INTEGER DEFAULT 1, code TEXT, title TEXT, '

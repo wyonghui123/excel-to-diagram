@@ -1,4 +1,5 @@
 # -*- coding: utf-8 -*-
+# ALLOW_SQLITE_SYNTAX: 测试兼容连接层，集中翻译 SQLite 方言到 PG
 """测试 DB 支持通用门面（后端无关 API / P0-1）。
 
 多后端契约真源：``meta/core/db_backends.py``。
@@ -147,6 +148,69 @@ def _pg_now_text_expr(kind, mods):
         'time': 'HH24:MI:SS',
     }[kind]
     return "to_char(%s, '%s')" % (expr, fmt)
+
+
+def _rewrite_pragma_table_info_fn_for_pg(sql):
+    """把表值函数 ``pragma_table_info('t')`` 改写为 PG 系统目录子查询。"""
+    if not sql or 'pragma_table_info' not in sql.lower():
+        return sql
+    pattern = re.compile(
+        r"pragma_table_info\(\s*(['\"])([A-Za-z_][A-Za-z0-9_]*)\1\s*\)", re.I)
+
+    def repl(m):
+        table = m.group(2)
+        return (
+            "(SELECT a.attname AS name FROM pg_attribute a "
+            "JOIN pg_class c ON c.oid = a.attrelid "
+            "WHERE c.relname = '%s' "
+            "AND c.relnamespace = current_schema()::regnamespace "
+            "AND a.attnum > 0 AND NOT a.attisdropped)" % table
+        )
+
+    return pattern.sub(repl, sql)
+
+
+def _rewrite_substr_for_pg(sql):
+    """PG 的 substr 不接受 timestamp，给第一参数补 ``CAST(... AS TEXT)``。"""
+    if not sql or 'substr(' not in sql.lower():
+        return sql
+    lower = sql.lower()
+    out = []
+    i = 0
+    while True:
+        idx = lower.find('substr(', i)
+        if idx < 0:
+            out.append(sql[i:])
+            break
+        out.append(sql[i:idx])
+        j = idx + len('substr(')
+        depth = 1
+        comma = None
+        quote = None
+        while j < len(sql) and depth > 0:
+            ch = sql[j]
+            if quote:
+                if ch == quote:
+                    quote = None
+            elif ch in "'\"":
+                quote = ch
+            elif ch == '(':
+                depth += 1
+            elif ch == ')':
+                depth -= 1
+                if depth == 0:
+                    break
+            elif ch == ',' and depth == 1 and comma is None:
+                comma = j
+            j += 1
+        if comma is None or j >= len(sql):
+            out.append(sql[idx:j + 1])
+            i = j + 1
+            continue
+        first_arg = sql[idx + len('substr('):comma]
+        out.append('substr(CAST(' + first_arg + ' AS TEXT)' + sql[comma:j + 1])
+        i = j + 1
+    return ''.join(out)
 
 
 def _translate_sqlite_fns_for_pg(sql):
@@ -1501,6 +1565,8 @@ class _AdapterCompatConnection:
                 sql = self._rewrite_pg_bool_sql(sql)
                 sql = self._rewrite_pg_bool_insert_literals(sql)
                 sql = self._rewrite_pg_text_literals(sql)
+            sql = _rewrite_pragma_table_info_fn_for_pg(sql)
+            sql = _rewrite_substr_for_pg(sql)
             sql = _translate_sqlite_fns_for_pg(sql)
             sql = _rewrite_insert_or_ignore_for_pg(sql)
         elif not params and re.match(r'^\s*CREATE\s+TABLE\b', sql or '', re.I):

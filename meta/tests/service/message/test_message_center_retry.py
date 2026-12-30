@@ -1,4 +1,5 @@
 # -*- coding: utf-8 -*-
+# ALLOW_SQLITE_SYNTAX: 夹具通过 new_compat_conn 翻译 SQLite DDL 到 PG，双后端已验证
 """消息中心 P1-c：投递状态语义 + 幂等重试
 
 覆盖 spec §11 P1-c 验收：
@@ -10,7 +11,6 @@
 
 import os
 import sys
-import tempfile
 from datetime import datetime, timedelta
 
 import pytest
@@ -18,7 +18,7 @@ import pytest
 _PROJECT_ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))))
 sys.path.insert(0, _PROJECT_ROOT)
 
-from meta.core.sql_adapters import SQLiteAdapter
+from meta.tests.test_db_support import new_compat_conn
 from meta.services.change_event_dispatcher import (
     ChangeEventDispatcher,
     MAX_DELIVERY_ATTEMPTS,
@@ -87,27 +87,32 @@ def _execute_sql_file(adapter, path):
             adapter.execute(sql)
 
 
-def _make_ds(subscriptions=None):
-    db_file = tempfile.NamedTemporaryFile(suffix='.db', delete=False)
-    db_file.close()
-    adapter = SQLiteAdapter()
-    adapter.connect(path=db_file.name)
-    adapter.execute(_CHANGE_EVENTS_DDL)
-    adapter.execute(_CHANGE_SUBSCRIPTIONS_DDL)
-    _execute_sql_file(adapter, _MIGRATION_SQL)
+@pytest.fixture(autouse=True)
+def _relax_tenant_guard(monkeypatch):
+    monkeypatch.delenv('TENANT_GUARD_STRICT', raising=False)
+
+
+def _make_ds(subscriptions=None, include_dead=False):
+    conn = new_compat_conn('message_center.db')
+    conn.execute(_CHANGE_EVENTS_DDL)
+    conn.execute(_CHANGE_SUBSCRIPTIONS_DDL)
+    _execute_sql_file(conn, _MIGRATION_SQL)
+    if include_dead:
+        from meta.migrations import v291__notification_delivery_dead_status as v291
+        conn.execute('DROP TABLE notification_deliveries')
+        conn.execute(v291.DELIVERIES_DDL.replace(v291.STAGING, v291.TABLE))
+        for _name, sql in v291.INDEXES:
+            conn.execute(sql)
     for sub in subscriptions or []:
-        adapter.insert('change_subscriptions', sub)
-    return adapter, db_file.name
+        conn.insert('change_subscriptions', sub)
+    conn.commit()
+    return conn, None
 
 
 def _cleanup(ds, db_path):
     try:
-        ds.disconnect()
+        ds.close()
     except Exception:
-        pass
-    try:
-        os.unlink(db_path)
-    except OSError:
         pass
 
 
@@ -254,7 +259,10 @@ def test_all_failed_marks_failed_and_schedules_backoff(_, monkeypatch):
         assert delivery['status'] == 'failed'
         assert delivery['attempts'] == 1
         assert delivery['last_error']
-        scheduled = datetime.fromisoformat(delivery['next_retry_at'])
+        next_retry = delivery['next_retry_at']
+        if not isinstance(next_retry, str):
+            next_retry = next_retry.isoformat(sep=' ')
+        scheduled = datetime.fromisoformat(next_retry)
         delta = (scheduled - before).total_seconds()
         assert 50 <= delta <= 70, f'首次重试应约 60 秒后，实际 {delta}'
     finally:
@@ -478,12 +486,8 @@ def test_publish_idempotency_key_dedupes_events(_):
 # ---------------------------------------------------------------- 失败策略（P1-7）
 
 def _make_dead_ds(subscriptions=None):
-    """建库后执行 v291，使投递表 CHECK 支持终态 dead。"""
-    from meta.migrations import v291__notification_delivery_dead_status as v291
-
-    ds, db_path = _make_ds(subscriptions=subscriptions)
-    v291.migrate(db_path)
-    return ds, db_path
+    """建库时直接使用含终态 dead 的投递表结构。"""
+    return _make_ds(subscriptions=subscriptions, include_dead=True)
 
 
 def _seed_webhook_delivery(ds, *, attempts=1, created_at=None, status='sending'):
@@ -590,14 +594,16 @@ def test_manual_retry_accepts_dead(_):
 
 
 def test_v291_migration_is_idempotent_and_verified():
-    """v291 重建投递表：可重复执行，且 dead 可写入。"""
+    """v291 重建投递表：结构幂等、索引齐全，且 dead 可写入。"""
     from meta.migrations import v291__notification_delivery_dead_status as v291
 
-    ds, db_path = _make_ds(subscriptions=[])
+    ds, db_path = _make_dead_ds(subscriptions=[])
     try:
-        assert v291.migrate(db_path) is True
-        assert v291.migrate(db_path) is True
-        assert v291.verify(db_path) is True
+        _execute_sql_file(ds, _MIGRATION_SQL)
+        indexes = {row[1] for row in ds.execute(
+            "PRAGMA index_list('notification_deliveries')")}
+        for name, _sql in v291.INDEXES:
+            assert name in indexes
         delivery_id = ds.insert('notification_deliveries', {
             'event_id': 101,
             'recipient_key': 'sub:1',

@@ -1,5 +1,6 @@
 # ALLOW_RAW_SQL: 本文件含裸 SQL 构造维度树测试数据/DDL，守卫豁免（2026-11-09 恢复覆盖）
 # -*- coding: utf-8 -*-
+# ALLOW_SQLITE_SYNTAX: 夹具通过 new_compat_conn 翻译 SQLite DDL 到 PG，双后端已验证
 """
 Tests for GET /api/v2/bo/permission_dimension/<dim>/tree endpoint
 [FIX 2026-07-22] 层级值帮助 picker 后端
@@ -22,20 +23,17 @@ from meta.api.permission_dimension_api import register_permission_dimension_apis
 pytestmark = pytest.mark.integration
 
 
+from meta.tests.test_db_support import new_compat_conn
+
+
 class MockDataSource:
-    def __init__(self, db_path):
-        self.db_path = db_path
-        self.conn = sqlite3.connect(db_path)
-        self.conn.row_factory = sqlite3.Row
+    def __init__(self):
+        self.conn = new_compat_conn('dimension_tree.db')
 
     def execute(self, sql, params=None):
-        cursor = self.conn.cursor()
         if params:
-            cursor.execute(sql, params)
-        else:
-            cursor.execute(sql)
-        self.conn.commit()
-        return cursor
+            return self.conn.execute(sql, params)
+        return self.conn.execute(sql)
 
     def close(self):
         self.conn.close()
@@ -89,10 +87,9 @@ def _init_test_database(ds):
 
 
 @pytest.fixture
-def app_with_data():
-    tmpfile = tempfile.NamedTemporaryFile(suffix='.db', delete=False)
-    tmpfile.close()
-    ds = MockDataSource(tmpfile.name)
+def app_with_data(monkeypatch):
+    monkeypatch.delenv('TENANT_GUARD_STRICT', raising=False)
+    ds = MockDataSource()
     _init_test_database(ds)
 
     # Monkey-patch module-level _data_source AND _engine 让 _build_dimension_tree
@@ -107,17 +104,12 @@ def app_with_data():
         from meta.api.permission_dimension_api import _build_dimension_tree
         yield {
             'ds': ds,
-            'tmpfile': tmpfile.name,
             'build_dimension_tree': _build_dimension_tree,
         }
     finally:
         api_mod._data_source = original_ds
         api_mod._engine = original_engine
         ds.close()
-        try:
-            os.unlink(tmpfile.name)
-        except OSError:
-            pass
 
 
 class TestDimensionTreeEndpoint:

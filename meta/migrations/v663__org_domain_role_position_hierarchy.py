@@ -137,7 +137,7 @@ def _backfill_edges(conn):
     cols = _columns(conn, POSITION_TABLE)
     if 'reports_to_position_id' not in cols:
         return 0
-    created_expr = ("COALESCE(substr(created_at, 1, 10), '{0}')".format(INITIAL_EFFECTIVE_FROM)
+    created_expr = ("COALESCE(SUBSTR(CAST(created_at AS TEXT), 1, 10), '{0}')".format(INITIAL_EFFECTIVE_FROM)
                     if 'created_at' in cols else "'{0}'".format(INITIAL_EFFECTIVE_FROM))
     tenant_expr = 'COALESCE(tenant_id, 1)' if 'tenant_id' in cols else '1'
     rows = conn.execute(
@@ -152,7 +152,7 @@ def _backfill_edges(conn):
             continue
         if conn.execute(
                 'SELECT 1 FROM position_hierarchy_edges WHERE position_id = ? '
-                'AND hierarchy_type_code = ? AND substr(effective_from, 1, 10) = ?',
+                'AND hierarchy_type_code = ? AND SUBSTR(CAST(effective_from AS TEXT), 1, 10) = ?',
                 (pos_id, PRIMARY_EDGE_TYPE, eff_text)).fetchone():
             continue
         conn.execute(
@@ -168,7 +168,7 @@ def _backfill_edges(conn):
 def _insert_manager_role(conn, entity, org_id, assignee_type, assignee_id, tenant_id):
     if conn.execute(
             'SELECT 1 FROM org_role_assignments WHERE org_entity = ? AND org_id = ? '
-            'AND role_code = ? AND substr(effective_from, 1, 10) = ?',
+            'AND role_code = ? AND SUBSTR(CAST(effective_from AS TEXT), 1, 10) = ?',
             (entity, org_id, MANAGER_ROLE, INITIAL_EFFECTIVE_FROM)).fetchone():
         return False
     conn.execute(
