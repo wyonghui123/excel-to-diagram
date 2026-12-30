@@ -8,13 +8,14 @@
 """
 import json
 import os
-import sqlite3
 import unittest
 from types import SimpleNamespace
 from unittest import mock
 
 from meta.core.domain_error import DomainError
 from meta.migrations import v662__org_domain_adjustment as v627
+from meta.tests.shared.db_introspection import table_names
+from meta.tests.test_db_support import new_compat_conn
 from meta.services.org_adjustment_interceptor import (
     OrgAdjustmentWriteGuardInterceptor,
     OrgVersionedWriteForbidden,
@@ -29,7 +30,7 @@ ORG_VERSION_NOT_FOUND = 'ORG_VERSION_NOT_FOUND'
 
 FIXTURE_DDL = (
     '''CREATE TABLE orgs (
-        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        id INTEGER PRIMARY KEY,
         tenant_id INTEGER NOT NULL DEFAULT 1,
         code TEXT, name TEXT, org_kind TEXT, org_subtype TEXT, org_type TEXT,
         parent_id INTEGER, status TEXT DEFAULT 'active', manager_id INTEGER,
@@ -37,14 +38,14 @@ FIXTURE_DDL = (
         UNIQUE (tenant_id, code)
     )''',
     '''CREATE TABLE org_unit (
-        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        id INTEGER PRIMARY KEY,
         tenant_id INTEGER NOT NULL DEFAULT 1,
         code TEXT, name TEXT, org_type TEXT, parent_id INTEGER,
         legal_entity_id INTEGER, manager_employee_id INTEGER,
         security_org_id INTEGER, status TEXT DEFAULT 'active',
         created_at DATETIME, UNIQUE (tenant_id, code)
     )''',
-    'CREATE TABLE permissions (id INTEGER PRIMARY KEY AUTOINCREMENT, '
+    'CREATE TABLE permissions (id INTEGER PRIMARY KEY, '
     'code TEXT UNIQUE, name TEXT)',
 )
 
@@ -82,7 +83,7 @@ def _seed_rows(conn):
 
 class OrgAdjustmentTestBase(unittest.TestCase):
     def setUp(self):
-        self.conn = sqlite3.connect(':memory:')
+        self.conn = new_compat_conn('org_adjustment.db')
         for ddl in FIXTURE_DDL:
             self.conn.execute(ddl)
         _seed_rows(self.conn)
@@ -119,8 +120,7 @@ class OrgAdjustmentTestBase(unittest.TestCase):
 
 class OrgAdjustmentMigrationTest(OrgAdjustmentTestBase):
     def test_migration_creates_tables_versions_and_permissions(self):
-        tables = {row[0] for row in self.conn.execute(
-            "SELECT name FROM sqlite_master WHERE type='table'")}
+        tables = set(table_names(self.conn))
         for table in ('org_adjustments', 'org_adjustment_items',
                       'org_entity_versions'):
             self.assertIn(table, tables)
@@ -153,8 +153,7 @@ class OrgAdjustmentMigrationTest(OrgAdjustmentTestBase):
         self.assertEqual(count, 6)
         self.assertTrue(v627.verify_conn(self.conn))
         self.assertTrue(v627.rollback_conn(self.conn))
-        tables = {row[0] for row in self.conn.execute(
-            "SELECT name FROM sqlite_master WHERE type='table'")}
+        tables = set(table_names(self.conn))
         for table in ('org_adjustments', 'org_adjustment_items',
                       'org_entity_versions'):
             self.assertNotIn(table, tables)

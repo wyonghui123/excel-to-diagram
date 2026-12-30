@@ -44,13 +44,13 @@ from meta.core.task_state_machine import TaskTransitionError
 @pytest.fixture()
 def ds(tmp_path):
     """独立临时平台库（A1/A3/A6/A7 四段底座），预置 legacy 表验证不破坏。"""
-    from meta.core.datasource import get_data_source
     from meta.core.task_async import ensure_async_tables
     from meta.core.task_event_schema import ensure_task_event_tables
     from meta.core.task_idempotency import ensure_idempotency_table
     from meta.core.task_schema import ensure_task_tables
+    from meta.tests.test_db_support import new_compat_conn
 
-    source = get_data_source("sqlite", database=str(tmp_path / "b2.db"))
+    source = new_compat_conn('b2_actions.db')
     with source.transaction():
         source.execute("CREATE TABLE IF NOT EXISTS b2_legacy (id INTEGER PRIMARY KEY)")
         ensure_task_tables(source)

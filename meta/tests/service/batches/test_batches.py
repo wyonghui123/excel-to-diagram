@@ -1,4 +1,5 @@
 # -*- coding: utf-8 -*-
+# ALLOW_SQLITE_SYNTAX: v196 迁移文件库用例为 sqlite-only 保留，BatchService 用例已后端中性
 """批次主数据 P4c 测试（spec §11.2 / §11.3 / §11.7）
 
 覆盖:
@@ -25,17 +26,17 @@ SCHEMA_DIR = pathlib.Path(__file__).resolve().parents[3] / 'schemas'
 
 BASE_SCHEMA = """
 CREATE TABLE items (
-    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    id INTEGER PRIMARY KEY,
     code TEXT,
     base_uom INTEGER,
     item_group_id INTEGER
 );
-CREATE TABLE orgs (id INTEGER PRIMARY KEY AUTOINCREMENT, code TEXT);
-CREATE TABLE uoms (id INTEGER PRIMARY KEY AUTOINCREMENT, code TEXT,
+CREATE TABLE orgs (id INTEGER PRIMARY KEY, code TEXT);
+CREATE TABLE uoms (id INTEGER PRIMARY KEY, code TEXT,
                    uom_group_id INTEGER);
-CREATE TABLE item_groups (id INTEGER PRIMARY KEY AUTOINCREMENT, code TEXT);
+CREATE TABLE item_groups (id INTEGER PRIMARY KEY, code TEXT);
 CREATE TABLE attribute_definitions (
-    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    id INTEGER PRIMARY KEY,
     tenant_id INTEGER DEFAULT 0,
     code TEXT,
     name TEXT,
@@ -44,7 +45,7 @@ CREATE TABLE attribute_definitions (
     status TEXT DEFAULT 'active'
 );
 CREATE TABLE attribute_scopes (
-    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    id INTEGER PRIMARY KEY,
     tenant_id INTEGER DEFAULT 0,
     attribute_id INTEGER,
     scope_type TEXT,
@@ -63,7 +64,7 @@ CREATE TABLE enum_types (
     created_at TEXT
 );
 CREATE TABLE enum_values (
-    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    id INTEGER PRIMARY KEY,
     enum_type_id TEXT,
     code TEXT,
     name TEXT,
@@ -74,19 +75,19 @@ CREATE TABLE enum_values (
     created_at TEXT
 );
 CREATE TABLE permissions (
-    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    id INTEGER PRIMARY KEY,
     code TEXT UNIQUE,
     name TEXT,
     resource_type TEXT,
     action TEXT
 );
 CREATE TABLE permission_sets (
-    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    id INTEGER PRIMARY KEY,
     code TEXT UNIQUE,
     is_active INTEGER DEFAULT 1
 );
 CREATE TABLE permission_set_permissions (
-    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    id INTEGER PRIMARY KEY,
     permission_set_id INTEGER,
     permission_code TEXT,
     permission_id INTEGER,
@@ -112,7 +113,7 @@ CREATE TABLE menus (
     auto_generated INTEGER DEFAULT 0
 );
 CREATE TABLE menu_permissions (
-    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    id INTEGER PRIMARY KEY,
     menu_code TEXT,
     menu_name TEXT,
     menu_path TEXT,
@@ -144,7 +145,8 @@ class MemDS:
 
 
 def _build_db(seed_master=True):
-    conn = sqlite3.connect(':memory:')
+    from meta.tests.test_db_support import new_compat_conn
+    conn = new_compat_conn('batches.db')
     conn.executescript(BASE_SCHEMA)
     from meta.migrations import v196__batch_foundation as v196
     for _name, ddl in v196.TABLES:

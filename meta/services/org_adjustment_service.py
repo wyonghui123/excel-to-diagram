@@ -21,7 +21,7 @@ from __future__ import annotations
 
 import json
 from contextlib import nullcontext
-from datetime import datetime
+from datetime import datetime, timedelta
 from typing import Any, Dict, List, Mapping, Optional, Sequence, Tuple
 
 from meta.core import org_adjustment_scope, org_domain, org_function
@@ -1073,10 +1073,11 @@ class OrgAdjustmentService:
                               actor: Optional[Any] = None) -> Dict[str, Any]:
         self._assert_writable()
         self._ensure_tables(ADJUSTMENT_TABLE, ITEM_TABLE, VERSION_TABLE)
-        point = org_adjustment_scope.today(as_of).isoformat()
-        params: List[Any] = [point]
+        today = org_adjustment_scope.today(as_of)
+        point = today.isoformat()
+        params: List[Any] = [(today + timedelta(days=1)).isoformat()]
         sql = ("SELECT * FROM org_adjustments WHERE status = 'approved' "
-               "AND substr(effective_date, 1, 10) <= ?")
+               "AND effective_date < ?")
         sql += self._tenant_clause(ADJUSTMENT_TABLE, params)
         sql += ' ORDER BY effective_date, id'
         due = self._rows_to_dicts(self.ds.execute(sql, params))
@@ -1549,8 +1550,8 @@ class OrgAdjustmentService:
             as_of if as_of is not None else org_adjustment_scope.today())
         rows = self._rows_to_dicts(self.ds.execute(
             'SELECT * FROM org_entity_versions WHERE org_entity = ? AND org_id = ? '
-            "AND substr(effective_from, 1, 10) <= ? "
-            "AND (effective_to IS NULL OR substr(effective_to, 1, 10) > ?) "
+            "AND effective_from <= ? "
+            "AND (effective_to IS NULL OR effective_to > ?) "
             'ORDER BY effective_from DESC LIMIT 1',
             [org_entity, org_id, point, point]))
         if not rows:

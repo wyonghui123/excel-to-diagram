@@ -1952,6 +1952,7 @@
 | 2026-12-29 | SQLite-only 债回收（批 127） | 3 文件夹具后端中性化：`test_item_barcode_service.py`（23 条）、`test_signature_sign_page.py`（25 条登记 + 1 条新绿）、`test_job_ledger_all.py`（29 条登记 + 2 条新绿，保留 1 条文件库迁移专项 sqlite-only）改 `new_compat_conn`；SQLite 81P / PG 80P+1S 双绿；`SQLITE_ONLY_TESTS` 2388 → **2311**（manifest 同步），见 §11 |
 | 2026-12-29 | SQLite-only 债回收（批 128） | `test_collab_receiver.py` 夹具后端中性化：`SQLiteAdapter()` + 临时文件库 → 当前后端 `make_ds`（保留 adapter `update` 的 `version` 自增语义），DDL 走 `_AdapterCompatConnection` 翻译；`AUTOINCREMENT` 改 `INTEGER PRIMARY KEY`，`_doc_lines` 按 `line_no` 显式定序（PG 物理序不保证）；SQLite 25P / PG 25P 双绿；`SQLITE_ONLY_TESTS` 2311 → **2287**（manifest 同步），见 §11 |
 | 2026-12-30 | SQLite-only 债回收（批 129） | 4 文件夹具后端中性化：`test_key_template_all.py`（22 条）、`test_fulfillment_orchestration_wiring.py`（回收 22 条，保留 1 条 v543 迁移专项 sqlite-only）、`test_serial_number_all.py`（回收 19 条，保留 4 条 v202 迁移专项 sqlite-only）、`test_batch_selection_policy.py`（24 条）；`get_data_source('sqlite')` / `sqlite3.connect(':memory:')` → `make_ds` / `new_compat_conn`，`sqlite_master`/`PRAGMA` 内省改 `db_introspection`；SQLite 109P+1F（既有 YAML schema 断言漂移）/ PG 104P+1F+5S（同 1 条既有失败 + 5 条保留迁移专项）；`SQLITE_ONLY_TESTS` 2287 → **2200**（manifest 同步），见 §11 |
+| 2026-12-30 | SQLite-only 债回收（批 130） | 4 文件夹具后端中性化：`test_org_adjustment.py`（22 条）、`test_sales_quotation_lifecycle_all.py`（回收 17 条，保留 1 条 v301 迁移专项）、`test_bo_action_executor.py`（16 条）、`test_batches.py`（回收 17 条，保留 4 条 v196 迁移专项）；`:memory:` → `new_compat_conn` + `AUTOINCREMENT` 去方言 + `sqlite_master`→`table_names`；顺带修 `org_adjustment_service.py` 两处 `substr(timestamp)` PG 不兼容（改半开区间直接比较）；SQLite 93P / PG 88P+5S 双绿；`SQLITE_ONLY_TESTS` 2200 → **2128**（manifest 同步），见 §11 |
 
 ### P2 批 125 批次记录（2026-12-29，SQLite-only 债审计回收 33 条 + 运维端点能力 provider 化）
 
@@ -2000,3 +2001,13 @@
   - `meta/tests/service/batch/test_batch_selection_policy.py`（24 条）：`_build_db()` 改 `new_compat_conn('batch_selection.db')`，玩具 DDL `AUTOINCREMENT` 改 `INTEGER PRIMARY KEY`；`PRAGMA table_info` / `sqlite_master` 内省改 `db_introspection.table_info/table_indexes/index_sql`（新增 `table_info`/`index_sql` 助手）；部分唯一索引断言归一 PG `indexdef` 引号/`::text` 形态。
 - **lint 豁免**：`test_fulfillment_orchestration_wiring.py`、`test_serial_number_all.py` 保留的文件库迁移专项为 sqlite-only，按仓库惯例在文件头加 `ALLOW_SQLITE_SYNTAX` 并注明理由（其余用例已后端中性）。
 - **验证**：SQLite 4 文件合并 109P+1F（既有 YAML schema 断言漂移），PG 4 文件合并 104P+1F+5S（同 1 条既有失败 + 5 条保留迁移专项 skip）；`gen_backend_manifests.py --check` ok（pg/sqlite 均 ok）；`lint_tests.py --changed HEAD --fail-on medium --sqlite-patterns` high=0/medium=0/low=5。
+
+### P2 批 130 批次记录（2026-12-30，SQLite-only 债回收 · 夹具后端中性化 4 文件，登记回收 72 条）
+
+- **回收范围（登记条目 72 条，`SQLITE_ONLY_TESTS` 2200 → 2128，manifest `excluded_tests` 同步 -72，`ready_test_files` 不变）**：
+  - `meta/tests/service/org/test_org_adjustment.py`（22 条）：`sqlite3.connect(':memory:')` → `new_compat_conn('org_adjustment.db')`，玩具 DDL `AUTOINCREMENT` → `INTEGER PRIMARY KEY`，`sqlite_master` 内省 → `db_introspection.table_names`；顺带修复 `meta/services/org_adjustment_service.py` 两处 `substr(effective_date/effective_from, 1, 10) <= ?`（PG TIMESTAMP 不支持 `substr`，5F）：`apply_due_adjustments` 改为 `effective_date < 次日` 半开比较，`get_version_as_of` 改直接比较日期列；
+  - `meta/tests/service/sales/test_sales_quotation_lifecycle_all.py`（回收 17 条，保留 1 条 v301 文件库迁移专项）：`env` fixture `sqlite3.connect(':memory:', isolation_level=None)` → `new_compat_conn('sales_quotation.db')`；玩具 DDL 无 `tenant_id`，加文件级 autouse fixture 清 `TENANT_GUARD_STRICT`（沿用批 82/114 先例，不放宽生产守卫）；
+  - `meta/tests/unit/test_bo_action_executor.py`（16 条）：`get_data_source('sqlite', database=tmp_path/'b2.db')` → `new_compat_conn('b2_actions.db')`（`ensure_task_tables` 同样绕开 PG 生成 DDL 的 `current_setting('app.tenant_id')` 默认值）；
+  - `meta/tests/service/batches/test_batches.py`（回收 17 条，保留 4 条 v196 迁移专项）：`_build_db()` 的 `sqlite3.connect(':memory:')` → `new_compat_conn('batches.db')`，`BASE_SCHEMA` 全部 `AUTOINCREMENT` → `INTEGER PRIMARY KEY`；保留 v196 migrate/verify/rollback 与约束专项。
+- **lint 豁免**：`test_sales_quotation_lifecycle_all.py`、`test_batches.py` 保留的文件库迁移专项为 sqlite-only，文件头加 `ALLOW_SQLITE_SYNTAX` 并注明理由（其余用例已后端中性）。
+- **验证**：SQLite 4 文件合并 93P（27+22+21+23），PG 同 4 文件合并 88P+5S（27P / 22P+1S / 21P / 19P+4S）；`gen_backend_manifests.py --check` ok（pg/sqlite 均 ok）；`lint_tests.py --changed HEAD --fail-on medium --sqlite-patterns` high=0/medium=0/low=3。

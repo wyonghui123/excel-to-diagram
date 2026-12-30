@@ -1,4 +1,5 @@
 # -*- coding: utf-8 -*-
+# ALLOW_SQLITE_SYNTAX: v301 迁移文件库用例为 sqlite-only 保留，状态机/动作用例已后端中性
 """销售报价状态推进 / 审批决策 / P2 动作验收
 
 合并自 test_sales_quotation_actions.py + test_sales_quotation_p2_actions.py。
@@ -32,6 +33,13 @@ from meta.core import generic_action
 from meta.core.action_kernel import ActionSpec, resolve_target_id
 from meta.core.approval_meta_loader import get_approval_meta
 from meta.tests.inventory_test_doubles import MemDS
+from meta.tests.test_db_support import new_compat_conn
+
+
+@pytest.fixture(autouse=True)
+def _relax_tenant_guard(monkeypatch):
+    """玩具 DDL 无 tenant_id 列，PG 侧关闭严格租户守卫。"""
+    monkeypatch.delenv('TENANT_GUARD_STRICT', raising=False)
 
 SCHEMA = """
 CREATE TABLE sales_quotations (
@@ -112,7 +120,7 @@ class _Framework:
 
 @pytest.fixture
 def env(monkeypatch):
-    conn = sqlite3.connect(':memory:', isolation_level=None)
+    conn = new_compat_conn('sales_quotation.db')
     conn.executescript(SCHEMA)
     ds = MemDS(conn)
     framework = _Framework(ds)
