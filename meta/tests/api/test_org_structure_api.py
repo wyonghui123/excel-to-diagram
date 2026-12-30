@@ -12,10 +12,11 @@ import os
 os.environ.setdefault('ALLOW_RAW_SQL', '1')
 
 import json
-import sqlite3
 
 import pytest
 from flask import Flask
+
+from meta.tests.test_db_support import new_compat_conn
 
 pytestmark = pytest.mark.unit
 
@@ -174,13 +175,11 @@ INSERT INTO org_members (id, org_id, user_id, is_manager) VALUES (901, 1, 1, 0);
 
 @pytest.fixture()
 def world(tmp_path, monkeypatch):
-    db_path = tmp_path / 'org_structure.db'
-    conn = sqlite3.connect(str(db_path))
+    conn = new_compat_conn('org_structure.db', tmp_path=tmp_path)
     conn.executescript(SCHEMA)
     conn.executescript(SEED)
     conn.commit()
-    conn.close()
-    monkeypatch.setenv('SQLITE_DB_PATH', str(db_path))
+    monkeypatch.setenv('SQLITE_DB_PATH', str(tmp_path / 'org_structure.db'))
     monkeypatch.setenv('ORG_HIERARCHY_SOURCE_SECURITY', 'legacy')
     monkeypatch.setenv('ORG_HIERARCHY_SOURCE_MANAGEMENT', 'legacy')
     monkeypatch.delenv('ORG_HIERARCHY_SOURCE_DEFAULT', raising=False)
@@ -196,7 +195,8 @@ def world(tmp_path, monkeypatch):
             g.tenant_id = int(tid)
 
     client = app.test_client()
-    return client, db_path
+    yield client, conn
+    conn.close()
 
 
 def _ok(resp):
@@ -314,8 +314,7 @@ def test_hierarchy_versions_requires_hierarchy_id(world):
 
 
 def test_hierarchy_versions_purpose_resolves_default(world):
-    client, db_path = world
-    conn = sqlite3.connect(str(db_path))
+    client, conn = world
     conn.execute(
         "INSERT INTO org_hierarchy_defs (id, code, name, purpose, scope_entity, "
         "is_default, status) VALUES (1, 'security_default', '安全层级', "
@@ -326,7 +325,6 @@ def test_hierarchy_versions_purpose_resolves_default(world):
         "VALUES (11, 1, 1, 'published', '2026-01-01', NULL, '初始发布', "
         "'2026-01-01 09:00:00')")
     conn.commit()
-    conn.close()
 
     data = _ok(client.get('/api/v1/org-structure/hierarchy/versions?purpose=security'))
     assert data['total'] == 1
@@ -443,15 +441,13 @@ def test_list_roles_and_adjustments_with_as_of(world):
 
 
 def test_list_roles_include_history_and_status_filter(world):
-    client, db_path = world
-    conn = sqlite3.connect(str(db_path))
+    client, conn = world
     conn.execute(
         "INSERT INTO org_role_assignments (id, org_entity, org_id, role_code, "
         "assignee_type, assignee_id, is_primary, effective_from, effective_to, status) "
         "VALUES (503, 'org', 1, 'supervisor', 'employee', 201, 0, "
         "'2026-01-01', NULL, 'inactive')")
     conn.commit()
-    conn.close()
 
     active_only = _ok(client.get('/api/v1/org-structure/roles?org_id=1'))
     assert [row['id'] for row in active_only['items']] == [501]
@@ -513,8 +509,7 @@ def test_runtime_config_reflects_enforced_flag(world, monkeypatch):
 
 
 def test_hierarchy_tree_and_scope_resolve_new_source(world, monkeypatch):
-    client, db_path = world
-    conn = sqlite3.connect(str(db_path))
+    client, conn = world
     conn.execute(
         "INSERT INTO org_hierarchy_defs (id, code, name, purpose, scope_entity, "
         "is_default, status) VALUES (1, 'security_default', '安全层级', "
@@ -535,7 +530,6 @@ def test_hierarchy_tree_and_scope_resolve_new_source(world, monkeypatch):
         "(3, 11, 'org', 1, 'org', 3, 2), (4, 11, 'org', 2, 'org', 2, 0), "
         "(5, 11, 'org', 2, 'org', 3, 1), (6, 11, 'org', 3, 'org', 3, 0)")
     conn.commit()
-    conn.close()
     monkeypatch.setenv('ORG_HIERARCHY_SOURCE_SECURITY', 'new')
 
     # 新来源允许历史时点，且返回层级/版本元数据与节点深度
@@ -599,13 +593,11 @@ def test_readonly_facade_requires_permission_403(world):
 
 
 def test_cross_tenant_isolation_404_and_empty(world):
-    client, db_path = world
-    conn = sqlite3.connect(str(db_path))
+    client, conn = world
     conn.execute(
         "INSERT INTO orgs (id, code, name, parent_id, org_kind, org_subtype, org_type, status, updated_at, tenant_id) "
         "VALUES (101, 'T2HQ', '租户二总部', NULL, 'legal_entity', 'company', 'group', 'active', '2026-12-01', 2)")
     conn.commit()
-    conn.close()
 
     _FakeTokenService.user = {
         'user_id': 3, 'username': 't2_admin', 'party_id': 2,
@@ -622,22 +614,7 @@ def test_cross_tenant_isolation_404_and_empty(world):
     roles = _ok(client.get('/api/v1/org-structure/roles?org_entity=org&org_id=1'))
     assert roles['items'] == []
 
-# --- P2 PG 兼容（批 73）: 会话级种子克隆 PG 数据源 + 默认租户上下文 ---
-import pytest as _p2_pytest
-
-
-@_p2_pytest.fixture(scope='session', autouse=True)
-def _p2_bind_pg_seed_session(request, tmp_path_factory):
-    from meta.core import db_backends as _p2_db
-    if _p2_db.resolve_test_backend() != _p2_db.BACKEND_PG:
-        yield
-        return
-    from meta.tests import test_db_support as _p2_tds
-    seed = request.getfixturevalue('platform_migrated_seed')
-    _p2_tds.bind_session_env(seed, tmp_path_factory.mktemp('seed'))
-    from meta.core.tenant_context import tenant_scope
-    try:
-        with tenant_scope(1):
-            yield
-    finally:
-        _p2_tds.release_session_env()
+@pytest.fixture(autouse=True)
+def _relax_tenant_guard(monkeypatch):
+    monkeypatch.delenv('TENANT_GUARD_STRICT', raising=False)
+    monkeypatch.delenv('TENANT_REQUIRE_CONTEXT', raising=False)

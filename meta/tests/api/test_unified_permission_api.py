@@ -20,6 +20,7 @@ import os
 import sys
 import json
 import sqlite3
+from meta.tests.test_db_support import connect_compat
 import tempfile
 
 import pytest
@@ -35,15 +36,15 @@ os.environ['ALLOW_RAW_SQL'] = '1'
 # 测试 Fixtures
 # ============================================================================
 @pytest.fixture
-def app_with_db():
+def app_with_db(tmp_path, monkeypatch):
     """创建 Flask app + 测试 DB (含 permission_rules_v2 + role_effective_intents)"""
-    tmp_dir = tempfile.mkdtemp(prefix='p3_api_')
-    db_path = os.path.join(tmp_dir, 'test.db')
+    from meta.tests.test_db_support import new_compat_conn
+    db_path = str(tmp_path / 'test.db')
 
-    conn = sqlite3.connect(db_path)
+    conn = new_compat_conn('test.db', tmp_path=tmp_path)
     conn.executescript('''
         CREATE TABLE permission_rules_v2 (
-            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            id INTEGER PRIMARY KEY,
             permission_set_id INTEGER NOT NULL,
             resource_type VARCHAR(200) NOT NULL,
             permission_level VARCHAR(50) DEFAULT 'read',
@@ -56,7 +57,7 @@ def app_with_db():
         );
 
         CREATE TABLE permission_set_effective_intents (
-            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            id INTEGER PRIMARY KEY,
             permission_set_id INTEGER NOT NULL,
             bo_id VARCHAR(100) NOT NULL,
             action_name VARCHAR(100) NOT NULL,
@@ -105,17 +106,13 @@ def app_with_db():
         g.current_user = {'user_id': 999, 'id': 999, 'permissions': ['*']}
 
     # 把 db_path 注入到环境变量, 让 API 内部能获取
-    old_db_path = os.environ.get('DB_PATH')
-    os.environ['DB_PATH'] = db_path
+    monkeypatch.setenv('DB_PATH', db_path)
+    monkeypatch.setenv('SQLITE_DB_PATH', db_path)
 
     yield app, db_path
 
     # cleanup
     reset_flags()
-    if old_db_path is not None:
-        os.environ['DB_PATH'] = old_db_path
-    else:
-        os.environ.pop('DB_PATH', None)
 
 
 @pytest.fixture
@@ -147,7 +144,7 @@ class TestPermissionRulesV2Crud:
         assert 'id' in data['data']
 
         # 验证 DB
-        conn = sqlite3.connect(db_path)
+        conn = connect_compat(db_path)
         row = conn.execute(
             'SELECT permission_set_id, resource_type, permission_level FROM permission_rules_v2 WHERE id = ?',
             [data['data']['id']]
@@ -161,7 +158,7 @@ class TestPermissionRulesV2Crud:
         """GET /api/v2/unified-permission-rules?permission_set_id=100 → 列表"""
         _, db_path = app_with_db
         # 先插入数据
-        conn = sqlite3.connect(db_path)
+        conn = connect_compat(db_path)
         conn.execute(
             "INSERT INTO permission_rules_v2 (permission_set_id, resource_type, permission_level) "
             "VALUES (100, 'product', 'read'), (100, 'version', 'write'), (101, 'product', 'admin')"
@@ -181,7 +178,7 @@ class TestPermissionRulesV2Crud:
     def test_list_all_rules(self, client, app_with_db):
         """GET /api/v2/unified-permission-rules (无 permission_set_id) → 全部"""
         _, db_path = app_with_db
-        conn = sqlite3.connect(db_path)
+        conn = connect_compat(db_path)
         conn.execute(
             "INSERT INTO permission_rules_v2 (permission_set_id, resource_type, permission_level) "
             "VALUES (100, 'product', 'read'), (101, 'version', 'write')"
@@ -198,7 +195,7 @@ class TestPermissionRulesV2Crud:
     def test_get_single_rule(self, client, app_with_db):
         """GET /api/v2/unified-permission-rules/<id> → 单条"""
         _, db_path = app_with_db
-        conn = sqlite3.connect(db_path)
+        conn = connect_compat(db_path)
         cursor = conn.execute(
             "INSERT INTO permission_rules_v2 (permission_set_id, resource_type, permission_level) "
             "VALUES (100, 'product', 'read')"
@@ -222,7 +219,7 @@ class TestPermissionRulesV2Crud:
     def test_update_rule(self, client, app_with_db):
         """PUT /api/v2/unified-permission-rules/<id> → 更新"""
         _, db_path = app_with_db
-        conn = sqlite3.connect(db_path)
+        conn = connect_compat(db_path)
         cursor = conn.execute(
             "INSERT INTO permission_rules_v2 (permission_set_id, resource_type, permission_level) "
             "VALUES (100, 'product', 'read')"
@@ -240,7 +237,7 @@ class TestPermissionRulesV2Crud:
         assert data['success'] is True
 
         # 验证 DB
-        conn = sqlite3.connect(db_path)
+        conn = connect_compat(db_path)
         row = conn.execute(
             'SELECT permission_level, include_conditions FROM permission_rules_v2 WHERE id = ?',
             [rule_id]
@@ -252,7 +249,7 @@ class TestPermissionRulesV2Crud:
     def test_delete_rule(self, client, app_with_db):
         """DELETE /api/v2/unified-permission-rules/<id> → 删除"""
         _, db_path = app_with_db
-        conn = sqlite3.connect(db_path)
+        conn = connect_compat(db_path)
         cursor = conn.execute(
             "INSERT INTO permission_rules_v2 (permission_set_id, resource_type, permission_level) "
             "VALUES (100, 'product', 'read')"
@@ -267,7 +264,7 @@ class TestPermissionRulesV2Crud:
         assert data['success'] is True
 
         # 验证 DB
-        conn = sqlite3.connect(db_path)
+        conn = connect_compat(db_path)
         row = conn.execute(
             'SELECT COUNT(*) FROM permission_rules_v2 WHERE id = ?', [rule_id]
         ).fetchone()
@@ -292,7 +289,7 @@ class TestEffectiveIntentsCrud:
     def test_list_intents_by_role(self, client, app_with_db):
         """GET /api/v2/roles/<permission_set_id>/effective-intents → 列表"""
         _, db_path = app_with_db
-        conn = sqlite3.connect(db_path)
+        conn = connect_compat(db_path)
         conn.execute(
             "INSERT INTO permission_set_effective_intents (permission_set_id, bo_id, action_name, data_scope) "
             "VALUES (100, 'product', 'read', '{}'), "
@@ -311,7 +308,7 @@ class TestEffectiveIntentsCrud:
     def test_list_intents_filter_by_bo(self, client, app_with_db):
         """GET /api/v2/roles/100/effective-intents?bo_id=product → 按 BO 过滤"""
         _, db_path = app_with_db
-        conn = sqlite3.connect(db_path)
+        conn = connect_compat(db_path)
         conn.execute(
             "INSERT INTO permission_set_effective_intents (permission_set_id, bo_id, action_name, data_scope) "
             "VALUES (100, 'product', 'read', '{}'), "
@@ -329,7 +326,7 @@ class TestEffectiveIntentsCrud:
     def test_update_intent_data_scope(self, client, app_with_db):
         """PUT /api/v2/roles/100/effective-intents/<id> → 更新 data_scope"""
         _, db_path = app_with_db
-        conn = sqlite3.connect(db_path)
+        conn = connect_compat(db_path)
         cursor = conn.execute(
             "INSERT INTO permission_set_effective_intents (permission_set_id, bo_id, action_name, data_scope) "
             "VALUES (100, 'product', 'read', '{}')"
@@ -350,7 +347,7 @@ class TestEffectiveIntentsCrud:
         assert data['success'] is True
 
         # 验证 DB
-        conn = sqlite3.connect(db_path)
+        conn = connect_compat(db_path)
         row = conn.execute(
             'SELECT data_scope FROM permission_set_effective_intents WHERE id = ?', [intent_id]
         ).fetchone()
@@ -361,7 +358,7 @@ class TestEffectiveIntentsCrud:
     def test_delete_intent(self, client, app_with_db):
         """DELETE /api/v2/roles/100/effective-intents/<id> → 删除"""
         _, db_path = app_with_db
-        conn = sqlite3.connect(db_path)
+        conn = connect_compat(db_path)
         cursor = conn.execute(
             "INSERT INTO permission_set_effective_intents (permission_set_id, bo_id, action_name, data_scope) "
             "VALUES (100, 'product', 'read', '{}')"
@@ -375,7 +372,7 @@ class TestEffectiveIntentsCrud:
         data = resp.get_json()
         assert data['success'] is True
 
-        conn = sqlite3.connect(db_path)
+        conn = connect_compat(db_path)
         row = conn.execute(
             'SELECT COUNT(*) FROM permission_set_effective_intents WHERE id = ?', [intent_id]
         ).fetchone()
@@ -393,7 +390,7 @@ class TestDerivationTrigger:
         """POST /api/v2/roles/100/derive → 触发推导"""
         _, db_path = app_with_db
         # 先插入规则
-        conn = sqlite3.connect(db_path)
+        conn = connect_compat(db_path)
         conn.execute(
             "INSERT INTO permission_rules_v2 (permission_set_id, resource_type, permission_level, include_conditions) "
             "VALUES (100, 'product', 'read', ?)",
@@ -410,7 +407,7 @@ class TestDerivationTrigger:
         assert data['data']['intent_count'] > 0
 
         # 验证 role_effective_intents 表被写入
-        conn = sqlite3.connect(db_path)
+        conn = connect_compat(db_path)
         rows = conn.execute(
             'SELECT action_name FROM permission_set_effective_intents WHERE permission_set_id = 100'
         ).fetchall()
@@ -437,7 +434,7 @@ class TestSqlPreview:
     def test_sql_preview_with_intent(self, client, app_with_db):
         """GET /api/v2/roles/100/sql-preview?bo_id=product&action=read → 返回 SQL"""
         _, db_path = app_with_db
-        conn = sqlite3.connect(db_path)
+        conn = connect_compat(db_path)
         conn.execute(
             "INSERT INTO permission_set_effective_intents (permission_set_id, bo_id, action_name, data_scope) "
             "VALUES (100, 'product', 'read', ?)",
@@ -468,7 +465,7 @@ class TestSqlPreview:
     def test_sql_preview_with_user_id_variable(self, client, app_with_db):
         """含 ${user.id} 的 Intent → SQL 中变量被解析"""
         _, db_path = app_with_db
-        conn = sqlite3.connect(db_path)
+        conn = connect_compat(db_path)
         conn.execute(
             "INSERT INTO permission_set_effective_intents (permission_set_id, bo_id, action_name, data_scope) "
             "VALUES (100, 'product', 'read', ?)",
@@ -497,7 +494,7 @@ class TestCompletenessCheck:
     def test_completeness_green(self, client, app_with_db):
         """有 Intent → 绿灯 (complete)"""
         _, db_path = app_with_db
-        conn = sqlite3.connect(db_path)
+        conn = connect_compat(db_path)
         conn.execute(
             "INSERT INTO permission_set_effective_intents (permission_set_id, bo_id, action_name, data_scope) "
             "VALUES (100, 'product', 'read', '{}')"
@@ -523,7 +520,7 @@ class TestCompletenessCheck:
     def test_completeness_yellow_stale(self, client, app_with_db):
         """有 stale Intent → 黄灯"""
         _, db_path = app_with_db
-        conn = sqlite3.connect(db_path)
+        conn = connect_compat(db_path)
         conn.execute(
             "INSERT INTO permission_set_effective_intents (permission_set_id, bo_id, action_name, data_scope, is_stale) "
             "VALUES (100, 'product', 'read', '{}', 1)"
@@ -546,7 +543,7 @@ class TestRoleDiff:
     def test_role_diff(self, client, app_with_db):
         """GET /api/v2/roles/diff?role_a=100&role_b=101 → 差异"""
         _, db_path = app_with_db
-        conn = sqlite3.connect(db_path)
+        conn = connect_compat(db_path)
         conn.execute(
             "INSERT INTO permission_set_effective_intents (permission_set_id, bo_id, action_name, data_scope) "
             "VALUES (100, 'product', 'read', '{}'), "  # permission_set A 有
@@ -571,7 +568,7 @@ class TestRoleDiff:
     def test_role_diff_identical(self, client, app_with_db):
         """两个角色 Intent 完全相同 → only_in_a/b 为空"""
         _, db_path = app_with_db
-        conn = sqlite3.connect(db_path)
+        conn = connect_compat(db_path)
         conn.execute(
             "INSERT INTO permission_set_effective_intents (permission_set_id, bo_id, action_name, data_scope) "
             "VALUES (100, 'product', 'read', '{}'), "
@@ -597,7 +594,7 @@ class TestPermissionSimulate:
     def test_simulate_allow(self, client, app_with_db):
         """POST /api/v2/permissions/simulate → 允许场景"""
         _, db_path = app_with_db
-        conn = sqlite3.connect(db_path)
+        conn = connect_compat(db_path)
         conn.execute(
             "INSERT INTO permission_set_effective_intents (permission_set_id, bo_id, action_name, data_scope) "
             "VALUES (100, 'product', 'read', ?)",
@@ -641,7 +638,7 @@ class TestPermissionSimulate:
     def test_simulate_deny_exclude(self, client, app_with_db):
         """POST /api/v2/permissions/simulate → exclude 命中拒绝"""
         _, db_path = app_with_db
-        conn = sqlite3.connect(db_path)
+        conn = connect_compat(db_path)
         conn.execute(
             "INSERT INTO permission_set_effective_intents (permission_set_id, bo_id, action_name, data_scope) "
             "VALUES (100, 'product', 'read', ?)",
@@ -675,22 +672,7 @@ class TestPermissionSimulate:
         })
         assert resp.status_code == 400
 
-# --- P2 PG 兼容（批 70）: 会话级种子克隆 PG 数据源 + 默认租户上下文 ---
-import pytest as _p2_pytest
-
-
-@_p2_pytest.fixture(scope='session', autouse=True)
-def _p2_bind_pg_seed_session(request, tmp_path_factory):
-    from meta.core import db_backends as _p2_db
-    if _p2_db.resolve_test_backend() != _p2_db.BACKEND_PG:
-        yield
-        return
-    from meta.tests import test_db_support as _p2_tds
-    seed = request.getfixturevalue('platform_migrated_seed')
-    _p2_tds.bind_session_env(seed, tmp_path_factory.mktemp('seed'))
-    from meta.core.tenant_context import tenant_scope
-    try:
-        with tenant_scope(1):
-            yield
-    finally:
-        _p2_tds.release_session_env()
+@pytest.fixture(autouse=True)
+def _relax_tenant_guard(monkeypatch):
+    monkeypatch.delenv('TENANT_GUARD_STRICT', raising=False)
+    monkeypatch.delenv('TENANT_REQUIRE_CONTEXT', raising=False)

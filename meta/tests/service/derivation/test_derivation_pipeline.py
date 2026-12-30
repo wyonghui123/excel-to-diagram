@@ -13,6 +13,7 @@ import os
 import sys
 import json
 import sqlite3
+from meta.tests.test_db_support import connect_compat
 import tempfile
 
 import pytest
@@ -180,17 +181,18 @@ class TestConditionConverter:
 # ============================================================================
 # 3. PermissionDerivationPipeline 测试
 # ============================================================================
-@pytest.fixture(scope="class")
-def pipeline_db():
+@pytest.fixture()
+def pipeline_db(tmp_path):
     """创建完整测试 DB: 含 permission_rules_v2 + role_effective_intents + 层级表"""
-    tmp_dir = tempfile.mkdtemp(prefix='pipeline_')
-    db_path = os.path.join(tmp_dir, 'test.db')
+    from meta.tests.test_db_support import new_compat_conn
+    db_path = str(tmp_path / 'test.db')
+    os.environ['SQLITE_DB_PATH'] = db_path
 
-    conn = sqlite3.connect(db_path)
+    conn = new_compat_conn('test.db', tmp_path=tmp_path)
     conn.executescript('''
         -- Layer 2: 统一规则表
         CREATE TABLE permission_rules_v2 (
-            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            id INTEGER PRIMARY KEY,
             permission_set_id INTEGER NOT NULL,
             resource_type VARCHAR(200) NOT NULL,
             permission_level VARCHAR(50) DEFAULT 'read',
@@ -204,7 +206,7 @@ def pipeline_db():
 
         -- Layer 1: 事实表
         CREATE TABLE permission_set_effective_intents (
-            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            id INTEGER PRIMARY KEY,
             permission_set_id INTEGER NOT NULL,
             bo_id VARCHAR(100) NOT NULL,
             action_name VARCHAR(100) NOT NULL,
@@ -229,13 +231,13 @@ def pipeline_db():
                                         (201, 2, 'SD21'), (301, 3, 'SD31');
 
         CREATE TABLE permission_set_dimension_scopes (
-            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            id INTEGER PRIMARY KEY,
             permission_set_id INTEGER, dimension_code TEXT, scope_mode TEXT,
             dimension_values TEXT, inherit_children INTEGER DEFAULT 1
         );
 
         CREATE TABLE data_permission_rules (
-            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            id INTEGER PRIMARY KEY,
             permission_set_id INTEGER, rule_type VARCHAR(50) DEFAULT 'condition',
             resource_type VARCHAR(200), dimension_code VARCHAR(200),
             condition TEXT, scope_mode VARCHAR(50) DEFAULT 'include',
@@ -246,7 +248,6 @@ def pipeline_db():
         );
     ''')
     conn.commit()
-    conn.close()
 
     return db_path
 
@@ -271,7 +272,7 @@ class TestPermissionDerivationPipeline:
         from meta.core.level_bundles import expand_level
 
         # 插入规则
-        conn = sqlite3.connect(self.db_path)
+        conn = connect_compat(self.db_path)
         conn.execute(
             "INSERT INTO permission_rules_v2 (permission_set_id, resource_type, permission_level, include_conditions) "
             "VALUES (100, 'product', 'read', ?)",
@@ -293,7 +294,7 @@ class TestPermissionDerivationPipeline:
 
     def test_write_level_includes_create_update(self):
         """write 级别展开包含 create + update"""
-        conn = sqlite3.connect(self.db_path)
+        conn = connect_compat(self.db_path)
         conn.execute(
             "INSERT INTO permission_rules_v2 (permission_set_id, resource_type, permission_level, include_conditions) "
             "VALUES (101, 'product', 'write', ?)",
@@ -312,7 +313,7 @@ class TestPermissionDerivationPipeline:
 
     def test_admin_level_includes_delete(self):
         """admin 级别展开包含 delete"""
-        conn = sqlite3.connect(self.db_path)
+        conn = connect_compat(self.db_path)
         conn.execute(
             "INSERT INTO permission_rules_v2 (permission_set_id, resource_type, permission_level, include_conditions) "
             "VALUES (102, 'product', 'admin', ?)",
@@ -329,7 +330,7 @@ class TestPermissionDerivationPipeline:
 
     def test_exclude_conditions_become_data_scope_exclude(self):
         """exclude_conditions 写入 data_scope.exclude"""
-        conn = sqlite3.connect(self.db_path)
+        conn = connect_compat(self.db_path)
         conn.execute(
             "INSERT INTO permission_rules_v2 (permission_set_id, resource_type, permission_level, "
             "include_conditions, exclude_conditions) "
@@ -353,7 +354,7 @@ class TestPermissionDerivationPipeline:
 
     def test_data_scope_include_from_conditions(self):
         """include_conditions 写入 data_scope.include"""
-        conn = sqlite3.connect(self.db_path)
+        conn = connect_compat(self.db_path)
         conditions = json.dumps([
             {'field': 'domain_id', 'op': 'IN', 'value': [1, 2]},
             {'field': 'risk_level', 'op': '<=', 'value': 3},
@@ -377,7 +378,7 @@ class TestPermissionDerivationPipeline:
 
     def test_empty_include_means_all(self):
         """空 include_conditions → data_scope.include = [] (表示 all)"""
-        conn = sqlite3.connect(self.db_path)
+        conn = connect_compat(self.db_path)
         conn.execute(
             "INSERT INTO permission_rules_v2 (permission_set_id, resource_type, permission_level, include_conditions) "
             "VALUES (105, 'product', 'read', ?)",
@@ -395,7 +396,7 @@ class TestPermissionDerivationPipeline:
 
     def test_derivation_result_returns_summary(self):
         """推导结果返回摘要"""
-        conn = sqlite3.connect(self.db_path)
+        conn = connect_compat(self.db_path)
         conn.execute(
             "INSERT INTO permission_rules_v2 (permission_set_id, resource_type, permission_level, include_conditions) "
             "VALUES (106, 'product', 'write', ?)",
@@ -413,7 +414,7 @@ class TestPermissionDerivationPipeline:
 
     def test_multiple_rules_same_bo_merges(self):
         """同一 BO 多条规则合并 (不同级别)"""
-        conn = sqlite3.connect(self.db_path)
+        conn = connect_compat(self.db_path)
         # 规则1: read
         conn.execute(
             "INSERT INTO permission_rules_v2 (permission_set_id, resource_type, permission_level, include_conditions) "
@@ -446,7 +447,7 @@ class TestPermissionDerivationPipeline:
 
     def test_stale_marking_after_derive(self):
         """推导后清除 stale 标记"""
-        conn = sqlite3.connect(self.db_path)
+        conn = connect_compat(self.db_path)
         conn.execute(
             "INSERT INTO permission_rules_v2 (permission_set_id, resource_type, permission_level, include_conditions) "
             "VALUES (108, 'product', 'read', ?)",
@@ -487,7 +488,7 @@ class TestCartesianProductInPipeline:
         pipeline = PermissionDerivationPipeline(db_path=pipeline_db, dao=dao)
 
         # 模拟维度范围: domain=all + sub_domain=[101]
-        conn = sqlite3.connect(pipeline_db)
+        conn = connect_compat(pipeline_db)
         conn.execute(
             "INSERT INTO permission_rules_v2 (permission_set_id, resource_type, permission_level, "
             "include_conditions, derivation_mode) "
@@ -517,17 +518,18 @@ class TestCartesianProductInPipeline:
 class TestDataMigrationToV2:
     """旧表 → permission_rules_v2 迁移脚本"""
 
-    @pytest.fixture(scope="class")
-    def migration_db(self):
+    @pytest.fixture()
+    def migration_db(self, tmp_path):
         """创建含旧表的测试 DB"""
-        tmp_dir = tempfile.mkdtemp(prefix='migration_')
-        db_path = os.path.join(tmp_dir, 'test.db')
+        from meta.tests.test_db_support import new_compat_conn
+        db_path = str(tmp_path / 'test.db')
+        os.environ['SQLITE_DB_PATH'] = db_path
 
-        conn = sqlite3.connect(db_path)
-        conn.executescript('''
+        conn = new_compat_conn('test.db', tmp_path=tmp_path)
+        conn.executescript("""
             -- 目标表
             CREATE TABLE permission_rules_v2 (
-                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                id INTEGER PRIMARY KEY,
                 role_id INTEGER NOT NULL,
                 resource_type VARCHAR(200) NOT NULL,
                 permission_level VARCHAR(50) DEFAULT 'read',
@@ -542,14 +544,14 @@ class TestDataMigrationToV2:
 
             -- 源表1: role_dimension_scopes (迁移脚本读取的旧表名)
             CREATE TABLE role_dimension_scopes (
-                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                id INTEGER PRIMARY KEY,
                 role_id INTEGER, dimension_code TEXT, scope_mode TEXT,
                 dimension_values TEXT, inherit_children INTEGER DEFAULT 1
             );
 
             -- 源表2: data_permission_rules
             CREATE TABLE data_permission_rules (
-                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                id INTEGER PRIMARY KEY,
                 role_id INTEGER, rule_type VARCHAR(50) DEFAULT 'condition',
                 resource_type VARCHAR(200), dimension_code VARCHAR(200),
                 condition TEXT, scope_mode VARCHAR(50) DEFAULT 'include',
@@ -571,18 +573,17 @@ class TestDataMigrationToV2:
             INSERT INTO data_permission_rules
                 (role_id, resource_type, condition, permission_level, is_denied)
             VALUES
-                (10, 'product', "domain_id IN (1, 2)", 'read', 0),
-                (11, 'product', "status = 'archived'", 'read', 1),
-                (12, 'sub_domain', "risk_level <= 3 AND status = 'active'", 'write', 0);
+                (10, 'product', 'domain_id IN (1, 2)', 'read', 0),
+                (11, 'product', 'status = ''archived''', 'read', 1),
+                (12, 'sub_domain', 'risk_level <= 3 AND status = ''active''', 'write', 0);
 
             CREATE TABLE _migrations (
                 version TEXT PRIMARY KEY,
                 name TEXT,
                 applied_at DATETIME DEFAULT CURRENT_TIMESTAMP
             );
-        ''')
+        """)
         conn.commit()
-        conn.close()
         return db_path
 
     def test_migration_runs_without_error(self, migration_db):
@@ -598,7 +599,7 @@ class TestDataMigrationToV2:
         from meta.migrations.migrate_dimension_scopes_to_v2 import up
         up(migration_db)
 
-        conn = sqlite3.connect(migration_db)
+        conn = connect_compat(migration_db)
         conn.row_factory = sqlite3.Row
         rows = conn.execute(
             '''SELECT * FROM permission_rules_v2
@@ -619,7 +620,7 @@ class TestDataMigrationToV2:
         from meta.migrations.migrate_dimension_scopes_to_v2 import up
         up(migration_db)
 
-        conn = sqlite3.connect(migration_db)
+        conn = connect_compat(migration_db)
         conn.row_factory = sqlite3.Row
         rows = conn.execute(
             '''SELECT * FROM permission_rules_v2
@@ -636,7 +637,7 @@ class TestDataMigrationToV2:
         from meta.migrations.migrate_dimension_scopes_to_v2 import up
         up(migration_db)
 
-        conn = sqlite3.connect(migration_db)
+        conn = connect_compat(migration_db)
         conn.row_factory = sqlite3.Row
         rows = conn.execute(
             '''SELECT * FROM permission_rules_v2
@@ -655,7 +656,7 @@ class TestDataMigrationToV2:
         from meta.migrations.migrate_dimension_scopes_to_v2 import up
         up(migration_db)
 
-        conn = sqlite3.connect(migration_db)
+        conn = connect_compat(migration_db)
         conn.row_factory = sqlite3.Row
         rows = conn.execute(
             '''SELECT * FROM permission_rules_v2
@@ -675,7 +676,7 @@ class TestDataMigrationToV2:
         from meta.migrations.migrate_dimension_scopes_to_v2 import up
         up(migration_db)
 
-        conn = sqlite3.connect(migration_db)
+        conn = connect_compat(migration_db)
         conn.row_factory = sqlite3.Row
         rows = conn.execute(
             '''SELECT * FROM permission_rules_v2
@@ -695,7 +696,7 @@ class TestDataMigrationToV2:
         from meta.migrations.migrate_dimension_scopes_to_v2 import up
         up(migration_db)
 
-        conn = sqlite3.connect(migration_db)
+        conn = connect_compat(migration_db)
         conn.row_factory = sqlite3.Row
         rows = conn.execute(
             '''SELECT * FROM permission_rules_v2
@@ -721,22 +722,7 @@ class TestDataMigrationToV2:
         assert stats2['dimension_scopes'] >= 0
 
 
-# --- P2 PG 兼容（批 72）: 会话级种子克隆 PG 数据源 + 默认租户上下文 ---
-import pytest as _p2_pytest
-
-
-@_p2_pytest.fixture(scope='session', autouse=True)
-def _p2_bind_pg_seed_session(request, tmp_path_factory):
-    from meta.core import db_backends as _p2_db
-    if _p2_db.resolve_test_backend() != _p2_db.BACKEND_PG:
-        yield
-        return
-    from meta.tests import test_db_support as _p2_tds
-    seed = request.getfixturevalue('platform_migrated_seed')
-    _p2_tds.bind_session_env(seed, tmp_path_factory.mktemp('seed'))
-    from meta.core.tenant_context import tenant_scope
-    try:
-        with tenant_scope(1):
-            yield
-    finally:
-        _p2_tds.release_session_env()
+@pytest.fixture(autouse=True)
+def _relax_tenant_guard(monkeypatch):
+    monkeypatch.delenv('TENANT_GUARD_STRICT', raising=False)
+    monkeypatch.delenv('TENANT_REQUIRE_CONTEXT', raising=False)

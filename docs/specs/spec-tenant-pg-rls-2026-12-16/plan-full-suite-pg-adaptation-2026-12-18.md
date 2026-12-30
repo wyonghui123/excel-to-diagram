@@ -2149,3 +2149,15 @@
   - 统一处理：各文件补 autouse 清租户严格模式；`schema_subset.create_tables(...)` / `create_tables(...)` 显式 `backend='sqlite'`。
   - 尝试后保留（整文件 2 条，已回退改动）：`test_supplier_lifecycle_jobs.py`（生命周期更新 SQL 重复赋值 `status` + 缺 `vendor_categories` 引用表）；`test_vendor_default_site_guard.py`（PG 快照缺 `vendor_sites` 表 + v711 视图 `date > text` 类型不兼容）。
 - **验证**：SQLite 4 文件 43P/0F（6+20+11+6）；PG 4 文件 43P/0F（同分布）；`gen_backend_manifests.py --check` ok；`lint_tests.py --changed HEAD --fail-on medium --sqlite-patterns` high=0/medium=0/low=4。
+
+### P2 批 143 批次记录（2026-12-30，SQLite-only 债回收 · 用例级夹具批量回收，净回收 99 条）
+
+- **回收范围（5 个 PG ready 文件内用例级登记共 99 条，`SQLITE_ONLY_TESTS` 1712 → 1613，累计 841）**：
+  - `meta/tests/api/test_org_structure_api.py`（移除 22 条，22P）
+  - `meta/tests/api/test_unified_permission_api.py`（移除 26 条，26P）
+  - `meta/tests/service/derivation/test_derivation_pipeline.py`（移除 19 条，33P）
+  - `meta/tests/service/effective/test_effective_intents.py`（移除 16 条，35P）
+  - `meta/tests/service/menu/test_menu_reverse_derivation.py`（移除 16 条，18P）
+  - 夹具改造：`new_compat_conn(..., tmp_path=...)` 兼容连接 + `SQLITE_DB_PATH` 指向临时库；`connect_compat()` 统一替代测试侧 `sqlite3.connect`；移除未使用的慢速 session seed 夹具；补清租户严格模式；DDL 去 `AUTOINCREMENT` 与双引号字符串。
+  - 测试基础设施增强：`new_compat_conn` 支持显式 `tmp_path`；新增 `connect_compat(db_path)`（PG 复用当前用例数据源，SQLite 按文件路径连接）；平台 SQLite 重定向改为动态匹配 `get_meta_db_path()`，支持测试 monkeypatch 临时库路径。
+- **验证**：SQLite 5 文件 134P/0F（22+26+33+35+18）；PG 5 文件 134P/0F（同分布）；`gen_backend_manifests.py --check` ok；`lint_tests.py --changed HEAD --fail-on medium --sqlite-patterns` high=0/medium=0/low=9。

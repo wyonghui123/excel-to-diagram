@@ -578,7 +578,7 @@ def make_ds(tmp_path, filename: str):
     return get_provider().make_ds(tmp_path, filename)
 
 
-def new_compat_conn(filename: str = 'mem.db'):
+def new_compat_conn(filename: str = 'mem.db', tmp_path=None):
     """创建后端无关的 sqlite3 风格连接（每次调用独立隔离环境）。
 
     SQLite 后端为独立临时库文件；非 SQLite 后端为 provider 用例级隔离 schema。
@@ -587,8 +587,20 @@ def new_compat_conn(filename: str = 'mem.db'):
     import tempfile
     from pathlib import Path
 
-    tmp_path = Path(tempfile.mkdtemp(prefix='p2_'))
+    if tmp_path is None:
+        tmp_path = Path(tempfile.mkdtemp(prefix='p2_'))
+    else:
+        tmp_path = Path(tmp_path)
     return _AdapterCompatConnection(make_ds(tmp_path, filename))
+
+
+def connect_compat(db_path=None):
+    """测试侧后端无关 connect：当前用例已有 PG 数据源时复用，SQLite 按文件路径打开。"""
+    ds = _provider_active_data_source()
+    if ds is not None:
+        return _AdapterCompatConnection(ds)
+    import sqlite3
+    return sqlite3.connect(str(db_path))
 
 
 def make_seed(request=None):
@@ -797,8 +809,7 @@ def _install_platform_sqlite_redirect(datasource_mod) -> None:
     文件（应用库等）不受影响。
     """
     try:
-        from meta.core.db_path import get_meta_db_path
-        target = os.path.normcase(os.path.abspath(str(get_meta_db_path())))
+        from meta.core.db_path import get_meta_db_path  # noqa: F401
     except Exception:  # noqa: BLE001 - 路径解析失败不注入
         return
 
@@ -806,6 +817,7 @@ def _install_platform_sqlite_redirect(datasource_mod) -> None:
         if not db_path:
             return None
         try:
+            target = os.path.normcase(os.path.abspath(str(get_meta_db_path())))
             if os.path.normcase(os.path.abspath(str(db_path))) != target:
                 return None
         except Exception:  # noqa: BLE001
