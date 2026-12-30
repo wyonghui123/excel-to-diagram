@@ -151,6 +151,28 @@ def auxiliary_state_fields(raw_doc: Mapping[str, Any]) -> List[str]:
     return result
 
 
+def _is_boolean_field(raw_doc: Mapping[str, Any], field: str) -> bool:
+    for item in raw_doc.get('fields') or ():
+        if not isinstance(item, Mapping):
+            continue
+        if str(item.get('id') or '').strip() != field:
+            continue
+        return str(item.get('type') or '').strip().lower() in ('boolean', 'bool')
+    return False
+
+
+def normalize_boolean_state(value: Any) -> str:
+    """布尔状态轴统一到小写 true/false，兼容 YAML 布尔与 1/0 枚举写法。"""
+    if isinstance(value, bool):
+        return 'true' if value else 'false'
+    text = str(value).strip().lower()
+    if text in ('true', '1', '1.0', 'yes', 'on'):
+        return 'true'
+    if text in ('false', '0', '0.0', 'no', 'off'):
+        return 'false'
+    return str(value).strip()
+
+
 def _field_enum_states(raw_doc: Mapping[str, Any],
                        field: str) -> Tuple[List[str], Dict[str, str]]:
     """辅助状态轴目录：从字段 inline enum_values 派生 codes / categories。
@@ -163,6 +185,7 @@ def _field_enum_states(raw_doc: Mapping[str, Any],
             continue
         if str(item.get('id') or '').strip() != field:
             continue
+        is_boolean = str(item.get('type') or '').strip().lower() in ('boolean', 'bool')
         codes: List[str] = []
         categories: Dict[str, str] = {}
         # 部分对象（如 serial_number）未声明 document.state_field，但顶层 states
@@ -178,9 +201,9 @@ def _field_enum_states(raw_doc: Mapping[str, Any],
                 value = entry.get('value')
                 if value in (None, ''):
                     continue
-                code = str(value).strip()
+                code = normalize_boolean_state(value) if is_boolean else str(value).strip()
             else:
-                code = str(entry).strip()
+                code = normalize_boolean_state(entry) if is_boolean else str(entry).strip()
             if not code or code in codes:
                 continue
             codes.append(code)
@@ -648,6 +671,12 @@ def validate(obj_id: str, raw_doc: Mapping[str, Any], *,
                         edge['source'], edge_field, field)))
                 edge_field = field
         edge['state_field'] = edge_field
+        if _is_boolean_field(raw_doc, edge_field):
+            edge['from_states'] = [
+                state if state in ('', '*') else normalize_boolean_state(state)
+                for state in edge.get('from_states') or ()
+            ]
+            edge['to_state'] = normalize_boolean_state(edge.get('to_state'))
         edges_by_axis.setdefault(edge_field, []).append(edge)
     issues.extend(_check_edge_membership(
         obj_id, edges_by_axis.get(field, []), declared, categories, field=field))
@@ -668,8 +697,17 @@ def validate(obj_id: str, raw_doc: Mapping[str, Any], *,
         if not _is_state_transition_rule(raw):
             continue
         rule_field = str(raw.get('state_field') or DEFAULT_STATE_FIELD).strip() or DEFAULT_STATE_FIELD
+        bool_axis = _is_boolean_field(raw_doc, rule_field)
         from_states = [str(s) for s in (raw.get('from_states') or ())]
-        to_state = str(raw.get('to_state') or '')
+        raw_to_state = raw.get('to_state')
+        to_state = '' if raw_to_state in (None, '') else str(raw_to_state)
+        if bool_axis:
+            from_states = [
+                state if state in ('', '*') else normalize_boolean_state(state)
+                for state in from_states
+            ]
+            if to_state:
+                to_state = normalize_boolean_state(to_state)
         label = str(raw.get('id') or 'rules[%d]' % index)
         check_codes = axis_catalog.get(rule_field) or []
         if not check_codes and rule_field != field and field_ids and rule_field not in field_ids \

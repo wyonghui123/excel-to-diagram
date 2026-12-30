@@ -1308,10 +1308,35 @@ class MigrationRunner:
     def verify_migration(self, migration_name: str) -> tuple:
         """[P1] 调用 migration 的 verify() 函数 (推荐, 非强制).
 
+        支持多后端入口（Track C）：
+          - SQLite: legacy verify(db_path)；
+          - PG: verify_pg(data_source) 优先，其次 verify_conn(conn) 经 PG shim。
+
         Returns:
             (ran: bool, ok: bool, msg: str)
         """
         module = self._load_migration_module(migration_name)
+        if self.is_postgres():
+            if module is None:
+                return False, True, "verify() not implemented (skip)"
+            verify_pg = getattr(module, 'verify_pg', None)
+            verify_conn = getattr(module, 'verify_conn', None)
+            if not callable(verify_pg) and not callable(verify_conn):
+                return False, True, "PG verify not implemented (skip)"
+            try:
+                if callable(verify_pg):
+                    result = verify_pg(self.data_source)
+                else:
+                    from meta.migrations._pg_migration_shim import run_pg_verify_conn
+
+                    result = run_pg_verify_conn(self.data_source, verify_conn)
+                if isinstance(result, dict):
+                    ok = bool(result.get('ok'))
+                else:
+                    ok = bool(result)
+                return True, ok, "PG verify() executed"
+            except Exception as e:
+                return True, False, f"PG verify() exception: {e}"
         if module is None or not hasattr(module, 'verify'):
             return False, True, "verify() not implemented (skip)"
         try:

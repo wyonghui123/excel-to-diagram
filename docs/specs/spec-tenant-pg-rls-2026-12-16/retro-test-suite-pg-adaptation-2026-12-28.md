@@ -190,8 +190,9 @@ PG 适配在文件级按两套口径报告：登记口径 93.9%（1753/1866，�
 
 ### 10.4 Track C 平台改造落地（批 153，2026-12-30）
 
-- `generated_schema_pg.sql` 重新生成，补齐 22 张缺失表并移除 3 张过期表，PG 快照与 YAML 一致（600 表）；
+- `generated_schema_pg.sql` 重新生成，补齐 22 张缺失表；当时误将 `permission_sets` / `products` / `versions` 当作过期表移除（实为 YAML S1 布尔状态轴校验失败导致对象未加载，批 154 已修复并补回，快照现为 603 表）；
 - 新增 `v722__party_lifecycle_stage_enum_seed.py` 补齐 `party_lifecycle_stage` 枚举，LINT-11 恢复全绿；
-- `generated_schema.sql` 重新生成对齐 generator 顺序（600 表内容无变化），`verify_release_pg_artifacts.py` PASS；
+- `generated_schema.sql` 重新生成对齐 generator 顺序，`verify_release_pg_artifacts.py` PASS；
 - 验证：SQLite schema/migration 契约测试与 PG schema_projection / pg_adapter_dialect / migration_providers 全绿；
-- 剩余 Track C：迁移入口兼容适配器/schema（项 1）与登记列表回扫（项 4）。
+- 批 154 完成 Track C 收尾：布尔状态轴归一化修复 + 快照 603 表回补；迁移入口支持 `verify_pg` / `verify_conn` + PG `schema_table_sql` 含 CHECK 约束；`test_performance_metadata_contract.py` 解除 2 条用例级登记（1518 → 1516），SQLite/PG 均 7P/0F；lint high=0/medium=0/low=0。
+- 剩余：Track C 迁移类登记约 234 文件 / 711 条，按 `migrate_pg` / `verify_pg` 协议逐批迁移。

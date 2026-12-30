@@ -2236,7 +2236,25 @@
 ### P2 批 153 批次记录（2026-12-30，Track C 平台改造，登记数不变 / 平台基线修复）
 
 - **平台改造**：
-  - 重新生成 `meta/schemas/generated_schema_pg.sql`：补齐 22 张 PG 缺失表（`crm_*` / `supplier_*` / `vendor_*` / `evaluation_*` / `activities` / `contacts` / `classification_schemes`），移除 3 张过期表（`permission_sets` / `products` / `versions`）；PG 快照 600 表与 YAML 期望 DDL 一致。
+  - 重新生成 `meta/schemas/generated_schema_pg.sql`：补齐 22 张 PG 缺失表（`crm_*` / `supplier_*` / `vendor_*` / `evaluation_*` / `activities` / `contacts` / `classification_schemes`）；当时误将 `permission_sets` / `products` / `versions` 3 张表当作过期表移除（实际是 YAML 加载失败导致对象缺失，批 154 已修复并补回，两快照现均为 603 表）。
   - 新增 `meta/migrations/v722__party_lifecycle_stage_enum_seed.py`：幂等补齐 `party_lifecycle_stage` 枚举 7 值，修复 LINT-11「主数据枚举真源缺失」。
   - 重新生成 `meta/schemas/generated_schema.sql` 对齐当前 generator 顺序（600 表内容无变化），`verify_release_pg_artifacts.py` 由 FAIL 恢复 PASS。
 - **验证**：`sync_schema --check --against snapshot --source postgresql/sqlite` 均 OK（含 Schema Lint 全绿）；`verify_release_pg_artifacts.py` PASS；SQLite schema/migration 契约 7 文件 42P/0F（schema_projection 6P、schema_lint_enum_truth 2P、sync_schema_hash 4P、drift_allowlist 7P、schema_generator 13P、migration_rollback_declaration 4P、migration_declaration_chain 6P）；补充 schema_single_source / v559 enum seed lint 全绿；PG schema_projection 6P、pg_adapter_dialect 33P、migration_providers 6P 全绿。
+
+### P2 批 154 批次记录（2026-12-30，Track C 收尾：项 1 迁移入口 + 项 4 首批回扫 + 批 153 快照回归修复）
+
+- **批 153 回归修复（YAML 布尔状态轴）**：
+  - 根因：`meta/schemas/permission_set.yaml` / `product.yaml` / `version.yaml` 在辅助布尔状态轴上使用 `false/true`，`state_machine_contract` 将字段 enum_values 的 `1/0` 与 YAML rules 的 `False/True` 字符串化后不一致，S1 校验失败导致 3 个对象不进入 schema registry、快照误丢 3 张表。
+  - 修复 `meta/core/state_machine_contract.py`：新增 `_is_boolean_field` / `normalize_boolean_state`，统一辅助状态轴布尔状态为 `true/false`；rules 的 `to_state: false` 不再被 `or ''` 丢弃。
+  - 修复 `meta/core/rule_declaration_validator.py`：辅助状态轴布尔字段同步归一化，消除 M7-1 `STATE_UNDECLARED` 警告。
+  - 清理 `meta/schemas/.cache/objects_v6.pkl` 后重新生成 SQLite/PG 快照（均转 LF）：补回 `permission_sets` / `products` / `versions`，两快照 603 表；`sync_schema --check` 双后端 OK、`verify_release_pg_artifacts.py` PASS。
+- **Track C 项 1（迁移入口兼容适配器/schema）**：
+  - `meta/migrations/_pg_migration_shim.py`：新增 `run_pg_verify_conn(data_source, verify_conn)`；`PgMigrationConn.schema_table_sql` 改为查询 PG 目录拼出列定义 + `pg_get_constraintdef` CHECK 约束文本，兼容迁移 verify 中的约束文本断言。
+  - `meta/core/migration_runner.py`：`verify_migration` 增加 PG 分支，优先 `module.verify_pg(data_source)`，其次 `module.verify_conn` 经 `run_pg_verify_conn`，均无则返回 PG verify 未实现 skip；SQLite 路径保持原 `verify(db_path)`。
+  - `meta/tests/test_db_support.py`：`_AdapterCompatConnection.schema_table_sql` 在 PG 下委托 `PgMigrationConn`，使测试夹具与迁移 runner 的约束 SQL 口径一致。
+  - `meta/migrations/v596__hcm_performance_metadata.py`：verify 逻辑抽为 `verify_conn(conn)`，新增 `verify_pg(data_source)`，保留 `verify(db_path)` 包装；`tasks.task_kind` CHECK 验收同时兼容 `SELF_EVAL` 与 v693 重命名后的 `performance_self_eval`。
+- **Track C 项 4（登记回扫首批）**：
+  - `meta/tests/api/test_performance_metadata_contract.py`：`test_v596_verify_passes` 改走 `v596.verify_conn(db.conn)`；`_migration_tables` / PRAGMA 列查询改用迁移 schema 的 `table_columns`，移除 SQLite 专用 PRAGMA。
+  - `meta/core/backend_test_registry.py`：移除该文件 2 条用例级 `SQLITE_ONLY_TESTS` 登记（`test_yaml_migration_generated_schema_aligned` / `test_v596_verify_passes`），`SQLITE_ONLY_TESTS` 1518 → 1516；`meta/core/backend_manifests/pg.json` 重生成并通过 `--check`。
+- **验证**：`test_performance_metadata_contract.py` SQLite 7P/0F、PG 7P/0F；`state_machine_contract` / `yaml_loader` / `rule_declaration_wiring` / `schema_projection` 均通过（`test_state_machine_single_source.py` 3 项既有 `legacy_rules_only` 失败与本批无关）；`lint_tests.py --changed HEAD --fail-on medium --sqlite-patterns` high=0/medium=0/low=0。
+- **剩余**：Track C 项 1 平台入口与项 4 回扫机制已就绪；迁移类登记仍有约 234 文件 / 711 条待按 `migrate_pg` / `verify_pg` 协议逐批迁移。

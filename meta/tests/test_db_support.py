@@ -1889,7 +1889,8 @@ class _AdapterCompatConnection:
             return []
 
     def schema_table_sql(self, table):
-        return ' '.join(self.schema_table_columns(table))
+        from meta.migrations._pg_migration_shim import PgMigrationConn
+        return PgMigrationConn(self._adapter).schema_table_sql(table)
 
     @property
     def total_changes(self):

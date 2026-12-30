@@ -17,6 +17,7 @@ import pytest
 import yaml
 
 from meta.migrations import v596__hcm_performance_metadata as v596
+from meta.migrations._migration_schema import table_columns as _table_columns
 from meta.services.performance_service import REVIEW_ACTION_TARGETS
 from meta.tests import test_db_support as _tds
 
@@ -88,13 +89,11 @@ def _generated_tables():
 
 def _migration_tables():
     conn = _tds.new_compat_conn('perf_metadata.db')
-    conn.execute('PRAGMA foreign_keys=OFF')
     for table in v596.TABLE_NAMES:
         conn.execute(v596.TABLE_DDL[table])
     result = {}
     for table in v596.TABLE_NAMES:
-        result[table] = {row[1] for row in conn.execute(
-            'PRAGMA table_info(%s)' % table)}
+        result[table] = set(_table_columns(conn, table))
     return result
 
 
@@ -207,13 +206,12 @@ def test_approval_metadata_and_no_effective_level_column(documents, db):
     meta = get_approval_meta('performance_review')
     assert meta.get('table') == 'performance_reviews'
     assert meta.get('decision_actions'), '审批决策动作未声明'
-    columns = {row[1] for row in db.conn.execute(
-        'PRAGMA table_info(performance_reviews)')}
+    columns = set(_table_columns(db.conn, 'performance_reviews'))
     assert 'effective_level_id' not in columns, 'effective_level_id 不应落列'
 
 
 def test_v596_verify_passes(db):
-    assert v596.verify(db.path) is True
+    assert v596.verify_conn(db.conn) is True
     # 幂等重放
     assert v596.migrate_conn(db.conn) is True
-    assert v596.verify(db.path) is True
+    assert v596.verify_conn(db.conn) is True

@@ -887,107 +887,117 @@ def migrate(db_path, skip_backup=False) -> bool:
     return True
 
 
+def verify_conn(conn) -> bool:
+    problems: List[str] = []
+    for table in TABLE_NAMES:
+        if not _has_table(conn, table):
+            problems.append('缺表: %s' % table)
+    if problems:
+        print('[v596 verify] 失败:')
+        for item in problems:
+            print('  ! %s' % item)
+        return False
+
+    # 枚举组计数与值域
+    if _has_table(conn, ENUM_TYPE_TABLE):
+        for enum_type_id, _name, values in NEW_ENUMS:
+            if not conn.execute('SELECT 1 FROM %s WHERE id=?' % ENUM_TYPE_TABLE,
+                                (enum_type_id,)).fetchone():
+                problems.append('缺枚举组: %s' % enum_type_id)
+                continue
+            codes = {row[0] for row in conn.execute(
+                'SELECT code FROM %s WHERE enum_type_id=?' % ENUM_VALUE_TABLE,
+                (enum_type_id,))}
+            expected = {code for code, _n, _e in values}
+            if not expected <= codes:
+                problems.append('枚举值缺失: %s %s'
+                                % (enum_type_id, sorted(expected - codes)))
+
+    # 3 序列
+    if _has_table(conn, SEQUENCE_TABLE):
+        for code, *_rest in SEQUENCES:
+            if not conn.execute('SELECT 1 FROM %s WHERE code=?' % SEQUENCE_TABLE,
+                                (code,)).fetchone():
+                problems.append('缺编号序列: %s' % code)
+
+    # SCALE_1_5 五档
+    scale = conn.execute(
+        'SELECT id FROM rating_scales WHERE tenant_id=? AND code=?',
+        (TENANT_ID, SCALE_SEED['code'])).fetchone()
+    if not scale:
+        problems.append('缺参考量表: %s' % SCALE_SEED['code'])
+    else:
+        count = conn.execute(
+            'SELECT COUNT(*) FROM rating_scale_levels WHERE scale_id=?',
+            (scale[0],)).fetchone()[0]
+        if int(count) != len(SCALE_SEED['levels']):
+            problems.append('参考量表档位数应为 %d，实为 %d'
+                            % (len(SCALE_SEED['levels']), count))
+
+    # 自定义权限码
+    if _has_table(conn, PERMISSION_TABLE):
+        codes = {row[0] for row in conn.execute(
+            'SELECT code FROM %s' % PERMISSION_TABLE)}
+        missing = [code for code, _n, _s in PERMISSION_SEED if code not in codes]
+        if missing:
+            problems.append('缺权限码: %s' % ', '.join(missing))
+
+    # 菜单 + 无孤儿 menu_permissions
+    if _has_table(conn, MENU_TABLE):
+        for row in MENUS:
+            menu = conn.execute(
+                'SELECT parent_menu, is_active FROM menus WHERE menu_code=?',
+                (row['menu_code'],)).fetchone()
+            if not menu:
+                problems.append('缺菜单: %s' % row['menu_code'])
+            elif menu[0] != GROUP_CODE:
+                problems.append('%s 父菜单应为 %s，实为 %s'
+                                % (row['menu_code'], GROUP_CODE, menu[0]))
+        if _has_table(conn, MENU_PERMISSION_TABLE):
+            orphans = [r[0] for r in conn.execute(
+                'SELECT menu_code FROM %s WHERE menu_code NOT IN '
+                '(SELECT menu_code FROM menus)' % MENU_PERMISSION_TABLE)]
+            if orphans:
+                problems.append('孤儿菜单权限: %s' % ', '.join(orphans))
+
+    # tasks.task_kind CHECK 已放宽（含 5 个评审投影值）
+    task_sql = _ms_table_sql(conn, 'tasks')
+    if ('SELF_EVAL' not in task_sql
+            and 'performance_self_eval' not in task_sql):
+        problems.append('tasks.task_kind CHECK 未包含 SELF_EVAL 等评审投影值')
+
+    # 审批元数据（唯一真源：performance_review.yaml approval 声明）
+    try:
+        from meta.core.approval_meta_loader import get_approval_meta
+        meta = get_approval_meta('performance_review')
+        if meta.get('table') != 'performance_reviews':
+            problems.append('审批元数据未注册: performance_review')
+    except Exception as exc:  # noqa: BLE001
+        problems.append('审批元数据读取失败: %s' % exc)
+
+    if problems:
+        print('[v596 verify] 失败:')
+        for item in problems:
+            print('  ! %s' % item)
+        return False
+    print('[v596 verify] 通过')
+    return True
+
+
 def verify(db_path) -> bool:
     path = Path(db_path)
     if not path.exists():
         return False
     conn = sqlite3.connect(str(path), timeout=60)
     try:
-        problems: List[str] = []
-        for table in TABLE_NAMES:
-            if not _has_table(conn, table):
-                problems.append('缺表: %s' % table)
-        if problems:
-            print('[v596 verify] 失败:')
-            for item in problems:
-                print('  ! %s' % item)
-            return False
-
-        # 枚举组计数与值域
-        if _has_table(conn, ENUM_TYPE_TABLE):
-            for enum_type_id, _name, values in NEW_ENUMS:
-                if not conn.execute('SELECT 1 FROM %s WHERE id=?' % ENUM_TYPE_TABLE,
-                                    (enum_type_id,)).fetchone():
-                    problems.append('缺枚举组: %s' % enum_type_id)
-                    continue
-                codes = {row[0] for row in conn.execute(
-                    'SELECT code FROM %s WHERE enum_type_id=?' % ENUM_VALUE_TABLE,
-                    (enum_type_id,))}
-                expected = {code for code, _n, _e in values}
-                if not expected <= codes:
-                    problems.append('枚举值缺失: %s %s'
-                                    % (enum_type_id, sorted(expected - codes)))
-
-        # 3 序列
-        if _has_table(conn, SEQUENCE_TABLE):
-            for code, *_rest in SEQUENCES:
-                if not conn.execute('SELECT 1 FROM %s WHERE code=?' % SEQUENCE_TABLE,
-                                    (code,)).fetchone():
-                    problems.append('缺编号序列: %s' % code)
-
-        # SCALE_1_5 五档
-        scale = conn.execute(
-            'SELECT id FROM rating_scales WHERE tenant_id=? AND code=?',
-            (TENANT_ID, SCALE_SEED['code'])).fetchone()
-        if not scale:
-            problems.append('缺参考量表: %s' % SCALE_SEED['code'])
-        else:
-            count = conn.execute(
-                'SELECT COUNT(*) FROM rating_scale_levels WHERE scale_id=?',
-                (scale[0],)).fetchone()[0]
-            if int(count) != len(SCALE_SEED['levels']):
-                problems.append('参考量表档位数应为 %d，实为 %d'
-                                % (len(SCALE_SEED['levels']), count))
-
-        # 自定义权限码
-        if _has_table(conn, PERMISSION_TABLE):
-            codes = {row[0] for row in conn.execute(
-                'SELECT code FROM %s' % PERMISSION_TABLE)}
-            missing = [code for code, _n, _s in PERMISSION_SEED if code not in codes]
-            if missing:
-                problems.append('缺权限码: %s' % ', '.join(missing))
-
-        # 菜单 + 无孤儿 menu_permissions
-        if _has_table(conn, MENU_TABLE):
-            for row in MENUS:
-                menu = conn.execute(
-                    'SELECT parent_menu, is_active FROM menus WHERE menu_code=?',
-                    (row['menu_code'],)).fetchone()
-                if not menu:
-                    problems.append('缺菜单: %s' % row['menu_code'])
-                elif menu[0] != GROUP_CODE:
-                    problems.append('%s 父菜单应为 %s，实为 %s'
-                                    % (row['menu_code'], GROUP_CODE, menu[0]))
-            if _has_table(conn, MENU_PERMISSION_TABLE):
-                orphans = [r[0] for r in conn.execute(
-                    'SELECT menu_code FROM %s WHERE menu_code NOT IN '
-                    '(SELECT menu_code FROM menus)' % MENU_PERMISSION_TABLE)]
-                if orphans:
-                    problems.append('孤儿菜单权限: %s' % ', '.join(orphans))
-
-        # tasks.task_kind CHECK 已放宽（含 5 个评审投影值）
-        task_sql = _ms_table_sql(conn, 'tasks')
-        if 'SELF_EVAL' not in task_sql:
-            problems.append('tasks.task_kind CHECK 未包含 SELF_EVAL 等评审投影值')
-
-        # 审批元数据（唯一真源：performance_review.yaml approval 声明）
-        try:
-            from meta.core.approval_meta_loader import get_approval_meta
-            meta = get_approval_meta('performance_review')
-            if meta.get('table') != 'performance_reviews':
-                problems.append('审批元数据未注册: performance_review')
-        except Exception as exc:  # noqa: BLE001
-            problems.append('审批元数据读取失败: %s' % exc)
-
-        if problems:
-            print('[v596 verify] 失败:')
-            for item in problems:
-                print('  ! %s' % item)
-            return False
-        print('[v596 verify] 通过')
-        return True
+        return verify_conn(conn)
     finally:
         conn.close()
+
+
+def verify_pg(data_source) -> bool:
+    from meta.migrations._pg_migration_shim import run_pg_verify_conn
+    return run_pg_verify_conn(data_source, verify_conn)
 
 
 def rollback(db_path) -> bool:

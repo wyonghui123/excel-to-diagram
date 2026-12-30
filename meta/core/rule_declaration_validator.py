@@ -189,11 +189,21 @@ def validate_state_machines(
             # enum_values 派生，只做成员校验（不沿用枚举终态/孤儿语义）
             if axis_field != main_state_field:
                 field_def = field_defs.get(axis_field)
+                field_type = getattr(field_def, 'field_type', None)
+                is_boolean = str(
+                    getattr(field_type, 'value', field_type) or '').lower() in (
+                        'boolean', 'bool')
                 aux_codes = set()
                 for entry in (getattr(field_def, 'enum_values', None) or []):
                     value = entry.get('value') if isinstance(entry, dict) else entry
                     if value not in (None, ''):
-                        aux_codes.add(str(value))
+                        code = str(value)
+                        if is_boolean:
+                            from meta.core.state_machine_contract import (
+                                normalize_boolean_state,
+                            )
+                            code = normalize_boolean_state(value)
+                        aux_codes.add(code)
                 if not aux_codes:
                     continue
                 for rule in field_rules:
@@ -201,6 +211,8 @@ def validate_state_machines(
                              (getattr(rule, 'from_states', None) or [])]
                     codes.append(str(getattr(rule, 'to_state', '') or ''))
                     for code in codes:
+                        if is_boolean and code:
+                            code = normalize_boolean_state(code)
                         if code and code not in aux_codes:
                             errors.append(DeclarationError(
                                 'STATE_UNDECLARED', object_id,

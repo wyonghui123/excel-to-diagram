@@ -5728,12 +5728,6 @@ SQLITE_ONLY_TESTS: Tuple[Dict[str, str], ...] = (
         'owner': 'test-infra',
     },
     {
-        'test': 'meta/tests/api/test_performance_metadata_contract.py::test_yaml_migration_generated_schema_aligned',
-        'reason': '用例夹具自建 sqlite3 连接/SQLiteAdapter（teardown 阶段，测试写法 SQLite 专有），PG 模式守卫拒绝',
-        'removal_phase': 'P2/M3：改走 db fixture / make_ds 后移除',
-        'owner': 'test-infra',
-    },
-    {
         'test': 'meta/tests/service/resource/test_resource_availability_schema.py::TestTable::test_dangling_resource_rejected',
         'reason': '用例夹具自建 sqlite3 连接/SQLiteAdapter（teardown 阶段，测试写法 SQLite 专有），PG 模式守卫拒绝',
         'removal_phase': 'P2/M3：改走 db fixture / make_ds 后移除',
@@ -10629,13 +10623,6 @@ SQLITE_ONLY_TESTS: Tuple[Dict[str, str], ...] = (
                  '::test_v682_migration_maps_and_writes_migration_map'),
         'reason': '用例自建临时 legacy.db 驱动 v682 旧库迁移（迁移脚本 SQLite 文件专有）',
         'removal_phase': 'P2/M3：v682 迁移脚本改走 provider 后移除',
-        'owner': 'test-infra',
-    },
-    {
-        'test': ('meta/tests/api/test_performance_metadata_contract.py'
-                 '::test_v596_verify_passes'),
-        'reason': '用例调用 v596.verify(db.path) 校验 SQLite 迁移库文件（迁移脚本路径依赖）',
-        'removal_phase': 'P2/M3：v596 verify 改走后端无关迁移入口后移除',
         'owner': 'test-infra',
     },
     {

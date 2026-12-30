@@ -243,6 +243,44 @@ class PgMigrationConn:
             return False
 
     def schema_table_sql(self, table):
+        try:
+            cols = self.ds.query(
+                "SELECT a.attname AS column_name, "
+                "format_type(a.atttypid, a.atttypmod) AS data_type, "
+                "a.attnotnull AS not_null, "
+                "pg_get_expr(d.adbin, d.adrelid) AS column_default "
+                "FROM pg_attribute a "
+                "JOIN pg_class c ON c.oid = a.attrelid "
+                "JOIN pg_namespace n ON n.oid = c.relnamespace "
+                "LEFT JOIN pg_attrdef d ON d.adrelid = a.attrelid "
+                "AND d.adnum = a.attnum "
+                "WHERE n.nspname = current_schema() AND c.relname = %s "
+                "AND a.attnum > 0 AND NOT a.attisdropped ORDER BY a.attnum",
+                (table,))
+            parts = []
+            for row in cols:
+                piece = '%s %s' % (row.get('column_name'),
+                                   row.get('data_type'))
+                if row.get('not_null'):
+                    piece += ' NOT NULL'
+                if row.get('column_default'):
+                    piece += ' DEFAULT %s' % row.get('column_default')
+                parts.append(piece)
+            checks = self.ds.query(
+                "SELECT pg_get_constraintdef(con.oid) AS definition "
+                "FROM pg_constraint con "
+                "JOIN pg_class c ON c.oid = con.conrelid "
+                "JOIN pg_namespace n ON n.oid = c.relnamespace "
+                "WHERE n.nspname = current_schema() AND c.relname = %s "
+                "AND con.contype = 'c' ORDER BY con.conname", (table,))
+            for row in checks:
+                definition = str(row.get('definition') or '')
+                if definition:
+                    parts.append(definition)
+            if parts:
+                return ' '.join(parts)
+        except Exception:  # noqa: BLE001
+            pass
         cols = self.schema_table_columns(table)
         return ' '.join(cols)
 
@@ -336,3 +374,16 @@ def run_pg_migration_conn(data_source, migrate_conn):
     conn = PgMigrationConn(data_source)
     result = migrate_conn(conn)
     return True if result is None else bool(result)
+
+
+def run_pg_verify_conn(data_source, verify_conn):
+    """用 PG shim 执行既有 verify_conn 逻辑（不落盘、不改数据）。"""
+    try:
+        data_source.execute("SELECT set_config('app.tenant_id', '1', true)")
+    except Exception:  # noqa: BLE001 - 兼容非 PG 数据源或无此 GUC 的测试替身
+        pass
+    conn = PgMigrationConn(data_source)
+    result = verify_conn(conn)
+    if isinstance(result, dict):
+        return bool(result.get('ok'))
+    return bool(result)
