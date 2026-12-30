@@ -15,12 +15,11 @@
 """
 
 import json
-import sqlite3
 from datetime import datetime, timedelta
 
 import pytest
 
-from meta.core.datasource import get_data_source
+from meta.tests.test_db_support import new_compat_conn
 from meta.core.task_event_schema import ensure_task_event_tables
 from meta.core.task_schema import ensure_task_tables
 from meta.services import shipment_advice_actions
@@ -64,28 +63,24 @@ ADVICE_EVENT = 'shipment.carrier_advice_received'
 
 
 @pytest.fixture()
-def ds(tmp_path):
+def ds(tmp_path, monkeypatch):
+    monkeypatch.delenv('TENANT_GUARD_STRICT', raising=False)
     register_fulfillment_actions()
-    db_path = tmp_path / 'p1_advice.db'
-    conn = sqlite3.connect(str(db_path))
-    try:
-        create_tables(conn, [ORDERS, LINES, RULES, 'deliveries', 'change_events'])
-        for ddl in STUB_DDL:
-            conn.execute(ddl)
-        conn.execute(SHIPMENTS_VIEW)
-        for table in ('sales_orders', 'customer_accounts', 'type_definitions', 'uoms'):
-            insert(conn, table, id=1)
-        insert(conn, 'sales_order_lines', rows=[{'id': 1}, {'id': 2}, {'id': 3}])
-        insert(conn, 'items', rows=[{'id': 100, 'item_type': 'goods'}])
-        conn.commit()
-    finally:
-        conn.close()
-    source = get_data_source('sqlite', database=str(db_path))
-    source.execute('PRAGMA foreign_keys = OFF')
+    source = new_compat_conn('shipment_advice.db')
+    create_tables(source, [ORDERS, LINES, RULES, 'deliveries', 'change_events'])
+    for ddl in STUB_DDL:
+        source.execute(ddl)
+    source.execute(SHIPMENTS_VIEW)
+    for table in ('sales_orders', 'customer_accounts', 'type_definitions', 'uoms'):
+        insert(source, table, id=1)
+    insert(source, 'sales_order_lines', rows=[{'id': 1}, {'id': 2}, {'id': 3}])
+    insert(source, 'items', rows=[{'id': 100, 'item_type': 'goods'}])
+    source.commit()
     with source.transaction():
         ensure_task_tables(source)
         ensure_task_event_tables(source)
     yield source
+    source.close()
 
 
 # ─────────────────────────────────────────────────────────────────────────────

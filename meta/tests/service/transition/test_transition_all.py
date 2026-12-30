@@ -40,7 +40,6 @@ from meta.core.models import (
     MetaObject, MetaField, MetaAction, MetaStateTransition, FieldType, ActionType,
 )
 from meta.core.rule_executor import RuleContext, RuleEngine, StateTransitionExecutor
-from meta.core.sql_adapters import SQLiteAdapter
 from meta.core.state_action import apply_state
 from meta.core.table_name_validator import register_table_name
 from meta.core.transition_engine import Transition
@@ -51,6 +50,29 @@ from meta.core.yaml_loader import (
 from meta.services.deletion_service import DeletionService
 from meta.tests.shared import transition_event_fixtures as fixtures
 from meta.tests.shared.db_schema import create_audit_logs
+from meta.tests.test_db_support import new_compat_conn as _new_compat_conn
+
+import itertools as _itertools
+
+import pytest as _pytest
+
+
+_CONFORMANCE_SEQ = _itertools.count()
+
+
+def _open_table_compat(seeds):
+    conn = _new_compat_conn('transition_conf_%d.db' % next(_CONFORMANCE_SEQ))
+    columns = ['id INTEGER PRIMARY KEY', 'status TEXT', 'updated_at TEXT']
+    columns.extend('{0} TEXT'.format(name) for name in seeds if name != 'updated_at')
+    conn.execute('CREATE TABLE {0} ({1})'.format(
+        conformance.TABLE, ', '.join(columns)))
+    return conn
+
+
+@_pytest.fixture(autouse=True)
+def _compat_conformance_table(monkeypatch):
+    monkeypatch.setattr(conformance, '_open_table', _open_table_compat)
+    yield
 from meta.tools import transition_conformance
 from meta.tools import transition_conformance as conformance
 
@@ -488,7 +510,7 @@ def ds():
 
     data_source.execute("""
         CREATE TABLE IF NOT EXISTS pc_items (
-            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            id INTEGER PRIMARY KEY,
             name TEXT NOT NULL,
             status TEXT
         )
@@ -497,7 +519,7 @@ def ds():
     # 无条件引用表：任何行都算命中
     data_source.execute("""
         CREATE TABLE IF NOT EXISTS pc_uom (
-            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            id INTEGER PRIMARY KEY,
             item_id INTEGER NOT NULL
         )
     """)
@@ -505,7 +527,7 @@ def ds():
     # 带业务状态列的引用表：condition 需要生效
     data_source.execute("""
         CREATE TABLE IF NOT EXISTS pc_lines (
-            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            id INTEGER PRIMARY KEY,
             item_id INTEGER NOT NULL,
             status TEXT NOT NULL
         )

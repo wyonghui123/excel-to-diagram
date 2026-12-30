@@ -23,51 +23,40 @@
 """
 import os
 import sys
-import tempfile
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))))))
 
 os.environ['TEST_ENTRY'] = '1'
 
-import sqlite3
 import pytest
 
-from meta.core.datasource import get_data_source
 from meta.services.dimension_scope_engine import DimensionScopeEngine
+from meta.tests.test_db_support import new_compat_conn
 
 
 # ============================================================================
 # Test DB Fixture — 模拟 4 个 role 配置场景
 # ============================================================================
-@pytest.fixture(scope="module")
+@pytest.fixture()
 def setup_db():
-    """创建临时 SQLite 测试 DB, 包含完整的 HIERARCHY_CHAIN 表结构"""
-    tmp_dir = tempfile.mkdtemp(prefix='ac008_cartesion_')
-    db_path = os.path.join(tmp_dir, 'test.db')
-
-    conn = sqlite3.connect(db_path)
-    cur = conn.cursor()
-
-    cur.executescript('''
-    CREATE TABLE domains (id INTEGER PRIMARY KEY, code TEXT);
-    CREATE TABLE sub_domains (id INTEGER PRIMARY KEY, domain_id INTEGER, code TEXT);
-    CREATE TABLE products (id INTEGER PRIMARY KEY, code TEXT);
-    CREATE TABLE versions (id INTEGER PRIMARY KEY, product_id INTEGER, code TEXT);
-    CREATE TABLE service_modules (id INTEGER PRIMARY KEY, sub_domain_id INTEGER, code TEXT);
-    CREATE TABLE business_objects (id INTEGER PRIMARY KEY, service_module_id INTEGER, code TEXT);
-
-    INSERT INTO domains VALUES (1, 'D1'); INSERT INTO domains VALUES (2, 'D2'); INSERT INTO domains VALUES (3, 'D3');
-    INSERT INTO sub_domains VALUES (101, 1, 'SD11');
-    INSERT INTO sub_domains VALUES (102, 1, 'SD12');
-    INSERT INTO sub_domains VALUES (201, 2, 'SD21');
-    INSERT INTO sub_domains VALUES (301, 3, 'SD31');
-
-    CREATE TABLE permission_set_dimension_scopes (
-        id INTEGER PRIMARY KEY AUTOINCREMENT,
-        permission_set_id INTEGER, dimension_code TEXT, scope_mode TEXT,
-        dimension_values TEXT, inherit_children INTEGER DEFAULT 1
-    );
-    ''')
+    """创建临时测试 DB, 包含完整的 HIERARCHY_CHAIN 表结构"""
+    conn = new_compat_conn('ac008_cartesion.db')
+    for ddl in (
+        'CREATE TABLE domains (id INTEGER PRIMARY KEY, code TEXT)',
+        'CREATE TABLE sub_domains (id INTEGER PRIMARY KEY, domain_id INTEGER, code TEXT)',
+        'CREATE TABLE products (id INTEGER PRIMARY KEY, code TEXT)',
+        'CREATE TABLE versions (id INTEGER PRIMARY KEY, product_id INTEGER, code TEXT)',
+        'CREATE TABLE service_modules (id INTEGER PRIMARY KEY, sub_domain_id INTEGER, code TEXT)',
+        'CREATE TABLE business_objects (id INTEGER PRIMARY KEY, service_module_id INTEGER, code TEXT)',
+        'CREATE TABLE permission_set_dimension_scopes ('
+        'id INTEGER PRIMARY KEY, permission_set_id INTEGER, dimension_code TEXT, '
+        'scope_mode TEXT, dimension_values TEXT, inherit_children INTEGER DEFAULT 1)',
+    ):
+        conn.execute(ddl)
+    for row in ((1, 'D1'), (2, 'D2'), (3, 'D3')):
+        conn.execute('INSERT INTO domains VALUES (?, ?)', row)
+    for row in ((101, 1, 'SD11'), (102, 1, 'SD12'), (201, 2, 'SD21'), (301, 3, 'SD31')):
+        conn.execute('INSERT INTO sub_domains VALUES (?, ?, ?)', row)
 
     # 4 种 AC-008 场景
     test_cases = [
@@ -87,17 +76,14 @@ def setup_db():
     ]
 
     for role_id, dim, mode, vals, inherit in test_cases:
-        cur.execute(
+        conn.execute(
             'INSERT INTO permission_set_dimension_scopes (permission_set_id, dimension_code, scope_mode, dimension_values, inherit_children) '
             'VALUES (?, ?, ?, ?, ?)',
             [role_id, dim, mode, vals, inherit]
         )
 
     conn.commit()
-    conn.close()
-
-    ds = get_data_source('sqlite', path=db_path)
-    engine = DimensionScopeEngine(ds)
+    engine = DimensionScopeEngine(conn)
     return engine
 
 

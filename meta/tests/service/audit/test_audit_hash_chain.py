@@ -12,8 +12,6 @@
 注意：``insert_chained_record`` 有进程内链缓存，每个用例开头必须
 ``reset_chain_cache()``，否则会串到上一个用例的 DB。
 """
-import sqlite3
-
 import pytest
 
 from meta.core.audit_hash import (
@@ -24,6 +22,7 @@ from meta.core.audit_hash import (
 )
 from meta.services.audit_hash_chain import backfill_chain, verify_chain
 from meta.tests.shared.db_schema import AUDIT_LOGS_DDL, create_audit_logs
+from meta.tests.test_db_support import new_compat_conn
 
 pytestmark = pytest.mark.unit
 
@@ -49,14 +48,14 @@ class _MemDS:
 def _record(**overrides):
     record = {
         'object_type': 'user',
-        'object_id': '1',
+        'object_id': 1,
         'action': 'UPDATE',
         'field_name': 'name',
         'old_value': 'a',
         'new_value': 'b',
-        'user_id': '1',
+        'user_id': 1,
         'user_name': 'tester',
-        'created_at': '2026-12-14T00:00:00',
+        'created_at': '2026-12-14 09:30:15',
         'log_category': 'business',
         'log_level': 'INFO',
         'status': 'written',
@@ -68,7 +67,7 @@ def _record(**overrides):
 
 @pytest.fixture()
 def conn():
-    connection = sqlite3.connect(':memory:')
+    connection = new_compat_conn('audit_hash_chain.db')
     create_audit_logs(connection)
     reset_chain_cache()
     try:
@@ -80,7 +79,7 @@ def conn():
 
 def test_insert_chained_record_builds_continuous_chain(conn):
     ds = _MemDS(conn)
-    ids = [insert_chained_record(ds, 'audit_logs', _record(object_id=str(i)))
+    ids = [insert_chained_record(ds, 'audit_logs', _record(object_id=i))
            for i in range(3)]
 
     rows = conn.execute(
@@ -96,7 +95,7 @@ def test_insert_chained_record_builds_continuous_chain(conn):
 
 def test_tamper_is_detected_on_exact_row(conn):
     ds = _MemDS(conn)
-    ids = [insert_chained_record(ds, 'audit_logs', _record(object_id=str(i)))
+    ids = [insert_chained_record(ds, 'audit_logs', _record(object_id=i))
            for i in range(3)]
 
     conn.execute("UPDATE audit_logs SET new_value='tampered' WHERE id=?", (ids[1],))
@@ -112,7 +111,7 @@ def test_backfill_fills_legacy_null_rows(conn):
     for i in range(3):
         ds.insert('audit_logs', {
             'object_type': 'user', 'object_id': i, 'action': 'CREATE',
-            'created_at': '2026-12-14T00:00:00', 'status': 'written',
+            'created_at': '2026-12-14 09:30:15', 'status': 'written',
         })
     assert conn.execute(
         "SELECT COUNT(*) FROM audit_logs WHERE row_hash IS NULL"
@@ -130,12 +129,12 @@ def test_backfill_fills_legacy_null_rows(conn):
 
 def test_backfill_skips_gap_after_chained_rows(conn):
     ds = _MemDS(conn)
-    insert_chained_record(ds, 'audit_logs', _record(object_id='1'))
-    insert_chained_record(ds, 'audit_logs', _record(object_id='2'))
+    insert_chained_record(ds, 'audit_logs', _record(object_id=1))
+    insert_chained_record(ds, 'audit_logs', _record(object_id=2))
     # 绕过串链的写入（如直连 INSERT 的旁路）→ 位于已串链行之后
     ds.insert('audit_logs', {
         'object_type': 'user', 'object_id': 3, 'action': 'CREATE',
-        'created_at': '2026-12-14T00:00:00', 'status': 'written',
+        'created_at': '2026-12-14 09:30:15', 'status': 'written',
     })
 
     assert backfill_chain(conn) == 0
@@ -170,13 +169,14 @@ class _TxDS:
 def test_insert_after_rollback_keeps_chain_valid(conn):
     """D14-07：事务内写审计后 ROLLBACK，下一条审计不得指向已回滚的行。"""
     ds = _TxDS(conn)
-    insert_chained_record(ds, 'audit_logs', _record(object_id='committed'))
+    insert_chained_record(ds, 'audit_logs', _record(object_id=1))
     conn.commit()
-
-    insert_chained_record(ds, 'audit_logs', _record(object_id='rolled-back'))
+    # 事务与回滚契约由同一连接验证
+    conn.execute('BEGIN')
+    insert_chained_record(ds, 'audit_logs', _record(object_id=2))
     conn.rollback()
 
-    new_id = insert_chained_record(ds, 'audit_logs', _record(object_id='after'))
+    new_id = insert_chained_record(ds, 'audit_logs', _record(object_id=3))
     conn.commit()
 
     rows = conn.execute(
@@ -189,14 +189,14 @@ def test_insert_after_rollback_keeps_chain_valid(conn):
 
 def test_two_data_sources_alternate_chain_isolated(conn):
     """D14-07：两个 DB 交替写审计，链不得串到另一个库。"""
-    other_conn = sqlite3.connect(':memory:')
+    other_conn = new_compat_conn('audit_hash_chain_other.db')
     create_audit_logs(other_conn)
     try:
         ds_a, ds_b = _MemDS(conn), _MemDS(other_conn)
-        insert_chained_record(ds_a, 'audit_logs', _record(object_id='a1'))
-        insert_chained_record(ds_b, 'audit_logs', _record(object_id='b1'))
-        insert_chained_record(ds_a, 'audit_logs', _record(object_id='a2'))
-        insert_chained_record(ds_b, 'audit_logs', _record(object_id='b2'))
+        insert_chained_record(ds_a, 'audit_logs', _record(object_id=101))
+        insert_chained_record(ds_b, 'audit_logs', _record(object_id=201))
+        insert_chained_record(ds_a, 'audit_logs', _record(object_id=102))
+        insert_chained_record(ds_b, 'audit_logs', _record(object_id=202))
 
         rows_a = conn.execute(
             "SELECT prev_hash, row_hash FROM audit_logs ORDER BY id ASC").fetchall()
@@ -217,10 +217,10 @@ def test_backfill_mixed_null_then_chained_keeps_boundary_continuous(conn):
     for i in range(2):
         ds.insert('audit_logs', {
             'object_type': 'user', 'object_id': i, 'action': 'CREATE',
-            'created_at': '2026-12-14T00:00:00', 'status': 'written',
+            'created_at': '2026-12-14 09:30:15', 'status': 'written',
         })
     # 历史 NULL 行之前未串链，新写入的串链行从链起点开始（prev = ZERO）
-    insert_chained_record(ds, 'audit_logs', _record(object_id='3'))
+    insert_chained_record(ds, 'audit_logs', _record(object_id=3))
 
     assert backfill_chain(conn) == 2
 
@@ -250,10 +250,10 @@ def test_async_queue_flush_chains_rows_and_tamper_detected(conn):
     queue = AuditAsyncQueue(_WriteQueueStub(conn), batch_size=50)
     for i in range(3):
         queue.enqueue({
-            'object_type': 'user', 'object_id': str(i), 'action': 'CREATE',
+            'object_type': 'user', 'object_id': i, 'action': 'CREATE',
             'field_name': '', 'old_value': '', 'new_value': 'x',
-            'user_id': '1', 'user_name': 'tester',
-            'created_at': '2026-12-14T00:00:00', 'status': 'written',
+            'user_id': 1, 'user_name': 'tester',
+            'created_at': '2026-12-14 09:30:15', 'status': 'written',
         })
     queue._flush_now()
 
@@ -287,8 +287,7 @@ def test_insert_degrades_on_legacy_schema():
     `no such column: row_hash`，审计行静默丢失（variant materialize 用例转红）。
     """
     reset_chain_cache()
-    conn = sqlite3.connect(':memory:')
-    conn.row_factory = sqlite3.Row
+    conn = new_compat_conn('audit_hash_chain_legacy.db')
     conn.execute(_LEGACY_AUDIT_DDL)
     ds = _MemDS(conn)
 
@@ -304,7 +303,7 @@ def test_insert_degrades_on_legacy_schema():
 def test_verify_and_backfill_reject_legacy_schema():
     """老库跑离线 CLI 要给可执行提示，而不是裸的 `no such column`。"""
     reset_chain_cache()
-    conn = sqlite3.connect(':memory:')
+    conn = new_compat_conn('audit_hash_chain_legacy_verify.db')
     conn.execute(_LEGACY_AUDIT_DDL)
 
     with pytest.raises(RuntimeError) as verify_err:

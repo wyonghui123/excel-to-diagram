@@ -13,27 +13,22 @@
 7. archive 表不存在 → 仅 hot, 不报错 (降级路径)
 8. hot 查询失败 → 降级 v_audit_all 兜底
 """
-import os
-import sqlite3
 import sys
-import tempfile
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent.parent.parent.parent
 sys.path.insert(0, str(ROOT))
 
 from meta.tests.shared.db_schema import create_audit_logs
+from meta.tests.test_db_support import new_compat_conn
 
 
 def _create_test_db():
     """构造含 hot + archive 两表的最小测试 DB"""
-    tmpdir = tempfile.mkdtemp(prefix='audit_split_double_')
-    db_path = os.path.join(tmpdir, 'test.db')
-    conn = sqlite3.connect(db_path)
-    cur = conn.cursor()
+    conn = new_compat_conn('audit_split_double.db')
 
     create_audit_logs(conn)
-    cur.execute("""CREATE TABLE audit_logs_archive (
+    conn.execute("""CREATE TABLE audit_logs_archive (
         id INTEGER PRIMARY KEY,
         object_type TEXT,
         object_id INTEGER,
@@ -43,30 +38,38 @@ def _create_test_db():
 
     # 关键索引 (与 prod 实测一致: prod archive 索引为 idx_audit_archive_type_id_action,
     # 列序 (object_type, object_id, action), 完美匹配 WHERE 三列)
-    cur.execute("CREATE INDEX idx_audit_ssot_updated ON audit_logs "
-                "(object_type, object_id, action, created_at)")
-    cur.execute("CREATE INDEX idx_audit_archive_type_id_action "
-                "ON audit_logs_archive (object_type, object_id, action)")
+    conn.execute("CREATE INDEX idx_audit_ssot_updated ON audit_logs "
+                 "(object_type, object_id, action, created_at)")
+    conn.execute("CREATE INDEX idx_audit_archive_type_id_action "
+                 "ON audit_logs_archive (object_type, object_id, action)")
 
     # 测试数据: object_type='test_obj'
-    cur.executemany(
-        "INSERT INTO audit_logs (id, object_type, object_id, action, created_at) VALUES (?, ?, ?, ?, ?)",
-        [
-            (1, 'test_obj', 100, 'UPDATE', '2026-01-15T10:00:00'),
-            (2, 'test_obj', 100, 'INSERT', '2026-01-10T08:00:00'),  # 非 UPDATE 应过滤
-            (3, 'test_obj', 200, 'UPDATE', '2026-02-20T12:00:00'),
-            (4, 'test_obj', 300, 'UPDATE', '2026-03-10T14:00:00'),
-            (5, 'test_obj', 400, 'UPDATE', '2026-04-05T09:00:00'),
-        ])
-    cur.executemany(
-        "INSERT INTO audit_logs_archive VALUES (?, ?, ?, ?, ?)",
-        [
-            (10, 'test_obj', 100, 'UPDATE', '2026-01-15T11:00:00'),  # archive 比 hot 晚
-            (11, 'test_obj', 200, 'UPDATE', '2026-02-20T12:00:00'),  # 同时间
-            (12, 'test_obj', 500, 'UPDATE', '2026-05-01T10:00:00'),  # archive 独有
-        ])
+    for row in (
+        (1, 'test_obj', 100, 'UPDATE', '2026-01-15T10:00:00'),
+        (2, 'test_obj', 100, 'INSERT', '2026-01-10T08:00:00'),  # 非 UPDATE 应过滤
+        (3, 'test_obj', 200, 'UPDATE', '2026-02-20T12:00:00'),
+        (4, 'test_obj', 300, 'UPDATE', '2026-03-10T14:00:00'),
+        (5, 'test_obj', 400, 'UPDATE', '2026-04-05T09:00:00'),
+    ):
+        conn.execute(
+            "INSERT INTO audit_logs (id, object_type, object_id, action, created_at) VALUES (?, ?, ?, ?, ?)",
+            row)
+    for row in (
+        (10, 'test_obj', 100, 'UPDATE', '2026-01-15T11:00:00'),  # archive 比 hot 晚
+        (11, 'test_obj', 200, 'UPDATE', '2026-02-20T12:00:00'),  # 同时间
+        (12, 'test_obj', 500, 'UPDATE', '2026-05-01T10:00:00'),  # archive 独有
+    ):
+        conn.execute(
+            "INSERT INTO audit_logs_archive VALUES (?, ?, ?, ?, ?)", row)
     conn.commit()
-    return db_path, conn
+    return None, conn
+
+
+def _read(ds, object_type, object_ids):
+    from meta.core.audit_derived_fields import _batch_read_audit_derived
+    raw = _batch_read_audit_derived(ds, object_type, object_ids)
+    return {k: (v.replace(' ', 'T') if isinstance(v, str) else v)
+            for k, v in raw.items()}
 
 
 class TestBatchReadAuditDerivedSplitDouble:
@@ -78,19 +81,13 @@ class TestBatchReadAuditDerivedSplitDouble:
 
     def teardown_method(self):
         self.conn.close()
-        try:
-            os.unlink(self.db_path)
-            os.rmdir(os.path.dirname(self.db_path))
-        except Exception:
-            pass
 
     # ---------- 场景 1: 仅有 audit_logs 行 → 返回 hot 数据 ----------
     def test_only_hot_table(self):
         """仅有 audit_logs 有数据的 oid → 正常返回"""
         from meta.core.audit_derived_fields import _batch_read_audit_derived
 
-        result = _batch_read_audit_derived(
-            self.conn, 'test_obj', [300, 400])
+        result = _read(self.conn, 'test_obj', [300, 400])
         assert result == {
             '300': '2026-03-10T14:00:00',
             '400': '2026-04-05T09:00:00',
@@ -101,7 +98,7 @@ class TestBatchReadAuditDerivedSplitDouble:
         """archive 独有 oid → 返回 archive 数据 (hot 不会覆盖)"""
         from meta.core.audit_derived_fields import _batch_read_audit_derived
 
-        result = _batch_read_audit_derived(self.conn, 'test_obj', [500])
+        result = _read(self.conn, 'test_obj', [500])
         assert result == {'500': '2026-05-01T10:00:00'}, \
             f'archive 独有应返回 archive: {result}'
 
@@ -111,7 +108,7 @@ class TestBatchReadAuditDerivedSplitDouble:
         from meta.core.audit_derived_fields import _batch_read_audit_derived
 
         # oid=300 在 hot 有 2026-03-10, archive 无 → 取 hot
-        result = _batch_read_audit_derived(self.conn, 'test_obj', [300])
+        result = _read(self.conn, 'test_obj', [300])
         assert result == {'300': '2026-03-10T14:00:00'}
 
     # ---------- 场景 4: 两表都有但 archive 创建时间更晚 → 仍取 archive 值 ----------
@@ -120,7 +117,7 @@ class TestBatchReadAuditDerivedSplitDouble:
         from meta.core.audit_derived_fields import _batch_read_audit_derived
 
         # oid=100: hot=2026-01-15T10:00, archive=2026-01-15T11:00 → 取 archive
-        result = _batch_read_audit_derived(self.conn, 'test_obj', [100])
+        result = _read(self.conn, 'test_obj', [100])
         assert result == {'100': '2026-01-15T11:00:00'}, \
             f'archive 更晚应取 archive: {result}'
 
@@ -131,7 +128,7 @@ class TestBatchReadAuditDerivedSplitDouble:
 
         # 构造 501 个 oid (复用现有数据 id, 其余用不存在 id 测试空结果)
         ids = [100, 200, 300, 400, 500] + list(range(1000, 1496))
-        result = _batch_read_audit_derived(self.conn, 'test_obj', ids)
+        result = _read(self.conn, 'test_obj', ids)
         # 100/200/300/400/500 命中; 1000-1495 全部无数据
         assert len(result) == 5
         assert result['100'] == '2026-01-15T11:00:00'  # archive 较晚
@@ -145,7 +142,7 @@ class TestBatchReadAuditDerivedSplitDouble:
         """空列表直接返回, 不发 SQL"""
         from meta.core.audit_derived_fields import _batch_read_audit_derived
 
-        result = _batch_read_audit_derived(self.conn, 'test_obj', [])
+        result = _read(self.conn, 'test_obj', [])
         assert result == {}
 
     # ---------- 场景 7: archive 表不存在 → 仅 hot, 不报错 ----------
@@ -157,7 +154,7 @@ class TestBatchReadAuditDerivedSplitDouble:
 
         from meta.core.audit_derived_fields import _batch_read_audit_derived
 
-        result = _batch_read_audit_derived(self.conn, 'test_obj', [100, 300])
+        result = _read(self.conn, 'test_obj', [100, 300])
         # archive 缺失时仅 hot, 100 取 hot MAX
         assert result == {
             '100': '2026-01-15T10:00:00',
@@ -179,7 +176,7 @@ class TestBatchReadAuditDerivedSplitDouble:
         from meta.core.audit_derived_fields import _batch_read_audit_derived
 
         # hot 查询会失败 (no such table: audit_logs), 应返回空 dict
-        result = _batch_read_audit_derived(self.conn, 'test_obj', [100, 300])
+        result = _read(self.conn, 'test_obj', [100, 300])
         # [FIX 2026-09-15] 期望空 dict, 让 _batch_enrich_updated_at 走 record.created_at
         assert result == {}, \
             f'hot 失败应返回空 dict 走 created_at fallback, 实测: {result}'
@@ -191,7 +188,7 @@ class TestBatchReadAuditDerivedSplitDouble:
 
         # oid=100 在 audit_logs 有 INSERT 行 (2026-01-10T08) + UPDATE 行 (2026-01-15T10)
         # 应只取 UPDATE 行的时间
-        result = _batch_read_audit_derived(self.conn, 'test_obj', [100])
+        result = _read(self.conn, 'test_obj', [100])
         # 期望 archive 较晚值 2026-01-15T11:00 (覆盖 hot UPDATE 10:00)
         assert result == {'100': '2026-01-15T11:00:00'}
 

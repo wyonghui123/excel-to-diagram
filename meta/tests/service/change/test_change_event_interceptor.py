@@ -9,8 +9,6 @@
   5. delete → 行已删除时回落到 old_data
   6. change_events 表缺失 → fail-open，不向调用方抛异常
 """
-import os
-import tempfile
 from types import SimpleNamespace
 
 import pytest
@@ -21,9 +19,9 @@ from meta.core.models import (
     MetaObject, MetaField, FieldType, UIViewConfig,
     ChangeNotificationConfig, ChangeEventConfig, registry
 )
-from meta.core.sql_adapters import SQLiteAdapter
 from meta.core.table_name_validator import register_table_name
 from meta.tests.factories import _raw_sql_bridge as bridge
+from meta.tests.test_db_support import new_compat_conn
 
 pytestmark = pytest.mark.unit
 
@@ -32,7 +30,7 @@ register_table_name(TABLE)
 
 _CHANGE_EVENTS_DDL = """
     CREATE TABLE IF NOT EXISTS change_events (
-        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        id INTEGER PRIMARY KEY,
         object_type TEXT NOT NULL,
         object_id INTEGER NOT NULL,
         event_type TEXT NOT NULL,
@@ -54,7 +52,7 @@ _CHANGE_EVENTS_DDL = """
 
 _CHANGE_SUBSCRIPTIONS_DDL = """
     CREATE TABLE IF NOT EXISTS change_subscriptions (
-        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        id INTEGER PRIMARY KEY,
         user_id INTEGER,
         object_type TEXT NOT NULL,
         event_types TEXT,
@@ -67,9 +65,20 @@ _CHANGE_SUBSCRIPTIONS_DDL = """
     )
 """
 
+_DELIVERIES_DDL = """
+    CREATE TABLE IF NOT EXISTS notification_deliveries (
+        id INTEGER PRIMARY KEY,
+        event_id INTEGER,
+        tenant_id INTEGER DEFAULT 1,
+        channel TEXT,
+        status TEXT,
+        delivered_at TEXT
+    )
+"""
+
 _PRODUCTS_DDL = f"""
     CREATE TABLE IF NOT EXISTS {TABLE} (
-        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        id INTEGER PRIMARY KEY,
         name TEXT,
         status TEXT,
         price REAL
@@ -78,18 +87,14 @@ _PRODUCTS_DDL = f"""
 
 
 def _make_adapter(with_events=True):
-    db_file = tempfile.NamedTemporaryFile(suffix='.db', delete=False)
-    db_path = db_file.name
-    db_file.close()
-
-    adp = SQLiteAdapter()
-    adp.connect(path=db_path)
+    adp = new_compat_conn('change_event_interceptor.db')
     adp.execute(_PRODUCTS_DDL)
     if with_events:
         adp.execute(_CHANGE_EVENTS_DDL)
         adp.execute(_CHANGE_SUBSCRIPTIONS_DDL)
+        adp.execute(_DELIVERIES_DDL)
     adp.commit()
-    return adp, db_path
+    return adp, None
 
 
 def _register_object(object_type, enabled=True):
@@ -133,12 +138,8 @@ def adapter():
     adp, db_path = _make_adapter()
     _register_object('test_ce_product')
     yield adp
-    adp.disconnect()
+    adp.close()
     registry._objects = original_objects
-    try:
-        os.unlink(db_path)
-    except OSError:
-        pass
 
 
 def _ctx(ds, *, action, params=None, old_data=None, result=None,
@@ -249,11 +250,7 @@ class TestChangeEventInterceptor:
             assert ChangeEventInterceptor().after_action(ctx) is None
             assert ctx.result.success is True
         finally:
-            adp.disconnect()
-            try:
-                os.unlink(db_path)
-            except OSError:
-                pass
+            adp.close()
 
 # --- P2 PG 兼容（批 71）: 会话级种子克隆 PG 数据源 + 默认租户上下文 ---
 import pytest as _p2_pytest

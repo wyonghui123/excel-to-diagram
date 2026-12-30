@@ -61,9 +61,9 @@ def _table_block(sql, table):
 
 def _build(tmp_path):
     """临时库：任务六表中的 tasks / task_events / task_worklogs + 工序骨架表。"""
-    from meta.core.datasource import get_data_source
+    from meta.tests.test_db_support import new_compat_conn
 
-    source = get_data_source("sqlite", database=str(tmp_path / "trace.db"))
+    source = new_compat_conn('single_point_trace.db')
     with source.transaction():
         ensure_task_tables(source)
         ensure_task_event_tables(source)
@@ -73,6 +73,7 @@ def _build(tmp_path):
                    work_order_id VARCHAR(200),
                    operation_name VARCHAR(200),
                    status VARCHAR(50) NOT NULL DEFAULT 'pending',
+                   tenant_id INTEGER NOT NULL DEFAULT 1,
                    updated_at DATETIME
                )"""
         )

@@ -1528,7 +1528,8 @@ class ChangeEventDispatcher:
                 "[change_event] 状态聚合查询失败: event_id=%s err=%s", event_id, e
             )
             # 兼容未建投递表的旧库：无投递记录可聚合，按无接收方完成
-            if 'no such table' in str(e).lower():
+            msg = str(e).lower()
+            if 'no such table' in msg or getattr(e, 'pgcode', '') == '42P01':
                 self._mark(event_id, STATUS_DELIVERED, STATUS_REASON_NO_SUBSCRIBER)
             return
 

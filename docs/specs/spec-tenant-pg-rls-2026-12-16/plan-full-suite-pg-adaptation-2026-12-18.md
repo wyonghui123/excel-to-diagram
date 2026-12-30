@@ -1955,6 +1955,7 @@
 | 2026-12-30 | SQLite-only 债回收（批 130） | 4 文件夹具后端中性化：`test_org_adjustment.py`（22 条）、`test_sales_quotation_lifecycle_all.py`（回收 17 条，保留 1 条 v301 迁移专项）、`test_bo_action_executor.py`（16 条）、`test_batches.py`（回收 17 条，保留 4 条 v196 迁移专项）；`:memory:` → `new_compat_conn` + `AUTOINCREMENT` 去方言 + `sqlite_master`→`table_names`；顺带修 `org_adjustment_service.py` 两处 `substr(timestamp)` PG 不兼容（改半开区间直接比较）；SQLite 93P / PG 88P+5S 双绿；`SQLITE_ONLY_TESTS` 2200 → **2128**（manifest 同步），见 §11 |
 | 2026-12-30 | SQLite-only 债回收（批 131） | 4 文件夹具后端中性化：`test_org_domain_typing.py`（13 条）、`test_audit_platform_routing.py`（15 条）、`test_change_notification_integration.py`（14 条）、`test_access_audit_api.py`（17 条）；`:memory:`/临时库+`SQLiteAdapter`/`get_data_source('sqlite')`/v464 文件迁移建库 → `new_compat_conn`，`AUTOINCREMENT` 去方言，审计路由夹具补 `get_platform_data_source`/`open_app_data_source` 注入与时间戳空格/T 归一化；SQLite 66P / PG 66P 双绿；`SQLITE_ONLY_TESTS` 2128 → **2069**（manifest 同步），见 §11 |
 | 2026-12-30 | SQLite-only 债回收（批 132） | 4 文件夹具后端中性化：`test_message_center_inbox.py`（10 条）、`test_doc_flow_metrics.py`（12 条）、`test_doc_flow_action_executor.py`（10 条）、`test_step_hold_dispatch.py`（8 条）；sqlite 临时文件/`SQLiteAdapter`/`get_data_source('sqlite')`/原生 `sqlite3.connect` → `new_compat_conn`，清 `TENANT_GUARD_STRICT`，时间戳断言忽略 `as_of`、去掉显式 id 插入避免 PG 序列冲突；生产 `task_hold.py` 去掉 `rowid` 排序并改 hold 计数派生（PG 秒级时间戳并列时保持语义正确）；SQLite 52P / PG 51P+1S 双绿；`SQLITE_ONLY_TESTS` 2069 → **2029**（manifest 同步），见 §11 |
+| 2026-12-30 | SQLite-only 债回收（批 133） | 8 文件夹具后端中性化：`test_single_point_trace.py`（5 条）、`test_v_audit_split_double.py`（9 条）、`test_transition_all.py`（4 条）、`test_ac008_cartesion.py`（4 条）、`test_change_event_interceptor.py`（6 条）、`test_shipment_advice.py`（9 条）、`test_orchestration_ssot_guards.py`（5 条）、`test_audit_hash_chain.py`（11 条）；退化为 `new_compat_conn`，`AUTOINCREMENT` 去方言，模块级夹具改函数级隔离、`transition_conformance` 夹具改兼容表工厂，审计哈希链夹具改整数 id/非零点时间戳；生产 `change_event_dispatcher.py` 补 PG 缺表识别；SQLite 97P / PG 97P 双绿；`SQLITE_ONLY_TESTS` 2029 → **1976**（manifest 同步），见 §11 |
 
 ### P2 批 125 批次记录（2026-12-29，SQLite-only 债审计回收 33 条 + 运维端点能力 provider 化）
 
@@ -2031,3 +2032,16 @@
   - `meta/tests/unit/test_doc_flow_action_executor.py`（10 条）：双 sqlite 数据源 → 双 `new_compat_conn`，源行改自增主键插入（避免 PG 显式 id=1 与序列冲突），清 `TENANT_GUARD_STRICT`；
   - `meta/tests/service/fulfillment/test_step_hold_dispatch.py`（8 条）：原生 `sqlite3.connect` 建表夹具 → `new_compat_conn` 直接建表与插入；生产 `meta/core/task_hold.py` 事件排序去除 `rowid`、active hold 改为计数/差值派生，修复 PG 秒级时间戳并列时的 hold/release 顺序歧义。
 - **验证**：SQLite 4 文件合并 52P；PG 分文件 4 次共 51P+1S（inbox 11P / metrics 21P+1S / action 10P / step_hold 9P）；`gen_backend_manifests.py --check` ok（pg/sqlite 均 ok）；`lint_tests.py --changed HEAD --fail-on medium --sqlite-patterns` high=0/medium=0/low=3。
+
+### P2 批 133 批次记录（2026-12-30，SQLite-only 债回收 · 夹具后端中性化 8 文件，登记回收 53 条）
+
+- **回收范围（登记条目 53 条，`SQLITE_ONLY_TESTS` 2029 → 1976，manifest `excluded_tests` 同步 -53，`ready_test_files` 不变）**：
+  - `meta/tests/service/single/test_single_point_trace.py`（5 条）：`get_data_source('sqlite', database=...)` → `new_compat_conn('single_point_trace.db')`，玩具 `work_order_operations` 表补 `tenant_id`；
+  - `meta/tests/service/v/test_v_audit_split_double.py`（9 条）：原生 `sqlite3` 临时文件建 hot/archive 双表 + `executemany` → `new_compat_conn` 建表与逐条插入，`created_at` 结果比较归一为 `T` 分隔；
+  - `meta/tests/service/transition/test_transition_all.py`（4 条）：清理 3 处 toy DDL `AUTOINCREMENT` 与未用 `SQLiteAdapter`，测试夹具把 `transition_conformance._open_table` 替换为 compat 临时表工厂（原工具内置 `:memory:` sqlite3）；
+  - `meta/tests/service/ac008/test_ac008_cartesion.py`（4 条）：模块级 sqlite3 文件 + `executescript` + `get_data_source('sqlite')` → 函数级 `new_compat_conn('ac008_cartesion.db')`（模块级 compat 连接在 PG 下会被 next-test cleanup 回收，必须函数级隔离）；
+  - `meta/tests/service/change/test_change_event_interceptor.py`（6 条）：临时文件 + `SQLiteAdapter` → `new_compat_conn('change_event_interceptor.db')`，补 `notification_deliveries` 最小表（含 `tenant_id`）以满足投递状态聚合；生产 `meta/services/change_event_dispatcher.py` 缺失投递表兜底同时识别 PG `42P01`；
+  - `meta/tests/service/fulfillment/test_shipment_advice.py`（9 条）：`sqlite3.connect` + `get_data_source('sqlite')` → `new_compat_conn('shipment_advice.db')`，清 `TENANT_GUARD_STRICT`，去 `PRAGMA foreign_keys`；
+  - `meta/tests/service/fulfillment/test_orchestration_ssot_guards.py`（5 条）：同上夹具迁移为 `new_compat_conn('orchestration_ssot_guards.db')`；
+  - `meta/tests/service/audit/test_audit_hash_chain.py`（11 条）：全部 `sqlite3.connect(':memory:')`（含 fixture / 跨库 / 老 DDL 用例）→ `new_compat_conn`，审计记录改用整数 object_id/user_id 与非零点时间戳避免 PG 类型亲和/日期归一致哈希回读不一致；事务回滚用例显式 `BEGIN` 以兼容 compat 自动提交连接。
+- **验证**：SQLite 8 文件合并 97P；PG 8 文件合并 97P（首轮 7F：ac008 模块级连接生命周期、change 缺投递表触发租户守卫、audit_hash 时间戳/类型哈希漂移；修复后复跑 audit+change 17P、其余 80P 已绿）；`gen_backend_manifests.py --check` ok（pg/sqlite 均 ok）；`lint_tests.py --changed HEAD --fail-on medium --sqlite-patterns` high=0/medium=0/low=11。
