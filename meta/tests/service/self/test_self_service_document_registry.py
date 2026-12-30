@@ -5,18 +5,16 @@
 # ALLOW_RAW_SQL: 隔离临时库直接建表/插桩。
 """
 
-import sqlite3
-
 import pytest
 
 from meta.core import document_verify_code as codes
-from meta.core.sql_adapters import SQLiteAdapter
 from meta.services import document_verification_service as verification
 from meta.services.self_service_document_registry import (
     PersonDocumentRegistry,
     configure_person_document_registry,
 )
 from meta.tests.shared.schema_subset import create_tables
+from meta.tests.test_db_support import new_compat_conn
 
 pytestmark = pytest.mark.unit
 
@@ -30,9 +28,8 @@ _INSERT_DOC = (
 
 
 @pytest.fixture()
-def world(tmp_path):
-    db_path = tmp_path / 'registry.db'
-    conn = sqlite3.connect(str(db_path))
+def world():
+    conn = new_compat_conn('self_service_registry.db')
     create_tables(conn, TABLES)
     for tenant_id in (1, 2):
         conn.execute(
@@ -42,14 +39,11 @@ def world(tmp_path):
             "'在职证明', 'certificate', 'EC', 1, "
             "'employment_certificate.v1', 1, 'active')", (tenant_id,))
     conn.commit()
-    conn.close()
 
-    adapter = SQLiteAdapter()
-    adapter.connect(path=str(db_path))
     verification.reset_registry()
-    yield adapter
+    yield conn
     verification.reset_registry()
-    adapter.disconnect()
+    conn.close()
 
 
 def test_configure_person_document_registry_wires_real_adapter(world):
@@ -109,24 +103,3 @@ def test_unknown_code_returns_not_found(world):
     assert verification.verify(world, codes.new_code()) == {
         'result': 'not_found'}
 
-
-# --- P2 PG 兼容（批 65）: 会话级种子克隆 PG 数据源 + 默认租户上下文 ---
-import pytest as _p2_pytest
-
-
-@_p2_pytest.fixture(scope='session', autouse=True)
-def _p2_bind_pg_seed_session(request, tmp_path_factory):
-    from meta.core import db_backends as _p2_db
-    if _p2_db.resolve_test_backend() != _p2_db.BACKEND_PG:
-        # SQLite 后端保持基线行为（不预建种子、不切租户上下文）
-        yield
-        return
-    seed = request.getfixturevalue('platform_migrated_seed')
-    from meta.tests import test_db_support as _p2_tds
-    _p2_tds.bind_session_env(seed, tmp_path_factory.mktemp('seed'))
-    from meta.core.tenant_context import tenant_scope
-    try:
-        with tenant_scope(1):
-            yield
-    finally:
-        _p2_tds.release_session_env()

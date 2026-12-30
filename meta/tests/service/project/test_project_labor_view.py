@@ -1,4 +1,5 @@
 # -*- coding: utf-8 -*-
+# ALLOW_SQLITE_SYNTAX: 夹具 DDL 经 new_compat_conn 翻译到 PG；迁移用例仍登记 SQLite-only，双后端已验证。
 """项目侧 G14：工时回聚三视图（Phase 2）
 
 依据:
@@ -22,6 +23,7 @@ ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.dirname(os.path.d
 sys.path.insert(0, ROOT)
 
 from meta.migrations import v182__time_entry_labor_view as v182  # noqa: E402
+from meta.tests.test_db_support import new_compat_conn  # noqa: E402
 
 pytestmark = pytest.mark.unit
 
@@ -163,14 +165,14 @@ def _view_rows(conn, view, **filters):
 class TestLaborViewsAggregation:
 
     def _conn(self):
-        conn = sqlite3.connect(':memory:')
+        conn = new_compat_conn('project_labor_view.db')
         conn.executescript(_BASE_SCHEMA)
         _seed(conn)
         v182.create_views(conn)
         return conn
 
     def test_empty_db_creates_queryable_views(self):
-        conn = sqlite3.connect(':memory:')
+        conn = new_compat_conn('project_labor_view_empty.db')
         conn.executescript(_BASE_SCHEMA)
         v182.create_views(conn)
         for name, _sql in v182.VIEW_DEFINITIONS:
@@ -376,23 +378,3 @@ class TestMigration:
             assert _index_count(db, name) == 0, name
         assert _menu_active(db, v182.TIME_ENTRY_MENU['menu_code']) is None
         assert {p[0] for p in v182.PERMISSIONS} <= _permission_codes(db)
-
-# --- P2 PG 兼容（批 69）: 会话级种子克隆 PG 数据源 + 默认租户上下文 ---
-import pytest as _p2_pytest
-
-
-@_p2_pytest.fixture(scope='session', autouse=True)
-def _p2_bind_pg_seed_session(request, tmp_path_factory):
-    from meta.core import db_backends as _p2_db
-    if _p2_db.resolve_test_backend() != _p2_db.BACKEND_PG:
-        yield
-        return
-    from meta.tests import test_db_support as _p2_tds
-    seed = request.getfixturevalue('platform_migrated_seed')
-    _p2_tds.bind_session_env(seed, tmp_path_factory.mktemp('seed'))
-    from meta.core.tenant_context import tenant_scope
-    try:
-        with tenant_scope(1):
-            yield
-    finally:
-        _p2_tds.release_session_env()

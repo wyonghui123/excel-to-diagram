@@ -1,4 +1,5 @@
 # -*- coding: utf-8 -*-
+# ALLOW_SQLITE_SYNTAX: 夹具 DDL 经 new_compat_conn 翻译到 PG；迁移用例仍登记 SQLite-only，双后端已验证。
 """项目侧 P1.5：计划层 `project_task` + 依赖边（AC-09 / G11）
 
 依据:
@@ -31,10 +32,18 @@ sys.path.insert(0, ROOT)
 from meta.core.models import registry  # noqa: E402
 from meta.core.schema_generator import SchemaGenerator  # noqa: E402
 from meta.migrations import v179__project_task_p15 as v179  # noqa: E402
+from meta.tests.test_db_support import new_compat_conn  # noqa: E402
 from meta.services.work_order_service import (  # noqa: E402
     WorkOrderError,
     WorkOrderService,
 )
+
+
+@pytest.fixture(autouse=True)
+def _relax_tenant_guard(monkeypatch):
+    monkeypatch.delenv('TENANT_GUARD_STRICT', raising=False)
+    monkeypatch.delenv('TENANT_REQUIRE_CONTEXT', raising=False)
+
 
 SCHEMA_DIR = os.path.join(ROOT, "meta", "schemas")
 GENERATED_SQL = os.path.join(SCHEMA_DIR, "generated_schema.sql")
@@ -270,7 +279,7 @@ class _MemDS:
 
 
 def _db(task_project_id=7, task_id=1):
-    conn = sqlite3.connect(':memory:')
+    conn = new_compat_conn('project_p15.db')
     conn.executescript(_SCHEMA)
     conn.execute(
         "INSERT INTO project_tasks (id, project_id, task_no, name) "
@@ -492,23 +501,3 @@ class TestGeneratedSchema:
             assert 'INDEX IF NOT EXISTS ' + name in sql, name
         assert 'FOREIGN KEY (project_id) REFERENCES projects(id)' in sql
         assert 'FOREIGN KEY (predecessor_task_id) REFERENCES project_tasks(id)' in sql
-
-# --- P2 PG 兼容（批 69）: 会话级种子克隆 PG 数据源 + 默认租户上下文 ---
-import pytest as _p2_pytest
-
-
-@_p2_pytest.fixture(scope='session', autouse=True)
-def _p2_bind_pg_seed_session(request, tmp_path_factory):
-    from meta.core import db_backends as _p2_db
-    if _p2_db.resolve_test_backend() != _p2_db.BACKEND_PG:
-        yield
-        return
-    from meta.tests import test_db_support as _p2_tds
-    seed = request.getfixturevalue('platform_migrated_seed')
-    _p2_tds.bind_session_env(seed, tmp_path_factory.mktemp('seed'))
-    from meta.core.tenant_context import tenant_scope
-    try:
-        with tenant_scope(1):
-            yield
-    finally:
-        _p2_tds.release_session_env()

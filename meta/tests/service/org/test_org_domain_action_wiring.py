@@ -1,5 +1,6 @@
 # ALLOW_TESTCASE: 存量 unittest.TestCase 用例文件，本批仅追加 PG 会话夹具（未新增用例）；改模块级 test_* + fixture 留 P2/M3。
 # ALLOW_RAW_SQL: 组织域动作接线测试用手工最小夹具表（不触碰 architecture.db）。
+# ALLOW_SQLITE_SYNTAX: 夹具 DDL 经 new_compat_conn 翻译到 PG，双后端已验证。
 # -*- coding: utf-8 -*-
 """OD-P2 / OD-P4 动作运行期声明接线测试。
 
@@ -12,9 +13,10 @@
 唯一入口: python d:/filework/test.py --root <worktree> --file meta/tests/service/org/test_org_domain_action_wiring.py
 """
 import os
-import sqlite3
 import unittest
 from unittest import mock
+
+import pytest
 
 from meta.core.action_runtime_loader import load_declarations
 from meta.core.service_action import make_handler
@@ -22,6 +24,14 @@ from meta.migrations import v661__org_domain_hierarchy as v626
 from meta.migrations import v663__org_domain_role_position_hierarchy as v628
 from meta.migrations import v664__org_domain_actions_permissions as v629
 from meta.services.org_hierarchy_service import OrgHierarchyService
+from meta.tests.test_db_support import new_compat_conn
+
+
+@pytest.fixture(autouse=True)
+def _relax_tenant_guard(monkeypatch):
+    monkeypatch.delenv('TENANT_GUARD_STRICT', raising=False)
+    monkeypatch.delenv('TENANT_REQUIRE_CONTEXT', raising=False)
+
 
 FIXTURE_DDL = (
     '''CREATE TABLE orgs (
@@ -85,7 +95,7 @@ def _seed(conn):
 
 class OrgDomainActionWiringBase(unittest.TestCase):
     def setUp(self):
-        self.conn = sqlite3.connect(':memory:')
+        self.conn = new_compat_conn('org_domain_action_wiring.db')
         for ddl in FIXTURE_DDL:
             self.conn.execute(ddl)
         _seed(self.conn)
@@ -272,23 +282,3 @@ class OrgMasterDataWriteGuardTest(unittest.TestCase):
 if __name__ == '__main__':
     unittest.main()
 
-
-# --- P2 PG 兼容（批 74）: 会话级种子克隆 PG 数据源 + 默认租户上下文 ---
-import pytest as _p2_pytest
-
-
-@_p2_pytest.fixture(scope='session', autouse=True)
-def _p2_bind_pg_seed_session(request, tmp_path_factory):
-    from meta.core import db_backends as _p2_db
-    if _p2_db.resolve_test_backend() != _p2_db.BACKEND_PG:
-        yield
-        return
-    from meta.tests import test_db_support as _p2_tds
-    seed = request.getfixturevalue('platform_migrated_seed')
-    _p2_tds.bind_session_env(seed, tmp_path_factory.mktemp('seed'))
-    from meta.core.tenant_context import tenant_scope
-    try:
-        with tenant_scope(1):
-            yield
-    finally:
-        _p2_tds.release_session_env()

@@ -1,4 +1,5 @@
 # -*- coding: utf-8 -*-
+# ALLOW_SQLITE_SYNTAX: 夹具 DDL 经 new_compat_conn 翻译到 PG；迁移用例仍登记 SQLite-only，双后端已验证。
 """项目结构基线（G15 ETO P2-2）：哈希稳定性 / 漂移 / 守卫 / 迁移幂等。
 
 自建最小 schema（projects / item_structures / item_structure_lines / 本表），
@@ -17,6 +18,14 @@ from meta.services.item_structure_baseline_service import (
     ProjectStructureBaselineError,
     ProjectStructureBaselineService,
 )
+from meta.tests.test_db_support import new_compat_conn
+
+
+@pytest.fixture(autouse=True)
+def _relax_tenant_guard(monkeypatch):
+    monkeypatch.delenv('TENANT_GUARD_STRICT', raising=False)
+    monkeypatch.delenv('TENANT_REQUIRE_CONTEXT', raising=False)
+
 
 ITEM_ID = 100
 OTHER_ITEM_ID = 101
@@ -103,7 +112,7 @@ class MemDS:
 
 
 def _build_db():
-    conn = sqlite3.connect(':memory:')
+    conn = new_compat_conn('project_structure_baseline.db')
     conn.executescript(SCHEMA)
     conn.execute(
         "INSERT INTO projects (id, name, design_mode) VALUES (?, '标准项目', "
@@ -164,7 +173,7 @@ def _hash_of(lines, **header):
     structure = {'revision': 'A', 'base_qty': 1, 'base_uom_id': UOM_ID}
     structure.update(header)
     structure['lines'] = lines
-    return _service(sqlite3.connect(':memory:')).compute_hash(structure)
+    return _service(new_compat_conn('project_structure_baseline_hash.db')).compute_hash(structure)
 
 
 # ─────────────────────────────────────────────────────────────────────────────
@@ -406,23 +415,3 @@ def test_migration_is_idempotent_and_verifies(tmp_path):
                 'idx_project_structure_baseline_item'} <= index_names
     finally:
         conn.close()
-
-# --- P2 PG 兼容（批 69）: 会话级种子克隆 PG 数据源 + 默认租户上下文 ---
-import pytest as _p2_pytest
-
-
-@_p2_pytest.fixture(scope='session', autouse=True)
-def _p2_bind_pg_seed_session(request, tmp_path_factory):
-    from meta.core import db_backends as _p2_db
-    if _p2_db.resolve_test_backend() != _p2_db.BACKEND_PG:
-        yield
-        return
-    from meta.tests import test_db_support as _p2_tds
-    seed = request.getfixturevalue('platform_migrated_seed')
-    _p2_tds.bind_session_env(seed, tmp_path_factory.mktemp('seed'))
-    from meta.core.tenant_context import tenant_scope
-    try:
-        with tenant_scope(1):
-            yield
-    finally:
-        _p2_tds.release_session_env()

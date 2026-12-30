@@ -1,4 +1,5 @@
 # -*- coding: utf-8 -*-
+# ALLOW_SQLITE_SYNTAX: 夹具 DDL 经 new_compat_conn 翻译到 PG；v207 迁移用例仍登记 SQLite-only，双后端已验证。
 """G15 ETO 执行守卫（P1-5 / P1-6）验收用例。
 
 依据:
@@ -28,9 +29,16 @@ from meta.services.stock_segment_service import (
     DEFAULT_SEGMENT, SEGMENT_OWNED, SEGMENT_PROJECT_TASK,
 )
 from meta.services.work_order_service import WorkOrderError, WorkOrderService
+from meta.tests.test_db_support import new_compat_conn
 from meta.tests.inventory_test_doubles import (
     BATCH_ID, ITEM_ID, LOCATION_ID, MemDS, ORG_ID, build_db, seed,
 )
+
+
+@pytest.fixture(autouse=True)
+def _relax_tenant_guard(monkeypatch):
+    monkeypatch.delenv('TENANT_GUARD_STRICT', raising=False)
+    monkeypatch.delenv('TENANT_REQUIRE_CONTEXT', raising=False)
 
 _SCHEDULE_ID = 1
 _ORDER_ID = 10
@@ -261,7 +269,7 @@ class _MemDS:
 
 
 def _db():
-    conn = sqlite3.connect(':memory:')
+    conn = new_compat_conn('project_g15_guards.db')
     conn.executescript(_SCHEMA)
     conn.execute(
         'INSERT INTO sales_order_schedules (id, order_id, line_id, '
@@ -573,23 +581,3 @@ def test_a10_standard_project_is_not_subject_to_g4():
         [created['id']]).fetchone()
     assert row[0] == 1
     assert row[1] in (None, 0)
-
-# --- P2 PG 兼容（批 69）: 会话级种子克隆 PG 数据源 + 默认租户上下文 ---
-import pytest as _p2_pytest
-
-
-@_p2_pytest.fixture(scope='session', autouse=True)
-def _p2_bind_pg_seed_session(request, tmp_path_factory):
-    from meta.core import db_backends as _p2_db
-    if _p2_db.resolve_test_backend() != _p2_db.BACKEND_PG:
-        yield
-        return
-    from meta.tests import test_db_support as _p2_tds
-    seed = request.getfixturevalue('platform_migrated_seed')
-    _p2_tds.bind_session_env(seed, tmp_path_factory.mktemp('seed'))
-    from meta.core.tenant_context import tenant_scope
-    try:
-        with tenant_scope(1):
-            yield
-    finally:
-        _p2_tds.release_session_env()
