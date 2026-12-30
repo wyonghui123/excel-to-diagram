@@ -1958,6 +1958,7 @@
 | 2026-12-30 | SQLite-only 债回收（批 133） | 8 文件夹具后端中性化：`test_single_point_trace.py`（5 条）、`test_v_audit_split_double.py`（9 条）、`test_transition_all.py`（4 条）、`test_ac008_cartesion.py`（4 条）、`test_change_event_interceptor.py`（6 条）、`test_shipment_advice.py`（9 条）、`test_orchestration_ssot_guards.py`（5 条）、`test_audit_hash_chain.py`（11 条）；退化为 `new_compat_conn`，`AUTOINCREMENT` 去方言，模块级夹具改函数级隔离、`transition_conformance` 夹具改兼容表工厂，审计哈希链夹具改整数 id/非零点时间戳；生产 `change_event_dispatcher.py` 补 PG 缺表识别；SQLite 97P / PG 97P 双绿；`SQLITE_ONLY_TESTS` 2029 → **1976**（manifest 同步），见 §11 |
 | 2026-12-30 | SQLite-only 债回收（批 134） | 6 文件夹具后端中性化：`test_pricing_discount.py`（13 条）、`test_orchestration_change.py`（12 条）、`test_cs_actions.py`（10 条）、`test_rf_telemetry_api.py`（5 条）、`test_fulfillment_routing_start_run.py`（4 条）、`test_skill_api.py`（4 条）；`sqlite3`/`SQLiteAdapter`/`get_data_source('sqlite')`/临时文件 → `new_compat_conn`，pricing 索引表达式改中性时间字面量，routing 断言去 JSON 双重编码，RF 事件 ts 改 PG integer 范围；生产 `workflow_engine.py::_json_text` 对非 JSON 字符串按 JSON 编码（PG JSON 列可写、SQLite 读取语义不变）；SQLite 49P / PG 49P 双绿；`SQLITE_ONLY_TESTS` 1976 → **1928**（manifest 同步），见 §11 |
 | 2026-12-30 | SQLite-only 债回收（批 135） | 5 文件夹具后端中性化：`test_message_center_retry.py`（16 条）、`test_position_hierarchy.py`（11 条）、`test_org_role_assignment.py`（11 条）、`test_public_verify_api.py`（9 条）、`test_dimension_tree_endpoint.py`（8 条）；直连 sqlite3/临时文件 → `new_compat_conn`，v291 死信表结构由夹具按兼容 DDL 重建，兼容连接层补 `pragma_table_info()` 表值函数与 `substr(timestamp)` CAST 翻译，v663 迁移 SQL 改 `CAST(... AS TEXT)`；SQLite 60P / PG 60P 双绿；`SQLITE_ONLY_TESTS` 1928 → **1873**（manifest 同步），见 §11 |
+| 2026-12-30 | SQLite-only 债回收（批 136） | 3 文件夹具后端中性化：`test_audit_service_comprehensive.py`（27 条）、`test_permission_unified_semantic.py`（22 条）、`test_masterdata_enterprise_validation.py`（5 条）；临时 sqlite3 文件/`get_data_source('sqlite')` → `new_compat_conn` 单连接共享，P2 session seed 夹具移除、测试夹具清 `TENANT_GUARD_STRICT`；audit 用例 `user_id` 改整数 1001 以匹配 PG INTEGER 列，生产 `AuditService.get_user_activities` 兼容 PG datetime `created_at`；SQLite 60P / PG 60P 双绿；`SQLITE_ONLY_TESTS` 1873 → **1819**（manifest 同步），见 §11 |
 
 ### P2 批 125 批次记录（2026-12-29，SQLite-only 债审计回收 33 条 + 运维端点能力 provider 化）
 
@@ -2070,3 +2071,12 @@
   - `meta/tests/service/dimension/test_dimension_tree_endpoint.py`（8 条）：`MockDataSource` sqlite3/row_factory/cursor → 兼容连接 `execute`，临时文件移除。
 - **兼容层/生产修复**：`meta/tests/test_db_support.py` 兼容连接新增 `pragma_table_info('t')` 表值函数与 `substr(timestamp, ...)` 的 `CAST(... AS TEXT)` 改写（仅 PG 路径）；`meta/migrations/v663__org_domain_role_position_hierarchy.py` 迁移 SQL 的 `substr(effective_from/created_at, ...)` 统一改 `SUBSTR(CAST(... AS TEXT), ...)`（SQLite/PG 双兼容）。
 - **验证**：SQLite 5 文件合并 60P（27.20s）；PG 60P（首轮 15F 均为 `substr(timestamp)` 类型错误 + 1F message `fromisoformat` 收到 datetime 对象；修复后 position/org 25P、其余 35P 已绿）；`gen_backend_manifests.py --check` ok；`lint_tests.py --changed HEAD --fail-on medium --sqlite-patterns` high=0/medium=0/low=2。
+
+### P2 批 136 批次记录（2026-12-30，SQLite-only 债回收 · 夹具后端中性化 3 文件，登记回收 54 条）
+
+- **回收范围（登记条目 54 条，`SQLITE_ONLY_TESTS` 1873 → 1819，manifest `excluded_tests` 同步 -54，`ready_test_files` 不变）**：
+  - `meta/tests/service/audit/test_audit_service_comprehensive.py`（27 条）：临时 SQLite 文件 + `get_data_source('sqlite')` → 每夹具一个 `new_compat_conn('audit_service.db')` 贯穿种子/服务/查询，`user_id` 统一整数 1001 匹配 PG `INTEGER` 列，移除 P2 session seed 夹具；
+  - `meta/tests/service/permission/test_permission_unified_semantic.py`（22 条）：4 个夹具的 sqlite3/get_data_source → `_make_compat_ds()` 集中建表与种子，`PermissionService` 复用同一兼容连接，清 `TENANT_GUARD_STRICT`；
+  - `meta/tests/test_masterdata_enterprise_validation.py`（5 条）：`:memory:` sqlite3 → `new_compat_conn('masterdata_enterprise.db')`，`_SqliteQueryAdapter` 补 `execute` 委托（租户探针可调用），清 `TENANT_GUARD_STRICT`。
+- **生产修复**：`meta/core/audit_service.py::get_user_activities` 将 `created_at` 统一转 ISO 文本再与起始时间比较并截取日期，兼容 PG 返回 datetime 对象（SQLite 字符串行为不变）。
+- **验证**：SQLite 3 文件合并 60P（12.60s）；PG 60P（首轮 6F：audit datetime 比较 1F + 未清租户守卫 5F，修复后全绿）；`gen_backend_manifests.py --check` ok；`lint_tests.py --changed HEAD --fail-on medium --sqlite-patterns` high=0/medium=0/low=6。

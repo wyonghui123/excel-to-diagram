@@ -1190,8 +1190,13 @@ class AuditService:
     def get_user_activities(self, user_id: Any, days: int = 30) -> Dict[str, Any]:
         start_time = (datetime.now() - timedelta(days=days)).isoformat()
 
+        def _ts_text(value: Any) -> str:
+            if isinstance(value, datetime):
+                return value.isoformat()
+            return str(value or '')
+
         all_records = self.ds.find(self.AUDIT_TABLE, filters={"user_id": user_id})
-        filtered = [r for r in all_records if r.get("created_at", "") >= start_time]
+        filtered = [r for r in all_records if _ts_text(r.get("created_at")) >= start_time]
 
         action_counts = {}
         object_type_counts = {}
@@ -1204,7 +1209,7 @@ class AuditService:
             obj_type = r.get("object_type", "unknown")
             object_type_counts[obj_type] = object_type_counts.get(obj_type, 0) + 1
 
-            created_at = r.get("created_at", "")
+            created_at = _ts_text(r.get("created_at"))
             if created_at:
                 day = created_at[:10]
                 daily_counts[day] = daily_counts.get(day, 0) + 1

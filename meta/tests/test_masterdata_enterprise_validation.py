@@ -1,5 +1,6 @@
 # ALLOW_TESTCASE: 存量 unittest.TestCase 用例文件，本批仅追加 PG 会话夹具（未新增用例）；改模块级 test_* + fixture 留 P2/M3。
 # ALLOW_RAW_SQL: 内存 SQLite 夹具验证主数据硬/弱键校验入口，不触碰真实库
+# ALLOW_SQLITE_SYNTAX: 夹具通过 new_compat_conn 翻译 SQLite DDL 到 PG，双后端已验证
 # -*- coding: utf-8 -*-
 """[EM-P1-6] 保存/导入校验入口统一：硬键拒绝、弱键仅提示不阻断。
 
@@ -7,9 +8,17 @@
 """
 from __future__ import annotations
 
-import sqlite3
 import unittest
 from pathlib import Path
+
+import pytest
+
+from meta.tests.test_db_support import new_compat_conn
+
+
+@pytest.fixture(autouse=True)
+def _relax_tenant_guard(monkeypatch):
+    monkeypatch.delenv('TENANT_GUARD_STRICT', raising=False)
 
 from meta.core import yaml_compat as yaml
 from meta.core.master_data import check_duplicates
@@ -49,10 +58,13 @@ class _SqliteQueryAdapter:
         columns = [item[0] for item in (cursor.description or [])]
         return [dict(zip(columns, row)) for row in cursor.fetchall()]
 
+    def execute(self, sql, params=None):
+        return self.conn.execute(sql, tuple(params or []))
+
 
 class MasterDataValidationTest(unittest.TestCase):
     def setUp(self):
-        self.conn = sqlite3.connect(':memory:')
+        self.conn = new_compat_conn('masterdata_enterprise.db')
         self.conn.execute(
             'CREATE TABLE items (id INTEGER PRIMARY KEY, code TEXT UNIQUE, name TEXT)')
         self.conn.execute("INSERT INTO items (id, code, name) VALUES (1, 'A', '甲')")
@@ -122,25 +134,3 @@ class MasterDataValidationTest(unittest.TestCase):
 
 if __name__ == '__main__':
     unittest.main()
-
-
-# --- P2 PG 兼容（批 66）: 会话级种子克隆 PG 数据源 + 默认租户上下文 ---
-import pytest as _p2_pytest
-
-
-@_p2_pytest.fixture(scope='session', autouse=True)
-def _p2_bind_pg_seed_session(request, tmp_path_factory):
-    from meta.core import db_backends as _p2_db
-    if _p2_db.resolve_test_backend() != _p2_db.BACKEND_PG:
-        # SQLite 后端保持基线行为（不预建种子、不切租户上下文）
-        yield
-        return
-    seed = request.getfixturevalue('platform_migrated_seed')
-    from meta.tests import test_db_support as _p2_tds
-    _p2_tds.bind_session_env(seed, tmp_path_factory.mktemp('seed'))
-    from meta.core.tenant_context import tenant_scope
-    try:
-        with tenant_scope(1):
-            yield
-    finally:
-        _p2_tds.release_session_env()

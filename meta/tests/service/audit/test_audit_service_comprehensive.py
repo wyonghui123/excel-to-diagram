@@ -18,15 +18,12 @@ AuditService 核心服务全面测试用例
 """
 
 import pytest
-import sqlite3
-import tempfile
-import os
 import json
 from datetime import datetime, timedelta
 from unittest.mock import MagicMock, patch
 
 from meta.services.audit_service import AuditService, AuditQuery, AuditRecord
-from meta.core.datasource import get_data_source
+from meta.tests.test_db_support import new_compat_conn
 from meta.tests.shared.db_schema import create_audit_logs
 
 
@@ -35,19 +32,11 @@ class TestAuditServiceInit:
     
     def test_init_with_data_source(self):
         """测试使用数据源初始化"""
-        fd, path = tempfile.mkstemp(suffix='.db')
-        os.close(fd)
-        
-        try:
-            ds = get_data_source("sqlite", database=path)
-            service = AuditService(ds)
-            assert service.ds is ds
-            assert service.AUDIT_TABLE == "audit_logs"
-        finally:
-            try:
-                os.unlink(path)
-            except:
-                pass
+        ds = new_compat_conn('audit_service.db')
+        service = AuditService(ds)
+        assert service.ds is ds
+        assert service.AUDIT_TABLE == "audit_logs"
+        ds.close()
     
     def test_audit_table_constant(self):
         """测试审计表常量"""
@@ -81,7 +70,7 @@ class TestAuditQueryDataclass:
             object_type='user',
             object_id='1',
             action='CREATE',
-            user_id='admin',
+            user_id=1001,
             user_name='Administrator',
             start_time='2024-01-01',
             end_time='2024-12-31',
@@ -96,7 +85,7 @@ class TestAuditQueryDataclass:
         assert query.object_type == 'user'
         assert query.object_id == '1'
         assert query.action == 'CREATE'
-        assert query.user_id == 'admin'
+        assert query.user_id == 1001
         assert query.user_name == 'Administrator'
         assert query.start_time == '2024-01-01'
         assert query.end_time == '2024-12-31'
@@ -122,7 +111,7 @@ class TestAuditRecordDataclass:
             field_name='name',
             old_value='',
             new_value='test',
-            user_id='admin',
+            user_id=1001,
             user_name='Administrator',
             ip_address='127.0.0.1',
             user_agent='Mozilla',
@@ -142,7 +131,7 @@ class TestAuditRecordDataclass:
             field_name='name',
             old_value='',
             new_value='test',
-            user_id='admin',
+            user_id=1001,
             user_name='Administrator',
             ip_address='127.0.0.1',
             user_agent='Mozilla',
@@ -169,32 +158,22 @@ class TestAuditServiceLog:
     
     @pytest.fixture
     def audit_service(self):
-        fd, path = tempfile.mkstemp(suffix='.db')
-        os.close(fd)
-        conn = sqlite3.connect(path)
-        conn.row_factory = sqlite3.Row
+        conn = new_compat_conn('audit_service.db')
         create_audit_logs(conn)
         conn.commit()
-        conn.close()
         
-        ds = get_data_source("sqlite", database=path)
-        service = AuditService(ds)
-        yield service, path
-        
-        try:
-            os.unlink(path)
-        except:
-            pass
+        service = AuditService(conn)
+        yield service, conn
     
     def test_log_create_action(self, audit_service):
         """测试CREATE动作日志"""
-        service, path = audit_service
+        service, conn = audit_service
         
         result = service.log(
             object_type='user',
             object_id='1',
             action='CREATE',
-            user_id='admin',
+            user_id=1001,
             user_name='Administrator',
             new_data={'name': 'Test User', 'email': 'test@example.com'},
             ip_address='127.0.0.1',
@@ -203,11 +182,8 @@ class TestAuditServiceLog:
         
         assert result is True
         
-        conn = sqlite3.connect(path)
-        conn.row_factory = sqlite3.Row
         cursor = conn.execute("SELECT * FROM audit_logs WHERE action = 'CREATE'")
         rows = cursor.fetchall()
-        conn.close()
         
         assert len(rows) >= 2
         field_names = [row['field_name'] for row in rows]
@@ -216,13 +192,13 @@ class TestAuditServiceLog:
     
     def test_log_update_action(self, audit_service):
         """测试UPDATE动作日志"""
-        service, path = audit_service
+        service, conn = audit_service
         
         result = service.log(
             object_type='user',
             object_id='1',
             action='UPDATE',
-            user_id='admin',
+            user_id=1001,
             user_name='Administrator',
             old_data={'name': 'Old Name', 'email': 'old@example.com'},
             new_data={'name': 'New Name', 'email': 'new@example.com'},
@@ -231,23 +207,20 @@ class TestAuditServiceLog:
         
         assert result is True
         
-        conn = sqlite3.connect(path)
-        conn.row_factory = sqlite3.Row
         cursor = conn.execute("SELECT * FROM audit_logs WHERE action = 'UPDATE'")
         rows = cursor.fetchall()
-        conn.close()
         
         assert len(rows) >= 2
     
     def test_log_delete_action(self, audit_service):
         """测试DELETE动作日志"""
-        service, path = audit_service
+        service, conn = audit_service
         
         result = service.log(
             object_type='user',
             object_id='1',
             action='DELETE',
-            user_id='admin',
+            user_id=1001,
             user_name='Administrator',
             old_data={'name': 'Test User', 'email': 'test@example.com'},
             ip_address='127.0.0.1'
@@ -255,23 +228,20 @@ class TestAuditServiceLog:
         
         assert result is True
         
-        conn = sqlite3.connect(path)
-        conn.row_factory = sqlite3.Row
         cursor = conn.execute("SELECT * FROM audit_logs WHERE action = 'DELETE'")
         rows = cursor.fetchall()
-        conn.close()
         
         assert len(rows) >= 1
     
     def test_log_associate_action(self, audit_service):
         """测试ASSOCIATE动作日志"""
-        service, path = audit_service
+        service, conn = audit_service
         
         result = service.log(
             object_type='user_group',
             object_id='1',
             action='ASSOCIATE',
-            user_id='admin',
+            user_id=1001,
             user_name='Administrator',
             field_name='members',
             new_data={'user_id': 2, 'user_name': 'Test User'},
@@ -280,24 +250,21 @@ class TestAuditServiceLog:
         
         assert result is True
         
-        conn = sqlite3.connect(path)
-        conn.row_factory = sqlite3.Row
         cursor = conn.execute("SELECT * FROM audit_logs WHERE action = 'ASSOCIATE'")
         rows = cursor.fetchall()
-        conn.close()
         
         assert len(rows) == 1
         assert rows[0]['field_name'] == 'members'
     
     def test_log_dissociate_action(self, audit_service):
         """测试DISSOCIATE动作日志"""
-        service, path = audit_service
+        service, conn = audit_service
         
         result = service.log(
             object_type='user_group',
             object_id='1',
             action='DISSOCIATE',
-            user_id='admin',
+            user_id=1001,
             user_name='Administrator',
             field_name='members',
             old_data={'user_id': 2, 'user_name': 'Test User'},
@@ -306,23 +273,20 @@ class TestAuditServiceLog:
         
         assert result is True
         
-        conn = sqlite3.connect(path)
-        conn.row_factory = sqlite3.Row
         cursor = conn.execute("SELECT * FROM audit_logs WHERE action = 'DISSOCIATE'")
         rows = cursor.fetchall()
-        conn.close()
         
         assert len(rows) == 1
     
     def test_log_with_field_name_directly(self, audit_service):
         """测试直接传递字段名"""
-        service, path = audit_service
+        service, conn = audit_service
         
         result = service.log(
             object_type='user',
             object_id='1',
             action='UPDATE',
-            user_id='admin',
+            user_id=1001,
             user_name='Administrator',
             field_name='status',
             old_value='active',
@@ -332,11 +296,8 @@ class TestAuditServiceLog:
         
         assert result is True
         
-        conn = sqlite3.connect(path)
-        conn.row_factory = sqlite3.Row
         cursor = conn.execute("SELECT * FROM audit_logs")
         row = cursor.fetchone()
-        conn.close()
         
         assert row['field_name'] == 'status'
         assert row['old_value'] == 'active'
@@ -344,13 +305,13 @@ class TestAuditServiceLog:
     
     def test_log_with_trace_id(self, audit_service):
         """测试带trace_id的日志"""
-        service, path = audit_service
+        service, conn = audit_service
         
         result = service.log(
             object_type='user',
             object_id='1',
             action='CREATE',
-            user_id='admin',
+            user_id=1001,
             user_name='Administrator',
             new_data={'name': 'Test'},
             trace_id='trace-123',
@@ -360,24 +321,21 @@ class TestAuditServiceLog:
         
         assert result is True
         
-        conn = sqlite3.connect(path)
-        conn.row_factory = sqlite3.Row
         cursor = conn.execute("SELECT * FROM audit_logs")
         row = cursor.fetchone()
-        conn.close()
         
         assert row['trace_id'] == 'trace-123'
         assert row['transaction_id'] == 'txn-456'
     
     def test_log_with_agent_context(self, audit_service):
         """测试带Agent上下文的日志"""
-        service, path = audit_service
+        service, conn = audit_service
         
         result = service.log(
             object_type='document',
             object_id='1',
             action='CREATE',
-            user_id='admin',
+            user_id=1001,
             user_name='Administrator',
             new_data={'content': 'test'},
             agent_id='agent-1',
@@ -389,11 +347,8 @@ class TestAuditServiceLog:
         
         assert result is True
         
-        conn = sqlite3.connect(path)
-        conn.row_factory = sqlite3.Row
         cursor = conn.execute("SELECT * FROM audit_logs")
         row = cursor.fetchone()
-        conn.close()
         
         assert row['agent_id'] == 'agent-1'
         assert row['agent_session_id'] == 'session-1'
@@ -402,13 +357,13 @@ class TestAuditServiceLog:
     
     def test_log_with_log_category_and_level(self, audit_service):
         """测试带日志分类和级别的日志"""
-        service, path = audit_service
+        service, conn = audit_service
         
         result = service.log(
             object_type='user',
             object_id='1',
             action='LOGIN',
-            user_id='admin',
+            user_id=1001,
             user_name='Administrator',
             field_name='session',
             new_value='created',
@@ -419,24 +374,21 @@ class TestAuditServiceLog:
         
         assert result is True
         
-        conn = sqlite3.connect(path)
-        conn.row_factory = sqlite3.Row
         cursor = conn.execute("SELECT * FROM audit_logs")
         row = cursor.fetchone()
-        conn.close()
         
         assert row['log_category'] == 'security'
         assert row['log_level'] == 'WARNING'
     
     def test_log_with_parent_object(self, audit_service):
         """测试带父对象的日志"""
-        service, path = audit_service
+        service, conn = audit_service
         
         result = service.log(
             object_type='user_group_member',
             object_id='1',
             action='CREATE',
-            user_id='admin',
+            user_id=1001,
             user_name='Administrator',
             new_data={'user_id': 2},
             parent_object_type='user_group',
@@ -446,11 +398,8 @@ class TestAuditServiceLog:
         
         assert result is True
         
-        conn = sqlite3.connect(path)
-        conn.row_factory = sqlite3.Row
         cursor = conn.execute("SELECT * FROM audit_logs")
         row = cursor.fetchone()
-        conn.close()
         
         assert row['parent_object_type'] == 'user_group'
         assert row['parent_object_id'] == 1
@@ -461,30 +410,20 @@ class TestAuditServiceQuery:
     
     @pytest.fixture
     def audit_service_with_data(self):
-        fd, path = tempfile.mkstemp(suffix='.db')
-        os.close(fd)
-        conn = sqlite3.connect(path)
-        conn.row_factory = sqlite3.Row
+        conn = new_compat_conn('audit_service.db')
         create_audit_logs(conn)
         
         # Pre-populate via service.log() (conn will be closed; service writes via ds)
         now = datetime.now().isoformat()
         old_date = (datetime.now() - timedelta(days=10)).isoformat()
         conn.commit()
-        conn.close()
 
-        ds = get_data_source("sqlite", database=path)
-        service = AuditService(ds)
+        service = AuditService(conn)
         # service.log() writes to ds (which points to the same db file)
-        service.log(object_type='user', object_id='1', action='CREATE', user_id='admin', user_name='Administrator', log_category='business')
-        service.log(object_type='user', object_id='2', action='UPDATE', user_id='admin', user_name='Administrator', log_category='business')
-        service.log(object_type='role', object_id='1', action='CREATE', user_id='admin', user_name='Administrator', log_category='security')
-        yield service, path
-        
-        try:
-            os.unlink(path)
-        except:
-            pass
+        service.log(object_type='user', object_id='1', action='CREATE', user_id=1001, user_name='Administrator', log_category='business')
+        service.log(object_type='user', object_id='2', action='UPDATE', user_id=1001, user_name='Administrator', log_category='business')
+        service.log(object_type='role', object_id='1', action='CREATE', user_id=1001, user_name='Administrator', log_category='security')
+        yield service, conn
     
     def test_query_all(self, audit_service_with_data):
         """测试查询所有日志"""
@@ -519,7 +458,7 @@ class TestAuditServiceQuery:
         """测试按用户ID查询"""
         service, _ = audit_service_with_data
         
-        result = service.query(AuditQuery(user_id='admin'), page=1, page_size=10)
+        result = service.query(AuditQuery(user_id=1001), page=1, page_size=10)
         
         assert result['total'] == 3
     
@@ -551,29 +490,19 @@ class TestAuditServiceObjectHistory:
     
     @pytest.fixture
     def audit_service_with_history(self):
-        fd, path = tempfile.mkstemp(suffix='.db')
-        os.close(fd)
-        conn = sqlite3.connect(path)
-        conn.row_factory = sqlite3.Row
+        conn = new_compat_conn('audit_service.db')
         create_audit_logs(conn)
         
         # Pre-populate via service.log() (conn will be closed; service writes via ds)
         now = datetime.now().isoformat()
         conn.commit()
-        conn.close()
 
-        ds = get_data_source("sqlite", database=path)
-        service = AuditService(ds)
+        service = AuditService(conn)
         # service.log() writes to ds (which points to the same db file)
         service.log(object_type='user', object_id='1', action='CREATE', field_name='name')
         service.log(object_type='user', object_id='1', action='UPDATE', field_name='email')
         service.log(object_type='user_role', object_id='1', action='CREATE', field_name='role_id', parent_object_type='user', parent_object_id='1')
-        yield service, path
-        
-        try:
-            os.unlink(path)
-        except:
-            pass
+        yield service, conn
     
     def test_get_object_history_basic(self, audit_service_with_history):
         """测试获取对象历史"""
@@ -598,42 +527,32 @@ class TestAuditServiceUserActivities:
     
     @pytest.fixture
     def audit_service_with_activities(self):
-        fd, path = tempfile.mkstemp(suffix='.db')
-        os.close(fd)
-        conn = sqlite3.connect(path)
-        conn.row_factory = sqlite3.Row
+        conn = new_compat_conn('audit_service.db')
         create_audit_logs(conn)
         
         # conn closed - use AuditService.log() via ds
-        conn.close()
         
-        ds = get_data_source("sqlite", database=path)
-        service = AuditService(ds)
+        service = AuditService(conn)
         
         now = datetime.now().isoformat()
         
         # Pre-populate via service.log() (avoiding raw SQL in test files per conftest rule)
         for i in range(5):
             service.log(object_type='user', object_id=str(i), action='CREATE',
-                        user_id='admin', user_name='Administrator')
+                        user_id=1001, user_name='Administrator')
         for i in range(3):
             service.log(object_type='role', object_id=str(i), action='UPDATE',
-                        user_id='admin', user_name='Administrator')
+                        user_id=1001, user_name='Administrator')
         
-        yield service, path
-        
-        try:
-            os.unlink(path)
-        except:
-            pass
+        yield service, conn
     
     def test_get_user_activities(self, audit_service_with_activities):
         """测试获取用户活动"""
         service, _ = audit_service_with_activities
         
-        activities = service.get_user_activities('admin', days=30)
+        activities = service.get_user_activities(1001, days=30)
         
-        assert activities['user_id'] == 'admin'
+        assert activities['user_id'] == 1001
         assert activities['total_actions'] == 8
         assert 'action_counts' in activities
         assert 'object_type_counts' in activities
@@ -646,29 +565,19 @@ class TestAuditServiceChangeSummary:
     
     @pytest.fixture
     def audit_service_with_changes(self):
-        fd, path = tempfile.mkstemp(suffix='.db')
-        os.close(fd)
-        conn = sqlite3.connect(path)
-        conn.row_factory = sqlite3.Row
+        conn = new_compat_conn('audit_service.db')
         create_audit_logs(conn)
         
         # Pre-populate via service.log() (conn will be closed; service writes via ds)
         now = datetime.now().isoformat()
         conn.commit()
-        conn.close()
 
-        ds = get_data_source("sqlite", database=path)
-        service = AuditService(ds)
+        service = AuditService(conn)
         # service.log() writes to ds (which points to the same db file)
         service.log(object_type='user', object_id='1', action='CREATE', field_name='name', user_name='admin')
         service.log(object_type='user', object_id='1', action='UPDATE', field_name='email', user_name='admin')
         service.log(object_type='role', object_id='1', action='CREATE', field_name='name', user_name='user1')
-        yield service, path
-        
-        try:
-            os.unlink(path)
-        except:
-            pass
+        yield service, conn
     
     def test_get_change_summary(self, audit_service_with_changes):
         """测试获取变更摘要"""
@@ -695,17 +604,12 @@ class TestAuditServiceCategoryStatistics:
     
     @pytest.fixture
     def audit_service_with_categories(self):
-        fd, path = tempfile.mkstemp(suffix='.db')
-        os.close(fd)
-        conn = sqlite3.connect(path)
-        conn.row_factory = sqlite3.Row
+        conn = new_compat_conn('audit_service.db')
         create_audit_logs(conn)
         
         # Use AuditService.log() via ds (avoiding raw SQL in test files per conftest rule)
-        conn.close()
         
-        ds = get_data_source("sqlite", database=path)
-        service = AuditService(ds)
+        service = AuditService(conn)
         
         now = datetime.now().isoformat()
         
@@ -716,12 +620,7 @@ class TestAuditServiceCategoryStatistics:
             service.log(object_type='user', object_id=str(i), action='LOGIN',
                         log_category='security', log_level='WARNING')
         
-        yield service, path
-        
-        try:
-            os.unlink(path)
-        except:
-            pass
+        yield service, conn
     
     def test_get_category_statistics(self, audit_service_with_categories):
         """测试获取分类统计"""
@@ -743,16 +642,12 @@ class TestAuditServiceFailedLogs:
     
     @pytest.fixture
     def audit_service_with_failed(self):
-        fd, path = tempfile.mkstemp(suffix='.db')
-        os.close(fd)
-        conn = sqlite3.connect(path)
-        conn.row_factory = sqlite3.Row
+        conn = new_compat_conn('audit_service.db')
         create_audit_logs(conn)
         
         # Pre-populate via service.log() (writes status='written' by default)
         # Then mark 2 as 'failed' using ds.update (avoids raw SQL per conftest rule)
-        ds = get_data_source("sqlite", database=path)
-        service = AuditService(ds)
+        service = AuditService(conn)
         service.log(object_type='user', object_id='1', action='CREATE',
                     extra_data={"status": 'failed', "retry_count": 0, "error_message": 'Connection error'})
         service.log(object_type='user', object_id='2', action='UPDATE',
@@ -760,14 +655,9 @@ class TestAuditServiceFailedLogs:
         service.log(object_type='user', object_id='3', action='DELETE',
                     extra_data={"status": 'written'})
         # Override status to 'failed' for first 2 records via service-level update
-        ds.update('audit_logs', 1, {'status': 'failed', 'retry_count': 0, 'error_message': 'Connection error'})
-        ds.update('audit_logs', 2, {'status': 'failed', 'retry_count': 2, 'error_message': 'Timeout'})
-        yield service, path
-        
-        try:
-            os.unlink(path)
-        except:
-            pass
+        conn.update('audit_logs', 1, {'status': 'failed', 'retry_count': 0, 'error_message': 'Connection error'})
+        conn.update('audit_logs', 2, {'status': 'failed', 'retry_count': 2, 'error_message': 'Timeout'})
+        yield service, conn
     
     def test_get_failed_audit_logs(self, audit_service_with_failed):
         """测试获取失败日志"""
@@ -780,17 +670,14 @@ class TestAuditServiceFailedLogs:
     
     def test_retry_failed_record_success(self, audit_service_with_failed):
         """测试重试失败记录成功"""
-        service, path = audit_service_with_failed
+        service, conn = audit_service_with_failed
         
         result = service.retry_failed_record(1)
         
         assert result.get('success', False) is True
         
-        conn = sqlite3.connect(path)
-        conn.row_factory = sqlite3.Row
         cursor = conn.execute("SELECT status, retry_count FROM audit_logs WHERE id = 1")
         row = cursor.fetchone()
-        conn.close()
         
         assert row['status'] == 'written'
         assert row['retry_count'] == 1
@@ -812,23 +699,3 @@ class TestAuditServiceFailedLogs:
         
         assert result.get('success', False) is False
         assert '不是failed' in result['message']
-
-# --- P2 PG 兼容（批 73）: 会话级种子克隆 PG 数据源 + 默认租户上下文 ---
-import pytest as _p2_pytest
-
-
-@_p2_pytest.fixture(scope='session', autouse=True)
-def _p2_bind_pg_seed_session(request, tmp_path_factory):
-    from meta.core import db_backends as _p2_db
-    if _p2_db.resolve_test_backend() != _p2_db.BACKEND_PG:
-        yield
-        return
-    from meta.tests import test_db_support as _p2_tds
-    seed = request.getfixturevalue('platform_migrated_seed')
-    _p2_tds.bind_session_env(seed, tmp_path_factory.mktemp('seed'))
-    from meta.core.tenant_context import tenant_scope
-    try:
-        with tenant_scope(1):
-            yield
-    finally:
-        _p2_tds.release_session_env()

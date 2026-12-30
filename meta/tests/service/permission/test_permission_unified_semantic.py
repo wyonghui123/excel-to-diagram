@@ -1,7 +1,7 @@
 # ALLOW_RAW_SQL: 本文件含裸 SQL 构造权限测试数据/DDL，守卫豁免（2026-11-09 恢复覆盖）
+# ALLOW_SQLITE_SYNTAX: 夹具通过 new_compat_conn 翻译 SQLite DDL 到 PG，双后端已验证
 import pytest
 
-from meta.tests.shared.polling import remove_file
 
 pytestmark = pytest.mark.integration
 
@@ -17,117 +17,86 @@ PermissionService 统一语义测试
 （meta_actions 表已废弃，动作由 _standard_actions.yaml 声明）
 """
 
-import pytest
-import sqlite3
 import os
-import tempfile
+import sys
+import pytest
 
 PROJECT_ROOT = os.path.dirname(os.path.dirname(os.path.dirname(
     os.path.dirname(os.path.abspath(__file__)))))
-import sys
 sys.path.insert(0, os.path.dirname(PROJECT_ROOT))
 
 from meta.services.permission_service import PermissionService
+from meta.tests.test_db_support import new_compat_conn
 
 
-class TestPermissionServiceUnified:
-    """Permission 服务统一语义测试"""
+@pytest.fixture(autouse=True)
+def _relax_tenant_guard(monkeypatch):
+    monkeypatch.delenv('TENANT_GUARD_STRICT', raising=False)
 
-    @pytest.fixture
-    def db_path(self):
-        fd, path = tempfile.mkstemp(suffix='.db')
-        os.close(fd)
-        yield path
-        remove_file(path)
 
-    @pytest.fixture
-    def data_source(self, db_path):
-        from meta.core.datasource import get_data_source
-        ds = get_data_source('sqlite', database=db_path)
+_PERMISSION_DDL = (
+    """CREATE TABLE permissions (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        code VARCHAR(200) UNIQUE NOT NULL,
+        name VARCHAR(200) NOT NULL,
+        resource_type VARCHAR(200),
+        resource_id INTEGER,
+        action VARCHAR(200),
+        scope VARCHAR(200) DEFAULT 'all',
+        description TEXT
+    )""",
+    """CREATE TABLE permission_sets (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        code VARCHAR(200) UNIQUE NOT NULL,
+        name VARCHAR(200) NOT NULL,
+        description TEXT,
+        is_system INTEGER DEFAULT 0,
+        priority INTEGER DEFAULT 0
+    )""",
+    """CREATE TABLE permission_set_permissions (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        role_id INTEGER NOT NULL,
+        permission_id INTEGER NOT NULL,
+        UNIQUE(role_id, permission_id)
+    )""",
+    """CREATE TABLE orgs (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        name VARCHAR(200) NOT NULL,
+        code VARCHAR(200) UNIQUE NOT NULL,
+        parent_id INTEGER,
+        manager_id INTEGER,
+        description VARCHAR(200)
+    )""",
+    """CREATE TABLE org_members (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        user_id INTEGER NOT NULL,
+        group_id INTEGER NOT NULL,
+        is_manager INTEGER DEFAULT 0
+    )""",
+    """CREATE TABLE org_permission_sets (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        group_id INTEGER NOT NULL,
+        role_id INTEGER NOT NULL,
+        UNIQUE(group_id, role_id)
+    )""",
+)
 
-        conn = sqlite3.connect(db_path)
-        cursor = conn.cursor()
 
-        cursor.execute("""
-            CREATE TABLE permissions (
-                id INTEGER PRIMARY KEY AUTOINCREMENT,
-                code VARCHAR(200) UNIQUE NOT NULL,
-                name VARCHAR(200) NOT NULL,
-                resource_type VARCHAR(200),
-                resource_id INTEGER,
-                action VARCHAR(200),
-                scope VARCHAR(200) DEFAULT 'all',
-                description TEXT
-            )
-        """)
-
-        cursor.execute("""
-            CREATE TABLE permission_sets (
-                id INTEGER PRIMARY KEY AUTOINCREMENT,
-                code VARCHAR(200) UNIQUE NOT NULL,
-                name VARCHAR(200) NOT NULL,
-                description TEXT,
-                is_system INTEGER DEFAULT 0,
-                priority INTEGER DEFAULT 0
-            )
-        """)
-
-        cursor.execute("""
-            CREATE TABLE permission_set_permissions (
-                id INTEGER PRIMARY KEY AUTOINCREMENT,
-                role_id INTEGER NOT NULL,
-                permission_id INTEGER NOT NULL,
-                UNIQUE(role_id, permission_id)
-            )
-        """)
-
-        cursor.execute("""
-            CREATE TABLE orgs (
-                id INTEGER PRIMARY KEY AUTOINCREMENT,
-                name VARCHAR(200) NOT NULL,
-                code VARCHAR(200) UNIQUE NOT NULL,
-                parent_id INTEGER,
-                manager_id INTEGER,
-                description VARCHAR(200)
-            )
-        """)
-
-        cursor.execute("""
-            CREATE TABLE org_members (
-                id INTEGER PRIMARY KEY AUTOINCREMENT,
-                user_id INTEGER NOT NULL,
-                group_id INTEGER NOT NULL,
-                is_manager INTEGER DEFAULT 0
-            )
-        """)
-
-        cursor.execute("""
-            CREATE TABLE org_permission_sets (
-                id INTEGER PRIMARY KEY AUTOINCREMENT,
-                group_id INTEGER NOT NULL,
-                role_id INTEGER NOT NULL,
-                UNIQUE(group_id, role_id)
-            )
-        """)
-
-        cursor.execute("INSERT INTO permission_sets (id, code, name) VALUES (1, 'admin', '管理员')")
-        cursor.execute("INSERT INTO permission_sets (id, code, name) VALUES (2, 'user', '普通用户')")
-
-        cursor.execute("INSERT INTO orgs (id, code, name) VALUES (1, 'admin_group', 'Admin Group')")
-        cursor.execute("INSERT INTO orgs (id, code, name) VALUES (2, 'user_group', 'User Group')")
-        cursor.execute("INSERT INTO org_members (user_id, group_id) VALUES (1, 1)")
-        cursor.execute("INSERT INTO org_members (user_id, group_id) VALUES (2, 2)")
-        cursor.execute("INSERT INTO org_permission_sets (group_id, role_id) VALUES (1, 1)")
-        cursor.execute("INSERT INTO org_permission_sets (group_id, role_id) VALUES (2, 2)")
-
-        conn.commit()
-        conn.close()
-
-        return ds
-
-    @pytest.fixture
-    def service(self, data_source):
-        return PermissionService(data_source)
+def _make_compat_ds(seed=False):
+    ds = new_compat_conn('permission_unified.db')
+    for ddl in _PERMISSION_DDL:
+        ds.execute(ddl)
+    if seed:
+        ds.execute("INSERT INTO permission_sets (id, code, name) VALUES (1, 'admin', '管理员')")
+        ds.execute("INSERT INTO permission_sets (id, code, name) VALUES (2, 'user', '普通用户')")
+        ds.execute("INSERT INTO orgs (id, code, name) VALUES (1, 'admin_group', 'Admin Group')")
+        ds.execute("INSERT INTO orgs (id, code, name) VALUES (2, 'user_group', 'User Group')")
+        ds.execute("INSERT INTO org_members (user_id, group_id) VALUES (1, 1)")
+        ds.execute("INSERT INTO org_members (user_id, group_id) VALUES (2, 2)")
+        ds.execute("INSERT INTO org_permission_sets (group_id, role_id) VALUES (1, 1)")
+        ds.execute("INSERT INTO org_permission_sets (group_id, role_id) VALUES (2, 2)")
+    ds.commit()
+    return ds
 
 
 class TestValidateActionCode:
@@ -135,15 +104,9 @@ class TestValidateActionCode:
 
     @pytest.fixture
     def service(self):
-        fd, path = tempfile.mkstemp(suffix='.db')
-        os.close(fd)
-        try:
-            from meta.core.datasource import get_data_source
-            ds = get_data_source('sqlite', database=path)
-            yield PermissionService(ds)
-            ds.disconnect()
-        finally:
-            remove_file(path)
+        ds = _make_compat_ds()
+        yield PermissionService(ds)
+        ds.close()
 
     def test_standard_action_create(self, service):
         assert service._validate_action_code('create') is True
@@ -193,68 +156,9 @@ class TestCreatePermissionUnified:
 
     @pytest.fixture
     def service(self):
-        fd, path = tempfile.mkstemp(suffix='.db')
-        os.close(fd)
-        try:
-            from meta.core.datasource import get_data_source
-            ds = get_data_source('sqlite', database=path)
-            service = PermissionService(ds)
-            conn = sqlite3.connect(path)
-            cursor = conn.cursor()
-            cursor.execute("""
-                CREATE TABLE permissions (
-                    id INTEGER PRIMARY KEY AUTOINCREMENT,
-                    code VARCHAR(200) UNIQUE NOT NULL,
-                    name VARCHAR(200) NOT NULL,
-                    resource_type VARCHAR(200),
-                    action VARCHAR(200),
-                    scope VARCHAR(200) DEFAULT 'all',
-                    description TEXT
-                )
-            """)
-            cursor.execute("""
-                CREATE TABLE permission_sets (
-                    id INTEGER PRIMARY KEY AUTOINCREMENT,
-                    code VARCHAR(200) UNIQUE NOT NULL,
-                    name VARCHAR(200) NOT NULL
-                )
-            """)
-            cursor.execute("""
-                CREATE TABLE orgs (
-                    id INTEGER PRIMARY KEY AUTOINCREMENT,
-                    code VARCHAR(200) UNIQUE NOT NULL,
-                    name VARCHAR(200) NOT NULL
-                )
-            """)
-            cursor.execute("""
-                CREATE TABLE org_members (
-                    id INTEGER PRIMARY KEY AUTOINCREMENT,
-                    user_id INTEGER NOT NULL,
-                    group_id INTEGER NOT NULL
-                )
-            """)
-            cursor.execute("""
-                CREATE TABLE org_permission_sets (
-                    id INTEGER PRIMARY KEY AUTOINCREMENT,
-                    group_id INTEGER NOT NULL,
-                    role_id INTEGER NOT NULL,
-                    UNIQUE(group_id, role_id)
-                )
-            """)
-            cursor.execute("""
-                CREATE TABLE permission_set_permissions (
-                    id INTEGER PRIMARY KEY AUTOINCREMENT,
-                    role_id INTEGER NOT NULL,
-                    permission_id INTEGER NOT NULL,
-                    UNIQUE(role_id, permission_id)
-                )
-            """)
-            conn.commit()
-            conn.close()
-            yield service
-            service.ds.disconnect()
-        finally:
-            remove_file(path)
+        ds = _make_compat_ds()
+        yield PermissionService(ds)
+        ds.close()
 
     def test_create_with_valid_action_code(self, service):
         perm_id = service.create_permission_unified(
@@ -299,72 +203,9 @@ class TestCheckPermissionUnified:
 
     @pytest.fixture
     def service(self):
-        fd, path = tempfile.mkstemp(suffix='.db')
-        os.close(fd)
-        try:
-            from meta.core.datasource import get_data_source
-            ds = get_data_source('sqlite', database=path)
-            service = PermissionService(ds)
-            conn = sqlite3.connect(path)
-            cursor = conn.cursor()
-            cursor.execute("""
-                CREATE TABLE permissions (
-                    id INTEGER PRIMARY KEY AUTOINCREMENT,
-                    code VARCHAR(200) UNIQUE NOT NULL,
-                    name VARCHAR(200) NOT NULL,
-                    resource_type VARCHAR(200),
-                    action VARCHAR(200),
-                    scope VARCHAR(200) DEFAULT 'all',
-                    description TEXT
-                )
-            """)
-            cursor.execute("""
-                CREATE TABLE permission_sets (
-                    id INTEGER PRIMARY KEY AUTOINCREMENT,
-                    code VARCHAR(200) UNIQUE NOT NULL,
-                    name VARCHAR(200) NOT NULL
-                )
-            """)
-            cursor.execute("""
-                CREATE TABLE orgs (
-                    id INTEGER PRIMARY KEY AUTOINCREMENT,
-                    code VARCHAR(200) UNIQUE NOT NULL,
-                    name VARCHAR(200) NOT NULL
-                )
-            """)
-            cursor.execute("""
-                CREATE TABLE org_members (
-                    id INTEGER PRIMARY KEY AUTOINCREMENT,
-                    user_id INTEGER NOT NULL,
-                    group_id INTEGER NOT NULL
-                )
-            """)
-            cursor.execute("""
-                CREATE TABLE org_permission_sets (
-                    id INTEGER PRIMARY KEY AUTOINCREMENT,
-                    group_id INTEGER NOT NULL,
-                    role_id INTEGER NOT NULL,
-                    UNIQUE(group_id, role_id)
-                )
-            """)
-            cursor.execute("""
-                CREATE TABLE permission_set_permissions (
-                    id INTEGER PRIMARY KEY AUTOINCREMENT,
-                    role_id INTEGER NOT NULL,
-                    permission_id INTEGER NOT NULL,
-                    UNIQUE(role_id, permission_id)
-                )
-            """)
-            cursor.execute("INSERT INTO permission_sets (id, code, name) VALUES (1, 'admin', '管理员')")
-            cursor.execute("INSERT INTO orgs (id, code, name) VALUES (1, 'admin_group', 'Admin Group')")
-            cursor.execute("INSERT INTO org_members (user_id, group_id) VALUES (1, 1)")
-            cursor.execute("INSERT INTO org_permission_sets (group_id, role_id) VALUES (1, 1)")
-            conn.commit()
-            conn.close()
-            yield service
-            service.ds.disconnect()
-        finally:
-            remove_file(path)
+        ds = _make_compat_ds(seed=True)
+        yield PermissionService(ds)
+        ds.close()
 
     def test_admin_has_create_permission(self, service):
         try:
@@ -414,68 +255,9 @@ class TestBackwardCompatibility:
 
     @pytest.fixture
     def service(self):
-        fd, path = tempfile.mkstemp(suffix='.db')
-        os.close(fd)
-        try:
-            from meta.core.datasource import get_data_source
-            ds = get_data_source('sqlite', database=path)
-            service = PermissionService(ds)
-            conn = sqlite3.connect(path)
-            cursor = conn.cursor()
-            cursor.execute("""
-                CREATE TABLE permissions (
-                    id INTEGER PRIMARY KEY AUTOINCREMENT,
-                    code VARCHAR(200) UNIQUE NOT NULL,
-                    name VARCHAR(200) NOT NULL,
-                    resource_type VARCHAR(200),
-                    action VARCHAR(200),
-                    scope VARCHAR(200) DEFAULT 'all',
-                    description TEXT
-                )
-            """)
-            cursor.execute("""
-                CREATE TABLE permission_sets (
-                    id INTEGER PRIMARY KEY AUTOINCREMENT,
-                    code VARCHAR(200) UNIQUE NOT NULL,
-                    name VARCHAR(200) NOT NULL
-                )
-            """)
-            cursor.execute("""
-                CREATE TABLE orgs (
-                    id INTEGER PRIMARY KEY AUTOINCREMENT,
-                    code VARCHAR(200) UNIQUE NOT NULL,
-                    name VARCHAR(200) NOT NULL
-                )
-            """)
-            cursor.execute("""
-                CREATE TABLE org_members (
-                    id INTEGER PRIMARY KEY AUTOINCREMENT,
-                    user_id INTEGER NOT NULL,
-                    group_id INTEGER NOT NULL
-                )
-            """)
-            cursor.execute("""
-                CREATE TABLE org_permission_sets (
-                    id INTEGER PRIMARY KEY AUTOINCREMENT,
-                    group_id INTEGER NOT NULL,
-                    role_id INTEGER NOT NULL,
-                    UNIQUE(group_id, role_id)
-                )
-            """)
-            cursor.execute("""
-                CREATE TABLE permission_set_permissions (
-                    id INTEGER PRIMARY KEY AUTOINCREMENT,
-                    role_id INTEGER NOT NULL,
-                    permission_id INTEGER NOT NULL,
-                    UNIQUE(role_id, permission_id)
-                )
-            """)
-            conn.commit()
-            conn.close()
-            yield service
-            service.ds.disconnect()
-        finally:
-            remove_file(path)
+        ds = _make_compat_ds()
+        yield PermissionService(ds)
+        ds.close()
 
     def test_permission_code_format(self, service):
         perm_id = service.create_permission_unified(
@@ -542,23 +324,3 @@ class TestPermissionMiddleware:
                 'permissions': ['business_object:create']
             }
             assert 'business_object:create' in g.current_user['permissions']
-
-# --- P2 PG 兼容（批 70）: 会话级种子克隆 PG 数据源 + 默认租户上下文 ---
-import pytest as _p2_pytest
-
-
-@_p2_pytest.fixture(scope='session', autouse=True)
-def _p2_bind_pg_seed_session(request, tmp_path_factory):
-    from meta.core import db_backends as _p2_db
-    if _p2_db.resolve_test_backend() != _p2_db.BACKEND_PG:
-        yield
-        return
-    from meta.tests import test_db_support as _p2_tds
-    seed = request.getfixturevalue('platform_migrated_seed')
-    _p2_tds.bind_session_env(seed, tmp_path_factory.mktemp('seed'))
-    from meta.core.tenant_context import tenant_scope
-    try:
-        with tenant_scope(1):
-            yield
-    finally:
-        _p2_tds.release_session_env()
