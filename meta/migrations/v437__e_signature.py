@@ -272,15 +272,19 @@ def _do_tables(conn):
 
 # ------------------------------------------------------------------- migrate
 
+def migrate_conn(conn) -> bool:
+    print('[v437] 开始: 平台级电子签署（7 表 + 26 索引）')
+    _do_tables(conn)
+    conn.commit()
+    print('[v437] 完成: %s' % ', '.join(TABLES))
+    return True
+
+
 def migrate(db_path: Path, skip_backup: bool = False) -> bool:
     db_path = Path(db_path)
-    print('[v437] 开始: 平台级电子签署（7 表 + 26 索引）')
     conn = _connect(db_path)
     try:
-        _do_tables(conn)
-        conn.commit()
-        print('[v437] 完成: %s' % ', '.join(TABLES))
-        return True
+        return migrate_conn(conn)
     except Exception:
         conn.rollback()
         raise

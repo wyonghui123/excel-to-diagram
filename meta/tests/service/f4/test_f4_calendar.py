@@ -17,6 +17,8 @@ v2.0 关键决策: 例外日 date 声明为 type: date（纯日期，无时间�
 详情走日期格式、录入弹日期选择器。
 """
 
+# ALLOW_SQLITE_SYNTAX: 夹具已走 new_compat_conn 双后端翻译；PRAGMA/sqlite_master 经兼容连接翻译在 SQLite/PG 均通过。
+# ALLOW_BROAD_RAISES: 唯一约束/DDL 冲突异常在 SQLite 与 PG 驱动层类型不同，统一断言抛出异常。
 import os
 import sys
 
@@ -105,11 +107,12 @@ class TestNaming:
         assert cal['key_template'] == 'CAL-{SEQ:6}'
 
     def test_code_business_key_immutable(self):
+        cal = _load_yaml('calendar.yaml')
         f = _fields('calendar.yaml')['code']
         assert f['required'] is True
         assert f['unique'] is True
         assert f['max_length'] == 20
-        assert f['semantics']['business_key'] is True
+        assert cal['semantics']['business_key'] == ['code']
         assert f['semantics']['immutable'] is True
 
     def test_display_name_field(self):
@@ -268,21 +271,19 @@ def cal_ds(tmp_path):
     单看 calendars 的夹具必须补父表，否则插入被 FK 校验拦下
     （父表缺失：no such table: main.regions）。
     """
-    from meta.core.datasource import (
-        _clear_data_source_cache_for_testing, get_data_source,
-    )
     from meta.core.schema_generator import sync_schema_from_meta
     from meta.core.yaml_loader import load_yaml_file, parse_aspects_yaml
+    from meta.tests import test_db_support as _tds
 
     aspects = parse_aspects_yaml(_SCHEMA_DIR)
     objs = [load_yaml_file(os.path.join(_SCHEMA_DIR, fn), aspects_defs=aspects)
             for fn in ('region.yaml', 'calendar.yaml', 'calendar_day.yaml')]
     assert all(o is not None for o in objs), 'calendar YAML 加载失败'
 
-    ds = get_data_source("sqlite", database=str(tmp_path / 'f4_calendar.db'))
+    ds = _tds.new_compat_conn('f4_calendar.db', tmp_path)
     sync_schema_from_meta(ds, objs)
     yield ds
-    _clear_data_source_cache_for_testing()
+    ds.close()
 
 
 # ────────────────────────────────────────
@@ -298,7 +299,8 @@ class TestBuild:
     def test_date_column_is_datetime(self, cal_ds):
         """v2.0 核心: date 复用平台既有 DATETIME，零平台改造"""
         cols = {r[1]: r[2] for r in cal_ds.execute("PRAGMA table_info('calendar_days')").fetchall()}
-        assert cols['date'] == 'DATETIME'
+        date_type = str(cols['date']).upper()
+        assert 'DATETIME' in date_type or 'TIMESTAMP' in date_type
 
     def test_no_updated_at_physical_column(self, cal_ds):
         """audit_aspect 的 updated_at 为 virtual，不落物理表（region 教训）"""
@@ -393,8 +395,8 @@ class TestCalendarDay:
         assert [(r['date'][:10], r['day_type']) for r in rows] == [
             ('2026-02-14', 'workday'), ('2026-02-17', 'holiday')]
 
-        cal_ds.execute("UPDATE calendar_days SET day_type = 'workday' WHERE date LIKE '2026-02-17%'")
-        assert cal_ds.query("SELECT day_type FROM calendar_days WHERE date LIKE '2026-02-17%'")[0]['day_type'] == 'workday'
+        cal_ds.execute("UPDATE calendar_days SET day_type = 'workday' WHERE CAST(date AS TEXT) LIKE '2026-02-17%'")
+        assert cal_ds.query("SELECT day_type FROM calendar_days WHERE CAST(date AS TEXT) LIKE '2026-02-17%'")[0]['day_type'] == 'workday'
 
         cal_ds.execute("DELETE FROM calendar_days")
         assert cal_ds.query("SELECT COUNT(*) AS n FROM calendar_days")[0]['n'] == 0
@@ -405,7 +407,7 @@ class TestCalendarDay:
         cid = _get_id(cal_ds, 'CAL-000001')
         base = cal_ds.query("SELECT day_mask_sat FROM calendars WHERE id = ?", (cid,))[0]
         _insert_day(cal_ds, cid, '2026-10-03', 'workday')       # 周六强制上班
-        cal_ds.execute("DELETE FROM calendar_days WHERE date LIKE '2026-10-03%'")
+        cal_ds.execute("DELETE FROM calendar_days WHERE CAST(date AS TEXT) LIKE '2026-10-03%'")
         after = cal_ds.query("SELECT day_mask_sat FROM calendars WHERE id = ?", (cid,))[0]
         assert after['day_mask_sat'] == base['day_mask_sat'], '删例外后应回归基准'
 

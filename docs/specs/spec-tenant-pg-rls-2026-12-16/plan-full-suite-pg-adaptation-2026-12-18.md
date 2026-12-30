@@ -2268,3 +2268,12 @@
   - 三文件中仍保留 v230 / v419 迁移 sqlite-only 用例登记；platform / serial 文件头按规范补 `ALLOW_SQLITE_SYNTAX` 文件级理由。contract 文件无遗留 SQLite 写法。
 - **暂缓**：`test_doc_flow_rule_admin_service.py`（8 条夹具用例）在 PG 下遇到 `audit_logs.object_id` INTEGER 与规则 `resource_id='test_rule'`（字符串）不兼容，且测试会话 `tenant_scope(1)` 与平台 tenant 0 断言冲突，保留原登记待审计表口径统一后处理。
 - **验证**：3 文件 SQLite 10P / 47P / 9P、PG 10P / 46P(1S) / 8P(1S) 全部 0F；`gen_backend_manifests.py --check` OK；`lint_tests.py --changed HEAD --fail-on medium --sqlite-patterns` high=0/medium=0/low=2。
+
+### P2 批 156 批次记录（2026-12-31，Track A 大批量回收 46 条）
+
+- **回收范围（4 文件 46 条用例级登记，`SQLITE_ONLY_TESTS` 1491 → 1445）**：
+  - `meta/tests/service/object/test_object_adaptation_role.py`（15 条）：夹具改 `new_compat_conn('object_adaptation_role.db', tmp_path)`，补齐 `ALLOW_SQLITE_SYNTAX`（夹具 DDL AUTOINCREMENT 由兼容层翻译）；修复 `meta/core/action_executor.py::_cleanup_m2m_tables` 在 PG 严格模式下对无 tenant 列中间表调用 `apply_tenant_scope` 的问题（改为 `has_tenant_column` 为真才套租户作用域）。
+  - `meta/tests/service/f4/test_f4_calendar.py`（15 条）：夹具改 `new_compat_conn('f4_calendar.db', tmp_path)`，日期过滤 SQL 改标准 `CAST(date AS TEXT) LIKE`，日期列类型断言兼容 PG `timestamp`；同时修复原有 `test_code_business_key_immutable` 对 `business_key` 旧字段语义的过期断言（改为对象级 `semantics.business_key == ['code']`）。
+  - `meta/tests/service/signature/test_signature_ui_actions.py`（15 条）：`v437__e_signature.py` 抽 `migrate_conn(conn)`（`migrate` 改薄包装），测试夹具改 `new_compat_conn('signature_ui.db', tmp_path)` + `migrate_conn`。
+  - `meta/tests/service/doc_flow/test_doc_flow_metrics.py`（1 条）：夹具早已使用兼容连接，清理失效用例级登记。
+- **验证**：4 文件 SQLite 20P / 43P / 15P / 22P、PG 20P / 43P / 15P / 22P 全部 0F；`gen_backend_manifests.py --check` OK；`lint_tests.py --changed HEAD --fail-on medium --sqlite-patterns` high=0/medium=0/low=8。

@@ -119,6 +119,7 @@
 - ✅ 项 4 首批（批 154）：`test_performance_metadata_contract.py` 去 SQLite PRAGMA、改统一 verify 入口，移除 2 条用例级登记（`SQLITE_ONLY_TESTS` 1518 → 1516），SQLite/PG 均 7P/0F。
 - ✅ 项 4 批量推进（批 155，2026-12-31）：`test_contract_clause_rule_service.py`（v446 抽 `migrate_conn` + 夹具全走 `new_compat_conn`，解除 10 条）、`test_platform_common_all.py`（outbox/template 夹具改兼容连接 + `event_outbox.replay_dead_range` 仅在表有 tenant 列时走租户作用域，解除 8 条）、`test_serial_write_ssot.py`（夹具改兼容连接 + `_find_txn_id` 改标准 SQL null-safe 比较，解除 7 条）；`SQLITE_ONLY_TESTS` 1516 → 1491（-25），保留文件内 v230 / v419 迁移 sqlite-only 用例并登记 `ALLOW_SQLITE_SYNTAX` 文件级理由。
 - 待评估：`test_doc_flow_rule_admin_service.py` 在 PG 下受 `audit_logs.object_id` 为 INTEGER 与 doc_flow 规则字符串 resource_id 不一致阻塞（另受测试会话 `tenant_scope(1)` 影响平台 tenant 0 断言），暂保留原登记，后续单独处理审计表口径。
+- ✅ 项 4 大批量回收（批 156，2026-12-31）：`test_object_adaptation_role.py`（夹具改 `new_compat_conn` + `action_executor._cleanup_m2m_tables` 对无 tenant 列中间表跳过租户作用域，解除 15 条）、`test_f4_calendar.py`（夹具改 `new_compat_conn`，日期 LIKE 改标准 `CAST(date AS TEXT)`，同步 business_key 语义断言，解除 15 条）、`test_signature_ui_actions.py`（v437 抽 `migrate_conn` + 夹具改兼容连接，解除 15 条）、`test_doc_flow_metrics.py`（清理 1 条已失效登记）；`SQLITE_ONLY_TESTS` 1491 → 1445（-46），四文件 SQLite/PG 双后端均 0F。
 - 剩余：迁移类登记约 234 文件 / 711 条，按 `migrate_pg` / `verify_pg` 协议逐批回扫。
 
 ### Track D：永久 SQLite-only 分类

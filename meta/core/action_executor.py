@@ -1515,26 +1515,33 @@ class ActionExecutor:
             if not source_key:
                 continue
             try:
-                from meta.core.tenant_sql_guard import apply_tenant_scope
+                from meta.core.tenant_sql_guard import (
+                    apply_tenant_scope, has_tenant_column,
+                )
 
                 # 1) 先 SELECT 待删的 target IDs（用于写审计）
                 pending_targets: list = []
                 if target_key:
                     try:
-                        select_sql, select_params = apply_tenant_scope(
-                            f"SELECT {target_key} FROM {through} WHERE {source_key} = ?",
-                            [id_value], through, data_source=self.ds,
-                        )
+                        select_sql = (
+                            f"SELECT {target_key} FROM {through} WHERE {source_key} = ?")
+                        select_params = [id_value]
+                        if has_tenant_column(self.ds, through):
+                            select_sql, select_params = apply_tenant_scope(
+                                select_sql, select_params, through, data_source=self.ds,
+                            )
                         select_cursor = self.ds.execute(select_sql, tuple(select_params))
                         pending_targets = [row[0] for row in select_cursor.fetchall()]
                     except Exception as sel_err:
                         logger.warning(f"[M2M Cleanup] Failed to pre-select from {through}: {sel_err}")
 
                 # 2) 执行级联删除（[租户模型 P2] 带租户谓词，防跨租户误删）
-                delete_sql, delete_params = apply_tenant_scope(
-                    f"DELETE FROM {through} WHERE {source_key} = ?",
-                    [id_value], through, data_source=self.ds,
-                )
+                delete_sql = f"DELETE FROM {through} WHERE {source_key} = ?"
+                delete_params = [id_value]
+                if has_tenant_column(self.ds, through):
+                    delete_sql, delete_params = apply_tenant_scope(
+                        delete_sql, delete_params, through, data_source=self.ds,
+                    )
                 self.ds.execute(delete_sql, tuple(delete_params))
                 logger.info(
                     f"[M2M Cleanup] Deleted {len(pending_targets)} rows from {through} "

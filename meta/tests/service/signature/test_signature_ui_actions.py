@@ -8,22 +8,21 @@
 """
 
 import json
-import sqlite3
 
 import pytest
 
-from meta.core.datasource import get_data_source
 from meta.migrations import v437__e_signature as v437
 from meta.services.signature import service
 from meta.services.signature import ui
+from meta.tests import test_db_support as _tds
 
 
 @pytest.fixture
 def ds(tmp_path):
-    path = tmp_path / 'signature.db'
-    sqlite3.connect(str(path)).close()
-    assert v437.migrate(path) is True
-    return get_data_source('sqlite', database=str(path))
+    conn = _tds.new_compat_conn('signature_ui.db', tmp_path)
+    assert v437.migrate_conn(conn) is True
+    yield conn
+    conn.close()
 
 
 def _provider(ds, capabilities=('remind',)):

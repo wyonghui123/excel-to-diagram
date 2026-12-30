@@ -17,10 +17,7 @@ Phase 11 对象适配测试 - PermissionSet CRUD
 对应规范: TC-PA-001 ~ TC-PA-015
 """
 
-import pytest
-import os
-import tempfile
-
+# ALLOW_SQLITE_SYNTAX: 夹具 DDL 经 new_compat_conn 翻译（AUTOINCREMENT 由兼容层改写为 PG IDENTITY），双后端已验证。
 from meta.tests.shared.db_schema import create_audit_logs
 
 
@@ -28,21 +25,11 @@ class TestRoleCRUD:
     """PermissionSet 基本 CRUD 测试"""
 
     @pytest.fixture
-    def data_source(self):
-        from meta.core.datasource import get_data_source
+    def data_source(self, tmp_path):
         from meta.core.table_name_validator import invalidate_cache
+        from meta.tests import test_db_support as _tds
 
-        db_fd, db_path = tempfile.mkstemp(suffix='.db')
-        os.close(db_fd)
-
-        ds = get_data_source('sqlite', database=db_path)
-
-        # [夹具补齐 2026-11-09] bo_framework.commit 依赖 get_runtime_config() 单例，
-        #   该单例仅在 server 初始化时由 detect_runtime_config(db_path) 设置；
-        #   临时库测试不经过 server 启动，必须在此补上，否则报
-        #   "[V007.15 L0] DB config not detected yet"。
-        from meta.core.db_config_detector import detect_runtime_config
-        detect_runtime_config(db_path)
+        ds = _tds.new_compat_conn('object_adaptation_role.db', tmp_path)
 
         ds.execute('''CREATE TABLE IF NOT EXISTS permission_sets (
             id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -103,11 +90,7 @@ class TestRoleCRUD:
         invalidate_cache()
         yield ds
 
-        ds.disconnect()
-        from meta.core.datasource import _clear_data_source_cache_for_testing
-        _clear_data_source_cache_for_testing()
-        if os.path.exists(db_path):
-            os.unlink(db_path)
+        ds.close()
 
     @pytest.fixture
     def bo_framework(self, data_source):
