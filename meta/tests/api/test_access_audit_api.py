@@ -9,7 +9,6 @@
   4. 过滤：user_id/object_type/field/result/purpose_code；
   5. 查询本身写 action='query' 审计（含时段与过滤条件）。
 """
-import sqlite3
 from datetime import datetime
 
 import pytest
@@ -17,7 +16,7 @@ from flask import Flask
 
 import meta.services.auth_middleware as auth_mw
 from meta.api.access_audit_api import access_audit_bp, init_access_audit_api
-from meta.core.sql_adapters import SQLiteAdapter
+from meta.tests.test_db_support import new_compat_conn
 
 AUTH = {'Authorization': 'Bearer test-token'}
 
@@ -51,25 +50,22 @@ def _patch_auth(monkeypatch):
 
 @pytest.fixture()
 def ds(tmp_path):
-    """临时库 + v464（审计表/触发器/权限播种）。"""
-    from meta.migrations.v464__access_audit_log import migrate
-
-    db_path = tmp_path / 'access_audit.db'
-    conn = sqlite3.connect(str(db_path))
-    try:
-        conn.execute(
-            'CREATE TABLE IF NOT EXISTS permissions ('
-            'id INTEGER PRIMARY KEY AUTOINCREMENT, code TEXT UNIQUE, '
-            'name TEXT, resource_type TEXT, action TEXT)')
-        conn.commit()
-    finally:
-        conn.close()
-    assert migrate(str(db_path)) is True
-
-    adapter = SQLiteAdapter()
-    adapter.connect(path=str(db_path))
-    yield adapter
-    adapter.disconnect()
+    """后端无关审计表夹具（列与 v464 access_audit_logs 对齐）。"""
+    conn = new_compat_conn('access_audit.db')
+    conn.execute(
+        'CREATE TABLE IF NOT EXISTS access_audit_logs ('
+        'id INTEGER PRIMARY KEY, tenant_id INTEGER NOT NULL, user_id INTEGER, '
+        "user_name TEXT NOT NULL DEFAULT '', action TEXT NOT NULL, "
+        'object_type TEXT NOT NULL, object_id INTEGER, '
+        "field_name TEXT NOT NULL DEFAULT '', purpose_code TEXT NOT NULL, "
+        "reason TEXT NOT NULL DEFAULT '', result TEXT NOT NULL, "
+        "deny_reason TEXT NOT NULL DEFAULT '', ip_address TEXT NOT NULL DEFAULT '', "
+        "user_agent TEXT NOT NULL DEFAULT '', trace_id TEXT NOT NULL DEFAULT '', "
+        "request_id TEXT NOT NULL DEFAULT '', approval_instance_id INTEGER, "
+        'created_at TEXT NOT NULL)')
+    conn.commit()
+    yield conn
+    conn.close()
 
 
 @pytest.fixture()

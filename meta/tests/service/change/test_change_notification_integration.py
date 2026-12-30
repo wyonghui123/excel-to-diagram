@@ -5,14 +5,13 @@
 
 import sys
 import os
-import tempfile
 import json
 import pytest
 
 _PROJECT_ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))))
 sys.path.insert(0, _PROJECT_ROOT)
 
-from meta.core.sql_adapters import SQLiteAdapter
+from meta.tests.test_db_support import new_compat_conn
 from meta.core.table_name_validator import register_table_name
 from meta.core.models import (
     MetaObject, MetaField, FieldType, ActionType, MetaAction,
@@ -37,7 +36,7 @@ register_table_name('simple_objects')
 # [P1-8] audit_logs 表结构统一走 meta.tests.shared.db_schema（对齐生产 40 列）
 _CHANGE_EVENTS_DDL = """
     CREATE TABLE IF NOT EXISTS change_events (
-        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        id INTEGER PRIMARY KEY,
         object_type TEXT NOT NULL,
         object_id INTEGER NOT NULL,
         event_type TEXT NOT NULL,
@@ -59,7 +58,7 @@ _CHANGE_EVENTS_DDL = """
 
 _CHANGE_SUBSCRIPTIONS_DDL = """
     CREATE TABLE IF NOT EXISTS change_subscriptions (
-        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        id INTEGER PRIMARY KEY,
         user_id INTEGER,
         object_type TEXT NOT NULL,
         event_types TEXT,
@@ -74,7 +73,7 @@ _CHANGE_SUBSCRIPTIONS_DDL = """
 
 _TEST_PRODUCTS_DDL = """
     CREATE TABLE IF NOT EXISTS test_products (
-        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        id INTEGER PRIMARY KEY,
         name TEXT NOT NULL,
         status TEXT,
         price REAL,
@@ -163,17 +162,10 @@ def _change_notification_registry():
 
 
 def _make_test_db(create_tables):
-    db_file = tempfile.NamedTemporaryFile(suffix='.db', delete=False)
-    db_path = db_file.name
-    db_file.close()
-
-    adapter = SQLiteAdapter()
-    adapter.connect(path=db_path)
-
+    adapter = new_compat_conn('change_notification.db')
     create_tables(adapter)
     _register_test_object()
-
-    return adapter, ManageService(adapter), db_path
+    return adapter, ManageService(adapter), None
 
 
 @pytest.fixture
@@ -206,11 +198,7 @@ def change_notification_test(_enable_sync_audit_path):
 
     yield adapter, manage_service, db_path
 
-    adapter.disconnect()
-    try:
-        os.unlink(db_path)
-    except Exception:
-        pass
+    adapter.close()
 
 
 @pytest.fixture
@@ -220,11 +208,7 @@ def event_publish_failure_test(_enable_sync_audit_path):
 
     yield adapter, manage_service, db_path
 
-    adapter.disconnect()
-    try:
-        os.unlink(db_path)
-    except Exception:
-        pass
+    adapter.close()
 
 
 @pytest.mark.usefixtures('_change_notification_registry')
@@ -383,7 +367,7 @@ class TestChangeNotificationIntegration:
 def _create_simple_tables(adapter):
     adapter.execute("""
         CREATE TABLE IF NOT EXISTS simple_objects (
-            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            id INTEGER PRIMARY KEY,
             name TEXT NOT NULL,
             created_at TEXT
         )
@@ -415,25 +399,12 @@ def _register_simple_object():
 
 @pytest.fixture
 def simple_notification_test():
-    db_file = tempfile.NamedTemporaryFile(suffix='.db', delete=False)
-    db_path = db_file.name
-    db_file.close()
-
-    adapter = SQLiteAdapter()
-    adapter.connect(path=db_path)
-
+    adapter = new_compat_conn('simple_notification.db')
     _create_simple_tables(adapter)
     _register_simple_object()
-
     manage_service = ManageService(adapter)
-
-    yield adapter, manage_service, db_path
-
-    adapter.disconnect()
-    try:
-        os.unlink(db_path)
-    except Exception:
-        pass
+    yield adapter, manage_service, None
+    adapter.close()
 
 
 @pytest.mark.usefixtures('_change_notification_registry')

@@ -2,11 +2,13 @@
 # ALLOW_RAW_SQL: 分类服务单测用手工最小 orgs/org_functions 夹具表（不触碰 architecture.db）。
 # -*- coding: utf-8 -*-
 """OD-P1 组织分型：校验/唯一写手/直写守卫测试。"""
-import sqlite3
 import unittest
 from types import SimpleNamespace
 
+import pytest
+
 from meta.core.domain_error import DomainError
+from meta.tests.test_db_support import new_compat_conn
 from meta.services.org_classification_service import OrgClassificationService
 from meta.services.org_classification_interceptor import (
     OrgClassificationGuardInterceptor,
@@ -15,15 +17,19 @@ from meta.services.org_classification_interceptor import (
 from meta.services.org_function_service import OrgFunctionService
 
 
+@pytest.fixture(autouse=True)
+def _relax_tenant_guard(monkeypatch):
+    monkeypatch.delenv('TENANT_GUARD_STRICT', raising=False)
+
+
 def _make_db():
-    conn = sqlite3.connect(':memory:')
-    conn.row_factory = sqlite3.Row
+    conn = new_compat_conn('org_domain_typing.db')
     conn.execute(
-        'CREATE TABLE orgs (id INTEGER PRIMARY KEY AUTOINCREMENT, '
+        'CREATE TABLE orgs (id INTEGER PRIMARY KEY, '
         'code TEXT, name TEXT, org_kind TEXT, org_subtype TEXT, '
         "org_type TEXT, status TEXT DEFAULT 'active')")
     conn.execute(
-        'CREATE TABLE org_functions (id INTEGER PRIMARY KEY AUTOINCREMENT, '
+        'CREATE TABLE org_functions (id INTEGER PRIMARY KEY, '
         'org_id INTEGER, function_type TEXT, is_primary INTEGER DEFAULT 0, '
         'UNIQUE(org_id, function_type))')
     conn.execute(

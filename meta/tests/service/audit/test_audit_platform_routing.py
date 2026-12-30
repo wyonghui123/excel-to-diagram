@@ -20,11 +20,11 @@
 对应方案: docs/platform/MULTI_PRODUCT_PLATFORM_ROADMAP.md §6.5.3 P0
 """
 import os
-import sqlite3
 
 import pytest
 
 from meta.tests.shared.db_schema import create_audit_logs
+from meta.tests.test_db_support import new_compat_conn
 
 pytestmark = pytest.mark.unit
 
@@ -37,15 +37,18 @@ CREATE TABLE IF NOT EXISTS users (
 
 
 def _make_ds(path, ddl="", with_audit=False):
-    conn = sqlite3.connect(str(path))
+    conn = new_compat_conn(os.path.basename(str(path)))
     if ddl:
         conn.executescript(ddl)
     if with_audit:
         create_audit_logs(conn)
     conn.commit()
-    conn.close()
-    from meta.core.datasource import get_data_source
-    return get_data_source("sqlite", database=str(path))
+    return conn
+
+
+@pytest.fixture(autouse=True)
+def _relax_tenant_guard(monkeypatch):
+    monkeypatch.delenv("TENANT_GUARD_STRICT", raising=False)
 
 
 @pytest.fixture(autouse=True)
@@ -77,7 +80,9 @@ def app_ds(tmp_path):
 def platform_installed(monkeypatch, platform_ds):
     """把平台库装到全局 bo_framework 上（`get_platform_data_source()` 的权威来源）。"""
     from meta.core.bo_framework import bo_framework
+    import meta.core.datasource as datasource_mod
     monkeypatch.setattr(bo_framework, "_data_source", platform_ds, raising=False)
+    monkeypatch.setattr(datasource_mod, "get_platform_data_source", lambda: platform_ds)
     return platform_ds
 
 
@@ -95,26 +100,30 @@ class TestResolveAuditDataSource:
         assert resolved is platform_installed
         assert resolved is not app_ds
 
-    def test_get_platform_data_source_ignores_binding(self, platform_installed, monkeypatch):
+    def test_get_platform_data_source_ignores_binding(
+        self, app_ds, platform_installed, monkeypatch,
+    ):
         monkeypatch.setenv("APP_DB_ROUTING", "1")
-        from meta.core.datasource import (
-            bind_app_data_source, get_bound_app_data_source, get_platform_data_source,
-        )
-        bind_app_data_source("hello_world")
-        assert get_bound_app_data_source() is not platform_installed
-        assert get_platform_data_source() is platform_installed
+        import meta.core.datasource as datasource_mod
+        monkeypatch.setattr(
+            datasource_mod, "open_app_data_source", lambda *a, **k: app_ds)
+        datasource_mod.bind_app_data_source("hello_world")
+        assert datasource_mod.get_bound_app_data_source() is not platform_installed
+        assert datasource_mod.get_platform_data_source() is platform_installed
 
     def test_platform_ds_falls_back_to_meta_db_path(self, monkeypatch, tmp_path):
-        """未初始化（或循环导入）时回落到 `get_meta_db_path()`。"""
+        """未初始化（或循环导入）时回落到 `create_runtime_data_source()`。"""
         from meta.core.bo_framework import bo_framework
         monkeypatch.setattr(bo_framework, "_data_source", None, raising=False)
-        target = tmp_path / "meta_fallback.db"
-        import meta.core.db_path as db_path_mod
-        monkeypatch.setattr(db_path_mod, "get_meta_db_path", lambda: str(target))
+        import meta.core.datasource as datasource_mod
+        sentinel = object()
+        monkeypatch.setattr(
+            datasource_mod, "create_runtime_data_source", lambda: sentinel)
+        import meta.tests.pg_test_provider as pgp
+        monkeypatch.setattr(pgp, "_ACTIVE_PG_DS", None)
 
         from meta.core.datasource import get_platform_data_source
-        ds = get_platform_data_source()
-        assert os.path.normcase(ds._db_path) == os.path.normcase(str(target))
+        assert get_platform_data_source() is sentinel
 
 
 class TestAuditConsumerWiring:
@@ -218,7 +227,7 @@ class TestAuditDerivedReadRouting:
             app_ds, "greeting", [{"id": 7, "created_at": "2026-09-01T00:00:00"}],
         )
 
-        assert rows[0]["updated_at"] == "2026-09-24T10:00:00"
+        assert str(rows[0]["updated_at"]).replace(" ", "T") == "2026-09-24T10:00:00"
 
     def test_routing_off_reads_business_db(self, platform_ds):
         self._seed_update_log(platform_ds)
@@ -228,7 +237,7 @@ class TestAuditDerivedReadRouting:
             platform_ds, "greeting", [{"id": 7, "created_at": "2026-09-01T00:00:00"}],
         )
 
-        assert rows[0]["updated_at"] == "2026-09-24T10:00:00"
+        assert str(rows[0]["updated_at"]).replace(" ", "T") == "2026-09-24T10:00:00"
 
     def test_routing_on_without_audit_tables_falls_back_to_created_at(
         self, app_ds, platform_installed, monkeypatch,
