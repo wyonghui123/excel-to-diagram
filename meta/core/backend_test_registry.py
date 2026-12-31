@@ -7604,21 +7604,9 @@ SQLITE_ONLY_TESTS: Tuple[Dict[str, str], ...] = (
         'owner': 'test-infra',
     },
     {
-        'test': 'meta/tests/migrations/test_v684_v685_reverse_migration.py',
-        'reason': '整文件以 sqlite3.connect(:memory:) 验证 v684/v685 反向迁移（SQLite 专有 DDL 语义）',
-        'removal_phase': 'P2/M3：迁移用例改走 make_ds/current_backend 后移除',
-        'owner': 'test-infra',
-    },
-    {
         'test': 'meta/tests/migrations/test_supplier_uninvoiced_view_v412.py',
         'reason': '整文件经 _vendor_invoice_helpers 构建 SQLite 临时库 + 直连迁移脚本验证 v412 视图口径/回滚',
         'removal_phase': 'P2/M3：_vendor_invoice_helpers 后端无关化后移除',
-        'owner': 'test-infra',
-    },
-    {
-        'test': 'meta/tests/migrations/test_v693_task_kind_cleanup.py',
-        'reason': '整文件以 sqlite3.connect 直连临时库验证 v693 task_kind 清理迁移（SQLite 专有 DDL 语义）',
-        'removal_phase': 'P2/M3：迁移用例改走 make_ds/current_backend 后移除',
         'owner': 'test-infra',
     },
     {
@@ -7831,12 +7819,6 @@ SQLITE_ONLY_TESTS: Tuple[Dict[str, str], ...] = (
         'owner': 'test-infra',
     },
     # ---- P2 第一百零五批（2026-12-26）：SQLite 直连迁移/告警服务套件整文件登记（3 条）----
-    {
-        'test': 'meta/tests/migrations/test_v695_journey_template_and_alert_backfill.py',
-        'reason': '整文件以 sqlite3.connect 直连 tmp_path 临时库手写 tasks 基线表 + 迁移函数 migrate(db_path)/verify(db_path) 验证 v695 回填迁移（SQLite 专有迁移夹具）',
-        'removal_phase': 'P2/M3：迁移验证改走 provider 双后端后移除',
-        'owner': 'test-infra',
-    },
     {
         'test': 'meta/tests/migrations/test_v696_task_kind_channel_alert_retire.py',
         'reason': '整文件以 sqlite3.connect 直连 tmp_path 临时库手写 tasks / task_kind_profiles / enum_values 基线表 + 迁移函数 migrate/rollback/verify 验证 v696 退役迁移（SQLite 专有迁移夹具）',

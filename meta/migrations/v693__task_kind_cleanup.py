@@ -233,13 +233,18 @@ def migrate_pg(data_source):
     return run_pg_migration_conn(data_source, _pg_conn)
 
 
-def verify(db_path) -> bool:
-    path = Path(db_path)
-    if not path.exists():
-        return False
-    conn = sqlite3.connect(str(path), timeout=60)
+def migrate_data_conn(conn):
+    return _apply_renames(conn, RENAMES)
+
+
+def rollback_data_conn(conn):
+    reverse = tuple((new, old, label) for old, new, label in RENAMES)
+    return _apply_renames(conn, reverse)
+
+
+def verify_conn(conn) -> bool:
     problems = []
-    try:
+    if True:
         old_codes = tuple(old for old, _, _ in RENAMES)
         new_codes = tuple(new for _, new, _ in RENAMES)
         if _has_table(conn, 'enum_values'):
@@ -273,15 +278,15 @@ def verify(db_path) -> bool:
                     " AND origin_key LIKE ?", ('%:' + old + '%',)).fetchone()[0]
                 if cnt:
                     problems.append('tasks.origin_key 仍含旧标记 :%s: %d 行' % (old, cnt))
-            ddl = table_sql(conn, 'tasks') or ''
-            for code in new_codes:
-                if code not in ddl:
-                    problems.append('tasks CHECK 未包含新值: %s' % code)
-            for code in old_codes:
-                if " '%s'" % code in ddl or '"%s"' % code in ddl:
-                    problems.append('tasks CHECK 仍包含旧值: %s' % code)
-    finally:
-        conn.close()
+            if not getattr(conn, 'is_pg_shim', False):
+                ddl = table_sql(conn, 'tasks') or ''
+                if 'CHECK' in ddl.upper():
+                    for code in new_codes:
+                        if code not in ddl:
+                            problems.append('tasks CHECK 未包含新值: %s' % code)
+                    for code in old_codes:
+                        if " '%s'" % code in ddl or '"%s"' % code in ddl:
+                            problems.append('tasks CHECK 仍包含旧值: %s' % code)
     if problems:
         print('[v693 verify] 失败:')
         for item in problems:
@@ -289,3 +294,14 @@ def verify(db_path) -> bool:
         return False
     print('[v693 verify] OK: %d 项断言通过' % (len(RENAMES) * 4))
     return True
+
+
+def verify(db_path) -> bool:
+    path = Path(db_path)
+    if not path.exists():
+        return False
+    conn = sqlite3.connect(str(path), timeout=60)
+    try:
+        return verify_conn(conn)
+    finally:
+        conn.close()

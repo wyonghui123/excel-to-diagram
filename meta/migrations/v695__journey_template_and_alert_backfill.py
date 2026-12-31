@@ -258,10 +258,17 @@ def _disable_legacy_profiles(conn) -> int:
     return count
 
 
+def _ddl_for(conn, ddl: str) -> str:
+    if getattr(conn, 'is_pg_shim', False):
+        return ddl.replace(
+            'id INTEGER PRIMARY KEY,', 'id BIGSERIAL PRIMARY KEY,')
+    return ddl
+
+
 def migrate_conn(conn):
     """在已打开连接上执行（内存库 / PG shim / 测试用；事务由调用方控制）。"""
     now = _now()
-    conn.execute(_JOURNEY_TEMPLATE_ITEMS_DDL)
+    conn.execute(_ddl_for(conn, _JOURNEY_TEMPLATE_ITEMS_DDL))
     for ddl in _JOURNEY_TEMPLATE_ITEMS_INDEXES:
         conn.execute(ddl)
     seeded = _seed_templates(conn, now)
@@ -294,6 +301,25 @@ def migrate(db_path: str, skip_backup: bool = False) -> bool:
         conn.close()
 
 
+def rollback_conn(conn) -> bool:
+    if has_table(conn, 'alert_events'):
+        conn.execute(
+            "DELETE FROM alert_events WHERE source = 'backfill'")
+    if has_table(conn, 'task_kind_profiles'):
+        placeholders = _in_clause(LEGACY_CHANNEL_ALERT_KINDS)
+        conn.execute(
+            'UPDATE task_kind_profiles SET is_enabled = 1 '
+            'WHERE kind IN (%s)' % placeholders,
+            LEGACY_CHANNEL_ALERT_KINDS)
+    for ddl in (
+            'DROP INDEX IF EXISTS idx_journey_template_items_tenant',
+            'DROP INDEX IF EXISTS idx_journey_template_type',
+            'DROP INDEX IF EXISTS uq_journey_template_item',
+            'DROP TABLE IF EXISTS journey_template_items'):
+        conn.execute(ddl)
+    return True
+
+
 def rollback(db_path: str) -> bool:
     """回滚：删回填告警 → 恢复 profile 启用 → 删 journey_template_items（幂等）。"""
     path = Path(db_path)
@@ -303,21 +329,7 @@ def rollback(db_path: str) -> bool:
     conn = sqlite3.connect(str(path), timeout=60)
     try:
         conn.execute('BEGIN IMMEDIATE')
-        if has_table(conn, 'alert_events'):
-            conn.execute(
-                "DELETE FROM alert_events WHERE source = 'backfill'")
-        if has_table(conn, 'task_kind_profiles'):
-            placeholders = _in_clause(LEGACY_CHANNEL_ALERT_KINDS)
-            conn.execute(
-                'UPDATE task_kind_profiles SET is_enabled = 1 '
-                'WHERE kind IN (%s)' % placeholders,
-                LEGACY_CHANNEL_ALERT_KINDS)
-        for ddl in (
-                'DROP INDEX IF EXISTS idx_journey_template_items_tenant',
-                'DROP INDEX IF EXISTS idx_journey_template_type',
-                'DROP INDEX IF EXISTS uq_journey_template_item',
-                'DROP TABLE IF EXISTS journey_template_items'):
-            conn.execute(ddl)
+        rollback_conn(conn)
         conn.commit()
         print('[v695 rollback] 已删除回填告警与 journey_template_items，恢复 profile 启用')
         return True
@@ -343,6 +355,13 @@ def verify(db_path: str) -> bool:
         return False
     conn = sqlite3.connect(str(path), timeout=60)
     try:
+        return verify_conn(conn)
+    finally:
+        conn.close()
+
+
+def verify_conn(conn) -> bool:
+    if True:
         problems: List[str] = []
         if not has_table(conn, 'journey_template_items'):
             problems.append('缺表 journey_template_items')
@@ -398,18 +417,17 @@ def verify(db_path: str) -> bool:
             if rows and len({row[0] for row in rows}) != 24:
                 problems.append('task_kind_profiles 24 渠道 kind 不齐: %d'
                                 % len({row[0] for row in rows}))
-        ddl = table_sql(conn, 'journey_template_items') or ''
-        if ddl:
-            for fragment in ("journey_type VARCHAR(20) NOT NULL",
-                             "task_code VARCHAR(64) NOT NULL",
-                             "is_blocking INTEGER NOT NULL DEFAULT 0",
-                             "created_at DATETIME NOT NULL"):
-                if fragment not in ddl:
-                    problems.append('journey_template_items 缺少 %r' % fragment)
+        if not getattr(conn, 'is_pg_shim', False):
+            ddl = table_sql(conn, 'journey_template_items') or ''
+            if ddl:
+                for fragment in ("journey_type VARCHAR(20) NOT NULL",
+                                 "task_code VARCHAR(64) NOT NULL",
+                                 "is_blocking INTEGER NOT NULL DEFAULT 0",
+                                 "created_at DATETIME NOT NULL"):
+                    if fragment not in ddl:
+                        problems.append('journey_template_items 缺少 %r' % fragment)
         if problems:
             print('[v695 verify] FAIL: ' + '；'.join(problems))
             return False
         print('[v695 verify] OK: 模板 9 项 + 存量回填对齐 + profile 24 行停用')
         return True
-    finally:
-        conn.close()
