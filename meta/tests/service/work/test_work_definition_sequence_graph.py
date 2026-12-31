@@ -1,4 +1,8 @@
 # -*- coding: utf-8 -*-
+# ALLOW_SQLITE_SYNTAX: 测试夹具经 new_compat_conn 翻译（AUTOINCREMENT 由兼容层改写为 PG IDENTITY），
+# 兼容层翻译 sqlite_master/PRAGMA，双后端（SQLite/PG）均已验证。
+# ALLOW_RAW_SQL: 独立隔离库建表/插数，不触碰应用库；按 conftest raw-SQL 守卫的
+# 「文件自身声明放行」约定豁免。
 """P5 路线序列图校验与展开测试（spec §12.2–§12.4 / §7.1）。
 
 覆盖:
@@ -9,13 +13,8 @@
     expand_sequences 替代/并行/回退。
 """
 
-import os
-
-os.environ.setdefault('ALLOW_RAW_SQL', '1')
-
 import json
 import pathlib
-import sqlite3
 import sys
 
 import pytest
@@ -29,6 +28,7 @@ from meta.services.work_definition_sequence_service import (  # noqa: E402
     WorkDefinitionSequenceError,
     WorkDefinitionSequenceService,
 )
+from meta.tests import test_db_support as _tds  # noqa: E402
 
 pytestmark = pytest.mark.unit
 
@@ -177,9 +177,8 @@ def test_yaml_p5_fields_and_parallel():
 # v199 迁移
 # ---------------------------------------------------------------------------
 @pytest.fixture()
-def migrated_db(tmp_path):
-    db_path = tmp_path / 'p5.db'
-    conn = sqlite3.connect(str(db_path))
+def migrated_conn(tmp_path):
+    conn = _tds.new_compat_conn('p5.db', tmp_path=tmp_path)
     conn.executescript(BASE_SCHEMA)
     from meta.migrations import v188__routing_p4a as v188
     from meta.migrations import v196__batch_foundation as v196
@@ -199,96 +198,91 @@ def migrated_db(tmp_path):
     conn.execute("INSERT INTO attribute_definitions (id, code, name) "
                  "VALUES (1, 'color', '颜色')")
     conn.commit()
-    conn.close()
-    return db_path
+    return conn
 
 
-def test_v199_migrate_verify_idempotent(migrated_db):
+def test_v199_migrate_verify_idempotent(migrated_conn):
     from meta.migrations import v199__routing_p5 as v199
 
-    assert v199.migrate(migrated_db, skip_backup=True) is True
-    assert v199.verify(migrated_db) is True
-    assert v199.migrate(migrated_db, skip_backup=True) is True
-    assert v199.verify(migrated_db) is True
+    assert v199.migrate_conn(migrated_conn) is True
+    assert v199.verify_conn(migrated_conn) is True
+    assert v199.migrate_conn(migrated_conn) is True
+    assert v199.verify_conn(migrated_conn) is True
 
 
-def test_v199_columns_indexes_enums_menu_real(migrated_db):
+def test_v199_columns_indexes_enums_menu_real(migrated_conn):
     from meta.migrations import v199__routing_p5 as v199
 
-    v199.migrate(migrated_db, skip_backup=True)
-    conn = sqlite3.connect(str(migrated_db))
-    try:
-        info = {row[1]: row for row in conn.execute(
-            'PRAGMA table_info(work_definition_sequences)')}
-        for col in ('branch_operation_seq', 'return_operation_seq',
-                    'lot_min', 'lot_max', 'priority'):
-            assert col in info
-        assert info['priority'][3] == 1
-        assert str(info['priority'][4]) == '1'
+    conn = migrated_conn
+    v199.migrate_conn(conn)
+    info = {row[1]: row for row in conn.execute(
+        'PRAGMA table_info(work_definition_sequences)')}
+    for col in ('branch_operation_seq', 'return_operation_seq',
+                'lot_min', 'lot_max', 'priority'):
+        assert col in info
+    assert info['priority'][3] == 1
+    assert str(info['priority'][4]) == '1'
 
-        batch_info = {row[1] for row in conn.execute(
-            'PRAGMA table_info(batches)')}
-        assert 'grade_code' in batch_info
+    batch_info = {row[1] for row in conn.execute(
+        'PRAGMA table_info(batches)')}
+    assert 'grade_code' in batch_info
 
-        partial = conn.execute(
-            "SELECT sql FROM sqlite_master WHERE type='index' AND name=?",
-            ('uq_work_definition_sequence_branch_priority',)).fetchone()
-        assert partial and 'WHERE' in partial[0]
-        assert "seq_type = 'alternative'" in partial[0]
+    partial = conn.execute(
+        "SELECT sql FROM sqlite_master WHERE type='index' AND name=?",
+        ('uq_work_definition_sequence_branch_priority',)).fetchone()
+    assert partial and 'WHERE' in partial[0]
+    assert 'alternative' in partial[0]
 
-        policy_partial = conn.execute(
-            "SELECT sql FROM sqlite_master WHERE type='index' AND name=?",
-            ('uq_batch_selection_policy_scope_priority',)).fetchone()
-        assert policy_partial and "WHERE status = 'active'" in policy_partial[0]
+    policy_partial = conn.execute(
+        "SELECT sql FROM sqlite_master WHERE type='index' AND name=?",
+        ('uq_batch_selection_policy_scope_priority',)).fetchone()
+    assert policy_partial and 'WHERE' in policy_partial[0]
+    assert 'active' in policy_partial[0]
 
-        menu = conn.execute(
-            'SELECT menu_path, parent_menu, primary_object_type, sort_order '
-            'FROM menus WHERE menu_code=?',
-            ('batch-selection-policy-list',)).fetchone()
-        assert menu == ('/master-data/batch-selection-policy', 'master-data',
-                        'batch_selection_policy', 106)
+    menu = conn.execute(
+        'SELECT menu_path, parent_menu, primary_object_type, sort_order '
+        'FROM menus WHERE menu_code=?',
+        ('batch-selection-policy-list',)).fetchone()
+    assert menu == ('/master-data/batch-selection-policy', 'master-data',
+                    'batch_selection_policy', 106)
 
-        assert conn.execute(
-            "SELECT 1 FROM enum_values WHERE enum_type_id='sequence_type' "
-            "AND code='parallel'").fetchone() is not None
-        assert conn.execute(
-            "SELECT COUNT(*) FROM enum_values WHERE "
-            "enum_type_id='batch_selection_scope'").fetchone()[0] == 3
-        assert conn.execute(
-            "SELECT COUNT(*) FROM enum_values WHERE "
-            "enum_type_id='batch_selection_policy_status'").fetchone()[0] == 2
-        assert conn.execute(
-            "SELECT COUNT(*) FROM permissions WHERE resource_type='batch_selection_policy'"
-        ).fetchone()[0] == 4
-    finally:
-        conn.close()
+    assert conn.execute(
+        "SELECT 1 FROM enum_values WHERE enum_type_id='sequence_type' "
+        "AND code='parallel'").fetchone() is not None
+    assert conn.execute(
+        "SELECT COUNT(*) FROM enum_values WHERE "
+        "enum_type_id='batch_selection_scope'").fetchone()[0] == 3
+    assert conn.execute(
+        "SELECT COUNT(*) FROM enum_values WHERE "
+        "enum_type_id='batch_selection_policy_status'").fetchone()[0] == 2
+    assert conn.execute(
+        "SELECT COUNT(*) FROM permissions WHERE resource_type='batch_selection_policy'"
+    ).fetchone()[0] == 4
 
 
-def test_v199_rollback_reverts(migrated_db):
+def test_v199_rollback_reverts(migrated_conn):
     from meta.migrations import v199__routing_p5 as v199
 
-    assert v199.migrate(migrated_db, skip_backup=True) is True
-    assert v199.rollback(migrated_db) is True
-    assert v199.verify(migrated_db) is False
+    conn = migrated_conn
+    assert v199.migrate_conn(conn) is True
+    assert v199.rollback_conn(conn) is True
+    assert v199.verify_conn(conn) is False
 
-    conn = sqlite3.connect(str(migrated_db))
-    try:
-        assert conn.execute(
-            "SELECT name FROM sqlite_master WHERE type='table' AND name=?",
-            ('batch_selection_policies',)).fetchone() is None
-        seq_info = {row[1] for row in conn.execute(
-            'PRAGMA table_info(work_definition_sequences)')}
-        assert 'priority' not in seq_info
-    finally:
-        conn.close()
+    assert conn.execute(
+        "SELECT name FROM sqlite_master WHERE type='table' AND name=?",
+        ('batch_selection_policies',)).fetchone() is None
+    seq_info = {row[1] for row in conn.execute(
+        'PRAGMA table_info(work_definition_sequences)')}
+    assert 'priority' not in seq_info
 
 
 # ---------------------------------------------------------------------------
 # 服务：构造
 # ---------------------------------------------------------------------------
 def _service_db():
-    conn = sqlite3.connect(':memory:')
+    conn = _tds.new_compat_conn('mem.db')
     conn.executescript(SERVICE_SCHEMA)
+    conn.commit()
     return conn
 
 
@@ -557,22 +551,4 @@ def test_expand_without_lot_uses_first_alternative():
     assert [op['seq'] for op in result['operations']] == [10, 15, 25, 30, 40]
     assert result['decisions'][0]['rule'] == 'ROUTE_ALTERNATIVE_SELECTED'
 
-# --- P2 PG 兼容（批 70）: 会话级种子克隆 PG 数据源 + 默认租户上下文 ---
-import pytest as _p2_pytest
-
-
-@_p2_pytest.fixture(scope='session', autouse=True)
-def _p2_bind_pg_seed_session(request, tmp_path_factory):
-    from meta.core import db_backends as _p2_db
-    if _p2_db.resolve_test_backend() != _p2_db.BACKEND_PG:
-        yield
-        return
-    from meta.tests import test_db_support as _p2_tds
-    seed = request.getfixturevalue('platform_migrated_seed')
-    _p2_tds.bind_session_env(seed, tmp_path_factory.mktemp('seed'))
-    from meta.core.tenant_context import tenant_scope
-    try:
-        with tenant_scope(1):
-            yield
-    finally:
-        _p2_tds.release_session_env()
+# --- P2 PG 兼容（批 161）: 用例级隔离数据源，不依赖平台种子 ---

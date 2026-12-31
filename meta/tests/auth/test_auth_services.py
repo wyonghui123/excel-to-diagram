@@ -16,10 +16,11 @@
 import pytest
 import os
 import tempfile
-import sqlite3
 import hashlib
 import time
 from datetime import datetime, timedelta
+
+from meta.tests import test_db_support as _tds
 
 pytestmark = pytest.mark.integration
 
@@ -106,19 +107,20 @@ class TestTokenBlacklistService:
     """Token 黑名单服务测试"""
 
     @pytest.fixture(autouse=True)
-    def setup_temp_db(self):
-        """设置临时数据库"""
+    def setup_temp_db(self, tmp_path):
+        """设置临时数据库（PG 下为用例级隔离 schema）"""
         from meta.services.token_blacklist_service import TokenBlacklistService
         TokenBlacklistService.reset()
-        with tempfile.NamedTemporaryFile(suffix='.db', delete=False) as f:
-            db_path = f.name
+        db_path = str(tmp_path / 'blacklist.db')
         os.environ['TOKEN_BLACKLIST_DB'] = db_path
+        if _tds.current_backend() != 'sqlite':
+            # PG 下由 provider 建立用例级隔离 schema；SQLite 下由服务自建表，
+            # 不预开兼容连接，避免服务设置 journal_mode=DELETE 时被同文件连接锁住。
+            _tds.new_compat_conn('blacklist.db', tmp_path=tmp_path)
         TokenBlacklistService.reset()
         yield db_path
         TokenBlacklistService.reset()
         os.environ.pop('TOKEN_BLACKLIST_DB', None)
-        if os.path.exists(db_path):
-            os.unlink(db_path)
 
     def test_singleton_pattern(self):
         """单例模式验证"""
@@ -134,7 +136,7 @@ class TestTokenBlacklistService:
         token = 'test-token-123'
         expires_at = datetime.utcnow() + timedelta(hours=1)
         svc.add_to_blacklist(token, expires_at)
-        conn = sqlite3.connect(setup_temp_db)
+        conn = _tds.connect_compat(setup_temp_db)
         cursor = conn.execute("SELECT COUNT(*) FROM token_blacklist")
         count = cursor.fetchone()[0]
         conn.close()
@@ -181,7 +183,7 @@ class TestTokenBlacklistService:
         token = 'plaintext-token-value'
         expires_at = datetime.utcnow() + timedelta(hours=1)
         svc.add_to_blacklist(token, expires_at)
-        conn = sqlite3.connect(setup_temp_db)
+        conn = _tds.connect_compat(setup_temp_db)
         cursor = conn.execute("SELECT token_hash FROM token_blacklist")
         row = cursor.fetchone()
         conn.close()
@@ -313,23 +315,4 @@ class TestRateLimiter:
         is_locked, message = limiter.check_rate_limit('127.0.0.1', 'testuser')
         assert is_locked is False
         assert message is None
-
-# --- P2 PG 兼容（批 73）: 会话级种子克隆 PG 数据源 + 默认租户上下文 ---
-import pytest as _p2_pytest
-
-
-@_p2_pytest.fixture(scope='session', autouse=True)
-def _p2_bind_pg_seed_session(request, tmp_path_factory):
-    from meta.core import db_backends as _p2_db
-    if _p2_db.resolve_test_backend() != _p2_db.BACKEND_PG:
-        yield
-        return
-    from meta.tests import test_db_support as _p2_tds
-    seed = request.getfixturevalue('platform_migrated_seed')
-    _p2_tds.bind_session_env(seed, tmp_path_factory.mktemp('seed'))
-    from meta.core.tenant_context import tenant_scope
-    try:
-        with tenant_scope(1):
-            yield
-    finally:
-        _p2_tds.release_session_env()
+# --- P2 PG 兼容（批 161）: 用例级隔离数据源，不依赖平台种子 ---

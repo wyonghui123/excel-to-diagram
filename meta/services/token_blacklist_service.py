@@ -34,7 +34,8 @@ class TokenBlacklistService:
             schema_dir = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
             self._db_path = os.path.join(schema_dir, 'token_blacklist.db')
         self._pg_ready_ds_ids = set()
-        self._ensure_table()
+        if self._platform_pg_data_source() is None:
+            self._ensure_table()
 
     def _platform_pg_data_source(self):
         """[P2 批 51] 平台库为 PostgreSQL 时返回平台数据源（单库语义：跟随当前

@@ -2306,3 +2306,11 @@
   - 迁移侧：`v501` / `v502` / `v503` / `v563` 抽 `migrate_conn(conn)` / `verify_conn(conn)` / `downgrade_conn(conn)`（`v502` / `v503` 保留原有 `BEGIN` / `commit` / `rollback` 事务语义）；`v567` / `v568` 抽 `verify_conn(conn)` / `rollback_conn(conn)`（`migrate_conn` 原有）；path 版入口全部保留为薄包装。
   - 测试侧：6 文件夹具统一改 `_tds.new_compat_conn`，DDL 经兼容层翻译（AUTOINCREMENT / DATETIME / REAL / TEXT(n) / FK 子句剥离）；`v568` 计数辅助 `_counts` 改为统计 `sqlite_master` 表集合总数（原 `COUNT(*) FROM sqlite_master` 在 PG 兼容层无法回填），补 `ALLOW_SQLITE_SYNTAX` + `ALLOW_RAW_SQL` 头注；保留 `_p2_bind_pg_seed_session` 会话种子夹具。
 - **验证**：SQLite 6 文件 30P（12s）；PG 分组运行 30P（571s，首个 setup 341s，0F）；`gen_backend_manifests.py --check` pg / sqlite 均 OK；`lint_tests.py --changed HEAD --fail-on medium --sqlite-patterns` high=0/medium=0/low=14。
+
+### P2 批 161 批次记录（2026-12-31，Track B 高密度文件批量回收 45 条）
+
+- **回收范围（3 文件 45 条用例级登记，`SQLITE_ONLY_TESTS` 1291 → 1246）**：`test_fulfillment_source_profile.py` 18 / `test_work_definition_sequence_graph.py` 19 / `test_auth_services.py` 8（3 文件共 66 个测试）。
+  - 迁移侧：`v487__fulfillment_source_profile_seed.py` / `v488__fulfillment_source_profile_enums.py` / `v199__routing_p5.py` 各抽 `migrate_conn(conn)` / `verify_conn(conn)` / `rollback_conn(conn)`，path 版入口保留为薄包装；`v487` 的 `datetime("now")` 改单引号以兼容 PG。
+  - 测试侧：`test_fulfillment_source_profile.py` 整体重写为 unittest + `_tds.new_compat_conn`（临时库用 mkdtemp 不手动 cleanup），显式 `tenant_scope(1)`；`test_work_definition_sequence_graph.py` fixture 改 `new_compat_conn` + `executescript`，partial index 断言改为包含判断；`test_auth_services.py` 用 `connect_compat` 查询、SQLite 模式不预开兼容连接避免服务 `journal_mode=DELETE` 同文件锁；3 文件均移除慢速 `_p2_bind_pg_seed_session` 夹具。
+  - 平台修复：`fulfillment_source_profile._require_table` 先探测表存在再走租户守卫，避免 PG 严格模式表缺失时抛 `TenantScopeMisuseError` 而非 `ERR_TABLE`；`TokenBlacklistService._init` 平台库为 PG 时跳过本地 SQLite `_ensure_table`（改由 `_ensure_pg_table` 懒建表）。
+- **验证**：SQLite 3 文件 66P；PG 3 文件 66P；`gen_backend_manifests.py --check` pg / sqlite 均 OK；`lint_tests.py --changed HEAD --fail-on medium --sqlite-patterns` high=0/medium=0/low=3。

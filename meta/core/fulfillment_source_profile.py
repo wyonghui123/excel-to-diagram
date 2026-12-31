@@ -112,17 +112,23 @@ def _normalize(row):
 
 
 def _require_table(data_source):
-    clause, params = tenant_condition(TABLE, data_source)
-    sql = 'SELECT 1 FROM %s' % TABLE
-    if clause:
-        sql += ' WHERE ' + clause
-    sql += ' LIMIT 1'
+    # 先做表存在性探测：避免表缺失时严格租户守卫先抛「无 tenant_id 列」，
+    # 使 self_check 无法按 ERR_TABLE fail-closed 返回。
     try:
-        _fetch(data_source, sql, params)
+        _fetch(data_source, 'SELECT 1 FROM %s LIMIT 1' % TABLE, ())
     except Exception as exc:  # noqa: BLE001
         raise FulfillmentProfileError(
             '来源配置表不可用：%s（请先执行 schema 同步与 v487 种子）' % exc,
             code=ERR_TABLE, table=TABLE)
+    clause, params = tenant_condition(TABLE, data_source)
+    if clause:
+        sql = 'SELECT 1 FROM %s WHERE %s LIMIT 1' % (TABLE, clause)
+        try:
+            _fetch(data_source, sql, params)
+        except Exception as exc:  # noqa: BLE001
+            raise FulfillmentProfileError(
+                '来源配置表不可用：%s（请先执行 schema 同步与 v487 种子）' % exc,
+                code=ERR_TABLE, table=TABLE)
 
 
 def load_profiles(data_source, enabled_only=True):

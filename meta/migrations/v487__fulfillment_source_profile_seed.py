@@ -73,18 +73,13 @@ def _table_exists(conn, name):
     ).fetchone() is not None
 
 
-def migrate(db_path, skip_backup: bool = False) -> bool:
-    db_path = Path(db_path)
-    if not db_path.exists():
-        print('[v487] DB 不存在: %s' % db_path)
+def migrate_conn(conn) -> bool:
+    if not _table_exists(conn, TABLE):
+        print('[v487] SKIP: %s 不存在（先执行 schema 同步）' % TABLE)
         return False
-    conn = sqlite3.connect(str(db_path), timeout=30)
+    print('[v487] 开始: 履约来源配置种子')
+    conn.execute('BEGIN IMMEDIATE')
     try:
-        if not _table_exists(conn, TABLE):
-            print('[v487] SKIP: %s 不存在（先执行 schema 同步）' % TABLE)
-            return False
-        print('[v487] 开始: 履约来源配置种子')
-        conn.execute('BEGIN IMMEDIATE')
         inserted = 0
         for seed in SEEDS:
             exists = conn.execute(
@@ -97,7 +92,7 @@ def migrate(db_path, skip_backup: bool = False) -> bool:
                 'INSERT INTO %s (tenant_id, profile_key, source_object_type, '
                 'source_line_object_type, allowed_channels, default_direction, '
                 'completion_basis, enabled, description, created_at, updated_at) '
-                'VALUES (?, ?, ?, ?, ?, ?, ?, 1, ?, datetime("now"), datetime("now"))'
+                "VALUES (?, ?, ?, ?, ?, ?, ?, 1, ?, datetime('now'), datetime('now'))"
                 % TABLE,
                 (1, seed['profile_key'], seed['source_object_type'],
                  seed['source_line_object_type'],
@@ -113,8 +108,36 @@ def migrate(db_path, skip_backup: bool = False) -> bool:
         conn.rollback()
         print('[v487] 失败: %s' % exc)
         return False
+
+
+def migrate(db_path, skip_backup: bool = False) -> bool:
+    db_path = Path(db_path)
+    if not db_path.exists():
+        print('[v487] DB 不存在: %s' % db_path)
+        return False
+    conn = sqlite3.connect(str(db_path), timeout=30)
+    try:
+        return migrate_conn(conn)
     finally:
         conn.close()
+
+
+def verify_conn(conn) -> bool:
+    if not _table_exists(conn, TABLE):
+        print('[v487 verify] FAIL: 缺表 %s' % TABLE)
+        return False
+    missing = []
+    for seed in SEEDS:
+        row = conn.execute(
+            'SELECT enabled FROM %s WHERE profile_key = ?' % TABLE,
+            (seed['profile_key'],)).fetchone()
+        if not row or not row[0]:
+            missing.append(seed['profile_key'])
+    if missing:
+        print('[v487 verify] FAIL: 缺少或未启用 %s' % ','.join(missing))
+        return False
+    print('[v487 verify] OK: %d 条来源配置' % len(SEEDS))
+    return True
 
 
 def verify(db_path) -> bool:
@@ -124,35 +147,16 @@ def verify(db_path) -> bool:
         return False
     conn = sqlite3.connect(str(db_path), timeout=10)
     try:
-        if not _table_exists(conn, TABLE):
-            print('[v487 verify] FAIL: 缺表 %s' % TABLE)
-            return False
-        missing = []
-        for seed in SEEDS:
-            row = conn.execute(
-                'SELECT enabled FROM %s WHERE profile_key = ?' % TABLE,
-                (seed['profile_key'],)).fetchone()
-            if not row or not row[0]:
-                missing.append(seed['profile_key'])
-        if missing:
-            print('[v487 verify] FAIL: 缺少或未启用 %s' % ','.join(missing))
-            return False
+        return verify_conn(conn)
     finally:
         conn.close()
-    print('[v487 verify] OK: %d 条来源配置' % len(SEEDS))
-    return True
 
 
-def rollback(db_path) -> bool:
-    db_path = Path(db_path)
-    if not db_path.exists():
-        print('[v487 rollback] FAIL: DB 不存在')
-        return False
-    conn = sqlite3.connect(str(db_path), timeout=10)
+def rollback_conn(conn) -> bool:
+    if not _table_exists(conn, TABLE):
+        print('[v487 rollback] SKIP: 表不存在')
+        return True
     try:
-        if not _table_exists(conn, TABLE):
-            print('[v487 rollback] SKIP: 表不存在')
-            return True
         keys = tuple(seed['profile_key'] for seed in SEEDS)
         placeholders = ','.join('?' for _ in keys)
         deleted = conn.execute(
@@ -165,5 +169,15 @@ def rollback(db_path) -> bool:
         conn.rollback()
         print('[v487 rollback] FAIL: %s' % exc)
         return False
+
+
+def rollback(db_path) -> bool:
+    db_path = Path(db_path)
+    if not db_path.exists():
+        print('[v487 rollback] FAIL: DB 不存在')
+        return False
+    conn = sqlite3.connect(str(db_path), timeout=10)
+    try:
+        return rollback_conn(conn)
     finally:
         conn.close()

@@ -93,13 +93,9 @@ def _do_remove_enums(conn):
     print('  - DELETE {0} 个枚举类型'.format(len(ENUM_TYPE_IDS)))
 
 
-def migrate(db_path: Path, skip_backup: bool = False) -> bool:
-    if not db_path.exists():
-        print('[v488] DB 不存在: {0}'.format(db_path))
-        return False
-    conn = sqlite3.connect(str(db_path), timeout=10)
+def migrate_conn(conn) -> bool:
+    print('[v488] 开始: 履约来源配置枚举注册')
     try:
-        print('[v488] 开始: 履约来源配置枚举注册')
         _do_enums(conn)
         conn.commit()
         print('[v488] 迁移提交完成')
@@ -108,17 +104,22 @@ def migrate(db_path: Path, skip_backup: bool = False) -> bool:
         conn.rollback()
         print('[v488] 失败: {0}'.format(e))
         raise
+
+
+def migrate(db_path: Path, skip_backup: bool = False) -> bool:
+    if not db_path.exists():
+        print('[v488] DB 不存在: {0}'.format(db_path))
+        return False
+    conn = sqlite3.connect(str(db_path), timeout=10)
+    try:
+        return migrate_conn(conn)
     finally:
         conn.close()
 
 
-def rollback(db_path: Path, skip_backup: bool = False) -> bool:
-    if not db_path.exists():
-        print('[v488 rollback] DB 不存在: {0}'.format(db_path))
-        return False
-    conn = sqlite3.connect(str(db_path), timeout=10)
+def rollback_conn(conn) -> bool:
+    print('[v488 rollback] 开始: 回收履约来源配置枚举')
     try:
-        print('[v488 rollback] 开始: 回收履约来源配置枚举')
         _do_remove_enums(conn)
         conn.commit()
         print('[v488 rollback] 回滚提交完成')
@@ -127,6 +128,15 @@ def rollback(db_path: Path, skip_backup: bool = False) -> bool:
         conn.rollback()
         print('[v488 rollback] 失败: {0}'.format(e))
         raise
+
+
+def rollback(db_path: Path, skip_backup: bool = False) -> bool:
+    if not db_path.exists():
+        print('[v488 rollback] DB 不存在: {0}'.format(db_path))
+        return False
+    conn = sqlite3.connect(str(db_path), timeout=10)
+    try:
+        return rollback_conn(conn)
     finally:
         conn.close()
 
@@ -135,28 +145,32 @@ def rollback(db_path: Path, skip_backup: bool = False) -> bool:
 downgrade = rollback
 
 
+def verify_conn(conn) -> bool:
+    if not _table_exists(conn, 'enum_types') or not _table_exists(conn, 'enum_values'):
+        print('[v488 verify] FAIL: 缺 enum_types / enum_values')
+        return False
+    for enum_type_id, _, values in ENUMS:
+        if not conn.execute(
+                'SELECT 1 FROM enum_types WHERE id=?', (enum_type_id,)).fetchone():
+            print('[v488 verify] FAIL: 缺枚举类型 {0}'.format(enum_type_id))
+            return False
+        for code, _, _ in values:
+            if not conn.execute(
+                    'SELECT 1 FROM enum_values WHERE enum_type_id=? AND code=? AND is_active=1',
+                    (enum_type_id, code)).fetchone():
+                print('[v488 verify] FAIL: 缺枚举值 {0}.{1}'.format(
+                    enum_type_id, code))
+                return False
+    print('[v488 verify] OK: {0} 个枚举类型'.format(len(ENUMS)))
+    return True
+
+
 def verify(db_path: Path) -> bool:
     if not db_path.exists():
         print('[v488 verify] FAIL: DB 不存在')
         return False
     conn = sqlite3.connect(str(db_path), timeout=10)
     try:
-        if not _table_exists(conn, 'enum_types') or not _table_exists(conn, 'enum_values'):
-            print('[v488 verify] FAIL: 缺 enum_types / enum_values')
-            return False
-        for enum_type_id, _, values in ENUMS:
-            if not conn.execute(
-                    'SELECT 1 FROM enum_types WHERE id=?', (enum_type_id,)).fetchone():
-                print('[v488 verify] FAIL: 缺枚举类型 {0}'.format(enum_type_id))
-                return False
-            for code, _, _ in values:
-                if not conn.execute(
-                        'SELECT 1 FROM enum_values WHERE enum_type_id=? AND code=? AND is_active=1',
-                        (enum_type_id, code)).fetchone():
-                    print('[v488 verify] FAIL: 缺枚举值 {0}.{1}'.format(
-                        enum_type_id, code))
-                    return False
-        print('[v488 verify] OK: {0} 个枚举类型'.format(len(ENUMS)))
-        return True
+        return verify_conn(conn)
     finally:
         conn.close()

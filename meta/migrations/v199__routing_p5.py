@@ -370,14 +370,9 @@ def _do_menus(conn: sqlite3.Connection) -> None:
                 print(f"  - [SKIP] menu_permissions: {menu['menu_code']} 已存在")
 
 
-def migrate(db_path: Path, skip_backup: bool = False) -> bool:
-    """注意签名：migration_runner 以 `migrate(db_path, skip_backup=True)` 调用。"""
-    if not db_path.exists():
-        print(f'[v199] DB 不存在: {db_path}')
-        return False
-    conn = sqlite3.connect(str(db_path), timeout=10)
+def migrate_conn(conn) -> bool:
+    print('[v199] 开始: 路线分支/并行 + 批次等级 + 批次选择策略（P5）')
     try:
-        print('[v199] 开始: 路线分支/并行 + 批次等级 + 批次选择策略（P5）')
         _do_columns(conn)
         _do_tables(conn)
         _do_indexes(conn)
@@ -392,8 +387,88 @@ def migrate(db_path: Path, skip_backup: bool = False) -> bool:
         conn.rollback()
         print(f'[v199] 失败: {e}')
         raise
+
+
+def migrate(db_path: Path, skip_backup: bool = False) -> bool:
+    """注意签名：migration_runner 以 `migrate(db_path, skip_backup=True)` 调用。"""
+    if not db_path.exists():
+        print(f'[v199] DB 不存在: {db_path}')
+        return False
+    conn = sqlite3.connect(str(db_path), timeout=10)
+    try:
+        return migrate_conn(conn)
     finally:
         conn.close()
+
+
+def verify_conn(conn) -> bool:
+    ok = True
+    if not _table_exists(conn, SEQUENCE_TABLE):
+        print(f'[v199 verify] FAIL: 缺表 {SEQUENCE_TABLE}')
+        ok = False
+    else:
+        have = _columns(conn, SEQUENCE_TABLE)
+        for col in ('branch_operation_seq', 'return_operation_seq',
+                    'lot_min', 'lot_max', 'priority'):
+            if col not in have:
+                print(f'[v199 verify] FAIL: 缺列 {SEQUENCE_TABLE}.{col}')
+                ok = False
+        info = {row[1]: row for row in conn.execute(
+            f'PRAGMA table_info({SEQUENCE_TABLE})').fetchall()}
+        priority = info.get('priority')
+        if priority and (priority[3] != 1 or str(priority[4]) != '1'):
+            print('[v199 verify] FAIL: priority 需 NOT NULL DEFAULT 1')
+            ok = False
+
+    if not _table_exists(conn, BATCH_TABLE):
+        print(f'[v199 verify] FAIL: 缺表 {BATCH_TABLE}')
+        ok = False
+    elif 'grade_code' not in _columns(conn, BATCH_TABLE):
+        print(f'[v199 verify] FAIL: 缺列 {BATCH_TABLE}.grade_code')
+        ok = False
+
+    if not _table_exists(conn, POLICY_TABLE):
+        print(f'[v199 verify] FAIL: 缺表 {POLICY_TABLE}')
+        ok = False
+
+    for _table, name, _sql in INDEXES:
+        if not _index_exists(conn, name):
+            print(f'[v199 verify] FAIL: 缺索引 {name}')
+            ok = False
+
+    if _table_exists(conn, 'enum_types') and _table_exists(conn, 'enum_values'):
+        for type_id, _name, _desc, values in ENUM_SEEDS:
+            if not conn.execute(
+                'SELECT 1 FROM enum_types WHERE id=?', (type_id,)
+            ).fetchone():
+                print(f'[v199 verify] FAIL: 缺枚举类型 {type_id}')
+                ok = False
+            for code, _vname, _en in values:
+                if not conn.execute(
+                    'SELECT 1 FROM enum_values WHERE enum_type_id=? AND code=?',
+                    (type_id, code),
+                ).fetchone():
+                    print(f'[v199 verify] FAIL: 缺枚举值 {type_id}.{code}')
+                    ok = False
+
+    if _table_exists(conn, 'permissions'):
+        for code, _name, _rtype, _action in PERMISSIONS:
+            if not conn.execute(
+                'SELECT 1 FROM permissions WHERE code=?', (code,)
+            ).fetchone():
+                print(f'[v199 verify] FAIL: 缺权限 {code}')
+                ok = False
+
+    if _table_exists(conn, 'menus'):
+        for menu in MENUS:
+            if not conn.execute(
+                'SELECT 1 FROM menus WHERE menu_code=?', (menu['menu_code'],)
+            ).fetchone():
+                print(f"[v199 verify] FAIL: 缺菜单 {menu['menu_code']}")
+                ok = False
+
+    print('[v199 verify] %s' % ('PASS' if ok else 'FAIL'))
+    return ok
 
 
 def verify(db_path: Path) -> bool:
@@ -402,82 +477,12 @@ def verify(db_path: Path) -> bool:
         return False
     conn = sqlite3.connect(str(db_path), timeout=10)
     try:
-        ok = True
-        if not _table_exists(conn, SEQUENCE_TABLE):
-            print(f'[v199 verify] FAIL: 缺表 {SEQUENCE_TABLE}')
-            ok = False
-        else:
-            have = _columns(conn, SEQUENCE_TABLE)
-            for col in ('branch_operation_seq', 'return_operation_seq',
-                        'lot_min', 'lot_max', 'priority'):
-                if col not in have:
-                    print(f'[v199 verify] FAIL: 缺列 {SEQUENCE_TABLE}.{col}')
-                    ok = False
-            info = {row[1]: row for row in conn.execute(
-                f'PRAGMA table_info({SEQUENCE_TABLE})').fetchall()}
-            priority = info.get('priority')
-            if priority and (priority[3] != 1 or str(priority[4]) != '1'):
-                print('[v199 verify] FAIL: priority 需 NOT NULL DEFAULT 1')
-                ok = False
-
-        if not _table_exists(conn, BATCH_TABLE):
-            print(f'[v199 verify] FAIL: 缺表 {BATCH_TABLE}')
-            ok = False
-        elif 'grade_code' not in _columns(conn, BATCH_TABLE):
-            print(f'[v199 verify] FAIL: 缺列 {BATCH_TABLE}.grade_code')
-            ok = False
-
-        if not _table_exists(conn, POLICY_TABLE):
-            print(f'[v199 verify] FAIL: 缺表 {POLICY_TABLE}')
-            ok = False
-
-        for _table, name, _sql in INDEXES:
-            if not _index_exists(conn, name):
-                print(f'[v199 verify] FAIL: 缺索引 {name}')
-                ok = False
-
-        if _table_exists(conn, 'enum_types') and _table_exists(conn, 'enum_values'):
-            for type_id, _name, _desc, values in ENUM_SEEDS:
-                if not conn.execute(
-                    'SELECT 1 FROM enum_types WHERE id=?', (type_id,)
-                ).fetchone():
-                    print(f'[v199 verify] FAIL: 缺枚举类型 {type_id}')
-                    ok = False
-                for code, _vname, _en in values:
-                    if not conn.execute(
-                        'SELECT 1 FROM enum_values WHERE enum_type_id=? AND code=?',
-                        (type_id, code),
-                    ).fetchone():
-                        print(f'[v199 verify] FAIL: 缺枚举值 {type_id}.{code}')
-                        ok = False
-
-        if _table_exists(conn, 'permissions'):
-            for code, _name, _rtype, _action in PERMISSIONS:
-                if not conn.execute(
-                    'SELECT 1 FROM permissions WHERE code=?', (code,)
-                ).fetchone():
-                    print(f'[v199 verify] FAIL: 缺权限 {code}')
-                    ok = False
-
-        if _table_exists(conn, 'menus'):
-            for menu in MENUS:
-                if not conn.execute(
-                    'SELECT 1 FROM menus WHERE menu_code=?', (menu['menu_code'],)
-                ).fetchone():
-                    print(f"[v199 verify] FAIL: 缺菜单 {menu['menu_code']}")
-                    ok = False
-
-        print('[v199 verify] %s' % ('PASS' if ok else 'FAIL'))
-        return ok
+        return verify_conn(conn)
     finally:
         conn.close()
 
 
-def rollback(db_path: Path) -> bool:
-    if not db_path.exists():
-        print(f'[v199 rollback] DB 不存在: {db_path}')
-        return False
-    conn = sqlite3.connect(str(db_path), timeout=10)
+def rollback_conn(conn) -> bool:
     try:
         for menu in MENUS:
             if _table_exists(conn, 'menu_permissions'):
@@ -528,6 +533,15 @@ def rollback(db_path: Path) -> bool:
         conn.rollback()
         print(f'[v199 rollback] 失败: {e}')
         return False
+
+
+def rollback(db_path: Path) -> bool:
+    if not db_path.exists():
+        print(f'[v199 rollback] DB 不存在: {db_path}')
+        return False
+    conn = sqlite3.connect(str(db_path), timeout=10)
+    try:
+        return rollback_conn(conn)
     finally:
         conn.close()
 

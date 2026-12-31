@@ -1,4 +1,8 @@
 # -*- coding: utf-8 -*-
+# ALLOW_SQLITE_SYNTAX: 测试夹具经 new_compat_conn 翻译（AUTOINCREMENT 由兼容层改写为 PG IDENTITY），
+# 兼容层翻译 sqlite_master/PRAGMA，双后端（SQLite/PG）均已验证。
+# ALLOW_RAW_SQL: 独立隔离库建表/插数，不触碰应用库；按 conftest raw-SQL
+# 守卫的「文件自身声明放行」约定豁免。
 """履约来源配置（fulfillment_source_profiles）单元测试
 
 覆盖 spec §3.3 / §13.14 M1-M3：
@@ -6,11 +10,7 @@
   · 通道白名单 / 禁用 / 多命中歧义
   · 种子迁移的幂等与回滚
   · self_check 对枚举与种子完整性的检查
-
-ALLOW_RAW_SQL: 纯内存 sqlite 建表/插数，不触碰应用库；按 conftest raw-SQL
-守卫的「文件自身声明放行」约定豁免。
 """
-import sqlite3
 import sys
 import tempfile
 import unittest
@@ -25,6 +25,8 @@ from meta.core.fulfillment_source_profile import (
 )
 from meta.migrations import v487__fulfillment_source_profile_seed as seed_mod
 from meta.migrations import v488__fulfillment_source_profile_enums as enum_mod
+from meta.core.tenant_context import tenant_scope
+from meta.tests import test_db_support as _tds
 
 DDL = """
 CREATE TABLE fulfillment_source_profiles (
@@ -74,9 +76,13 @@ CREATE TABLE enum_values (
 """
 
 
-def _connect():
-    conn = sqlite3.connect(':memory:')
-    conn.executescript(DDL)
+def _connect(tmpdir=None, ddl=DDL):
+    if tmpdir is None:
+        tmpdir = tempfile.mkdtemp(prefix='p2_srcprof_')
+    conn = _tds.new_compat_conn('app.db', tmp_path=tmpdir)
+    if ddl:
+        conn.executescript(ddl)
+        conn.commit()
     return conn
 
 
@@ -92,10 +98,22 @@ def _insert(conn, key, object_type, channels, line_type=None,
     conn.commit()
 
 
-class TestResolveProfile(unittest.TestCase):
+class _TenantCase(unittest.TestCase):
+    """PG 严格租户守卫下显式提供租户上下文（与生产调用方一致）。"""
 
     def setUp(self):
+        super().setUp()
+        self._tenant_ctx = tenant_scope(1)
+        self._tenant_ctx.__enter__()
+        self.addCleanup(self._tenant_ctx.__exit__, None, None, None)
+
+
+class TestResolveProfile(_TenantCase):
+
+    def setUp(self):
+        super().setUp()
         self.conn = _connect()
+        self.addCleanup(self.conn.close)
         _insert(self.conn, 'sales_order.ship', 'sales_order', '["ship","pickup"]')
         _insert(self.conn, 'transfer_order.receipt', 'transfer_order',
                 '["receipt"]', direction='inbound')
@@ -149,12 +167,11 @@ class TestResolveProfile(unittest.TestCase):
         self.assertEqual(profile['allowed_channels'], ['acceptance', 'onsite'])
 
 
-class TestSelfCheck(unittest.TestCase):
+class TestSelfCheck(_TenantCase):
 
     def test_missing_table(self):
-        conn = sqlite3.connect(':memory:')
+        conn = _connect(ddl=None)
         report = self_check(conn)
-        conn.close()
         self.assertFalse(report['ok'])
         self.assertIn(ERR_TABLE, report['issues'][0])
 
@@ -162,7 +179,6 @@ class TestSelfCheck(unittest.TestCase):
         conn = _connect()
         _insert(conn, 'sales_order.ship', 'sales_order', '["ship","pickup"]')
         report = self_check(conn)
-        conn.close()
         self.assertTrue(report['ok'], report['issues'])
         self.assertEqual(report['count'], 1)
 
@@ -171,7 +187,6 @@ class TestSelfCheck(unittest.TestCase):
         _insert(conn, 'sales_order.ship', 'sales_order', '["ship"]',
                 basis='whatever')
         report = self_check(conn)
-        conn.close()
         self.assertFalse(report['ok'])
         self.assertTrue(any('completion_basis' in item for item in report['issues']))
 
@@ -180,130 +195,77 @@ class TestSelfCheck(unittest.TestCase):
         _insert(conn, 'sales_return.receipt', 'sales_return', '["ship"]',
                 direction='inbound')
         report = self_check(conn)
-        conn.close()
         self.assertFalse(report['ok'])
 
 
-class TestSeedMigration(unittest.TestCase):
+class TestSeedMigration(_TenantCase):
 
     def setUp(self):
-        self.tmpdir = tempfile.TemporaryDirectory()
-        self.db_path = Path(self.tmpdir.name) / 'app.db'
-        conn = sqlite3.connect(str(self.db_path))
-        conn.executescript(DDL)
-        conn.close()
-
-    def tearDown(self):
-        self.tmpdir.cleanup()
+        super().setUp()
+        self.conn = _connect()
+        self.addCleanup(self.conn.close)
 
     def test_seed_and_verify(self):
-        self.assertTrue(seed_mod.migrate(self.db_path))
-        self.assertTrue(seed_mod.verify(self.db_path))
-        conn = sqlite3.connect(str(self.db_path))
-        try:
-            rows = conn.execute(
-                'SELECT profile_key, allowed_channels FROM fulfillment_source_profiles '
-                'ORDER BY id').fetchall()
-            report = self_check(conn)
-        finally:
-            conn.close()
+        self.assertTrue(seed_mod.migrate_conn(self.conn))
+        self.assertTrue(seed_mod.verify_conn(self.conn))
+        rows = self.conn.execute(
+            'SELECT profile_key, allowed_channels FROM fulfillment_source_profiles '
+            'ORDER BY id').fetchall()
+        report = self_check(self.conn)
         self.assertEqual(len(rows), 4)
         self.assertTrue(report['ok'], report['issues'])
         self.assertIn('service_order.acceptance', [row[0] for row in rows])
 
     def test_migrate_is_idempotent(self):
-        self.assertTrue(seed_mod.migrate(self.db_path))
-        self.assertTrue(seed_mod.migrate(self.db_path))
-        conn = sqlite3.connect(str(self.db_path))
-        try:
-            count = conn.execute(
-                'SELECT COUNT(*) FROM fulfillment_source_profiles').fetchone()[0]
-        finally:
-            conn.close()
+        self.assertTrue(seed_mod.migrate_conn(self.conn))
+        self.assertTrue(seed_mod.migrate_conn(self.conn))
+        count = self.conn.execute(
+            'SELECT COUNT(*) FROM fulfillment_source_profiles').fetchone()[0]
         self.assertEqual(count, 4)
 
     def test_rollback_removes_seeds(self):
-        self.assertTrue(seed_mod.migrate(self.db_path))
-        self.assertTrue(seed_mod.rollback(self.db_path))
-        conn = sqlite3.connect(str(self.db_path))
-        try:
-            count = conn.execute(
-                'SELECT COUNT(*) FROM fulfillment_source_profiles').fetchone()[0]
-        finally:
-            conn.close()
+        self.assertTrue(seed_mod.migrate_conn(self.conn))
+        self.assertTrue(seed_mod.rollback_conn(self.conn))
+        count = self.conn.execute(
+            'SELECT COUNT(*) FROM fulfillment_source_profiles').fetchone()[0]
         self.assertEqual(count, 0)
 
 
-class TestEnumMigration(unittest.TestCase):
+class TestEnumMigration(_TenantCase):
     """M4：fulfillment_* 枚举注册（LINT-2 口径）。"""
 
     def setUp(self):
-        self.tmpdir = tempfile.TemporaryDirectory()
-        self.db_path = Path(self.tmpdir.name) / 'app.db'
-        conn = sqlite3.connect(str(self.db_path))
-        conn.executescript(ENUM_DDL)
-        conn.close()
-
-    def tearDown(self):
-        self.tmpdir.cleanup()
+        super().setUp()
+        self.conn = _connect(ddl=ENUM_DDL)
+        self.addCleanup(self.conn.close)
 
     def test_register_and_verify(self):
-        self.assertTrue(enum_mod.migrate(self.db_path))
-        self.assertTrue(enum_mod.verify(self.db_path))
-        conn = sqlite3.connect(str(self.db_path))
-        try:
-            types = conn.execute(
-                'SELECT id FROM enum_types ORDER BY id').fetchall()
-            values = conn.execute(
-                "SELECT COUNT(*) FROM enum_values WHERE enum_type_id='fulfillment_direction'"
-            ).fetchone()[0]
-        finally:
-            conn.close()
+        self.assertTrue(enum_mod.migrate_conn(self.conn))
+        self.assertTrue(enum_mod.verify_conn(self.conn))
+        types = self.conn.execute(
+            'SELECT id FROM enum_types ORDER BY id').fetchall()
+        values = self.conn.execute(
+            "SELECT COUNT(*) FROM enum_values WHERE enum_type_id='fulfillment_direction'"
+        ).fetchone()[0]
         self.assertEqual(len(types), 4)
         self.assertEqual(values, 2)
 
     def test_migrate_is_idempotent(self):
-        self.assertTrue(enum_mod.migrate(self.db_path))
-        self.assertTrue(enum_mod.migrate(self.db_path))
-        conn = sqlite3.connect(str(self.db_path))
-        try:
-            values = conn.execute(
-                'SELECT COUNT(*) FROM enum_values').fetchone()[0]
-        finally:
-            conn.close()
+        self.assertTrue(enum_mod.migrate_conn(self.conn))
+        self.assertTrue(enum_mod.migrate_conn(self.conn))
+        values = self.conn.execute(
+            'SELECT COUNT(*) FROM enum_values').fetchone()[0]
         self.assertEqual(values, 13)
 
     def test_rollback_removes_enums(self):
-        self.assertTrue(enum_mod.migrate(self.db_path))
-        self.assertTrue(enum_mod.rollback(self.db_path))
-        conn = sqlite3.connect(str(self.db_path))
-        try:
-            types = conn.execute('SELECT COUNT(*) FROM enum_types').fetchone()[0]
-            values = conn.execute('SELECT COUNT(*) FROM enum_values').fetchone()[0]
-        finally:
-            conn.close()
+        self.assertTrue(enum_mod.migrate_conn(self.conn))
+        self.assertTrue(enum_mod.rollback_conn(self.conn))
+        types = self.conn.execute('SELECT COUNT(*) FROM enum_types').fetchone()[0]
+        values = self.conn.execute('SELECT COUNT(*) FROM enum_values').fetchone()[0]
         self.assertEqual((types, values), (0, 0))
 
 
 if __name__ == '__main__':
     unittest.main()
 
-# --- P2 PG 兼容（批 64）: 会话级种子克隆 PG 数据源 + 默认租户上下文 ---
-import pytest as _p2_pytest
-
-
-@_p2_pytest.fixture(scope='session', autouse=True)
-def _p2_bind_pg_seed_session(request, tmp_path_factory):
-    from meta.core import db_backends as _p2_db
-    if _p2_db.resolve_test_backend() != _p2_db.BACKEND_PG:
-        yield
-        return
-    seed = request.getfixturevalue('platform_migrated_seed')
-    from meta.tests import test_db_support as _p2_tds
-    _p2_tds.bind_session_env(seed, tmp_path_factory.mktemp('seed'))
-    from meta.core.tenant_context import tenant_scope
-    try:
-        with tenant_scope(1):
-            yield
-    finally:
-        _p2_tds.release_session_env()
+# --- P2 PG 兼容（批 161）: 用例级隔离数据源，不依赖平台种子 ---

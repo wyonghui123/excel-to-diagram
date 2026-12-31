@@ -124,6 +124,7 @@
 - ✅ 项 5 大批量回收（批 158，2026-12-31）：attachment / attachment_tenant_scope / supplier_item_info / pii_backfill 4 文件夹具改 `new_compat_conn`，回收 23 条（`1383 → 1360`）；平台修复 `v269` target_id TEXT + `verify_conn`、`v468` 三函数、`enrichment_engine` / `pii_backfill_service` 无 tenant 列时跳过 `tenant_condition`；SQLite 53P、PG 分组 53P，lint high=0/medium=0/low=5。
 - ✅ 项 4 大批量回收（批 159，2026-12-31）：HCM 薪资/福利 6 个迁移测试（v537 / v538 / v539 / v546 / v547 / v548）夹具改 `new_compat_conn`，6 个迁移模块各抽 `verify_conn` / `rollback_conn`（`v539` 回滚先撤列与索引再删表以兼容 PG FK）；回收 39 条（`1360 → 1321`）；SQLite 41P、PG 分组 41P，lint high=0/medium=0/low=22。
 - ✅ 项 4 大批量回收（批 160，2026-12-31）：HCM 菜单结构 + 零售 POS 6 个迁移测试（v501 / v502 / v503 / v563 / v567 / v568）夹具改 `new_compat_conn`，4 个模块新抽 `migrate_conn` / `verify_conn` / `downgrade_conn`，2 个模块新抽 `verify_conn` / `rollback_conn`；回收 30 条（`1321 → 1291`）；SQLite 30P、PG 分组 30P，lint high=0/medium=0/low=14。
+- ✅ 项 4 大批量回收（批 161，2026-12-31）：履约来源画像 + 作业定义序列图 + 认证服务 3 个高密度测试文件（`test_fulfillment_source_profile.py` 18 条 / `test_work_definition_sequence_graph.py` 19 条 / `test_auth_services.py` 8 条），`v487` / `v488` / `v199` 各抽 `migrate_conn` / `verify_conn` / `rollback_conn`，夹具统一改 `new_compat_conn` 并移除慢速 `_p2_bind_pg_seed_session`；回收 45 条（`1291 → 1246`）；SQLite 66P、PG 66P，lint high=0/medium=0/low=3。
 - 剩余：迁移类登记约 234 文件 / 711 条，按 `migrate_pg` / `verify_pg` 协议逐批回扫（`test_signature_model.py` 3 条暂保留）。
 
 ### Track D：永久 SQLite-only 分类
