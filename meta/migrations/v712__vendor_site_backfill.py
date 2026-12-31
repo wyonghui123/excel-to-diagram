@@ -95,35 +95,39 @@ def migrate_pg(data_source):
     return run_pg_migration_conn(data_source, migrate_conn)
 
 
+def verify_conn(conn) -> bool:
+    required = ('vendor_accounts', 'vendor_sites')
+    if not all(has_table(conn, t) for t in required):
+        return True
+    if 'default_outsourcing_location_id' not in set(
+            table_columns(conn, 'vendor_accounts')):
+        return True
+    if not has_table(conn, 'locations') or not has_table(conn, 'party_relations'):
+        return True
+    pending = conn.execute(
+        """
+        SELECT COUNT(*)
+          FROM vendor_accounts va
+          JOIN party_relations pr ON pr.id = va.relation_id
+          JOIN locations loc ON loc.id = va.default_outsourcing_location_id
+          LEFT JOIN vendor_sites vs
+            ON vs.party_relation_id = va.relation_id
+           AND vs.location_id = va.default_outsourcing_location_id
+         WHERE va.default_outsourcing_location_id IS NOT NULL
+           AND loc.location_type = 'supplier_site'
+           AND (loc.party_id IS NULL OR loc.party_id = pr.party2_id)
+           AND vs.id IS NULL
+        """).fetchone()[0]
+    if pending:
+        print('[v712] 校验失败：仍有 %d 条默认地点未回填' % pending)
+        return False
+    return True
+
+
 def verify(db_path: Path) -> bool:
     conn = sqlite3.connect(str(db_path))
     try:
-        required = ('vendor_accounts', 'vendor_sites')
-        if not all(has_table(conn, t) for t in required):
-            return True
-        if 'default_outsourcing_location_id' not in set(
-                table_columns(conn, 'vendor_accounts')):
-            return True
-        if not has_table(conn, 'locations') or not has_table(conn, 'party_relations'):
-            return True
-        pending = conn.execute(
-            """
-            SELECT COUNT(*)
-              FROM vendor_accounts va
-              JOIN party_relations pr ON pr.id = va.relation_id
-              JOIN locations loc ON loc.id = va.default_outsourcing_location_id
-              LEFT JOIN vendor_sites vs
-                ON vs.party_relation_id = va.relation_id
-               AND vs.location_id = va.default_outsourcing_location_id
-             WHERE va.default_outsourcing_location_id IS NOT NULL
-               AND loc.location_type = 'supplier_site'
-               AND (loc.party_id IS NULL OR loc.party_id = pr.party2_id)
-               AND vs.id IS NULL
-            """).fetchone()[0]
-        if pending:
-            print('[v712] 校验失败：仍有 %d 条默认地点未回填' % pending)
-            return False
-        return True
+        return verify_conn(conn)
     finally:
         conn.close()
 

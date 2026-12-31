@@ -227,3 +227,41 @@
 2. **再攻 Track B**：Top 30 高密度文件（当前约 410 条）逐文件改造，避开永久 SQLite-only 文件。
 3. **并行安排 Track C 平台修复**：补齐 PG schema 快照、迁移入口后端适配、修复重复 `status` 与视图类型兼容，解锁剩余迁移类 199 条及长尾整文件。
 4. **清理账面口径**：给 Track D 的永久 SQLite-only 条目打标/拆分口径，避免它们继续稀释回收率。
+
+---
+
+## 8. 批 182 验收证据（2026-12-31，扩大至 20 文件）
+
+- 登记口径：`pg_debt.py stats` → `SQLITE_ONLY_TESTS total: 865 / files: 284 / whole_file_entries: 105`（migration 余 1 文件 / 1 条）
+- 覆盖文件（20 个迁移测试文件 + 对应迁移模块新增 `migrate_conn/verify_conn/rollback_conn`）：
+  1. `test_v697_retire_alert_event_legacy_task_id.py`
+  2. `test_v545_hcm_benefits_p0.py`
+  3. `test_v575_retail_returns.py`
+  4. `test_v569_hr_helpdesk_metadata.py`
+  5. `test_v576_retail_return_inventory_align.py`
+  6. `test_migration_idempotency_matrix.py`
+  7. `test_v528_hcm_piece_rate_rule.py`
+  8. `test_v526_hcm_piece_rate_metadata_base.py`
+  9. `test_v493_service_progress_payment.py`
+  10. `test_v527_hcm_piece_ot_premium_item_code.py`
+  11. `test_v542_hcm_piece_retro_item_code.py`
+  12. `test_supplier_uninvoiced_view.py`
+  13. `test_supplier_uninvoiced_view_v412.py`
+  14. `test_supplier_uninvoiced_open_line_view.py`
+  15. `test_sales_uninvoiced_view_v420.py`
+  16. `test_vendor_site_migrations.py`
+  17. `test_rebate_accrual_calendar_migration.py`
+  18. `test_equipment_runtime_p1_migration.py`
+  19. `test_v415_device_integration.py`
+  20. `test_billing_plan_migration_v478.py`
+- 双后端全量复验（20 文件一次跑完）：
+  - SQLite：**102 passed / 0 failed**（Exit 0）
+  - PG：**102 passed / 0 failed**（Exit 0）
+- lint：`--changed HEAD --fail-on medium --sqlite-patterns` → `high=0 medium=0 low=24`
+- 关键兼容处理：
+  - 迁移模块统一新增 conn 级入口 `migrate_conn/verify_conn/rollback_conn`，旧 db_path 入口保留为包装
+  - 共享 `_migration_schema.py` 新增 `check_in_values`，兼容 PG `= ANY (ARRAY[...])` 的 CHECK 解析
+  - PG 视图/依赖顺序：先删依赖方视图，DDL 子串校验仅非 PG 执行
+  - 日期/类型统一：`CAST(... AS TEXT)`、`substr(...)`、`CURRENT_DATE/CURRENT_TIMESTAMP`、`CASE WHEN` 归一布尔/整型
+  - v478 兼容视图只读触发器仅 SQLite 创建（PG 不创建），测试用 `is_pg_shim` 分支跳过只读拒绝断言；SQLite 仍保留触发器断言
+  - v711 有效状态视图改用 `substr(valid_from,1,10) > {today}`，同时兼容 SQLite 文本日期与 PG 的 `to_char(...)`

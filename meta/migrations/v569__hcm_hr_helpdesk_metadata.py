@@ -34,6 +34,13 @@ import sqlite3
 import sys
 from pathlib import Path
 
+from meta.migrations._migration_schema import (
+    extend_check_constraint,
+    has_table,
+    index_names,
+    table_columns,
+)
+
 MIGRATION_NAME = 'v569__hcm_hr_helpdesk_metadata'
 
 TENANT_ID = 1
@@ -402,18 +409,15 @@ PLATFORM_CLOSE_CODES = frozenset({
 
 
 def _has_table(conn, name):
-    return bool(conn.execute(
-        "SELECT 1 FROM sqlite_master WHERE type='table' AND name=?", (name,)).fetchone())
+    return has_table(conn, name)
 
 
 def _column_names(conn, table):
-    return [row[1] for row in conn.execute(
-        'PRAGMA table_info("{0}")'.format(table)).fetchall()]
+    return table_columns(conn, table)
 
 
 def _index_names(conn, table):
-    return [row[1] for row in conn.execute(
-        'PRAGMA index_list("{0}")'.format(table)).fetchall()]
+    return index_names(conn, table)
 
 
 def _column_exists(conn, table, column):
@@ -627,6 +631,10 @@ def migrate_conn(conn):
     """
     _add_case_columns(conn)
     _create_tables(conn)
+    if _has_table(conn, CASE_TYPE_TABLE):
+        extend_check_constraint(conn, CASE_TYPE_TABLE, 'domain', DOMAIN_VALUES)
+    if _has_table(conn, CASE_LINK_TABLE):
+        extend_check_constraint(conn, CASE_LINK_TABLE, 'relation', RELATION_VALUES)
     _do_enums(conn)
     _do_case_types(conn)
     _do_permissions(conn)
@@ -736,6 +744,75 @@ def _verify_config(conn):
     return problems
 
 
+def verify_conn(conn):
+    if not any(_has_table(conn, t) for t in TABLE_ORDER):
+        print('[v569 verify] [SKIP] 3 张表均不存在（新库走快照建表）')
+        return True
+
+    problems = []
+    for table in TABLE_ORDER:
+        if not _has_table(conn, table):
+            problems.append('缺表: %s' % table)
+            continue
+        columns = set(_column_names(conn, table))
+        missing = [c for c in REQUIRED_COLUMNS[table] if c not in columns]
+        if missing:
+            problems.append('%s 缺列: %s' % (table, ', '.join(missing)))
+        indexes = set(_index_names(conn, table))
+        miss_idx = [i for i in REQUIRED_INDEXES[table] if i not in indexes]
+        if miss_idx:
+            problems.append('%s 缺索引: %s' % (table, ', '.join(miss_idx)))
+
+    if _has_table(conn, CASE_TABLE):
+        columns = set(_column_names(conn, CASE_TABLE))
+        missing = [c for c, _ in CASE_COLUMNS if c not in columns]
+        if missing:
+            problems.append('cases 缺列: %s' % ', '.join(missing))
+        if 'idx_cases_first_response' not in set(_index_names(conn, CASE_TABLE)):
+            problems.append('cases 缺索引: idx_cases_first_response')
+
+    if _has_table(conn, ENUM_TYPE_TABLE) and _has_table(conn, ENUM_VALUE_TABLE):
+        for enum_type_id, _name, values in NEW_ENUMS:
+            if not conn.execute('SELECT 1 FROM enum_types WHERE id=?',
+                                (enum_type_id,)).fetchone():
+                problems.append('缺枚举类型: %s' % enum_type_id)
+                continue
+            codes = {row[0] for row in conn.execute(
+                'SELECT code FROM enum_values WHERE enum_type_id=?',
+                (enum_type_id,)).fetchall()}
+            miss = [v[0] for v in values if v[0] not in codes]
+            if miss:
+                problems.append('枚举 %s 缺值: %s' % (enum_type_id, ', '.join(miss)))
+
+    if _has_table(conn, CASE_TYPE_TABLE):
+        problems.extend(_verify_config(conn))
+
+    if _has_table(conn, PERMISSION_TABLE):
+        for code, _name, _source in PERMISSION_SEED:
+            if not conn.execute('SELECT 1 FROM permissions WHERE code=?',
+                                (code,)).fetchone():
+                problems.append('缺权限: %s' % code)
+
+    if _has_table(conn, PARAM_TABLE):
+        for code, *_rest in PARAMS:
+            if not conn.execute(
+                    'SELECT 1 FROM control_parameter_defs WHERE tenant_id=? AND code=?',
+                    (TENANT_ID, code)).fetchone():
+                problems.append('缺参数: %s' % code)
+
+    if _has_table(conn, SEQUENCE_TABLE):
+        for code, *_rest in SEQUENCES:
+            if not conn.execute('SELECT 1 FROM number_sequences WHERE code=?',
+                                (code,)).fetchone():
+                problems.append('缺编号序列: %s' % code)
+
+    if problems:
+        print('[v569 verify] FAIL:\n  - ' + '\n  - '.join(problems))
+        return False
+    print('[v569 verify] OK')
+    return True
+
+
 def verify(db_path):
     path = Path(db_path)
     if not path.exists():
@@ -743,72 +820,7 @@ def verify(db_path):
         return False
     conn = sqlite3.connect(str(path), timeout=60)
     try:
-        if not any(_has_table(conn, t) for t in TABLE_ORDER):
-            print('[v569 verify] [SKIP] 3 张表均不存在（新库走快照建表）')
-            return True
-
-        problems = []
-        for table in TABLE_ORDER:
-            if not _has_table(conn, table):
-                problems.append('缺表: %s' % table)
-                continue
-            columns = set(_column_names(conn, table))
-            missing = [c for c in REQUIRED_COLUMNS[table] if c not in columns]
-            if missing:
-                problems.append('%s 缺列: %s' % (table, ', '.join(missing)))
-            indexes = set(_index_names(conn, table))
-            miss_idx = [i for i in REQUIRED_INDEXES[table] if i not in indexes]
-            if miss_idx:
-                problems.append('%s 缺索引: %s' % (table, ', '.join(miss_idx)))
-
-        if _has_table(conn, CASE_TABLE):
-            columns = set(_column_names(conn, CASE_TABLE))
-            missing = [c for c, _ in CASE_COLUMNS if c not in columns]
-            if missing:
-                problems.append('cases 缺列: %s' % ', '.join(missing))
-            if 'idx_cases_first_response' not in set(_index_names(conn, CASE_TABLE)):
-                problems.append('cases 缺索引: idx_cases_first_response')
-
-        if _has_table(conn, ENUM_TYPE_TABLE) and _has_table(conn, ENUM_VALUE_TABLE):
-            for enum_type_id, _name, values in NEW_ENUMS:
-                if not conn.execute('SELECT 1 FROM enum_types WHERE id=?',
-                                    (enum_type_id,)).fetchone():
-                    problems.append('缺枚举类型: %s' % enum_type_id)
-                    continue
-                codes = {row[0] for row in conn.execute(
-                    'SELECT code FROM enum_values WHERE enum_type_id=?',
-                    (enum_type_id,)).fetchall()}
-                miss = [v[0] for v in values if v[0] not in codes]
-                if miss:
-                    problems.append('枚举 %s 缺值: %s' % (enum_type_id, ', '.join(miss)))
-
-        if _has_table(conn, CASE_TYPE_TABLE):
-            problems.extend(_verify_config(conn))
-
-        if _has_table(conn, PERMISSION_TABLE):
-            for code, _name, _source in PERMISSION_SEED:
-                if not conn.execute('SELECT 1 FROM permissions WHERE code=?',
-                                    (code,)).fetchone():
-                    problems.append('缺权限: %s' % code)
-
-        if _has_table(conn, PARAM_TABLE):
-            for code, *_rest in PARAMS:
-                if not conn.execute(
-                        'SELECT 1 FROM control_parameter_defs WHERE tenant_id=? AND code=?',
-                        (TENANT_ID, code)).fetchone():
-                    problems.append('缺参数: %s' % code)
-
-        if _has_table(conn, SEQUENCE_TABLE):
-            for code, *_rest in SEQUENCES:
-                if not conn.execute('SELECT 1 FROM number_sequences WHERE code=?',
-                                    (code,)).fetchone():
-                    problems.append('缺编号序列: %s' % code)
-
-        if problems:
-            print('[v569 verify] FAIL:\n  - ' + '\n  - '.join(problems))
-            return False
-        print('[v569 verify] OK')
-        return True
+        return verify_conn(conn)
     finally:
         conn.close()
 
@@ -827,6 +839,75 @@ def _restore_checks(db_path):
     print('  - 还原 case_types.domain / case_links.relation CHECK')
 
 
+def rollback_conn(conn):
+    """在已打开连接上撤销 v569（事务由调用方提交）；返回 False = 有引用拒绝。"""
+    if _has_table(conn, CASE_TABLE):
+        placeholders = ', '.join('?' for _ in CASE_TYPE_CODES)
+        count = conn.execute(
+            'SELECT COUNT(*) FROM cases WHERE case_type_code IN (%s)'
+            % placeholders, CASE_TYPE_CODES).fetchone()[0]
+        if count:
+            print('[v569 rollback] REFUSED: cases 有 %d 行引用 HR 类型' % count)
+            return False
+
+    for table in reversed(TABLE_ORDER):
+        if _has_table(conn, table):
+            conn.execute('DROP TABLE "%s"' % table)
+            print('  - DROP TABLE %s' % table)
+
+    if _has_table(conn, CASE_TYPE_TABLE):
+        for code in CASE_TYPE_CODES:
+            conn.execute('DELETE FROM case_types WHERE tenant_id=? AND code=?',
+                         (TENANT_ID, code))
+        print('  - DELETE 案例类型 %d 个' % len(CASE_TYPE_CODES))
+
+    if _has_table(conn, ENUM_VALUE_TABLE):
+        for enum_type_id, _name, values in NEW_ENUMS:
+            for code, _label, _en in values:
+                conn.execute(
+                    'DELETE FROM %s WHERE enum_type_id=? AND code=?'
+                    % ENUM_VALUE_TABLE, (enum_type_id, code))
+    if _has_table(conn, ENUM_TYPE_TABLE):
+        for enum_type_id, _name, _values in NEW_ENUMS:
+            conn.execute('DELETE FROM enum_types WHERE id=?', (enum_type_id,))
+        print('  - DELETE 枚举类型 %d 个' % len(NEW_ENUMS))
+
+    if _has_table(conn, PERMISSION_TABLE):
+        codes = [code for code, _name, _source in PERMISSION_SEED]
+        placeholders = ', '.join('?' for _ in codes)
+        conn.execute('DELETE FROM permissions WHERE code IN (%s)' % placeholders,
+                     codes)
+        print('  - DELETE 权限镜像 %d 条' % len(codes))
+
+    if _has_table(conn, PARAM_TABLE):
+        codes = [code for code, *_rest in PARAMS]
+        placeholders = ', '.join('?' for _ in codes)
+        conn.execute(
+            'DELETE FROM control_parameter_defs WHERE tenant_id=? AND code IN (%s)'
+            % placeholders, [TENANT_ID] + codes)
+
+    if _has_table(conn, SEQUENCE_TABLE):
+        for code, *_rest in SEQUENCES:
+            conn.execute('DELETE FROM number_sequences WHERE code=?', (code,))
+
+    if _has_table(conn, CASE_TABLE):
+        conn.execute('DROP INDEX IF EXISTS idx_cases_first_response')
+        for column, _ddl in CASE_COLUMNS:
+            if _column_exists(conn, CASE_TABLE, column):
+                try:
+                    conn.execute('ALTER TABLE cases DROP COLUMN "%s"' % column)
+                except Exception as exc:  # pragma: no cover
+                    print('  - [SKIP] cases.%s 无法 DROP: %s' % (column, exc))
+    if _has_table(conn, CASE_TYPE_TABLE):
+        extend_check_constraint(
+            conn, CASE_TYPE_TABLE, 'domain', DOMAIN_VALUES_LEGACY)
+    if _has_table(conn, CASE_LINK_TABLE):
+        extend_check_constraint(
+            conn, CASE_LINK_TABLE, 'relation', RELATION_VALUES_LEGACY)
+    print('[v569 rollback] 完成')
+    return True
+
+
 def rollback(db_path, skip_backup=False):
     path = Path(db_path)
     if not path.exists():
@@ -834,73 +915,17 @@ def rollback(db_path, skip_backup=False):
         return False
     conn = sqlite3.connect(str(path), timeout=60)
     try:
-        if _has_table(conn, CASE_TABLE):
-            placeholders = ', '.join('?' for _ in CASE_TYPE_CODES)
-            count = conn.execute(
-                'SELECT COUNT(*) FROM cases WHERE case_type_code IN (%s)'
-                % placeholders, CASE_TYPE_CODES).fetchone()[0]
-            if count:
-                print('[v569 rollback] REFUSED: cases 有 %d 行引用 HR 类型' % count)
-                return False
-
         conn.execute('BEGIN IMMEDIATE')
-        for table in reversed(TABLE_ORDER):
-            if _has_table(conn, table):
-                conn.execute('DROP TABLE "%s"' % table)
-                print('  - DROP TABLE %s' % table)
-
-        if _has_table(conn, CASE_TYPE_TABLE):
-            for code in CASE_TYPE_CODES:
-                conn.execute('DELETE FROM case_types WHERE tenant_id=? AND code=?',
-                             (TENANT_ID, code))
-            print('  - DELETE 案例类型 %d 个' % len(CASE_TYPE_CODES))
-
-        if _has_table(conn, ENUM_VALUE_TABLE):
-            for enum_type_id, _name, values in NEW_ENUMS:
-                for code, _label, _en in values:
-                    conn.execute(
-                        'DELETE FROM %s WHERE enum_type_id=? AND code=?'
-                        % ENUM_VALUE_TABLE, (enum_type_id, code))
-        if _has_table(conn, ENUM_TYPE_TABLE):
-            for enum_type_id, _name, _values in NEW_ENUMS:
-                conn.execute('DELETE FROM enum_types WHERE id=?', (enum_type_id,))
-            print('  - DELETE 枚举类型 %d 个' % len(NEW_ENUMS))
-
-        if _has_table(conn, PERMISSION_TABLE):
-            codes = [code for code, _name, _source in PERMISSION_SEED]
-            placeholders = ', '.join('?' for _ in codes)
-            conn.execute('DELETE FROM permissions WHERE code IN (%s)' % placeholders,
-                         codes)
-            print('  - DELETE 权限镜像 %d 条' % len(codes))
-
-        if _has_table(conn, PARAM_TABLE):
-            codes = [code for code, *_rest in PARAMS]
-            placeholders = ', '.join('?' for _ in codes)
-            conn.execute(
-                'DELETE FROM control_parameter_defs WHERE tenant_id=? AND code IN (%s)'
-                % placeholders, [TENANT_ID] + codes)
-
-        if _has_table(conn, SEQUENCE_TABLE):
-            for code, *_rest in SEQUENCES:
-                conn.execute('DELETE FROM number_sequences WHERE code=?', (code,))
-
-        if _has_table(conn, CASE_TABLE):
-            conn.execute('DROP INDEX IF EXISTS idx_cases_first_response')
-            for column, _ddl in CASE_COLUMNS:
-                if _column_exists(conn, CASE_TABLE, column):
-                    try:
-                        conn.execute('ALTER TABLE cases DROP COLUMN "%s"' % column)
-                    except sqlite3.OperationalError as exc:  # pragma: no cover
-                        print('  - [SKIP] cases.%s 无法 DROP: %s' % (column, exc))
+        if not rollback_conn(conn):
+            conn.rollback()
+            return False
         conn.commit()
+        return True
     except Exception:
         conn.rollback()
         raise
     finally:
         conn.close()
-    _restore_checks(path)
-    print('[v569 rollback] 完成')
-    return True
 
 
 downgrade = rollback

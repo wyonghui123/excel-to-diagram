@@ -13619,9 +13619,12 @@ CREATE VIEW IF NOT EXISTS v_supplier_uninvoiced_open_line AS SELECT
         WHEN l.basis = 'po' THEN 'ordered_unreceived'
         ELSE 'uninvoiced_receipt'
     END                                           AS bucket,
-    CAST(MAX(0, julianday(date('now', 'localtime'))
-                - julianday(COALESCE(l.posting_date, l.promised_date)))
-         AS INTEGER)                              AS aging_days,
+    CASE
+        WHEN COALESCE(l.posting_date, l.promised_date) IS NULL THEN NULL
+        ELSE CAST(MAX(0, julianday(date('now', 'localtime'))
+                          - julianday(COALESCE(l.posting_date, l.promised_date)))
+                  AS INTEGER)
+    END                                           AS aging_days,
     CASE
         WHEN COALESCE(l.posting_date, l.promised_date) IS NULL
             THEN 'UNASSIGNED'

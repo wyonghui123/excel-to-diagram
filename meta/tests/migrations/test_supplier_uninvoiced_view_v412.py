@@ -41,8 +41,13 @@ def env(tmp_path):
         [SUPPLIER_PARTY_ID, SUPPLIER_ACCOUNT_ID + 1000])
     ds.commit()
     ds.db_path = tmp_path / 'vendor_invoice_match.db'
-    assert v405.migrate(ds.db_path) is True
-    assert v412.migrate(ds.db_path) is True
+    if getattr(ds, 'is_pg_shim', False):
+        assert v405.migrate_conn(ds) is True
+        assert v412.migrate_conn(ds) is True
+        ds.commit()
+    else:
+        assert v405.migrate(ds.db_path) is True
+        assert v412.migrate(ds.db_path) is True
     return ds
 
 
@@ -61,7 +66,7 @@ def test_b3_posting_date_prefers_shipped_at(env):
 
     row = _ledger(env)
 
-    assert row['posting_date'] == '2026-11-22'
+    assert str(row['posting_date']) == '2026-11-22'
     assert row['base_qty'] == pytest.approx(6.0)
     assert row['open_qty'] == pytest.approx(6.0)
     assert row['valuation_price'] == pytest.approx(10.0)
@@ -74,19 +79,32 @@ def test_b3_posting_date_falls_back_to_planned_date(env):
     seed_purchase_order(env, unit_price=10.0)
     seed_shipment_line(env, planned_date=PLANNED_DATE, shipped_at=None)
 
-    assert _ledger(env)['posting_date'] == PLANNED_DATE
+    assert str(_ledger(env)['posting_date']) == PLANNED_DATE
 
 
 def test_migrate_idempotent_verify_and_rollback(env):
     seed_purchase_order(env, unit_price=10.0)
     seed_shipment_line(env, planned_date=PLANNED_DATE, shipped_at=None)
 
-    assert v412.migrate(env.db_path) is True
-    assert v412.verify(env.db_path) is True
+    if getattr(env, 'is_pg_shim', False):
+        assert v412.migrate_conn(env) is True
+        env.commit()
+        assert v412.verify_conn(env) is True
 
-    assert v412.rollback(env.db_path) is True
-    assert _ledger(env)['posting_date'] is None
-    assert v412.verify(env.db_path) is False
+        assert v412.rollback_conn(env) is True
+        env.commit()
+        assert _ledger(env)['posting_date'] is None
+        assert v412.verify_conn(env) is False
 
-    assert v412.migrate(env.db_path) is True
-    assert _ledger(env)['posting_date'] == PLANNED_DATE
+        assert v412.migrate_conn(env) is True
+        env.commit()
+    else:
+        assert v412.migrate(env.db_path) is True
+        assert v412.verify(env.db_path) is True
+
+        assert v412.rollback(env.db_path) is True
+        assert _ledger(env)['posting_date'] is None
+        assert v412.verify(env.db_path) is False
+
+        assert v412.migrate(env.db_path) is True
+    assert str(_ledger(env)['posting_date']) == PLANNED_DATE

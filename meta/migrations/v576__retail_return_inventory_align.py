@@ -18,6 +18,8 @@
 import sqlite3
 from pathlib import Path
 
+from meta.migrations._migration_schema import has_table, table_columns, view_sql
+
 MIGRATION_NAME = 'v576__retail_return_inventory_align'
 
 VIEW_RECEIPTS = 'receipts'
@@ -180,17 +182,13 @@ LEFT JOIN store_profiles sp
 
 def _column_names(conn, table):
     try:
-        return [row[1] for row in conn.execute(
-            'PRAGMA table_info("%s")' % table).fetchall()]
-    except sqlite3.Error:
+        return table_columns(conn, table)
+    except Exception:  # noqa: BLE001
         return []
 
 
 def _has_table(conn, table):
-    row = conn.execute(
-        "SELECT 1 FROM sqlite_master WHERE type IN ('table', 'view') "
-        "AND name = ?", (table,)).fetchone()
-    return row is not None
+    return has_table(conn, table)
 
 
 def migrate_conn(conn):
@@ -233,36 +231,37 @@ def migrate(db_path, skip_backup=False):
         conn.close()
 
 
+def verify_conn(conn):
+    problems = []
+    for table, columns in REQUIRED_COLUMNS.items():
+        if not _has_table(conn, table):
+            problems.append('缺表 %s' % table)
+            continue
+        existing = set(_column_names(conn, table))
+        missing = [c for c in columns if c not in existing]
+        if missing:
+            problems.append('%s 缺列 %s' % (table, ','.join(missing)))
+    for view in (VIEW_RECEIPTS, VIEW_RECEIPT_LINES, VIEW_RETURNABLE):
+        sql = view_sql(conn, view)
+        if not sql:
+            problems.append('缺视图 %s' % view)
+            continue
+        if view in (VIEW_RECEIPTS, VIEW_RECEIPT_LINES) and 'retail_return' not in sql:
+            problems.append('视图 %s 未纳入 retail_return' % view)
+        if view == VIEW_RETURNABLE and 'price_adjust_window_ok' not in sql:
+            problems.append('视图 %s 缺 price_adjust_window_ok' % view)
+    if problems:
+        print('[v576] 校验失败: %s' % '; '.join(problems))
+        return False
+    return True
+
+
 def verify(db_path):
     path = Path(db_path)
     if not path.exists():
         return False
     conn = sqlite3.connect(str(path), timeout=60)
     try:
-        problems = []
-        for table, columns in REQUIRED_COLUMNS.items():
-            if not _has_table(conn, table):
-                problems.append('缺表 %s' % table)
-                continue
-            existing = set(_column_names(conn, table))
-            missing = [c for c in columns if c not in existing]
-            if missing:
-                problems.append('%s 缺列 %s' % (table, ','.join(missing)))
-        for view in (VIEW_RECEIPTS, VIEW_RECEIPT_LINES, VIEW_RETURNABLE):
-            row = conn.execute(
-                "SELECT sql FROM sqlite_master WHERE type='view' AND name=?",
-                (view,)).fetchone()
-            if not row:
-                problems.append('缺视图 %s' % view)
-                continue
-            sql = row[0] or ''
-            if view in (VIEW_RECEIPTS, VIEW_RECEIPT_LINES) and 'retail_return' not in sql:
-                problems.append('视图 %s 未纳入 retail_return' % view)
-            if view == VIEW_RETURNABLE and 'price_adjust_window_ok' not in sql:
-                problems.append('视图 %s 缺 price_adjust_window_ok' % view)
-        if problems:
-            print('[v576] 校验失败: %s' % '; '.join(problems))
-            return False
-        return True
+        return verify_conn(conn)
     finally:
         conn.close()

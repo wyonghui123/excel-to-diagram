@@ -117,13 +117,19 @@ def _drop_column(conn) -> None:
         conn.execute('ALTER TABLE alert_events DROP COLUMN legacy_task_id')
 
 
-def migrate_conn(conn) -> Dict[str, Any]:
-    """在已打开连接上执行（内存库 / PG shim / 测试用；事务由调用方控制）。"""
+def migrate_conn(conn, db_path=None) -> Dict[str, Any]:
+    """在已打开连接上执行（内存库 / PG shim / 测试用；事务由调用方控制）。
+
+    db_path 仅用于定位回链快照归档目录（与连接后端无关）。
+    """
     if not has_table(conn, 'alert_events'):
         return {'skipped': True, 'links': 0}
     if 'legacy_task_id' not in table_columns(conn, 'alert_events'):
         return {'skipped': True, 'links': 0}
     links = _collect_links(conn)
+    if db_path is not None and links:
+        target = _write_archive(db_path, links)
+        print('[v697] 回链快照已导出: %s (%d 行)' % (target, len(links)))
     _drop_column(conn)
     return {'skipped': False, 'links': len(links)}
 
@@ -142,21 +148,34 @@ def migrate(db_path, skip_backup: bool = False) -> bool:
         if 'legacy_task_id' not in table_columns(conn, 'alert_events'):
             print('[v697] [SKIP] legacy_task_id 已不存在')
             return True
-        links = _collect_links(conn)
-        if links:
-            target = _write_archive(path, links)
-            print('[v697] 回链快照已导出: %s (%d 行)' % (target, len(links)))
         conn.execute('BEGIN IMMEDIATE')
-        _drop_column(conn)
+        result = migrate_conn(conn, db_path=path)
         conn.commit()
         print('[v697] 已删除 alert_events.legacy_task_id（快照 %d 行）'
-              % len(links))
+              % result['links'])
         return True
     except Exception:
         conn.rollback()
         raise
     finally:
         conn.close()
+
+
+def rollback_conn(conn, db_path=None) -> bool:
+    if not has_table(conn, 'alert_events'):
+        return True
+    if 'legacy_task_id' not in table_columns(conn, 'alert_events'):
+        conn.execute(
+            'ALTER TABLE alert_events ADD COLUMN legacy_task_id VARCHAR(200)')
+    links = _read_archive(db_path) if db_path is not None else []
+    for link in links:
+        conn.execute(
+            'UPDATE alert_events SET legacy_task_id = ? '
+            'WHERE alert_key = ? AND tenant_id = ?',
+            (link.get('legacy_task_id'), link.get('alert_key'),
+             link.get('tenant_id')))
+    print('[v697 rollback] 回链列已恢复（快照回填 %d 行）' % len(links))
+    return True
 
 
 def rollback(db_path) -> bool:
@@ -167,24 +186,9 @@ def rollback(db_path) -> bool:
     _bootstrap()
     conn = sqlite3.connect(str(path), timeout=60)
     try:
-        if not has_table(conn, 'alert_events'):
-            return True
-        if 'legacy_task_id' not in table_columns(conn, 'alert_events'):
-            conn.execute('BEGIN IMMEDIATE')
-            conn.execute(
-                'ALTER TABLE alert_events ADD COLUMN legacy_task_id VARCHAR(200)')
-            conn.commit()
-        links = _read_archive(path)
-        if links:
-            conn.execute('BEGIN IMMEDIATE')
-            for link in links:
-                conn.execute(
-                    'UPDATE alert_events SET legacy_task_id = ? '
-                    'WHERE alert_key = ? AND tenant_id = ?',
-                    (link.get('legacy_task_id'), link.get('alert_key'),
-                     link.get('tenant_id')))
-            conn.commit()
-        print('[v697 rollback] 回链列已恢复（快照回填 %d 行）' % len(links))
+        conn.execute('BEGIN IMMEDIATE')
+        rollback_conn(conn, db_path=path)
+        conn.commit()
         return True
     except Exception:
         conn.rollback()

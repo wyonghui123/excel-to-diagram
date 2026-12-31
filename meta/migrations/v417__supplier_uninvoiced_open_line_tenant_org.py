@@ -74,9 +74,12 @@ SELECT
         WHEN l.basis = 'po' THEN 'ordered_unreceived'
         ELSE 'uninvoiced_receipt'
     END                                           AS bucket,
-    CAST(MAX(0, julianday(date('now', 'localtime'))
-                - julianday(COALESCE(l.posting_date, l.promised_date)))
-         AS INTEGER)                              AS aging_days,
+    CASE
+        WHEN COALESCE(l.posting_date, l.promised_date) IS NULL THEN NULL
+        ELSE CAST(MAX(0, julianday(date('now', 'localtime'))
+                          - julianday(COALESCE(l.posting_date, l.promised_date)))
+                  AS INTEGER)
+    END                                           AS aging_days,
     CASE
         WHEN COALESCE(l.posting_date, l.promised_date) IS NULL
             THEN 'UNASSIGNED'
@@ -135,14 +138,19 @@ def _view_exists(conn, view):
     return row is not None
 
 
+def migrate_conn(conn) -> bool:
+    conn.execute('DROP VIEW IF EXISTS %s' % VIEW)
+    conn.execute(VIEW_DDL)
+    print('[v417] CREATE VIEW: %s（tenant_id 取源单据真实租户）' % VIEW)
+    return True
+
+
 def migrate(db_path: Path, skip_backup: bool = False) -> bool:
     db_path = Path(db_path)
     print('[v417] 开始: 重定义分析口径视图 %s（org_id / tenant_id 分离）' % VIEW)
     conn = _connect(db_path)
     try:
-        conn.execute('DROP VIEW IF EXISTS %s' % VIEW)
-        conn.execute(VIEW_DDL)
-        print('[v417] CREATE VIEW: %s（tenant_id 取源单据真实租户）' % VIEW)
+        migrate_conn(conn)
         conn.commit()
         return True
     except Exception:
@@ -152,40 +160,43 @@ def migrate(db_path: Path, skip_backup: bool = False) -> bool:
         conn.close()
 
 
+def verify_conn(conn) -> bool:
+    from meta.migrations._migration_schema import has_view, table_columns
+    problems = []
+    if not has_view(conn, VIEW):
+        problems.append('缺少视图 %s' % VIEW)
+        return _report(problems)
+    columns = tuple(table_columns(conn, VIEW))
+    if columns != EXPECTED_COLUMNS:
+        problems.append('列清单不符: %s' % ', '.join(columns))
+        # 列结构不符（如已回滚到 v416）时不再继续做列级校验
+        return _report(problems)
+    if has_view(conn, LEDGER_VIEW):
+        zero_rows = conn.execute(
+            'SELECT COUNT(*) FROM %s WHERE ABS(open_qty) <= ?'
+            % VIEW, [ZERO_EPS]).fetchone()[0]
+        if zero_rows:
+            problems.append('零余量行未过滤: %s 行' % zero_rows)
+        null_tenant = conn.execute(
+            'SELECT COUNT(*) FROM %s WHERE tenant_id IS NULL'
+            % VIEW).fetchone()[0]
+        if null_tenant:
+            problems.append('tenant_id 未能从源单据解析: %s 行' % null_tenant)
+        null_org = conn.execute(
+            'SELECT COUNT(*) FROM %s WHERE org_id IS NULL'
+            % VIEW).fetchone()[0]
+        if null_org:
+            problems.append('org_id 为空: %s 行' % null_org)
+    return _report(problems)
+
+
 def verify(db_path: Path) -> bool:
     db_path = Path(db_path)
-    problems = []
     conn = _connect(db_path)
     try:
-        if not _view_exists(conn, VIEW):
-            problems.append('缺少视图 %s' % VIEW)
-            return _report(problems)
-        columns = tuple(row[1] for row in
-                        conn.execute('PRAGMA table_info(%s)' % VIEW))
-        if columns != EXPECTED_COLUMNS:
-            problems.append('列清单不符: %s' % ', '.join(columns))
-            # 列结构不符（如已回滚到 v416）时不再继续做列级校验
-            return _report(problems)
-        if _view_exists(conn, LEDGER_VIEW):
-            zero_rows = conn.execute(
-                'SELECT COUNT(*) FROM %s WHERE ABS(open_qty) <= ?'
-                % VIEW, [ZERO_EPS]).fetchone()[0]
-            if zero_rows:
-                problems.append('零余量行未过滤: %s 行' % zero_rows)
-            null_tenant = conn.execute(
-                'SELECT COUNT(*) FROM %s WHERE tenant_id IS NULL'
-                % VIEW).fetchone()[0]
-            if null_tenant:
-                problems.append('tenant_id 未能从源单据解析: %s 行' % null_tenant)
-            null_org = conn.execute(
-                'SELECT COUNT(*) FROM %s WHERE org_id IS NULL'
-                % VIEW).fetchone()[0]
-            if null_org:
-                problems.append('org_id 为空: %s 行' % null_org)
+        return verify_conn(conn)
     finally:
         conn.close()
-
-    return _report(problems)
 
 
 def _report(problems) -> bool:
@@ -197,18 +208,22 @@ def _report(problems) -> bool:
     return True
 
 
-def rollback(db_path: Path) -> bool:
-    """回滚到 v416 定义（tenant_id 恢复为组织口径）。"""
+def rollback_conn(conn) -> bool:
     from meta.migrations.v416__supplier_uninvoiced_open_line import (
         VIEW_DDL as PREV_VIEW_DDL,
     )
+    conn.execute('DROP VIEW IF EXISTS %s' % VIEW)
+    conn.execute(PREV_VIEW_DDL)
+    return True
 
+
+def rollback(db_path: Path) -> bool:
+    """回滚到 v416 定义（tenant_id 恢复为组织口径）。"""
     db_path = Path(db_path)
     print('[v417] 回滚: 恢复 v416 定义 %s' % VIEW)
     conn = _connect(db_path)
     try:
-        conn.execute('DROP VIEW IF EXISTS %s' % VIEW)
-        conn.execute(PREV_VIEW_DDL)
+        rollback_conn(conn)
         conn.commit()
         return True
     except Exception:

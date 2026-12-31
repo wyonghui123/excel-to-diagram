@@ -36,6 +36,14 @@
 import sqlite3
 from pathlib import Path
 
+from meta.migrations._migration_schema import (
+    has_table,
+    has_view,
+    index_names,
+    table_columns,
+    trigger_names,
+)
+
 MIGRATION_NAME = 'v575__retail_returns'
 
 TENANT_ID = 1
@@ -474,25 +482,19 @@ _BINDING_TABLES = ('role_permissions', 'permission_set_permissions')
 
 
 def _has_table(conn, name):
-    return bool(conn.execute(
-        "SELECT 1 FROM sqlite_master WHERE type='table' AND name=?",
-        (name,)).fetchone())
+    return has_table(conn, name)
 
 
 def _has_view(conn, name):
-    return bool(conn.execute(
-        "SELECT 1 FROM sqlite_master WHERE type='view' AND name=?",
-        (name,)).fetchone())
+    return has_view(conn, name)
 
 
 def _column_names(conn, table):
-    return [row[1] for row in conn.execute(
-        'PRAGMA table_info("{0}")'.format(table)).fetchall()]
+    return table_columns(conn, table)
 
 
 def _index_names(conn, table):
-    return [row[1] for row in conn.execute(
-        'PRAGMA index_list("{0}")'.format(table)).fetchall()]
+    return index_names(conn, table)
 
 
 def _do_tables(conn):
@@ -537,6 +539,8 @@ def _do_alter_payments(conn):
     for sql in PAYMENT_INDEX_SQLS:
         conn.execute(sql)
     for sql in TRIGGER_SQLS:
+        if getattr(conn, 'is_pg_shim', False):
+            sql = sql.replace('IF NOT EXISTS ', '', 1)
         conn.execute(sql)
 
 
@@ -684,84 +688,178 @@ def migrate(db_path, skip_backup=False):
         conn.close()
 
 
+def verify_conn(conn):
+    problems = []
+    for table, columns in REQUIRED_COLUMNS.items():
+        if not _has_table(conn, table):
+            problems.append('缺表 %s' % table)
+            continue
+        existing = set(_column_names(conn, table))
+        missing = [c for c in columns if c not in existing]
+        if missing:
+            problems.append('%s 缺列: %s' % (table, ', '.join(missing)))
+        indexes = set(_index_names(conn, table))
+        missing_indexes = [name for name in REQUIRED_INDEXES.get(table, ())
+                           if name not in indexes]
+        if missing_indexes:
+            problems.append('%s 缺索引: %s'
+                            % (table, ', '.join(missing_indexes)))
+    # ALTER 三表
+    if _has_table(conn, 'retail_payments'):
+        cols = set(_column_names(conn, 'retail_payments'))
+        if 'retail_return_id' not in cols:
+            problems.append('retail_payments 缺列 retail_return_id')
+        if 'ix_retail_payment_retail_return' not in set(
+                _index_names(conn, 'retail_payments')):
+            problems.append('retail_payments 缺索引 ix_retail_payment_retail_return')
+    else:
+        problems.append('缺表 retail_payments')
+    if _has_table(conn, 'items'):
+        if 'is_returnable' not in set(_column_names(conn, 'items')):
+            problems.append('items 缺列 is_returnable')
+    else:
+        problems.append('缺表 items')
+    if _has_table(conn, 'store_profiles'):
+        cols = set(_column_names(conn, 'store_profiles'))
+        for col in ('return_window_days', 'price_adjust_window_days'):
+            if col not in cols:
+                problems.append('store_profiles 缺列 %s' % col)
+    else:
+        problems.append('缺表 store_profiles')
+    existing_triggers = set(trigger_names(conn))
+    for name in TRIGGER_NAMES:
+        if name not in existing_triggers:
+            problems.append('缺触发器 %s' % name)
+    for name in (VIEW_RETURNABLE, VIEW_PAYMENT_SUMMARY, VIEW_DAY_CLOSE_DETAIL):
+        if not _has_view(conn, name):
+            problems.append('缺视图 %s' % name)
+    if _has_table(conn, ENUM_TYPE_TABLE):
+        for enum_type_id, _, _, values in NEW_ENUMS:
+            codes = {row[0] for row in conn.execute(
+                'SELECT code FROM %s WHERE enum_type_id=?' % ENUM_VALUE_TABLE,
+                (enum_type_id,)).fetchall()}
+            expected = {value[0] for value in values}
+            if codes != expected:
+                problems.append('枚举 %s 值集漂移' % enum_type_id)
+    if _has_table(conn, PERMISSION_TABLE):
+        for code, _, _ in PERMISSION_SEED:
+            if not conn.execute('SELECT 1 FROM %s WHERE code=?'
+                                % PERMISSION_TABLE, (code,)).fetchone():
+                problems.append('缺权限码: %s' % code)
+    if _has_table(conn, PARAM_TABLE):
+        for code, _, _, _, _, _ in PARAMS:
+            if not conn.execute(
+                    'SELECT 1 FROM %s WHERE tenant_id=? AND code=?'
+                    % PARAM_TABLE, (TENANT_ID, code)).fetchone():
+                problems.append('缺控制参数: %s' % code)
+    if problems:
+        print('[v575 verify] FAIL: ' + '；'.join(problems))
+        return False
+    print('[v575 verify] OK: 2 张新表 / 3 表 ALTER / 2 触发器 / 4 枚举 / 8 权限码 / '
+          '4 参数 / 2 视图')
+    return True
+
+
 def verify(db_path):
     path = Path(db_path)
     if not path.exists():
         return False
     conn = sqlite3.connect(str(path), timeout=60)
     try:
-        problems = []
-        for table, columns in REQUIRED_COLUMNS.items():
-            if not _has_table(conn, table):
-                problems.append('缺表 %s' % table)
-                continue
-            existing = set(_column_names(conn, table))
-            missing = [c for c in columns if c not in existing]
-            if missing:
-                problems.append('%s 缺列: %s' % (table, ', '.join(missing)))
-            indexes = set(_index_names(conn, table))
-            missing_indexes = [name for name in REQUIRED_INDEXES.get(table, ())
-                               if name not in indexes]
-            if missing_indexes:
-                problems.append('%s 缺索引: %s'
-                                % (table, ', '.join(missing_indexes)))
-        # ALTER 三表
-        if _has_table(conn, 'retail_payments'):
-            cols = set(_column_names(conn, 'retail_payments'))
-            if 'retail_return_id' not in cols:
-                problems.append('retail_payments 缺列 retail_return_id')
-            if 'ix_retail_payment_retail_return' not in set(
-                    _index_names(conn, 'retail_payments')):
-                problems.append('retail_payments 缺索引 ix_retail_payment_retail_return')
-        else:
-            problems.append('缺表 retail_payments')
-        if _has_table(conn, 'items'):
-            if 'is_returnable' not in set(_column_names(conn, 'items')):
-                problems.append('items 缺列 is_returnable')
-        else:
-            problems.append('缺表 items')
-        if _has_table(conn, 'store_profiles'):
-            cols = set(_column_names(conn, 'store_profiles'))
-            for col in ('return_window_days', 'price_adjust_window_days'):
-                if col not in cols:
-                    problems.append('store_profiles 缺列 %s' % col)
-        else:
-            problems.append('缺表 store_profiles')
-        for name in TRIGGER_NAMES:
-            if not conn.execute(
-                    "SELECT 1 FROM sqlite_master WHERE type='trigger' AND name=?",
-                    (name,)).fetchone():
-                problems.append('缺触发器 %s' % name)
-        for name in (VIEW_RETURNABLE, VIEW_PAYMENT_SUMMARY, VIEW_DAY_CLOSE_DETAIL):
-            if not _has_view(conn, name):
-                problems.append('缺视图 %s' % name)
-        if _has_table(conn, ENUM_TYPE_TABLE):
-            for enum_type_id, _, _, values in NEW_ENUMS:
-                codes = {row[0] for row in conn.execute(
-                    'SELECT code FROM %s WHERE enum_type_id=?' % ENUM_VALUE_TABLE,
-                    (enum_type_id,)).fetchall()}
-                expected = {value[0] for value in values}
-                if codes != expected:
-                    problems.append('枚举 %s 值集漂移' % enum_type_id)
-        if _has_table(conn, PERMISSION_TABLE):
-            for code, _, _ in PERMISSION_SEED:
-                if not conn.execute('SELECT 1 FROM %s WHERE code=?'
-                                    % PERMISSION_TABLE, (code,)).fetchone():
-                    problems.append('缺权限码: %s' % code)
-        if _has_table(conn, PARAM_TABLE):
-            for code, _, _, _, _, _ in PARAMS:
-                if not conn.execute(
-                        'SELECT 1 FROM %s WHERE tenant_id=? AND code=?'
-                        % PARAM_TABLE, (TENANT_ID, code)).fetchone():
-                    problems.append('缺控制参数: %s' % code)
-        if problems:
-            print('[v575 verify] FAIL: ' + '；'.join(problems))
-            return False
-        print('[v575 verify] OK: 2 张新表 / 3 表 ALTER / 2 触发器 / 4 枚举 / 8 权限码 / '
-              '4 参数 / 2 视图')
-        return True
+        return verify_conn(conn)
     finally:
         conn.close()
+
+
+def rollback_conn(conn):
+    for name in (VIEW_PAYMENT_SUMMARY, VIEW_RETURNABLE,
+                 VIEW_DAY_CLOSE_DETAIL):
+        conn.execute('DROP VIEW IF EXISTS %s' % name)
+    for name in TRIGGER_NAMES:
+        if getattr(conn, 'is_pg_shim', False):
+            conn.execute(
+                'DROP TRIGGER IF EXISTS %s ON retail_payments' % name)
+        else:
+            conn.execute('DROP TRIGGER IF EXISTS %s' % name)
+    if _has_table(conn, 'retail_payments') and \
+            'retail_return_id' in _column_names(conn, 'retail_payments'):
+        # 回滚前清掉 R5 out 行（transaction_id 为空 / 挂退货单）
+        conn.execute(
+            "DELETE FROM retail_payments "
+            "WHERE transaction_id IS NULL OR retail_return_id IS NOT NULL")
+        copy_cols = [c for c in (
+            'created_at', 'created_by', 'updated_by', 'id', 'transaction_id',
+            'line_no', 'direction', 'tender_type', 'amount', 'external_ref',
+            'status', 'authorized_at', 'captured_at', 'original_payment_id',
+            'tenant_id', 'uid',
+        ) if c in _column_names(conn, 'retail_payments')]
+        _rebuild_table(conn, 'retail_payments', PAYMENTS_ROLLBACK_SQL,
+                       copy_cols)
+        for sql in PAYMENT_INDEX_SQLS:
+            if 'retail_return_id' in sql:
+                continue
+            conn.execute(sql)
+    for table in (TABLE_LINE, TABLE_HEAD):
+        conn.execute('DROP TABLE IF EXISTS %s' % table)
+    for table, column in (('items', 'is_returnable'),
+                          ('store_profiles', 'return_window_days'),
+                          ('store_profiles', 'price_adjust_window_days')):
+        if _has_table(conn, table) and column in _column_names(conn, table):
+            try:
+                conn.execute('ALTER TABLE %s DROP COLUMN %s'
+                             % (table, column))
+            except Exception:
+                pass
+    if _has_table(conn, ENUM_VALUE_TABLE):
+        for enum_type_id, _, _, _ in NEW_ENUMS:
+            conn.execute('DELETE FROM %s WHERE enum_type_id=?'
+                         % ENUM_VALUE_TABLE, (enum_type_id,))
+    if _has_table(conn, ENUM_TYPE_TABLE):
+        for enum_type_id, _, _, _ in NEW_ENUMS:
+            conn.execute('DELETE FROM %s WHERE id=?'
+                         % ENUM_TYPE_TABLE, (enum_type_id,))
+    if _has_table(conn, PERMISSION_TABLE):
+        for code, _, _ in PERMISSION_SEED:
+            row = conn.execute('SELECT id FROM %s WHERE code=?'
+                               % PERMISSION_TABLE, (code,)).fetchone()
+            if not row:
+                continue
+            bound = False
+            for table in _BINDING_TABLES:
+                if not _has_table(conn, table):
+                    continue
+                if conn.execute('SELECT 1 FROM %s WHERE permission_id=? '
+                                'LIMIT 1' % table, (row[0],)).fetchone():
+                    bound = True
+                    break
+            if bound:
+                print('  - [KEEP] %s 已有角色绑定，保留' % code)
+                continue
+            conn.execute('DELETE FROM %s WHERE id=?' % PERMISSION_TABLE,
+                         (row[0],))
+    if _has_table(conn, PARAM_TABLE):
+        for code, _, _, _, _, _ in PARAMS:
+            row = conn.execute(
+                'SELECT id FROM %s WHERE tenant_id=? AND code=?'
+                % PARAM_TABLE, (TENANT_ID, code)).fetchone()
+            if not row:
+                continue
+            if _has_table(conn, PARAM_VALUE_TABLE):
+                conn.execute(
+                    'DELETE FROM %s WHERE control_parameter_id=?'
+                    % PARAM_VALUE_TABLE, (row[0],))
+            conn.execute('DELETE FROM %s WHERE id=?' % PARAM_TABLE,
+                         (row[0],))
+    # 还原 R6 日结下钻视图（v570 形态）
+    try:
+        from meta.migrations import v570__retail_day_close as _v570
+
+        conn.execute('CREATE VIEW IF NOT EXISTS %s AS\n%s'
+                     % (VIEW_DAY_CLOSE_DETAIL, _v570.VIEW_DETAIL_SQL))
+    except Exception:  # noqa: BLE001 - 还原失败不阻塞回滚
+        pass
+    print('[v575 rollback] 完成')
+    return True
 
 
 def rollback(db_path):
@@ -772,90 +870,8 @@ def rollback(db_path):
     conn = sqlite3.connect(str(path), timeout=60)
     try:
         conn.execute('BEGIN IMMEDIATE')
-        for name in (VIEW_PAYMENT_SUMMARY, VIEW_RETURNABLE,
-                     VIEW_DAY_CLOSE_DETAIL):
-            conn.execute('DROP VIEW IF EXISTS %s' % name)
-        for name in TRIGGER_NAMES:
-            conn.execute('DROP TRIGGER IF EXISTS %s' % name)
-        if _has_table(conn, 'retail_payments') and \
-                'retail_return_id' in _column_names(conn, 'retail_payments'):
-            # 回滚前清掉 R5 out 行（transaction_id 为空 / 挂退货单）
-            conn.execute(
-                "DELETE FROM retail_payments "
-                "WHERE transaction_id IS NULL OR retail_return_id IS NOT NULL")
-            copy_cols = [c for c in (
-                'created_at', 'created_by', 'updated_by', 'id', 'transaction_id',
-                'line_no', 'direction', 'tender_type', 'amount', 'external_ref',
-                'status', 'authorized_at', 'captured_at', 'original_payment_id',
-                'tenant_id', 'uid',
-            ) if c in _column_names(conn, 'retail_payments')]
-            _rebuild_table(conn, 'retail_payments', PAYMENTS_ROLLBACK_SQL,
-                           copy_cols)
-            for sql in PAYMENT_INDEX_SQLS:
-                if 'retail_return_id' in sql:
-                    continue
-                conn.execute(sql)
-        for table in (TABLE_LINE, TABLE_HEAD):
-            conn.execute('DROP TABLE IF EXISTS %s' % table)
-        for table, column in (('items', 'is_returnable'),
-                              ('store_profiles', 'return_window_days'),
-                              ('store_profiles', 'price_adjust_window_days')):
-            if _has_table(conn, table) and column in _column_names(conn, table):
-                try:
-                    conn.execute('ALTER TABLE %s DROP COLUMN %s'
-                                 % (table, column))
-                except sqlite3.OperationalError:
-                    pass
-        if _has_table(conn, ENUM_VALUE_TABLE):
-            for enum_type_id, _, _, _ in NEW_ENUMS:
-                conn.execute('DELETE FROM %s WHERE enum_type_id=?'
-                             % ENUM_VALUE_TABLE, (enum_type_id,))
-        if _has_table(conn, ENUM_TYPE_TABLE):
-            for enum_type_id, _, _, _ in NEW_ENUMS:
-                conn.execute('DELETE FROM %s WHERE id=?'
-                             % ENUM_TYPE_TABLE, (enum_type_id,))
-        if _has_table(conn, PERMISSION_TABLE):
-            for code, _, _ in PERMISSION_SEED:
-                row = conn.execute('SELECT id FROM %s WHERE code=?'
-                                   % PERMISSION_TABLE, (code,)).fetchone()
-                if not row:
-                    continue
-                bound = False
-                for table in _BINDING_TABLES:
-                    if not _has_table(conn, table):
-                        continue
-                    if conn.execute('SELECT 1 FROM %s WHERE permission_id=? '
-                                    'LIMIT 1' % table, (row[0],)).fetchone():
-                        bound = True
-                        break
-                if bound:
-                    print('  - [KEEP] %s 已有角色绑定，保留' % code)
-                    continue
-                conn.execute('DELETE FROM %s WHERE id=?' % PERMISSION_TABLE,
-                             (row[0],))
-        if _has_table(conn, PARAM_TABLE):
-            for code, _, _, _, _, _ in PARAMS:
-                row = conn.execute(
-                    'SELECT id FROM %s WHERE tenant_id=? AND code=?'
-                    % PARAM_TABLE, (TENANT_ID, code)).fetchone()
-                if not row:
-                    continue
-                if _has_table(conn, PARAM_VALUE_TABLE):
-                    conn.execute(
-                        'DELETE FROM %s WHERE control_parameter_id=?'
-                        % PARAM_VALUE_TABLE, (row[0],))
-                conn.execute('DELETE FROM %s WHERE id=?' % PARAM_TABLE,
-                             (row[0],))
-        # 还原 R6 日结下钻视图（v570 形态）
-        try:
-            from meta.migrations import v570__retail_day_close as _v570
-
-            conn.execute('CREATE VIEW IF NOT EXISTS %s AS\n%s'
-                         % (VIEW_DAY_CLOSE_DETAIL, _v570.VIEW_DETAIL_SQL))
-        except Exception:  # noqa: BLE001 - 还原失败不阻塞回滚
-            pass
+        rollback_conn(conn)
         conn.commit()
-        print('[v575 rollback] 完成')
         return True
     except Exception:
         conn.rollback()

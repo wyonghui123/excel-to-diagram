@@ -30,6 +30,13 @@ import re
 import sqlite3
 from pathlib import Path
 
+from meta.migrations._migration_schema import (
+    check_in_values,
+    has_table,
+    table_columns,
+    table_sql,
+)
+
 MIGRATION_NAME = 'v528__hcm_piece_rate_rule'
 
 ENUM_TYPE_TABLE = 'enum_types'
@@ -122,19 +129,15 @@ _PRICE_ORIGIN_CHECK_RE = re.compile(
 
 
 def _has_table(conn, name):
-    return bool(conn.execute(
-        "SELECT 1 FROM sqlite_master WHERE type='table' AND name=?", (name,)).fetchone())
+    return has_table(conn, name)
 
 
 def _table_sql(conn, table):
-    row = conn.execute(
-        "SELECT sql FROM sqlite_master WHERE type='table' AND name=?", (table,)).fetchone()
-    return row[0] if row and row[0] else None
+    return table_sql(conn, table) or None
 
 
 def _column_names(conn, table):
-    return [row[1] for row in conn.execute(
-        'PRAGMA table_info("{0}")'.format(table)).fetchall()]
+    return table_columns(conn, table)
 
 
 def _add_record_columns(conn):
@@ -201,6 +204,13 @@ def _do_tables(conn):
     print('  + CREATE TABLE piece_rate_rules / piece_rate_rule_tiers（含索引）')
 
 
+def migrate_conn(conn):
+    _do_tables(conn)
+    _add_record_columns(conn)
+    _do_enums(conn)
+    return True
+
+
 def migrate(db_path, skip_backup=False):
     # skip_backup: MigrationRunner 已统一备份，迁移内部不再重复备份
     path = Path(db_path)
@@ -211,9 +221,7 @@ def migrate(db_path, skip_backup=False):
     try:
         print('[v528] 开始: 计件单价规则表 + 记录单价快照列')
         conn.execute('BEGIN IMMEDIATE')
-        _do_tables(conn)
-        _add_record_columns(conn)
-        _do_enums(conn)
+        migrate_conn(conn)
         conn.commit()
         print('[v528] 迁移提交完成')
         return True
@@ -225,13 +233,37 @@ def migrate(db_path, skip_backup=False):
 
 
 def _price_origin_values(conn):
-    sql = _table_sql(conn, RECORD_TABLE)
-    if not sql:
+    if not _has_table(conn, RECORD_TABLE):
         return None
-    match = _PRICE_ORIGIN_CHECK_RE.search(sql)
-    if not match:
-        return []
-    return [item.strip().strip("'\"") for item in match.group(1).split(',')]
+    return check_in_values(conn, RECORD_TABLE, 'price_origin') or []
+
+
+def verify_conn(conn):
+    problems = []
+    for table in ('piece_rate_rules', 'piece_rate_rule_tiers'):
+        if not _has_table(conn, table):
+            problems.append('表 %s 缺失' % table)
+    if _has_table(conn, RECORD_TABLE):
+        columns = set(_column_names(conn, RECORD_TABLE))
+        for column, _ddl in RECORD_COLUMNS:
+            if column not in columns:
+                problems.append('列 %s.%s 缺失' % (RECORD_TABLE, column))
+        values = _price_origin_values(conn)
+        if values is None:
+            problems.append('表 %s 缺失' % RECORD_TABLE)
+        elif set(values) != {'RULE', 'INPUT'}:
+            problems.append('price_origin CHECK 不符（实际 %s）' % values)
+    for enum_type_id, _name, values in NEW_ENUMS:
+        for code, _label, _en in values:
+            if not conn.execute(
+                    'SELECT 1 FROM %s WHERE enum_type_id=? AND code=?' % ENUM_VALUE_TABLE,
+                    (enum_type_id, code)).fetchone():
+                problems.append('%s.%s 缺失' % (enum_type_id, code))
+    if problems:
+        print('[v528 verify] FAIL: %s' % '; '.join(problems))
+        return False
+    print('[v528 verify] OK: 2 张规则表 + 4 个快照列 + %d 个枚举字典' % len(NEW_ENUMS))
+    return True
 
 
 def verify(db_path):
@@ -242,31 +274,7 @@ def verify(db_path):
         return False
     conn = sqlite3.connect(str(path), timeout=60)
     try:
-        problems = []
-        for table in ('piece_rate_rules', 'piece_rate_rule_tiers'):
-            if not _has_table(conn, table):
-                problems.append('表 %s 缺失' % table)
-        if _has_table(conn, RECORD_TABLE):
-            columns = set(_column_names(conn, RECORD_TABLE))
-            for column, _ddl in RECORD_COLUMNS:
-                if column not in columns:
-                    problems.append('列 %s.%s 缺失' % (RECORD_TABLE, column))
-            values = _price_origin_values(conn)
-            if values is None:
-                problems.append('表 %s 缺失' % RECORD_TABLE)
-            elif set(values) != {'RULE', 'INPUT'}:
-                problems.append('price_origin CHECK 不符（实际 %s）' % values)
-        for enum_type_id, _name, values in NEW_ENUMS:
-            for code, _label, _en in values:
-                if not conn.execute(
-                        'SELECT 1 FROM %s WHERE enum_type_id=? AND code=?' % ENUM_VALUE_TABLE,
-                        (enum_type_id, code)).fetchone():
-                    problems.append('%s.%s 缺失' % (enum_type_id, code))
-        if problems:
-            print('[v528 verify] FAIL: %s' % '; '.join(problems))
-            return False
-        print('[v528 verify] OK: 2 张规则表 + 4 个快照列 + %d 个枚举字典' % len(NEW_ENUMS))
-        return True
+        return verify_conn(conn)
     finally:
         conn.close()
 
@@ -301,6 +309,11 @@ def _rebuild_without_columns(conn, table, drop_columns):
     keep = [c for c in columns if c not in drop_columns]
     if len(keep) == len(columns):
         return False
+    if getattr(conn, 'is_pg_shim', False):
+        for column in drop_columns:
+            if column in columns:
+                conn.execute('ALTER TABLE "%s" DROP COLUMN "%s"' % (table, column))
+        return True
 
     header_pattern = re.compile(
         r'^(?P<header>\s*CREATE\s+TABLE\s+(?:IF\s+NOT\s+EXISTS\s+)?'
@@ -372,6 +385,25 @@ def _rebuild_without_columns(conn, table, drop_columns):
     return True
 
 
+def rollback_conn(conn):
+    for enum_type_id, _name, values in NEW_ENUMS:
+        for code, _label, _en in values:
+            conn.execute(
+                'DELETE FROM %s WHERE enum_type_id=? AND code=?' % ENUM_VALUE_TABLE,
+                (enum_type_id, code))
+        conn.execute('DELETE FROM %s WHERE id=?' % ENUM_TYPE_TABLE, (enum_type_id,))
+    if not getattr(conn, 'is_pg_shim', False):
+        conn.commit()
+
+    if _has_table(conn, RECORD_TABLE):
+        _rebuild_without_columns(
+            conn, RECORD_TABLE, [c for c, _ddl in RECORD_COLUMNS])
+
+    conn.execute('DROP TABLE IF EXISTS piece_rate_rule_tiers')
+    conn.execute('DROP TABLE IF EXISTS piece_rate_rules')
+    return True
+
+
 def rollback(db_path):
     """删除本次新增枚举 / 规则表 / 记录快照列（幂等）。"""
     path = Path(db_path)
@@ -381,21 +413,7 @@ def rollback(db_path):
     conn = sqlite3.connect(str(path), timeout=60)
     try:
         conn.execute('BEGIN IMMEDIATE')
-        for enum_type_id, _name, values in NEW_ENUMS:
-            for code, _label, _en in values:
-                conn.execute(
-                    'DELETE FROM %s WHERE enum_type_id=? AND code=?' % ENUM_VALUE_TABLE,
-                    (enum_type_id, code))
-            conn.execute('DELETE FROM %s WHERE id=?' % ENUM_TYPE_TABLE, (enum_type_id,))
-        conn.commit()
-
-        if _has_table(conn, RECORD_TABLE):
-            _rebuild_without_columns(
-                conn, RECORD_TABLE, [c for c, _ddl in RECORD_COLUMNS])
-
-        conn.execute('BEGIN IMMEDIATE')
-        conn.execute('DROP TABLE IF EXISTS piece_rate_rule_tiers')
-        conn.execute('DROP TABLE IF EXISTS piece_rate_rules')
+        rollback_conn(conn)
         conn.commit()
         print('[v528 rollback] 完成')
         return True

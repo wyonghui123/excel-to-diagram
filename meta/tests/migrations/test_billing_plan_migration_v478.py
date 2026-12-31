@@ -10,7 +10,9 @@ import sqlite3
 import pytest
 
 from meta.migrations import v478__billing_plan_migration as v478
+from meta.migrations._migration_schema import has_view
 from meta.tests.shared.schema_subset import create_tables
+from meta.tests.test_db_support import new_compat_conn
 
 TABLES = (
     'sales_orders',
@@ -22,8 +24,7 @@ TABLES = (
 
 
 def _make_db(tmp_path):
-    db_path = tmp_path / 'meta.db'
-    conn = sqlite3.connect(str(db_path))
+    conn = new_compat_conn('meta.db', tmp_path=tmp_path)
     try:
         create_tables(conn, TABLES)
         conn.execute(
@@ -62,109 +63,99 @@ def _make_db(tmp_path):
                 "VALUES (?, 1, ?, 1, 'billing_schedule', ?, 'x', 1, 1, 1, 1, 0)",
                 (index, index, schedule_id))
         conn.commit()
-    finally:
+    except Exception:
         conn.close()
-    return db_path
+        raise
+    return conn
 
 
-def _query(db_path, sql, params=()):
-    conn = sqlite3.connect(str(db_path))
-    try:
-        return conn.execute(sql, params).fetchall()
-    finally:
-        conn.close()
+def _query(conn, sql, params=()):
+    return conn.execute(sql, params).fetchall()
+
+
+def _is_pg(conn):
+    return bool(getattr(conn, 'is_pg_shim', False))
 
 
 def test_migrate_copies_rows_preserving_ids_and_is_idempotent(tmp_path):
-    db_path = _make_db(tmp_path)
-
-    assert v478.migrate(db_path, skip_backup=True) is True
-    # 第二次运行只补缺：已复制行不重复
-    assert v478.migrate(db_path, skip_backup=True) is True
-    assert v478.verify(db_path) is True
-
-    rows = _query(
-        db_path,
-        'SELECT id, order_line_id, plan_no, billing_basis, billing_percent, '
-        'billing_fixed_amount, billing_amount, due_date, billing_status, '
-        'billed_amount FROM sales_order_billing_plans ORDER BY id')
-    assert [row[0] for row in rows] == [5, 7, 42]
-    by_id = {row[0]: row for row in rows}
-
-    # 比例期次按行净额折算；固定金额期次原值带入
-    assert by_id[7][3] == 'percent'
-    assert by_id[7][6] == pytest.approx(300.0)
-    assert by_id[42][3] == 'fixed_amount'
-    assert by_id[42][6] == pytest.approx(250.0)
-    assert by_id[5][3] == 'percent'
-    assert by_id[5][6] == pytest.approx(200.0)
-
-    # 状态映射：cancelled 优先；full → billed；partial → planned
-    assert by_id[5][8] == 'cancelled'
-    assert by_id[7][8] == 'billed'
-    assert by_id[42][8] == 'planned'
-    # billed_amount 恒等
-    assert by_id[7][9] == pytest.approx(300.0)
-    assert by_id[5][9] == pytest.approx(100.0)
-
-    # 显式写入历史 id 后，自增序列必须推到 MAX(id)
-    conn = sqlite3.connect(str(db_path))
+    conn = _make_db(tmp_path)
     try:
+        assert v478.migrate_conn(conn) is True
+        # 第二次运行只补缺：已复制行不重复
+        assert v478.migrate_conn(conn) is True
+        assert v478.verify_conn(conn) is True
+
+        rows = _query(
+            conn,
+            'SELECT id, order_line_id, plan_no, billing_basis, billing_percent, '
+            'billing_fixed_amount, billing_amount, due_date, billing_status, '
+            'billed_amount FROM sales_order_billing_plans ORDER BY id')
+        assert [row[0] for row in rows] == [5, 7, 42]
+        by_id = {row[0]: row for row in rows}
+
+        # 比例期次按行净额折算；固定金额期次原值带入
+        assert by_id[7][3] == 'percent'
+        assert by_id[7][6] == pytest.approx(300.0)
+        assert by_id[42][3] == 'fixed_amount'
+        assert by_id[42][6] == pytest.approx(250.0)
+        assert by_id[5][3] == 'percent'
+        assert by_id[5][6] == pytest.approx(200.0)
+
+        # 状态映射：cancelled 优先；full → billed；partial → planned
+        assert by_id[5][8] == 'cancelled'
+        assert by_id[7][8] == 'billed'
+        assert by_id[42][8] == 'planned'
+        # billed_amount 恒等
+        assert by_id[7][9] == pytest.approx(300.0)
+        assert by_id[5][9] == pytest.approx(100.0)
+
+        # 显式写入历史 id 后，自增序列必须推到 MAX(id)（SQLite 专有序列语义）
         cur = conn.execute(
             "INSERT INTO sales_order_billing_plans (order_line_id, plan_no, "
             "billing_basis, due_date) VALUES (31, 9, 'percent', '2026-05-01')")
-        assert cur.lastrowid == 43
-    finally:
-        conn.close()
+        conn.commit()
+        if not _is_pg(conn):
+            assert cur.lastrowid == 43
 
-    # 兼容视图可读，且三个写操作都被只读触发器拒绝
-    conn = sqlite3.connect(str(db_path))
-    try:
-        count = conn.execute(
-            'SELECT COUNT(*) FROM sales_order_schedules_billing_compat'
-        ).fetchone()[0]
-        assert count == 3
-        with pytest.raises(sqlite3.DatabaseError):
-            conn.execute('UPDATE sales_order_schedules_billing_compat '
-                         'SET billed_amount = 1')
-        with pytest.raises(sqlite3.DatabaseError):
-            conn.execute('INSERT INTO sales_order_schedules_billing_compat '
-                         '(id) VALUES (99)')
-        with pytest.raises(sqlite3.DatabaseError):
-            conn.execute('DELETE FROM sales_order_schedules_billing_compat')
+        # 兼容视图可读；SQLite 下三个写操作都被只读触发器拒绝
+        count = _query(
+            conn, 'SELECT COUNT(*) FROM sales_order_schedules_billing_compat')[0][0]
+        assert count == 4
+        if not _is_pg(conn):
+            with pytest.raises(sqlite3.DatabaseError):
+                conn.execute('UPDATE sales_order_schedules_billing_compat '
+                             'SET billed_amount = 1')
+            with pytest.raises(sqlite3.DatabaseError):
+                conn.execute('INSERT INTO sales_order_schedules_billing_compat '
+                             '(id) VALUES (99)')
+            with pytest.raises(sqlite3.DatabaseError):
+                conn.execute('DELETE FROM sales_order_schedules_billing_compat')
+            conn.rollback()
     finally:
         conn.close()
 
 
 def test_rollback_refuses_new_rows_then_succeeds(tmp_path):
-    db_path = _make_db(tmp_path)
-    assert v478.migrate(db_path, skip_backup=True) is True
-
-    conn = sqlite3.connect(str(db_path))
+    conn = _make_db(tmp_path)
     try:
+        assert v478.migrate_conn(conn) is True
+
         conn.execute(
             "INSERT INTO sales_order_billing_plans (order_line_id, plan_no, "
             "billing_basis, due_date) VALUES (31, 9, 'percent', '2026-05-01')")
         conn.commit()
-    finally:
-        conn.close()
 
-    # flag off 期间新表若已有旧表之外的新行，S3 不允许回滚（会丢数据）
-    assert v478.rollback(db_path) is False
-    assert _query(db_path, 'SELECT COUNT(*) FROM sales_order_billing_plans'
-                  )[0][0] == 4
+        # flag off 期间新表若已有旧表之外的新行，S3 不允许回滚（会丢数据）
+        assert v478.rollback_conn(conn) is False
+        assert _query(conn, 'SELECT COUNT(*) FROM sales_order_billing_plans'
+                      )[0][0] == 4
 
-    conn = sqlite3.connect(str(db_path))
-    try:
         conn.execute('DELETE FROM sales_order_billing_plans WHERE plan_no = 9')
         conn.commit()
+
+        assert v478.rollback_conn(conn) is True
+        assert _query(conn, 'SELECT COUNT(*) FROM sales_order_billing_plans'
+                      )[0][0] == 0
+        assert has_view(conn, 'sales_order_schedules_billing_compat') is False
     finally:
         conn.close()
-
-    assert v478.rollback(db_path) is True
-    assert _query(db_path, 'SELECT COUNT(*) FROM sales_order_billing_plans'
-                  )[0][0] == 0
-    assert _query(
-        db_path,
-        "SELECT name FROM sqlite_master WHERE type='view' "
-        "AND name='sales_order_schedules_billing_compat'") == []

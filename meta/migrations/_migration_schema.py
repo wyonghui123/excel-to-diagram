@@ -168,7 +168,13 @@ def table_sql(conn, table: str) -> str:
 
 def has_view(conn, name: str) -> bool:
     if _is_pg(conn):
+        adapter = getattr(conn, '_adapter', None)
         try:
+            if adapter is not None:
+                row = adapter.execute(
+                    'SELECT 1 FROM information_schema.views '
+                    'WHERE table_name = %s', (name,)).fetchone()
+                return bool(row)
             return bool(conn.ds.query(
                 'SELECT 1 AS ok FROM information_schema.views '
                 "WHERE table_name = %s", (name,)))
@@ -180,12 +186,50 @@ def has_view(conn, name: str) -> bool:
 
 
 def view_sql(conn, name: str) -> str:
+    """返回视图定义 SQL 文本（PG 返回 information_schema 规范化定义）。"""
     if _is_pg(conn):
-        return ''
+        adapter = getattr(conn, '_adapter', None)
+        try:
+            if adapter is not None:
+                row = adapter.execute(
+                    'SELECT view_definition FROM information_schema.views '
+                    'WHERE table_name = %s AND table_schema = current_schema()',
+                    (name,)).fetchone()
+                return row[0] if row else ''
+            rows = conn.ds.query(
+                'SELECT view_definition FROM information_schema.views '
+                "WHERE table_name = %s AND table_schema = current_schema()",
+                (name,))
+            return rows[0]['view_definition'] if rows else ''
+        except Exception:  # noqa: BLE001
+            return ''
     row = conn.execute(
         "SELECT sql FROM sqlite_master WHERE type='view' AND name=?",
         (name,)).fetchone()
-    return str(row[0]) if row and row[0] else ''
+    return (row[0] if row else '') or ''
+
+
+def trigger_names(conn):
+    """返回当前库全部触发器名（PG / SQLite 双后端）。"""
+    if _is_pg(conn):
+        adapter = getattr(conn, '_adapter', None)
+        if adapter is not None:
+            try:
+                rows = adapter.execute(
+                    "SELECT trigger_name FROM information_schema.triggers "
+                    "WHERE trigger_schema = current_schema()").fetchall()
+                return [r[0] for r in rows]
+            except Exception:  # noqa: BLE001
+                return []
+        try:
+            rows = conn.ds.query(
+                "SELECT trigger_name FROM information_schema.triggers "
+                "WHERE trigger_schema = current_schema()")
+            return [r.get('trigger_name') for r in rows]
+        except Exception:  # noqa: BLE001
+            return []
+    return [row[0] for row in conn.execute(
+        "SELECT name FROM sqlite_master WHERE type='trigger'").fetchall()]
 
 
 def trigger_exists(conn, name: str) -> bool:
@@ -238,6 +282,94 @@ def all_index_names(conn):
             return []
     return [row[0] for row in conn.execute(
         "SELECT name FROM sqlite_master WHERE type='index'").fetchall()]
+
+
+def check_in_values(conn, table: str, column: str):
+    """解析列级 CHECK (column IN (...)) 的值域；未找到该约束返回 None。
+
+    SQLite 建表 DDL 与 PG ``pg_get_constraintdef`` 两种写法都支持：
+    PG 会把 ``IN`` 规范化为 ``= ANY (ARRAY['A'::.., 'B'::..])``。
+    """
+    import re
+
+    ddl = table_sql(conn, table)
+    if not ddl:
+        return None
+    match = re.search(
+        r'CHECK\s*\(\s*"?%s"?\s+IN\s*\(([^)]*)\)\s*\)' % re.escape(column),
+        ddl, flags=re.IGNORECASE)
+    if match:
+        return re.findall(r"'((?:[^']|'')*)'", match.group(1))
+    match = re.search(
+        r'CHECK\s*\(.*?\b%s\b.*?ARRAY\[([^\]]*)\]' % re.escape(column),
+        ddl, flags=re.IGNORECASE | re.DOTALL)
+    if match:
+        return re.findall(r"'((?:[^']|'')*)'", match.group(1))
+    match = re.search(
+        r'CHECK\s*\(.*?\b%s\b.*?=\s*\'([^\']*)\'' % re.escape(column),
+        ddl, flags=re.IGNORECASE | re.DOTALL)
+    if match:
+        return [match.group(1)]
+    return None
+
+
+def extend_check_constraint_pg(conn, table: str, column: str, values) -> bool:
+    """PG: 重建列级 CHECK 约束，把 column 值域放开为 IN (values)。
+
+    非 PG 返回 False（SQLite 走整表重建路径）。约束名按 PG 默认命名
+    ``<table>_<column>_check``；不存在时 IF EXISTS 不报错。
+    """
+    if not _is_pg(conn):
+        return False
+    quoted = ', '.join("'%s'" % v for v in values)
+    constraint = '%s_%s_check' % (table, column)
+    conn.execute(
+        'ALTER TABLE %s DROP CONSTRAINT IF EXISTS %s' % (table, constraint))
+    conn.execute(
+        'ALTER TABLE %s ADD CONSTRAINT %s CHECK (%s IN (%s))'
+        % (table, constraint, column, quoted))
+    return True
+
+
+def extend_check_constraint(conn, table: str, column: str, values) -> bool:
+    """把 column 的列级 CHECK 值域放开为 IN (values)（PG / SQLite 双后端）。
+
+    PG 重建约束；SQLite 按现有建表 DDL 替换 CHECK 子句后整表重建（保留行与索引）。
+    """
+    if _is_pg(conn):
+        return extend_check_constraint_pg(conn, table, column, values)
+    import re
+
+    ddl = table_sql(conn, table)
+    if not ddl:
+        return False
+    quoted = ', '.join("'%s'" % v for v in values)
+    clause = 'CHECK (%s IN (%s))' % (column, quoted)
+    pattern = r'CHECK\s*\(\s*"?%s"?\s+IN\s*\([^)]*\)\s*\)' % re.escape(column)
+    check = re.search(
+        r'CHECK\s*\(\s*"?%s"?\s+IN\s*\(([^)]*)\)\s*\)' % re.escape(column),
+        ddl, flags=re.IGNORECASE)
+    if not check:
+        return False
+    present = set(re.findall(r"'((?:[^']|'')*)'", check.group(1)))
+    if present == set(values):
+        return False
+    new_ddl = re.sub(pattern, clause, ddl, flags=re.IGNORECASE)
+    if new_ddl == ddl:
+        return False
+    idx = new_ddl.upper().find('CREATE TABLE')
+    head = new_ddl[:idx] if idx >= 0 else ''
+    rest = new_ddl[idx:]
+    canonical = rest.replace(table, '__TABLE__', 1)
+    saved_indexes = index_sqls(conn, table)
+    rebuilt = rebuild_sqlite_table(conn, table, head + canonical)
+    if rebuilt:
+        for sql in saved_indexes:
+            try:
+                conn.execute(sql)
+            except Exception:  # noqa: BLE001
+                pass
+    return rebuilt
 
 
 def set_sqlite_foreign_keys(conn, enabled: bool) -> None:

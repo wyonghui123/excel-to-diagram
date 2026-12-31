@@ -294,15 +294,23 @@ def _table_exists(conn, table):
     return row is not None
 
 
+def migrate_conn(conn) -> bool:
+    # PG: CREATE VIEW IF NOT EXISTS 由兼容层改写为 CREATE OR REPLACE VIEW，
+    # 避免 DROP 被负余量视图依赖阻塞；SQLite 不支持 OR REPLACE，仍先 DROP。
+    if not getattr(conn, 'is_pg_shim', False):
+        conn.execute('DROP VIEW IF EXISTS %s' % LEDGER_VIEW)
+    conn.execute(LEDGER_DDL)
+    print('[v412] REBUILD VIEW: %s (B3 posting_date = %s)'
+          % (LEDGER_VIEW, B3_POSTING_DATE))
+    return True
+
+
 def migrate(db_path: Path, skip_backup: bool = False) -> bool:
     db_path = Path(db_path)
     print('[v412] 开始: B3 会计时点（发货日）')
     conn = _connect(db_path)
     try:
-        conn.execute('DROP VIEW IF EXISTS %s' % LEDGER_VIEW)
-        conn.execute(LEDGER_DDL)
-        print('[v412] REBUILD VIEW: %s (B3 posting_date = %s)'
-              % (LEDGER_VIEW, B3_POSTING_DATE))
+        migrate_conn(conn)
         conn.commit()
         return True
     except Exception:
@@ -312,47 +320,40 @@ def migrate(db_path: Path, skip_backup: bool = False) -> bool:
         conn.close()
 
 
-def verify(db_path: Path) -> bool:
-    db_path = Path(db_path)
+def verify_conn(conn) -> bool:
+    from meta.migrations._migration_schema import has_table, has_view, table_columns, view_sql
     problems = []
-    conn = _connect(db_path)
-    try:
-        if not _view_exists(conn, LEDGER_VIEW):
-            problems.append('缺少视图 %s' % LEDGER_VIEW)
-        else:
-            cols = {row[1] for row in
-                    conn.execute('PRAGMA table_info(%s)' % LEDGER_VIEW)}
-            required = {'open_qty', 'base_qty', 'consumed_qty', 'valuation_price',
-                        'price_source', 'currency_code', 'exchange_rate',
-                        'posting_date', 'accrual_eligible', 'open_amount',
-                        'draft_qty'}
-            missing = required - cols
-            if missing:
-                problems.append('视图缺列: %s' % ', '.join(sorted(missing)))
-            ddl = conn.execute(
-                "SELECT sql FROM sqlite_master WHERE type = 'view' AND name = ?",
-                [LEDGER_VIEW]).fetchone()
-            if not ddl or 'COALESCE(d.shipped_at, d.planned_date)' not in ddl[0]:
+    if not has_view(conn, LEDGER_VIEW):
+        problems.append('缺少视图 %s' % LEDGER_VIEW)
+    else:
+        cols = set(table_columns(conn, LEDGER_VIEW))
+        required = {'open_qty', 'base_qty', 'consumed_qty', 'valuation_price',
+                    'price_source', 'currency_code', 'exchange_rate',
+                    'posting_date', 'accrual_eligible', 'open_amount',
+                    'draft_qty'}
+        missing = required - cols
+        if missing:
+            problems.append('视图缺列: %s' % ', '.join(sorted(missing)))
+        if not getattr(conn, 'is_pg_shim', False):
+            ddl = ' '.join((view_sql(conn, LEDGER_VIEW) or '').split())
+            if 'COALESCE(d.shipped_at, d.planned_date)' not in ddl:
                 problems.append('B3 posting_date 未取发货日')
-            if _table_exists(conn, 'deliveries'):
-                bad_date = conn.execute(
-                    'SELECT COUNT(*) FROM %s v '
-                    'JOIN deliveries d ON d.id = v.source_doc_id '
-                    "WHERE v.source_object = 'shipment_line' "
-                    '  AND (d.shipped_at IS NOT NULL '
-                    '       OR d.planned_date IS NOT NULL) '
-                    '  AND v.posting_date IS NULL' % LEDGER_VIEW).fetchone()[0]
-                if bad_date:
-                    problems.append('B3 发货日缺失 %s 行' % bad_date)
-                bad_accrual = conn.execute(
-                    'SELECT COUNT(*) FROM %s '
-                    "WHERE source_object = 'shipment_line' "
-                    '  AND accrual_eligible <> 0' % LEDGER_VIEW).fetchone()[0]
-                if bad_accrual:
-                    problems.append('B3 不应计提 %s 行' % bad_accrual)
-    finally:
-        conn.close()
-
+        if has_table(conn, 'deliveries'):
+            bad_date = conn.execute(
+                'SELECT COUNT(*) FROM %s v '
+                'JOIN deliveries d ON d.id = v.source_doc_id '
+                "WHERE v.source_object = 'shipment_line' "
+                '  AND (d.shipped_at IS NOT NULL '
+                '       OR d.planned_date IS NOT NULL) '
+                '  AND v.posting_date IS NULL' % LEDGER_VIEW).fetchone()[0]
+            if bad_date:
+                problems.append('B3 发货日缺失 %s 行' % bad_date)
+            bad_accrual = conn.execute(
+                'SELECT COUNT(*) FROM %s '
+                "WHERE source_object = 'shipment_line' "
+                '  AND accrual_eligible <> 0' % LEDGER_VIEW).fetchone()[0]
+            if bad_accrual:
+                problems.append('B3 不应计提 %s 行' % bad_accrual)
     if problems:
         for problem in problems:
             print('[v412] FAIL: %s' % problem)
@@ -361,13 +362,28 @@ def verify(db_path: Path) -> bool:
     return True
 
 
+def verify(db_path: Path) -> bool:
+    db_path = Path(db_path)
+    conn = _connect(db_path)
+    try:
+        return verify_conn(conn)
+    finally:
+        conn.close()
+
+
+def rollback_conn(conn) -> bool:
+    if not getattr(conn, 'is_pg_shim', False):
+        conn.execute('DROP VIEW IF EXISTS %s' % LEDGER_VIEW)
+    conn.execute(LEGACY_LEDGER_DDL)
+    return True
+
+
 def rollback(db_path: Path) -> bool:
     db_path = Path(db_path)
     print('[v412] 开始回滚: B3 posting_date 恢复 NULL')
     conn = _connect(db_path)
     try:
-        conn.execute('DROP VIEW IF EXISTS %s' % LEDGER_VIEW)
-        conn.execute(LEGACY_LEDGER_DDL)
+        rollback_conn(conn)
         conn.commit()
         return True
     except Exception:

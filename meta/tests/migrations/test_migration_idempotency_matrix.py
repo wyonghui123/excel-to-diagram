@@ -1,5 +1,6 @@
 # -*- coding: utf-8 -*-
 # ALLOW_RAW_SQL: 迁移测试在 tmp_path 临时库手写迁移前基线 DDL（无 DML）。
+# ALLOW_SQLITE_SYNTAX: 基线 DDL 用 AUTOINCREMENT / PRAGMA / sqlite_master，由兼容层翻译到 PG
 """[v5.45 T4] 迁移幂等矩阵（参数化试点）
 
 背景：`test_重复执行幂等` 在 21 个文件里各写一遍、`test_migrate_is_idempotent`
@@ -20,13 +21,12 @@
 那样矩阵只会验证 no-op，等于假绿）。
 """
 
-import sqlite3
-
 import pytest
 
 from meta.migrations import v494__hcm_time_sync as v494
 from meta.migrations import v547__hcm_benefit_action_permissions as v547
 from meta.migrations import v548__hcm_payroll_result_payslip as v548
+from meta.tests.test_db_support import new_compat_conn
 
 #: 三个试点各自的「迁移前结构」并集。多出来的表对其它试点无副作用，
 #: 但能保证每个试点都真正执行 DDL 而不是被 `_has_table` 守卫跳过。
@@ -77,29 +77,21 @@ PILOTS = (
 
 def _prepare_db(tmp_path):
     """按 BASELINE_DDL 建迁移前基线库（不播种业务行，幂等只关心结构与行数变化）。"""
-    db_path = tmp_path / 'meta.db'
-    conn = sqlite3.connect(str(db_path))
-    try:
-        for ddl in BASELINE_DDL:
-            conn.execute(ddl)
-        conn.commit()
-    finally:
-        conn.close()
-    return db_path
+    conn = new_compat_conn('meta.db', tmp_path=tmp_path)
+    for ddl in BASELINE_DDL:
+        conn.execute(ddl)
+    conn.commit()
+    return conn
 
 
-def _q(db_path, sql, params=()):
-    conn = sqlite3.connect(str(db_path))
-    try:
-        return conn.execute(sql, params).fetchall()
-    finally:
-        conn.close()
+def _q(conn, sql, params=()):
+    return conn.execute(sql, params).fetchall()
 
 
-def _snapshot(db_path):
+def _snapshot(conn):
     """结构与行数快照：表 / 列定义 / 索引名 / 每表行数。"""
     tables = [row[0] for row in _q(
-        db_path,
+        conn,
         "SELECT name FROM sqlite_master WHERE type='table' "
         "AND name NOT LIKE 'sqlite_%' ORDER BY name")]
     columns = {}
@@ -107,25 +99,29 @@ def _snapshot(db_path):
     counts = {}
     for table in tables:
         # 取 PRAGMA 完整行（cid/name/type/notnull/dflt_value/pk），列类型漂移也能被发现
-        columns[table] = [tuple(row) for row in _q(db_path, 'PRAGMA table_info("%s")' % table)]
-        indexes[table] = sorted(row[1] for row in _q(db_path, 'PRAGMA index_list("%s")' % table))
-        counts[table] = _q(db_path, 'SELECT COUNT(*) FROM "%s"' % table)[0][0]
+        columns[table] = [tuple(row) for row in _q(conn, 'PRAGMA table_info("%s")' % table)]
+        indexes[table] = sorted(row[1] for row in _q(conn, 'PRAGMA index_list("%s")' % table))
+        counts[table] = _q(conn, 'SELECT COUNT(*) FROM "%s"' % table)[0][0]
     return {'tables': tables, 'columns': columns, 'indexes': indexes, 'counts': counts}
 
 
 @pytest.mark.parametrize('migration', PILOTS)
 def test_迁移重复执行不改变最终状态(migration, tmp_path):
     """migrate 两遍：第二遍必须是完全 no-op（结构、索引、行数全不变）。"""
-    db_path = _prepare_db(tmp_path)
+    conn = _prepare_db(tmp_path)
+    try:
+        assert migration.migrate_conn(conn) is True
+        conn.commit()
+        first = _snapshot(conn)
 
-    assert migration.migrate(db_path) is True
-    first = _snapshot(db_path)
+        assert migration.migrate_conn(conn) is True
+        conn.commit()
+        second = _snapshot(conn)
 
-    assert migration.migrate(db_path) is True
-    second = _snapshot(db_path)
-
-    assert second['tables'] == first['tables']
-    assert second['columns'] == first['columns']
-    assert second['indexes'] == first['indexes']
-    assert second['counts'] == first['counts']
-    assert migration.verify(db_path) is True
+        assert second['tables'] == first['tables']
+        assert second['columns'] == first['columns']
+        assert second['indexes'] == first['indexes']
+        assert second['counts'] == first['counts']
+        assert migration.verify_conn(conn) is True
+    finally:
+        conn.close()

@@ -1,5 +1,5 @@
-# -*- coding: utf-8 -*-
-# ALLOW_RAW_SQL: 迁移测试在最小 sqlite 库上直写既有表/种子表 DDL，验证 v569。
+# ALLOW_RAW_SQL: 迁移测试在隔离库上直写既有表/种子表最小 DDL，验证 v569。
+# ALLOW_SQLITE_SYNTAX: 基线 DDL 用 AUTOINCREMENT（由兼容层翻译为 PG 序列）
 """[B6-T1] v569 HR 工单元数据迁移：3 表 + 7 列 + 4 条业务索引 + 4 个 case_type
 + 3 个原因枚举 + 2 个控制参数 + 1 个编号序列 + 13 个权限镜像。
 
@@ -8,7 +8,7 @@
 
 口径:
   · 最小库预置 cases / case_types / case_links 的**旧** CHECK（domain 无 hr、
-    relation 无 knowledge_article），验证迁移会整表重建；
+    relation 无 knowledge_article），验证迁移会整表重建 / 重建约束；
   · 两次 migrate 计数不变 = 幂等；verify 全绿；
   · rollback（无 cases 引用）后表/种子清空、列回退、CHECK 还原为旧值域。
 """
@@ -19,6 +19,7 @@ import sqlite3
 import pytest
 
 from meta.migrations import v569__hcm_hr_helpdesk_metadata as v569
+from meta.tests.test_db_support import new_compat_conn
 
 BASE_DDL = (
     """CREATE TABLE enum_types (
@@ -183,196 +184,155 @@ CASE_NO_SEQUENCE = (
 
 
 @pytest.fixture
-def db_path(tmp_path):
-    path = tmp_path / 'v569.db'
-    conn = sqlite3.connect(str(path))
+def conn(tmp_path):
+    _conn = new_compat_conn('v569.db', tmp_path=tmp_path)
+    for ddl in BASE_DDL:
+        _conn.execute(ddl)
+    _conn.execute(CASE_NO_SEQUENCE)
+    _conn.commit()
     try:
-        for ddl in BASE_DDL:
-            conn.execute(ddl)
-        conn.execute(CASE_NO_SEQUENCE)
-        conn.commit()
+        yield _conn
     finally:
-        conn.close()
-    return path
+        _conn.close()
 
 
 def _count(conn, sql, params=()):
     return conn.execute(sql, params).fetchone()[0]
 
 
-def test_migrate_creates_tables_columns_and_seeds(db_path):
-    assert v569.migrate(str(db_path)) is True
-    assert v569.verify(str(db_path)) is True
+def test_migrate_creates_tables_columns_and_seeds(conn):
+    assert v569.migrate_conn(conn) is True
+    conn.commit()
+    assert v569.verify_conn(conn) is True
 
-    conn = sqlite3.connect(str(db_path))
-    try:
-        for table in v569.TABLE_ORDER:
-            assert v569._has_table(conn, table), table
-            columns = set(v569._column_names(conn, table))
-            missing = [c for c in v569.REQUIRED_COLUMNS[table] if c not in columns]
-            assert not missing, '%s 缺列 %s' % (table, missing)
-            indexes = set(v569._index_names(conn, table))
-            miss_idx = [i for i in v569.REQUIRED_INDEXES[table] if i not in indexes]
-            assert not miss_idx, '%s 缺索引 %s' % (table, miss_idx)
+    for table in v569.TABLE_ORDER:
+        assert v569._has_table(conn, table), table
+        columns = set(v569._column_names(conn, table))
+        missing = [c for c in v569.REQUIRED_COLUMNS[table] if c not in columns]
+        assert not missing, '%s 缺列 %s' % (table, missing)
+        indexes = set(v569._index_names(conn, table))
+        miss_idx = [i for i in v569.REQUIRED_INDEXES[table] if i not in indexes]
+        assert not miss_idx, '%s 缺索引 %s' % (table, miss_idx)
 
-        case_columns = set(v569._column_names(conn, 'cases'))
-        for column, _ddl in v569.CASE_COLUMNS:
-            assert column in case_columns, column
-        assert 'idx_cases_first_response' in set(v569._index_names(conn, 'cases'))
+    case_columns = set(v569._column_names(conn, 'cases'))
+    for column, _ddl in v569.CASE_COLUMNS:
+        assert column in case_columns, column
+    assert 'idx_cases_first_response' in set(v569._index_names(conn, 'cases'))
 
-        for code in v569.CASE_TYPE_CODES:
-            row = conn.execute(
-                'SELECT domain, stages, allowed_action_codes, config '
-                'FROM case_types WHERE tenant_id=1 AND code=?', (code,)).fetchone()
-            assert row is not None, code
-            domain, stages, actions, config = row
-            assert domain == 'hr'
-            assert json.loads(stages) == list(v569.HR_STAGES)
-            # 服务台无处置动作：allowed_action_codes 为空
-            assert json.loads(actions) == []
-            cfg = json.loads(config)
-            assert cfg['allowed_actions'] == list(v569.HR_ACTIONS)
-            assert set(cfg) <= v569.CONFIG_KEYS
-            assert cfg['kb_category'] in v569.KB_CATEGORIES
+    for code in v569.CASE_TYPE_CODES:
+        row = conn.execute(
+            'SELECT domain, stages, allowed_action_codes, config '
+            'FROM case_types WHERE tenant_id=1 AND code=?', (code,)).fetchone()
+        assert row is not None, code
+        domain, stages, actions, config = row
+        assert domain == 'hr'
+        assert json.loads(stages) == list(v569.HR_STAGES)
+        # 服务台无处置动作：allowed_action_codes 为空
+        assert json.loads(actions) == []
+        cfg = json.loads(config)
+        assert cfg['allowed_actions'] == list(v569.HR_ACTIONS)
+        assert set(cfg) <= v569.CONFIG_KEYS
+        assert cfg['kb_category'] in v569.KB_CATEGORIES
 
-        for enum_type_id, _name, values in v569.NEW_ENUMS:
-            codes = {row[0] for row in conn.execute(
-                'SELECT code FROM enum_values WHERE enum_type_id=?',
-                (enum_type_id,)).fetchall()}
-            assert {v[0] for v in values} <= codes
+    for enum_type_id, _name, values in v569.NEW_ENUMS:
+        codes = {row[0] for row in conn.execute(
+            'SELECT code FROM enum_values WHERE enum_type_id=?',
+            (enum_type_id,)).fetchall()}
+        assert {v[0] for v in values} <= codes
 
-        for code, *_rest in v569.PERMISSION_SEED:
-            assert _count(conn, 'SELECT COUNT(*) FROM permissions WHERE code=?',
-                          (code,)) == 1, code
+    for code, *_rest in v569.PERMISSION_SEED:
+        assert _count(conn, 'SELECT COUNT(*) FROM permissions WHERE code=?',
+                      (code,)) == 1, code
 
-        assert _count(conn, 'SELECT COUNT(*) FROM number_sequences WHERE code=?',
-                      ('KB',)) == 1
-        for code, *_rest in v569.PARAMS:
-            assert _count(
-                conn,
-                'SELECT COUNT(*) FROM control_parameter_defs WHERE tenant_id=1 AND code=?',
-                (code,)) == 1
-    finally:
-        conn.close()
+    assert _count(conn, 'SELECT COUNT(*) FROM number_sequences WHERE code=?',
+                  ('KB',)) == 1
+    for code, *_rest in v569.PARAMS:
+        assert _count(
+            conn,
+            'SELECT COUNT(*) FROM control_parameter_defs WHERE tenant_id=1 AND code=?',
+            (code,)) == 1
 
 
-def test_check_constraints_extended(db_path):
+def test_check_constraints_extended(conn):
     """重建后：case_types.domain 接受 hr，case_links.relation 接受 knowledge_article。"""
-    assert v569.migrate(str(db_path)) is True
-    conn = sqlite3.connect(str(db_path))
-    try:
-        conn.execute(
-            "INSERT INTO case_links (case_id, relation, object_type, object_id) "
-            "VALUES (1, 'knowledge_article', 'kb_article', '1')")
-        conn.execute(
-            "INSERT INTO case_types (code, name, domain, source_object_types, stages, "
-            "allowed_action_codes) VALUES ('X_HR', 'X', 'hr', '[]', '[]', '[]')")
-        conn.commit()
-    finally:
-        conn.close()
+    assert v569.migrate_conn(conn) is True
+    conn.commit()
+    conn.execute(
+        "INSERT INTO case_links (case_id, relation, object_type, object_id) "
+        "VALUES (1, 'knowledge_article', 'kb_article', '1')")
+    conn.execute(
+        "INSERT INTO case_types (code, name, domain, source_object_types, stages, "
+        "allowed_action_codes) VALUES ('X_HR', 'X', 'hr', '[]', '[]', '[]')")
+    conn.commit()
 
 
-def test_migrate_is_idempotent(db_path):
-    assert v569.migrate(str(db_path)) is True
-    conn = sqlite3.connect(str(db_path))
-    try:
-        before = (
-            _count(conn, 'SELECT COUNT(*) FROM case_types WHERE domain=?', ('hr',)),
-            _count(conn, 'SELECT COUNT(*) FROM permissions'),
-            _count(conn, 'SELECT COUNT(*) FROM control_parameter_defs'),
-            _count(conn, 'SELECT COUNT(*) FROM number_sequences'),
-        )
-    finally:
-        conn.close()
+def test_migrate_is_idempotent(conn):
+    assert v569.migrate_conn(conn) is True
+    conn.commit()
+    before = (
+        _count(conn, 'SELECT COUNT(*) FROM case_types WHERE domain=?', ('hr',)),
+        _count(conn, 'SELECT COUNT(*) FROM permissions'),
+        _count(conn, 'SELECT COUNT(*) FROM control_parameter_defs'),
+        _count(conn, 'SELECT COUNT(*) FROM number_sequences'),
+    )
 
-    assert v569.migrate(str(db_path)) is True
-    conn = sqlite3.connect(str(db_path))
-    try:
-        after = (
-            _count(conn, 'SELECT COUNT(*) FROM case_types WHERE domain=?', ('hr',)),
-            _count(conn, 'SELECT COUNT(*) FROM permissions'),
-            _count(conn, 'SELECT COUNT(*) FROM control_parameter_defs'),
-            _count(conn, 'SELECT COUNT(*) FROM number_sequences'),
-        )
-    finally:
-        conn.close()
+    assert v569.migrate_conn(conn) is True
+    conn.commit()
+    after = (
+        _count(conn, 'SELECT COUNT(*) FROM case_types WHERE domain=?', ('hr',)),
+        _count(conn, 'SELECT COUNT(*) FROM permissions'),
+        _count(conn, 'SELECT COUNT(*) FROM control_parameter_defs'),
+        _count(conn, 'SELECT COUNT(*) FROM number_sequences'),
+    )
     assert before == after
 
 
-def test_verify_rejects_config_drift(db_path):
-    assert v569.migrate(str(db_path)) is True
-    conn = sqlite3.connect(str(db_path))
-    try:
-        cfg = {'first_response_hours': 8, 'close_after_days': 7,
-               'reopen_days': 7, 'csat_enabled': True,
-               'close_codes': ['not_a_close_code'],
-               'kb_category': 'POLICY'}
+def test_verify_rejects_config_drift(conn):
+    assert v569.migrate_conn(conn) is True
+    conn.commit()
+    cfg = {'first_response_hours': 8, 'close_after_days': 7,
+           'reopen_days': 7, 'csat_enabled': True,
+           'close_codes': ['not_a_close_code'],
+           'kb_category': 'POLICY'}
+    conn.execute(
+        'UPDATE case_types SET config=? WHERE tenant_id=1 AND code=?',
+        (json.dumps(cfg), 'HR_POLICY_INQUIRY'))
+    conn.commit()
+    assert v569.verify_conn(conn) is False
+
+
+def test_rollback_clears_everything(conn):
+    assert v569.migrate_conn(conn) is True
+    conn.commit()
+    assert v569.rollback_conn(conn) is True
+    conn.commit()
+
+    for table in v569.TABLE_ORDER:
+        assert not v569._has_table(conn, table), table
+    assert _count(conn, 'SELECT COUNT(*) FROM case_types WHERE domain=?',
+                  ('hr',)) == 0
+    for code, *_rest in v569.PERMISSION_SEED:
+        assert _count(conn, 'SELECT COUNT(*) FROM permissions WHERE code=?',
+                      (code,)) == 0
+    assert _count(conn, 'SELECT COUNT(*) FROM number_sequences WHERE code=?',
+                  ('KB',)) == 0
+    # 列回退：新库支持 DROP COLUMN；不支持时至少 CHECK 已还原
+    if 'channel' not in set(v569._column_names(conn, 'cases')):
+        pass
+    with pytest.raises(sqlite3.IntegrityError):
         conn.execute(
-            'UPDATE case_types SET config=? WHERE tenant_id=1 AND code=?',
-            (json.dumps(cfg), 'HR_POLICY_INQUIRY'))
-        conn.commit()
-    finally:
-        conn.close()
-    assert v569.verify(str(db_path)) is False
+            "INSERT INTO case_types (code, name, domain, source_object_types, "
+            "stages, allowed_action_codes) VALUES ('X_HR', 'X', 'hr', '[]', '[]', '[]')")
 
 
-def test_rollback_clears_everything(db_path):
-    assert v569.migrate(str(db_path)) is True
-    assert v569.rollback(str(db_path)) is True
+def test_rollback_refuses_when_cases_reference_hr_type(conn):
+    assert v569.migrate_conn(conn) is True
+    conn.commit()
+    conn.execute(
+        "INSERT INTO cases (case_no, case_type_id, case_type_code, "
+        "source_object_type, source_object_id, title, detected_at, opened_at, "
+        "opened_by) VALUES ('C-1', 1, 'HR_POLICY_INQUIRY', 'employee', '1', "
+        "'t', '2026-12-14', '2026-12-14', 'u1')")
+    conn.commit()
 
-    conn = sqlite3.connect(str(db_path))
-    try:
-        for table in v569.TABLE_ORDER:
-            assert not v569._has_table(conn, table), table
-        assert _count(conn, 'SELECT COUNT(*) FROM case_types WHERE domain=?',
-                      ('hr',)) == 0
-        for code, *_rest in v569.PERMISSION_SEED:
-            assert _count(conn, 'SELECT COUNT(*) FROM permissions WHERE code=?',
-                          (code,)) == 0
-        assert _count(conn, 'SELECT COUNT(*) FROM number_sequences WHERE code=?',
-                      ('KB',)) == 0
-        # 列回退：新库 SQLite 支持 DROP COLUMN；不支持时至少 CHECK 已还原
-        if 'channel' not in set(v569._column_names(conn, 'cases')):
-            pass
-        with pytest.raises(sqlite3.IntegrityError):
-            conn.execute(
-                "INSERT INTO case_types (code, name, domain, source_object_types, "
-                "stages, allowed_action_codes) VALUES ('X_HR', 'X', 'hr', '[]', '[]', '[]')")
-    finally:
-        conn.close()
-
-
-def test_rollback_refuses_when_cases_reference_hr_type(db_path):
-    assert v569.migrate(str(db_path)) is True
-    conn = sqlite3.connect(str(db_path))
-    try:
-        conn.execute(
-            "INSERT INTO cases (case_no, case_type_id, case_type_code, "
-            "source_object_type, source_object_id, title, detected_at, opened_at, "
-            "opened_by) VALUES ('C-1', 1, 'HR_POLICY_INQUIRY', 'employee', '1', "
-            "'t', '2026-12-14', '2026-12-14', 'u1')")
-        conn.commit()
-    finally:
-        conn.close()
-
-    assert v569.rollback(str(db_path)) is False
-
-# --- P2 PG 兼容（批 69）: 会话级种子克隆 PG 数据源 + 默认租户上下文 ---
-import pytest as _p2_pytest
-
-
-@_p2_pytest.fixture(scope='session', autouse=True)
-def _p2_bind_pg_seed_session(request, tmp_path_factory):
-    from meta.core import db_backends as _p2_db
-    if _p2_db.resolve_test_backend() != _p2_db.BACKEND_PG:
-        yield
-        return
-    from meta.tests import test_db_support as _p2_tds
-    seed = request.getfixturevalue('platform_migrated_seed')
-    _p2_tds.bind_session_env(seed, tmp_path_factory.mktemp('seed'))
-    from meta.core.tenant_context import tenant_scope
-    try:
-        with tenant_scope(1):
-            yield
-    finally:
-        _p2_tds.release_session_env()
+    assert v569.rollback_conn(conn) is False

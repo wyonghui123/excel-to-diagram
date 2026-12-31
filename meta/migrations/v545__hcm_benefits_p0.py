@@ -26,6 +26,14 @@
 import sqlite3
 from pathlib import Path
 
+from meta.migrations._migration_schema import (
+    extend_check_constraint,
+    has_table,
+    index_names,
+    table_columns,
+    table_sql,
+)
+
 MIGRATION_NAME = 'v545__hcm_benefits_p0'
 
 ENUM_TYPE_TABLE = 'enum_types'
@@ -956,18 +964,15 @@ NEW_ENUMS = (
 
 
 def _has_table(conn, name):
-    return bool(conn.execute(
-        "SELECT 1 FROM sqlite_master WHERE type='table' AND name=?", (name,)).fetchone())
+    return has_table(conn, name)
 
 
 def _column_names(conn, table):
-    return [row[1] for row in conn.execute(
-        'PRAGMA table_info("{0}")'.format(table)).fetchall()]
+    return table_columns(conn, table)
 
 
 def _index_names(conn, table):
-    return [row[1] for row in conn.execute(
-        'PRAGMA index_list("{0}")'.format(table)).fetchall()]
+    return index_names(conn, table)
 
 
 def _insert_enum_value(conn, enum_type_id, code, name, name_en):
@@ -1076,6 +1081,9 @@ def migrate_conn(conn):
     _do_enums(conn)
     _ensure_is_pre_tax(conn)
     _do_seeds(conn)
+    if _has_table(conn, INPUT_LINE_TABLE):
+        extend_check_constraint(
+            conn, INPUT_LINE_TABLE, 'item_code', INPUT_LINE_ITEM_CODES)
     return True
 
 
@@ -1120,85 +1128,125 @@ def migrate(db_path, skip_backup=False):
         conn.close()
 
 
+def verify_conn(conn):
+    if not _has_table(conn, TABLES[0][0]):
+        print('[v545 verify] [SKIP] %s 不存在（快照库走 schema 建表）' % TABLES[0][0])
+        return True
+    problems = []
+    for table, _ddl, _index_sqls in TABLES:
+        if not _has_table(conn, table):
+            problems.append('缺表: %s' % table)
+            continue
+        columns = set(_column_names(conn, table))
+        missing = [c for c in REQUIRED_COLUMNS[table] if c not in columns]
+        if missing:
+            problems.append('%s 缺列: %s' % (table, ', '.join(missing)))
+        indexes = set(_index_names(conn, table))
+        miss_idx = [i for i in REQUIRED_INDEXES[table] if i not in indexes]
+        if miss_idx:
+            problems.append('%s 缺索引: %s' % (table, ', '.join(miss_idx)))
+
+    if _has_table(conn, ENUM_TYPE_TABLE) and _has_table(conn, ENUM_VALUE_TABLE):
+        for enum_type_id, _name, values in NEW_ENUMS:
+            if not conn.execute('SELECT 1 FROM %s WHERE id=?' % ENUM_TYPE_TABLE,
+                                (enum_type_id,)).fetchone():
+                problems.append('缺枚举类型: %s' % enum_type_id)
+                continue
+            codes = {row[0] for row in conn.execute(
+                'SELECT code FROM %s WHERE enum_type_id=?' % ENUM_VALUE_TABLE,
+                (enum_type_id,)).fetchall()}
+            miss = [v[0] for v in values if v[0] not in codes]
+            if miss:
+                problems.append('枚举 %s 缺值: %s' % (enum_type_id, ', '.join(miss)))
+        if conn.execute('SELECT 1 FROM %s WHERE id=?' % ENUM_TYPE_TABLE,
+                        (PAYROLL_ITEM_CODE_ENUM,)).fetchone():
+            codes = {row[0] for row in conn.execute(
+                'SELECT code FROM %s WHERE enum_type_id=?' % ENUM_VALUE_TABLE,
+                (PAYROLL_ITEM_CODE_ENUM,)).fetchall()}
+            miss = [c for c, _n in PAYROLL_ITEM_CODE_EXTRA if c not in codes]
+            if miss:
+                problems.append('payroll_item_code 缺值: %s' % ', '.join(miss))
+
+    if _has_table(conn, PAYROLL_ITEM_TABLE):
+        columns = _column_names(conn, PAYROLL_ITEM_TABLE)
+        if 'is_pre_tax' not in columns:
+            problems.append('缺列: payroll_items.is_pre_tax')
+        else:
+            seeded = {row[0] for row in conn.execute(
+                "SELECT code FROM %s WHERE tenant_id=? AND code LIKE 'BENEFIT_%%'"
+                % PAYROLL_ITEM_TABLE, (TENANT_ID,)).fetchall()}
+            miss = [s[0] for s in PAYROLL_ITEM_SEEDS if s[0] not in seeded]
+            if miss:
+                problems.append('工资项种子缺失: %s' % ', '.join(miss))
+            pre_tax = {row[0] for row in conn.execute(
+                "SELECT code FROM %s WHERE tenant_id=? AND is_pre_tax=1 "
+                "AND code LIKE 'BENEFIT_%%'" % PAYROLL_ITEM_TABLE,
+                (TENANT_ID,)).fetchall()}
+            if pre_tax != {'BENEFIT_EE_PRE_TAX'}:
+                problems.append('福利项 is_pre_tax 口径漂移: %s'
+                                % ', '.join(sorted(pre_tax)) or '空')
+
+    if _has_table(conn, INPUT_LINE_TABLE):
+        ddl = table_sql(conn, INPUT_LINE_TABLE) or ''
+        miss = [c for c in INPUT_LINE_ITEM_CODES if "'%s'" % c not in ddl]
+        if miss:
+            problems.append('item_code CHECK 缺值: %s' % ', '.join(miss))
+
+    if problems:
+        print('[v545 verify] FAIL: ' + '；'.join(problems))
+        return False
+    print('[v545 verify] OK: 14 表 / 索引 / 17 组枚举 / item_code 17 值 / is_pre_tax')
+    return True
+
+
 def verify(db_path):
     path = Path(db_path)
     if not path.exists():
         return False
     conn = sqlite3.connect(str(path), timeout=60)
     try:
-        if not _has_table(conn, TABLES[0][0]):
-            print('[v545 verify] [SKIP] %s 不存在（快照库走 schema 建表）' % TABLES[0][0])
-            return True
-        problems = []
-        for table, _ddl, _index_sqls in TABLES:
-            if not _has_table(conn, table):
-                problems.append('缺表: %s' % table)
-                continue
-            columns = set(_column_names(conn, table))
-            missing = [c for c in REQUIRED_COLUMNS[table] if c not in columns]
-            if missing:
-                problems.append('%s 缺列: %s' % (table, ', '.join(missing)))
-            indexes = set(_index_names(conn, table))
-            miss_idx = [i for i in REQUIRED_INDEXES[table] if i not in indexes]
-            if miss_idx:
-                problems.append('%s 缺索引: %s' % (table, ', '.join(miss_idx)))
-
-        if _has_table(conn, ENUM_TYPE_TABLE) and _has_table(conn, ENUM_VALUE_TABLE):
-            for enum_type_id, _name, values in NEW_ENUMS:
-                if not conn.execute('SELECT 1 FROM %s WHERE id=?' % ENUM_TYPE_TABLE,
-                                    (enum_type_id,)).fetchone():
-                    problems.append('缺枚举类型: %s' % enum_type_id)
-                    continue
-                codes = {row[0] for row in conn.execute(
-                    'SELECT code FROM %s WHERE enum_type_id=?' % ENUM_VALUE_TABLE,
-                    (enum_type_id,)).fetchall()}
-                miss = [v[0] for v in values if v[0] not in codes]
-                if miss:
-                    problems.append('枚举 %s 缺值: %s' % (enum_type_id, ', '.join(miss)))
-            if conn.execute('SELECT 1 FROM %s WHERE id=?' % ENUM_TYPE_TABLE,
-                            (PAYROLL_ITEM_CODE_ENUM,)).fetchone():
-                codes = {row[0] for row in conn.execute(
-                    'SELECT code FROM %s WHERE enum_type_id=?' % ENUM_VALUE_TABLE,
-                    (PAYROLL_ITEM_CODE_ENUM,)).fetchall()}
-                miss = [c for c, _n in PAYROLL_ITEM_CODE_EXTRA if c not in codes]
-                if miss:
-                    problems.append('payroll_item_code 缺值: %s' % ', '.join(miss))
-
-        if _has_table(conn, PAYROLL_ITEM_TABLE):
-            columns = _column_names(conn, PAYROLL_ITEM_TABLE)
-            if 'is_pre_tax' not in columns:
-                problems.append('缺列: payroll_items.is_pre_tax')
-            else:
-                seeded = {row[0] for row in conn.execute(
-                    "SELECT code FROM %s WHERE tenant_id=? AND code LIKE 'BENEFIT_%%'"
-                    % PAYROLL_ITEM_TABLE, (TENANT_ID,)).fetchall()}
-                miss = [s[0] for s in PAYROLL_ITEM_SEEDS if s[0] not in seeded]
-                if miss:
-                    problems.append('工资项种子缺失: %s' % ', '.join(miss))
-                pre_tax = {row[0] for row in conn.execute(
-                    "SELECT code FROM %s WHERE tenant_id=? AND is_pre_tax=1 "
-                    "AND code LIKE 'BENEFIT_%%'" % PAYROLL_ITEM_TABLE,
-                    (TENANT_ID,)).fetchall()}
-                if pre_tax != {'BENEFIT_EE_PRE_TAX'}:
-                    problems.append('福利项 is_pre_tax 口径漂移: %s'
-                                    % ', '.join(sorted(pre_tax)) or '空')
-
-        if _has_table(conn, INPUT_LINE_TABLE):
-            row = conn.execute(
-                "SELECT sql FROM sqlite_master WHERE type='table' AND name=?",
-                (INPUT_LINE_TABLE,)).fetchone()
-            ddl = (row[0] if row else '') or ''
-            miss = [c for c in INPUT_LINE_ITEM_CODES if "'%s'" % c not in ddl]
-            if miss:
-                problems.append('item_code CHECK 缺值: %s' % ', '.join(miss))
-
-        if problems:
-            print('[v545 verify] FAIL: ' + '；'.join(problems))
-            return False
-        print('[v545 verify] OK: 14 表 / 索引 / 17 组枚举 / item_code 17 值 / is_pre_tax')
-        return True
+        return verify_conn(conn)
     finally:
         conn.close()
+
+
+def rollback_conn(conn):
+    """在已打开连接上撤销 v545（事务由调用方提交）。"""
+    print('[v545 rollback] 撤销福利结构与工资项扩展')
+    for table, _ddl, _index_sqls in reversed(TABLES):
+        if _has_table(conn, table):
+            conn.execute('DROP TABLE IF EXISTS %s' % table)
+            print('  - DROP TABLE %s' % table)
+    if _has_table(conn, ENUM_VALUE_TABLE):
+        for enum_type_id, _name, _values in NEW_ENUMS:
+            conn.execute('DELETE FROM %s WHERE enum_type_id=?' % ENUM_VALUE_TABLE,
+                         (enum_type_id,))
+        for code, _name in PAYROLL_ITEM_CODE_EXTRA:
+            conn.execute('DELETE FROM %s WHERE enum_type_id=? AND code=?'
+                         % ENUM_VALUE_TABLE, (PAYROLL_ITEM_CODE_ENUM, code))
+    if _has_table(conn, ENUM_TYPE_TABLE):
+        for enum_type_id, _name, _values in NEW_ENUMS:
+            conn.execute('DELETE FROM %s WHERE id=?' % ENUM_TYPE_TABLE,
+                         (enum_type_id,))
+    if _has_table(conn, INPUT_LINE_TABLE):
+        conn.execute("DELETE FROM %s WHERE item_code LIKE 'BENEFIT_%%'" % INPUT_LINE_TABLE)
+    if _has_table(conn, PAYROLL_ITEM_TABLE):
+        conn.execute("DELETE FROM %s WHERE tenant_id=? AND code LIKE 'BENEFIT_%%'"
+                     % PAYROLL_ITEM_TABLE, (TENANT_ID,))
+    # 表已删，把 item_code CHECK 复原为 13 值
+    if _has_table(conn, INPUT_LINE_TABLE):
+        extend_check_constraint(
+            conn, INPUT_LINE_TABLE, 'item_code', INPUT_LINE_ITEM_CODES_LEGACY)
+    # 尽力删除 is_pre_tax
+    if _has_table(conn, PAYROLL_ITEM_TABLE) and \
+            'is_pre_tax' in _column_names(conn, PAYROLL_ITEM_TABLE):
+        try:
+            conn.execute('ALTER TABLE %s DROP COLUMN is_pre_tax' % PAYROLL_ITEM_TABLE)
+            print('  - DROP COLUMN payroll_items.is_pre_tax')
+        except Exception as error:
+            print('  - [WARN] 无法删除 payroll_items.is_pre_tax: %s' % error)
+    print('[v545 rollback] 已删 14 表 / 17 组枚举 / 4 个工资项编码值 / 福利工资项种子 / BENEFIT_* 明细行')
+    return True
 
 
 def rollback(db_path):
@@ -1208,50 +1256,12 @@ def rollback(db_path):
         return False
     conn = sqlite3.connect(str(path), timeout=60)
     try:
-        print('[v545 rollback] 撤销福利结构与工资项扩展')
         conn.execute('BEGIN IMMEDIATE')
-        for table, _ddl, _index_sqls in reversed(TABLES):
-            if _has_table(conn, table):
-                conn.execute('DROP TABLE IF EXISTS %s' % table)
-                print('  - DROP TABLE %s' % table)
-        if _has_table(conn, ENUM_VALUE_TABLE):
-            for enum_type_id, _name, _values in NEW_ENUMS:
-                conn.execute('DELETE FROM %s WHERE enum_type_id=?' % ENUM_VALUE_TABLE,
-                             (enum_type_id,))
-            for code, _name in PAYROLL_ITEM_CODE_EXTRA:
-                conn.execute('DELETE FROM %s WHERE enum_type_id=? AND code=?'
-                             % ENUM_VALUE_TABLE, (PAYROLL_ITEM_CODE_ENUM, code))
-        if _has_table(conn, ENUM_TYPE_TABLE):
-            for enum_type_id, _name, _values in NEW_ENUMS:
-                conn.execute('DELETE FROM %s WHERE id=?' % ENUM_TYPE_TABLE,
-                             (enum_type_id,))
-        if _has_table(conn, INPUT_LINE_TABLE):
-            conn.execute("DELETE FROM %s WHERE item_code LIKE 'BENEFIT_%%'" % INPUT_LINE_TABLE)
-        if _has_table(conn, PAYROLL_ITEM_TABLE):
-            conn.execute("DELETE FROM %s WHERE tenant_id=? AND code LIKE 'BENEFIT_%%'"
-                         % PAYROLL_ITEM_TABLE, (TENANT_ID,))
+        rollback_conn(conn)
         conn.commit()
-        print('[v545 rollback] 已删 14 表 / 17 组枚举 / 4 个工资项编码值 / 福利工资项种子 / BENEFIT_* 明细行')
+        return True
     except Exception:
         conn.rollback()
         raise
     finally:
         conn.close()
-
-    # 表已删，再独立把 item_code CHECK 复原为 13 值（整表重建，自管事务）
-    _rebuild_input_line_check(path, INPUT_LINE_ITEM_CODES_LEGACY)
-
-    # 尽力删除 is_pre_tax（SQLite >= 3.35 支持 DROP COLUMN）
-    conn = sqlite3.connect(str(path), timeout=60)
-    try:
-        if _has_table(conn, PAYROLL_ITEM_TABLE) and \
-                'is_pre_tax' in _column_names(conn, PAYROLL_ITEM_TABLE):
-            try:
-                conn.execute('ALTER TABLE %s DROP COLUMN is_pre_tax' % PAYROLL_ITEM_TABLE)
-                conn.commit()
-                print('  - DROP COLUMN payroll_items.is_pre_tax')
-            except sqlite3.Error as error:
-                print('  - [WARN] 无法删除 payroll_items.is_pre_tax: %s' % error)
-    finally:
-        conn.close()
-    return True

@@ -1,10 +1,10 @@
 # -*- coding: utf-8 -*-
 # ALLOW_RAW_SQL: 迁移测试在 tmp_path 临时库手写 DDL 与种子，验证列/索引/枚举与幂等回滚。
+# ALLOW_SQLITE_SYNTAX: 基线 DDL 用 AUTOINCREMENT（由兼容层翻译为 PG 序列）。
 """v493：服务进度口径 + 验收金额 + SLA 权益覆盖比例。"""
 
-import sqlite3
-
 from meta.migrations import v493__service_progress_payment as v493
+from meta.tests.test_db_support import new_compat_conn
 
 DDL = [
     '''CREATE TABLE purchase_order_schedules (
@@ -57,52 +57,44 @@ DDL = [
 
 
 def _make_db(tmp_path):
-    db_path = tmp_path / 'meta.db'
-    conn = sqlite3.connect(str(db_path))
-    try:
-        for ddl in DDL:
-            conn.execute(ddl)
-        conn.execute(
-            'INSERT INTO purchase_order_schedules '
-            '(order_id, line_id, schedule_no, promised_date, promised_qty) '
-            "VALUES (1, 1, 1, '2026-12-01', 10)")
-        conn.execute('INSERT INTO purchase_order_lines (id, net_amount) VALUES (1, 100)')
-        conn.execute('INSERT INTO delivery_lines (id, delivery_id, line_no, arrived_qty) '
+    conn = new_compat_conn('meta.db', tmp_path=tmp_path)
+    for ddl in DDL:
+        conn.execute(ddl)
+    conn.execute(
+        'INSERT INTO purchase_order_schedules '
+        '(order_id, line_id, schedule_no, promised_date, promised_qty) '
+        "VALUES (1, 1, 1, '2026-12-01', 10)")
+    conn.execute('INSERT INTO purchase_order_lines (id, net_amount) VALUES (1, 100)')
+    conn.execute('INSERT INTO delivery_lines (id, delivery_id, line_no, arrived_qty) '
                  'VALUES (1, 1, 1, 2)')
-        conn.execute('INSERT INTO sla_coverages (id, active) VALUES (1, 1)')
-        conn.commit()
-    finally:
-        conn.close()
-    return db_path
+    conn.execute('INSERT INTO sla_coverages (id, active) VALUES (1, 1)')
+    conn.commit()
+    return conn
 
 
-def _columns(db_path, table):
-    conn = sqlite3.connect(str(db_path))
-    try:
-        return {row[1]: row[3] for row in conn.execute(
-            'PRAGMA table_info(%s)' % table)}
-    finally:
-        conn.close()
+def _columns(conn, table):
+    return {row[1]: row[3] for row in conn.execute(
+        'PRAGMA table_info(%s)' % table)}
 
 
 def test_迁移加列并放宽_promised_qty(tmp_path):
-    db_path = _make_db(tmp_path)
-    assert v493.migrate(db_path) is True
-    assert v493.verify(db_path) is True
-
-    sched = _columns(db_path, 'purchase_order_schedules')
-    assert 'promised_amount' in sched and 'promised_percent' in sched
-    assert sched['promised_qty'] == 0, 'promised_qty 应放宽为可空'
-    assert _columns(db_path, 'purchase_order_lines')['service_progress_basis'] == 1
-    assert 'accepted_amount' in _columns(db_path, 'delivery_lines')
-    assert 'accepted_amount' in _columns(db_path, 'receipt_lines'), '视图须投影验收金额'
-    sla = _columns(db_path, 'sla_coverages')
-    for column in ('labor_coverage_percent', 'parts_coverage_percent',
-                   'freight_coverage_percent', 'coverage_limit_amount'):
-        assert column in sla
-
-    conn = sqlite3.connect(str(db_path))
+    conn = _make_db(tmp_path)
     try:
+        assert v493.migrate_conn(conn) is True
+        conn.commit()
+        assert v493.verify_conn(conn) is True
+
+        sched = _columns(conn, 'purchase_order_schedules')
+        assert 'promised_amount' in sched and 'promised_percent' in sched
+        assert sched['promised_qty'] == 0, 'promised_qty 应放宽为可空'
+        assert _columns(conn, 'purchase_order_lines')['service_progress_basis'] == 1
+        assert 'accepted_amount' in _columns(conn, 'delivery_lines')
+        assert 'accepted_amount' in _columns(conn, 'receipt_lines'), '视图须投影验收金额'
+        sla = _columns(conn, 'sla_coverages')
+        for column in ('labor_coverage_percent', 'parts_coverage_percent',
+                       'freight_coverage_percent', 'coverage_limit_amount'):
+            assert column in sla
+
         rows = conn.execute(
             'SELECT id, promised_qty FROM purchase_order_schedules').fetchall()
         assert rows == [(1, 10)], '重建表须保留原数据'
@@ -119,29 +111,35 @@ def test_迁移加列并放宽_promised_qty(tmp_path):
 
 
 def test_重复执行幂等(tmp_path):
-    db_path = _make_db(tmp_path)
-    assert v493.migrate(db_path) is True
-    assert v493.migrate(db_path) is True
-    assert v493.verify(db_path) is True
-    assert _columns(db_path, 'purchase_order_schedules')['promised_qty'] == 0
+    conn = _make_db(tmp_path)
+    try:
+        assert v493.migrate_conn(conn) is True
+        conn.commit()
+        assert v493.migrate_conn(conn) is True
+        conn.commit()
+        assert v493.verify_conn(conn) is True
+        assert _columns(conn, 'purchase_order_schedules')['promised_qty'] == 0
+    finally:
+        conn.close()
 
 
 def test_回滚恢复_非空与删列(tmp_path):
-    db_path = _make_db(tmp_path)
-    assert v493.migrate(db_path) is True
-    assert v493.rollback(db_path) is True
-    assert v493.verify(db_path) is False
-
-    sched = _columns(db_path, 'purchase_order_schedules')
-    assert 'promised_amount' not in sched and 'promised_percent' not in sched
-    assert sched['promised_qty'] == 1, '回滚后 promised_qty 应恢复 NOT NULL'
-    assert 'service_progress_basis' not in _columns(db_path, 'purchase_order_lines')
-    assert 'accepted_amount' not in _columns(db_path, 'delivery_lines')
-    assert 'accepted_amount' not in _columns(db_path, 'receipt_lines')
-    assert 'labor_coverage_percent' not in _columns(db_path, 'sla_coverages')
-
-    conn = sqlite3.connect(str(db_path))
+    conn = _make_db(tmp_path)
     try:
+        assert v493.migrate_conn(conn) is True
+        conn.commit()
+        assert v493.rollback_conn(conn) is True
+        conn.commit()
+        assert v493.verify_conn(conn) is False
+
+        sched = _columns(conn, 'purchase_order_schedules')
+        assert 'promised_amount' not in sched and 'promised_percent' not in sched
+        assert sched['promised_qty'] == 1, '回滚后 promised_qty 应恢复 NOT NULL'
+        assert 'service_progress_basis' not in _columns(conn, 'purchase_order_lines')
+        assert 'accepted_amount' not in _columns(conn, 'delivery_lines')
+        assert 'accepted_amount' not in _columns(conn, 'receipt_lines')
+        assert 'labor_coverage_percent' not in _columns(conn, 'sla_coverages')
+
         count = conn.execute(
             "SELECT COUNT(*) FROM enum_types "
             "WHERE id = 'service_progress_basis'").fetchone()[0]
@@ -154,28 +152,14 @@ def test_回滚恢复_非空与删列(tmp_path):
 
 
 def test_回滚再迁移(tmp_path):
-    db_path = _make_db(tmp_path)
-    assert v493.migrate(db_path) is True
-    assert v493.rollback(db_path) is True
-    assert v493.migrate(db_path) is True
-    assert v493.verify(db_path) is True
-
-# --- P2 PG 兼容（批 69）: 会话级种子克隆 PG 数据源 + 默认租户上下文 ---
-import pytest as _p2_pytest
-
-
-@_p2_pytest.fixture(scope='session', autouse=True)
-def _p2_bind_pg_seed_session(request, tmp_path_factory):
-    from meta.core import db_backends as _p2_db
-    if _p2_db.resolve_test_backend() != _p2_db.BACKEND_PG:
-        yield
-        return
-    from meta.tests import test_db_support as _p2_tds
-    seed = request.getfixturevalue('platform_migrated_seed')
-    _p2_tds.bind_session_env(seed, tmp_path_factory.mktemp('seed'))
-    from meta.core.tenant_context import tenant_scope
+    conn = _make_db(tmp_path)
     try:
-        with tenant_scope(1):
-            yield
+        assert v493.migrate_conn(conn) is True
+        conn.commit()
+        assert v493.rollback_conn(conn) is True
+        conn.commit()
+        assert v493.migrate_conn(conn) is True
+        conn.commit()
+        assert v493.verify_conn(conn) is True
     finally:
-        _p2_tds.release_session_env()
+        conn.close()

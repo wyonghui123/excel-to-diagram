@@ -1,11 +1,12 @@
 # -*- coding: utf-8 -*-
 # ALLOW_RAW_SQL: 迁移测试在 tmp_path 临时库直接建表/插数，用文件声明豁免 raw-SQL 守卫。
+# ALLOW_SQLITE_SYNTAX: 基线 DDL/索引查询用 AUTOINCREMENT / PRAGMA / sqlite_master，由兼容层翻译到 PG
 """v442：返利应计日历建表与总账开关；日历表列/索引必须与 generated_schema.sql 一致。"""
 
-import sqlite3
-
 from meta.migrations import v442__rebate_accrual_calendar_gl as v442
+from meta.migrations._migration_schema import table_columns
 from meta.tests.shared.schema_subset import create_tables
+from meta.tests.test_db_support import new_compat_conn
 
 CALENDAR_COLUMNS = {
     'id', 'contract_id', 'contract_version', 'period_code', 'period_start',
@@ -42,8 +43,7 @@ LEGACY_ACCRUAL_DDL = (
 
 
 def _make_db(tmp_path, extra=()):
-    db_path = tmp_path / 'meta.db'
-    conn = sqlite3.connect(str(db_path))
+    conn = new_compat_conn('meta.db', tmp_path=tmp_path)
     try:
         # 外部依赖表取快照结构；rebate_accrual 用旧结构（本迁移重建它）。
         create_tables(conn, ['rebate_contract', 'rebate_settlement', 'enum_types',
@@ -55,39 +55,36 @@ def _make_db(tmp_path, extra=()):
             "INSERT INTO enum_types (id, name, category, mutability) "
             "VALUES ('rebate_accrual_type', '应计类型', 'business', 'extensible')")
         conn.commit()
-    finally:
+    except Exception:
         conn.close()
-    return db_path
+        raise
+    return conn
 
 
-def _columns(db_path, table):
-    conn = sqlite3.connect(str(db_path))
-    try:
-        return {row[1] for row in conn.execute('PRAGMA table_info(%s)' % table)}
-    finally:
-        conn.close()
+def _columns(conn, table):
+    return set(table_columns(conn, table))
 
 
-def _index_sql(db_path, name):
-    conn = sqlite3.connect(str(db_path))
-    try:
+def _index_sql(conn, name):
+    if getattr(conn, 'is_pg_shim', False):
         row = conn.execute(
-            "SELECT sql FROM sqlite_master WHERE type='index' AND name=?", (name,)
+            'SELECT indexdef FROM pg_indexes WHERE indexname = ?', (name,)
         ).fetchone()
         return row[0] if row else ''
-    finally:
-        conn.close()
+    row = conn.execute(
+        "SELECT sql FROM sqlite_master WHERE type='index' AND name=?", (name,)
+    ).fetchone()
+    return row[0] if row else ''
 
 
 def test_migrate_creates_calendar_matching_snapshot(tmp_path):
-    db_path = _make_db(tmp_path)
-
-    assert v442.migrate(db_path, skip_backup=True) is True
-    assert v442.verify(db_path) is True
-    assert _columns(db_path, 'rebate_accrual_calendars') == CALENDAR_COLUMNS
-
-    conn = sqlite3.connect(str(db_path))
+    conn = _make_db(tmp_path)
     try:
+        assert v442.migrate_conn(conn) is True
+        conn.commit()
+        assert v442.verify_conn(conn) is True
+        assert _columns(conn, 'rebate_accrual_calendars') == CALENDAR_COLUMNS
+
         indexes = {row[1] for row in conn.execute(
             'PRAGMA index_list(rebate_accrual_calendars)')}
         # 默认值：status=open、tenant_id=1（租户过滤与列表查询依赖）
@@ -98,32 +95,40 @@ def test_migrate_creates_calendar_matching_snapshot(tmp_path):
             ('2026Q1', '2026-01-01', '2026-03-31', '2026-03-31'))
         status, tenant_id = conn.execute(
             'SELECT status, tenant_id FROM rebate_accrual_calendars').fetchone()
+        conn.commit()
+
+        assert CALENDAR_INDEXES <= indexes
+        assert '(tenant_id, contract_id, period_code)' in _index_sql(
+            conn, 'uidx_rebate_accrual_calendar_contract_period')
+        assert (status, tenant_id) == ('open', 1)
     finally:
         conn.close()
 
-    assert CALENDAR_INDEXES <= indexes
-    assert '(tenant_id, contract_id, period_code)' in _index_sql(
-        db_path, 'uidx_rebate_accrual_calendar_contract_period')
-    assert (status, tenant_id) == ('open', 1)
-
 
 def test_legacy_calendar_without_tenant_columns_is_patched(tmp_path):
-    db_path = _make_db(tmp_path, extra=(
+    conn = _make_db(tmp_path, extra=(
         LEGACY_CALENDAR_DDL,
         'CREATE UNIQUE INDEX uidx_rebate_accrual_calendar_contract_period '
         'ON rebate_accrual_calendars(contract_id, period_code)',
     ))
+    try:
+        assert v442.migrate_conn(conn) is True
+        conn.commit()
 
-    assert v442.migrate(db_path, skip_backup=True) is True
-
-    assert _columns(db_path, 'rebate_accrual_calendars') == CALENDAR_COLUMNS
-    assert '(tenant_id, contract_id, period_code)' in _index_sql(
-        db_path, 'uidx_rebate_accrual_calendar_contract_period')
+        assert _columns(conn, 'rebate_accrual_calendars') == CALENDAR_COLUMNS
+        assert '(tenant_id, contract_id, period_code)' in _index_sql(
+            conn, 'uidx_rebate_accrual_calendar_contract_period')
+    finally:
+        conn.close()
 
 
 def test_migrate_is_idempotent(tmp_path):
-    db_path = _make_db(tmp_path)
-
-    assert v442.migrate(db_path, skip_backup=True) is True
-    assert v442.migrate(db_path, skip_backup=True) is True
-    assert v442.verify(db_path) is True
+    conn = _make_db(tmp_path)
+    try:
+        assert v442.migrate_conn(conn) is True
+        conn.commit()
+        assert v442.migrate_conn(conn) is True
+        conn.commit()
+        assert v442.verify_conn(conn) is True
+    finally:
+        conn.close()

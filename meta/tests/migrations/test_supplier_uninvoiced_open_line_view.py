@@ -56,9 +56,15 @@ def env(tmp_path):
         [SUPPLIER_PARTY_ID, SUPPLIER_ACCOUNT_ID + 1000])
     ds.commit()
     ds.db_path = tmp_path / 'vendor_invoice_match.db'
-    assert v405.migrate(ds.db_path) is True
-    assert v412.migrate(ds.db_path) is True
-    assert v417.migrate(ds.db_path) is True
+    if getattr(ds, 'is_pg_shim', False):
+        assert v405.migrate_conn(ds) is True
+        assert v412.migrate_conn(ds) is True
+        assert v417.migrate_conn(ds) is True
+        ds.commit()
+    else:
+        assert v405.migrate(ds.db_path) is True
+        assert v412.migrate(ds.db_path) is True
+        assert v417.migrate(ds.db_path) is True
     return ds
 
 
@@ -76,8 +82,8 @@ def _set_promised_date(ds, day):
 
 
 def test_view_columns_match_contract(env):
-    columns = tuple(row['name'] for row in env.query(
-        'PRAGMA table_info(%s)' % VIEW))
+    from meta.migrations._migration_schema import table_columns
+    columns = tuple(table_columns(env, VIEW))
     assert columns == v417.EXPECTED_COLUMNS
     assert len(columns) == 33
     assert 'org_id' in columns and 'tenant_id' in columns
@@ -181,17 +187,30 @@ def test_aging_edges_and_zero_eps_in_sync_with_service():
 def test_migrate_idempotent_verify_and_rollback(env):
     seed_purchase_order(env, promised_qty=10.0)
 
-    assert v417.migrate(env.db_path) is True
-    assert v417.verify(env.db_path) is True
+    from meta.migrations._migration_schema import table_columns
+    if getattr(env, 'is_pg_shim', False):
+        assert v417.migrate_conn(env) is True
+        env.commit()
+        assert v417.verify_conn(env) is True
 
-    assert v417.rollback(env.db_path) is True
+        assert v417.rollback_conn(env) is True
+        env.commit()
+    else:
+        assert v417.migrate(env.db_path) is True
+        assert v417.verify(env.db_path) is True
+
+        assert v417.rollback(env.db_path) is True
     # 回滚到 v416 定义：视图仍在，但 org_id 列消失、列数回到 32
-    rollback_columns = [row['name'] for row in env.query(
-        'PRAGMA table_info(%s)' % VIEW)]
+    rollback_columns = list(table_columns(env, VIEW))
     assert 'org_id' not in rollback_columns
     assert len(rollback_columns) == 32
-    assert v417.verify(env.db_path) is False
-
-    assert v417.migrate(env.db_path) is True
-    assert v417.verify(env.db_path) is True
+    if getattr(env, 'is_pg_shim', False):
+        assert v417.verify_conn(env) is False
+        assert v417.migrate_conn(env) is True
+        env.commit()
+        assert v417.verify_conn(env) is True
+    else:
+        assert v417.verify(env.db_path) is False
+        assert v417.migrate(env.db_path) is True
+        assert v417.verify(env.db_path) is True
     assert len(_rows(env)) == 1

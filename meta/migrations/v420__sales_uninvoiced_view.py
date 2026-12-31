@@ -121,7 +121,7 @@ lines AS (
         'order'                   AS price_source,
         COALESCE(cur.code, 'CNY') AS currency_code,
         COALESCE(so.exchange_rate, 1) AS exchange_rate,
-        NULL                      AS posting_date,
+        CAST(NULL AS TEXT)        AS posting_date,
         so.status                 AS anchor_status,
         NULL                      AS promised_date,
         COALESCE(so.org_id, 1)    AS tenant_id
@@ -152,7 +152,7 @@ lines AS (
         'order'                   AS price_source,
         COALESCE(cur.code, 'CNY') AS currency_code,
         COALESCE(so.exchange_rate, 1) AS exchange_rate,
-        NULL                      AS posting_date,
+        CAST(NULL AS TEXT)        AS posting_date,
         s.status                  AS anchor_status,
         s.promised_date           AS promised_date,
         COALESCE(so.org_id, 1)    AS tenant_id
@@ -184,7 +184,7 @@ lines AS (
         'order'                   AS price_source,
         COALESCE(cur.code, 'CNY') AS currency_code,
         COALESCE(so.exchange_rate, 1) AS exchange_rate,
-        date(COALESCE(d.shipped_at, d.planned_date)) AS posting_date,
+        CAST(date(COALESCE(d.shipped_at, d.planned_date)) AS TEXT) AS posting_date,
         d.status                  AS anchor_status,
         s.promised_date           AS promised_date,
         COALESCE(so.org_id, 1)    AS tenant_id
@@ -219,7 +219,7 @@ lines AS (
         COALESCE(ccl.price_source, 'manual') AS price_source,
         'CNY'                     AS currency_code,
         1                         AS exchange_rate,
-        cc.consumption_date       AS posting_date,
+        CAST(cc.consumption_date AS TEXT) AS posting_date,
         cc.status                 AS anchor_status,
         NULL                      AS promised_date,
         COALESCE(cc.tenant_id, 1) AS tenant_id
@@ -285,15 +285,20 @@ def _view_exists(conn, view):
     return row is not None
 
 
+def migrate_conn(conn) -> bool:
+    conn.execute('DROP VIEW IF EXISTS %s' % LEDGER_VIEW)
+    conn.execute(SALES_LEDGER_DDL)
+    print('[v420] CREATE VIEW: %s（S1~S4 四锚点 + 发票行归因聚合）'
+          % LEDGER_VIEW)
+    return True
+
+
 def migrate(db_path: Path, skip_backup: bool = False) -> bool:
     db_path = Path(db_path)
     print('[v420] 开始: 创建销售待开票台账视图 %s' % LEDGER_VIEW)
     conn = _connect(db_path)
     try:
-        conn.execute('DROP VIEW IF EXISTS %s' % LEDGER_VIEW)
-        conn.execute(SALES_LEDGER_DDL)
-        print('[v420] CREATE VIEW: %s（S1~S4 四锚点 + 发票行归因聚合）'
-              % LEDGER_VIEW)
+        migrate_conn(conn)
         conn.commit()
         return True
     except Exception:
@@ -303,39 +308,47 @@ def migrate(db_path: Path, skip_backup: bool = False) -> bool:
         conn.close()
 
 
+def verify_conn(conn) -> bool:
+    from meta.migrations._migration_schema import has_view, table_columns
+    problems = []
+    if not has_view(conn, LEDGER_VIEW):
+        problems.append('缺少视图 %s' % LEDGER_VIEW)
+        return _report(problems)
+    columns = tuple(table_columns(conn, LEDGER_VIEW))
+    if columns != EXPECTED_COLUMNS:
+        problems.append('列清单不符: %s' % ', '.join(columns))
+    bad_open = conn.execute(
+        'SELECT COUNT(*) FROM %s WHERE ABS(open_qty - (base_qty - '
+        'consumed_qty)) > 0.000001' % LEDGER_VIEW).fetchone()[0]
+    if bad_open:
+        problems.append('open_qty 算术不一致 %s 行' % bad_open)
+    bad_returned = conn.execute(
+        'SELECT COUNT(*) FROM %s WHERE returned_qty < 0'
+        % LEDGER_VIEW).fetchone()[0]
+    if bad_returned:
+        problems.append('returned_qty 为负 %s 行' % bad_returned)
+    # 计划行允许带 order_line_id（对齐供应商 B1），由 credit_mixin 的
+    # basis 过滤保证口径；寄售行则必须无 order_line_id，否则会污染订单行口径。
+    leak = conn.execute(
+        "SELECT COUNT(*) FROM %s WHERE basis = 'consignment' "
+        'AND order_line_id IS NOT NULL' % LEDGER_VIEW).fetchone()[0]
+    if leak:
+        problems.append('寄售行带了 order_line_id %s 行' % leak)
+    return _report(problems)
+
+
 def verify(db_path: Path) -> bool:
     db_path = Path(db_path)
-    problems = []
     conn = _connect(db_path)
     try:
-        if not _view_exists(conn, LEDGER_VIEW):
-            problems.append('缺少视图 %s' % LEDGER_VIEW)
-            return _report(problems)
-        columns = tuple(row[1] for row in
-                        conn.execute('PRAGMA table_info(%s)' % LEDGER_VIEW))
-        if columns != EXPECTED_COLUMNS:
-            problems.append('列清单不符: %s' % ', '.join(columns))
-        bad_open = conn.execute(
-            'SELECT COUNT(*) FROM %s WHERE ABS(open_qty - (base_qty - '
-            'consumed_qty)) > 0.000001' % LEDGER_VIEW).fetchone()[0]
-        if bad_open:
-            problems.append('open_qty 算术不一致 %s 行' % bad_open)
-        bad_returned = conn.execute(
-            'SELECT COUNT(*) FROM %s WHERE returned_qty < 0'
-            % LEDGER_VIEW).fetchone()[0]
-        if bad_returned:
-            problems.append('returned_qty 为负 %s 行' % bad_returned)
-        # 计划行允许带 order_line_id（对齐供应商 B1），由 credit_mixin 的
-        # basis 过滤保证口径；寄售行则必须无 order_line_id，否则会污染订单行口径。
-        leak = conn.execute(
-            "SELECT COUNT(*) FROM %s WHERE basis = 'consignment' "
-            'AND order_line_id IS NOT NULL' % LEDGER_VIEW).fetchone()[0]
-        if leak:
-            problems.append('寄售行带了 order_line_id %s 行' % leak)
+        return verify_conn(conn)
     finally:
         conn.close()
 
-    return _report(problems)
+
+def rollback_conn(conn) -> bool:
+    conn.execute('DROP VIEW IF EXISTS %s' % LEDGER_VIEW)
+    return True
 
 
 def _report(problems) -> bool:
@@ -352,7 +365,7 @@ def rollback(db_path: Path) -> bool:
     print('[v420] 开始回滚: 删除销售待开票台账视图 %s' % LEDGER_VIEW)
     conn = _connect(db_path)
     try:
-        conn.execute('DROP VIEW IF EXISTS %s' % LEDGER_VIEW)
+        rollback_conn(conn)
         conn.commit()
         return True
     except Exception:

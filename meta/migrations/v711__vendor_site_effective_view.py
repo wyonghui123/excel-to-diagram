@@ -32,9 +32,9 @@ SELECT
     vs.*,
     CASE
         WHEN vs.status = 'inactive' THEN 'inactive'
-        WHEN date(vs.valid_from) > {today} THEN 'scheduled'
+        WHEN substr(vs.valid_from, 1, 10) > {today} THEN 'scheduled'
         WHEN vs.valid_to IS NOT NULL
-             AND date(vs.valid_to) < {today} THEN 'expired'
+             AND substr(vs.valid_to, 1, 10) < {today} THEN 'expired'
         ELSE 'active'
     END AS effective_status
 FROM vendor_sites vs
@@ -77,24 +77,33 @@ def migrate_pg(data_source):
     return run_pg_migration_conn(data_source, migrate_conn)
 
 
+def verify_conn(conn) -> bool:
+    if not has_table(conn, 'vendor_sites'):
+        return True
+    if not has_view(conn, VIEW_NAME):
+        print('[v711] 校验失败：缺少视图 %s' % VIEW_NAME)
+        return False
+    return True
+
+
 def verify(db_path: Path) -> bool:
     conn = sqlite3.connect(str(db_path))
     try:
-        if not has_table(conn, 'vendor_sites'):
-            return True
-        if not has_view(conn, VIEW_NAME):
-            print('[v711] 校验失败：缺少视图 %s' % VIEW_NAME)
-            return False
-        return True
+        return verify_conn(conn)
     finally:
         conn.close()
+
+
+def rollback_conn(conn) -> bool:
+    conn.execute('DROP VIEW IF EXISTS %s' % VIEW_NAME)
+    return True
 
 
 def rollback(db_path: Path) -> bool:
     print('[v711] 回滚: 删除视图 %s' % VIEW_NAME)
     conn = sqlite3.connect(str(db_path))
     try:
-        conn.execute('DROP VIEW IF EXISTS %s' % VIEW_NAME)
+        rollback_conn(conn)
         conn.commit()
     finally:
         conn.close()

@@ -27,6 +27,10 @@
 import sqlite3
 from pathlib import Path
 
+from meta.migrations._migration_schema import (
+    has_table, index_names, set_sqlite_foreign_keys, table_columns, table_sql,
+)
+
 CALENDAR_TABLE = 'rebate_accrual_calendars'
 
 CALENDAR_DDL = """
@@ -152,21 +156,27 @@ PARAM_DEFS = (
 
 
 def _table_exists(conn: sqlite3.Connection, name: str) -> bool:
-    return conn.execute(
-        "SELECT name FROM sqlite_master WHERE type='table' AND name=?", (name,)
-    ).fetchone() is not None
+    return has_table(conn, name)
 
 
 def _columns(conn: sqlite3.Connection, table: str) -> list:
     if not _table_exists(conn, table):
         return []
-    return [row[1] for row in conn.execute(
-        'PRAGMA table_info({0})'.format(table)).fetchall()]
+    return list(table_columns(conn, table))
 
 
 def _table_sql(conn: sqlite3.Connection, table: str) -> str:
+    return table_sql(conn, table)
+
+
+def _index_def(conn: sqlite3.Connection, name: str) -> str:
+    if getattr(conn, 'is_pg_shim', False):
+        row = conn.execute(
+            'SELECT indexdef FROM pg_indexes WHERE indexname = ?', (name,)
+        ).fetchone()
+        return (row[0] or '') if row else ''
     row = conn.execute(
-        "SELECT sql FROM sqlite_master WHERE type='table' AND name=?", (table,)
+        "SELECT sql FROM sqlite_master WHERE type='index' AND name=?", (name,)
     ).fetchone()
     return (row[0] or '') if row else ''
 
@@ -186,10 +196,8 @@ def _do_calendar(conn: sqlite3.Connection) -> None:
         conn.execute(CALENDAR_DDL)
         print('  - [CREATE] 表 {0}'.format(CALENDAR_TABLE))
     # 早期版本建出的唯一索引不含 tenant_id；同名 IF NOT EXISTS 不会更新定义
-    legacy = conn.execute(
-        "SELECT sql FROM sqlite_master WHERE type='index' AND name=?",
-        ('uidx_rebate_accrual_calendar_contract_period',)).fetchone()
-    if legacy and 'tenant_id' not in (legacy[0] or ''):
+    legacy_sql = _index_def(conn, 'uidx_rebate_accrual_calendar_contract_period')
+    if legacy_sql and 'tenant_id' not in legacy_sql:
         conn.execute('DROP INDEX uidx_rebate_accrual_calendar_contract_period')
         print('  - [REBUILD] 唯一索引补 tenant_id')
     for sql in CALENDAR_INDEXES:
@@ -295,19 +303,24 @@ def _do_params(conn: sqlite3.Connection) -> None:
         print('  - [CREATE] 参数定义 {0}={1}'.format(code, default_value))
 
 
+def migrate_conn(conn) -> bool:
+    print('[v442] 开始: 返利应计日历 + 应计总账开关')
+    # 重建 rebate_accrual 需要临时关闭外键（日历表 FK 指向它）。
+    set_sqlite_foreign_keys(conn, False)
+    _do_calendar(conn)
+    _do_accrual_rebuild(conn)
+    _do_enums(conn)
+    _do_params(conn)
+    return True
+
+
 def migrate(db_path: Path, skip_backup: bool = False) -> bool:
     if not db_path.exists():
         print('[v442] DB 不存在: {0}'.format(db_path))
         return False
     conn = sqlite3.connect(str(db_path), timeout=10)
     try:
-        print('[v442] 开始: 返利应计日历 + 应计总账开关')
-        # 重建 rebate_accrual 需要临时关闭外键（日历表 FK 指向它）。
-        conn.execute('PRAGMA foreign_keys=OFF')
-        _do_calendar(conn)
-        _do_accrual_rebuild(conn)
-        _do_enums(conn)
-        _do_params(conn)
+        migrate_conn(conn)
         conn.commit()
         print('[v442] 迁移提交完成')
         return True
@@ -323,72 +336,75 @@ def migrate(db_path: Path, skip_backup: bool = False) -> bool:
         conn.close()
 
 
+def verify_conn(conn) -> bool:
+    ok = True
+    if not _table_exists(conn, CALENDAR_TABLE):
+        print('[v442 verify] FAIL: 缺表 {0}'.format(CALENDAR_TABLE))
+        ok = False
+    else:
+        columns = set(_columns(conn, CALENDAR_TABLE))
+        for column in ('contract_id', 'contract_version', 'period_code',
+                       'period_start', 'period_end', 'execution_date',
+                       'status', 'accrual_id', 'tenant_id', 'uid'):
+            if column not in columns:
+                print('[v442 verify] FAIL: {0} 缺列 {1}'.format(
+                    CALENDAR_TABLE, column))
+                ok = False
+        indexes = set(index_names(conn, CALENDAR_TABLE))
+        for index in ('uidx_rebate_accrual_calendar_contract_period',
+                      'idx_rebate_accrual_calendars_tenant',
+                      'ux_rebate_accrual_calendars_uid'):
+            if index not in indexes:
+                print('[v442 verify] FAIL: 缺索引 {0}'.format(index))
+                ok = False
+
+    if 'reversal_of_accrual_id' not in _columns(conn, 'rebate_accrual'):
+        print('[v442 verify] FAIL: rebate_accrual 缺列 reversal_of_accrual_id')
+        ok = False
+    if "'reversal'" not in _table_sql(conn, 'rebate_accrual'):
+        print('[v442 verify] FAIL: rebate_accrual.accrual_type 约束缺 reversal')
+        ok = False
+
+    if _table_exists(conn, 'enum_types'):
+        for type_id, _name, _desc, values in NEW_ENUM_TYPES:
+            for code, _value_name, _name_en in values:
+                if not conn.execute(
+                        'SELECT 1 FROM enum_values WHERE enum_type_id=? AND code=?',
+                        (type_id, code)).fetchone():
+                    print('[v442 verify] FAIL: 缺枚举值 {0}.{1}'.format(
+                        type_id, code))
+                    ok = False
+        for type_id, values in EXTRA_ENUM_VALUES:
+            for code, _value_name, _name_en in values:
+                if not conn.execute(
+                        'SELECT 1 FROM enum_values WHERE enum_type_id=? AND code=?',
+                        (type_id, code)).fetchone():
+                    print('[v442 verify] FAIL: 缺枚举值 {0}.{1}'.format(
+                        type_id, code))
+                    ok = False
+
+    if _table_exists(conn, 'control_parameter_defs'):
+        for code, *_rest in PARAM_DEFS:
+            if not conn.execute(
+                    'SELECT 1 FROM control_parameter_defs WHERE code=?',
+                    (code,)).fetchone():
+                print('[v442 verify] FAIL: 缺参数定义 {0}'.format(code))
+                ok = False
+    else:
+        print('[v442 verify] FAIL: 缺 control_parameter_defs 表')
+        ok = False
+
+    if ok:
+        print('[v442 verify] OK')
+    return ok
+
+
 def verify(db_path: Path) -> bool:
     if not db_path.exists():
         print('[v442 verify] FAIL: DB 不存在')
         return False
     conn = sqlite3.connect(str(db_path), timeout=10)
     try:
-        ok = True
-        if not _table_exists(conn, CALENDAR_TABLE):
-            print('[v442 verify] FAIL: 缺表 {0}'.format(CALENDAR_TABLE))
-            ok = False
-        else:
-            columns = set(_columns(conn, CALENDAR_TABLE))
-            for column in ('contract_id', 'contract_version', 'period_code',
-                           'period_start', 'period_end', 'execution_date',
-                           'status', 'accrual_id', 'tenant_id', 'uid'):
-                if column not in columns:
-                    print('[v442 verify] FAIL: {0} 缺列 {1}'.format(
-                        CALENDAR_TABLE, column))
-                    ok = False
-            for index in ('uidx_rebate_accrual_calendar_contract_period',
-                          'idx_rebate_accrual_calendars_tenant',
-                          'ux_rebate_accrual_calendars_uid'):
-                if not conn.execute(
-                        "SELECT 1 FROM sqlite_master WHERE type='index' AND name=?",
-                        (index,)).fetchone():
-                    print('[v442 verify] FAIL: 缺索引 {0}'.format(index))
-                    ok = False
-
-        if 'reversal_of_accrual_id' not in _columns(conn, 'rebate_accrual'):
-            print('[v442 verify] FAIL: rebate_accrual 缺列 reversal_of_accrual_id')
-            ok = False
-        if "'reversal'" not in _table_sql(conn, 'rebate_accrual'):
-            print('[v442 verify] FAIL: rebate_accrual.accrual_type 约束缺 reversal')
-            ok = False
-
-        if _table_exists(conn, 'enum_types'):
-            for type_id, _name, _desc, values in NEW_ENUM_TYPES:
-                for code, _value_name, _name_en in values:
-                    if not conn.execute(
-                            'SELECT 1 FROM enum_values WHERE enum_type_id=? AND code=?',
-                            (type_id, code)).fetchone():
-                        print('[v442 verify] FAIL: 缺枚举值 {0}.{1}'.format(
-                            type_id, code))
-                        ok = False
-            for type_id, values in EXTRA_ENUM_VALUES:
-                for code, _value_name, _name_en in values:
-                    if not conn.execute(
-                            'SELECT 1 FROM enum_values WHERE enum_type_id=? AND code=?',
-                            (type_id, code)).fetchone():
-                        print('[v442 verify] FAIL: 缺枚举值 {0}.{1}'.format(
-                            type_id, code))
-                        ok = False
-
-        if _table_exists(conn, 'control_parameter_defs'):
-            for code, *_rest in PARAM_DEFS:
-                if not conn.execute(
-                        'SELECT 1 FROM control_parameter_defs WHERE code=?',
-                        (code,)).fetchone():
-                    print('[v442 verify] FAIL: 缺参数定义 {0}'.format(code))
-                    ok = False
-        else:
-            print('[v442 verify] FAIL: 缺 control_parameter_defs 表')
-            ok = False
-
-        if ok:
-            print('[v442 verify] OK')
-        return ok
+        return verify_conn(conn)
     finally:
         conn.close()

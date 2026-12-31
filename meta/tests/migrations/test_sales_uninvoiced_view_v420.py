@@ -9,9 +9,8 @@
   - S4 寄售消耗行 order_line_id 必须为 NULL
 """
 
-import sqlite3
-
 from meta.migrations import v420__sales_uninvoiced_view as v420
+from meta.migrations._migration_schema import has_view, table_columns
 from meta.tests.factories import _customer_invoice_helpers as h
 
 #: 生产环境已有、夹具未建的旁支表（按被视图引用的列最小化）
@@ -151,112 +150,84 @@ def _row(conn, source_object, source_line_id):
 
 
 def _column_index(conn):
-    return {row[1]: index for index, row in
-            enumerate(conn.execute('PRAGMA table_info(%s)' % v420.LEDGER_VIEW))}
+    return {name: index for index, name in enumerate(
+        table_columns(conn, v420.LEDGER_VIEW))}
 
 
 def test_migrate_verify_rollback(tmp_path):
-    db_path = tmp_path / 'meta.db'
-    conn = h.build_file(db_path)
-    _seed(conn)
-    conn.close()
+    conn = h.build_file(tmp_path / 'meta.db')
+    try:
+        _seed(conn)
+        assert v420.migrate_conn(conn) is True
+        conn.commit()
+        assert v420.verify_conn(conn) is True
 
-    assert v420.migrate(db_path) is True
-    assert v420.verify(db_path) is True
-
-    assert v420.rollback(db_path) is True
-    conn = sqlite3.connect(str(db_path))
-    exists = conn.execute(
-        "SELECT COUNT(*) FROM sqlite_master WHERE type = 'view' AND name = ?",
-        [v420.LEDGER_VIEW]).fetchone()[0]
-    conn.close()
-    assert exists == 0
+        assert v420.rollback_conn(conn) is True
+        conn.commit()
+        assert has_view(conn, v420.LEDGER_VIEW) is False
+    finally:
+        conn.close()
 
 
 def test_view_matches_legacy_per_order_line(tmp_path):
-    db_path = tmp_path / 'meta.db'
-    conn = h.build_file(db_path)
-    _seed(conn)
-    conn.close()
-    v420.migrate(db_path)
-
-    conn = sqlite3.connect(str(db_path))
+    conn = h.build_file(tmp_path / 'meta.db')
     try:
+        _seed(conn)
+        v420.migrate_conn(conn)
+        conn.commit()
+
         for order_line_id in (h.ORDER_LINE_DELIVERY, h.ORDER_LINE_PLAN,
                               h.ORDER_LINE_NONE):
             invoiced = _view_sum(conn, 'consumed_qty + draft_qty', order_line_id)
             returned = _view_sum(conn, 'returned_qty', order_line_id)
-            assert abs(invoiced - _legacy_invoiced(conn, order_line_id)) < 1e-6
-            assert abs(returned - _legacy_returned(conn, order_line_id)) < 1e-6
+            assert abs(float(invoiced) - float(
+                _legacy_invoiced(conn, order_line_id))) < 1e-6
+            assert abs(float(returned) - float(
+                _legacy_returned(conn, order_line_id))) < 1e-6
 
         # 具体数字：posted 4 + draft 5 + submitted 1 - posted 退货 2 = 8
-        assert abs(_view_sum(conn, 'consumed_qty + draft_qty',
-                             h.ORDER_LINE_DELIVERY) - 8) < 1e-6
+        assert abs(float(_view_sum(conn, 'consumed_qty + draft_qty',
+                                   h.ORDER_LINE_DELIVERY)) - 8) < 1e-6
         # returned：posted 2 + reversed 3（cancelled 不计）
-        assert abs(_view_sum(conn, 'returned_qty',
-                             h.ORDER_LINE_DELIVERY) - 5) < 1e-6
+        assert abs(float(_view_sum(conn, 'returned_qty',
+                                   h.ORDER_LINE_DELIVERY)) - 5) < 1e-6
         # 计划行开票不计入订单行已开票量
-        assert abs(_view_sum(conn, 'consumed_qty + draft_qty',
-                             h.ORDER_LINE_PLAN)) < 1e-6
+        assert abs(float(_view_sum(conn, 'consumed_qty + draft_qty',
+                                   h.ORDER_LINE_PLAN))) < 1e-6
     finally:
         conn.close()
 
 
 def test_anchor_rows_and_columns(tmp_path):
-    db_path = tmp_path / 'meta.db'
-    conn = h.build_file(db_path)
-    _seed(conn)
-    conn.close()
-    v420.migrate(db_path)
-
-    conn = sqlite3.connect(str(db_path))
+    conn = h.build_file(tmp_path / 'meta.db')
     try:
-        columns = tuple(row[1] for row in
-                        conn.execute('PRAGMA table_info(%s)' % v420.LEDGER_VIEW))
-        assert columns == v420.EXPECTED_COLUMNS
+        _seed(conn)
+        v420.migrate_conn(conn)
+        conn.commit()
+
+        assert tuple(table_columns(conn, v420.LEDGER_VIEW)) == v420.EXPECTED_COLUMNS
 
         # S3 发货行：按发货行归因，发货日作为会计时点
         index = _column_index(conn)
-        row = _row(conn, 'shipment_line', h.SHIP_LINE_ID)
-        row = dict(zip(index, row))
+        row = dict(zip(index, _row(conn, 'shipment_line', h.SHIP_LINE_ID)))
         assert row['id'] == 'shipment_line:%d' % h.SHIP_LINE_ID
         assert row['order_line_id'] == h.ORDER_LINE_DELIVERY
-        assert abs(row['base_qty'] - 40) < 1e-6
-        assert abs(row['consumed_qty'] - 4) < 1e-6
-        assert abs(row['open_qty'] - 36) < 1e-6
-        assert row['posting_date'] == '2026-11-09'
+        assert abs(float(row['base_qty']) - 40) < 1e-6
+        assert abs(float(row['consumed_qty']) - 4) < 1e-6
+        assert abs(float(row['open_qty']) - 36) < 1e-6
+        assert str(row['posting_date'])[:10] == '2026-11-09'
 
         # S2 计划行：保留锚点上下文，但聚合走 basis 过滤
         row = dict(zip(index, _row(conn, 'sales_order_schedule',
                                    h.BILLING_SCHEDULE_ID)))
         assert row['order_line_id'] == h.ORDER_LINE_PLAN
-        assert abs(row['base_qty']) < 1e-6       # 金额型计划 promised_qty 为 NULL
-        assert abs(row['draft_qty'] - 10) < 1e-6
+        assert abs(float(row['base_qty'])) < 1e-6  # 金额型计划 promised_qty 为 NULL
+        assert abs(float(row['draft_qty']) - 10) < 1e-6
 
         # S4 寄售消耗行：order_line_id 必须为 NULL
         row = dict(zip(index, _row(conn, 'consignment_consumption_line', 300)))
         assert row['order_line_id'] is None
-        assert abs(row['base_qty'] - 2) < 1e-6
-        assert abs(row['consumed_qty']) < 1e-6
+        assert abs(float(row['base_qty']) - 2) < 1e-6
+        assert abs(float(row['consumed_qty'])) < 1e-6
     finally:
         conn.close()
-
-# --- P2 PG 兼容（批 69）: 会话级种子克隆 PG 数据源 + 默认租户上下文 ---
-import pytest as _p2_pytest
-
-
-@_p2_pytest.fixture(scope='session', autouse=True)
-def _p2_bind_pg_seed_session(request, tmp_path_factory):
-    from meta.core import db_backends as _p2_db
-    if _p2_db.resolve_test_backend() != _p2_db.BACKEND_PG:
-        yield
-        return
-    from meta.tests import test_db_support as _p2_tds
-    seed = request.getfixturevalue('platform_migrated_seed')
-    _p2_tds.bind_session_env(seed, tmp_path_factory.mktemp('seed'))
-    from meta.core.tenant_context import tenant_scope
-    try:
-        with tenant_scope(1):
-            yield
-    finally:
-        _p2_tds.release_session_env()

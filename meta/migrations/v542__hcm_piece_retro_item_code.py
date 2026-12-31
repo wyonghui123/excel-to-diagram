@@ -15,6 +15,13 @@ import re
 import sqlite3
 from pathlib import Path
 
+from meta.migrations._migration_schema import (
+    check_in_values,
+    extend_check_constraint,
+    has_table,
+    table_sql,
+)
+
 MIGRATION_NAME = 'v542__hcm_piece_retro_item_code'
 
 TABLE = 'attendance_payroll_input_lines'
@@ -36,29 +43,19 @@ _CREATE_TABLE_RE = re.compile(
 
 
 def _has_table(conn, table):
-    return conn.execute(
-        "SELECT 1 FROM sqlite_master WHERE type='table' AND name=?", (table,)
-    ).fetchone() is not None
+    return has_table(conn, table)
 
 
 def _table_sql(conn, table):
-    row = conn.execute(
-        "SELECT sql FROM sqlite_master WHERE type='table' AND name=?", (table,)
-    ).fetchone()
-    return row[0] if row else None
+    return table_sql(conn, table) or None
 
 
 def _check_values(conn, table, column=COLUMN):
     """解析列级 CHECK 的枚举值列表；无 CHECK 返回 None。"""
-    sql = _table_sql(conn, table)
-    if not sql:
+    if not _has_table(conn, table):
         return None
-    match = re.search(
-        r'CHECK\s*\(\s*' + re.escape(column) + r'\s+IN\s*\(([^)]*)\)\s*\)',
-        sql, re.IGNORECASE)
-    if not match:
-        return None
-    return [token.strip().strip("'\"") for token in match.group(1).split(',')]
+    values = check_in_values(conn, table, column)
+    return list(values) if values else None
 
 
 def _rebuild_check(conn, table, column, values):
@@ -127,7 +124,14 @@ def _do_check(conn, values):
         return False
     print('  · item_code CHECK: %s -> 新增 %s'
           % (current, sorted(set(values) - set(current or []))))
+    if getattr(conn, 'is_pg_shim', False):
+        return extend_check_constraint(conn, TABLE, COLUMN, values)
     return _rebuild_check(conn, TABLE, COLUMN, values)
+
+
+def migrate_conn(conn):
+    _do_check(conn, NEW_ITEM_CODES)
+    return True
 
 
 def migrate(db_path, skip_backup=False):
@@ -150,6 +154,19 @@ def migrate(db_path, skip_backup=False):
         conn.close()
 
 
+def verify_conn(conn):
+    if not _has_table(conn, TABLE):
+        print('[v542 verify] FAIL: %s 缺失' % TABLE)
+        return False
+    current = _check_values(conn, TABLE)
+    missing = [v for v in NEW_ITEM_CODES if v not in (current or [])]
+    if missing:
+        print('[v542 verify] FAIL: item_code CHECK 缺值 %s' % missing)
+        return False
+    print('[v542 verify] OK: item_code CHECK 含 %d 个编码' % len(NEW_ITEM_CODES))
+    return True
+
+
 def verify(db_path):
     """校验 item_code CHECK 已含 ATT_PIECE_RATE_RETRO（只读）。"""
     path = Path(db_path)
@@ -158,18 +175,18 @@ def verify(db_path):
         return False
     conn = sqlite3.connect(str(path), timeout=60)
     try:
-        if not _has_table(conn, TABLE):
-            print('[v542 verify] FAIL: %s 缺失' % TABLE)
-            return False
-        current = _check_values(conn, TABLE)
-        missing = [v for v in NEW_ITEM_CODES if v not in (current or [])]
-        if missing:
-            print('[v542 verify] FAIL: item_code CHECK 缺值 %s' % missing)
-            return False
-        print('[v542 verify] OK: item_code CHECK 含 %d 个编码' % len(NEW_ITEM_CODES))
-        return True
+        return verify_conn(conn)
     finally:
         conn.close()
+
+
+def rollback_conn(conn):
+    if _has_table(conn, TABLE):
+        conn.execute(
+            'DELETE FROM %s WHERE item_code = ?' % TABLE,
+            ('ATT_PIECE_RATE_RETRO',))
+    _do_check(conn, LEGACY_ITEM_CODES)
+    return True
 
 
 def rollback(db_path):

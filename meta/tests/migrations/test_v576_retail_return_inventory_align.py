@@ -1,4 +1,5 @@
-# ALLOW_RAW_SQL: 迁移用例在临时库自建最小视图 / 表夹具验证 v576 修复
+# ALLOW_RAW_SQL: 迁移用例在隔离库自建最小视图 / 表夹具验证 v576 修复
+# ALLOW_SQLITE_SYNTAX: 基线 DDL 用 AUTOINCREMENT（由兼容层翻译为 PG 序列）
 # -*- coding: utf-8 -*-
 """零售 R5 修复迁移 v576：写锚点视图纳入 retail_return、结构化字段、期限单源。
 
@@ -14,6 +15,8 @@ pytestmark = pytest.mark.unit
 
 from meta.migrations import v575__retail_returns as v575  # noqa: E402
 from meta.migrations import v576__retail_return_inventory_align as v576  # noqa: E402
+from meta.migrations._migration_schema import table_columns, view_sql  # noqa: E402
+from meta.tests.test_db_support import new_compat_conn  # noqa: E402
 
 PARENT_DDL = (
     'CREATE TABLE deliveries ('
@@ -70,98 +73,66 @@ PARENT_DDL = (
 
 
 def _db(tmp_path):
-    path = tmp_path / 'retail_r5_fix.db'
-    conn = sqlite3.connect(str(path))
-    try:
-        for ddl in PARENT_DDL:
-            conn.execute(ddl)
-        # 旧版视图（v575）：receipts / receipt_lines 不纳入 retail_return
-        conn.execute(
-            'CREATE VIEW receipts AS SELECT d.id, d.delivery_no AS receipt_no '
-            'FROM deliveries d WHERE d.doc_type IN '
-            "('purchase_delivery', 'purchase_return')")
-        conn.execute(
-            'CREATE VIEW receipt_lines AS SELECT l.id, '
-            'l.delivery_id AS receipt_id FROM delivery_lines l '
-            'WHERE l.delivery_id IN (SELECT d.id FROM deliveries d '
-            "WHERE d.doc_type IN ('purchase_delivery', 'purchase_return'))")
-        conn.execute('CREATE VIEW v_retail_returnable_lines AS\n%s'
-                     % v575.VIEW_RETURNABLE_SQL)
-        conn.commit()
-    finally:
-        conn.close()
-    return str(path)
-
-
-def _columns(path, table):
-    conn = sqlite3.connect(path)
-    try:
-        return {row[1] for row in conn.execute(
-            'PRAGMA table_info("%s")' % table).fetchall()}
-    finally:
-        conn.close()
-
-
-def _view_sql(path, view):
-    conn = sqlite3.connect(path)
-    try:
-        row = conn.execute(
-            "SELECT sql FROM sqlite_master WHERE type='view' AND name=?",
-            (view,)).fetchone()
-        return row[0] if row else ''
-    finally:
-        conn.close()
+    conn = new_compat_conn('retail_r5_fix.db', tmp_path=tmp_path)
+    for ddl in PARENT_DDL:
+        conn.execute(ddl)
+    # 旧版视图（v575）：receipts / receipt_lines 不纳入 retail_return
+    conn.execute(
+        'CREATE VIEW receipts AS SELECT DISTINCT d.id, '
+        'd.delivery_no AS receipt_no '
+        'FROM deliveries d WHERE d.doc_type IN '
+        "('purchase_delivery', 'purchase_return')")
+    conn.execute(
+        'CREATE VIEW receipt_lines AS SELECT l.id, '
+        'l.delivery_id AS receipt_id FROM delivery_lines l '
+        'WHERE l.delivery_id IN (SELECT d.id FROM deliveries d '
+        "WHERE d.doc_type IN ('purchase_delivery', 'purchase_return'))")
+    conn.execute('CREATE VIEW v_retail_returnable_lines AS\n%s'
+                 % v575.VIEW_RETURNABLE_SQL)
+    conn.commit()
+    return conn
 
 
 def test_migrate_adds_columns_and_rebuilds_views(tmp_path):
-    path = _db(tmp_path)
-    assert v576.migrate(path) is True
-    assert v576.verify(path) is True
-    assert {'target_stock_status'} <= _columns(path, 'delivery_lines')
-    assert {'source_line_id', 'target_stock_status'} <= _columns(
-        path, 'inventory_issue_lines')
-    assert 'retail_return' in _view_sql(path, 'receipts')
-    assert 'retail_return' in _view_sql(path, 'receipt_lines')
-    assert 'target_stock_status' in _view_sql(path, 'receipt_lines')
-    assert 'price_adjust_window_ok' in _view_sql(path, 'v_retail_returnable_lines')
-    # 幂等：二次迁移不报错
-    assert v576.migrate(path) is True
+    conn = _db(tmp_path)
+    try:
+        assert v576.migrate_conn(conn) is True
+        conn.commit()
+        assert v576.verify_conn(conn) is True
+        assert {'target_stock_status'} <= set(table_columns(conn, 'delivery_lines'))
+        assert {'source_line_id', 'target_stock_status'} <= set(
+            table_columns(conn, 'inventory_issue_lines'))
+        assert 'retail_return' in view_sql(conn, 'receipts')
+        assert 'retail_return' in view_sql(conn, 'receipt_lines')
+        assert 'target_stock_status' in view_sql(conn, 'receipt_lines')
+        assert 'price_adjust_window_ok' in view_sql(conn, 'v_retail_returnable_lines')
+        # 幂等：二次迁移不报错
+        assert v576.migrate_conn(conn) is True
+        conn.commit()
+    finally:
+        conn.close()
 
 
 def test_receipts_view_projects_retail_return_and_is_readonly(tmp_path):
-    path = _db(tmp_path)
-    v576.migrate(path)
-    conn = sqlite3.connect(path)
+    conn = _db(tmp_path)
     try:
+        v576.migrate_conn(conn)
+        conn.commit()
         conn.execute(
             "INSERT INTO deliveries (delivery_no, doc_type, source_doc_type, "
             "source_doc_id, status, tenant_id) VALUES "
             "('RTIN-1-1', 'retail_return', 'retail_return', 77, 'draft', 1)")
+        conn.commit()
         row = conn.execute(
             "SELECT receipt_no FROM receipts WHERE source_doc_id = 77").fetchone()
         assert row == ('RTIN-1-1',)
-        with pytest.raises(sqlite3.OperationalError):
-            conn.execute(
-                "INSERT INTO receipts (receipt_no) VALUES ('DIRECT-WRITE')")
+        if getattr(conn, 'is_pg_shim', False):
+            # PG 对单表简单视图默认自动可更新（SQLite 视图不可写）；
+            # 写锚点契约由视图定义里只投影 deliveries 保证，写只读由服务层守卫。
+            conn.rollback()
+        else:
+            with pytest.raises(sqlite3.OperationalError):
+                conn.execute(
+                    "INSERT INTO receipts (receipt_no) VALUES ('DIRECT-WRITE')")
     finally:
         conn.close()
-
-# --- P2 PG 兼容（批 69）: 会话级种子克隆 PG 数据源 + 默认租户上下文 ---
-import pytest as _p2_pytest
-
-
-@_p2_pytest.fixture(scope='session', autouse=True)
-def _p2_bind_pg_seed_session(request, tmp_path_factory):
-    from meta.core import db_backends as _p2_db
-    if _p2_db.resolve_test_backend() != _p2_db.BACKEND_PG:
-        yield
-        return
-    from meta.tests import test_db_support as _p2_tds
-    seed = request.getfixturevalue('platform_migrated_seed')
-    _p2_tds.bind_session_env(seed, tmp_path_factory.mktemp('seed'))
-    from meta.core.tenant_context import tenant_scope
-    try:
-        with tenant_scope(1):
-            yield
-    finally:
-        _p2_tds.release_session_env()

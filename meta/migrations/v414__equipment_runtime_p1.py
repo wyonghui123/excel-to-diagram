@@ -25,6 +25,9 @@ import sys
 from datetime import datetime
 from pathlib import Path
 from meta.core.coercion import now_str
+from meta.migrations._migration_schema import (
+    has_table, index_names, set_sqlite_foreign_keys, table_columns, table_sql,
+)
 
 MIGRATION_NAME = 'v414__equipment_runtime_p1'
 
@@ -120,13 +123,11 @@ def _declaration() -> dict:
 
 
 def _table_exists(conn: sqlite3.Connection, name: str) -> bool:
-    row = conn.execute(
-        "SELECT type FROM sqlite_master WHERE name = ?", (name,)).fetchone()
-    return bool(row) and row[0] == 'table'
+    return has_table(conn, name)
 
 
 def _existing_columns(conn: sqlite3.Connection, table: str):
-    return [row[1] for row in conn.execute('PRAGMA table_info(%s)' % table)]
+    return list(table_columns(conn, table))
 
 
 # ────────────────────────────────────────────
@@ -211,12 +212,9 @@ def _do_enums(conn: sqlite3.Connection) -> None:
 
 def _reason_codes_need_check_rebuild(conn: sqlite3.Connection) -> bool:
     """旧库 reason_codes.scope 的 CHECK 是否缺少 equipment。"""
-    row = conn.execute(
-        "SELECT sql FROM sqlite_master WHERE type='table' AND name='reason_codes'"
-    ).fetchone()
-    if not row or not row[0]:
+    sql = table_sql(conn, 'reason_codes')
+    if not sql:
         return False
-    sql = row[0]
     if 'CHECK' not in sql.upper():
         return False
     return "'equipment'" not in sql
@@ -318,7 +316,7 @@ def _resolve_runtime_parent(conn: sqlite3.Connection) -> str:
         return preferred
     row = conn.execute(
         "SELECT menu_code FROM menus WHERE primary_object_type = 'equipment' "
-        'AND parent_menu IS NOT NULL AND parent_menu <> "" '
+        "AND parent_menu IS NOT NULL AND parent_menu <> '' "
         'ORDER BY sort_order ASC LIMIT 1').fetchone()
     if row:
         return row[0]
@@ -391,6 +389,19 @@ def _do_menu(conn: sqlite3.Connection) -> None:
 # migrate / verify / rollback
 # ────────────────────────────────────────────
 
+def migrate_conn(conn) -> bool:
+    print('[v414] 开始: 设备运行时 P1（停机台账 + 状态枚举）')
+    set_sqlite_foreign_keys(conn, False)
+    _do_table(conn)
+    _do_enums(conn)
+    _do_reason_codes(conn)
+    _do_numbering(conn)
+    _do_permissions(conn)
+    _do_menu(conn)
+    print('[v414] 完成')
+    return True
+
+
 def migrate(db_path, skip_backup: bool = False) -> bool:
     db_path = Path(db_path)
     if not db_path.exists():
@@ -398,18 +409,8 @@ def migrate(db_path, skip_backup: bool = False) -> bool:
         return False
     conn = sqlite3.connect(str(db_path), timeout=60)
     try:
-        print('[v414] 开始: 设备运行时 P1（停机台账 + 状态枚举）')
-        conn.execute('PRAGMA foreign_keys = OFF')
-        conn.execute('BEGIN IMMEDIATE')
-        _do_table(conn)
-        _do_enums(conn)
-        _do_reason_codes(conn)
-        _do_numbering(conn)
-        _do_permissions(conn)
-        _do_menu(conn)
+        migrate_conn(conn)
         conn.commit()
-        conn.execute('PRAGMA foreign_keys = ON')
-        print('[v414] 完成')
         return True
     except Exception as exc:  # noqa: BLE001
         conn.rollback()
@@ -435,10 +436,7 @@ def _verify_rows(conn: sqlite3.Connection) -> bool:
               % (DOWNTIME_TABLE, sorted(missing)))
         ok = False
 
-    index_row = conn.execute(
-        "SELECT sql FROM sqlite_master WHERE type='index' "
-        "AND name='uk_equipment_downtime_open'").fetchone()
-    if not index_row:
+    if 'uk_equipment_downtime_open' not in set(index_names(conn, DOWNTIME_TABLE)):
         print('[v414 verify] FAIL: 缺部分唯一索引 uk_equipment_downtime_open')
         ok = False
 
@@ -492,6 +490,12 @@ def _verify_rows(conn: sqlite3.Connection) -> bool:
     return ok
 
 
+def verify_conn(conn) -> bool:
+    ok = _verify_rows(conn)
+    print('[v414 verify]', 'PASS' if ok else 'FAIL')
+    return ok
+
+
 def verify(db_path) -> bool:
     db_path = Path(db_path)
     if not db_path.exists():
@@ -499,75 +503,76 @@ def verify(db_path) -> bool:
         return False
     conn = sqlite3.connect(str(db_path), timeout=30)
     try:
-        ok = _verify_rows(conn)
-        print('[v414 verify]', 'PASS' if ok else 'FAIL')
-        return ok
+        return verify_conn(conn)
     finally:
         conn.close()
 
 
-def rollback(db_path) -> bool:
+def rollback_conn(conn) -> bool:
     """回滚：表内有数据则保留表；枚举/原因码/编号按种子精确删除。"""
+    if _table_exists(conn, DOWNTIME_TABLE):
+        used = conn.execute(
+            'SELECT 1 FROM %s LIMIT 1' % DOWNTIME_TABLE).fetchone()
+        if used:
+            print('  - [KEEP] 表 %s 已有数据，跳过删除' % DOWNTIME_TABLE)
+        else:
+            conn.execute('DROP TABLE %s' % DOWNTIME_TABLE)
+            print('  - [DROP] 表 %s' % DOWNTIME_TABLE)
+
+    if _table_exists(conn, 'reason_codes'):
+        for code, _name in REASON_SEEDS:
+            conn.execute(
+                'DELETE FROM reason_codes WHERE scope = ? AND code = ?',
+                ('equipment', code))
+        print('  - [DELETE] 原因码 equipment.*')
+
+    if _table_exists(conn, 'enum_values'):
+        for type_id in (DOWNTIME_TYPE_ENUM, DOWNTIME_SOURCE_ENUM):
+            conn.execute('DELETE FROM enum_values WHERE enum_type_id = ?',
+                         (type_id,))
+        conn.execute(
+            'DELETE FROM enum_values WHERE enum_type_id = ? AND code = ?',
+            (SCOPE_ENUM, SCOPE_VALUE[0]))
+        if _table_exists(conn, 'enum_types'):
+            for type_id in (DOWNTIME_TYPE_ENUM, DOWNTIME_SOURCE_ENUM):
+                conn.execute('DELETE FROM enum_types WHERE id = ?',
+                             (type_id,))
+        print('  - [DELETE] 枚举 %s / %s / %s.%s'
+              % (DOWNTIME_TYPE_ENUM, DOWNTIME_SOURCE_ENUM,
+                 SCOPE_ENUM, SCOPE_VALUE[0]))
+
+    if _table_exists(conn, 'number_sequences'):
+        conn.execute('DELETE FROM number_sequences WHERE code = ?',
+                     (NUMBERING_CODE,))
+        print('  - [DELETE] 编号序列 %s' % NUMBERING_CODE)
+
+    if _table_exists(conn, 'permissions'):
+        for code, _name, _rt, _action in RUNTIME_PERMISSIONS:
+            conn.execute('DELETE FROM permissions WHERE code = ?', (code,))
+        print('  - [DELETE] 权限 %s' % ', '.join(
+            code for code, _n, _r, _a in RUNTIME_PERMISSIONS))
+
+    if _table_exists(conn, 'menu_permissions'):
+        conn.execute('DELETE FROM menu_permissions WHERE menu_code = ?',
+                     (RUNTIME_MENU['menu_code'],))
+    if _table_exists(conn, 'menus'):
+        conn.execute('DELETE FROM menus WHERE menu_code = ?',
+                     (RUNTIME_MENU['menu_code'],))
+        print('  - [DELETE] 菜单 %s' % RUNTIME_MENU['menu_code'])
+
+    print('[v414 rollback] 完成')
+    return True
+
+
+def rollback(db_path) -> bool:
     db_path = Path(db_path)
     if not db_path.exists():
         print('[v414 rollback] DB 不存在: %s' % db_path)
         return False
     conn = sqlite3.connect(str(db_path), timeout=60)
     try:
-        conn.execute('BEGIN IMMEDIATE')
-
-        if _table_exists(conn, DOWNTIME_TABLE):
-            used = conn.execute(
-                'SELECT 1 FROM %s LIMIT 1' % DOWNTIME_TABLE).fetchone()
-            if used:
-                print('  - [KEEP] 表 %s 已有数据，跳过删除' % DOWNTIME_TABLE)
-            else:
-                conn.execute('DROP TABLE %s' % DOWNTIME_TABLE)
-                print('  - [DROP] 表 %s' % DOWNTIME_TABLE)
-
-        if _table_exists(conn, 'reason_codes'):
-            for code, _name in REASON_SEEDS:
-                conn.execute(
-                    'DELETE FROM reason_codes WHERE scope = ? AND code = ?',
-                    ('equipment', code))
-            print('  - [DELETE] 原因码 equipment.*')
-
-        if _table_exists(conn, 'enum_values'):
-            for type_id in (DOWNTIME_TYPE_ENUM, DOWNTIME_SOURCE_ENUM):
-                conn.execute('DELETE FROM enum_values WHERE enum_type_id = ?',
-                             (type_id,))
-            conn.execute(
-                'DELETE FROM enum_values WHERE enum_type_id = ? AND code = ?',
-                (SCOPE_ENUM, SCOPE_VALUE[0]))
-            if _table_exists(conn, 'enum_types'):
-                for type_id in (DOWNTIME_TYPE_ENUM, DOWNTIME_SOURCE_ENUM):
-                    conn.execute('DELETE FROM enum_types WHERE id = ?',
-                                 (type_id,))
-            print('  - [DELETE] 枚举 %s / %s / %s.%s'
-                  % (DOWNTIME_TYPE_ENUM, DOWNTIME_SOURCE_ENUM,
-                     SCOPE_ENUM, SCOPE_VALUE[0]))
-
-        if _table_exists(conn, 'number_sequences'):
-            conn.execute('DELETE FROM number_sequences WHERE code = ?',
-                         (NUMBERING_CODE,))
-            print('  - [DELETE] 编号序列 %s' % NUMBERING_CODE)
-
-        if _table_exists(conn, 'permissions'):
-            for code, _name, _rt, _action in RUNTIME_PERMISSIONS:
-                conn.execute('DELETE FROM permissions WHERE code = ?', (code,))
-            print('  - [DELETE] 权限 %s' % ', '.join(
-                code for code, _n, _r, _a in RUNTIME_PERMISSIONS))
-
-        if _table_exists(conn, 'menu_permissions'):
-            conn.execute('DELETE FROM menu_permissions WHERE menu_code = ?',
-                         (RUNTIME_MENU['menu_code'],))
-        if _table_exists(conn, 'menus'):
-            conn.execute('DELETE FROM menus WHERE menu_code = ?',
-                         (RUNTIME_MENU['menu_code'],))
-            print('  - [DELETE] 菜单 %s' % RUNTIME_MENU['menu_code'])
-
+        rollback_conn(conn)
         conn.commit()
-        print('[v414 rollback] 完成')
         return True
     except Exception as exc:  # noqa: BLE001
         conn.rollback()

@@ -35,6 +35,10 @@
 import sqlite3
 from pathlib import Path
 
+from meta.migrations._migration_schema import (
+    has_table, has_view, table_columns, trigger_exists,
+)
+
 PLAN_TABLE = 'sales_order_billing_plans'
 SCHEDULE_TABLE = 'sales_order_schedules'
 INVOICE_LINE_TABLE = 'customer_invoice_lines'
@@ -67,13 +71,13 @@ SELECT s.id,
             THEN s.billing_fixed_amount
             ELSE ROUND(COALESCE(s.billing_percent, 0) / 100.0
                        * COALESCE(l.net_amount, 0), 4) END,
-       COALESCE(NULLIF(s.promised_date, ''), date('now')),
+       COALESCE(s.promised_date, CURRENT_DATE),
        CASE WHEN s.status = 'cancelled' THEN 'cancelled'
             WHEN s.billing_status = 'full' THEN 'billed'
             ELSE 'planned' END,
        COALESCE(s.billed_amount, 0),
-       COALESCE(NULLIF(s.created_at, ''), datetime('now')),
-       COALESCE(NULLIF(s.updated_at, ''), NULLIF(s.created_at, ''), datetime('now')),
+       COALESCE(s.created_at, CURRENT_TIMESTAMP),
+       COALESCE(s.updated_at, s.created_at, CURRENT_TIMESTAMP),
        COALESCE(s.tenant_id, 1)
   FROM sales_order_schedules s
   LEFT JOIN sales_order_lines l ON l.id = s.line_id
@@ -132,25 +136,19 @@ def _trigger_sql(name: str, event: str) -> str:
 
 
 def _table_exists(conn, name: str) -> bool:
-    return conn.execute(
-        "SELECT name FROM sqlite_master WHERE type='table' AND name=?", (name,)
-    ).fetchone() is not None
+    return has_table(conn, name)
 
 
 def _view_exists(conn, name: str) -> bool:
-    return conn.execute(
-        "SELECT name FROM sqlite_master WHERE type='view' AND name=?", (name,)
-    ).fetchone() is not None
+    return has_view(conn, name)
 
 
 def _trigger_exists(conn, name: str) -> bool:
-    return conn.execute(
-        "SELECT name FROM sqlite_master WHERE type='trigger' AND name=?",
-        (name,)).fetchone() is not None
+    return trigger_exists(conn, name)
 
 
 def _columns(conn, table: str) -> set:
-    return {row[1] for row in conn.execute('PRAGMA table_info(%s)' % table)}
+    return set(table_columns(conn, table))
 
 
 def _scalar(conn, sql: str, params=()):
@@ -183,52 +181,144 @@ def _copy_rows(conn) -> int:
     return after - before
 
 
+def _is_pg(conn) -> bool:
+    return bool(getattr(conn, 'is_pg_shim', False))
+
+
+def migrate_conn(conn, skip_backup: bool = False) -> bool:
+    print('[v478] 开始: 开票计划搬迁（S2 复制，保留原 id）')
+    if not _table_exists(conn, PLAN_TABLE):
+        print('[v478] 缺表 %s（请先执行 v477）' % PLAN_TABLE)
+        return False
+    have = _columns(conn, PLAN_TABLE)
+    missing = [col for col in REQUIRED_COLUMNS if col not in have]
+    if missing:
+        print('[v478] 表结构不完整，缺列: %s' % ', '.join(missing))
+        return False
+
+    old_total = _scalar(
+        conn,
+        "SELECT COUNT(*) FROM sales_order_schedules WHERE schedule_kind='billing'"
+    ) or 0
+    eligible = _scalar(
+        conn,
+        "SELECT COUNT(*) FROM sales_order_schedules "
+        "WHERE schedule_kind='billing' AND line_id IS NOT NULL "
+        "AND schedule_no IS NOT NULL") or 0
+    copied = _copy_rows(conn)
+    _fix_sequence(conn)
+    conn.execute(COMPAT_VIEW_SQL)
+    if not _is_pg(conn):
+        for name, event in COMPAT_TRIGGERS:
+            conn.execute(_trigger_sql(name, event))
+    conn.commit()
+
+    new_total = _scalar(conn, 'SELECT COUNT(*) FROM %s' % PLAN_TABLE) or 0
+    print('  - 旧表 billing 行: %d（可搬迁 %d，跳过空 line_id/plan_no %d）'
+          % (old_total, eligible, old_total - eligible))
+    print('  - 本次复制: %d；新表累计: %d' % (copied, new_total))
+    print('[v478] 迁移提交完成（flag oms_split_billing 仍为 off）')
+    return True
+
+
 def migrate(db_path, skip_backup: bool = False) -> bool:
     db_path = Path(db_path)
     if not db_path.exists():
         print('[v478] DB 不存在: %s' % db_path)
         return False
-
-    print('[v478] 开始: 开票计划搬迁（S2 复制，保留原 id）')
     conn = sqlite3.connect(str(db_path))
     try:
-        if not _table_exists(conn, PLAN_TABLE):
-            print('[v478] 缺表 %s（请先执行 v477）' % PLAN_TABLE)
-            return False
-        have = _columns(conn, PLAN_TABLE)
-        missing = [col for col in REQUIRED_COLUMNS if col not in have]
-        if missing:
-            print('[v478] 表结构不完整，缺列: %s' % ', '.join(missing))
-            return False
-
-        old_total = _scalar(
-            conn,
-            "SELECT COUNT(*) FROM sales_order_schedules WHERE schedule_kind='billing'"
-        ) or 0
-        eligible = _scalar(
-            conn,
-            "SELECT COUNT(*) FROM sales_order_schedules "
-            "WHERE schedule_kind='billing' AND line_id IS NOT NULL "
-            "AND schedule_no IS NOT NULL") or 0
-        copied = _copy_rows(conn)
-        _fix_sequence(conn)
-        conn.execute(COMPAT_VIEW_SQL)
-        for name, event in COMPAT_TRIGGERS:
-            conn.execute(_trigger_sql(name, event))
-        conn.commit()
-
-        new_total = _scalar(conn, 'SELECT COUNT(*) FROM %s' % PLAN_TABLE) or 0
-        print('  - 旧表 billing 行: %d（可搬迁 %d，跳过空 line_id/plan_no %d）'
-              % (old_total, eligible, old_total - eligible))
-        print('  - 本次复制: %d；新表累计: %d' % (copied, new_total))
-        print('[v478] 迁移提交完成（flag oms_split_billing 仍为 off）')
-        return True
+        return migrate_conn(conn)
     except Exception as exc:
         conn.rollback()
         print('[v478] migrate 失败: %s' % exc)
         raise
     finally:
         conn.close()
+
+
+def verify_conn(conn) -> bool:
+    problems = []
+    if not _table_exists(conn, PLAN_TABLE):
+        print('[v478 verify] FAIL: 缺表 %s' % PLAN_TABLE)
+        return False
+    have = _columns(conn, PLAN_TABLE)
+    problems.extend('缺列 %s.%s' % (PLAN_TABLE, col)
+                    for col in REQUIRED_COLUMNS if col not in have)
+    if problems:
+        print('[v478 verify] FAIL: %s' % '; '.join(problems))
+        return False
+
+    old_total = _scalar(
+        conn,
+        "SELECT COUNT(*) FROM sales_order_schedules WHERE schedule_kind='billing'"
+    ) or 0
+    eligible = _scalar(
+        conn,
+        "SELECT COUNT(*) FROM sales_order_schedules "
+        "WHERE schedule_kind='billing' AND line_id IS NOT NULL "
+        "AND schedule_no IS NOT NULL") or 0
+    missing_ids = _scalar(
+        conn,
+        "SELECT COUNT(*) FROM sales_order_schedules s "
+        "WHERE s.schedule_kind='billing' AND s.line_id IS NOT NULL "
+        "  AND s.schedule_no IS NOT NULL "
+        "  AND NOT EXISTS (SELECT 1 FROM %s p WHERE p.id = s.id)"
+        % PLAN_TABLE) or 0
+    if missing_ids:
+        problems.append('旧 billing 行未复制: %d' % missing_ids)
+
+    billed_diff = _scalar(
+        conn,
+        "SELECT COUNT(*) FROM sales_order_schedules s "
+        "JOIN %s p ON p.id = s.id "
+        "WHERE s.schedule_kind='billing' "
+        "  AND ABS(COALESCE(s.billed_amount, 0) - COALESCE(p.billed_amount, 0)) > %s"
+        % (PLAN_TABLE, EPS)) or 0
+    if billed_diff:
+        problems.append('billed_amount 不恒等: %d 行' % billed_diff)
+
+    invoice_refs = 0
+    unresolved = 0
+    if _table_exists(conn, INVOICE_LINE_TABLE):
+        invoice_refs = _scalar(
+            conn,
+            "SELECT COUNT(*) FROM %s cl "
+            "WHERE cl.schedule_id IS NOT NULL "
+            "  AND EXISTS (SELECT 1 FROM sales_order_schedules s "
+            "              WHERE s.id = cl.schedule_id "
+            "                AND s.schedule_kind='billing')" % INVOICE_LINE_TABLE
+        ) or 0
+        unresolved = _scalar(
+            conn,
+            "SELECT COUNT(*) FROM %s cl "
+            "WHERE cl.schedule_id IS NOT NULL "
+            "  AND EXISTS (SELECT 1 FROM sales_order_schedules s "
+            "              WHERE s.id = cl.schedule_id "
+            "                AND s.schedule_kind='billing') "
+            "  AND NOT EXISTS (SELECT 1 FROM %s p WHERE p.id = cl.schedule_id)"
+            % (INVOICE_LINE_TABLE, PLAN_TABLE)) or 0
+        if unresolved:
+            problems.append('发票行 schedule_id 无法解析: %d' % unresolved)
+
+    if not _view_exists(conn, COMPAT_VIEW):
+        problems.append('缺兼容视图 %s' % COMPAT_VIEW)
+    if not _is_pg(conn):
+        for name, _event in COMPAT_TRIGGERS:
+            if not _trigger_exists(conn, name):
+                problems.append('缺只读触发器 %s' % name)
+
+    if problems:
+        print('[v478 verify] FAIL: %s' % '; '.join(problems))
+        return False
+
+    new_total = _scalar(conn, 'SELECT COUNT(*) FROM %s' % PLAN_TABLE) or 0
+    print('[v478 verify] OK: 旧 billing %d 行 → 新表 %d 行（可搬迁 %d，未复制 0）'
+          % (old_total, new_total, eligible))
+    print('  - billed_amount 恒等；发票行 schedule_id 解析 %d/%d'
+          % (invoice_refs - unresolved, invoice_refs))
+    print('  - 兼容视图 + 3 个只读触发器就位')
+    return True
 
 
 def verify(db_path) -> bool:
@@ -238,88 +328,37 @@ def verify(db_path) -> bool:
         return False
     conn = sqlite3.connect(str(db_path))
     try:
-        problems = []
-        if not _table_exists(conn, PLAN_TABLE):
-            print('[v478 verify] FAIL: 缺表 %s' % PLAN_TABLE)
-            return False
-        have = _columns(conn, PLAN_TABLE)
-        problems.extend('缺列 %s.%s' % (PLAN_TABLE, col)
-                        for col in REQUIRED_COLUMNS if col not in have)
-        if problems:
-            print('[v478 verify] FAIL: %s' % '; '.join(problems))
-            return False
-
-        old_total = _scalar(
-            conn,
-            "SELECT COUNT(*) FROM sales_order_schedules WHERE schedule_kind='billing'"
-        ) or 0
-        eligible = _scalar(
-            conn,
-            "SELECT COUNT(*) FROM sales_order_schedules "
-            "WHERE schedule_kind='billing' AND line_id IS NOT NULL "
-            "AND schedule_no IS NOT NULL") or 0
-        missing_ids = _scalar(
-            conn,
-            "SELECT COUNT(*) FROM sales_order_schedules s "
-            "WHERE s.schedule_kind='billing' AND s.line_id IS NOT NULL "
-            "  AND s.schedule_no IS NOT NULL "
-            "  AND NOT EXISTS (SELECT 1 FROM %s p WHERE p.id = s.id)"
-            % PLAN_TABLE) or 0
-        if missing_ids:
-            problems.append('旧 billing 行未复制: %d' % missing_ids)
-
-        billed_diff = _scalar(
-            conn,
-            "SELECT COUNT(*) FROM sales_order_schedules s "
-            "JOIN %s p ON p.id = s.id "
-            "WHERE s.schedule_kind='billing' "
-            "  AND ABS(COALESCE(s.billed_amount, 0) - COALESCE(p.billed_amount, 0)) > %s"
-            % (PLAN_TABLE, EPS)) or 0
-        if billed_diff:
-            problems.append('billed_amount 不恒等: %d 行' % billed_diff)
-
-        invoice_refs = 0
-        unresolved = 0
-        if _table_exists(conn, INVOICE_LINE_TABLE):
-            invoice_refs = _scalar(
-                conn,
-                "SELECT COUNT(*) FROM %s cl "
-                "WHERE cl.schedule_id IS NOT NULL "
-                "  AND EXISTS (SELECT 1 FROM sales_order_schedules s "
-                "              WHERE s.id = cl.schedule_id "
-                "                AND s.schedule_kind='billing')" % INVOICE_LINE_TABLE
-            ) or 0
-            unresolved = _scalar(
-                conn,
-                "SELECT COUNT(*) FROM %s cl "
-                "WHERE cl.schedule_id IS NOT NULL "
-                "  AND EXISTS (SELECT 1 FROM sales_order_schedules s "
-                "              WHERE s.id = cl.schedule_id "
-                "                AND s.schedule_kind='billing') "
-                "  AND NOT EXISTS (SELECT 1 FROM %s p WHERE p.id = cl.schedule_id)"
-                % (INVOICE_LINE_TABLE, PLAN_TABLE)) or 0
-            if unresolved:
-                problems.append('发票行 schedule_id 无法解析: %d' % unresolved)
-
-        if not _view_exists(conn, COMPAT_VIEW):
-            problems.append('缺兼容视图 %s' % COMPAT_VIEW)
-        for name, _event in COMPAT_TRIGGERS:
-            if not _trigger_exists(conn, name):
-                problems.append('缺只读触发器 %s' % name)
-
-        if problems:
-            print('[v478 verify] FAIL: %s' % '; '.join(problems))
-            return False
-
-        new_total = _scalar(conn, 'SELECT COUNT(*) FROM %s' % PLAN_TABLE) or 0
-        print('[v478 verify] OK: 旧 billing %d 行 → 新表 %d 行（可搬迁 %d，未复制 0）'
-              % (old_total, new_total, eligible))
-        print('  - billed_amount 恒等；发票行 schedule_id 解析 %d/%d'
-              % (invoice_refs - unresolved, invoice_refs))
-        print('  - 兼容视图 + 3 个只读触发器就位')
-        return True
+        return verify_conn(conn)
     finally:
         conn.close()
+
+
+def rollback_conn(conn) -> bool:
+    if not _table_exists(conn, PLAN_TABLE):
+        print('[v478 rollback] 新表不存在，无需回滚')
+        return True
+    new_only = _scalar(
+        conn,
+        "SELECT COUNT(*) FROM %s p "
+        "WHERE NOT EXISTS (SELECT 1 FROM sales_order_schedules s "
+        "                  WHERE s.id = p.id AND s.schedule_kind='billing')"
+        % PLAN_TABLE) or 0
+    if new_only:
+        print('[v478 rollback] 存在 %d 行旧表之外的新数据，拒绝删除（先切回 flag off 并迁移）'
+              % new_only)
+        conn.rollback()
+        return False
+    if not _is_pg(conn):
+        for name, _event in COMPAT_TRIGGERS:
+            conn.execute('DROP TRIGGER IF EXISTS %s' % name)
+    if _view_exists(conn, COMPAT_VIEW):
+        conn.execute('DROP VIEW %s' % COMPAT_VIEW)
+    deleted = conn.execute(
+        "DELETE FROM %s WHERE id IN (SELECT id FROM sales_order_schedules "
+        "WHERE schedule_kind='billing')" % PLAN_TABLE).rowcount
+    conn.commit()
+    print('[v478 rollback] 完成：删除复制行 %d，保留空表（v477 状态）' % deleted)
+    return True
 
 
 def rollback(db_path) -> bool:
@@ -329,30 +368,7 @@ def rollback(db_path) -> bool:
         return False
     conn = sqlite3.connect(str(db_path))
     try:
-        if not _table_exists(conn, PLAN_TABLE):
-            print('[v478 rollback] 新表不存在，无需回滚')
-            return True
-        new_only = _scalar(
-            conn,
-            "SELECT COUNT(*) FROM %s p "
-            "WHERE NOT EXISTS (SELECT 1 FROM sales_order_schedules s "
-            "                  WHERE s.id = p.id AND s.schedule_kind='billing')"
-            % PLAN_TABLE) or 0
-        if new_only:
-            print('[v478 rollback] 存在 %d 行旧表之外的新数据，拒绝删除（先切回 flag off 并迁移）'
-                  % new_only)
-            conn.rollback()
-            return False
-        for name, _event in COMPAT_TRIGGERS:
-            conn.execute('DROP TRIGGER IF EXISTS %s' % name)
-        if _view_exists(conn, COMPAT_VIEW):
-            conn.execute('DROP VIEW %s' % COMPAT_VIEW)
-        deleted = conn.execute(
-            "DELETE FROM %s WHERE id IN (SELECT id FROM sales_order_schedules "
-            "WHERE schedule_kind='billing')" % PLAN_TABLE).rowcount
-        conn.commit()
-        print('[v478 rollback] 完成：删除复制行 %d，保留空表（v477 状态）' % deleted)
-        return True
+        return rollback_conn(conn)
     except Exception as exc:
         conn.rollback()
         print('[v478 rollback] 失败: %s' % exc)

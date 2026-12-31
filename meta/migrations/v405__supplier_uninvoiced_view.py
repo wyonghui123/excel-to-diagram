@@ -321,15 +321,20 @@ def _view_exists(conn, view):
     return row is not None
 
 
+def migrate_conn(conn) -> bool:
+    conn.execute(LEDGER_DDL)
+    print('[v405] CREATE VIEW: %s' % LEDGER_VIEW)
+    conn.executescript(NEGATIVE_DDL)
+    print('[v405] REBUILD VIEW: %s -> %s' % (NEGATIVE_VIEW, LEDGER_VIEW))
+    return True
+
+
 def migrate(db_path: Path, skip_backup: bool = False) -> bool:
     db_path = Path(db_path)
     print('[v405] 开始: 待开票台账视图')
     conn = _connect(db_path)
     try:
-        conn.execute(LEDGER_DDL)
-        print('[v405] CREATE VIEW: %s' % LEDGER_VIEW)
-        conn.executescript(NEGATIVE_DDL)
-        print('[v405] REBUILD VIEW: %s -> %s' % (NEGATIVE_VIEW, LEDGER_VIEW))
+        migrate_conn(conn)
         conn.commit()
         return True
     except Exception:
@@ -339,27 +344,21 @@ def migrate(db_path: Path, skip_backup: bool = False) -> bool:
         conn.close()
 
 
-def verify(db_path: Path) -> bool:
-    db_path = Path(db_path)
+def verify_conn(conn) -> bool:
+    from meta.migrations._migration_schema import has_view, table_columns
     problems = []
-    conn = _connect(db_path)
-    try:
-        for view in (LEDGER_VIEW, NEGATIVE_VIEW):
-            if not _view_exists(conn, view):
-                problems.append('缺少视图 %s' % view)
-        if _view_exists(conn, LEDGER_VIEW):
-            cols = {row[1] for row in
-                    conn.execute('PRAGMA table_info(%s)' % LEDGER_VIEW)}
-            required = {'open_qty', 'base_qty', 'consumed_qty', 'valuation_price',
-                        'price_source', 'currency_code', 'exchange_rate',
-                        'posting_date', 'accrual_eligible', 'open_amount',
-                        'draft_qty'}
-            missing = required - cols
-            if missing:
-                problems.append('视图缺列: %s' % ', '.join(sorted(missing)))
-    finally:
-        conn.close()
-
+    for view in (LEDGER_VIEW, NEGATIVE_VIEW):
+        if not has_view(conn, view):
+            problems.append('缺少视图 %s' % view)
+    if has_view(conn, LEDGER_VIEW):
+        cols = set(table_columns(conn, LEDGER_VIEW))
+        required = {'open_qty', 'base_qty', 'consumed_qty', 'valuation_price',
+                    'price_source', 'currency_code', 'exchange_rate',
+                    'posting_date', 'accrual_eligible', 'open_amount',
+                    'draft_qty'}
+        missing = required - cols
+        if missing:
+            problems.append('视图缺列: %s' % ', '.join(sorted(missing)))
     if problems:
         for problem in problems:
             print('[v405] FAIL: %s' % problem)
@@ -368,14 +367,29 @@ def verify(db_path: Path) -> bool:
     return True
 
 
+def verify(db_path: Path) -> bool:
+    db_path = Path(db_path)
+    conn = _connect(db_path)
+    try:
+        return verify_conn(conn)
+    finally:
+        conn.close()
+
+
+def rollback_conn(conn) -> bool:
+    # 先删依赖方视图（PG 不允许删被依赖视图）
+    conn.execute('DROP VIEW IF EXISTS %s' % NEGATIVE_VIEW)
+    conn.execute('DROP VIEW IF EXISTS %s' % LEDGER_VIEW)
+    conn.execute(_LEGACY_NEGATIVE_DDL)
+    return True
+
+
 def rollback(db_path: Path) -> bool:
     db_path = Path(db_path)
     print('[v405] 开始回滚: 删除台账视图并恢复负余量旧定义')
     conn = _connect(db_path)
     try:
-        conn.execute('DROP VIEW IF EXISTS %s' % LEDGER_VIEW)
-        conn.execute('DROP VIEW IF EXISTS %s' % NEGATIVE_VIEW)
-        conn.execute(_LEGACY_NEGATIVE_DDL)
+        rollback_conn(conn)
         conn.commit()
         return True
     except Exception:

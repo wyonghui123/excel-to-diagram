@@ -44,6 +44,13 @@ import re
 import sqlite3
 from pathlib import Path
 
+from meta.migrations._migration_schema import (
+    check_in_values,
+    extend_check_constraint,
+    has_table,
+    table_sql,
+)
+
 MIGRATION_NAME = 'v526__hcm_piece_rate_metadata_base'
 
 ENUM_TYPE_TABLE = 'enum_types'
@@ -123,25 +130,19 @@ PARAM_CODES = tuple(param[0] for param in PARAMS)
 
 
 def _has_table(conn, name):
-    return bool(conn.execute(
-        "SELECT 1 FROM sqlite_master WHERE type='table' AND name=?", [name]).fetchone())
+    return has_table(conn, name)
 
 
 def _table_sql(conn, table):
-    row = conn.execute(
-        "SELECT sql FROM sqlite_master WHERE type='table' AND name=?", (table,)).fetchone()
-    return row[0] if row and row[0] else None
+    return table_sql(conn, table) or None
 
 
 def _check_values(conn, table):
     """读取 domain 列 CHECK 的取值集合；无 CHECK 时返回 []，表不存在返回 None。"""
-    sql = _table_sql(conn, table)
-    if not sql:
+    if not _has_table(conn, table):
         return None
-    match = _DOMAIN_CHECK_RE.search(sql)
-    if not match:
-        return []
-    return [item.strip().strip("'\"") for item in match.group(1).split(',')]
+    values = check_in_values(conn, table, 'domain')
+    return list(values) if values else []
 
 
 def _rebuild_domain_check(conn, table, values):
@@ -209,6 +210,8 @@ def _do_domain_check(conn, values):
         print('  - [SKIP] domain CHECK 已含 %s' % (set(values) - set(current or [])))
         return False
     print('  · domain CHECK: %s -> %s' % (current, list(values)))
+    if getattr(conn, 'is_pg_shim', False):
+        return extend_check_constraint(conn, PARAM_TABLE, 'domain', values)
     return _rebuild_domain_check(conn, PARAM_TABLE, values)
 
 
@@ -289,6 +292,13 @@ def _do_params(conn):
         print('  + INSERT 参数 %s' % code)
 
 
+def migrate_conn(conn):
+    _do_domain_check(conn, DOMAIN_VALUES)
+    _do_enums(conn)
+    _do_params(conn)
+    return True
+
+
 def migrate(db_path, skip_backup=False):
     # skip_backup: MigrationRunner 已统一备份，迁移内部不再重复备份
     path = Path(db_path)
@@ -314,6 +324,49 @@ def migrate(db_path, skip_backup=False):
         conn.close()
 
 
+def verify_conn(conn):
+    problems = []
+    current_domains = _check_values(conn, PARAM_TABLE)
+    if current_domains is None:
+        problems.append('表 %s 缺失' % PARAM_TABLE)
+    else:
+        missing = [v for v in DOMAIN_VALUES if v not in current_domains]
+        if missing:
+            problems.append('domain CHECK 缺值 %s' % missing)
+    for enum_type_id, _name, values in NEW_ENUMS:
+        for code, _label, _en in values:
+            if not conn.execute(
+                    'SELECT 1 FROM %s WHERE enum_type_id=? AND code=?' % ENUM_VALUE_TABLE,
+                    (enum_type_id, code)).fetchone():
+                problems.append('%s.%s 缺失' % (enum_type_id, code))
+    for enum_type_id, values in EXTRA_ENUM_VALUES:
+        for code, _label, _en in values:
+            if not conn.execute(
+                    'SELECT 1 FROM %s WHERE enum_type_id=? AND code=?' % ENUM_VALUE_TABLE,
+                    (enum_type_id, code)).fetchone():
+                problems.append('%s.%s 缺失' % (enum_type_id, code))
+    for code, _name, domain, _value_type, default_value, _desc in PARAMS:
+        row = conn.execute(
+            'SELECT domain, default_value, status FROM %s '
+            'WHERE tenant_id=? AND code=?' % PARAM_TABLE,
+            (TENANT_ID, code)).fetchone()
+        if not row:
+            problems.append('参数 %s 缺失' % code)
+            continue
+        if row[0] != domain:
+            problems.append('参数 %s 域不符（实际 %s）' % (code, row[0]))
+        if str(row[1]) != default_value:
+            problems.append('参数 %s 默认值不符（实际 %s）' % (code, row[1]))
+        if row[2] != 'active':
+            problems.append('参数 %s 未启用' % code)
+    if problems:
+        print('[v526 verify] FAIL: %s' % '; '.join(problems))
+        return False
+    print('[v526 verify] OK: %d 个枚举字典 + %d 个控制参数'
+          % (len(NEW_ENUMS), len(PARAMS)))
+    return True
+
+
 def verify(db_path):
     """校验枚举值/参数落地完整（只读，不提交事务）。"""
     path = Path(db_path)
@@ -322,48 +375,36 @@ def verify(db_path):
         return False
     conn = sqlite3.connect(str(path), timeout=60)
     try:
-        problems = []
-        current_domains = _check_values(conn, PARAM_TABLE)
-        if current_domains is None:
-            problems.append('表 %s 缺失' % PARAM_TABLE)
-        else:
-            missing = [v for v in DOMAIN_VALUES if v not in current_domains]
-            if missing:
-                problems.append('domain CHECK 缺值 %s' % missing)
-        for enum_type_id, _name, values in NEW_ENUMS:
-            for code, _label, _en in values:
-                if not conn.execute(
-                        'SELECT 1 FROM %s WHERE enum_type_id=? AND code=?' % ENUM_VALUE_TABLE,
-                        (enum_type_id, code)).fetchone():
-                    problems.append('%s.%s 缺失' % (enum_type_id, code))
-        for enum_type_id, values in EXTRA_ENUM_VALUES:
-            for code, _label, _en in values:
-                if not conn.execute(
-                        'SELECT 1 FROM %s WHERE enum_type_id=? AND code=?' % ENUM_VALUE_TABLE,
-                        (enum_type_id, code)).fetchone():
-                    problems.append('%s.%s 缺失' % (enum_type_id, code))
-        for code, _name, domain, _value_type, default_value, _desc in PARAMS:
-            row = conn.execute(
-                'SELECT domain, default_value, status FROM %s '
-                'WHERE tenant_id=? AND code=?' % PARAM_TABLE,
-                (TENANT_ID, code)).fetchone()
-            if not row:
-                problems.append('参数 %s 缺失' % code)
-                continue
-            if row[0] != domain:
-                problems.append('参数 %s 域不符（实际 %s）' % (code, row[0]))
-            if str(row[1]) != default_value:
-                problems.append('参数 %s 默认值不符（实际 %s）' % (code, row[1]))
-            if row[2] != 'active':
-                problems.append('参数 %s 未启用' % code)
-        if problems:
-            print('[v526 verify] FAIL: %s' % '; '.join(problems))
-            return False
-        print('[v526 verify] OK: %d 个枚举字典 + %d 个控制参数'
-              % (len(NEW_ENUMS), len(PARAMS)))
-        return True
+        return verify_conn(conn)
     finally:
         conn.close()
+
+
+def rollback_conn(conn):
+    if _has_table(conn, VALUE_TABLE):
+        for code in PARAM_CODES:
+            conn.execute(
+                'DELETE FROM %s WHERE control_parameter_id IN '
+                '(SELECT id FROM %s WHERE tenant_id=? AND code=?)'
+                % (VALUE_TABLE, PARAM_TABLE), (TENANT_ID, code))
+    if _has_table(conn, PARAM_TABLE):
+        for code in PARAM_CODES:
+            conn.execute(
+                'DELETE FROM %s WHERE tenant_id=? AND code=?'
+                % PARAM_TABLE, (TENANT_ID, code))
+    _do_domain_check(conn, DOMAIN_VALUES_LEGACY)
+    for enum_type_id, _name, values in NEW_ENUMS:
+        for code, _label, _en in values:
+            conn.execute(
+                'DELETE FROM %s WHERE enum_type_id=? AND code=?' % ENUM_VALUE_TABLE,
+                (enum_type_id, code))
+        conn.execute('DELETE FROM %s WHERE id=?' % ENUM_TYPE_TABLE, (enum_type_id,))
+    for enum_type_id, values in EXTRA_ENUM_VALUES:
+        for code, _label, _en in values:
+            conn.execute(
+                'DELETE FROM %s WHERE enum_type_id=? AND code=?' % ENUM_VALUE_TABLE,
+                (enum_type_id, code))
+    return True
 
 
 def rollback(db_path):

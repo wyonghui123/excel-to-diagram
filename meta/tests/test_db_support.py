@@ -359,6 +359,7 @@ _SQLITE_RAISE_TRIGGER_RE = re.compile(
     r'(BEFORE|AFTER)\s+(INSERT|UPDATE|DELETE)'
     r'(?:\s+OF\s+([A-Za-z_][A-Za-z0-9_,\s]*?))?\s+ON\s+'
     r'"?([A-Za-z_][A-Za-z0-9_]*)"?\s+'
+    r'(?:FOR\s+EACH\s+ROW\s+)?'
     r'(?:WHEN\s+(.+?)\s+)?'
     r"BEGIN\s+SELECT\s+RAISE\s*\(\s*ABORT\s*,\s*'((?:[^']|'')*)'\s*\)"
     r'\s*;\s*END\s*;?\s*$', re.I | re.S)

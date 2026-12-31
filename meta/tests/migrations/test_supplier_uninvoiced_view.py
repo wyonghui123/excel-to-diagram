@@ -1,4 +1,5 @@
 # -*- coding: utf-8 -*-
+# ALLOW_SQLITE_SYNTAX: 视图元数据查询走 sqlite_master 并依赖兼容层翻译到 PG
 """v405 待开票台账视图：四分支口径 + 兼容列 + 负余量投影 + 迁移幂等/回滚。
 
 覆盖:
@@ -46,7 +47,11 @@ def env(tmp_path):
     ds.commit()
     ds.db_path = tmp_path / 'vendor_invoice_match.db'
     # make_env 只建台账视图；负余量视图走真实迁移创建
-    assert v405.migrate(ds.db_path) is True
+    if getattr(ds, 'is_pg_shim', False):
+        assert v405.migrate_conn(ds) is True
+        ds.commit()
+    else:
+        assert v405.migrate(ds.db_path) is True
     return ds
 
 
@@ -244,15 +249,24 @@ def test_concession_over_consumption_is_not_negative(env):
 # 迁移行为
 # ----------------------------------------------------------------------
 def test_migrate_creates_views_and_is_idempotent(env):
-    env.execute('DROP VIEW IF EXISTS v_supplier_uninvoiced_line')
     env.execute('DROP VIEW IF EXISTS v_vendor_invoice_negative_open')
+    env.execute('DROP VIEW IF EXISTS v_supplier_uninvoiced_line')
     env.commit()
 
-    assert v405.migrate(env.db_path) is True
-    assert v405.verify(env.db_path) is True
-    # 重复执行不报错
-    assert v405.migrate(env.db_path) is True
-    assert v405.verify(env.db_path) is True
+    if getattr(env, 'is_pg_shim', False):
+        assert v405.migrate_conn(env) is True
+        env.commit()
+        assert v405.verify_conn(env) is True
+        # 重复执行不报错
+        assert v405.migrate_conn(env) is True
+        env.commit()
+        assert v405.verify_conn(env) is True
+    else:
+        assert v405.migrate(env.db_path) is True
+        assert v405.verify(env.db_path) is True
+        # 重复执行不报错
+        assert v405.migrate(env.db_path) is True
+        assert v405.verify(env.db_path) is True
 
 
 def test_rollback_restores_legacy_negative_view(env):
@@ -262,7 +276,11 @@ def test_rollback_restores_legacy_negative_view(env):
     insert_edge(env, source_bo='receipt_line', source_id=RECEIPT_LINE_ID,
                 target_line_id=9004, quantity=9.0, pool=POOL_AP_MATCH)
 
-    assert v405.rollback(env.db_path) is True
+    if getattr(env, 'is_pg_shim', False):
+        assert v405.rollback_conn(env) is True
+        env.commit()
+    else:
+        assert v405.rollback(env.db_path) is True
 
     views = {row['name'] for row in env.query(
         "SELECT name FROM sqlite_master WHERE type = 'view'")}
@@ -275,7 +293,11 @@ def test_rollback_restores_legacy_negative_view(env):
     assert legacy and legacy[0]['open_qty'] == pytest.approx(-1.0)
 
     # 再迁移回来：旧口径的负余量消失
-    assert v405.migrate(env.db_path) is True
+    if getattr(env, 'is_pg_shim', False):
+        assert v405.migrate_conn(env) is True
+        env.commit()
+    else:
+        assert v405.migrate(env.db_path) is True
     assert env.query(
         'SELECT * FROM v_vendor_invoice_negative_open WHERE source_id = ?',
         [str(RECEIPT_LINE_ID)]) == []
