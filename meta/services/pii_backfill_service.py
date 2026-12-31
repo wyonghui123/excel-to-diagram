@@ -15,7 +15,7 @@ from typing import Any, Dict, List, Optional
 
 from meta.core import pii_crypto
 from meta.core.repository_support import update_row
-from meta.core.tenant_sql_guard import tenant_condition
+from meta.core.tenant_sql_guard import has_tenant_column, tenant_condition
 
 #: 单批最多处理行数（§10.2）
 BACKFILL_BATCH_SIZE = 500
@@ -79,8 +79,10 @@ def _table_exists(ds, table: str) -> bool:
 
 
 def _tenant_condition(table: str, ds):
-    """状态表无 tenant_id（v468 全局单行）：经 tenant_condition 探测，缺列/无上下文返回空片段。"""
+    """状态表无 tenant_id（v468 全局单行）：缺列时直接返回空片段（避免 PG 严格模式误判）。"""
     try:
+        if not has_tenant_column(ds, table):
+            return '', []
         return tenant_condition(table, ds)
     except Exception:  # noqa: BLE001 - 旧库/精简夹具兼容
         return '', []

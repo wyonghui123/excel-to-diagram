@@ -1,5 +1,6 @@
 # -*- coding: utf-8 -*-
 # ALLOW_RAW_SQL: 用例在临时库手写最小主数据夹具，直接验证供应商物料信息解析/守卫口径。
+# ALLOW_SQLITE_SYNTAX: _BO_DDL 经 new_compat_conn 翻译（AUTOINCREMENT 由兼容层改写为 PG IDENTITY），双后端已验证。
 """供应商物料信息（supplier_item_info）解析 + 写入守卫 + 拦截器（P1 · T05）。
 
 依据: docs/specs/spec-scm-sales-master-data-2026-12-19.md §3.2 / §3.4
@@ -461,17 +462,13 @@ CREATE TABLE supplier_item_infos (
 def bo_env(tmp_path, monkeypatch):
     monkeypatch.setenv('INSTANCE_CODE', 'SZ01')
     from meta.core.bo_framework import BOFramework
-    from meta.core.datasource import get_data_source
-    from meta.core.db_config_detector import detect_runtime_config
     from meta.core.interceptors.persistence_interceptor import (
         PersistenceInterceptor,
     )
     from meta.core.table_name_validator import invalidate_cache
     from meta.tests.shared.db_schema import create_audit_logs
 
-    db_path = str(tmp_path / 'sii_bo.db')
-    ds = get_data_source('sqlite', database=db_path)
-    detect_runtime_config(db_path)
+    ds = _tds.new_compat_conn('sii_bo.db', tmp_path=tmp_path)
     ds.execute(_BO_DDL)
     create_audit_logs(ds)
     ds.execute('CREATE VIEW IF NOT EXISTS v_audit_all AS SELECT * FROM audit_logs')
@@ -481,7 +478,7 @@ def bo_env(tmp_path, monkeypatch):
     fw = BOFramework(data_source=ds)
     fw.register_interceptor(PersistenceInterceptor())
     yield SimpleNamespace(fw=fw, ds=ds)
-    ds.disconnect()
+    ds.close()
 
 
 class TestGenericBOCrud:

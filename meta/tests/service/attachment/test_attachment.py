@@ -1,14 +1,14 @@
 # -*- coding: utf-8 -*-
+# ALLOW_SQLITE_SYNTAX: 夹具 ENUM_DDL 经 new_compat_conn 翻译（AUTOINCREMENT 由兼容层改写为 PG IDENTITY），双后端已验证。
 """[平台附件] 服务层 + 迁移测试（spec §15.11：TC-AT-01/02/03/10/12/14/20）"""
 
-import sqlite3
 from io import BytesIO
 
 import pytest
 from werkzeug.datastructures import FileStorage
 
-from meta.core.datasource import get_data_source
 from meta.migrations import v269__platform_attachment as v269
+from meta.tests import test_db_support as _tds
 from meta.services import attachment_service, attachment_storage
 from meta.services.attachment_service import (
     AttachmentError,
@@ -72,23 +72,20 @@ def storage_root(tmp_path, monkeypatch):
 
 
 @pytest.fixture
-def db_path(tmp_path):
-    path = tmp_path / 'attachment.db'
-    conn = sqlite3.connect(str(path))
-    try:
-        conn.executescript(ENUM_DDL)
-        conn.commit()
-    finally:
-        conn.close()
-    assert v269.migrate(path) is True
-    return path
+def db_conn(tmp_path):
+    conn = _tds.new_compat_conn('attachment.db', tmp_path=tmp_path)
+    conn.executescript(ENUM_DDL)
+    conn.commit()
+    assert v269.migrate_conn(conn) is True
+    yield conn
+    conn.close()
 
 
 @pytest.fixture
-def db_snapshot(db_path, storage_root):
+def db_snapshot(db_conn, storage_root):
     """独立临时库 + 假 BO 目标表 + 附件服务绑定（不触碰 architecture.db）。"""
     _ensure_registry()
-    ds = get_data_source('sqlite', database=str(db_path))
+    ds = db_conn
     ds.execute(TARGET_DDL)
     ds.commit()
     from meta.tests.factories._raw_sql_bridge import insert
@@ -235,18 +232,15 @@ def test_tc_at_14_missing_file_410(db_snapshot, storage_root):
 
 # ---------------------------------------------------------------- TC-AT-20
 
-def test_tc_at_20_migration_idempotent(db_path):
-    assert v269.migrate(db_path) is True
-    assert v269.verify(db_path) is True
+def test_tc_at_20_migration_idempotent(db_conn):
+    assert v269.migrate_conn(db_conn) is True
+    assert v269.verify_conn(db_conn) is True
 
-    conn = sqlite3.connect(str(db_path))
-    try:
-        tables = {r[0] for r in conn.execute(
-            "SELECT name FROM sqlite_master WHERE type='table'")}
-        indexes = {r[0] for r in conn.execute(
-            "SELECT name FROM sqlite_master WHERE type='index'")}
-    finally:
-        conn.close()
+    conn = db_conn
+    tables = {r[0] for r in conn.execute(
+        "SELECT name FROM sqlite_master WHERE type='table'")}
+    indexes = {r[0] for r in conn.execute(
+        "SELECT name FROM sqlite_master WHERE type='index'")}
 
     assert {'attachments', 'attachment_links'} <= tables
     assert {'ix_attachments_sha256', 'ix_attachments_status',

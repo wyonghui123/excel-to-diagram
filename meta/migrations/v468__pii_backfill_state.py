@@ -35,12 +35,8 @@ def _table_exists(conn, name):
     ).fetchone())
 
 
-def migrate(db_path, skip_backup=False):
+def migrate_conn(conn):
     print('[v468] PII 存量加密回填状态表')
-    if not os.path.exists(db_path):
-        print('  - [SKIP] 库不存在: %s' % db_path)
-        return False
-    conn = sqlite3.connect(db_path)
     try:
         conn.execute(_STATE_DDL)
         print('  - [TABLE] %s' % STATE_TABLE)
@@ -49,8 +45,22 @@ def migrate(db_path, skip_backup=False):
     except Exception:
         conn.rollback()
         raise
+
+
+def migrate(db_path, skip_backup=False):
+    if not os.path.exists(db_path):
+        print('  - [SKIP] 库不存在: %s' % db_path)
+        return False
+    conn = sqlite3.connect(db_path)
+    try:
+        return migrate_conn(conn)
     finally:
         conn.close()
+
+
+def verify_conn(conn):
+    checks = {'table.%s' % STATE_TABLE: _table_exists(conn, STATE_TABLE)}
+    return {'ok': all(checks.values()), 'checks': checks}
 
 
 def verify(db_path):
@@ -58,21 +68,24 @@ def verify(db_path):
         return {'ok': False, 'error': 'db not found'}
     conn = sqlite3.connect(db_path)
     try:
-        checks = {'table.%s' % STATE_TABLE: _table_exists(conn, STATE_TABLE)}
-        return {'ok': all(checks.values()), 'checks': checks}
+        return verify_conn(conn)
     finally:
         conn.close()
 
 
-def rollback(db_path):
+def rollback_conn(conn):
     print('[v468 rollback] 删除回填状态表')
+    conn.execute('DROP TABLE IF EXISTS %s' % STATE_TABLE)
+    conn.commit()
+    return True
+
+
+def rollback(db_path):
     if not os.path.exists(db_path):
         return False
     conn = sqlite3.connect(db_path)
     try:
-        conn.execute('DROP TABLE IF EXISTS %s' % STATE_TABLE)
-        conn.commit()
-        return True
+        return rollback_conn(conn)
     finally:
         conn.close()
 

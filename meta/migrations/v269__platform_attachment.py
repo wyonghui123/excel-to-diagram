@@ -46,7 +46,7 @@ CREATE TABLE IF NOT EXISTS attachment_links (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     attachment_id INTEGER NOT NULL,
     target_type VARCHAR(200) NOT NULL,
-    target_id INTEGER NOT NULL,
+    target_id TEXT NOT NULL,
     link_role VARCHAR(200) NOT NULL DEFAULT 'supporting',
     seq INTEGER NOT NULL DEFAULT 10,
     is_primary INTEGER NOT NULL DEFAULT 0,
@@ -191,36 +191,31 @@ def migrate(db_path: Path, skip_backup: bool = False) -> bool:
 
 # -------------------------------------------------------------------- verify
 
-def verify(db_path: Path) -> bool:
-    db_path = Path(db_path)
+def verify_conn(conn) -> bool:
     problems = []
-    conn = _connect(db_path)
-    try:
-        for table in (ATTACHMENT_TABLE, LINK_TABLE):
-            if not _table_exists(conn, table):
-                problems.append('缺少表 %s' % table)
-        for index in INDEX_NAMES:
-            if not _index_exists(conn, index):
-                problems.append('缺少索引 %s' % index)
-        if _table_exists(conn, 'enum_values'):
-            for code, label, _sort in CATEGORIES:
-                row = conn.execute(
-                    'SELECT name, is_active FROM enum_values '
-                    'WHERE enum_type_id = ? AND code = ?',
-                    [ENUM_TYPE_ID, code]).fetchone()
-                if not row:
-                    problems.append('缺少码值 %s.%s' % (ENUM_TYPE_ID, code))
-                    continue
-                if row[0] != label:
-                    problems.append('码值 %s.%s name=%r（期望 %r）'
-                                    % (ENUM_TYPE_ID, code, row[0], label))
-                if row[1] != 1:
-                    problems.append('码值 %s.%s is_active=%r（期望 1）'
-                                    % (ENUM_TYPE_ID, code, row[1]))
-        else:
-            problems.append('缺少表 enum_values')
-    finally:
-        conn.close()
+    for table in (ATTACHMENT_TABLE, LINK_TABLE):
+        if not _table_exists(conn, table):
+            problems.append('缺少表 %s' % table)
+    for index in INDEX_NAMES:
+        if not _index_exists(conn, index):
+            problems.append('缺少索引 %s' % index)
+    if _table_exists(conn, 'enum_values'):
+        for code, label, _sort in CATEGORIES:
+            row = conn.execute(
+                'SELECT name, is_active FROM enum_values '
+                'WHERE enum_type_id = ? AND code = ?',
+                [ENUM_TYPE_ID, code]).fetchone()
+            if not row:
+                problems.append('缺少码值 %s.%s' % (ENUM_TYPE_ID, code))
+                continue
+            if row[0] != label:
+                problems.append('码值 %s.%s name=%r（期望 %r）'
+                                % (ENUM_TYPE_ID, code, row[0], label))
+            if row[1] != 1:
+                problems.append('码值 %s.%s is_active=%r（期望 1）'
+                                % (ENUM_TYPE_ID, code, row[1]))
+    else:
+        problems.append('缺少表 enum_values')
 
     if problems:
         for problem in problems:
@@ -228,6 +223,15 @@ def verify(db_path: Path) -> bool:
         return False
     print('[v269] PASS: 2 表 / 5 索引 / %d 码值齐备' % len(CATEGORIES))
     return True
+
+
+def verify(db_path: Path) -> bool:
+    db_path = Path(db_path)
+    conn = _connect(db_path)
+    try:
+        return verify_conn(conn)
+    finally:
+        conn.close()
 
 
 # ------------------------------------------------------------------- rollback

@@ -1,4 +1,5 @@
 # -*- coding: utf-8 -*-
+# ALLOW_SQLITE_SYNTAX: 夹具 ENUM_DDL 经 new_compat_conn 翻译（AUTOINCREMENT 由兼容层改写为 PG IDENTITY），双后端已验证。
 """[平台附件] 租户隔离（P0-B）。
 
 覆盖：
@@ -7,16 +8,15 @@
   · 存量 `attachments/...` 布局的 storage_key 仍可解析。
 """
 
-import sqlite3
 from io import BytesIO
 
 import pytest
 from werkzeug.datastructures import FileStorage
 
-from meta.core.datasource import get_data_source
 from meta.core.tenant_context import tenant_scope
 from meta.core.tenant_sql_guard import reset_tenant_column_cache
 from meta.migrations import v269__platform_attachment as v269
+from meta.tests import test_db_support as _tds
 from meta.services import attachment_service, attachment_storage
 from meta.services.attachment_service import (
     AttachmentError,
@@ -76,29 +76,20 @@ def storage_root(tmp_path, monkeypatch):
 
 @pytest.fixture
 def ds(tmp_path, storage_root):
-    path = tmp_path / 'attachment_tenant.db'
-    conn = sqlite3.connect(str(path))
-    try:
-        conn.executescript(ENUM_DDL)
-        conn.commit()
-    finally:
-        conn.close()
-    assert v269.migrate(path) is True
-
-    conn = sqlite3.connect(str(path))
-    try:
-        conn.execute('ALTER TABLE attachments '
-                     'ADD COLUMN tenant_id INTEGER NOT NULL DEFAULT 1')
-        conn.execute('ALTER TABLE attachment_links '
-                     'ADD COLUMN tenant_id INTEGER NOT NULL DEFAULT 1')
-        conn.execute(TARGET_DDL)
-        conn.commit()
-    finally:
-        conn.close()
+    conn = _tds.new_compat_conn('attachment_tenant.db', tmp_path=tmp_path)
+    conn.executescript(ENUM_DDL)
+    conn.commit()
+    assert v269.migrate_conn(conn) is True
+    conn.execute('ALTER TABLE attachments '
+                 'ADD COLUMN tenant_id INTEGER NOT NULL DEFAULT 1')
+    conn.execute('ALTER TABLE attachment_links '
+                 'ADD COLUMN tenant_id INTEGER NOT NULL DEFAULT 1')
+    conn.execute(TARGET_DDL)
+    conn.commit()
 
     _ensure_registry()
     reset_tenant_column_cache()
-    data_source = get_data_source('sqlite', database=str(path))
+    data_source = conn
     from meta.tests.factories._raw_sql_bridge import insert
     insert(data_source, TARGET_TABLE, rows=[{'id': 1}])
     data_source.commit()
@@ -109,6 +100,7 @@ def ds(tmp_path, storage_root):
     finally:
         init_attachment_service(None)
         attachment_service._table_cache.clear()
+        conn.close()
 
 
 def test_upload_writes_tenant_storage_key_and_row(ds, storage_root):

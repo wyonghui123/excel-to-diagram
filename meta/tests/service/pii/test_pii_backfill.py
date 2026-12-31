@@ -1,5 +1,6 @@
 # -*- coding: utf-8 -*-
 # ALLOW_RAW_SQL: 本文件需要构造人员证件表 DDL 并直查密文列与回填状态
+# ALLOW_SQLITE_SYNTAX: ID_DDL 经 new_compat_conn 翻译（AUTOINCREMENT 由兼容层改写为 PG IDENTITY），双后端已验证。
 """PII 存量加密回填测试（AC11 / §10.2）。
 
 覆盖:
@@ -9,13 +10,11 @@
   4. 回填状态 running 时读取侧守卫返回 True，完成后恢复；
   5. 目标表缺失时安全跳过。
 """
-import sqlite3
-
 import pytest
 
 from meta.core import pii_crypto
-from meta.core.sql_adapters import SQLiteAdapter
 from meta.services import pii_backfill_service as svc
+from meta.tests import test_db_support as _tds
 
 TABLE = 'person_identifications'
 PLAIN = '110101199001011234'
@@ -32,31 +31,25 @@ ID_DDL = (
 
 
 @pytest.fixture()
-def db_path(tmp_path):
+def conn(tmp_path):
     from meta.core.models import registry
     from meta.core.yaml_loader import get_yaml_schema_dir, register_from_directory
-    from meta.migrations.v468__pii_backfill_state import migrate as migrate_v468
+    from meta.migrations.v468__pii_backfill_state import migrate_conn as migrate_v468_conn
 
     if registry.get('person_identification') is None:
         register_from_directory(get_yaml_schema_dir())
 
-    path = tmp_path / 'pii_backfill.db'
-    conn = sqlite3.connect(str(path))
-    try:
-        conn.execute(ID_DDL)
-        conn.commit()
-    finally:
-        conn.close()
-    assert migrate_v468(str(path)) is True
-    return str(path)
+    conn = _tds.new_compat_conn('pii_backfill.db', tmp_path=tmp_path)
+    conn.execute(ID_DDL)
+    conn.commit()
+    assert migrate_v468_conn(conn) is True
+    yield conn
+    conn.close()
 
 
 @pytest.fixture()
-def ds(db_path):
-    adapter = SQLiteAdapter()
-    adapter.connect(path=db_path)
-    yield adapter
-    adapter.disconnect()
+def ds(conn):
+    return conn
 
 
 def _insert_plain(ds, value=PLAIN, tenant_id=1):
@@ -74,10 +67,10 @@ def _row(ds, row_id):
 
 
 class TestMigration:
-    def test_v468_creates_state_table(self, db_path):
-        from meta.migrations.v468__pii_backfill_state import verify
+    def test_v468_creates_state_table(self, conn):
+        from meta.migrations.v468__pii_backfill_state import verify_conn
 
-        result = verify(db_path)
+        result = verify_conn(conn)
         assert result['ok'] is True
         assert result['checks']['table.pii_backfill_state'] is True
 
@@ -164,13 +157,11 @@ class TestReadGuard:
         svc._mark(ds, TABLE, 'done', scanned=1, encrypted=1)
         assert svc.is_backfill_running(ds, TABLE) is False
 
-    def test_missing_state_table_is_not_running(self, db_path):
-        from meta.core.datasource import get_data_source
-        from meta.migrations.v468__pii_backfill_state import rollback
+    def test_missing_state_table_is_not_running(self, conn):
+        from meta.migrations.v468__pii_backfill_state import rollback_conn
 
-        rollback(db_path)
-        raw = get_data_source('sqlite', database=db_path)
-        assert svc.is_backfill_running(raw, TABLE) is False
+        rollback_conn(conn)
+        assert svc.is_backfill_running(conn, TABLE) is False
 
 # --- P2 PG 兼容（批 71）: 会话级种子克隆 PG 数据源 + 默认租户上下文 ---
 import pytest as _p2_pytest

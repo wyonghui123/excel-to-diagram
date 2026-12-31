@@ -119,7 +119,9 @@ class EnrichmentEngine:
         from meta.core.tenancy import is_tenant_scoped
         if not table_name or not is_tenant_scoped(table_name):
             return '', []
-        from meta.core.tenant_sql_guard import tenant_condition
+        from meta.core.tenant_sql_guard import has_tenant_column, tenant_condition
+        if not has_tenant_column(self.ds, str(table_name)):
+            return '', []
         return tenant_condition(str(table_name), self.ds)
     
     def enrich_one(self, object_type: str, record: Dict[str, Any]) -> Dict[str, Any]:

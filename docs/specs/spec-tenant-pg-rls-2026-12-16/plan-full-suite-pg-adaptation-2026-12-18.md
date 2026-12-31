@@ -2285,3 +2285,10 @@
   - 平台侧修复 `meta/services/attachment_service.py`：`_tenant_condition` 先 `has_tenant_column` 再调 `tenant_condition`（无 tenant_id 列的 attachments / attachment_links 不再在 PG 严格模式抛 `TenantScopeMisuseError`）；`_insert_attachment` / `_insert_link` 仅在表有 tenant_id 列时调 `tenant_insert_parts`；`_cleanup_blob` 改走 `_tenant_condition`。
 - **验证**：11 文件 signature SQLite 64P、PG 64P；回归 attachment 3 文件 SQLite 25P、PG 12P/13S 全部 0F；`gen_backend_manifests.py --check` OK；`lint_tests.py --changed HEAD --fail-on medium --sqlite-patterns` high=0/medium=0/low=14。
 - **遗留**：`test_signature_model.py` 3 条（模块级 path 夹具 + 迁移断言）暂保留登记。
+
+### P2 批 158 批次记录（2026-12-31，Track A 大批量回收 23 条）
+
+- **回收范围（4 文件 23 条用例级登记，`SQLITE_ONLY_TESTS` 1383 → 1360）**：`test_attachment` 10 / `test_attachment_tenant_scope` 2 / `test_supplier_item_info` 2 / `test_pii_backfill` 9。
+  - 夹具统一改 `_tds.new_compat_conn`；`v269` 增 `verify_conn`，`v468` 增 `migrate_conn` / `verify_conn` / `rollback_conn`；attachment / supplier / pii 夹具移除 `sqlite3.connect`、`SQLiteAdapter`、`get_data_source('sqlite')`，并补 `ALLOW_SQLITE_SYNTAX` 理由。
+  - 平台侧修复：`v269` 将 `attachment_links.target_id` 由 `INTEGER` 改为 `TEXT`（支持 UUID task id）；`enrichment_engine._tenant_scope_parts` 与 `pii_backfill_service._tenant_condition` 先 `has_tenant_column` 再调 `tenant_condition`，避免 PG 严格模式对无 `tenant_id` 列的表抛 `TenantScopeMisuseError`。
+- **验证**：4 文件 SQLite 53P；PG 分组运行 53P（attachment 14P、supplier + attachment_tenant_scope 29P、pii 10P，全部 0F）；`gen_backend_manifests.py --check` OK；`lint_tests.py --changed HEAD --fail-on medium --sqlite-patterns` high=0/medium=0/low=5。
