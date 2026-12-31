@@ -11899,36 +11899,6 @@
       "removal_phase": "P2/M3：v617 迁移脚本改走 provider 后移除"
     },
     {
-      "test": "meta/tests/service/data/test_data_scope_dimension_activation.py::TestMigrationV135::test_menu_row_missing_skips",
-      "reason": "用例自建 SQLite 文件并调用 v135.migrate/verify(db_path)（SQLite 专有迁移入口）",
-      "owner": "test-infra",
-      "removal_phase": "P2/M3：迁移入口支持当前后端适配器后移除"
-    },
-    {
-      "test": "meta/tests/service/data/test_data_scope_dimension_activation.py::TestMigrationV135::test_missing_menus_table_fails",
-      "reason": "用例自建 SQLite 文件并调用 v135.migrate/verify(db_path)（SQLite 专有迁移入口）",
-      "owner": "test-infra",
-      "removal_phase": "P2/M3：迁移入口支持当前后端适配器后移除"
-    },
-    {
-      "test": "meta/tests/service/data/test_data_scope_dimension_activation.py::TestMigrationV135::test_rerun_is_idempotent",
-      "reason": "用例自建 SQLite 文件并调用 v135.migrate(db_path)（SQLite 专有迁移入口）",
-      "owner": "test-infra",
-      "removal_phase": "P2/M3：迁移入口支持当前后端适配器后移除"
-    },
-    {
-      "test": "meta/tests/service/data/test_data_scope_dimension_activation.py::TestMigrationV135::test_rollback_restores_object_list",
-      "reason": "用例自建 SQLite 文件并调用 v135.migrate(db_path)（SQLite 专有迁移入口）",
-      "owner": "test-infra",
-      "removal_phase": "P2/M3：迁移入口支持当前后端适配器后移除"
-    },
-    {
-      "test": "meta/tests/service/data/test_data_scope_dimension_activation.py::TestMigrationV135::test_switches_page_type",
-      "reason": "用例自建 SQLite 文件并调用 v135.migrate/verify(db_path)（SQLite 专有迁移入口）",
-      "owner": "test-infra",
-      "removal_phase": "P2/M3：迁移入口支持当前后端适配器后移除"
-    },
-    {
       "test": "meta/tests/service/datasource/test_datasource_cache.py::TestBoundedCache::test_evicts_idle_sources_over_cap",
       "reason": "用例夹具自建 sqlite3 连接/SQLiteAdapter（setup/teardown 阶段，测试写法 SQLite 专有），PG 模式守卫拒绝",
       "owner": "test-infra",
@@ -12083,48 +12053,6 @@
       "reason": "整文件以 sqlite3.connect(\":memory:\") 自建 doc_flow_edges / demand_trace 视图夹具验证追溯图服务与视图降级（SQLite 专有夹具；PG 终验 8E：pg profile 禁止驱动直连）",
       "owner": "test-infra",
       "removal_phase": "P2/M3：改走 db fixture / make_ds 后移除"
-    },
-    {
-      "test": "meta/tests/service/division/test_division_master.py::TestMigration::test_first_run_seeds_backfills_and_verifies",
-      "reason": "用例以 copy_sqlite_file 构造组织主数据模板库并校验遗留迁移（SQLite 文件专有）",
-      "owner": "test-infra",
-      "removal_phase": "P2/M3：模板库夹具改走后端无关种子克隆后移除"
-    },
-    {
-      "test": "meta/tests/service/division/test_division_master.py::TestMigration::test_legacy_order_values_readable",
-      "reason": "用例以 copy_sqlite_file 构造组织主数据模板库并校验遗留值可读（SQLite 文件专有）",
-      "owner": "test-infra",
-      "removal_phase": "P2/M3：模板库夹具改走后端无关种子克隆后移除"
-    },
-    {
-      "test": "meta/tests/service/division/test_division_master.py::TestMigration::test_rollback_keeps_table_and_data",
-      "reason": "用例以 copy_sqlite_file 构造组织主数据模板库并校验遗留迁移回滚（SQLite 文件专有）",
-      "owner": "test-infra",
-      "removal_phase": "P2/M3：模板库夹具改走后端无关种子克隆后移除"
-    },
-    {
-      "test": "meta/tests/service/division/test_division_master.py::TestMigration::test_second_run_is_all_skip",
-      "reason": "用例以 copy_sqlite_file 构造组织主数据模板库并校验遗留迁移（SQLite 文件专有）",
-      "owner": "test-infra",
-      "removal_phase": "P2/M3：模板库夹具改走后端无关种子克隆后移除"
-    },
-    {
-      "test": "meta/tests/service/division/test_division_master.py::TestValueHelp::test_inactive_and_unknown_not_in_candidates",
-      "reason": "用例以 copy_sqlite_file 构造组织主数据模板库校验值帮助（SQLite 文件专有）",
-      "owner": "test-infra",
-      "removal_phase": "P2/M3：模板库夹具改走后端无关种子克隆后移除"
-    },
-    {
-      "test": "meta/tests/service/division/test_division_master.py::TestValueHelp::test_search_returns_active_only",
-      "reason": "用例以 copy_sqlite_file 构造组织主数据模板库校验值帮助（SQLite 文件专有）",
-      "owner": "test-infra",
-      "removal_phase": "P2/M3：模板库夹具改走后端无关种子克隆后移除"
-    },
-    {
-      "test": "meta/tests/service/division/test_division_master.py::TestValueHelp::test_valid_code_resolves_and_writes_to_order",
-      "reason": "用例以 copy_sqlite_file 构造组织主数据模板库校验值帮助（SQLite 文件专有）",
-      "owner": "test-infra",
-      "removal_phase": "P2/M3：模板库夹具改走后端无关种子克隆后移除"
     },
     {
       "test": "meta/tests/service/doc_flow/test_doc_conversion_contract.py::TestContractValidation::test_type_constraints_resolve_tenant_types",
@@ -13141,36 +13069,6 @@
       "removal_phase": "P2/M3：改走 db fixture / make_ds 后移除"
     },
     {
-      "test": "meta/tests/service/org/test_org_dimension_contracts.py::TestMigrationIdempotency::test_two_runs_are_idempotent",
-      "reason": "用例以 copy_sqlite_file 构造组织维度模板库并校验迁移幂等（SQLite 文件专有）",
-      "owner": "test-infra",
-      "removal_phase": "P2/M3：模板库夹具改走后端无关种子克隆后移除"
-    },
-    {
-      "test": "meta/tests/service/org/test_org_dimension_contracts.py::TestOrgDimensionKey::test_global_table_two_orgs_get_own_price",
-      "reason": "用例以 copy_sqlite_file 构造组织维度模板库校验全局表按 org 隔离（SQLite 文件专有）",
-      "owner": "test-infra",
-      "removal_phase": "P2/M3：模板库夹具改走后端无关种子克隆后移除"
-    },
-    {
-      "test": "meta/tests/service/org/test_org_dimension_contracts.py::TestOrgDimensionKey::test_legacy_item_key_same_price_with_or_without_org",
-      "reason": "用例以 copy_sqlite_file 构造组织维度模板库校验遗留 item 键价格（SQLite 文件专有）",
-      "owner": "test-infra",
-      "removal_phase": "P2/M3：模板库夹具改走后端无关种子克隆后移除"
-    },
-    {
-      "test": "meta/tests/service/org/test_org_dimension_contracts.py::TestOrgDimensionKey::test_no_org_skips_org_slot_and_does_not_hit_org_record",
-      "reason": "用例以 copy_sqlite_file 构造组织维度模板库校验无 org 路径（SQLite 文件专有）",
-      "owner": "test-infra",
-      "removal_phase": "P2/M3：模板库夹具改走后端无关种子克隆后移除"
-    },
-    {
-      "test": "meta/tests/service/org/test_org_dimension_contracts.py::TestOrgDimensionKey::test_org_owned_tables_select_own_table",
-      "reason": "用例以 copy_sqlite_file 构造组织维度模板库校验组织自有表路由（SQLite 文件专有）",
-      "owner": "test-infra",
-      "removal_phase": "P2/M3：模板库夹具改走后端无关种子克隆后移除"
-    },
-    {
       "test": "meta/tests/service/org/test_org_domain_permission_regression.py::OrgDomainPermissionRegressionTest::test_security_cutover_permission_scope_snapshot_zero_diff",
       "reason": "用例夹具自建 sqlite3 连接/SQLiteAdapter（teardown 阶段，测试写法 SQLite 专有），PG 模式守卫拒绝",
       "owner": "test-infra",
@@ -14029,78 +13927,6 @@
       "removal_phase": "P2/M3：token 黑名单存储后端无关化后移除"
     },
     {
-      "test": "meta/tests/service/sales/test_sales_master_migration.py::TestMigration::test_duplicate_assignments_block_indexes[v127_salesperson]",
-      "reason": "用例夹具自建 sqlite3 连接/SQLiteAdapter（setup/teardown 阶段，测试写法 SQLite 专有），PG 模式守卫拒绝",
-      "owner": "test-infra",
-      "removal_phase": "P2/M3：改走 db fixture / make_ds 后移除"
-    },
-    {
-      "test": "meta/tests/service/sales/test_sales_master_migration.py::TestMigration::test_duplicate_assignments_block_indexes[v132_territory]",
-      "reason": "用例夹具自建 sqlite3 连接/SQLiteAdapter（setup/teardown 阶段，测试写法 SQLite 专有），PG 模式守卫拒绝",
-      "owner": "test-infra",
-      "removal_phase": "P2/M3：改走 db fixture / make_ds 后移除"
-    },
-    {
-      "test": "meta/tests/service/sales/test_sales_master_migration.py::TestMigration::test_duplicate_primary_blocks_indexes[v127_salesperson]",
-      "reason": "用例夹具自建 sqlite3 连接/SQLiteAdapter（setup/teardown 阶段，测试写法 SQLite 专有），PG 模式守卫拒绝",
-      "owner": "test-infra",
-      "removal_phase": "P2/M3：改走 db fixture / make_ds 后移除"
-    },
-    {
-      "test": "meta/tests/service/sales/test_sales_master_migration.py::TestMigration::test_duplicate_primary_blocks_indexes[v132_territory]",
-      "reason": "用例夹具自建 sqlite3 连接/SQLiteAdapter（setup/teardown 阶段，测试写法 SQLite 专有），PG 模式守卫拒绝",
-      "owner": "test-infra",
-      "removal_phase": "P2/M3：改走 db fixture / make_ds 后移除"
-    },
-    {
-      "test": "meta/tests/service/sales/test_sales_master_migration.py::TestMigration::test_fresh_creates_indexes_menu_and_permissions[v127_salesperson]",
-      "reason": "用例夹具自建 sqlite3 连接/SQLiteAdapter（teardown 阶段，测试写法 SQLite 专有），PG 模式守卫拒绝",
-      "owner": "test-infra",
-      "removal_phase": "P2/M3：改走 db fixture / make_ds 后移除"
-    },
-    {
-      "test": "meta/tests/service/sales/test_sales_master_migration.py::TestMigration::test_fresh_creates_indexes_menu_and_permissions[v132_territory]",
-      "reason": "用例夹具自建 sqlite3 连接/SQLiteAdapter（setup/teardown 阶段，测试写法 SQLite 专有），PG 模式守卫拒绝",
-      "owner": "test-infra",
-      "removal_phase": "P2/M3：改走 db fixture / make_ds 后移除"
-    },
-    {
-      "test": "meta/tests/service/sales/test_sales_master_migration.py::TestMigration::test_missing_tables_fails[v127_salesperson]",
-      "reason": "用例夹具自建 sqlite3 连接/SQLiteAdapter（teardown 阶段，测试写法 SQLite 专有），PG 模式守卫拒绝",
-      "owner": "test-infra",
-      "removal_phase": "P2/M3：改走 db fixture / make_ds 后移除"
-    },
-    {
-      "test": "meta/tests/service/sales/test_sales_master_migration.py::TestMigration::test_missing_tables_fails[v132_territory]",
-      "reason": "用例夹具自建 sqlite3 连接/SQLiteAdapter（teardown 阶段，测试写法 SQLite 专有），PG 模式守卫拒绝",
-      "owner": "test-infra",
-      "removal_phase": "P2/M3：改走 db fixture / make_ds 后移除"
-    },
-    {
-      "test": "meta/tests/service/sales/test_sales_master_migration.py::TestMigration::test_rerun_is_idempotent[v127_salesperson]",
-      "reason": "用例夹具自建 sqlite3 连接/SQLiteAdapter（setup/teardown 阶段，测试写法 SQLite 专有），PG 模式守卫拒绝",
-      "owner": "test-infra",
-      "removal_phase": "P2/M3：改走 db fixture / make_ds 后移除"
-    },
-    {
-      "test": "meta/tests/service/sales/test_sales_master_migration.py::TestMigration::test_rerun_is_idempotent[v132_territory]",
-      "reason": "用例夹具自建 sqlite3 连接/SQLiteAdapter（setup/teardown 阶段，测试写法 SQLite 专有），PG 模式守卫拒绝",
-      "owner": "test-infra",
-      "removal_phase": "P2/M3：改走 db fixture / make_ds 后移除"
-    },
-    {
-      "test": "meta/tests/service/sales/test_sales_master_migration.py::TestMigration::test_rollback_drops_menu_and_indexes_keeps_permissions[v127_salesperson]",
-      "reason": "用例夹具自建 sqlite3 连接/SQLiteAdapter（setup/teardown 阶段，测试写法 SQLite 专有），PG 模式守卫拒绝",
-      "owner": "test-infra",
-      "removal_phase": "P2/M3：改走 db fixture / make_ds 后移除"
-    },
-    {
-      "test": "meta/tests/service/sales/test_sales_master_migration.py::TestMigration::test_rollback_drops_menu_and_indexes_keeps_permissions[v132_territory]",
-      "reason": "用例夹具自建 sqlite3 连接/SQLiteAdapter（setup/teardown 阶段，测试写法 SQLite 专有），PG 模式守卫拒绝",
-      "owner": "test-infra",
-      "removal_phase": "P2/M3：改走 db fixture / make_ds 后移除"
-    },
-    {
       "test": "meta/tests/service/sales/test_sales_order_exchange_rate_conversion.py::TestDetermineLineConversion::test_cross_currency_divides_by_rate_and_traces",
       "reason": "用例夹具自建 sqlite3 连接/SQLiteAdapter（setup/teardown 阶段，测试写法 SQLite 专有），PG 模式守卫拒绝",
       "owner": "test-infra",
@@ -14129,30 +13955,6 @@
       "reason": "整文件以 sqlite3.connect + copy_sqlite_file 模板库验证销售订单头快照/区域/联系人逻辑（SQLite 文件模板夹具）",
       "owner": "test-infra",
       "removal_phase": "P2/M3：模板库/provider 后端无关化后移除"
-    },
-    {
-      "test": "meta/tests/service/sales/test_sales_order_line_all.py::TestMigration::test_migrate_adds_columns_and_is_idempotent",
-      "reason": "用例以临时 .db 文件调用遗留迁移 v143 的 migrate/verify（SQLite 文件路径契约），SQLite 文件专有",
-      "owner": "test-infra",
-      "removal_phase": "P2/M3：v143 迁移用例改走后端无关迁移入口后移除"
-    },
-    {
-      "test": "meta/tests/service/sales/test_sales_order_line_all.py::TestMigration::test_missing_table_returns_false",
-      "reason": "用例以临时 .db 文件调用遗留迁移 v143 的 migrate/verify（SQLite 文件路径契约），SQLite 文件专有",
-      "owner": "test-infra",
-      "removal_phase": "P2/M3：v143 迁移用例改走后端无关迁移入口后移除"
-    },
-    {
-      "test": "meta/tests/service/sales/test_sales_order_line_all.py::TestMigration::test_non_positive_values_reported_not_blocked",
-      "reason": "用例以临时 .db 文件调用遗留迁移 v143 的 migrate/verify（SQLite 文件路径契约），SQLite 文件专有",
-      "owner": "test-infra",
-      "removal_phase": "P2/M3：v143 迁移用例改走后端无关迁移入口后移除"
-    },
-    {
-      "test": "meta/tests/service/sales/test_sales_order_line_all.py::TestMigration::test_rollback_keeps_columns",
-      "reason": "用例以临时 .db 文件调用遗留迁移 v143 的 migrate/verify（SQLite 文件路径契约），SQLite 文件专有",
-      "owner": "test-infra",
-      "removal_phase": "P2/M3：v143 迁移用例改走后端无关迁移入口后移除"
     },
     {
       "test": "meta/tests/service/sales/test_sales_quotation_controls_all.py",

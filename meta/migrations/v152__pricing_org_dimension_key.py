@@ -201,6 +201,65 @@ def _backfill_rate_records(conn, org_schema_ids):
     return changed, skipped, warned
 
 
+def migrate_conn(conn) -> bool:
+    print('[v152] 开始: 销售组织进入定价匹配键')
+    missing = [t for t in REQUIRED_TABLES if not _table_exists(conn, t)]
+    if missing:
+        print('  - [FAIL] 缺表 %s' % missing)
+        return False
+
+    now = "datetime('now')"
+
+    # 1) 因子
+    object_type, field_id, source_type, relevant, desc = ORG_FACTOR
+    if _factor_exists(conn, object_type, field_id):
+        print('  - [SKIP] 因子 %s/%s 已存在' % (object_type, field_id))
+    else:
+        conn.execute(
+            'INSERT INTO factor_catalogs '
+            '(object_type, field_id, source_type, is_price_relevant, '
+            ' description, created_at, updated_at) '
+            'VALUES (?, ?, ?, ?, ?, %s, %s)' % (now, now),
+            (object_type, field_id, source_type, relevant, desc))
+        print('  - [FACTOR] + %s/%s' % (object_type, field_id))
+
+    # 2) 两张 org 键表
+    for code, name, fields, note in (
+        (KEY_SCHEMA_ORG_ITEM, KEY_SCHEMA_ORG_ITEM_NAME,
+         KEY_SCHEMA_ORG_ITEM_FIELDS, '组织 × 物料：组织价优先，未命中落物料价'),
+        (KEY_SCHEMA_ORG_CUST_ITEM, KEY_SCHEMA_ORG_CUST_ITEM_NAME,
+         KEY_SCHEMA_ORG_CUST_ITEM_FIELDS,
+         '组织 × 客户 × 物料：组织客户价优先'),
+    ):
+        if _code_id(conn, 'key_schemas', code):
+            print('  - [SKIP] 键表 %s 已存在' % code)
+        else:
+            conn.execute(
+                'INSERT INTO key_schemas '
+                '(code, name, key_fields, description, created_at, updated_at) '
+                'VALUES (?, ?, ?, ?, %s, %s)' % (now, now),
+                (code, name, json.dumps(fields), note))
+            print('  - [KS] + %s' % code)
+
+    org_schema_ids = {
+        code: _code_id(conn, 'key_schemas', code)
+        for code in (KEY_SCHEMA_ORG_ITEM, KEY_SCHEMA_ORG_CUST_ITEM)
+    }
+
+    # 3) 查找序列首槽插入 org 键
+    for sequence_code, schema_code in SEQUENCE_TARGETS:
+        schema_id = org_schema_ids.get(schema_code)
+        if not schema_id:
+            print('  - [FAIL] 键表 %s 缺失，跳过序列 %s'
+                  % (schema_code, sequence_code))
+            continue
+        _prepend_org_slot(conn, sequence_code, schema_id)
+
+    # 4) 组织归属表存量价目行回填
+    _backfill_rate_records(conn, org_schema_ids)
+    return True
+
+
 def migrate(db_path: Path, skip_backup: bool = False) -> bool:
     """注意签名：migration_runner 以 `migrate(db_path, skip_backup=True)` 调用。"""
     if not db_path.exists():
@@ -208,62 +267,9 @@ def migrate(db_path: Path, skip_backup: bool = False) -> bool:
         return False
     conn = sqlite3.connect(str(db_path), timeout=10)
     try:
-        print('[v152] 开始: 销售组织进入定价匹配键')
-        missing = [t for t in REQUIRED_TABLES if not _table_exists(conn, t)]
-        if missing:
-            print('  - [FAIL] 缺表 %s' % missing)
+        ok = migrate_conn(conn)
+        if not ok:
             return False
-
-        now = "datetime('now')"
-
-        # 1) 因子
-        object_type, field_id, source_type, relevant, desc = ORG_FACTOR
-        if _factor_exists(conn, object_type, field_id):
-            print('  - [SKIP] 因子 %s/%s 已存在' % (object_type, field_id))
-        else:
-            conn.execute(
-                'INSERT INTO factor_catalogs '
-                '(object_type, field_id, source_type, is_price_relevant, '
-                ' description, created_at, updated_at) '
-                'VALUES (?, ?, ?, ?, ?, %s, %s)' % (now, now),
-                (object_type, field_id, source_type, relevant, desc))
-            print('  - [FACTOR] + %s/%s' % (object_type, field_id))
-
-        # 2) 两张 org 键表
-        for code, name, fields, note in (
-            (KEY_SCHEMA_ORG_ITEM, KEY_SCHEMA_ORG_ITEM_NAME,
-             KEY_SCHEMA_ORG_ITEM_FIELDS, '组织 × 物料：组织价优先，未命中落物料价'),
-            (KEY_SCHEMA_ORG_CUST_ITEM, KEY_SCHEMA_ORG_CUST_ITEM_NAME,
-             KEY_SCHEMA_ORG_CUST_ITEM_FIELDS,
-             '组织 × 客户 × 物料：组织客户价优先'),
-        ):
-            if _code_id(conn, 'key_schemas', code):
-                print('  - [SKIP] 键表 %s 已存在' % code)
-            else:
-                conn.execute(
-                    'INSERT INTO key_schemas '
-                    '(code, name, key_fields, description, created_at, updated_at) '
-                    'VALUES (?, ?, ?, ?, %s, %s)' % (now, now),
-                    (code, name, json.dumps(fields), note))
-                print('  - [KS] + %s' % code)
-
-        org_schema_ids = {
-            code: _code_id(conn, 'key_schemas', code)
-            for code in (KEY_SCHEMA_ORG_ITEM, KEY_SCHEMA_ORG_CUST_ITEM)
-        }
-
-        # 3) 查找序列首槽插入 org 键
-        for sequence_code, schema_code in SEQUENCE_TARGETS:
-            schema_id = org_schema_ids.get(schema_code)
-            if not schema_id:
-                print('  - [FAIL] 键表 %s 缺失，跳过序列 %s'
-                      % (schema_code, sequence_code))
-                continue
-            _prepend_org_slot(conn, sequence_code, schema_id)
-
-        # 4) 组织归属表存量价目行回填
-        _backfill_rate_records(conn, org_schema_ids)
-
         conn.commit()
         print('[v152] 迁移提交完成')
         return True
@@ -275,66 +281,139 @@ def migrate(db_path: Path, skip_backup: bool = False) -> bool:
         conn.close()
 
 
+def verify_conn(conn) -> bool:
+    ok = True
+
+    if not _factor_exists(conn, ORG_FACTOR[0], ORG_FACTOR[1]):
+        print('[v152 verify] FAIL: 因子 %s/%s 缺失'
+              % (ORG_FACTOR[0], ORG_FACTOR[1]))
+        ok = False
+
+    for code, fields in ((KEY_SCHEMA_ORG_ITEM, KEY_SCHEMA_ORG_ITEM_FIELDS),
+                         (KEY_SCHEMA_ORG_CUST_ITEM,
+                          KEY_SCHEMA_ORG_CUST_ITEM_FIELDS)):
+        schema_id = _code_id(conn, 'key_schemas', code)
+        if not schema_id:
+            print('[v152 verify] FAIL: 键表 %s 缺失' % code)
+            ok = False
+            continue
+        if _schema_fields(conn, schema_id) != fields:
+            print('[v152 verify] FAIL: 键表 %s 字段不符' % code)
+            ok = False
+
+    for sequence_code, schema_code in SEQUENCE_TARGETS:
+        sequence_id = _code_id(conn, 'lookup_sequences', sequence_code)
+        if not sequence_id:
+            continue        # 序列不存在 = 该波次未点亮，不算失败
+        schema_id = _code_id(conn, 'key_schemas', schema_code)
+        steps = _load_steps(conn, sequence_id)
+        if not steps or steps[0].get('key_schema_id') != schema_id:
+            print('[v152 verify] FAIL: 序列 %s 首槽不是 %s'
+                  % (sequence_code, schema_code))
+            ok = False
+
+    # 存量：组织归属表的每一行都必须带与表归属一致的 org_id
+    rows = conn.execute(
+        'SELECT r.id, r.keys, r.key_schema_id, t.owner_org_id'
+        '  FROM rate_records r'
+        '  JOIN rate_tables t ON t.id = r.rate_table_id'
+        ' WHERE t.owner_org_id IS NOT NULL').fetchall()
+    for record_id, raw_keys, schema_id, owner in rows:
+        try:
+            keys = json.loads(raw_keys or '{}')
+        except (TypeError, ValueError):
+            keys = {}
+        if not isinstance(keys, dict) or keys.get('org_id') != owner:
+            print('[v152 verify] FAIL: 价目行 %s keys 缺 org_id=%r'
+                  % (record_id, owner))
+            ok = False
+        if 'org_id' not in _schema_fields(conn, schema_id):
+            print('[v152 verify] FAIL: 价目行 %s 键表未含 org_id'
+                  % (record_id,))
+            ok = False
+
+    print('[v152 verify] %s' % ('PASS' if ok else 'FAIL'))
+    return ok
+
+
 def verify(db_path: Path) -> bool:
     if not db_path.exists():
         print('[v152 verify] DB 不存在: %s' % db_path)
         return False
     conn = sqlite3.connect(str(db_path), timeout=10)
     try:
-        ok = True
-
-        if not _factor_exists(conn, ORG_FACTOR[0], ORG_FACTOR[1]):
-            print('[v152 verify] FAIL: 因子 %s/%s 缺失'
-                  % (ORG_FACTOR[0], ORG_FACTOR[1]))
-            ok = False
-
-        for code, fields in ((KEY_SCHEMA_ORG_ITEM, KEY_SCHEMA_ORG_ITEM_FIELDS),
-                             (KEY_SCHEMA_ORG_CUST_ITEM,
-                              KEY_SCHEMA_ORG_CUST_ITEM_FIELDS)):
-            schema_id = _code_id(conn, 'key_schemas', code)
-            if not schema_id:
-                print('[v152 verify] FAIL: 键表 %s 缺失' % code)
-                ok = False
-                continue
-            if _schema_fields(conn, schema_id) != fields:
-                print('[v152 verify] FAIL: 键表 %s 字段不符' % code)
-                ok = False
-
-        for sequence_code, schema_code in SEQUENCE_TARGETS:
-            sequence_id = _code_id(conn, 'lookup_sequences', sequence_code)
-            if not sequence_id:
-                continue        # 序列不存在 = 该波次未点亮，不算失败
-            schema_id = _code_id(conn, 'key_schemas', schema_code)
-            steps = _load_steps(conn, sequence_id)
-            if not steps or steps[0].get('key_schema_id') != schema_id:
-                print('[v152 verify] FAIL: 序列 %s 首槽不是 %s'
-                      % (sequence_code, schema_code))
-                ok = False
-
-        # 存量：组织归属表的每一行都必须带与表归属一致的 org_id
-        rows = conn.execute(
-            'SELECT r.id, r.keys, r.key_schema_id, t.owner_org_id'
-            '  FROM rate_records r'
-            '  JOIN rate_tables t ON t.id = r.rate_table_id'
-            ' WHERE t.owner_org_id IS NOT NULL').fetchall()
-        for record_id, raw_keys, schema_id, owner in rows:
-            try:
-                keys = json.loads(raw_keys or '{}')
-            except (TypeError, ValueError):
-                keys = {}
-            if not isinstance(keys, dict) or keys.get('org_id') != owner:
-                print('[v152 verify] FAIL: 价目行 %s keys 缺 org_id=%r'
-                      % (record_id, owner))
-                ok = False
-            if 'org_id' not in _schema_fields(conn, schema_id):
-                print('[v152 verify] FAIL: 价目行 %s 键表未含 org_id'
-                      % (record_id,))
-                ok = False
-
-        print('[v152 verify] %s' % ('PASS' if ok else 'FAIL'))
-        return ok
+        return verify_conn(conn)
     finally:
         conn.close()
+
+
+def rollback_conn(conn) -> bool:
+    # 1) 序列去掉 org 首槽并重排
+    for sequence_code, _schema_code in SEQUENCE_TARGETS:
+        sequence_id = _code_id(conn, 'lookup_sequences', sequence_code)
+        if not sequence_id:
+            continue
+        steps = _load_steps(conn, sequence_id)
+        if not steps or 'org_id' not in _schema_fields(
+                conn, (steps[0] or {}).get('key_schema_id')):
+            print('  - [SKIP] 序列 %s 首槽非 org 键' % sequence_code)
+            continue
+        kept = sorted(steps[1:], key=lambda s: (s or {}).get('seq') or 0)
+        restored = []
+        for index, step in enumerate(kept, start=1):
+            shifted = dict(step or {})
+            shifted['seq'] = index
+            restored.append(shifted)
+        conn.execute(
+            "UPDATE lookup_sequences SET steps = ?, updated_at = datetime('now')"
+            ' WHERE id = ?', (json.dumps(restored), sequence_id))
+        print('  - [SEQ] %s 去掉 org 首槽' % sequence_code)
+
+    # 2) 存量价目行：去掉 org_id 并还原键表
+    rows = conn.execute(
+        'SELECT r.id, r.keys, r.key_schema_id'
+        '  FROM rate_records r'
+        '  JOIN rate_tables t ON t.id = r.rate_table_id'
+        ' WHERE t.owner_org_id IS NOT NULL').fetchall()
+    for record_id, raw_keys, schema_id in rows:
+        try:
+            keys = json.loads(raw_keys or '{}')
+        except (TypeError, ValueError):
+            keys = {}
+        if not isinstance(keys, dict) or 'org_id' not in keys:
+            continue
+        keys.pop('org_id', None)
+        schema_code = _one(conn, 'SELECT code FROM key_schemas WHERE id = ?',
+                           (schema_id,))
+        target_schema = schema_id
+        base_code = ROLLBACK_MAPPINGS.get(schema_code)
+        if base_code:
+            target_schema = _code_id(conn, 'key_schemas', base_code) or schema_id
+        conn.execute(
+            "UPDATE rate_records SET keys = ?, key_schema_id = ?,"
+            " updated_at = datetime('now') WHERE id = ?",
+            (json.dumps(keys), target_schema, record_id))
+
+    # 3) 删除两张 org 键表（仍被引用则保留）
+    for code in (KEY_SCHEMA_ORG_ITEM, KEY_SCHEMA_ORG_CUST_ITEM):
+        schema_id = _code_id(conn, 'key_schemas', code)
+        if not schema_id:
+            continue
+        used = _one(conn, 'SELECT COUNT(1) FROM rate_records WHERE key_schema_id = ?',
+                    (schema_id,)) or 0
+        if used:
+            print('  - [WARN] 键表 %s 仍被 %d 行引用，保留' % (code, used))
+            continue
+        conn.execute('DELETE FROM key_schemas WHERE id = ?', (schema_id,))
+        print('  - [DEL] 键表 %s' % code)
+
+    # 4) 删除因子
+    if _factor_exists(conn, ORG_FACTOR[0], ORG_FACTOR[1]):
+        conn.execute('DELETE FROM factor_catalogs '
+                     'WHERE object_type = ? AND field_id = ?',
+                     (ORG_FACTOR[0], ORG_FACTOR[1]))
+        print('  - [DEL] 因子 %s/%s' % (ORG_FACTOR[0], ORG_FACTOR[1]))
+    return True
 
 
 def rollback(db_path: Path) -> bool:
@@ -343,75 +422,10 @@ def rollback(db_path: Path) -> bool:
         return False
     conn = sqlite3.connect(str(db_path), timeout=10)
     try:
-        # 1) 序列去掉 org 首槽并重排
-        for sequence_code, _schema_code in SEQUENCE_TARGETS:
-            sequence_id = _code_id(conn, 'lookup_sequences', sequence_code)
-            if not sequence_id:
-                continue
-            steps = _load_steps(conn, sequence_id)
-            if not steps or 'org_id' not in _schema_fields(
-                    conn, (steps[0] or {}).get('key_schema_id')):
-                print('  - [SKIP] 序列 %s 首槽非 org 键' % sequence_code)
-                continue
-            kept = sorted(steps[1:], key=lambda s: (s or {}).get('seq') or 0)
-            restored = []
-            for index, step in enumerate(kept, start=1):
-                shifted = dict(step or {})
-                shifted['seq'] = index
-                restored.append(shifted)
-            conn.execute(
-                "UPDATE lookup_sequences SET steps = ?, updated_at = datetime('now')"
-                ' WHERE id = ?', (json.dumps(restored), sequence_id))
-            print('  - [SEQ] %s 去掉 org 首槽' % sequence_code)
-
-        # 2) 存量价目行：去掉 org_id 并还原键表
-        rows = conn.execute(
-            'SELECT r.id, r.keys, r.key_schema_id'
-            '  FROM rate_records r'
-            '  JOIN rate_tables t ON t.id = r.rate_table_id'
-            ' WHERE t.owner_org_id IS NOT NULL').fetchall()
-        for record_id, raw_keys, schema_id in rows:
-            try:
-                keys = json.loads(raw_keys or '{}')
-            except (TypeError, ValueError):
-                keys = {}
-            if not isinstance(keys, dict) or 'org_id' not in keys:
-                continue
-            keys.pop('org_id', None)
-            schema_code = _one(conn, 'SELECT code FROM key_schemas WHERE id = ?',
-                               (schema_id,))
-            target_schema = schema_id
-            base_code = ROLLBACK_MAPPINGS.get(schema_code)
-            if base_code:
-                target_schema = _code_id(conn, 'key_schemas', base_code) or schema_id
-            conn.execute(
-                "UPDATE rate_records SET keys = ?, key_schema_id = ?,"
-                " updated_at = datetime('now') WHERE id = ?",
-                (json.dumps(keys), target_schema, record_id))
-
-        # 3) 删除两张 org 键表（仍被引用则保留）
-        for code in (KEY_SCHEMA_ORG_ITEM, KEY_SCHEMA_ORG_CUST_ITEM):
-            schema_id = _code_id(conn, 'key_schemas', code)
-            if not schema_id:
-                continue
-            used = _one(conn, 'SELECT COUNT(1) FROM rate_records WHERE key_schema_id = ?',
-                        (schema_id,)) or 0
-            if used:
-                print('  - [WARN] 键表 %s 仍被 %d 行引用，保留' % (code, used))
-                continue
-            conn.execute('DELETE FROM key_schemas WHERE id = ?', (schema_id,))
-            print('  - [DEL] 键表 %s' % code)
-
-        # 4) 删除因子
-        if _factor_exists(conn, ORG_FACTOR[0], ORG_FACTOR[1]):
-            conn.execute('DELETE FROM factor_catalogs '
-                         'WHERE object_type = ? AND field_id = ?',
-                         (ORG_FACTOR[0], ORG_FACTOR[1]))
-            print('  - [DEL] 因子 %s/%s' % (ORG_FACTOR[0], ORG_FACTOR[1]))
-
+        ok = rollback_conn(conn)
         conn.commit()
         print('[v152 rollback] 完成')
-        return True
+        return ok
     except Exception as e:
         conn.rollback()
         print('[v152 rollback] 失败: %s' % e)

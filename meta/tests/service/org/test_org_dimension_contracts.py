@@ -1,4 +1,5 @@
 # -*- coding: utf-8 -*-
+# ALLOW_SQLITE_SYNTAX: 定价链路建表 DDL 经 new_compat_conn 翻译，双后端已验证。
 """组织维度契约测试（数据范围向上展开 / 组织维度进入定价键）。
 
 [TEST-EFF P2-1] 由两个同域（组织/维度范围，纯 tmp SQLite + factories）的
@@ -10,7 +11,6 @@
 import json
 import logging
 import os
-import sqlite3
 import sys
 
 import pytest
@@ -20,12 +20,11 @@ sys.path.insert(0, ROOT)
 
 from meta.core.models import registry  # noqa: E402
 from meta.core.schema_generator import SchemaGenerator  # noqa: E402
-from meta.core.sql_adapters import SQLiteAdapter  # noqa: E402
 from meta.migrations.v152__pricing_org_dimension_key import (  # noqa: E402
     KEY_SCHEMA_ORG_CUST_ITEM,
     KEY_SCHEMA_ORG_ITEM,
-    migrate,
-    verify,
+    migrate_conn,
+    verify_conn,
 )
 from meta.services.dimension_scope_engine import DimensionScopeEngine  # noqa: E402
 from meta.services.pricing_determination_service import (  # noqa: E402
@@ -125,31 +124,29 @@ def test_T4_version_id_filter(engine):
 TABLES = ["pricing_determination", "factor_catalog", "key_schema",
           "lookup_sequence", "rate_type", "exclusion_group", "rate_table",
           "rate_record", "calc_procedure", "calc_procedure_step",
-          "calc_result", "calc_detail"]
+          "calc_result", "calc_detail", "currency", "cumulative_usage",
+          "customer_account", "usage_group"]
 
 NOW = "2026-10-06 00:00:00"
 
 
-def _build_schema(path):
-    """按 yaml 声明在文件库建真表（SQLiteAdapter 不支持 :memory:）。"""
+def _build_schema(conn):
+    """按 yaml 声明在给定兼容连接建真表（SQLite / PG 双后端）。"""
     prev = logging.root.manager.disable
     logging.disable(logging.CRITICAL)
     try:
         registry.reload(os.path.join(ROOT, "meta", "schemas"))
     finally:
         logging.disable(prev)
-    gen = SchemaGenerator("sqlite")
-    conn = sqlite3.connect(str(path))
-    try:
-        for name in TABLES:
-            mo = registry.get(name)
-            assert mo is not None, f"{name} 未注册"
-            conn.execute(gen.generate_create_table(mo))
-            for idx in gen.generate_create_index(mo):
-                conn.execute(idx)
-        conn.commit()
-    finally:
-        conn.close()
+    gen = SchemaGenerator("postgresql" if getattr(conn, "is_pg_shim", False)
+                          else "sqlite")
+    for name in TABLES:
+        mo = registry.get(name)
+        assert mo is not None, f"{name} 未注册"
+        conn.execute(gen.generate_create_table(mo))
+        for idx in gen.generate_create_index(mo):
+            conn.execute(idx)
+    conn.commit()
 
 
 def _seed_key_schemas(path, item_id=1, org_item_id=2, org_cust_item_id=3,
@@ -216,42 +213,37 @@ def _price(ds, **kwargs):
         item_id=1, qty=1, currency="CNY", **kwargs)
 
 
-@pytest.fixture(scope="module")
-def _pricing_schema_template(tmp_path_factory):
-    """定价链路 12 表按 yaml 真建表只建一次（含 registry 重载），用例复制模板。"""
-    path = tmp_path_factory.mktemp("pricing_org_tpl") / "template.db"
-    _build_schema(path)
-    return path
-
-
 @pytest.fixture()
-def db_path(tmp_path, _pricing_schema_template):
-    from meta.tests.shared.db_schema import copy_sqlite_file
+def conn(tmp_path):
+    from meta.tests.test_db_support import new_compat_conn
 
-    return copy_sqlite_file(_pricing_schema_template, tmp_path / "pricing_org.db")
-
-
-@pytest.fixture()
-def ds(db_path):
-    adapter = SQLiteAdapter()
-    assert adapter.connect(path=str(db_path))
-    yield adapter
-    adapter.disconnect()
+    c = new_compat_conn("pricing_org.db", tmp_path=tmp_path)
+    _build_schema(c)
+    try:
+        yield c
+    finally:
+        c.close()
 
 
 class TestOrgDimensionKey:
 
+    @pytest.fixture(autouse=True)
+    def _tenant_ctx(self):
+        from meta.core.tenant_context import tenant_scope
+        with tenant_scope(1):
+            yield
+
     # ---- a) 同表内按组织键区分 ----------------------------------------
-    def test_global_table_two_orgs_get_own_price(self, db_path, ds):
+    def test_global_table_two_orgs_get_own_price(self, conn):
         """全局价目表：同物料、两条组织键价目行 → 各组织取各价"""
-        _seed_chain(db_path)
-        _seed_record(db_path, record_id=1, table_id=1, schema_id=2,
+        _seed_chain(conn)
+        _seed_record(conn, record_id=1, table_id=1, schema_id=2,
                      keys={"org_id": 1001, "item_id": 1}, rate=100.0)
-        _seed_record(db_path, record_id=2, table_id=1, schema_id=2,
+        _seed_record(conn, record_id=2, table_id=1, schema_id=2,
                      keys={"org_id": 1002, "item_id": 1}, rate=200.0)
 
-        got_1001 = _price(ds, sales_org_id=1001)
-        got_1002 = _price(ds, sales_org_id=1002)
+        got_1001 = _price(conn, sales_org_id=1001)
+        got_1002 = _price(conn, sales_org_id=1002)
 
         assert got_1001["pricing_status"] == "determined"
         assert got_1001["unit_price"] == 100.0
@@ -261,20 +253,20 @@ class TestOrgDimensionKey:
         assert got_1002["trace"]["hit_ids"] == [2]
 
     # ---- b) 组织归属表（表级 + 键级） ----------------------------------
-    def test_org_owned_tables_select_own_table(self, db_path, ds):
+    def test_org_owned_tables_select_own_table(self, conn):
         """两张组织表：组织选表命中，且表内 org 键与组织一致"""
-        _seed_chain(db_path, rule_table_id=None)
-        table_a = seed_rate_table(db_path, code="PL_A", name="组织1001价目表",
+        _seed_chain(conn, rule_table_id=None)
+        table_a = seed_rate_table(conn, code="PL_A", name="组织1001价目表",
                                   owner_org_id=1001)
-        table_b = seed_rate_table(db_path, code="PL_B", name="组织1002价目表",
+        table_b = seed_rate_table(conn, code="PL_B", name="组织1002价目表",
                                   owner_org_id=1002)
-        _seed_record(db_path, record_id=1, table_id=table_a, schema_id=2,
+        _seed_record(conn, record_id=1, table_id=table_a, schema_id=2,
                      keys={"org_id": 1001, "item_id": 1}, rate=100.0)
-        _seed_record(db_path, record_id=2, table_id=table_b, schema_id=2,
+        _seed_record(conn, record_id=2, table_id=table_b, schema_id=2,
                      keys={"org_id": 1002, "item_id": 1}, rate=200.0)
 
-        got_a = _price(ds, sales_org_id=1001)
-        got_b = _price(ds, sales_org_id=1002)
+        got_a = _price(conn, sales_org_id=1001)
+        got_b = _price(conn, sales_org_id=1002)
 
         assert got_a["trace"]["rate_table_code"] == "PL_A"
         assert got_a["unit_price"] == 100.0
@@ -284,14 +276,14 @@ class TestOrgDimensionKey:
         assert got_b["trace"]["hit_ids"] == [2]
 
     # ---- c) 存量「物料」键零回归 --------------------------------------
-    def test_legacy_item_key_same_price_with_or_without_org(self, db_path, ds):
+    def test_legacy_item_key_same_price_with_or_without_org(self, conn):
         """全局表存量物料键（keys 无 org）→ 传/不传销售组织价格一致"""
-        _seed_chain(db_path)
-        _seed_record(db_path, record_id=1, table_id=1, schema_id=1,
+        _seed_chain(conn)
+        _seed_record(conn, record_id=1, table_id=1, schema_id=1,
                      keys={"item_id": 1}, rate=100.0)
 
-        without_org = _price(ds)
-        with_org = _price(ds, sales_org_id=1001)
+        without_org = _price(conn)
+        with_org = _price(conn, sales_org_id=1001)
 
         assert without_org["pricing_status"] == "determined"
         assert without_org["unit_price"] == 100.0
@@ -300,79 +292,80 @@ class TestOrgDimensionKey:
         assert with_org["trace"]["hit_ids"] == [1]
 
     # ---- e) 无组织值 → 跳过 org 槽，org 键行不命中 -----------------------
-    def test_no_org_skips_org_slot_and_does_not_hit_org_record(self, db_path, ds):
+    def test_no_org_skips_org_slot_and_does_not_hit_org_record(self, conn):
         """订单无销售组织：org 槽为 None 被跳过，仅 org 键的价目行不命中"""
-        _seed_chain(db_path)
-        _seed_record(db_path, record_id=1, table_id=1, schema_id=2,
+        _seed_chain(conn)
+        _seed_record(conn, record_id=1, table_id=1, schema_id=2,
                      keys={"org_id": 1001, "item_id": 1}, rate=100.0)
 
-        no_org = _price(ds)
+        no_org = _price(conn)
         assert no_org["pricing_status"] == "failed"
         assert no_org["reason"] == REASON_NO_CANDIDATE
 
-        with_org = _price(ds, sales_org_id=1001)
+        with_org = _price(conn, sales_org_id=1001)
         assert with_org["pricing_status"] == "determined"
         assert with_org["unit_price"] == 100.0
 
 
-def _snapshot(path):
+def _snapshot(conn):
     """读取迁移相关表的终态（只做 SELECT，不写库）。"""
-    conn = sqlite3.connect(str(path))
-    try:
-        factors = [tuple(r) for r in conn.execute(
-            "SELECT object_type, field_id FROM factor_catalogs"
-            " ORDER BY object_type, field_id")]
-        schemas = [(code, json.loads(fields or '[]')) for code, fields in
-                   conn.execute("SELECT code, key_fields FROM key_schemas"
-                                " ORDER BY code")]
-        steps = {code: json.loads(raw or '[]') for code, raw in
-                 conn.execute("SELECT code, steps FROM lookup_sequences"
-                              " ORDER BY code")}
-        records = [(rid, schema_id, json.loads(keys or '{}')) for rid, schema_id, keys
-                   in conn.execute("SELECT id, key_schema_id, keys FROM rate_records"
-                                   " ORDER BY id")]
-    finally:
-        conn.close()
+    factors = [tuple(r) for r in conn.execute(
+        "SELECT object_type, field_id FROM factor_catalogs"
+        " ORDER BY object_type, field_id")]
+    schemas = [(code, json.loads(fields or '[]')) for code, fields in
+               conn.execute("SELECT code, key_fields FROM key_schemas"
+                            " ORDER BY code")]
+    steps = {code: json.loads(raw or '[]') for code, raw in
+             conn.execute("SELECT code, steps FROM lookup_sequences"
+                          " ORDER BY code")}
+    records = [(rid, schema_id, json.loads(keys or '{}')) for rid, schema_id, keys
+               in conn.execute("SELECT id, key_schema_id, keys FROM rate_records"
+                               " ORDER BY id")]
     return {"factors": factors, "schemas": schemas,
             "steps": steps, "records": records}
 
 
 class TestMigrationIdempotency:
 
-    def _seed_pre_migration(self, path):
+    @pytest.fixture(autouse=True)
+    def _tenant_ctx(self):
+        from meta.core.tenant_context import tenant_scope
+        with tenant_scope(1):
+            yield
+
+    def _seed_pre_migration(self, conn):
         """按 v130 之后的库形态播种（尚无 org 因子/键/序列首槽）。"""
-        _seed_key_schemas(path, org_item_id=7, org_cust_item_id=8)
-        seed_row(path, "lookup_sequences", id=1, code="LK_ITEM_STD",
+        _seed_key_schemas(conn, org_item_id=7, org_cust_item_id=8)
+        seed_row(conn, "lookup_sequences", id=1, code="LK_ITEM_STD",
                  name="物料查找序列", steps='[{"seq":1,"key_schema_id":1}]',
                  created_at=NOW, updated_at=NOW)
-        seed_row(path, "lookup_sequences", id=2, code="LK_ITEM_CUST",
+        seed_row(conn, "lookup_sequences", id=2, code="LK_ITEM_CUST",
                  name="客户优先查找序列",
                  steps='[{"seq":1,"key_schema_id":4},{"seq":2,"key_schema_id":1}]',
                  created_at=NOW, updated_at=NOW)
-        _seed_procedure(path, sequence_id=1, with_rate_type=True)
-        seed_rule(path, code="PD_STD", rate_table_id=1)
-        seed_rate_table(path, code="PL_STD", name="全局标准价目表")
-        org_table = seed_rate_table(path, code="PL_ORG", name="组织1001价目表",
+        _seed_procedure(conn, sequence_id=1, with_rate_type=True)
+        seed_rule(conn, code="PD_STD", rate_table_id=1)
+        seed_rate_table(conn, code="PL_STD", name="全局标准价目表")
+        org_table = seed_rate_table(conn, code="PL_ORG", name="组织1001价目表",
                                     owner_org_id=1001)
-        _seed_record(path, record_id=1, table_id=1, schema_id=1,
+        _seed_record(conn, record_id=1, table_id=1, schema_id=1,
                      keys={"item_id": 1}, rate=100.0)
-        _seed_record(path, record_id=2, table_id=org_table, schema_id=1,
+        _seed_record(conn, record_id=2, table_id=org_table, schema_id=1,
                      keys={"item_id": 1}, rate=50.0)
 
-    def test_two_runs_are_idempotent(self, tmp_path, capsys,
-                                     _pricing_schema_template):
-        from meta.tests.shared.db_schema import copy_sqlite_file
+    def test_two_runs_are_idempotent(self, tmp_path, capsys):
+        from meta.tests.test_db_support import new_compat_conn
 
-        db = copy_sqlite_file(_pricing_schema_template,
-                              tmp_path / "migrate_v152.db")
-        self._seed_pre_migration(db)
-
-        assert migrate(db) is True
-        assert verify(db) is True
-        first = _snapshot(db)
-
-        conn = sqlite3.connect(str(db))
+        conn = new_compat_conn("migrate_v152.db", tmp_path=tmp_path)
         try:
+            _build_schema(conn)
+            self._seed_pre_migration(conn)
+
+            assert migrate_conn(conn) is True
+            conn.commit()
+            assert verify_conn(conn) is True
+            first = _snapshot(conn)
+
             org_item_id = conn.execute(
                 "SELECT id FROM key_schemas WHERE code = ?",
                 (KEY_SCHEMA_ORG_ITEM,)).fetchone()[0]
@@ -382,32 +375,33 @@ class TestMigrationIdempotency:
             record = conn.execute(
                 "SELECT key_schema_id, keys FROM rate_records WHERE id = 2"
             ).fetchone()
+
+            # 首槽已插入 org 键并顺延；存量组织行键表换 org 版 + keys 补 org_id
+            assert first["steps"]["LK_ITEM_STD"] == [
+                {"seq": 1, "key_schema_id": org_item_id},
+                {"seq": 2, "key_schema_id": 1}]
+            assert first["steps"]["LK_ITEM_CUST"] == [
+                {"seq": 1, "key_schema_id": org_cust_item_id},
+                {"seq": 2, "key_schema_id": 4},
+                {"seq": 3, "key_schema_id": 1}]
+            assert dict(first["schemas"])[KEY_SCHEMA_ORG_ITEM] == ["org_id", "item_id"]
+            assert dict(first["schemas"])[KEY_SCHEMA_ORG_CUST_ITEM] == [
+                "org_id", "customer_account_id", "item_id"]
+            assert record[0] == org_item_id
+            assert json.loads(record[1]) == {"item_id": 1, "org_id": 1001}
+            # 全局表存量行保持原样
+            assert first["records"][0] == (1, 1, {"item_id": 1})
+            assert ("sales_order_line", "org_id") in first["factors"]
+
+            capsys.readouterr()
+            assert migrate_conn(conn) is True
+            conn.commit()
+            second_out = capsys.readouterr().out
+            assert "[FACTOR]" not in second_out
+            assert "[KS]" not in second_out
+            assert "[SEQ]" not in second_out
+            assert "[BACKFILL]" not in second_out
+            assert verify_conn(conn) is True
+            assert _snapshot(conn) == first
         finally:
             conn.close()
-
-        # 首槽已插入 org 键并顺延；存量组织行键表换 org 版 + keys 补 org_id
-        assert first["steps"]["LK_ITEM_STD"] == [
-            {"seq": 1, "key_schema_id": org_item_id},
-            {"seq": 2, "key_schema_id": 1}]
-        assert first["steps"]["LK_ITEM_CUST"] == [
-            {"seq": 1, "key_schema_id": org_cust_item_id},
-            {"seq": 2, "key_schema_id": 4},
-            {"seq": 3, "key_schema_id": 1}]
-        assert dict(first["schemas"])[KEY_SCHEMA_ORG_ITEM] == ["org_id", "item_id"]
-        assert dict(first["schemas"])[KEY_SCHEMA_ORG_CUST_ITEM] == [
-            "org_id", "customer_account_id", "item_id"]
-        assert record[0] == org_item_id
-        assert json.loads(record[1]) == {"item_id": 1, "org_id": 1001}
-        # 全局表存量行保持原样
-        assert first["records"][0] == (1, 1, {"item_id": 1})
-        assert ("sales_order_line", "org_id") in first["factors"]
-
-        capsys.readouterr()
-        assert migrate(db) is True
-        second_out = capsys.readouterr().out
-        assert "[FACTOR]" not in second_out
-        assert "[KS]" not in second_out
-        assert "[SEQ]" not in second_out
-        assert "[BACKFILL]" not in second_out
-        assert verify(db) is True
-        assert _snapshot(db) == first

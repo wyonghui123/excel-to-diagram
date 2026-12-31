@@ -1,4 +1,6 @@
 # -*- coding: utf-8 -*-
+# ALLOW_SQLITE_SYNTAX: 菜单权限建表 DDL 经 new_compat_conn 翻译，双后端已验证。
+# ALLOW_RAW_SQL: 测试用 DDL 建菜单/权限表，供 v137 种子写入与 verify 读取。
 """产品组（division）受控值集 —— 工作包 B 落地测试（T-B-1 ~ T-B-6）
 
 依据: docs/superpowers/specs/2026-10-26-sales-order-master-data-gap-spec.md §3
@@ -18,7 +20,6 @@
 import importlib.util
 import logging
 import os
-import sqlite3
 import sys
 from pathlib import Path
 
@@ -102,6 +103,13 @@ def _schemas():
         logging.disable(logging.NOTSET)
 
 
+@pytest.fixture(autouse=True)
+def _tenant_ctx():
+    from meta.core.tenant_context import tenant_scope
+    with tenant_scope(1):
+        yield
+
+
 def _load_migration():
     spec = importlib.util.spec_from_file_location('v137_division', _MIGRATION)
     mod = importlib.util.module_from_spec(spec)
@@ -109,65 +117,54 @@ def _load_migration():
     return mod
 
 
-def _build_db(path, orders=_LEGACY_ORDERS):
+def _build_conn(tmp_path, name, orders=_LEGACY_ORDERS, with_menus=True):
     """临时库: 按 YAML 真建 divisions / sales_orders + 菜单权限四表 + 存量订单。"""
-    conn = sqlite3.connect(str(path))
-    try:
-        create_tables(conn, ['division', 'sales_order'])
+    from meta.tests.test_db_support import new_compat_conn
+
+    conn = new_compat_conn(name, tmp_path=tmp_path)
+    create_tables(conn, ['division', 'sales_order'])
+    if with_menus:
         conn.executescript(_MENU_DDL)
-        for order_no, code in orders:
-            seed_row(conn, 'sales_orders', order_no=order_no, division_code=code)
-        conn.commit()
-    finally:
-        conn.close()
-    return path
-
-
-@pytest.fixture(scope='module')
-def _legacy_template(tmp_path_factory, _schemas):
-    """迁移基线库模板：建表 + 存量订单只做一次，用例复制库文件。
-
-    [TEST-EFF 2026-12-12] 原每例重建同一套 4 张表 + 6 行存量
-    （setup 0.1~0.3s × 4 例），改为模板 + SQLite backup 拷贝。
-    """
-    return _build_db(tmp_path_factory.mktemp('division_legacy') / 'template.db')
+    for order_no, code in orders:
+        seed_row(conn, 'sales_orders', order_no=order_no, division_code=code)
+    conn.commit()
+    return conn
 
 
 @pytest.fixture()
-def legacy_db(tmp_path, _legacy_template):
-    """每个用例一份独立迁移基线库。"""
-    from meta.tests.shared.db_schema import copy_sqlite_file
-
-    return copy_sqlite_file(_legacy_template, tmp_path / 'v137.db')
-
-
-def _query(path, sql, params=()):
-    conn = sqlite3.connect(str(path))
+def legacy_conn(tmp_path, _schemas):
+    """每个用例一份独立迁移基线库连接。"""
+    conn = _build_conn(tmp_path, 'v137.db')
     try:
-        return conn.execute(sql, params).fetchall()
+        yield conn
     finally:
         conn.close()
 
 
-def _scalar(path, sql, params=()):
-    rows = _query(path, sql, params)
+def _query(conn, sql, params=()):
+    return conn.execute(sql, params).fetchall()
+
+
+def _scalar(conn, sql, params=()):
+    rows = _query(conn, sql, params)
     return rows[0][0] if rows else None
 
 
-def _division_rows(path):
+def _division_rows(conn):
     return {code: (name, status) for code, name, status in _query(
-        path, 'SELECT code, name, status FROM divisions')}
+        conn, 'SELECT code, name, status FROM divisions')}
 
 
 class TestMigration:
-    def test_first_run_seeds_backfills_and_verifies(self, legacy_db, capsys):
+    def test_first_run_seeds_backfills_and_verifies(self, legacy_conn, capsys):
         """T-B-1: DEFAULT 种子 + 去重回填 + 非法 code 清单（不阻断）+ verify。"""
-        db = legacy_db
+        conn = legacy_conn
         mod = _load_migration()
-        assert mod.migrate(db) is True
+        assert mod.migrate_conn(conn) is True
+        conn.commit()
         out = capsys.readouterr().out
 
-        rows = _division_rows(db)
+        rows = _division_rows(conn)
         assert rows['DEFAULT'] == ('默认产品组', 'active')
         # 去重回填: D01 两条订单只落一行; D02 虽已停用语义但存量回填为 active
         assert rows['D01'] == ('D01', 'active')
@@ -179,67 +176,70 @@ class TestMigration:
 
         # 非法 code 只登记清单，不阻断迁移
         assert '[CHECK]' in out and 'D-01' in out
-        assert mod.verify(db) is True
+        assert mod.verify_conn(conn) is True
 
         # 菜单 / 权限种子就位
         assert _scalar(
-            db, "SELECT COUNT(1) FROM permissions "
-                "WHERE code LIKE 'division:division\\_%' ESCAPE '\\'") == 5
+            conn, "SELECT COUNT(1) FROM permissions "
+                  "WHERE code LIKE 'division:division\\_%' ESCAPE '\\'") == 5
         assert _scalar(
-            db, "SELECT COUNT(1) FROM menus WHERE menu_code = 'division-list'") == 1
+            conn, "SELECT COUNT(1) FROM menus WHERE menu_code = 'division-list'") == 1
         assert _scalar(
-            db, "SELECT COUNT(1) FROM menu_permissions "
-                "WHERE menu_code = 'division-list'") == 1
+            conn, "SELECT COUNT(1) FROM menu_permissions "
+                  "WHERE menu_code = 'division-list'") == 1
 
-    def test_second_run_is_all_skip(self, legacy_db, capsys):
+    def test_second_run_is_all_skip(self, legacy_conn, capsys):
         """T-B-2: 重复执行幂等 —— 行数不变、只输出 [SKIP]。"""
-        db = legacy_db
+        conn = legacy_conn
         mod = _load_migration()
-        assert mod.migrate(db) is True
+        assert mod.migrate_conn(conn) is True
+        conn.commit()
         capsys.readouterr()
 
         tables = ('divisions', 'permissions', 'menus', 'menu_permissions')
-        before = {t: _scalar(db, 'SELECT COUNT(1) FROM {0}'.format(t))
+        before = {t: _scalar(conn, 'SELECT COUNT(1) FROM {0}'.format(t))
                   for t in tables}
 
-        assert mod.migrate(db) is True
+        assert mod.migrate_conn(conn) is True
+        conn.commit()
         out = capsys.readouterr().out
 
-        after = {t: _scalar(db, 'SELECT COUNT(1) FROM {0}'.format(t))
+        after = {t: _scalar(conn, 'SELECT COUNT(1) FROM {0}'.format(t))
                  for t in tables}
         assert after == before
         assert '[NEW]' not in out
         assert '[SKIP]' in out
 
-    def test_rollback_keeps_table_and_data(self, legacy_db):
+    def test_rollback_keeps_table_and_data(self, legacy_conn):
         """rollback 只回收菜单 / 菜单权限 / 补建索引，保留表、数据与权限码。"""
-        db = legacy_db
+        conn = legacy_conn
         mod = _load_migration()
-        assert mod.migrate(db) is True
-        before = _scalar(db, 'SELECT COUNT(1) FROM divisions')
-        perms_before = _scalar(db, 'SELECT COUNT(1) FROM permissions')
+        assert mod.migrate_conn(conn) is True
+        conn.commit()
+        before = _scalar(conn, 'SELECT COUNT(1) FROM divisions')
+        perms_before = _scalar(conn, 'SELECT COUNT(1) FROM permissions')
 
-        assert mod.rollback(db) is True
+        assert mod.rollback_conn(conn) is True
+        conn.commit()
 
-        assert _scalar(db, 'SELECT COUNT(1) FROM divisions') == before
-        assert _scalar(db, 'SELECT COUNT(1) FROM permissions') == perms_before
+        assert _scalar(conn, 'SELECT COUNT(1) FROM divisions') == before
+        assert _scalar(conn, 'SELECT COUNT(1) FROM permissions') == perms_before
         assert _scalar(
-            db, "SELECT COUNT(1) FROM menus WHERE menu_code = 'division-list'") == 0
+            conn, "SELECT COUNT(1) FROM menus WHERE menu_code = 'division-list'") == 0
         assert _scalar(
-            db, "SELECT COUNT(1) FROM menu_permissions "
-                "WHERE menu_code = 'division-list'") == 0
-        assert _query(
-            db, "SELECT name FROM sqlite_master "
-                "WHERE type = 'index' AND name = 'uidx_division_code'") == []
+            conn, "SELECT COUNT(1) FROM menu_permissions "
+                  "WHERE menu_code = 'division-list'") == 0
+        assert mod._index_exists(conn, 'uidx_division_code') is False
 
-    def test_legacy_order_values_readable(self, legacy_db):
+    def test_legacy_order_values_readable(self, legacy_conn):
         """T-B-6: 迁移不改写订单抬头，存量 division_code 原值可读。"""
-        db = legacy_db
+        conn = legacy_conn
         mod = _load_migration()
-        assert mod.migrate(db) is True
+        assert mod.migrate_conn(conn) is True
+        conn.commit()
 
         rows = dict(_query(
-            db, 'SELECT order_no, division_code FROM sales_orders'))
+            conn, 'SELECT order_no, division_code FROM sales_orders'))
         assert rows['SO-1'] == 'D01'
         assert rows['SO-2'] == 'D01'
         assert rows['SO-3'] == 'D02'
@@ -249,45 +249,24 @@ class TestMigration:
 
 
 @pytest.fixture()
-def division_ds(tmp_path, _value_help_template):
-    """临时库（从模板复制）+ 已注入默认数据源缓存（core.data_source_access）。"""
+def division_conn(tmp_path, _schemas):
+    """临时库 + 已注入默认数据源缓存（core.data_source_access）。"""
     from meta.core import data_source_access
-    from meta.core.datasource import (
-        _clear_data_source_cache_for_testing, get_data_source,
-    )
-    from meta.tests.shared.db_schema import copy_sqlite_file
+    from meta.tests.test_db_support import new_compat_conn
 
-    db = copy_sqlite_file(_value_help_template, tmp_path / 'division_vh.db')
-
-    ds = get_data_source('sqlite', database=str(db))
-    data_source_access._data_source_instance = ds
-    yield db, ds
-    data_source_access._data_source_instance = None
-    _clear_data_source_cache_for_testing()
-
-
-@pytest.fixture(scope='module')
-def _value_help_template(tmp_path_factory, _schemas):
-    """候选集基线库模板：2 张业务表 + 4 行种子只做一次。
-
-    [TEST-EFF 2026-12-12] 原每例重跑 create_tables + 4 次 seed_row
-    （setup 0.63~0.82s × 3 例），改为模板 + SQLite backup 拷贝。
-    """
-    db = tmp_path_factory.mktemp('division_vh') / 'template.db'
-    conn = sqlite3.connect(str(db))
+    conn = new_compat_conn('division_vh.db', tmp_path=tmp_path)
+    create_tables(conn, ['division', 'sales_order'])
+    seed_row(conn, 'divisions', code='DEFAULT', name='默认产品组', status='active')
+    seed_row(conn, 'divisions', code='D01', name='华东产品组', status='active')
+    seed_row(conn, 'divisions', code='D02', name='停用产品组', status='inactive')
+    seed_row(conn, 'sales_orders', order_no='SO-VH-1', division_code='D01')
+    conn.commit()
+    data_source_access._data_source_instance = conn
     try:
-        create_tables(conn, ['division', 'sales_order'])
-        seed_row(conn, 'divisions', code='DEFAULT', name='默认产品组',
-                 status='active')
-        seed_row(conn, 'divisions', code='D01', name='华东产品组',
-                 status='active')
-        seed_row(conn, 'divisions', code='D02', name='停用产品组',
-                 status='inactive')
-        seed_row(conn, 'sales_orders', order_no='SO-VH-1', division_code='D01')
-        conn.commit()
+        yield conn
     finally:
+        data_source_access._data_source_instance = None
         conn.close()
-    return db
 
 
 def _division_field():
@@ -330,35 +309,31 @@ class TestValueHelp:
         assert vh.behavior.validation is True
         assert vh.presentation.result_type == 'dropdown'
 
-    def test_search_returns_active_only(self, division_ds):
+    def test_search_returns_active_only(self, division_conn):
         """T-B-3: 候选集中只有 active 产品组。"""
         result = _provider().search('', [], {}, page=1, page_size=50, sort=[])
         codes = {item['code'] for item in result['data']}
         assert codes == {'DEFAULT', 'D01'}
         assert 'D02' not in codes
 
-    def test_valid_code_resolves_and_writes_to_order(self, division_ds):
+    def test_valid_code_resolves_and_writes_to_order(self, division_conn):
         """T-B-4: 合法 code 可回显，也可写入订单抬头并读回。"""
-        db, _ds = division_ds
+        conn = division_conn
         resolved = _provider().resolve('D01')
         assert resolved is not None
         assert resolved['value'] == 'D01'
         assert resolved['code'] == 'D01'
         assert resolved['display'] == '华东产品组'
 
-        conn = sqlite3.connect(str(db))
-        try:
-            seed_row(conn, 'sales_orders', order_no='SO-VH-2',
-                     division_code='D01')
-            conn.commit()
-        finally:
-            conn.close()
+        seed_row(conn, 'sales_orders', order_no='SO-VH-2',
+                 division_code='D01')
+        conn.commit()
 
         rows = _query(
-            db, "SELECT division_code FROM sales_orders WHERE order_no = 'SO-VH-2'")
+            conn, "SELECT division_code FROM sales_orders WHERE order_no = 'SO-VH-2'")
         assert rows == [('D01',)]
 
-    def test_inactive_and_unknown_not_in_candidates(self, division_ds):
+    def test_inactive_and_unknown_not_in_candidates(self, division_conn):
         """T-B-5: 停用 / 不存在 code 不可被选中（严格绑定声明在案）。
 
         口径说明: 平台当前对 string code 字段的 strict 校验落在 UI 候选集层

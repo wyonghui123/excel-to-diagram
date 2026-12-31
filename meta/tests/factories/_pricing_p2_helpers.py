@@ -52,7 +52,7 @@ def required_defaults(conn, table):
             out[name] = 0
         elif any(k in t for k in ("REAL", "FLOA", "DOUB", "NUM")):
             out[name] = 0.0
-        elif "DATETIME" in t:
+        elif "DATETIME" in t or "TIMESTAMP" in t or t == "DATE":
             out[name] = "2026-10-06 00:00:00"
         else:
             out[name] = "T"

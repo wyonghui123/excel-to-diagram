@@ -77,7 +77,7 @@ def _duplicates(conn: sqlite3.Connection, columns, where: str = None):
     sql = f'SELECT {cols}, COUNT(*) AS n FROM {TABLE}'
     if where:
         sql += f' WHERE {where}'
-    sql += f' GROUP BY {cols} HAVING n > 1'
+    sql += f' GROUP BY {cols} HAVING COUNT(*) > 1'
     return conn.execute(sql).fetchall()
 
 

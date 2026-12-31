@@ -122,7 +122,7 @@ def _index_exists(conn: sqlite3.Connection, name: str) -> bool:
 def _duplicate_codes(conn: sqlite3.Connection):
     return conn.execute(
         f'SELECT code, COUNT(*) AS n FROM {TERRITORY_TABLE} '
-        f'GROUP BY code HAVING n > 1').fetchall()
+        f'GROUP BY code HAVING COUNT(*) > 1').fetchall()
 
 
 def _duplicate_assignments(conn: sqlite3.Connection):
@@ -130,7 +130,7 @@ def _duplicate_assignments(conn: sqlite3.Connection):
         f'SELECT salesperson_id, territory_id, effective_from, COUNT(*) AS n '
         f'FROM {ASSIGNMENT_TABLE} '
         f'GROUP BY salesperson_id, territory_id, effective_from '
-        f'HAVING n > 1').fetchall()
+        f'HAVING COUNT(*) > 1').fetchall()
 
 
 def _duplicate_primary(conn: sqlite3.Connection):
@@ -139,7 +139,7 @@ def _duplicate_primary(conn: sqlite3.Connection):
         f'FROM {ASSIGNMENT_TABLE} '
         f'WHERE is_primary = 1 '
         f'GROUP BY salesperson_id, effective_from '
-        f'HAVING n > 1').fetchall()
+        f'HAVING COUNT(*) > 1').fetchall()
 
 
 def _do_permissions(conn: sqlite3.Connection) -> None:
@@ -263,24 +263,30 @@ def _do_indexes(conn: sqlite3.Connection) -> bool:
     return True
 
 
+def migrate_conn(conn) -> bool:
+    print('[v132] 开始: 区域 菜单 / 权限 / 索引')
+    required = (TERRITORY_TABLE, ASSIGNMENT_TABLE, 'menus', 'permissions')
+    missing = [t for t in required if not _table_exists(conn, t)]
+    if missing:
+        print(f'[v132] 缺少表 {missing}, 终止')
+        return False
+    if not _do_indexes(conn):
+        return False
+    _do_permissions(conn)
+    _do_menus(conn)
+    _do_menu_permissions(conn)
+    return True
+
+
 def migrate(db_path: Path, skip_backup: bool = False) -> bool:
     if not db_path.exists():
         print(f'[v132] DB 不存在: {db_path}')
         return False
     conn = sqlite3.connect(str(db_path))
     try:
-        print('[v132] 开始: 区域 菜单 / 权限 / 索引')
-        required = (TERRITORY_TABLE, ASSIGNMENT_TABLE, 'menus', 'permissions')
-        missing = [t for t in required if not _table_exists(conn, t)]
-        if missing:
-            print(f'[v132] 缺少表 {missing}, 终止')
-            return False
-        if not _do_indexes(conn):
+        if not migrate_conn(conn):
             conn.rollback()
             return False
-        _do_permissions(conn)
-        _do_menus(conn)
-        _do_menu_permissions(conn)
         conn.commit()
         return True
     except Exception as e:
@@ -291,6 +297,93 @@ def migrate(db_path: Path, skip_backup: bool = False) -> bool:
         conn.close()
 
 
+def verify_conn(conn) -> bool:
+    """断言表结构 / 索引 / 菜单 1 条 / 权限 5 条 / menu_permissions 就位。"""
+    for table in (TERRITORY_TABLE, ASSIGNMENT_TABLE, 'menus', 'permissions'):
+        if not _table_exists(conn, table):
+            print(f'[v132 verify] FAIL: {table} 表不存在')
+            return False
+
+    for name, _ddl in _INDEX_DDL:
+        if not _index_exists(conn, name):
+            print(f'[v132 verify] FAIL: 缺索引 {name}')
+            return False
+
+    if not conn.execute("SELECT 1 FROM menus WHERE menu_code = ?",
+                        (PARENT_MENU,)).fetchone():
+        print(f'[v132 verify] FAIL: 父菜单 {PARENT_MENU} 不存在')
+        return False
+
+    for menu in MENUS:
+        row = conn.execute(
+            "SELECT page_type, is_active, menu_path, primary_object_type, "
+            "parent_menu, required_permissions, show_in_sidebar "
+            "FROM menus WHERE menu_code = ?",
+            (menu['menu_code'],),
+        ).fetchone()
+        if not row:
+            print(f"[v132 verify] FAIL: 菜单 {menu['menu_code']} 不存在")
+            return False
+
+        page_type, is_active, menu_path, pot, parent, req, show = row
+        if page_type != menu['page_type']:
+            print(f"[v132 verify] FAIL: {menu['menu_code']} page_type={page_type!r}")
+            return False
+        if is_active != 1:
+            print(f"[v132 verify] FAIL: {menu['menu_code']} is_active={is_active}")
+            return False
+        if show != menu['show_in_sidebar']:
+            print(f"[v132 verify] FAIL: {menu['menu_code']} "
+                  f"show_in_sidebar={show}, 期望 {menu['show_in_sidebar']}")
+            return False
+        if (menu_path or '') != menu['menu_path']:
+            print(f"[v132 verify] FAIL: {menu['menu_code']} menu_path={menu_path!r}")
+            return False
+        if (pot or '') != menu['primary_object_type']:
+            print(f"[v132 verify] FAIL: {menu['menu_code']} "
+                  f"primary_object_type={pot!r}")
+            return False
+        if (parent or '') != menu['parent_menu']:
+            print(f"[v132 verify] FAIL: {menu['menu_code']} parent_menu={parent!r}")
+            return False
+
+        try:
+            codes = json.loads(req or '[]')
+        except Exception:
+            codes = []
+        if sorted(codes) != sorted(menu['required_permissions']):
+            print(f"[v132 verify] FAIL: {menu['menu_code']} "
+                  f"required_permissions={codes}")
+            return False
+
+    missing = [code for code, _n, _r, _a in PERMISSIONS
+               if not conn.execute(
+                   "SELECT 1 FROM permissions WHERE code = ?", (code,)).fetchone()]
+    if missing:
+        print(f'[v132 verify] FAIL: 缺权限码 {missing}')
+        return False
+    malformed = [c for c, _n, _r, _a in PERMISSIONS
+                 if c.count(':') != 1
+                 or not c.split(':')[1].startswith(c.split(':')[0] + '_')]
+    if malformed:
+        print(f'[v132 verify] FAIL: 非双段式权限码 {malformed}')
+        return False
+
+    if _table_exists(conn, 'menu_permissions'):
+        for menu in MENUS:
+            cnt = conn.execute(
+                "SELECT COUNT(*) FROM menu_permissions WHERE menu_code = ?",
+                (menu['menu_code'],)).fetchone()[0]
+            if cnt < 1:
+                print(f"[v132 verify] FAIL: menu_permissions 缺 {menu['menu_code']}")
+                return False
+
+    print(f'[v132 verify] OK: {PARENT_MENU} 下 1 条区域菜单, '
+          f'{len(PERMISSIONS)} 条双段式权限, {len(_INDEX_DDL)} 条索引, '
+          f'menu_permissions 齐备')
+    return True
+
+
 def verify(db_path: Path) -> bool:
     """断言表结构 / 索引 / 菜单 1 条 / 权限 5 条 / menu_permissions 就位。"""
     if not db_path.exists():
@@ -298,91 +391,28 @@ def verify(db_path: Path) -> bool:
         return False
     conn = sqlite3.connect(str(db_path))
     try:
-        for table in (TERRITORY_TABLE, ASSIGNMENT_TABLE, 'menus', 'permissions'):
-            if not _table_exists(conn, table):
-                print(f'[v132 verify] FAIL: {table} 表不存在')
-                return False
-
-        for name, _ddl in _INDEX_DDL:
-            if not _index_exists(conn, name):
-                print(f'[v132 verify] FAIL: 缺索引 {name}')
-                return False
-
-        if not conn.execute("SELECT 1 FROM menus WHERE menu_code = ?",
-                            (PARENT_MENU,)).fetchone():
-            print(f'[v132 verify] FAIL: 父菜单 {PARENT_MENU} 不存在')
-            return False
-
-        for menu in MENUS:
-            row = conn.execute(
-                "SELECT page_type, is_active, menu_path, primary_object_type, "
-                "parent_menu, required_permissions, show_in_sidebar "
-                "FROM menus WHERE menu_code = ?",
-                (menu['menu_code'],),
-            ).fetchone()
-            if not row:
-                print(f"[v132 verify] FAIL: 菜单 {menu['menu_code']} 不存在")
-                return False
-
-            page_type, is_active, menu_path, pot, parent, req, show = row
-            if page_type != menu['page_type']:
-                print(f"[v132 verify] FAIL: {menu['menu_code']} page_type={page_type!r}")
-                return False
-            if is_active != 1:
-                print(f"[v132 verify] FAIL: {menu['menu_code']} is_active={is_active}")
-                return False
-            if show != menu['show_in_sidebar']:
-                print(f"[v132 verify] FAIL: {menu['menu_code']} "
-                      f"show_in_sidebar={show}, 期望 {menu['show_in_sidebar']}")
-                return False
-            if (menu_path or '') != menu['menu_path']:
-                print(f"[v132 verify] FAIL: {menu['menu_code']} menu_path={menu_path!r}")
-                return False
-            if (pot or '') != menu['primary_object_type']:
-                print(f"[v132 verify] FAIL: {menu['menu_code']} "
-                      f"primary_object_type={pot!r}")
-                return False
-            if (parent or '') != menu['parent_menu']:
-                print(f"[v132 verify] FAIL: {menu['menu_code']} parent_menu={parent!r}")
-                return False
-
-            try:
-                codes = json.loads(req or '[]')
-            except Exception:
-                codes = []
-            if sorted(codes) != sorted(menu['required_permissions']):
-                print(f"[v132 verify] FAIL: {menu['menu_code']} "
-                      f"required_permissions={codes}")
-                return False
-
-        missing = [code for code, _n, _r, _a in PERMISSIONS
-                   if not conn.execute(
-                       "SELECT 1 FROM permissions WHERE code = ?", (code,)).fetchone()]
-        if missing:
-            print(f'[v132 verify] FAIL: 缺权限码 {missing}')
-            return False
-        malformed = [c for c, _n, _r, _a in PERMISSIONS
-                     if c.count(':') != 1
-                     or not c.split(':')[1].startswith(c.split(':')[0] + '_')]
-        if malformed:
-            print(f'[v132 verify] FAIL: 非双段式权限码 {malformed}')
-            return False
-
-        if _table_exists(conn, 'menu_permissions'):
-            for menu in MENUS:
-                cnt = conn.execute(
-                    "SELECT COUNT(*) FROM menu_permissions WHERE menu_code = ?",
-                    (menu['menu_code'],)).fetchone()[0]
-                if cnt < 1:
-                    print(f"[v132 verify] FAIL: menu_permissions 缺 {menu['menu_code']}")
-                    return False
-
-        print(f'[v132 verify] OK: {PARENT_MENU} 下 1 条区域菜单, '
-              f'{len(PERMISSIONS)} 条双段式权限, {len(_INDEX_DDL)} 条索引, '
-              f'menu_permissions 齐备')
-        return True
+        return verify_conn(conn)
     finally:
         conn.close()
+
+
+def rollback_conn(conn) -> bool:
+    codes = tuple(menu['menu_code'] for menu in MENUS)
+    placeholders = ', '.join('?' * len(codes))
+    if _table_exists(conn, 'menus'):
+        cur = conn.execute(
+            f'DELETE FROM menus WHERE menu_code IN ({placeholders})', codes)
+        print(f'  - [DROP] menus: {cur.rowcount} 条')
+    if _table_exists(conn, 'menu_permissions'):
+        cur = conn.execute(
+            f'DELETE FROM menu_permissions WHERE menu_code IN ({placeholders})', codes)
+        print(f'  - [DROP] menu_permissions: {cur.rowcount} 条')
+    for name, _ddl in _INDEX_DDL:
+        if _index_exists(conn, name):
+            conn.execute(f'DROP INDEX {name}')
+            print(f'  - [DROP] 索引 {name}')
+    print('  - [KEEP] permissions 行保留 (可能已被角色授予)')
+    return True
 
 
 def rollback(db_path: Path, skip_backup: bool = False) -> bool:
@@ -392,23 +422,9 @@ def rollback(db_path: Path, skip_backup: bool = False) -> bool:
         return False
     conn = sqlite3.connect(str(db_path))
     try:
-        codes = tuple(menu['menu_code'] for menu in MENUS)
-        placeholders = ', '.join('?' * len(codes))
-        if _table_exists(conn, 'menus'):
-            cur = conn.execute(
-                f'DELETE FROM menus WHERE menu_code IN ({placeholders})', codes)
-            print(f'  - [DROP] menus: {cur.rowcount} 条')
-        if _table_exists(conn, 'menu_permissions'):
-            cur = conn.execute(
-                f'DELETE FROM menu_permissions WHERE menu_code IN ({placeholders})', codes)
-            print(f'  - [DROP] menu_permissions: {cur.rowcount} 条')
-        for name, _ddl in _INDEX_DDL:
-            if _index_exists(conn, name):
-                conn.execute(f'DROP INDEX {name}')
-                print(f'  - [DROP] 索引 {name}')
-        print('  - [KEEP] permissions 行保留 (可能已被角色授予)')
+        ok = rollback_conn(conn)
         conn.commit()
-        return True
+        return ok
     except Exception as e:
         conn.rollback()
         print(f'[v132] rollback 失败: {e}')

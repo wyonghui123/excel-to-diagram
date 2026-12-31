@@ -1,4 +1,6 @@
 # -*- coding: utf-8 -*-
+# ALLOW_SQLITE_SYNTAX: 兼容连接（new_compat_conn）翻译建表 DDL 与 sqlite_master 查询，双后端已验证。
+# ALLOW_RAW_SQL: 迁移测试用 sqlite_master/COUNT 查询验证索引与种子表状态。
 """销售主数据迁移测试（v127 销售员+客户分配 / v132 区域+区域分配）
 
 合并自 test_salesperson_migration.py（7 例）+ test_territory_migration.py（7 例）：
@@ -11,22 +13,21 @@
       §7.3（菜单与权限）/ §9.1（v132 幂等与回滚）
 
 口径:
-  用开发库的表结构（不含数据、不含索引）在临时库重放 migrate —— 既验证
+  用 YAML 表结构（不含迁移补建索引）在兼容连接重放 migrate —— 既验证
   「表已由 sync_schema 建好时能补索引 + 菜单 + 权限」，也验证复跑只 SKIP、
   有重复组合时拒绝建唯一索引、回滚只删菜单与索引而保留权限码。
-  不写真实开发库。
 """
 import importlib
-import sqlite3
+import logging
 from pathlib import Path
 
 import pytest
 
 pytestmark = pytest.mark.unit
 
-from meta.tests.factories._pricing_w1_helpers import clone_schema, seed_row
+from meta.tests.factories._pricing_w1_helpers import seed_row
 
-REAL_DB = Path(__file__).resolve().parents[3] / 'architecture.db'
+SCHEMA_DIR = Path(__file__).resolve().parents[4] / 'meta' / 'schemas'
 
 
 def _module(path):
@@ -37,6 +38,8 @@ MIGRATIONS = {
     'v127_salesperson': {
         'module': _module('meta.migrations.v127__salesperson_and_assignment'),
         'header_table': 'SALESPERSON_TABLE',
+        'schemas': ['salesperson', 'customer_salesperson_assignment',
+                    'menu', 'permission', 'menu_permission'],
         'db_name': 'salesperson.db',
         'menu_path': '/salespersons',
         'duplicate_rows': [
@@ -57,6 +60,8 @@ MIGRATIONS = {
     'v132_territory': {
         'module': _module('meta.migrations.v132__territory'),
         'header_table': 'TERRITORY_TABLE',
+        'schemas': ['territory', 'salesperson_territory_assignment',
+                    'menu', 'permission', 'menu_permission'],
         'db_name': 'territory.db',
         'menu_path': '/territories',
         'duplicate_rows': [
@@ -80,128 +85,159 @@ _PARAMS = list(MIGRATIONS.values())
 _IDS = list(MIGRATIONS)
 
 
-def _tables(cfg):
+@pytest.fixture(scope='module', autouse=True)
+def _schemas():
+    """按真实 YAML 载入注册表（建表需要）。"""
+    from meta.core.models import registry
+
+    logging.disable(logging.CRITICAL)
+    try:
+        registry.reload(str(SCHEMA_DIR))
+    finally:
+        logging.disable(logging.NOTSET)
+
+
+def _build_conn(tmp_path: Path, cfg):
+    """按 YAML 建表（不建索引）的兼容连接 + 父菜单种子。"""
+    from meta.core.models import registry
+    from meta.core.schema_generator import SchemaGenerator
+    from meta.tests.test_db_support import new_compat_conn
+
     mod = cfg['module']
-    return (getattr(mod, cfg['header_table']), mod.ASSIGNMENT_TABLE,
-            'menus', 'permissions', 'menu_permissions')
+    conn = new_compat_conn(cfg['db_name'], tmp_path=tmp_path)
+    gen = SchemaGenerator('sqlite')
+    for name in cfg['schemas']:
+        mo = registry.get(name)
+        assert mo is not None, f'{name} 未注册'
+        conn.execute(gen.generate_create_table(mo))
+    conn.commit()
+    seed_row(conn, 'menus', menu_code=mod.PARENT_MENU, menu_name='主数据')
+    conn.commit()
+    return conn
 
 
-def _clone(tmp_path: Path, cfg) -> Path:
-    if not REAL_DB.exists():
-        pytest.skip('开发库不存在, 跳过迁移测试')
-    dst = tmp_path / cfg['db_name']
-    missing = clone_schema(REAL_DB, dst, _tables(cfg))
-    if missing:
-        pytest.skip(reason=f'缺前提：开发库缺表 {missing}（需先迁移到基线版本）')
-    seed_row(dst, 'menus', menu_code=cfg['module'].PARENT_MENU,
-             menu_name='主数据')
-    return dst
+def _index_names(conn) -> set:
+    return {r[0] for r in conn.execute(
+        "SELECT name FROM sqlite_master WHERE type='index'")}
 
 
-def _index_names(path: Path) -> set:
-    conn = sqlite3.connect(str(path))
-    try:
-        return {r[0] for r in conn.execute(
-            "SELECT name FROM sqlite_master WHERE type='index'")}
-    finally:
-        conn.close()
-
-
-def _scalar(path: Path, sql: str, params=()):
-    conn = sqlite3.connect(str(path))
-    try:
-        return conn.execute(sql, params).fetchone()
-    finally:
-        conn.close()
+def _scalar(conn, sql: str, params=()):
+    return conn.execute(sql, params).fetchone()
 
 
 @pytest.mark.parametrize('cfg', _PARAMS, ids=_IDS)
 class TestMigration:
     def test_fresh_creates_indexes_menu_and_permissions(self, cfg, tmp_path):
         mod = cfg['module']
-        db = _clone(tmp_path, cfg)
-        assert not (_index_names(db) & {name for name, _ddl in mod._INDEX_DDL})
+        conn = _build_conn(tmp_path, cfg)
+        try:
+            assert not (_index_names(conn) & {name for name, _ddl in mod._INDEX_DDL})
 
-        assert mod.migrate(db) is True
+            assert mod.migrate_conn(conn) is True
+            conn.commit()
 
-        names = _index_names(db)
-        for name, _ddl in mod._INDEX_DDL:
-            assert name in names, f'缺索引 {name}'
+            names = _index_names(conn)
+            for name, _ddl in mod._INDEX_DDL:
+                assert name in names, f'缺索引 {name}'
 
-        row = _scalar(db, 'SELECT menu_path, parent_menu, show_in_sidebar '
-                          'FROM menus WHERE menu_code = ?', (mod.MENU_CODE,))
-        assert row == (cfg['menu_path'], mod.PARENT_MENU, 0)
-        assert _scalar(db, 'SELECT COUNT(*) FROM menu_permissions '
-                           'WHERE menu_code = ?', (mod.MENU_CODE,))[0] == 1
-        for code, _name, _resource, _action in mod.PERMISSIONS:
-            assert _scalar(db, 'SELECT 1 FROM permissions WHERE code = ?', (code,))
-        assert mod.verify(db) is True
+            row = _scalar(conn, 'SELECT menu_path, parent_menu, show_in_sidebar '
+                                'FROM menus WHERE menu_code = ?', (mod.MENU_CODE,))
+            assert row == (cfg['menu_path'], mod.PARENT_MENU, 0)
+            assert _scalar(conn, 'SELECT COUNT(*) FROM menu_permissions '
+                                 'WHERE menu_code = ?', (mod.MENU_CODE,))[0] == 1
+            for code, _name, _resource, _action in mod.PERMISSIONS:
+                assert _scalar(conn, 'SELECT 1 FROM permissions WHERE code = ?', (code,))
+            assert mod.verify_conn(conn) is True
+        finally:
+            conn.close()
 
     def test_rerun_is_idempotent(self, cfg, tmp_path):
         mod = cfg['module']
-        db = _clone(tmp_path, cfg)
-        assert mod.migrate(db) is True
+        conn = _build_conn(tmp_path, cfg)
+        try:
+            assert mod.migrate_conn(conn) is True
+            conn.commit()
 
-        before = (
-            _scalar(db, 'SELECT COUNT(*) FROM menus WHERE menu_code = ?',
-                    (mod.MENU_CODE,))[0],
-            _scalar(db, 'SELECT COUNT(*) FROM menu_permissions '
-                        'WHERE menu_code = ?', (mod.MENU_CODE,))[0],
-            _scalar(db, 'SELECT COUNT(*) FROM permissions')[0],
-            len(_index_names(db)),
-        )
-        assert mod.migrate(db) is True
-        after = (
-            _scalar(db, 'SELECT COUNT(*) FROM menus WHERE menu_code = ?',
-                    (mod.MENU_CODE,))[0],
-            _scalar(db, 'SELECT COUNT(*) FROM menu_permissions '
-                        'WHERE menu_code = ?', (mod.MENU_CODE,))[0],
-            _scalar(db, 'SELECT COUNT(*) FROM permissions')[0],
-            len(_index_names(db)),
-        )
-        assert after == before
-        assert mod.verify(db) is True
+            before = (
+                _scalar(conn, 'SELECT COUNT(*) FROM menus WHERE menu_code = ?',
+                        (mod.MENU_CODE,))[0],
+                _scalar(conn, 'SELECT COUNT(*) FROM menu_permissions '
+                              'WHERE menu_code = ?', (mod.MENU_CODE,))[0],
+                _scalar(conn, 'SELECT COUNT(*) FROM permissions')[0],
+                len(_index_names(conn)),
+            )
+            assert mod.migrate_conn(conn) is True
+            conn.commit()
+            after = (
+                _scalar(conn, 'SELECT COUNT(*) FROM menus WHERE menu_code = ?',
+                        (mod.MENU_CODE,))[0],
+                _scalar(conn, 'SELECT COUNT(*) FROM menu_permissions '
+                              'WHERE menu_code = ?', (mod.MENU_CODE,))[0],
+                _scalar(conn, 'SELECT COUNT(*) FROM permissions')[0],
+                len(_index_names(conn)),
+            )
+            assert after == before
+            assert mod.verify_conn(conn) is True
+        finally:
+            conn.close()
 
     def test_missing_tables_fails(self, cfg, tmp_path):
         mod = cfg['module']
-        db = tmp_path / 'empty.db'
-        sqlite3.connect(str(db)).close()
-        assert mod.migrate(db) is False
-        assert mod.verify(db) is False
+        from meta.tests.test_db_support import new_compat_conn
+
+        conn = new_compat_conn('empty.db', tmp_path=tmp_path)
+        try:
+            assert mod.migrate_conn(conn) is False
+            assert mod.verify_conn(conn) is False
+        finally:
+            conn.close()
 
     def test_duplicate_assignments_block_indexes(self, cfg, tmp_path):
         mod = cfg['module']
-        db = _clone(tmp_path, cfg)
-        for row in cfg['duplicate_rows']:
-            seed_row(db, mod.ASSIGNMENT_TABLE, **row)
+        conn = _build_conn(tmp_path, cfg)
+        try:
+            for row in cfg['duplicate_rows']:
+                seed_row(conn, mod.ASSIGNMENT_TABLE, **row)
+            conn.commit()
 
-        assert mod.migrate(db) is False
-        assert cfg['duplicate_index'] not in _index_names(db)
+            assert mod.migrate_conn(conn) is False
+            assert cfg['duplicate_index'] not in _index_names(conn)
+        finally:
+            conn.close()
 
     def test_duplicate_primary_blocks_indexes(self, cfg, tmp_path):
         mod = cfg['module']
-        db = _clone(tmp_path, cfg)
-        for row in cfg['primary_rows']:
-            seed_row(db, mod.ASSIGNMENT_TABLE, **row)
+        conn = _build_conn(tmp_path, cfg)
+        try:
+            for row in cfg['primary_rows']:
+                seed_row(conn, mod.ASSIGNMENT_TABLE, **row)
+            conn.commit()
 
-        assert mod.migrate(db) is False
-        assert cfg['primary_index'] not in _index_names(db)
+            assert mod.migrate_conn(conn) is False
+            assert cfg['primary_index'] not in _index_names(conn)
+        finally:
+            conn.close()
 
     def test_rollback_drops_menu_and_indexes_keeps_permissions(self, cfg, tmp_path):
         mod = cfg['module']
-        db = _clone(tmp_path, cfg)
-        assert mod.migrate(db) is True
+        conn = _build_conn(tmp_path, cfg)
+        try:
+            assert mod.migrate_conn(conn) is True
+            conn.commit()
 
-        assert mod.rollback(db) is True
-        assert _index_names(db).isdisjoint(
-            {name for name, _ddl in mod._INDEX_DDL})
-        assert _scalar(db, 'SELECT 1 FROM menus WHERE menu_code = ?',
-                       (mod.MENU_CODE,)) is None
-        assert _scalar(db, 'SELECT 1 FROM menu_permissions WHERE menu_code = ?',
-                       (mod.MENU_CODE,)) is None
-        for code, _name, _resource, _action in mod.PERMISSIONS:
-            assert _scalar(db, 'SELECT 1 FROM permissions WHERE code = ?', (code,))
-        assert mod.verify(db) is False
+            assert mod.rollback_conn(conn) is True
+            conn.commit()
+            assert _index_names(conn).isdisjoint(
+                {name for name, _ddl in mod._INDEX_DDL})
+            assert _scalar(conn, 'SELECT 1 FROM menus WHERE menu_code = ?',
+                           (mod.MENU_CODE,)) is None
+            assert _scalar(conn, 'SELECT 1 FROM menu_permissions WHERE menu_code = ?',
+                           (mod.MENU_CODE,)) is None
+            for code, _name, _resource, _action in mod.PERMISSIONS:
+                assert _scalar(conn, 'SELECT 1 FROM permissions WHERE code = ?', (code,))
+            assert mod.verify_conn(conn) is False
+        finally:
+            conn.close()
 
 # --- P2 PG 兼容（批 73）: 会话级种子克隆 PG 数据源 + 默认租户上下文 ---
 import pytest as _p2_pytest

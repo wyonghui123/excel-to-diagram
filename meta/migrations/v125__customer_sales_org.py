@@ -53,7 +53,7 @@ def _duplicate_pairs(conn: sqlite3.Connection):
     return conn.execute(
         f'SELECT customer_account_id, sales_org_id, COUNT(*) AS n '
         f'FROM {TABLE} GROUP BY customer_account_id, sales_org_id '
-        f'HAVING n > 1').fetchall()
+        f'HAVING COUNT(*) > 1').fetchall()
 
 
 def migrate(db_path: Path, skip_backup: bool = False) -> bool:

@@ -66,31 +66,37 @@ def _report_non_positive(conn: sqlite3.Connection, column: str) -> int:
     return len(rows)
 
 
+def migrate_conn(conn) -> bool:
+    print('[v143] 开始: 物料最小订单量 / 订单倍数')
+    if not _table_exists(conn, TABLE):
+        print(f'[v143] 表 {TABLE} 不存在：请先执行 '
+              f'`python -m meta.tools.sync_schema --source sqlite '
+              f'--local <db> --execute` 建表')
+        return False
+
+    cols = _columns(conn, TABLE)
+    for name, col_type in COLUMNS.items():
+        if name not in cols:
+            conn.execute(
+                f'ALTER TABLE {TABLE} ADD COLUMN {name} {col_type}')
+            print(f'  - [ADD] {TABLE}.{name}（{col_type} 可空）')
+        else:
+            print(f'  - [SKIP] {TABLE}.{name} 已存在')
+
+    for name in COLUMNS:
+        _report_non_positive(conn, name)
+    return True
+
+
 def migrate(db_path: Path, skip_backup: bool = False) -> bool:
     if not db_path.exists():
         print(f'[v143] DB 不存在: {db_path}')
         return False
     conn = sqlite3.connect(str(db_path))
     try:
-        print('[v143] 开始: 物料最小订单量 / 订单倍数')
-        if not _table_exists(conn, TABLE):
-            print(f'[v143] 表 {TABLE} 不存在：请先执行 '
-                  f'`python -m meta.tools.sync_schema --source sqlite '
-                  f'--local {db_path} --execute` 建表')
+        ok = migrate_conn(conn)
+        if not ok:
             return False
-
-        cols = _columns(conn, TABLE)
-        for name, col_type in COLUMNS.items():
-            if name not in cols:
-                conn.execute(
-                    f'ALTER TABLE {TABLE} ADD COLUMN {name} {col_type}')
-                print(f'  - [ADD] {TABLE}.{name}（{col_type} 可空）')
-            else:
-                print(f'  - [SKIP] {TABLE}.{name} 已存在')
-
-        for name in COLUMNS:
-            _report_non_positive(conn, name)
-
         conn.commit()
         return True
     except Exception as e:
@@ -101,31 +107,42 @@ def migrate(db_path: Path, skip_backup: bool = False) -> bool:
         conn.close()
 
 
-def verify(db_path: Path) -> bool:
+def verify_conn(conn) -> bool:
     """断言两列存在且可空（PRAGMA table_info 的 notnull == 0）。"""
+    if not _table_exists(conn, TABLE):
+        print(f'[v143 verify] FAIL: 表 {TABLE} 不存在')
+        return False
+    cols = _columns(conn, TABLE)
+    for name in COLUMNS:
+        if name not in cols:
+            print(f'[v143 verify] FAIL: 缺列 {TABLE}.{name}')
+            return False
+        if cols[name][3] != 0:
+            print(f'[v143 verify] FAIL: {TABLE}.{name} 应可空（notnull=0），'
+                  f'实际 notnull={cols[name][3]}')
+            return False
+
+    print(f'[v143 verify] PASS: {TABLE}.min_order_qty / '
+          f'{TABLE}.order_multiple 存在且可空')
+    return True
+
+
+def verify(db_path: Path) -> bool:
     if not db_path.exists():
         print('[v143 verify] FAIL: DB 不存在')
         return False
     conn = sqlite3.connect(str(db_path))
     try:
-        if not _table_exists(conn, TABLE):
-            print(f'[v143 verify] FAIL: 表 {TABLE} 不存在')
-            return False
-        cols = _columns(conn, TABLE)
-        for name in COLUMNS:
-            if name not in cols:
-                print(f'[v143 verify] FAIL: 缺列 {TABLE}.{name}')
-                return False
-            if cols[name][3] != 0:
-                print(f'[v143 verify] FAIL: {TABLE}.{name} 应可空（notnull=0），'
-                      f'实际 notnull={cols[name][3]}')
-                return False
-
-        print(f'[v143 verify] PASS: {TABLE}.min_order_qty / '
-              f'{TABLE}.order_multiple 存在且可空')
-        return True
+        return verify_conn(conn)
     finally:
         conn.close()
+
+
+def rollback_conn(conn) -> bool:
+    """只报告「保留列」，不删列、不改数据。"""
+    for name in COLUMNS:
+        print(f'  - [KEEP] {TABLE}.{name} 与数据保留 (由 YAML 声明)')
+    return True
 
 
 def rollback(db_path: Path, skip_backup: bool = False) -> bool:
@@ -133,9 +150,7 @@ def rollback(db_path: Path, skip_backup: bool = False) -> bool:
     if not db_path.exists():
         print(f'[v143] DB 不存在: {db_path}')
         return False
-    for name in COLUMNS:
-        print(f'  - [KEEP] {TABLE}.{name} 与数据保留 (由 YAML 声明)')
-    return True
+    return rollback_conn(None)
 
 
 downgrade = rollback

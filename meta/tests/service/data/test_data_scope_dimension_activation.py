@@ -1,4 +1,5 @@
 # -*- coding: utf-8 -*-
+# ALLOW_SQLITE_SYNTAX: v135 迁移测试的 menus 建表 DDL 经 new_compat_conn 翻译。
 """维度层级数据范围测试（org / territory 同构维度激活与子树展开）
 
 合并自 test_p4_org_dimension_activation.py（28 例）
@@ -20,7 +21,6 @@ DDL/DML 集中在 factories/ helper（conftest raw-SQL 白名单豁免）:
 - territories 树: seed_territory_tree（1→2→3 / 1→4 + 防环环 201↔202）
 """
 import os
-import sqlite3
 import sys
 from pathlib import Path
 
@@ -536,71 +536,87 @@ from meta.migrations.v135__territory_hub import (  # noqa: E402
     MENU_CODE,
     PAGE_TYPE_NEW,
     PAGE_TYPE_OLD,
-    migrate,
-    rollback,
-    verify,
+    migrate_conn,
+    rollback_conn,
+    verify_conn,
 )
 
 
-def _stub_db(tmp_path: Path, page_type: str = PAGE_TYPE_OLD) -> Path:
-    """最小 menus 表 + 一行 territory-list 菜单。"""
-    db = tmp_path / 'territory_hub.db'
-    conn = sqlite3.connect(str(db))
-    conn.execute(
-        'CREATE TABLE menus (id INTEGER PRIMARY KEY AUTOINCREMENT, '
-        'menu_code TEXT, menu_name TEXT, page_type TEXT)')
-    conn.commit()
-    conn.close()
-    seed_row(db, 'menus', menu_code=MENU_CODE, menu_name='销售区域',
-             page_type=page_type)
-    return db
+def _stub_conn(tmp_path: Path, page_type: str = PAGE_TYPE_OLD,
+               with_menus: bool = True, with_row: bool = True):
+    """最小 menus 表 + 一行 territory-list 菜单（兼容连接，双后端通用）。"""
+    from meta.tests.test_db_support import new_compat_conn
 
-
-def _scalar(path: Path, sql: str, params=()):
-    conn = sqlite3.connect(str(path))
-    try:
-        return conn.execute(sql, params).fetchone()
-    finally:
-        conn.close()
+    conn = new_compat_conn('territory_hub.db', tmp_path=tmp_path)
+    if with_menus:
+        conn.execute(
+            'CREATE TABLE menus (id INTEGER PRIMARY KEY AUTOINCREMENT, '
+            'menu_code TEXT, menu_name TEXT, page_type TEXT)')
+        conn.commit()
+    if with_row:
+        seed_row(conn, 'menus', menu_code=MENU_CODE, menu_name='销售区域',
+                 page_type=page_type)
+    return conn
 
 
 class TestMigrationV135:
     def test_switches_page_type(self, tmp_path):
-        db = _stub_db(tmp_path)
-        assert migrate(db) is True
-        assert verify(db) is True
-        assert _scalar(db, 'SELECT page_type FROM menus WHERE menu_code = ?',
-                       (MENU_CODE,))[0] == PAGE_TYPE_NEW
+        conn = _stub_conn(tmp_path)
+        try:
+            assert migrate_conn(conn) is True
+            conn.commit()
+            assert verify_conn(conn) is True
+            row = conn.execute(
+                'SELECT page_type FROM menus WHERE menu_code = ?',
+                (MENU_CODE,)).fetchone()
+            assert row[0] == PAGE_TYPE_NEW
+        finally:
+            conn.close()
 
     def test_rerun_is_idempotent(self, tmp_path):
-        db = _stub_db(tmp_path)
-        assert migrate(db) is True
-        assert migrate(db) is True
-        assert _scalar(db, 'SELECT COUNT(*) FROM menus WHERE menu_code = ?',
-                       (MENU_CODE,))[0] == 1
-        assert verify(db) is True
+        conn = _stub_conn(tmp_path)
+        try:
+            assert migrate_conn(conn) is True
+            conn.commit()
+            assert migrate_conn(conn) is True
+            conn.commit()
+            row = conn.execute(
+                'SELECT COUNT(*) FROM menus WHERE menu_code = ?',
+                (MENU_CODE,)).fetchone()
+            assert row[0] == 1
+            assert verify_conn(conn) is True
+        finally:
+            conn.close()
 
     def test_missing_menus_table_fails(self, tmp_path):
-        db = tmp_path / 'empty.db'
-        sqlite3.connect(str(db)).close()
-        assert migrate(db) is False
-        assert verify(db) is False
+        conn = _stub_conn(tmp_path, with_menus=False, with_row=False)
+        try:
+            assert migrate_conn(conn) is False
+            assert verify_conn(conn) is False
+        finally:
+            conn.close()
 
     def test_menu_row_missing_skips(self, tmp_path):
         """menus 表在但菜单行缺失（v132 未执行）→ 迁移跳过，verify 不通过"""
-        db = tmp_path / 'no_row.db'
-        conn = sqlite3.connect(str(db))
-        conn.execute('CREATE TABLE menus (id INTEGER PRIMARY KEY AUTOINCREMENT, '
-                     'menu_code TEXT, menu_name TEXT, page_type TEXT)')
-        conn.commit()
-        conn.close()
-        assert migrate(db) is True
-        assert verify(db) is False
+        conn = _stub_conn(tmp_path, with_row=False)
+        try:
+            assert migrate_conn(conn) is True
+            conn.commit()
+            assert verify_conn(conn) is False
+        finally:
+            conn.close()
 
     def test_rollback_restores_object_list(self, tmp_path):
-        db = _stub_db(tmp_path)
-        assert migrate(db) is True
-        assert rollback(db) is True
-        assert _scalar(db, 'SELECT page_type FROM menus WHERE menu_code = ?',
-                       (MENU_CODE,))[0] == PAGE_TYPE_OLD
-        assert verify(db) is False
+        conn = _stub_conn(tmp_path)
+        try:
+            assert migrate_conn(conn) is True
+            conn.commit()
+            assert rollback_conn(conn) is True
+            conn.commit()
+            row = conn.execute(
+                'SELECT page_type FROM menus WHERE menu_code = ?',
+                (MENU_CODE,)).fetchone()
+            assert row[0] == PAGE_TYPE_OLD
+            assert verify_conn(conn) is False
+        finally:
+            conn.close()

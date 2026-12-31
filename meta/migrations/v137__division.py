@@ -39,6 +39,8 @@ import re
 import sqlite3
 from pathlib import Path
 
+from meta.migrations._migration_schema import _is_pg, index_names
+
 OBJECT_ID = 'division'
 MENU_CODE = 'division-list'
 PARENT_MENU = 'master-data'
@@ -109,6 +111,12 @@ def _index_sql(conn: sqlite3.Connection, name: str):
     return row[0] if row else None
 
 
+def _index_exists(conn, name: str) -> bool:
+    if _is_pg(conn):
+        return name in index_names(conn, TABLE)
+    return bool(_index_sql(conn, name))
+
+
 def _column_info(conn: sqlite3.Connection, table: str) -> dict:
     if not _table_exists(conn, table):
         return {}
@@ -173,12 +181,12 @@ def _do_backfill(conn: sqlite3.Connection) -> None:
 def _do_indexes(conn: sqlite3.Connection) -> bool:
     duplicates = conn.execute(
         f'SELECT code, COUNT(*) AS n FROM {TABLE} '
-        f'GROUP BY code HAVING n > 1').fetchall()
+        f'GROUP BY code HAVING COUNT(*) > 1').fetchall()
     if duplicates:
         print(f'  - [FAIL] 发现重复产品组编码，无法建唯一索引: {duplicates}')
         return False
 
-    if _index_sql(conn, UIDX_CODE):
+    if _index_exists(conn, UIDX_CODE):
         print(f'  - [SKIP] 索引 {UIDX_CODE} 已存在')
     else:
         conn.execute(
@@ -280,28 +288,34 @@ def _do_menu_permissions(conn: sqlite3.Connection) -> None:
             print(f"  - [SKIP] menu_permissions: {menu['menu_code']} 已存在")
 
 
+def migrate_conn(conn) -> bool:
+    print('[v137] 开始: 产品组 division 种子 / 回填 / 菜单权限')
+    if not _table_exists(conn, TABLE):
+        print(f'[v137] 表 {TABLE} 不存在：请先执行 '
+              f'`python -m meta.tools.sync_schema --source sqlite '
+              f'--local <db> --execute` 建表')
+        return False
+
+    _do_seed(conn)
+    _do_backfill(conn)
+    if not _do_indexes(conn):
+        return False
+    _do_permissions(conn)
+    _do_menus(conn)
+    _do_menu_permissions(conn)
+    return True
+
+
 def migrate(db_path: Path, skip_backup: bool = False) -> bool:
     if not db_path.exists():
         print(f'[v137] DB 不存在: {db_path}')
         return False
     conn = sqlite3.connect(str(db_path))
     try:
-        print('[v137] 开始: 产品组 division 种子 / 回填 / 菜单权限')
-        if not _table_exists(conn, TABLE):
-            print(f'[v137] 表 {TABLE} 不存在：请先执行 '
-                  f'`python -m meta.tools.sync_schema --source sqlite '
-                  f'--local {db_path} --execute` 建表')
-            return False
-
-        _do_seed(conn)
-        _do_backfill(conn)
-        if not _do_indexes(conn):
+        ok = migrate_conn(conn)
+        if not ok:
             conn.rollback()
             return False
-        _do_permissions(conn)
-        _do_menus(conn)
-        _do_menu_permissions(conn)
-
         conn.commit()
         return True
     except Exception as e:
@@ -312,89 +326,121 @@ def migrate(db_path: Path, skip_backup: bool = False) -> bool:
         conn.close()
 
 
-def verify(db_path: Path) -> bool:
+def verify_conn(conn) -> bool:
     """断言表 / 关键列 / 唯一索引 / 种子 / 菜单权限齐备。"""
+    info = _column_info(conn, TABLE)
+    if not info:
+        print(f'[v137 verify] FAIL: 表 {TABLE} 不存在')
+        return False
+    for column in ('code', 'name', 'status'):
+        if column not in info:
+            print(f'[v137 verify] FAIL: 缺列 {TABLE}.{column}')
+            return False
+        if info[column][3] != 1:
+            print(f'[v137 verify] FAIL: {TABLE}.{column} 应为 NOT NULL')
+            return False
+
+    if _is_pg(conn):
+        index_ok = UIDX_CODE in index_names(conn, TABLE)
+    else:
+        sql = _index_sql(conn, UIDX_CODE)
+        index_ok = bool(
+            sql and 'UNIQUE' in sql.upper() and 'CODE' in sql.upper())
+    if not index_ok:
+        print(f'[v137 verify] FAIL: 缺唯一索引 {UIDX_CODE}')
+        return False
+
+    seed = conn.execute(
+        f"SELECT name, status FROM {TABLE} WHERE code = ?", (SEED_CODE,)
+    ).fetchone()
+    if not seed:
+        print(f'[v137 verify] FAIL: 缺种子 {SEED_CODE}')
+        return False
+    if seed[1] != 'active':
+        print(f'[v137 verify] FAIL: 种子 {SEED_CODE} 状态异常 {seed[1]!r}')
+        return False
+
+    if _table_exists(conn, 'permissions'):
+        missing = [code for code, _n, _r, _a in PERMISSIONS
+                   if not conn.execute(
+                       "SELECT 1 FROM permissions WHERE code = ?",
+                       (code,)).fetchone()]
+        if missing:
+            print(f'[v137 verify] FAIL: 缺权限码 {missing}')
+            return False
+
+    if _table_exists(conn, 'menus'):
+        for menu in MENUS:
+            row = conn.execute(
+                "SELECT page_type, is_active, menu_path, primary_object_type, "
+                "parent_menu, required_permissions, show_in_sidebar "
+                "FROM menus WHERE menu_code = ?", (menu['menu_code'],)
+            ).fetchone()
+            if not row:
+                print(f"[v137 verify] FAIL: 菜单 {menu['menu_code']} 不存在")
+                return False
+            if row[0] != menu['page_type'] or row[1] != 1 \
+                    or (row[2] or '') != menu['menu_path'] \
+                    or (row[3] or '') != menu['primary_object_type'] \
+                    or (row[4] or '') != menu['parent_menu']:
+                print(f"[v137 verify] FAIL: 菜单 {menu['menu_code']} 口径异常")
+                return False
+            try:
+                codes = json.loads(row[5] or '[]')
+            except Exception:
+                codes = []
+            if sorted(codes) != sorted(menu['required_permissions']):
+                print(f"[v137 verify] FAIL: 菜单 {menu['menu_code']} "
+                      f"required_permissions={codes}")
+                return False
+
+    if _table_exists(conn, 'menu_permissions'):
+        for menu in MENUS:
+            cnt = conn.execute(
+                "SELECT COUNT(*) FROM menu_permissions WHERE menu_code = ?",
+                (menu['menu_code'],)).fetchone()[0]
+            if cnt < 1:
+                print(f"[v137 verify] FAIL: menu_permissions 缺 "
+                      f"{menu['menu_code']}")
+                return False
+
+    print(f'[v137 verify] OK: {TABLE} 就位，{UIDX_CODE} 唯一，'
+          f'种子 {SEED_CODE} 可用，菜单权限齐备')
+    return True
+
+
+def verify(db_path: Path) -> bool:
     if not db_path.exists():
         print('[v137 verify] FAIL: DB 不存在')
         return False
     conn = sqlite3.connect(str(db_path))
     try:
-        info = _column_info(conn, TABLE)
-        if not info:
-            print(f'[v137 verify] FAIL: 表 {TABLE} 不存在')
-            return False
-        for column in ('code', 'name', 'status'):
-            if column not in info:
-                print(f'[v137 verify] FAIL: 缺列 {TABLE}.{column}')
-                return False
-            if info[column][3] != 1:
-                print(f'[v137 verify] FAIL: {TABLE}.{column} 应为 NOT NULL')
-                return False
-
-        sql = _index_sql(conn, UIDX_CODE)
-        if not sql or 'UNIQUE' not in sql.upper() or 'CODE' not in sql.upper():
-            print(f'[v137 verify] FAIL: 缺唯一索引 {UIDX_CODE}')
-            return False
-
-        seed = conn.execute(
-            f"SELECT name, status FROM {TABLE} WHERE code = ?", (SEED_CODE,)
-        ).fetchone()
-        if not seed:
-            print(f'[v137 verify] FAIL: 缺种子 {SEED_CODE}')
-            return False
-        if seed[1] != 'active':
-            print(f'[v137 verify] FAIL: 种子 {SEED_CODE} 状态异常 {seed[1]!r}')
-            return False
-
-        if _table_exists(conn, 'permissions'):
-            missing = [code for code, _n, _r, _a in PERMISSIONS
-                       if not conn.execute(
-                           "SELECT 1 FROM permissions WHERE code = ?",
-                           (code,)).fetchone()]
-            if missing:
-                print(f'[v137 verify] FAIL: 缺权限码 {missing}')
-                return False
-
-        if _table_exists(conn, 'menus'):
-            for menu in MENUS:
-                row = conn.execute(
-                    "SELECT page_type, is_active, menu_path, primary_object_type, "
-                    "parent_menu, required_permissions, show_in_sidebar "
-                    "FROM menus WHERE menu_code = ?", (menu['menu_code'],)
-                ).fetchone()
-                if not row:
-                    print(f"[v137 verify] FAIL: 菜单 {menu['menu_code']} 不存在")
-                    return False
-                if row[0] != menu['page_type'] or row[1] != 1 \
-                        or (row[2] or '') != menu['menu_path'] \
-                        or (row[3] or '') != menu['primary_object_type'] \
-                        or (row[4] or '') != menu['parent_menu']:
-                    print(f"[v137 verify] FAIL: 菜单 {menu['menu_code']} 口径异常")
-                    return False
-                try:
-                    codes = json.loads(row[5] or '[]')
-                except Exception:
-                    codes = []
-                if sorted(codes) != sorted(menu['required_permissions']):
-                    print(f"[v137 verify] FAIL: 菜单 {menu['menu_code']} "
-                          f"required_permissions={codes}")
-                    return False
-
-        if _table_exists(conn, 'menu_permissions'):
-            for menu in MENUS:
-                cnt = conn.execute(
-                    "SELECT COUNT(*) FROM menu_permissions WHERE menu_code = ?",
-                    (menu['menu_code'],)).fetchone()[0]
-                if cnt < 1:
-                    print(f"[v137 verify] FAIL: menu_permissions 缺 "
-                          f"{menu['menu_code']}")
-                    return False
-
-        print(f'[v137 verify] OK: {TABLE} 就位，{UIDX_CODE} 唯一，'
-              f'种子 {SEED_CODE} 可用，菜单权限齐备')
-        return True
+        return verify_conn(conn)
     finally:
         conn.close()
+
+
+def rollback_conn(conn) -> bool:
+    """移除菜单/菜单权限种子与唯一索引；表、数据、权限码保留。"""
+    codes = tuple(menu['menu_code'] for menu in MENUS)
+    placeholders = ', '.join('?' * len(codes))
+    if _table_exists(conn, 'menus'):
+        cur = conn.execute(
+            f'DELETE FROM menus WHERE menu_code IN ({placeholders})', codes)
+        print(f'  - [DROP] menus: {cur.rowcount} 条')
+    if _table_exists(conn, 'menu_permissions'):
+        cur = conn.execute(
+            f'DELETE FROM menu_permissions WHERE menu_code IN ({placeholders})',
+            codes)
+        print(f'  - [DROP] menu_permissions: {cur.rowcount} 条')
+    if _index_exists(conn, UIDX_CODE):
+        conn.execute(f'DROP INDEX {UIDX_CODE}')
+        print(f'  - [DROP] 索引 {UIDX_CODE}')
+    else:
+        print(f'  - [SKIP] 索引 {UIDX_CODE} 不存在')
+    print(f'  - [KEEP] 表 {TABLE} 与数据保留 (由 YAML 声明)')
+    print('  - [KEEP] permissions 行保留 (可能已被角色授予)')
+    return True
 
 
 def rollback(db_path: Path, skip_backup: bool = False) -> bool:
@@ -404,26 +450,9 @@ def rollback(db_path: Path, skip_backup: bool = False) -> bool:
         return False
     conn = sqlite3.connect(str(db_path))
     try:
-        codes = tuple(menu['menu_code'] for menu in MENUS)
-        placeholders = ', '.join('?' * len(codes))
-        if _table_exists(conn, 'menus'):
-            cur = conn.execute(
-                f'DELETE FROM menus WHERE menu_code IN ({placeholders})', codes)
-            print(f'  - [DROP] menus: {cur.rowcount} 条')
-        if _table_exists(conn, 'menu_permissions'):
-            cur = conn.execute(
-                f'DELETE FROM menu_permissions WHERE menu_code IN ({placeholders})',
-                codes)
-            print(f'  - [DROP] menu_permissions: {cur.rowcount} 条')
-        if _index_sql(conn, UIDX_CODE):
-            conn.execute(f'DROP INDEX {UIDX_CODE}')
-            print(f'  - [DROP] 索引 {UIDX_CODE}')
-        else:
-            print(f'  - [SKIP] 索引 {UIDX_CODE} 不存在')
-        print(f'  - [KEEP] 表 {TABLE} 与数据保留 (由 YAML 声明)')
-        print('  - [KEEP] permissions 行保留 (可能已被角色授予)')
+        ok = rollback_conn(conn)
         conn.commit()
-        return True
+        return ok
     except Exception as e:
         conn.rollback()
         print(f'[v137] rollback 失败: {e}')

@@ -1,4 +1,5 @@
 # -*- coding: utf-8 -*-
+# ALLOW_SQLITE_SYNTAX: 测试用 PRAGMA table_info 经 new_compat_conn 翻译，双后端已验证。
 """销售订单行测试集合：数量/单位约束 + 项目任务 + 状态机声明
 
 合并自:
@@ -14,7 +15,6 @@
 """
 
 import importlib.util
-import sqlite3
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -22,6 +22,13 @@ import pytest
 import yaml
 
 pytestmark = pytest.mark.unit
+
+
+@pytest.fixture(autouse=True)
+def _relax_tenant_guard(monkeypatch):
+    monkeypatch.delenv('TENANT_GUARD_STRICT', raising=False)
+    monkeypatch.delenv('TENANT_REQUIRE_CONTEXT', raising=False)
+
 
 from meta.services.sales_order_guard_interceptor import (
     SalesOrderGuardInterceptor,
@@ -335,88 +342,95 @@ def _load_migration():
     return mod
 
 
-def _build_db(path, with_table=True):
-    conn = sqlite3.connect(str(path))
-    try:
-        if with_table:
-            conn.execute('CREATE TABLE items (id INTEGER PRIMARY KEY, name TEXT)')
-            insert(conn, 'items', rows=[{'id': 1, 'name': 'a'},
-                                        {'id': 2, 'name': 'b'}])
-        conn.commit()
-    finally:
-        conn.close()
-    return path
+def _build_conn(tmp_path, name, with_table=True):
+    from meta.tests.test_db_support import new_compat_conn
+
+    conn = new_compat_conn(name, tmp_path=tmp_path)
+    if with_table:
+        conn.execute('CREATE TABLE items (id INTEGER PRIMARY KEY, name TEXT)')
+        insert(conn, 'items', rows=[{'id': 1, 'name': 'a'},
+                                    {'id': 2, 'name': 'b'}])
+    conn.commit()
+    return conn
 
 
-def _columns(path):
-    conn = sqlite3.connect(str(path))
-    try:
-        return {row[1]: row for row in conn.execute('PRAGMA table_info(items)')}
-    finally:
-        conn.close()
+def _columns(conn):
+    return {row[1]: row for row in conn.execute('PRAGMA table_info(items)')}
 
 
-def _set_item(path, item_id, **values):
-    conn = sqlite3.connect(str(path))
-    try:
-        update(conn, 'items', {'id': item_id}, **values)
-        conn.commit()
-    finally:
-        conn.close()
+def _set_item(conn, item_id, **values):
+    update(conn, 'items', {'id': item_id}, **values)
+    conn.commit()
 
 
 class TestMigration:
 
     def test_migrate_adds_columns_and_is_idempotent(self, tmp_path, capsys):
-        db = _build_db(tmp_path / 'v143_add.db')
-        mod = _load_migration()
+        conn = _build_conn(tmp_path, 'v143_add.db')
+        try:
+            mod = _load_migration()
+            assert mod.verify_conn(conn) is False
+            assert mod.migrate_conn(conn) is True
+            conn.commit()
+            assert mod.verify_conn(conn) is True
 
-        assert mod.verify(db) is False
-        assert mod.migrate(db) is True
-        assert mod.verify(db) is True
+            cols = _columns(conn)
+            assert cols['min_order_qty'][3] == 0   # notnull == 0 可空
+            assert cols['order_multiple'][3] == 0
+            assert '[ADD]' in capsys.readouterr().out
 
-        cols = _columns(db)
-        assert cols['min_order_qty'][3] == 0   # notnull == 0 可空
-        assert cols['order_multiple'][3] == 0
-        assert '[ADD]' in capsys.readouterr().out
-
-        # 复跑：列已存在 → SKIP，不报错
-        assert mod.migrate(db) is True
-        out = capsys.readouterr().out
-        assert out.count('[SKIP]') == 2
+            # 复跑：列已存在 → SKIP，不报错
+            assert mod.migrate_conn(conn) is True
+            conn.commit()
+            out = capsys.readouterr().out
+            assert out.count('[SKIP]') == 2
+        finally:
+            conn.close()
 
     def test_non_positive_values_reported_not_blocked(self, tmp_path, capsys):
-        db = _build_db(tmp_path / 'v143_dirty.db')
-        mod = _load_migration()
-        assert mod.migrate(db) is True
-        capsys.readouterr()
+        conn = _build_conn(tmp_path, 'v143_dirty.db')
+        try:
+            mod = _load_migration()
+            assert mod.migrate_conn(conn) is True
+            conn.commit()
+            capsys.readouterr()
 
-        _set_item(db, 1, min_order_qty=0)
-        _set_item(db, 2, order_multiple=-2)
-        assert mod.migrate(db) is True
+            _set_item(conn, 1, min_order_qty=0)
+            _set_item(conn, 2, order_multiple=-2)
+            assert mod.migrate_conn(conn) is True
+            conn.commit()
 
-        out = capsys.readouterr().out
-        assert 'min_order_qty <= 0：1 条' in out
-        assert 'order_multiple <= 0：1 条' in out
-        assert '只报告，不阻断' in out
-        assert mod.verify(db) is True
+            out = capsys.readouterr().out
+            assert 'min_order_qty <= 0：1 条' in out
+            assert 'order_multiple <= 0：1 条' in out
+            assert '只报告，不阻断' in out
+            assert mod.verify_conn(conn) is True
+        finally:
+            conn.close()
 
     def test_rollback_keeps_columns(self, tmp_path):
-        db = _build_db(tmp_path / 'v143_keep.db')
-        mod = _load_migration()
-        assert mod.migrate(db) is True
+        conn = _build_conn(tmp_path, 'v143_keep.db')
+        try:
+            mod = _load_migration()
+            assert mod.migrate_conn(conn) is True
+            conn.commit()
 
-        assert mod.rollback(db) is True
-        assert mod.downgrade is mod.rollback
-        cols = _columns(db)
-        assert 'min_order_qty' in cols and 'order_multiple' in cols
-        assert mod.verify(db) is True
+            assert mod.rollback_conn(conn) is True
+            assert mod.downgrade is mod.rollback
+            cols = _columns(conn)
+            assert 'min_order_qty' in cols and 'order_multiple' in cols
+            assert mod.verify_conn(conn) is True
+        finally:
+            conn.close()
 
     def test_missing_table_returns_false(self, tmp_path):
-        db = _build_db(tmp_path / 'v143_empty.db', with_table=False)
-        mod = _load_migration()
-        assert mod.migrate(db) is False
-        assert mod.verify(db) is False
+        conn = _build_conn(tmp_path, 'v143_empty.db', with_table=False)
+        try:
+            mod = _load_migration()
+            assert mod.migrate_conn(conn) is False
+            assert mod.verify_conn(conn) is False
+        finally:
+            conn.close()
 
     def test_missing_db_returns_false(self, tmp_path):
         mod = _load_migration()

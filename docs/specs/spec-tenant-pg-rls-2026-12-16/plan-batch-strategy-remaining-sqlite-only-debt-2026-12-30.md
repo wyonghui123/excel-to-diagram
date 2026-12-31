@@ -298,3 +298,25 @@
   - `schema_ddl/pg.py::rewrite_view_sql` 新增 SQLite `substr(x, -N)` → PG `RIGHT(x, N)` 改写并重生成 `generated_schema_pg.sql`，修复 v611 手机号后四位脱敏在 PG 失效
   - v611 迁移测试在 PG 下先建齐视图依赖事实表；5 个文件补 `ALLOW_SQLITE_SYNTAX` 说明以通过 SQLite 专有写法门禁
 - 校验补充：`test_schema_single_source.py / test_schema_generator.py / test_schema_projection.py` 45 passed。
+
+---
+
+## 10. 批 184 验收证据（2026-12-31，5 文件 / 33 条）
+
+- 登记口径：`pg_debt.py stats` → `SQLITE_ONLY_TESTS total: 797 / files: 264 / whole_file_entries: 105`（较批 183 的 830 / 269，回收 33 条、5 文件）
+- 覆盖文件（5 个测试文件 + 6 个迁移模块 + 1 个测试助手）：
+  1. `meta/tests/service/sales/test_sales_master_migration.py`（12 条：v127/v132 参数化 6 例 × 2）
+  2. `meta/tests/service/division/test_division_master.py`（7 条：v137 迁移 4 + value_help 3）
+  3. `meta/tests/service/data/test_data_scope_dimension_activation.py`（5 条：v135）
+  4. `meta/tests/service/org/test_org_dimension_contracts.py`（5 条：v152 + 组织定价键 4）
+  5. `meta/tests/service/sales/test_sales_order_line_all.py`（4 条：v143）
+- 双后端验证：
+  - SQLite：5 文件全量分别 **51 / 8 / 54 / 9 / 12 passed**（`--file` 单文件执行）
+  - PG：5 文件全量分别 **51 / 8 / 54 / 9 / 12 passed**
+- lint：`--changed HEAD --fail-on medium --sqlite-patterns` → `high=0 medium=0 low=4`
+- 关键兼容处理：
+  - 迁移模块 `v127/v132/v135/v137/v143/v152` 新增 conn 级入口 `migrate_conn/verify_conn/rollback_conn`，旧 db_path 入口保留为包装；`HAVING n > 1` 改为 `HAVING COUNT(*) > 1`（顺带修正 v125/v133/v138）
+  - `v137` 唯一索引校验在 PG 分支改用 `_migration_schema.index_names`；`v152` 空表/缺表路径、`v135` 菜单缺失路径均改为 conn 级
+  - 测试侧统一 `new_compat_conn` 单连接 + 显式 `conn.commit()`，PG 下每个用例独立隔离 schema；`data_source_access` 注入 compat conn；显式 `tenant_scope(1)` 满足 PG 租户守卫
+  - `meta/tests/factories/_pricing_p2_helpers.py` 的 `required_defaults` 识别 PG 内省类型 `TIMESTAMP`（原仅 `DATETIME` 回落 `'T'` 导致 PG 类型错误）
+  - `test_sales_master_migration` 以 YAML 表结构（不建索引）在 compat conn 重建基线，替换原 SQLite 文件 clone；测试文件补 `ALLOW_SQLITE_SYNTAX` / `ALLOW_RAW_SQL` 说明

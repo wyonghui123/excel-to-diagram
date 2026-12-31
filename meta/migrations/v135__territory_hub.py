@@ -56,17 +56,24 @@ def _do_page_type(conn: sqlite3.Connection, page_type: str) -> int:
     return cur.rowcount
 
 
+def migrate_conn(conn) -> bool:
+    print('[v135] 开始: 销售区域页形态 → multi_object_hub')
+    if not _table_exists(conn, 'menus'):
+        print('[v135] menus 表不存在, 终止')
+        return False
+    _do_page_type(conn, PAGE_TYPE_NEW)
+    return True
+
+
 def migrate(db_path: Path, skip_backup: bool = False) -> bool:
     if not db_path.exists():
         print(f'[v135] DB 不存在: {db_path}')
         return False
     conn = sqlite3.connect(str(db_path))
     try:
-        print('[v135] 开始: 销售区域页形态 → multi_object_hub')
-        if not _table_exists(conn, 'menus'):
-            print('[v135] menus 表不存在, 终止')
+        ok = migrate_conn(conn)
+        if not ok:
             return False
-        _do_page_type(conn, PAGE_TYPE_NEW)
         conn.commit()
         return True
     except Exception as e:
@@ -77,6 +84,25 @@ def migrate(db_path: Path, skip_backup: bool = False) -> bool:
         conn.close()
 
 
+def verify_conn(conn) -> bool:
+    """断言菜单 territory-list 的 page_type = multi_object_hub。"""
+    if not _table_exists(conn, 'menus'):
+        print('[v135 verify] FAIL: menus 表不存在')
+        return False
+    row = conn.execute(
+        "SELECT page_type FROM menus WHERE menu_code = ?", (MENU_CODE,)
+    ).fetchone()
+    if not row:
+        print(f'[v135 verify] FAIL: 菜单 {MENU_CODE} 不存在')
+        return False
+    if row[0] != PAGE_TYPE_NEW:
+        print(f'[v135 verify] FAIL: page_type = {row[0]!r}, '
+              f'期望 {PAGE_TYPE_NEW!r}')
+        return False
+    print(f'[v135 verify] OK: 菜单 {MENU_CODE} page_type = {PAGE_TYPE_NEW}')
+    return True
+
+
 def verify(db_path: Path) -> bool:
     """断言菜单 territory-list 的 page_type = multi_object_hub。"""
     if not db_path.exists():
@@ -84,23 +110,16 @@ def verify(db_path: Path) -> bool:
         return False
     conn = sqlite3.connect(str(db_path))
     try:
-        if not _table_exists(conn, 'menus'):
-            print('[v135 verify] FAIL: menus 表不存在')
-            return False
-        row = conn.execute(
-            "SELECT page_type FROM menus WHERE menu_code = ?", (MENU_CODE,)
-        ).fetchone()
-        if not row:
-            print(f'[v135 verify] FAIL: 菜单 {MENU_CODE} 不存在')
-            return False
-        if row[0] != PAGE_TYPE_NEW:
-            print(f'[v135 verify] FAIL: page_type = {row[0]!r}, '
-                  f'期望 {PAGE_TYPE_NEW!r}')
-            return False
-        print(f'[v135 verify] OK: 菜单 {MENU_CODE} page_type = {PAGE_TYPE_NEW}')
-        return True
+        return verify_conn(conn)
     finally:
         conn.close()
+
+
+def rollback_conn(conn) -> bool:
+    """把菜单页形态改回 object_list。"""
+    if _table_exists(conn, 'menus'):
+        _do_page_type(conn, PAGE_TYPE_OLD)
+    return True
 
 
 def rollback(db_path: Path, skip_backup: bool = False) -> bool:
@@ -110,10 +129,9 @@ def rollback(db_path: Path, skip_backup: bool = False) -> bool:
         return False
     conn = sqlite3.connect(str(db_path))
     try:
-        if _table_exists(conn, 'menus'):
-            _do_page_type(conn, PAGE_TYPE_OLD)
+        ok = rollback_conn(conn)
         conn.commit()
-        return True
+        return ok
     except Exception as e:
         conn.rollback()
         print(f'[v135] rollback 失败: {e}')

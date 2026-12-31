@@ -72,7 +72,7 @@ def _duplicate_assignments(conn: sqlite3.Connection):
         f'SELECT customer_account_id, territory_id, effective_from, '
         f'COUNT(*) AS n FROM {ASSIGNMENT_TABLE} '
         f'GROUP BY customer_account_id, territory_id, effective_from '
-        f'HAVING n > 1').fetchall()
+        f'HAVING COUNT(*) > 1').fetchall()
 
 
 def _duplicate_primary(conn: sqlite3.Connection):
@@ -80,7 +80,7 @@ def _duplicate_primary(conn: sqlite3.Connection):
         f'SELECT customer_account_id, effective_from, COUNT(*) AS n '
         f'FROM {ASSIGNMENT_TABLE} WHERE is_primary = 1 '
         f'GROUP BY customer_account_id, effective_from '
-        f'HAVING n > 1').fetchall()
+        f'HAVING COUNT(*) > 1').fetchall()
 
 
 def _do_indexes(conn: sqlite3.Connection) -> bool:
