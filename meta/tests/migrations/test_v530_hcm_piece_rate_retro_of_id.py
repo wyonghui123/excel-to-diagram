@@ -1,10 +1,10 @@
 # -*- coding: utf-8 -*-
-# ALLOW_RAW_SQL: 迁移测试在 tmp_path 临时库手写 piece_rate_records 最小 DDL。
+# ALLOW_RAW_SQL: 迁移测试在用例级隔离库手写 piece_rate_records 最小 DDL。
+# ALLOW_SQLITE_SYNTAX: 存量 DDL 在 PG 分支替换自增主键，PRAGMA table_info 由 compat 层支持。
 """v530：计件跨期补发字段 retro_of_id（加列 / 幂等 / 回滚重建）。"""
 
-import sqlite3
-
 from meta.migrations import v530__hcm_piece_rate_retro_of_id as v530
+from meta.tests.test_db_support import new_compat_conn
 
 DDL = [
     # 存量库口径：无 retro_of_id；单行 DDL 顺带验证回滚的重建解析不依赖换行
@@ -25,93 +25,66 @@ DDL = [
 ]
 
 
-def _make_db(tmp_path):
-    db_path = tmp_path / 'meta.db'
-    conn = sqlite3.connect(str(db_path))
-    try:
-        for ddl in DDL:
-            conn.execute(ddl)
-        conn.execute(
-            'INSERT INTO piece_rate_records '
-            '(tenant_id, employee_id, work_date, origin_key, good_qty, unit_price, '
-            ' amount, status) '
-            "VALUES (1, 1001, '2026-12-01', 'mes:legacy:1', 10, 2, 20, 'CONFIRMED')")
-        conn.commit()
-    finally:
-        conn.close()
-    return db_path
+def _make_conn(tmp_path):
+    conn = new_compat_conn('meta.db', tmp_path=tmp_path)
+    for ddl in DDL:
+        if getattr(conn, 'is_pg_shim', False):
+            ddl = ddl.replace(
+                'INTEGER PRIMARY KEY AUTOINCREMENT', 'BIGSERIAL PRIMARY KEY')
+        conn.execute(ddl)
+    conn.execute(
+        'INSERT INTO piece_rate_records '
+        '(tenant_id, employee_id, work_date, origin_key, good_qty, unit_price, '
+        ' amount, status) '
+        "VALUES (1, 1001, '2026-12-01', 'mes:legacy:1', 10, 2, 20, 'CONFIRMED')")
+    conn.commit()
+    return conn
 
 
-def _columns(db_path, table='piece_rate_records'):
-    conn = sqlite3.connect(str(db_path))
-    try:
-        return [row[1] for row in conn.execute(
-            'PRAGMA table_info("%s")' % table).fetchall()]
-    finally:
-        conn.close()
-
-
-def _rows(db_path, sql, params=()):
-    conn = sqlite3.connect(str(db_path))
-    try:
-        return conn.execute(sql, params).fetchall()
-    finally:
-        conn.close()
+def _columns(conn, table='piece_rate_records'):
+    return [row[1] for row in conn.execute(
+        'PRAGMA table_info("%s")' % table).fetchall()]
 
 
 def test_加列_幂等_并保留存量行(tmp_path):
-    db_path = _make_db(tmp_path)
-    assert v530.verify(db_path) is False
-    assert v530.migrate(db_path) is True
-    assert v530.verify(db_path) is True
-    assert 'retro_of_id' in _columns(db_path)
+    conn = _make_conn(tmp_path)
+    try:
+        assert v530.verify_conn(conn) is False
+        assert v530.migrate_conn(conn) is True
+        conn.commit()
+        assert v530.verify_conn(conn) is True
+        assert 'retro_of_id' in _columns(conn)
 
-    assert v530.migrate(db_path) is True
-    assert _columns(db_path).count('retro_of_id') == 1
+        assert v530.migrate_conn(conn) is True
+        conn.commit()
+        assert _columns(conn).count('retro_of_id') == 1
 
-    row = _rows(db_path, 'SELECT retro_of_id, amount, status FROM piece_rate_records '
-                         "WHERE origin_key = 'mes:legacy:1'")[0]
-    assert row == (None, 20, 'CONFIRMED')
+        row = conn.execute(
+            'SELECT retro_of_id, amount, status FROM piece_rate_records '
+            "WHERE origin_key = 'mes:legacy:1'").fetchone()
+        assert row == (None, 20, 'CONFIRMED')
+    finally:
+        conn.close()
 
 
 def test_回滚移除列且保留数据与唯一约束(tmp_path):
-    db_path = _make_db(tmp_path)
-    assert v530.migrate(db_path) is True
-    assert v530.rollback(db_path) is True
-    assert 'retro_of_id' not in _columns(db_path)
-
-    assert _rows(db_path, 'SELECT COUNT(*) FROM piece_rate_records')[0][0] == 1
-    conn = sqlite3.connect(str(db_path))
+    conn = _make_conn(tmp_path)
     try:
-        sql = conn.execute(
-            "SELECT sql FROM sqlite_master WHERE type='table' AND name='piece_rate_records'"
-        ).fetchone()[0]
+        assert v530.migrate_conn(conn) is True
+        conn.commit()
+        assert v530.rollback_conn(conn) is True
+        conn.commit()
+        assert 'retro_of_id' not in _columns(conn)
+
+        assert conn.execute(
+            'SELECT COUNT(*) FROM piece_rate_records').fetchone()[0] == 1
+        sql = conn.schema_table_sql('piece_rate_records') or ''
         assert 'retro_of_id' not in sql
-        assert "CHECK (price_origin IN ('RULE', 'INPUT'))" in sql
-        assert 'UNIQUE (tenant_id, origin_key)' in sql
+        if not getattr(conn, 'is_pg_shim', False):
+            assert "CHECK (price_origin IN ('RULE', 'INPUT'))" in sql
+            assert 'UNIQUE (tenant_id, origin_key)' in sql
+        # 回滚可重放 / 列不存在时为空操作
+        assert v530.rollback_conn(conn) is True
+        conn.commit()
     finally:
         conn.close()
-    # 回滚可重放 / 列不存在时为空操作
-    assert v530.rollback(db_path) is True
-
-
-# --- P2 PG 兼容（批 68）: 会话级种子克隆 PG 数据源 + 默认租户上下文 ---
-import pytest as _p2_pytest
-
-
-@_p2_pytest.fixture(scope='session', autouse=True)
-def _p2_bind_pg_seed_session(request, tmp_path_factory):
-    from meta.core import db_backends as _p2_db
-    if _p2_db.resolve_test_backend() != _p2_db.BACKEND_PG:
-        # SQLite 后端保持基线行为（不预建种子、不切租户上下文）
-        yield
-        return
-    seed = request.getfixturevalue('platform_migrated_seed')
-    from meta.tests import test_db_support as _p2_tds
-    _p2_tds.bind_session_env(seed, tmp_path_factory.mktemp('seed'))
-    from meta.core.tenant_context import tenant_scope
-    try:
-        with tenant_scope(1):
-            yield
-    finally:
-        _p2_tds.release_session_env()

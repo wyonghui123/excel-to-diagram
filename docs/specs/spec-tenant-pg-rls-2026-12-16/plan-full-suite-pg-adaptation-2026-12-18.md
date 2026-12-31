@@ -2384,3 +2384,10 @@
   - 迁移侧：`v406` / `v352` / `v559` / `v457` / `v456` 各抽 `migrate_conn` / `verify_conn` / `rollback_conn`（`v352` 为 `migrate_conn` / `verify_conn`），`_table_exists` / `_has_table` 统一改调 `_migration_schema.has_table`，path 入口保留存在性检查/连接管理薄包装。
   - 测试侧：统一改 `new_compat_conn` 用例级隔离库并移除 P2 seed 夹具；自增主键 DDL 按 `is_pg_shim` 选 `BIGSERIAL` / `INTEGER PRIMARY KEY AUTOINCREMENT`；旧版 DDL + `PRAGMA table_info` 文件补 `ALLOW_SQLITE_SYNTAX` 理由。
 - **验证**：SQLite 5 文件 14P（3.84s）；PG 5 文件 14P（9.41s，0F）；`gen_backend_manifests.py --check` pg / sqlite 均 OK；`lint_tests.py --changed HEAD --fail-on medium --sqlite-patterns` high=0/medium=0/low=2。
+
+### P2 批 172 批次记录（2026-12-31，加列/改列/建表类迁移回收 11 条）
+
+- **回收范围（4 文件 11 条用例级登记，`SQLITE_ONLY_TESTS` 986 → 975；实际 11 个测试）**：`test_vendor_invoice_exception_disposition_migration.py` 4 / `test_v305_purchase_return_origin_delivery.py` 3 / `test_v530_hcm_piece_rate_retro_of_id.py` 2 / `test_v531_hcm_piece_rate_warning.py` 2。
+  - 迁移侧：`v408` / `v305` / `v530` / `v531` 各抽 `migrate_conn` / `verify_conn` / `rollback_conn`，表存在性检查统一走 `_migration_schema.has_table`，path 入口保留薄包装；`v530` 回滚在 PG 分支走 `ALTER TABLE DROP COLUMN`，`v531` 建表 DDL 按 `is_pg_shim` 换 `BIGSERIAL`。
+  - 测试侧：统一改 `new_compat_conn` 用例级隔离库并移除 P2 seed 夹具；枚举/自增主键 DDL 按 `is_pg_shim` 选 `BIGSERIAL`；CHECK 违约异常改 `pytest.raises(Exception)` + 消息断言并 `conn.rollback()`；补 `ALLOW_RAW_SQL` / `ALLOW_SQLITE_SYNTAX` / `ALLOW_BROAD_RAISES` 理由。
+- **验证**：SQLite 4 文件 11P（4/3/2/2）；PG 4 文件 11P（4/3/2/2，0F）；`gen_backend_manifests.py --check` pg / sqlite 均 OK；`lint_tests.py --changed HEAD --fail-on medium --sqlite-patterns` high=0/medium=0/low=0。

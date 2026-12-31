@@ -26,6 +26,37 @@ RECORD_COLUMNS = [
 ]
 
 
+def migrate_conn(conn):
+    """在已打开连接上加列（不提交，事务由调用方控制）。"""
+    existing = set(_column_names(conn, RECORD_TABLE))
+    for column, ddl in RECORD_COLUMNS:
+        if column in existing:
+            continue
+        conn.execute(
+            'ALTER TABLE %s ADD COLUMN %s %s' % (RECORD_TABLE, column, ddl))
+    return True
+
+
+def verify_conn(conn):
+    """校验新列存在。"""
+    columns = set(_column_names(conn, RECORD_TABLE))
+    return all(column in columns for column, _ddl in RECORD_COLUMNS)
+
+
+def rollback_conn(conn):
+    """在已打开连接上移除新列（不提交，事务由调用方控制）。"""
+    if getattr(conn, 'is_pg_shim', False):
+        existing = set(_column_names(conn, RECORD_TABLE))
+        for column, _ddl in RECORD_COLUMNS:
+            if column in existing:
+                conn.execute(
+                    'ALTER TABLE %s DROP COLUMN %s' % (RECORD_TABLE, column))
+        return True
+    _rebuild_without_columns(
+        conn, RECORD_TABLE, [column for column, _ddl in RECORD_COLUMNS])
+    return True
+
+
 def migrate(db_path):
     """加列（幂等：按 PRAGMA table_info 判重）。"""
     path = Path(db_path)
@@ -35,12 +66,7 @@ def migrate(db_path):
     conn = sqlite3.connect(str(path), timeout=60)
     try:
         conn.execute('BEGIN IMMEDIATE')
-        existing = set(_column_names(conn, RECORD_TABLE))
-        for column, ddl in RECORD_COLUMNS:
-            if column in existing:
-                continue
-            conn.execute(
-                'ALTER TABLE %s ADD COLUMN %s %s' % (RECORD_TABLE, column, ddl))
+        migrate_conn(conn)
         conn.commit()
         print('[v530 migrate] 完成')
         return True
@@ -55,8 +81,7 @@ def verify(db_path):
     """校验新列存在。"""
     conn = sqlite3.connect(str(db_path))
     try:
-        columns = set(_column_names(conn, RECORD_TABLE))
-        return all(column in columns for column, _ddl in RECORD_COLUMNS)
+        return verify_conn(conn)
     finally:
         conn.close()
 
@@ -69,8 +94,7 @@ def rollback(db_path):
         return False
     conn = sqlite3.connect(str(path), timeout=60)
     try:
-        _rebuild_without_columns(
-            conn, RECORD_TABLE, [column for column, _ddl in RECORD_COLUMNS])
+        rollback_conn(conn)
         print('[v530 rollback] 完成')
         return True
     except Exception:

@@ -18,6 +18,8 @@
 import sqlite3
 from pathlib import Path
 
+from meta.migrations._migration_schema import has_table as _has_table
+
 MIGRATION_NAME = 'v531__hcm_piece_rate_warning'
 PARAMS = {}
 
@@ -66,14 +68,59 @@ REQUIRED_COLUMNS = (
 )
 
 
-def _has_table(conn, table):
-    return bool(conn.execute(
-        "SELECT 1 FROM sqlite_master WHERE type='table' AND name=?", (table,)).fetchone())
-
-
 def _column_names(conn, table):
     return [row[1] for row in conn.execute(
         'PRAGMA table_info("{0}")'.format(table)).fetchall()]
+
+
+def _table_sql(conn):
+    sql = TABLE_SQL
+    if getattr(conn, 'is_pg_shim', False):
+        sql = sql.replace('INTEGER PRIMARY KEY AUTOINCREMENT',
+                          'BIGSERIAL PRIMARY KEY')
+    return sql
+
+
+def migrate_conn(conn):
+    """在已打开连接上建表 + 索引（不提交，事务由调用方控制）。"""
+    print('[v531] 开始: 计件稽核预警表')
+    conn.execute(_table_sql(conn))
+    for sql in INDEX_SQLS:
+        conn.execute(sql)
+    return True
+
+
+def verify_conn(conn):
+    """校验表 / 列 / 索引落地（只读）。"""
+    problems = []
+    if not _has_table(conn, TABLE):
+        problems.append('表 %s 缺失' % TABLE)
+    else:
+        columns = set(_column_names(conn, TABLE))
+        for column in REQUIRED_COLUMNS:
+            if column not in columns:
+                problems.append('列 %s.%s 缺失' % (TABLE, column))
+        indexes = {row[1] for row in conn.execute(
+            'PRAGMA index_list("%s")' % TABLE).fetchall()}
+        for name in ('idx_piece_rate_warnings_batch_code',
+                     'idx_piece_rate_warnings_employee_date'):
+            if name not in indexes:
+                problems.append('索引 %s 缺失' % name)
+    if problems:
+        print('[v531 verify] FAIL:\n  - ' + '\n  - '.join(problems))
+        return False
+    print('[v531 verify] OK')
+    return True
+
+
+def rollback_conn(conn):
+    """在已打开连接上回滚（不提交，事务由调用方控制）。"""
+    if _has_table(conn, TABLE):
+        conn.execute('DROP TABLE "%s"' % TABLE)
+        print('  - DROP TABLE %s' % TABLE)
+    else:
+        print('  - [SKIP] %s 不存在' % TABLE)
+    return True
 
 
 def migrate(db_path, skip_backup=False):
@@ -86,9 +133,7 @@ def migrate(db_path, skip_backup=False):
     try:
         print('[v531] 开始: 计件稽核预警表')
         conn.execute('BEGIN IMMEDIATE')
-        conn.execute(TABLE_SQL)
-        for sql in INDEX_SQLS:
-            conn.execute(sql)
+        migrate_conn(conn)
         conn.commit()
         print('[v531] 迁移提交完成')
         return True
@@ -107,25 +152,7 @@ def verify(db_path):
         return False
     conn = sqlite3.connect(str(path), timeout=60)
     try:
-        problems = []
-        if not _has_table(conn, TABLE):
-            problems.append('表 %s 缺失' % TABLE)
-        else:
-            columns = set(_column_names(conn, TABLE))
-            for column in REQUIRED_COLUMNS:
-                if column not in columns:
-                    problems.append('列 %s.%s 缺失' % (TABLE, column))
-            indexes = {row[1] for row in conn.execute(
-                'PRAGMA index_list("%s")' % TABLE).fetchall()}
-            for name in ('idx_piece_rate_warnings_batch_code',
-                         'idx_piece_rate_warnings_employee_date'):
-                if name not in indexes:
-                    problems.append('索引 %s 缺失' % name)
-        if problems:
-            print('[v531 verify] FAIL:\n  - ' + '\n  - '.join(problems))
-            return False
-        print('[v531 verify] OK')
-        return True
+        return verify_conn(conn)
     finally:
         conn.close()
 
@@ -138,11 +165,7 @@ def rollback(db_path, skip_backup=False):
     conn = sqlite3.connect(str(path), timeout=60)
     try:
         conn.execute('BEGIN IMMEDIATE')
-        if _has_table(conn, TABLE):
-            conn.execute('DROP TABLE "%s"' % TABLE)
-            print('  - DROP TABLE %s' % TABLE)
-        else:
-            print('  - [SKIP] %s 不存在' % TABLE)
+        rollback_conn(conn)
         conn.commit()
         return True
     except Exception:
