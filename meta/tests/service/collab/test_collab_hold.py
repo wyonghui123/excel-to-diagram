@@ -1,4 +1,6 @@
 # -*- coding: utf-8 -*-
+# ALLOW_SQLITE_SYNTAX: 暂存表 DDL / PRAGMA / sqlite_master 经 new_compat_conn 翻译，双后端已验证。
+# ALLOW_RAW_SQL: 迁移 v345 验收查询索引需读取 sqlite_master（compat 层翻译）。
 """跨实例入站暂存（S8-P0 / AC-31～AC-35）
 
 依据: docs/specs/spec-tenant-model-2026-11-17/spec-w1-inbound-hold-2026-11-22.md §4
@@ -13,8 +15,6 @@
 """
 
 import json
-import os
-import tempfile
 
 import pytest
 
@@ -31,9 +31,9 @@ from meta.core.models import (
     MetaObject,
     registry,
 )
-from meta.core.sql_adapters import SQLiteAdapter
 from meta.core.table_name_validator import register_table_name
 from meta.tests.shared.db_schema import create_audit_logs
+from meta.tests.test_db_support import new_compat_conn
 
 pytestmark = pytest.mark.integration
 
@@ -155,7 +155,7 @@ def _env(monkeypatch):
 
 
 @pytest.fixture
-def hold_env(monkeypatch):
+def hold_env(monkeypatch, tmp_path):
     real_registry = dict(uid_module._load_registry())
     real_registry[TABLE] = TYPE_CODE
     monkeypatch.setattr(uid_module, '_registry_cache', real_registry)
@@ -167,28 +167,21 @@ def hold_env(monkeypatch):
     original_audit_ds = aaw.async_audit_writer._ds
     aaw.async_audit_writer.set_data_source(None)
 
-    db_file = tempfile.NamedTemporaryFile(suffix='.db', delete=False)
-    db_path = db_file.name
-    db_file.close()
-
-    adapter = SQLiteAdapter()
-    adapter.connect(path=db_path)
+    adapter = new_compat_conn('collab_hold.db', tmp_path=tmp_path)
     for statement in (_ORDERS_DDL, _HOLD_DDL, _CONNECTION_DDL,
                       _CHANGE_EVENTS_DDL):
         adapter.execute(statement)
     create_audit_logs(adapter)
     adapter.commit()
 
+    from meta.core.tenant_context import tenant_scope
     try:
-        yield adapter, ServiceInboundReceiver(adapter)
+        with tenant_scope(1):
+            yield adapter, ServiceInboundReceiver(adapter)
     finally:
         aaw.async_audit_writer.set_data_source(original_audit_ds)
         registry._objects = original_objects
-        adapter.disconnect()
-        try:
-            os.unlink(db_path)
-        except OSError:
-            pass
+        adapter.close()
 
 
 def _context(message_id='MSG-1'):
@@ -334,18 +327,16 @@ def test_policy_validate_accepts_hold():
 
 def test_migration_v345_is_idempotent_and_verified(tmp_path):
     import importlib
-    import sqlite3
 
     migration = importlib.import_module('meta.migrations.v345__inbound_hold')
-    db_path = str(tmp_path / 'hold.db')
-    sqlite3.connect(db_path).close()
-
-    assert migration.migrate(db_path) is True
-    assert migration.migrate(db_path) is True
-    assert migration.verify(db_path) is True
-
-    conn = sqlite3.connect(db_path)
+    conn = new_compat_conn('hold.db', tmp_path=tmp_path)
     try:
+        assert migration.migrate_conn(conn) is True
+        conn.commit()
+        assert migration.migrate_conn(conn) is True
+        conn.commit()
+        assert migration.verify_conn(conn) is True
+
         columns = {row[1] for row in conn.execute(
             'PRAGMA table_info(collab_inbound_hold)')}
         assert {'connection_id', 'peer_message_id', 'uid', 'object_type',

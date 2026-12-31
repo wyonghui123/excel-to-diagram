@@ -1,4 +1,5 @@
 # -*- coding: utf-8 -*-
+# ALLOW_SQLITE_SYNTAX: 定价链路建表 DDL 经 new_compat_conn 翻译，双后端已验证。
 """客户组维度进入定价匹配键（T2.3 / B4 · v153）验收
 
 依据:
@@ -23,7 +24,6 @@
 import json
 import logging
 import os
-import sqlite3
 import sys
 
 import pytest
@@ -33,11 +33,10 @@ sys.path.insert(0, ROOT)
 
 from meta.core.models import registry  # noqa: E402
 from meta.core.schema_generator import SchemaGenerator  # noqa: E402
-from meta.core.sql_adapters import SQLiteAdapter  # noqa: E402
 from meta.migrations.v153__pricing_customer_group_dimension import (  # noqa: E402
     KEY_SCHEMA_GROUP_ITEM,
-    migrate,
-    verify,
+    migrate_conn,
+    verify_conn,
 )
 from meta.services.pricing_determination_service import (  # noqa: E402
     PricingDeterminationService,
@@ -55,7 +54,7 @@ TABLES = ["pricing_determination", "factor_catalog", "key_schema",
           "lookup_sequence", "rate_type", "exclusion_group", "rate_table",
           "rate_record", "calc_procedure", "calc_procedure_step",
           "calc_result", "calc_detail", "party_group", "party_relation",
-          "customer_account"]
+          "currency", "cumulative_usage", "usage_group", "customer_account"]
 
 NOW = "2026-10-06 00:00:00"
 
@@ -66,26 +65,23 @@ KS_ITEM_CUST = 3
 KS_ORG_CUST_ITEM = 4
 
 
-def _build_schema(path):
-    """按 yaml 声明在文件库建真表（SQLiteAdapter 不支持 :memory:）。"""
+def _build_schema(conn):
+    """按 yaml 声明在给定兼容连接建真表（SQLite / PG 双后端）。"""
     prev = logging.root.manager.disable
     logging.disable(logging.CRITICAL)
     try:
         registry.reload(os.path.join(ROOT, "meta", "schemas"))
     finally:
         logging.disable(prev)
-    gen = SchemaGenerator("sqlite")
-    conn = sqlite3.connect(str(path))
-    try:
-        for name in TABLES:
-            mo = registry.get(name)
-            assert mo is not None, f"{name} 未注册"
-            conn.execute(gen.generate_create_table(mo))
-            for idx in gen.generate_create_index(mo):
-                conn.execute(idx)
-        conn.commit()
-    finally:
-        conn.close()
+    gen = SchemaGenerator("postgresql" if getattr(conn, "is_pg_shim", False)
+                          else "sqlite")
+    for name in TABLES:
+        mo = registry.get(name)
+        assert mo is not None, f"{name} 未注册"
+        conn.execute(gen.generate_create_table(mo))
+        for idx in gen.generate_create_index(mo):
+            conn.execute(idx)
+    conn.commit()
 
 
 def _seed_key_schemas(path):
@@ -163,18 +159,15 @@ def _price(ds, qty=1, **kwargs):
 
 
 @pytest.fixture()
-def db_path(tmp_path):
-    path = tmp_path / "pricing_group.db"
-    _build_schema(path)
-    return path
+def conn(tmp_path):
+    from meta.tests.test_db_support import new_compat_conn
 
-
-@pytest.fixture()
-def ds(db_path):
-    adapter = SQLiteAdapter()
-    assert adapter.connect(path=str(db_path))
-    yield adapter
-    adapter.disconnect()
+    c = new_compat_conn("pricing_group.db", tmp_path=tmp_path)
+    try:
+        _build_schema(c)
+        yield c
+    finally:
+        c.close()
 
 
 #: 组槽在物料槽之前
@@ -183,92 +176,98 @@ GROUP_FIRST = '[{"seq":1,"key_schema_id":2},{"seq":2,"key_schema_id":1}]'
 
 class TestCustomerGroupKey:
 
-    # ---- a) 组价命中 -----------------------------------------------------
-    def test_group_price_hits_over_item_price(self, db_path, ds):
-        _seed_chain(db_path, GROUP_FIRST)
-        _seed_record(db_path, record_id=1, schema_id=KS_GROUP_ITEM_ID,
-                     keys={"customer_group_id": 10, "item_id": 1}, rate=90.0)
-        _seed_record(db_path, record_id=2, schema_id=KS_ITEM,
-                     keys={"item_id": 1}, rate=100.0)
-        _seed_customer(db_path, group_id=10)
+    @pytest.fixture(autouse=True)
+    def _tenant_ctx(self):
+        from meta.core.tenant_context import tenant_scope
+        with tenant_scope(1):
+            yield
 
-        got = _price(ds, customer_account_id=1)
+    # ---- a) 组价命中 -----------------------------------------------------
+    def test_group_price_hits_over_item_price(self, conn):
+        _seed_chain(conn, GROUP_FIRST)
+        _seed_record(conn, record_id=1, schema_id=KS_GROUP_ITEM_ID,
+                     keys={"customer_group_id": 10, "item_id": 1}, rate=90.0)
+        _seed_record(conn, record_id=2, schema_id=KS_ITEM,
+                     keys={"item_id": 1}, rate=100.0)
+        _seed_customer(conn, group_id=10)
+
+        got = _price(conn, customer_account_id=1)
 
         assert got["pricing_status"] == "determined"
         assert got["unit_price"] == 90.0
         assert got["trace"]["hit_ids"] == [1]
 
         # 无客户 → 组槽为 None 被跳过 → 物料价
-        plain = _price(ds)
+        plain = _price(conn)
         assert plain["unit_price"] == 100.0
 
     # ---- b) 客户无组 → 回退 ------------------------------------------------
-    def test_customer_without_group_falls_back(self, db_path, ds):
-        _seed_chain(db_path, GROUP_FIRST)
-        _seed_record(db_path, record_id=1, schema_id=KS_GROUP_ITEM_ID,
+    def test_customer_without_group_falls_back(self, conn):
+        _seed_chain(conn, GROUP_FIRST)
+        _seed_record(conn, record_id=1, schema_id=KS_GROUP_ITEM_ID,
                      keys={"customer_group_id": 10, "item_id": 1}, rate=90.0)
-        _seed_record(db_path, record_id=2, schema_id=KS_ITEM,
+        _seed_record(conn, record_id=2, schema_id=KS_ITEM,
                      keys={"item_id": 1}, rate=100.0)
-        _seed_customer(db_path, group_id=None)
+        _seed_customer(conn, group_id=None)
 
-        got = _price(ds, customer_account_id=1)
+        got = _price(conn, customer_account_id=1)
 
         assert got["pricing_status"] == "determined"
         assert got["unit_price"] == 100.0
         assert got["trace"]["hit_ids"] == [2]
 
     # ---- c) 无关系 / 无组 ------------------------------------------------
-    def test_missing_relation_yields_item_price(self, db_path, ds):
-        _seed_chain(db_path, GROUP_FIRST)
-        _seed_record(db_path, record_id=1, schema_id=KS_GROUP_ITEM_ID,
+    def test_missing_relation_yields_item_price(self, conn):
+        _seed_chain(conn, GROUP_FIRST)
+        _seed_record(conn, record_id=1, schema_id=KS_GROUP_ITEM_ID,
                      keys={"customer_group_id": 10, "item_id": 1}, rate=90.0)
-        _seed_record(db_path, record_id=2, schema_id=KS_ITEM,
+        _seed_record(conn, record_id=2, schema_id=KS_ITEM,
                      keys={"item_id": 1}, rate=100.0)
         # 账户指向不存在的关系行（无 relation → JOIN 无结果）
-        _seed_customer(db_path, account_id=2, relation_id=99,
+        _seed_customer(conn, account_id=2, relation_id=99,
                        with_relation=False)
 
-        got = _price(ds, customer_account_id=2)
+        got = _price(conn, customer_account_id=2)
 
         assert got["pricing_status"] == "determined"
         assert got["unit_price"] == 100.0
         assert got["trace"]["hit_ids"] == [2]
 
     # ---- d) 组槽 + 组织槽叠加 --------------------------------------------
-    def test_earlier_org_slot_wins_over_group_slot(self, db_path, ds):
-        _seed_chain(db_path,
+    def test_earlier_org_slot_wins_over_group_slot(self, conn):
+        _seed_chain(conn,
                     '[{"seq":1,"key_schema_id":4},{"seq":2,"key_schema_id":2},'
                     '{"seq":3,"key_schema_id":1}]')
-        _seed_record(db_path, record_id=1, schema_id=KS_ORG_CUST_ITEM,
+        _seed_record(conn, record_id=1, schema_id=KS_ORG_CUST_ITEM,
                      keys={"org_id": 1001, "customer_account_id": 1,
                            "item_id": 1}, rate=250.0)
-        _seed_record(db_path, record_id=2, schema_id=KS_GROUP_ITEM_ID,
+        _seed_record(conn, record_id=2, schema_id=KS_GROUP_ITEM_ID,
                      keys={"customer_group_id": 10, "item_id": 1}, rate=90.0)
-        _seed_customer(db_path, group_id=10)
+        _seed_customer(conn, group_id=10)
 
-        both = _price(ds, customer_account_id=1, sales_org_id=1001)
+        both = _price(conn, customer_account_id=1, sales_org_id=1001)
         assert both["unit_price"] == 250.0
         assert both["trace"]["hit_ids"] == [1]
 
         # 无组织 → org 槽跳过 → 组价
-        no_org = _price(ds, customer_account_id=1)
+        no_org = _price(conn, customer_account_id=1)
         assert no_org["unit_price"] == 90.0
         assert no_org["trace"]["hit_ids"] == [2]
 
     # ---- f) 阶梯与客户组互不干扰 -----------------------------------------
-    def test_scale_and_group_do_not_interfere(self, db_path, ds):
-        _seed_chain(db_path, GROUP_FIRST)
-        _seed_record(db_path, record_id=1, schema_id=KS_GROUP_ITEM_ID,
+    def test_scale_and_group_do_not_interfere(self, conn):
+        _seed_chain(conn, GROUP_FIRST)
+        _seed_record(conn, record_id=1, schema_id=KS_GROUP_ITEM_ID,
                      keys={"customer_group_id": 10, "item_id": 1}, rate=0.0,
                      scale=[{"from": 0, "to": 10, "rate": 90},
                             {"from": 10, "to": 100, "rate": 80}],
                      scale_semantic="total")
-        _seed_record(db_path, record_id=2, schema_id=KS_ITEM,
+        _seed_record(conn, record_id=2, schema_id=KS_ITEM,
                      keys={"item_id": 1}, rate=100.0)
-        _seed_customer(db_path, group_id=10)
+        _seed_customer(conn, group_id=10)
 
-        low = _price(ds, qty=5, customer_account_id=1)
-        high = _price(ds, qty=50, customer_account_id=1)
+        low = _price(conn, qty=5, customer_account_id=1)
+        high = _price(conn, qty=50, customer_account_id=1)
 
         assert low["unit_price"] == 90.0
         assert low["trace"]["hit_ids"] == [1]
@@ -276,78 +275,83 @@ class TestCustomerGroupKey:
         assert high["trace"]["hit_ids"] == [1]
 
 
-def _snapshot(path):
+def _snapshot(conn):
     """读取迁移相关表的终态（只做 SELECT，不写库）。"""
-    conn = sqlite3.connect(str(path))
-    try:
-        factors = [tuple(r) for r in conn.execute(
-            "SELECT object_type, field_id FROM factor_catalogs"
-            " ORDER BY object_type, field_id")]
-        schemas = [(code, json.loads(fields or '[]')) for code, fields in
-                   conn.execute("SELECT code, key_fields FROM key_schemas"
-                                " ORDER BY code")]
-        steps = {code: json.loads(raw or '[]') for code, raw in
-                 conn.execute("SELECT code, steps FROM lookup_sequences"
-                              " ORDER BY code")}
-    finally:
-        conn.close()
+    factors = [tuple(r) for r in conn.execute(
+        "SELECT object_type, field_id FROM factor_catalogs"
+        " ORDER BY object_type, field_id")]
+    schemas = [(code, json.loads(fields or '[]')) for code, fields in
+               conn.execute("SELECT code, key_fields FROM key_schemas"
+                            " ORDER BY code")]
+    steps = {code: json.loads(raw or '[]') for code, raw in
+             conn.execute("SELECT code, steps FROM lookup_sequences"
+                          " ORDER BY code")}
     return {"factors": factors, "schemas": schemas, "steps": steps}
 
 
 class TestMigrationIdempotency:
 
-    def _seed_pre_migration(self, path):
+    @pytest.fixture(autouse=True)
+    def _tenant_ctx(self):
+        from meta.core.tenant_context import tenant_scope
+        with tenant_scope(1):
+            yield
+
+    def _seed_pre_migration(self, conn):
         """按 v152 之后的库形态播种（尚无 group 因子/键表/槽位）。"""
-        _seed_key_schemas(path)
-        seed_row(path, "lookup_sequences", id=1, code="LK_ITEM_CUST",
+        _seed_key_schemas(conn)
+        seed_row(conn, "lookup_sequences", id=1, code="LK_ITEM_CUST",
                  name="客户优先查找序列",
                  steps='[{"seq":1,"key_schema_id":4},{"seq":2,"key_schema_id":3},'
                        '{"seq":3,"key_schema_id":1}]',
                  created_at=NOW, updated_at=NOW)
-        _seed_procedure(path, sequence_id=1)
-        seed_rate_table(path, code="PL_STD", name="全局标准价目表")
-        seed_rule(path, code="PD_STD", rate_table_id=1)
+        _seed_procedure(conn, sequence_id=1)
+        seed_rate_table(conn, code="PL_STD", name="全局标准价目表")
+        seed_rule(conn, code="PD_STD", rate_table_id=1)
 
     def test_two_runs_are_idempotent(self, tmp_path, capsys):
-        db = tmp_path / "migrate_v153.db"
-        _build_schema(db)
-        self._seed_pre_migration(db)
+        from meta.tests.test_db_support import new_compat_conn
 
-        assert migrate(db) is True
-        assert verify(db) is True
-        first = _snapshot(db)
-
-        conn = sqlite3.connect(str(db))
+        conn = new_compat_conn("migrate_v153.db", tmp_path=tmp_path)
         try:
+            _build_schema(conn)
+            self._seed_pre_migration(conn)
+
+            assert migrate_conn(conn) is True
+            conn.commit()
+            assert verify_conn(conn) is True
+            first = _snapshot(conn)
+
             group_id = conn.execute(
                 "SELECT id FROM key_schemas WHERE code = ?",
                 (KEY_SCHEMA_GROUP_ITEM,)).fetchone()[0]
+
+            # org 首槽保留，group 槽插入 org 之后、客户槽之前
+            assert first["steps"]["LK_ITEM_CUST"] == [
+                {"seq": 1, "key_schema_id": KS_ORG_CUST_ITEM},
+                {"seq": 2, "key_schema_id": group_id},
+                {"seq": 3, "key_schema_id": KS_ITEM_CUST},
+                {"seq": 4, "key_schema_id": KS_ITEM}]
+            assert dict(first["schemas"])[KEY_SCHEMA_GROUP_ITEM] == [
+                "customer_group_id", "item_id"]
+            assert ("sales_order_line", "customer_group_id") in first["factors"]
+
+            capsys.readouterr()
+            assert migrate_conn(conn) is True
+            conn.commit()
+            second_out = capsys.readouterr().out
+            assert "[FACTOR]" not in second_out
+            assert "[KS]" not in second_out
+            assert "[SEQ]" not in second_out
+            assert verify_conn(conn) is True
+
+            second = _snapshot(conn)
+            assert second == first
+            seqs = [s["seq"] for s in second["steps"]["LK_ITEM_CUST"]]
+            assert seqs == [1, 2, 3, 4]
+            assert len(seqs) == len(set(seqs))
         finally:
             conn.close()
-
-        # org 首槽保留，group 槽插入 org 之后、客户槽之前
-        assert first["steps"]["LK_ITEM_CUST"] == [
-            {"seq": 1, "key_schema_id": KS_ORG_CUST_ITEM},
-            {"seq": 2, "key_schema_id": group_id},
-            {"seq": 3, "key_schema_id": KS_ITEM_CUST},
-            {"seq": 4, "key_schema_id": KS_ITEM}]
-        assert dict(first["schemas"])[KEY_SCHEMA_GROUP_ITEM] == [
-            "customer_group_id", "item_id"]
-        assert ("sales_order_line", "customer_group_id") in first["factors"]
-
-        capsys.readouterr()
-        assert migrate(db) is True
-        second_out = capsys.readouterr().out
-        assert "[FACTOR]" not in second_out
-        assert "[KS]" not in second_out
-        assert "[SEQ]" not in second_out
-        assert verify(db) is True
-
-        second = _snapshot(db)
-        assert second == first
-        seqs = [s["seq"] for s in second["steps"]["LK_ITEM_CUST"]]
-        assert seqs == [1, 2, 3, 4]
-        assert len(seqs) == len(set(seqs))
 
 
 # --- P2 PG 兼容（批 72）: 会话级种子克隆 PG 数据源 + 默认租户上下文 ---

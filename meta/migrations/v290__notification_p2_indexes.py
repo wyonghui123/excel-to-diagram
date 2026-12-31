@@ -73,8 +73,10 @@ def _dedupe_subscriptions(conn: sqlite3.Connection) -> int:
     ).fetchall()
 
     groups = {}
+    col_idx = {name: i for i, name in enumerate(select_columns)}
     for row in rows:
-        key = (row['user_id'], row['object_type'], row['channel'])
+        key = (row[col_idx['user_id']], row[col_idx['object_type']],
+               row[col_idx['channel']])
         groups.setdefault(key, []).append(row)
 
     set_clauses = ['event_types=?']
@@ -85,25 +87,49 @@ def _dedupe_subscriptions(conn: sqlite3.Connection) -> int:
         keep = group[-1]
         event_types = []
         for row in group:
-            for item in _load_event_types(row['event_types']):
+            for item in _load_event_types(row[col_idx['event_types']]):
                 if item not in event_types:
                     event_types.append(item)
         values = [json.dumps(event_types)]
         for optional in ('enabled', 'action_required'):
             if optional in columns:
                 set_clauses.append('%s=?' % optional)
-                values.append(1 if any(row[optional] for row in group) else 0)
-        values.append(keep['id'])
+                values.append(1 if any(row[col_idx[optional]] for row in group) else 0)
+        values.append(keep[col_idx['id']])
         conn.execute(
             'UPDATE %s SET %s WHERE id=?' % (SUBSCRIPTIONS_TABLE, ', '.join(set_clauses)),
             values)
-        stale = [row['id'] for row in group if row['id'] != keep['id']]
+        stale = [row[col_idx['id']] for row in group
+                 if row[col_idx['id']] != keep[col_idx['id']]]
         placeholders = ','.join('?' * len(stale))
         conn.execute(
             'DELETE FROM %s WHERE id IN (%s)' % (SUBSCRIPTIONS_TABLE, placeholders),
             stale)
         removed += len(stale)
     return removed
+
+
+def migrate_conn(conn) -> bool:
+    """在既有连接上执行 v290（不 commit / 不 close）。"""
+    try:
+        has_subscriptions = _table_exists(conn, SUBSCRIPTIONS_TABLE)
+        has_events = _table_exists(conn, EVENTS_TABLE)
+        if not has_subscriptions and not has_events:
+            print('[v290] SKIP: 相关表均不存在')
+            return None
+
+        removed = 0
+        if has_subscriptions:
+            removed = _dedupe_subscriptions(conn)
+            conn.execute(UNIQUE_INDEX_SQL)
+        if has_events:
+            for _, sql in EVENT_INDEXES:
+                conn.execute(sql)
+        print('[v290] 完成: 去重 %d 条，索引已就绪' % removed)
+        return True
+    except Exception:
+        conn.rollback()
+        raise
 
 
 def migrate(db_path, skip_backup=True) -> bool:
@@ -116,32 +142,35 @@ def migrate(db_path, skip_backup=True) -> bool:
     conn = sqlite3.connect(str(path), timeout=10)
     conn.row_factory = sqlite3.Row
     try:
-        has_subscriptions = _table_exists(conn, SUBSCRIPTIONS_TABLE)
-        has_events = _table_exists(conn, EVENTS_TABLE)
-        if not has_subscriptions and not has_events:
-            print('[v290] SKIP: 相关表均不存在')
+        result = migrate_conn(conn)
+        if result is None:
             return None
-
-        conn.execute('BEGIN')
-        removed = 0
-        if has_subscriptions:
-            removed = _dedupe_subscriptions(conn)
-            conn.execute(UNIQUE_INDEX_SQL)
-        if has_events:
-            for _, sql in EVENT_INDEXES:
-                conn.execute(sql)
         conn.commit()
-        print('[v290] 完成: 去重 %d 条，索引已就绪' % removed)
         return True
-    except Exception:
-        conn.rollback()
-        raise
     finally:
         conn.close()
 
 
 #: 部分历史迁移以 `upgrade()` 命名；保留别名便于手工调用。
 upgrade = migrate
+
+
+def verify_conn(conn) -> bool:
+    """在既有连接上校验 v290（不 close）。"""
+    expected = []
+    if _table_exists(conn, SUBSCRIPTIONS_TABLE):
+        expected.append('uq_change_subscriptions_user_object_channel')
+    if _table_exists(conn, EVENTS_TABLE):
+        expected.extend(name for name, _ in EVENT_INDEXES)
+    actual = {
+        row[0] for row in conn.execute(
+            "SELECT name FROM sqlite_master WHERE type='index'")
+    }
+    missing = [name for name in expected if name not in actual]
+    if missing:
+        print('[v290 verify] FAIL: 缺索引 %s' % ', '.join(missing))
+        return False
+    return True
 
 
 def verify(db_path) -> bool:
@@ -151,19 +180,6 @@ def verify(db_path) -> bool:
         return False
     conn = sqlite3.connect(str(path), timeout=10)
     try:
-        expected = []
-        if _table_exists(conn, SUBSCRIPTIONS_TABLE):
-            expected.append('uq_change_subscriptions_user_object_channel')
-        if _table_exists(conn, EVENTS_TABLE):
-            expected.extend(name for name, _ in EVENT_INDEXES)
-        actual = {
-            row[0] for row in conn.execute(
-                "SELECT name FROM sqlite_master WHERE type='index'")
-        }
-        missing = [name for name in expected if name not in actual]
-        if missing:
-            print('[v290 verify] FAIL: 缺索引 %s' % ', '.join(missing))
-            return False
-        return True
+        return verify_conn(conn)
     finally:
         conn.close()

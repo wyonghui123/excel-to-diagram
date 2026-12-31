@@ -139,12 +139,8 @@ def _insert_group_slot(conn, sequence_code, group_schema_id):
     return True
 
 
-def migrate(db_path: Path, skip_backup: bool = False) -> bool:
-    """注意签名：migration_runner 以 `migrate(db_path, skip_backup=True)` 调用。"""
-    if not db_path.exists():
-        print('[v153] DB 不存在: %s' % db_path)
-        return False
-    conn = sqlite3.connect(str(db_path), timeout=10)
+def migrate_conn(conn) -> bool:
+    """在既有连接上执行 v153（不 commit / 不 close）。"""
     try:
         print('[v153] 开始: 客户组进入定价匹配键')
         missing = [t for t in REQUIRED_TABLES if not _table_exists(conn, t)]
@@ -187,16 +183,65 @@ def migrate(db_path: Path, skip_backup: bool = False) -> bool:
         else:
             # 3) 查找序列插入 group 槽
             _insert_group_slot(conn, SEQUENCE_TARGET, group_schema_id)
-
-        conn.commit()
-        print('[v153] 迁移提交完成')
         return True
     except Exception as e:
         conn.rollback()
         print('[v153] 失败: %s' % e)
         return False
+
+
+def migrate(db_path: Path, skip_backup: bool = False) -> bool:
+    """注意签名：migration_runner 以 `migrate(db_path, skip_backup=True)` 调用。"""
+    if not db_path.exists():
+        print('[v153] DB 不存在: %s' % db_path)
+        return False
+    conn = sqlite3.connect(str(db_path), timeout=10)
+    try:
+        if not migrate_conn(conn):
+            return False
+        conn.commit()
+        print('[v153] 迁移提交完成')
+        return True
     finally:
         conn.close()
+
+
+def verify_conn(conn) -> bool:
+    """在既有连接上校验 v153（不 close）。"""
+    ok = True
+
+    if not _factor_exists(conn, GROUP_FACTOR[0], GROUP_FACTOR[1]):
+        print('[v153 verify] FAIL: 因子 %s/%s 缺失'
+              % (GROUP_FACTOR[0], GROUP_FACTOR[1]))
+        ok = False
+
+    schema_id = _code_id(conn, 'key_schemas', KEY_SCHEMA_GROUP_ITEM)
+    if not schema_id:
+        print('[v153 verify] FAIL: 键表 %s 缺失' % KEY_SCHEMA_GROUP_ITEM)
+        ok = False
+    elif _schema_fields(conn, schema_id) != KEY_SCHEMA_GROUP_ITEM_FIELDS:
+        print('[v153 verify] FAIL: 键表 %s 字段不符' % KEY_SCHEMA_GROUP_ITEM)
+        ok = False
+
+    sequence_id = _code_id(conn, 'lookup_sequences', SEQUENCE_TARGET)
+    if not sequence_id:
+        print('[v153 verify] FAIL: 查找序列 %s 缺失' % SEQUENCE_TARGET)
+        ok = False
+    else:
+        steps = _load_steps(conn, sequence_id)
+        ids = [(s or {}).get('key_schema_id') for s in steps]
+        if schema_id and schema_id not in ids:
+            print('[v153 verify] FAIL: 序列 %s 未含 group 槽'
+                  % SEQUENCE_TARGET)
+            ok = False
+        seqs = sorted((s or {}).get('seq') for s in steps)
+        if seqs != list(range(1, len(steps) + 1)):
+            print('[v153 verify] FAIL: 序列 %s 的 seq 不连续或重复: %s'
+                  % (SEQUENCE_TARGET, seqs))
+            ok = False
+
+    print('[v153 verify] %s' % ('PASS' if ok else 'FAIL'))
+    return ok
 
 
 def verify(db_path: Path) -> bool:
@@ -205,49 +250,13 @@ def verify(db_path: Path) -> bool:
         return False
     conn = sqlite3.connect(str(db_path), timeout=10)
     try:
-        ok = True
-
-        if not _factor_exists(conn, GROUP_FACTOR[0], GROUP_FACTOR[1]):
-            print('[v153 verify] FAIL: 因子 %s/%s 缺失'
-                  % (GROUP_FACTOR[0], GROUP_FACTOR[1]))
-            ok = False
-
-        schema_id = _code_id(conn, 'key_schemas', KEY_SCHEMA_GROUP_ITEM)
-        if not schema_id:
-            print('[v153 verify] FAIL: 键表 %s 缺失' % KEY_SCHEMA_GROUP_ITEM)
-            ok = False
-        elif _schema_fields(conn, schema_id) != KEY_SCHEMA_GROUP_ITEM_FIELDS:
-            print('[v153 verify] FAIL: 键表 %s 字段不符' % KEY_SCHEMA_GROUP_ITEM)
-            ok = False
-
-        sequence_id = _code_id(conn, 'lookup_sequences', SEQUENCE_TARGET)
-        if not sequence_id:
-            print('[v153 verify] FAIL: 查找序列 %s 缺失' % SEQUENCE_TARGET)
-            ok = False
-        else:
-            steps = _load_steps(conn, sequence_id)
-            ids = [(s or {}).get('key_schema_id') for s in steps]
-            if schema_id and schema_id not in ids:
-                print('[v153 verify] FAIL: 序列 %s 未含 group 槽'
-                      % SEQUENCE_TARGET)
-                ok = False
-            seqs = sorted((s or {}).get('seq') for s in steps)
-            if seqs != list(range(1, len(steps) + 1)):
-                print('[v153 verify] FAIL: 序列 %s 的 seq 不连续或重复: %s'
-                      % (SEQUENCE_TARGET, seqs))
-                ok = False
-
-        print('[v153 verify] %s' % ('PASS' if ok else 'FAIL'))
-        return ok
+        return verify_conn(conn)
     finally:
         conn.close()
 
 
-def rollback(db_path: Path) -> bool:
-    if not db_path.exists():
-        print('[v153 rollback] DB 不存在: %s' % db_path)
-        return False
-    conn = sqlite3.connect(str(db_path), timeout=10)
+def rollback_conn(conn) -> bool:
+    """在既有连接上回滚 v153（不 commit / 不 close）。"""
     try:
         schema_id = _code_id(conn, 'key_schemas', KEY_SCHEMA_GROUP_ITEM)
 
@@ -289,14 +298,24 @@ def rollback(db_path: Path) -> bool:
                          'WHERE object_type = ? AND field_id = ?',
                          (GROUP_FACTOR[0], GROUP_FACTOR[1]))
             print('  - [DEL] 因子 %s/%s' % (GROUP_FACTOR[0], GROUP_FACTOR[1]))
-
-        conn.commit()
         print('[v153 rollback] 完成')
         return True
     except Exception as e:
         conn.rollback()
         print('[v153 rollback] 失败: %s' % e)
         return False
+
+
+def rollback(db_path: Path) -> bool:
+    if not db_path.exists():
+        print('[v153 rollback] DB 不存在: %s' % db_path)
+        return False
+    conn = sqlite3.connect(str(db_path), timeout=10)
+    try:
+        if not rollback_conn(conn):
+            return False
+        conn.commit()
+        return True
     finally:
         conn.close()
 

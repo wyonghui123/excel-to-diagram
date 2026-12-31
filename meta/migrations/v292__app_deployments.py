@@ -134,3 +134,35 @@ def verify(db_path) -> bool:
         return True
     finally:
         conn.close()
+
+
+def migrate_conn(conn, skip_backup=True) -> bool:
+    """在既有连接上执行 v292（不 commit / 不 close）。"""
+    try:
+        print('[v292] 开始: app_deployments（配置迁移唯一事实）')
+        _do_table(conn)
+        _do_index(conn)
+        print('[v292] 完成')
+        return True
+    except Exception:
+        conn.rollback()
+        raise
+
+
+def verify_conn(conn) -> bool:
+    """在既有连接上校验 v292（不 close）。"""
+    if not _table_exists(conn, TABLE):
+        print('[v292 verify] FAIL: 表 %s 不存在' % TABLE)
+        return False
+    columns = _index_columns(conn, INDEX_NAME)
+    if columns != INDEX_COLUMNS:
+        print('[v292 verify] FAIL: 索引列为 %s' % columns)
+        return False
+    table_columns = {
+        row[1] for row in conn.execute('PRAGMA table_info(%s)' % TABLE)}
+    missing = {'release_id', 'scope', 'status', 'previous_version',
+               'rollback_ref', 'plan_hash', 'tenant_id'} - table_columns
+    if missing:
+        print('[v292 verify] FAIL: 缺列 %s' % sorted(missing))
+        return False
+    return True

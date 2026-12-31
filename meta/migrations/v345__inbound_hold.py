@@ -67,6 +67,19 @@ def _index_names(conn: sqlite3.Connection) -> set:
         "SELECT name FROM sqlite_master WHERE type='index'")}
 
 
+def migrate_conn(conn) -> bool:
+    """在既有连接上执行 v345（不 commit / 不 close）。"""
+    try:
+        conn.execute(TABLE_DDL)
+        for _name, ddl in INDEXES:
+            conn.execute(ddl)
+        print('[v345] 完成：%s 与 3 个索引就绪' % TABLE)
+        return True
+    except Exception:
+        conn.rollback()
+        raise
+
+
 def migrate(db_path, skip_backup=True) -> bool:
     """migration_runner 以 `migrate(db_path, skip_backup=True)` 调用。"""
     path = Path(db_path)
@@ -76,22 +89,29 @@ def migrate(db_path, skip_backup=True) -> bool:
 
     conn = sqlite3.connect(str(path), timeout=10)
     try:
-        conn.execute('BEGIN')
-        conn.execute(TABLE_DDL)
-        for _name, ddl in INDEXES:
-            conn.execute(ddl)
+        migrate_conn(conn)
         conn.commit()
-        print('[v345] 完成：%s 与 3 个索引就绪' % TABLE)
         return True
-    except Exception:
-        conn.rollback()
-        raise
     finally:
         conn.close()
 
 
 #: 部分历史迁移以 `upgrade()` 命名；保留别名便于手工调用。
 upgrade = migrate
+
+
+def verify_conn(conn) -> bool:
+    """在既有连接上校验 v345（不 close）。"""
+    if not _table_exists(conn, TABLE):
+        print('[v345 verify] FAIL: 缺表 %s' % TABLE)
+        return False
+    existing = _index_names(conn)
+    missing = [name for name, _ddl in INDEXES if name not in existing]
+    if missing:
+        print('[v345 verify] FAIL: 缺索引 %s' % ', '.join(missing))
+        return False
+    print('[v345 verify] OK')
+    return True
 
 
 def verify(db_path) -> bool:
@@ -101,15 +121,6 @@ def verify(db_path) -> bool:
         return False
     conn = sqlite3.connect(str(path), timeout=10)
     try:
-        if not _table_exists(conn, TABLE):
-            print('[v345 verify] FAIL: 缺表 %s' % TABLE)
-            return False
-        existing = _index_names(conn)
-        missing = [name for name, _ddl in INDEXES if name not in existing]
-        if missing:
-            print('[v345 verify] FAIL: 缺索引 %s' % ', '.join(missing))
-            return False
-        print('[v345 verify] OK')
-        return True
+        return verify_conn(conn)
     finally:
         conn.close()

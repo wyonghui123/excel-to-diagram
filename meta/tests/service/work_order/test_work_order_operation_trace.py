@@ -12,9 +12,9 @@
   P1-3 v184 迁移对存量库补列 + 补索引，幂等；回滚只删索引、保留列
   P1-4 作业步骤**不新增** project_task_id（§8.2 红线 2 不被 G12 破坏）
 """
+# ALLOW_SQLITE_SYNTAX: v184 迁移临时表 DDL / PRAGMA / sqlite_master 经 new_compat_conn 翻译，双后端已验证。
 import logging
 import os
-import sqlite3
 import sys
 
 import pytest
@@ -53,35 +53,31 @@ def _reload_quietly():
         logging.disable(logging.NOTSET)
 
 
-def _columns(db_path, table):
-    conn = sqlite3.connect(str(db_path))
-    try:
-        return {row[1] for row in conn.execute('PRAGMA table_info({0})'.format(table))}
-    finally:
-        conn.close()
+@pytest.fixture(autouse=True)
+def _relax_tenant_guard(monkeypatch):
+    monkeypatch.delenv('TENANT_GUARD_STRICT', raising=False)
+    monkeypatch.delenv('TENANT_REQUIRE_CONTEXT', raising=False)
 
 
-def _index_count(db_path, name):
-    conn = sqlite3.connect(str(db_path))
-    try:
-        return conn.execute(
-            "SELECT COUNT(1) FROM sqlite_master WHERE type='index' AND name=?",
-            (name,)).fetchone()[0]
-    finally:
-        conn.close()
+def _columns(conn, table):
+    return {row[1] for row in conn.execute('PRAGMA table_info({0})'.format(table))}
 
 
-def _build_legacy_operation_db(path):
+def _index_count(conn, name):
+    return len(conn.execute(
+        "SELECT name FROM sqlite_master WHERE type='index' AND name=?",
+        (name,)).fetchall())
+
+
+def _build_legacy_operation_db(tmp_path, name):
     """最小骨架表：模拟 v184 之前（无溯源列）的存量库。"""
-    conn = sqlite3.connect(str(path))
-    try:
-        conn.execute('CREATE TABLE {0} (id INTEGER PRIMARY KEY, '
-                     'work_order_id INTEGER, seq INTEGER)'.format(
-                         v184.OPERATION_TABLE))
-        conn.commit()
-    finally:
-        conn.close()
-    return path
+    from meta.tests.test_db_support import new_compat_conn
+    conn = new_compat_conn(name, tmp_path=tmp_path)
+    conn.execute('CREATE TABLE {0} (id INTEGER PRIMARY KEY, '
+                 'work_order_id INTEGER, seq INTEGER)'.format(
+                     v184.OPERATION_TABLE))
+    conn.commit()
+    return conn
 
 
 class TestDefinitionTraceSchema:
@@ -130,31 +126,45 @@ class TestDefinitionTraceSchema:
 
 class TestDefinitionTraceMigration:
     def test_migration_adds_columns_and_indexes(self, tmp_path):
-        db = _build_legacy_operation_db(tmp_path / 'g12_trace.db')
-        assert v184.verify(db) is False
-        assert v184.migrate(db) is True
-        assert v184.verify(db) is True
-        columns = _columns(db, v184.OPERATION_TABLE)
-        assert v184.DEFINITION_COLUMN in columns
-        assert v184.DEFINITION_OP_COLUMN in columns
-        assert _index_count(db, v184.INDEXES[0][0]) == 1
-        assert _index_count(db, v184.INDEXES[1][0]) == 1
+        db = _build_legacy_operation_db(tmp_path, 'g12_trace.db')
+        try:
+            assert v184.verify_conn(db) is False
+            assert v184.migrate_conn(db) is True
+            db.commit()
+            assert v184.verify_conn(db) is True
+            columns = _columns(db, v184.OPERATION_TABLE)
+            assert v184.DEFINITION_COLUMN in columns
+            assert v184.DEFINITION_OP_COLUMN in columns
+            assert _index_count(db, v184.INDEXES[0][0]) == 1
+            assert _index_count(db, v184.INDEXES[1][0]) == 1
+        finally:
+            db.close()
 
     def test_migration_is_idempotent(self, tmp_path):
-        db = _build_legacy_operation_db(tmp_path / 'g12_trace_twice.db')
-        assert v184.migrate(db) is True
-        assert v184.migrate(db) is True
-        assert v184.verify(db) is True
-        assert _index_count(db, v184.INDEXES[0][0]) == 1
+        db = _build_legacy_operation_db(tmp_path, 'g12_trace_twice.db')
+        try:
+            assert v184.migrate_conn(db) is True
+            db.commit()
+            assert v184.migrate_conn(db) is True
+            db.commit()
+            assert v184.verify_conn(db) is True
+            assert _index_count(db, v184.INDEXES[0][0]) == 1
+        finally:
+            db.close()
 
     def test_rollback_drops_indexes_keeps_columns(self, tmp_path):
-        db = _build_legacy_operation_db(tmp_path / 'g12_trace_rollback.db')
-        assert v184.migrate(db) is True
-        assert v184.rollback(db) is True
-        assert _index_count(db, v184.INDEXES[0][0]) == 0
-        assert _index_count(db, v184.INDEXES[1][0]) == 0
-        columns = _columns(db, v184.OPERATION_TABLE)
-        assert v184.DEFINITION_COLUMN in columns
+        db = _build_legacy_operation_db(tmp_path, 'g12_trace_rollback.db')
+        try:
+            assert v184.migrate_conn(db) is True
+            db.commit()
+            assert v184.rollback_conn(db) is True
+            db.commit()
+            assert _index_count(db, v184.INDEXES[0][0]) == 0
+            assert _index_count(db, v184.INDEXES[1][0]) == 0
+            columns = _columns(db, v184.OPERATION_TABLE)
+            assert v184.DEFINITION_COLUMN in columns
+        finally:
+            db.close()
 
 
 # --- P2 PG 兼容（批 63）: 会话级种子克隆 PG 数据源 + 默认租户上下文 ---

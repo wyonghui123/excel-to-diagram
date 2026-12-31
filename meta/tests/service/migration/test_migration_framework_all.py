@@ -8,8 +8,9 @@
     未登记对象上报；deprecated_from 宽限期与校验。
 """
 
+# ALLOW_SQLITE_SYNTAX: 迁移/平台表 DDL 与 sqlite_master/PRAGMA 经 new_compat_conn 翻译，双后端已验证。
+# ALLOW_RAW_SQL: 迁移验收需读取 sqlite_master 表清单。
 import importlib.util
-import sqlite3
 import sys
 import zipfile
 from datetime import date
@@ -19,7 +20,6 @@ import pytest
 import yaml
 
 from meta.core.app_package import build_package
-from meta.core.datasource import get_data_source
 from meta.core.migration import errors
 from meta.core.migration.artifacts import ArtifactStore
 from meta.core.migration.config_adapter import ConfigAdapter
@@ -35,6 +35,12 @@ from meta.tools import migration_registry
 REPO_ROOT = Path(__file__).resolve().parents[4]
 
 
+@pytest.fixture(autouse=True)
+def _relax_tenant_guard(monkeypatch):
+    monkeypatch.delenv("TENANT_GUARD_STRICT", raising=False)
+    monkeypatch.delenv("TENANT_REQUIRE_CONTEXT", raising=False)
+
+
 def _load_v292():
     path = REPO_ROOT / "meta" / "migrations" / "v292__app_deployments.py"
     spec = importlib.util.spec_from_file_location("v292_app_deployments", path)
@@ -45,14 +51,16 @@ def _load_v292():
 
 @pytest.fixture
 def platform_db(tmp_path):
-    db_path = tmp_path / "platform.db"
-    conn = sqlite3.connect(str(db_path))
-    conn.close()
-    assert _load_v292().migrate(db_path)
+    from meta.tests.test_db_support import new_compat_conn
 
-    ds = get_data_source("sqlite", database=str(db_path))
-    yield db_path, ds
-    ds.disconnect()
+    ds = new_compat_conn("platform.db", tmp_path=tmp_path)
+    try:
+        assert _load_v292().migrate_conn(ds) is True
+        ds.commit()
+        assert _load_v292().verify_conn(ds) is True
+        yield tmp_path / "platform.db", ds
+    finally:
+        ds.close()
 
 
 def _make_package(tmp_path, app_id="demo_app", version="1.0.0",

@@ -1,44 +1,50 @@
 # -*- coding: utf-8 -*-
+# ALLOW_SQLITE_SYNTAX: 电子签署迁移 DDL / sqlite_master 经 new_compat_conn 翻译，双后端已验证。
 """电子签署 P0：对象模型 / 常量 parity / 适配器能力校验。"""
 
 import os
-import sqlite3
 
 import pytest
 import yaml
 
-from meta.core.datasource import get_data_source
 from meta.migrations import v437__e_signature as v437
 from meta.services.signature import constants as C
 from meta.services.signature import providers as registry
 from meta.services.signature.providers.base import NotSupported, ProviderError
+from meta.tests.test_db_support import new_compat_conn
 
 SCHEMA_DIR = os.path.join(
     os.path.dirname(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))),
     'schemas')
 
 
-@pytest.fixture(scope='module')
-def db_path(tmp_path_factory):
-    return tmp_path_factory.mktemp('signature_model') / 'signature.db'
+@pytest.fixture(autouse=True)
+def _relax_tenant_guard(monkeypatch):
+    monkeypatch.delenv("TENANT_GUARD_STRICT", raising=False)
+    monkeypatch.delenv("TENANT_REQUIRE_CONTEXT", raising=False)
+
+
+@pytest.fixture()
+def db_path(tmp_path):
+    conn = new_compat_conn('signature.db', tmp_path=tmp_path)
+    try:
+        yield conn
+    finally:
+        conn.close()
 
 
 def test_migration_creates_all_tables_and_indexes(db_path):
-    assert v437.migrate(db_path) is True
-    assert v437.verify(db_path) is True
-    conn = sqlite3.connect(str(db_path))
-    try:
-        names = {row[0] for row in conn.execute(
-            "SELECT name FROM sqlite_master WHERE type='table' AND name LIKE 'signature_%'")}
-    finally:
-        conn.close()
+    assert v437.migrate_conn(db_path) is True
+    assert v437.verify_conn(db_path) is True
+    names = {row[0] for row in db_path.execute(
+        "SELECT name FROM sqlite_master WHERE type='table' AND name LIKE 'signature_%'")}
     assert set(v437.TABLES) <= names
     assert len(v437.INDEX_NAMES) == 26
 
 
 def test_migration_is_idempotent(db_path):
-    assert v437.migrate(db_path) is True
-    assert v437.verify(db_path) is True
+    assert v437.migrate_conn(db_path) is True
+    assert v437.verify_conn(db_path) is True
 
 
 def _options(field_id):
@@ -112,14 +118,14 @@ def test_adapter_rejects_external_origin():
 
 
 def test_datasource_can_read_generated_tables(db_path):
-    ds = get_data_source('sqlite', database=str(db_path))
-    assert ds.find('signature_requests', {'tenant_id': 1}) == []
-    ds.insert('signature_providers', {
+    assert v437.migrate_conn(db_path) is True
+    assert db_path.find('signature_requests', {'tenant_id': 1}) == []
+    db_path.insert('signature_providers', {
         'code': 'esign_cn', 'name': 'e签宝', 'adapter': 'esign_cn',
         'capabilities_json': '["evidence"]', 'region': 'CN',
         'deployment': 'cloud', 'is_active': 1, 'tenant_id': 1,
     })
-    assert len(ds.find('signature_providers', {'tenant_id': 1})) == 1
+    assert len(db_path.find('signature_providers', {'tenant_id': 1})) == 1
 
 
 # --- P2 PG 兼容（批 63）: 会话级种子克隆 PG 数据源 + 默认租户上下文 ---

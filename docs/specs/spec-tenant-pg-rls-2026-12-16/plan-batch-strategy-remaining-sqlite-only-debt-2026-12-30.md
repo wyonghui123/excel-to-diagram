@@ -320,3 +320,28 @@
   - 测试侧统一 `new_compat_conn` 单连接 + 显式 `conn.commit()`，PG 下每个用例独立隔离 schema；`data_source_access` 注入 compat conn；显式 `tenant_scope(1)` 满足 PG 租户守卫
   - `meta/tests/factories/_pricing_p2_helpers.py` 的 `required_defaults` 识别 PG 内省类型 `TIMESTAMP`（原仅 `DATETIME` 回落 `'T'` 导致 PG 类型错误）
   - `test_sales_master_migration` 以 YAML 表结构（不建索引）在 compat conn 重建基线，替换原 SQLite 文件 clone；测试文件补 `ALLOW_SQLITE_SYNTAX` / `ALLOW_RAW_SQL` 说明
+
+---
+
+## 11. 批 185 验收证据（2027-01-01，8 文件 / 41 条）
+
+- 登记口径：`pg_debt.py stats` → `SQLITE_ONLY_TESTS total: 756 / files: 256 / whole_file_entries: 105`（较批 184 的 797 / 264，回收 41 条、8 文件）
+- 覆盖文件（8 个测试文件 + 7 个迁移模块）：
+  1. `meta/tests/service/pricing/test_pricing_customer_group_key.py`（6 条；v153）
+  2. `meta/tests/service/collab/test_collab_hold.py`（6 条登记；v345）
+  3. `meta/tests/service/doc_flow/test_doc_flow_lookup_metadata.py`（5 条；v672）
+  4. `meta/tests/service/audit/test_audit_change_set.py`（15 条；v148）
+  5. `meta/tests/service/migration/test_migration_framework_all.py`（8 条；v292）
+  6. `meta/tests/service/signature/test_signature_model.py`（3 条；v437）
+  7. `meta/tests/service/work_order/test_work_order_operation_trace.py`（3 条；v184）
+  8. `meta/tests/service/notification/test_notification_p2_guards.py`（3 条；v290）
+- 双后端验证（8 文件合并一次运行）：
+  - SQLite：**80 passed**
+  - PG：**80 passed**
+- lint：`--changed HEAD --fail-on medium --sqlite-patterns` → `high=0 medium=0 low=9`
+- 关键兼容处理：
+  - 迁移模块 `v148/v153/v184/v290/v292/v345/v437/v672` 新增 conn 级入口 `migrate_conn/verify_conn/rollback_conn`，旧 db_path 入口保留为包装
+  - `v290` 去重 SQL 不再用 `row['列名']`，改为按 `select_columns` 位置索引取值（SQLite Row 与 PG tuple 双兼容）；唯一索引冲突断言改捕获通用 `Exception` 并在失败回滚事务
+  - `v184`/`v148` 等迁移测试的 `sqlite_master` 统计改为 `SELECT name ...` 列表计数（compat 层 PG 分支仅映射 name/tbl_name/type/sql/rootpage 列，`COUNT(1)` 不翻译）
+  - `test_collab_hold` 的夹具由 `SQLiteAdapter` 文件库改为 `new_compat_conn`，`ServiceInboundReceiver` 直接复用兼容连接；`test_audit_change_set` / `test_signature_model` / `test_migration_framework_all` 同口径切换
+  - PG 下按需加 `TENANT_GUARD_STRICT`/`TENANT_REQUIRE_CONTEXT` 清理或 `tenant_scope(1)`（pricing/collab），`test_notification_p2_guards` 验证枚举索引去重与唯一约束双后端一致

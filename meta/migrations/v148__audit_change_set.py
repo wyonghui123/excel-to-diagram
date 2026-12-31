@@ -62,13 +62,8 @@ def _ensure_column(conn: sqlite3.Connection, table: str, column: str, ddl: str) 
     return True
 
 
-def migrate(db_path: Path, skip_backup: bool = False) -> bool:
-    """注意签名：migration_runner 以 `migrate(db_path, skip_backup=True)` 调用，
-    缺少该参数会被静默跳过（v146 的坑）。"""
-    if not db_path.exists():
-        print(f'[v148] DB 不存在: {db_path}')
-        return False
-    conn = sqlite3.connect(str(db_path), timeout=10)
+def migrate_conn(conn) -> bool:
+    """在既有连接上执行 v148（不 commit / 不 close）。"""
     try:
         print('[v148] 开始: audit_logs 补变更集/原因码列')
         if not _table_exists(conn, AUDIT_TABLE):
@@ -83,14 +78,26 @@ def migrate(db_path: Path, skip_backup: bool = False) -> bool:
             f'ON {AUDIT_TABLE}({CHANGE_SET_COLUMN})'
         )
         print(f'  - [INDEX] {INDEX_NAME}')
-
-        conn.commit()
-        print('[v148] 迁移提交完成')
         return True
     except Exception as e:
         conn.rollback()
         print('[v148] 失败: %s' % e)
         return False
+
+
+def migrate(db_path: Path, skip_backup: bool = False) -> bool:
+    """注意签名：migration_runner 以 `migrate(db_path, skip_backup=True)` 调用，
+    缺少该参数会被静默跳过（v146 的坑）。"""
+    if not db_path.exists():
+        print(f'[v148] DB 不存在: {db_path}')
+        return False
+    conn = sqlite3.connect(str(db_path), timeout=10)
+    try:
+        if not migrate_conn(conn):
+            return False
+        conn.commit()
+        print('[v148] 迁移提交完成')
+        return True
     finally:
         conn.close()
 
@@ -148,6 +155,48 @@ def rollback(db_path: Path) -> bool:
         return False
     finally:
         conn.close()
+
+
+def verify_conn(conn) -> bool:
+    """在既有连接上校验 v148（不 close）。"""
+    cols = _columns(conn, AUDIT_TABLE)
+    ok = True
+    for column, _ddl in NEW_COLUMNS:
+        if column not in cols:
+            print('[v148 verify] FAIL: %s 缺列 %s' % (AUDIT_TABLE, column))
+            ok = False
+    indexes = {
+        row[0] for row in conn.execute(
+            "SELECT name FROM sqlite_master WHERE type='index' AND tbl_name=?",
+            (AUDIT_TABLE,),
+        )
+    }
+    if INDEX_NAME not in indexes:
+        print('[v148 verify] FAIL: 缺索引 %s' % INDEX_NAME)
+        ok = False
+    print('[v148 verify] %s' % ('PASS' if ok else 'FAIL'))
+    return ok
+
+
+def rollback_conn(conn) -> bool:
+    """在既有连接上回滚 v148（不 commit / 不 close）。"""
+    try:
+        conn.execute(f'DROP INDEX IF EXISTS {INDEX_NAME}')
+        for column, _ddl in NEW_COLUMNS:
+            if column not in _columns(conn, AUDIT_TABLE):
+                print(f'  - [SKIP] {AUDIT_TABLE}.{column} 不存在')
+                continue
+            try:
+                conn.execute(f'ALTER TABLE {AUDIT_TABLE} DROP COLUMN {column}')
+                print(f'  - [DROP] {AUDIT_TABLE}.{column}')
+            except sqlite3.OperationalError as e:
+                print(f'  - [KEEP] {AUDIT_TABLE}.{column}（当前 SQLite 不支持 DROP COLUMN: {e}）')
+        print('[v148 rollback] 完成')
+        return True
+    except Exception as e:
+        conn.rollback()
+        print('[v148 rollback] 失败: %s' % e)
+        return False
 
 
 downgrade = rollback

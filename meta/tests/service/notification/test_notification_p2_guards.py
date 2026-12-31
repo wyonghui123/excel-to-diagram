@@ -8,9 +8,9 @@
   - P2-4：订阅 event_types 收敛到 canonical，未知词拒收
 
 # ALLOW_RAW_SQL: v290 迁移测试在 tmp_path 建临时 SQLite（不触碰业务库）
+# ALLOW_SQLITE_SYNTAX: v290 迁移临时表 DDL / sqlite_master 经 new_compat_conn 翻译，双后端已验证。
 """
 import json
-import sqlite3
 
 from meta.api import notification_api
 from meta.core.change_event_types import normalize_strict
@@ -82,8 +82,9 @@ class TestSubscriptionGuards:
 
 class TestV290Migration:
     @staticmethod
-    def _make_db(path):
-        conn = sqlite3.connect(str(path))
+    def _make_db(tmp_path):
+        from meta.tests.test_db_support import new_compat_conn
+        conn = new_compat_conn('p2.db', tmp_path=tmp_path)
         conn.executescript("""
             CREATE TABLE change_subscriptions (
                 id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -112,16 +113,14 @@ class TestV290Migration:
                 (2, 'user', 'in_app', '["created"]', 1, 0),
             ])
         conn.commit()
-        conn.close()
+        return conn
 
     def test_dedupe_and_indexes(self, tmp_path):
-        db = tmp_path / 'p2.db'
-        self._make_db(db)
-
-        assert v290.migrate(str(db)) is True
-
-        conn = sqlite3.connect(str(db))
+        conn = self._make_db(tmp_path)
         try:
+            assert v290.migrate_conn(conn) is True
+            conn.commit()
+
             assert conn.execute(
                 'SELECT COUNT(*) FROM change_subscriptions').fetchone()[0] == 2
             kept = conn.execute(
@@ -142,24 +141,32 @@ class TestV290Migration:
                     'INSERT INTO change_subscriptions '
                     '(user_id, object_type, channel, event_types) '
                     "VALUES (1, 'user', 'in_app', '[]')")
-            except sqlite3.IntegrityError:
-                pass
+                conn.commit()
+            except Exception:
+                conn.rollback()
             else:
                 raise AssertionError('唯一索引未生效')
         finally:
             conn.close()
 
     def test_idempotent_and_verify(self, tmp_path):
-        db = tmp_path / 'p2.db'
-        self._make_db(db)
-        assert v290.migrate(str(db)) is True
-        assert v290.migrate(str(db)) is True
-        assert v290.verify(str(db)) is True
+        conn = self._make_db(tmp_path)
+        try:
+            assert v290.migrate_conn(conn) is True
+            conn.commit()
+            assert v290.migrate_conn(conn) is True
+            conn.commit()
+            assert v290.verify_conn(conn) is True
+        finally:
+            conn.close()
 
     def test_skip_when_tables_missing(self, tmp_path):
-        db = tmp_path / 'empty.db'
-        sqlite3.connect(str(db)).close()
-        assert v290.migrate(str(db)) is None
+        from meta.tests.test_db_support import new_compat_conn
+        conn = new_compat_conn('empty.db', tmp_path=tmp_path)
+        try:
+            assert v290.migrate_conn(conn) is None
+        finally:
+            conn.close()
 
 
 # --- P2 PG 兼容（批 63）: 会话级种子克隆 PG 数据源 + 默认租户上下文 ---

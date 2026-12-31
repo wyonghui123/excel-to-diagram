@@ -1,4 +1,5 @@
 # -*- coding: utf-8 -*-
+# ALLOW_SQLITE_SYNTAX: 审计/迁移临时表 DDL 与 PRAGMA 经 new_compat_conn 翻译，双后端已验证。
 """
 test_audit_change_set.py
 
@@ -25,7 +26,6 @@ M1（审计补 change_set_id + reason_code / revision_policy 三开关）单测�
 import importlib.util
 import os
 import re
-import sqlite3
 import sys
 from pathlib import Path
 
@@ -40,11 +40,19 @@ from meta.core.models import (
     MetaObject, MetaField, MetaAction, FieldType, ActionType,
 )
 from meta.core.rule_executor import RuleEngine
-from meta.core.sql_adapters import SQLiteAdapter
 from meta.core.table_name_validator import register_table_name
 from meta.core.yaml_loader import parse_revision_policy
 from meta.services.audit_service import AuditService
 from meta.tests.shared.db_schema import create_audit_logs
+from meta.tests.test_db_support import new_compat_conn
+
+pytestmark = pytest.mark.unit
+
+
+@pytest.fixture(autouse=True)
+def _relax_tenant_guard(monkeypatch):
+    monkeypatch.delenv('TENANT_GUARD_STRICT', raising=False)
+    monkeypatch.delenv('TENANT_REQUIRE_CONTEXT', raising=False)
 
 CS_PATTERN = re.compile(r'^cs_[0-9a-f]{16}$')
 
@@ -78,8 +86,7 @@ def _make_obj(revision_policy=None):
 
 @pytest.fixture
 def ds(tmp_path):
-    data_source = SQLiteAdapter()
-    data_source.connect(path=str(tmp_path / 'acs.db'))
+    data_source = new_compat_conn('acs.db', tmp_path=tmp_path)
     data_source.execute("""
         CREATE TABLE IF NOT EXISTS acs_order (
             id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -88,9 +95,10 @@ def ds(tmp_path):
             customer_id INTEGER
         )
     """)
+    data_source.commit()
     register_table_name('acs_order')
     yield data_source
-    data_source.disconnect()
+    data_source.close()
 
 
 @pytest.fixture
@@ -296,8 +304,7 @@ class TestChangeSet:
             def __init__(self):
                 self.audit_ds = _FakeAuditDS()
 
-        data_source = SQLiteAdapter()
-        data_source.connect(path=str(tmp_path / 'acs8.db'))
+        data_source = new_compat_conn('acs8.db', tmp_path=tmp_path)
         try:
             ex = ActionExecutor(data_source, RuleEngine(data_source), audit_enabled=True)
             ex.audit_logger = _FakeAuditLogger()
@@ -321,7 +328,7 @@ class TestChangeSet:
             tx = captured[0]['transaction_id']
             assert tx is None or tx != first, 'change_set_id 与 transaction_id 解耦'
         finally:
-            data_source.disconnect()
+            data_source.close()
 
     def test_t8_field_rows_share_change_set(self, monkeypatch):
         """T8 同一次 log_update 扇出的多条字段审计共享同一 change_set_id。"""
@@ -353,14 +360,10 @@ class TestChangeSet:
 class TestAuditServicePersist:
     def test_t6_reason_code_persisted(self, tmp_path):
         """T6 AuditService.log 把 reason_code / change_set_id 真正写入 audit_logs。"""
-        db_path = tmp_path / 'audit.db'
-        conn = sqlite3.connect(str(db_path))
-        create_audit_logs(conn)
-        conn.close()
-
-        data_source = SQLiteAdapter()
-        data_source.connect(path=str(db_path))
+        data_source = new_compat_conn('audit.db', tmp_path=tmp_path)
         try:
+            create_audit_logs(data_source)
+            data_source.commit()
             ok = AuditService(data_source).log(
                 object_type='acs_order', object_id=1, action='UPDATE',
                 field_name='total_amount', old_value='100', new_value='200',
@@ -377,7 +380,7 @@ class TestAuditServicePersist:
             assert rows[0][0] == 'cs_0123456789abcdef'
             assert rows[0][1] == 'PRICE_FIX'
         finally:
-            data_source.disconnect()
+            data_source.close()
 
 
 # ---------------------------------------------------------------- T10 迁移
@@ -394,44 +397,42 @@ class TestMigrationV148:
     def test_t10_idempotent_and_rollback(self, tmp_path, capsys):
         """T10 migrate 两次幂等；rollback 后索引消失（列按 SQLite 能力移除）。"""
         m = _load_migration()
-        db_path = tmp_path / 'm148.db'
+        conn = new_compat_conn('m148.db', tmp_path=tmp_path)
+        try:
+            conn.execute("""
+                CREATE TABLE audit_logs (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    object_type TEXT, object_id TEXT, action TEXT, created_at TEXT
+                )
+            """)
+            conn.commit()
 
-        conn = sqlite3.connect(str(db_path))
-        conn.execute("""
-            CREATE TABLE audit_logs (
-                id INTEGER PRIMARY KEY AUTOINCREMENT,
-                object_type TEXT, object_id TEXT, action TEXT, created_at TEXT
-            )
-        """)
-        conn.commit()
-        conn.close()
+            assert m.migrate_conn(conn) is True
+            conn.commit()
+            assert m.verify_conn(conn) is True
 
-        assert m.migrate(db_path) is True
-        assert m.verify(db_path) is True
+            # 第二次：两列应打印 SKIP，终态仍一致
+            assert m.migrate_conn(conn) is True
+            conn.commit()
+            assert m.verify_conn(conn) is True
+            assert capsys.readouterr().out.count('[SKIP]') >= 2
 
-        # 第二次：两列应打印 SKIP，终态仍一致
-        assert m.migrate(db_path) is True
-        assert m.verify(db_path) is True
-        assert capsys.readouterr().out.count('[SKIP]') >= 2
+            cols = _columns(conn, 'audit_logs')
+            assert 'change_set_id' in cols and 'reason_code' in cols
 
-        cols = _columns(db_path, 'audit_logs')
-        assert 'change_set_id' in cols and 'reason_code' in cols
+            assert m.rollback_conn(conn) is True
+            conn.commit()
+            assert m.verify_conn(conn) is False, 'rollback 后索引必须消失，verify 应失败'
 
-        assert m.rollback(db_path) is True
-        assert m.verify(db_path) is False, 'rollback 后索引必须消失，verify 应失败'
-
-        if sqlite3.sqlite_version_info >= (3, 35, 0):
-            cols_after = _columns(db_path, 'audit_logs')
+            cols_after = _columns(conn, 'audit_logs')
             assert 'change_set_id' not in cols_after
             assert 'reason_code' not in cols_after
+        finally:
+            conn.close()
 
 
-def _columns(db_path, table):
-    conn = sqlite3.connect(str(db_path))
-    try:
-        return {row[1] for row in conn.execute('PRAGMA table_info(%s)' % table)}
-    finally:
-        conn.close()
+def _columns(conn, table):
+    return {row[1] for row in conn.execute('PRAGMA table_info(%s)' % table)}
 
 # --- P2 PG 兼容（批 73）: 会话级种子克隆 PG 数据源 + 默认租户上下文 ---
 import pytest as _p2_pytest

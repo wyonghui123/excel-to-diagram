@@ -88,24 +88,53 @@ def _do_indexes(conn: sqlite3.Connection) -> None:
         print('  - [ADD] 索引 {0}'.format(name))
 
 
-def migrate(db_path: Path, skip_backup: bool = False) -> bool:
-    if not db_path.exists():
-        print('[v184] DB 不存在: {0}'.format(db_path))
-        return False
-    conn = sqlite3.connect(str(db_path), timeout=10)
+def migrate_conn(conn) -> bool:
+    """在既有连接上执行 v184（不 commit / 不 close）。"""
     try:
         print('[v184] 开始: 工单工序补作业定义溯源（G12）')
         _do_columns(conn)
         _do_indexes(conn)
-        conn.commit()
         print('[v184] 迁移提交完成')
         return True
     except Exception as e:
         conn.rollback()
         print('[v184] 失败: %s' % e)
         raise
+
+
+def migrate(db_path: Path, skip_backup: bool = False) -> bool:
+    if not db_path.exists():
+        print('[v184] DB 不存在: {0}'.format(db_path))
+        return False
+    conn = sqlite3.connect(str(db_path), timeout=10)
+    try:
+        if not migrate_conn(conn):
+            return False
+        conn.commit()
+        return True
     finally:
         conn.close()
+
+
+def verify_conn(conn) -> bool:
+    """在既有连接上校验 v184（不 close）。"""
+    ok = True
+    if not _table_exists(conn, OPERATION_TABLE):
+        print('[v184 verify] FAIL: 缺表 {0}'.format(OPERATION_TABLE))
+        ok = False
+    else:
+        existing = _columns(conn, OPERATION_TABLE)
+        for column, _ in COLUMNS:
+            if column not in existing:
+                print('[v184 verify] FAIL: 缺列 {0}.{1}'.format(
+                    OPERATION_TABLE, column))
+                ok = False
+        for name, _ in INDEXES:
+            if not _index_exists(conn, name):
+                print('[v184 verify] FAIL: 缺索引 {0}'.format(name))
+                ok = False
+    print('[v184 verify] %s' % ('PASS' if ok else 'FAIL'))
+    return ok
 
 
 def verify(db_path: Path) -> bool:
@@ -114,25 +143,24 @@ def verify(db_path: Path) -> bool:
         return False
     conn = sqlite3.connect(str(db_path), timeout=10)
     try:
-        ok = True
-        if not _table_exists(conn, OPERATION_TABLE):
-            print('[v184 verify] FAIL: 缺表 {0}'.format(OPERATION_TABLE))
-            ok = False
-        else:
-            existing = _columns(conn, OPERATION_TABLE)
-            for column, _ in COLUMNS:
-                if column not in existing:
-                    print('[v184 verify] FAIL: 缺列 {0}.{1}'.format(
-                        OPERATION_TABLE, column))
-                    ok = False
-            for name, _ in INDEXES:
-                if not _index_exists(conn, name):
-                    print('[v184 verify] FAIL: 缺索引 {0}'.format(name))
-                    ok = False
-        print('[v184 verify] %s' % ('PASS' if ok else 'FAIL'))
-        return ok
+        return verify_conn(conn)
     finally:
         conn.close()
+
+
+def rollback_conn(conn) -> bool:
+    """在既有连接上回滚 v184（不 commit / 不 close）。"""
+    try:
+        for name, _ in INDEXES:
+            if _index_exists(conn, name):
+                conn.execute('DROP INDEX IF EXISTS {0}'.format(name))
+                print('  - [DROP] 索引 {0}'.format(name))
+        print('[v184 rollback] 完成（溯源列保留）')
+        return True
+    except Exception as e:
+        conn.rollback()
+        print('[v184 rollback] 失败: %s' % e)
+        return False
 
 
 def rollback(db_path: Path) -> bool:
@@ -141,17 +169,10 @@ def rollback(db_path: Path) -> bool:
         return False
     conn = sqlite3.connect(str(db_path), timeout=10)
     try:
-        for name, _ in INDEXES:
-            if _index_exists(conn, name):
-                conn.execute('DROP INDEX IF EXISTS {0}'.format(name))
-                print('  - [DROP] 索引 {0}'.format(name))
+        if not rollback_conn(conn):
+            return False
         conn.commit()
-        print('[v184 rollback] 完成（溯源列保留）')
         return True
-    except Exception as e:
-        conn.rollback()
-        print('[v184 rollback] 失败: %s' % e)
-        return False
     finally:
         conn.close()
 

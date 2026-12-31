@@ -141,6 +141,23 @@ def migrate(db_path, skip_backup: bool = False) -> bool:
         conn.close()
 
 
+def verify_conn(conn) -> bool:
+    """在既有连接上校验 v672（不 close）。"""
+    if not has_table(conn, TABLE):
+        print('[v672 verify] FAIL: 表不存在')
+        return False
+    columns = set(table_columns(conn, TABLE))
+    if 'tenant_id' not in columns:
+        print('[v672 verify] FAIL: 缺 tenant_id 列')
+        return False
+    indexes = set(index_names(conn, TABLE))
+    missing = [idx for idx in EXPECTED_INDEXES if idx not in indexes]
+    if missing:
+        print('[v672 verify] FAIL: 缺索引 %s' % missing)
+        return False
+    return True
+
+
 def verify(db_path) -> bool:
     path = Path(db_path)
     if not path.exists():
@@ -148,28 +165,13 @@ def verify(db_path) -> bool:
         return False
     conn = _connect(path)
     try:
-        if not has_table(conn, TABLE):
-            print('[v672 verify] FAIL: 表不存在')
-            return False
-        columns = set(table_columns(conn, TABLE))
-        if 'tenant_id' not in columns:
-            print('[v672 verify] FAIL: 缺 tenant_id 列')
-            return False
-        indexes = set(index_names(conn, TABLE))
-        missing = [idx for idx in EXPECTED_INDEXES if idx not in indexes]
-        if missing:
-            print('[v672 verify] FAIL: 缺索引 %s' % missing)
-            return False
-        return True
+        return verify_conn(conn)
     finally:
         conn.close()
 
 
-def rollback(db_path) -> bool:
-    path = Path(db_path)
-    if not path.exists():
-        return False
-    conn = _connect(path)
+def rollback_conn(conn) -> bool:
+    """在既有连接上回滚 v672（不 commit / 不 close）。"""
     try:
         set_legacy_alter_table(conn, True)
         if not has_table(conn, TABLE):
@@ -190,11 +192,22 @@ def rollback(db_path) -> bool:
         conn.execute(
             "CREATE INDEX IF NOT EXISTS idx_doc_flow_lookup_code "
             "ON doc_flow_lookup(lookup_code)")
-        conn.commit()
         return True
     except Exception:
         conn.rollback()
         raise
+
+
+def rollback(db_path) -> bool:
+    path = Path(db_path)
+    if not path.exists():
+        return False
+    conn = _connect(path)
+    try:
+        if not rollback_conn(conn):
+            return False
+        conn.commit()
+        return True
     finally:
         conn.close()
 

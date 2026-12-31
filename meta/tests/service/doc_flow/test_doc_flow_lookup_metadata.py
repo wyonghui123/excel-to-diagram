@@ -1,30 +1,35 @@
 # -*- coding: utf-8 -*-
 # ALLOW_RAW_SQL: L25 S3 迁移/存储契约测试需直接建临时表并校验 v672 物理主键与租户屏蔽。
+# ALLOW_SQLITE_SYNTAX: 临时表 DDL / PRAGMA 经 new_compat_conn 翻译，双后端已验证。
 """L25 S3：doc_flow_lookup schema 元数据 + 租户覆盖/屏蔽 + v672 迁移。"""
 from __future__ import annotations
-
-import sqlite3
 
 import pytest
 
 from meta.core import doc_flow_lookup_store as store
 from meta.core import schema_metadata as sm
 from meta.migrations import v672__doc_flow_lookup_tenant_overrides as mig
+from meta.tests.test_db_support import new_compat_conn
 
 pytestmark = pytest.mark.unit
 
 
-def _db():
-    conn = sqlite3.connect(":memory:")
-    conn.row_factory = sqlite3.Row
+@pytest.fixture(autouse=True)
+def _relax_tenant_guard(monkeypatch):
+    monkeypatch.delenv("TENANT_GUARD_STRICT", raising=False)
+    monkeypatch.delenv("TENANT_REQUIRE_CONTEXT", raising=False)
+
+
+def _db(tmp_path):
+    conn = new_compat_conn("doc_flow_lookup.db", tmp_path=tmp_path)
     store.ensure_doc_flow_lookup_table(conn)
     return conn
 
 
-def test_schema_metadata_matches_lookup_store_columns():
+def test_schema_metadata_matches_lookup_store_columns(tmp_path):
     fields = set(sm.schema_field_names("doc_flow_lookup"))
     # store 物理列与 schema 声明一致
-    conn = _db()
+    conn = _db(tmp_path)
     cols = {row[1] for row in conn.execute("PRAGMA table_info(doc_flow_lookup)")}
     conn.close()
     assert fields == cols == {
@@ -33,8 +38,8 @@ def test_schema_metadata_matches_lookup_store_columns():
     }
 
 
-def test_lookup_tenant_override_and_inactive_shield():
-    conn = _db()
+def test_lookup_tenant_override_and_inactive_shield(tmp_path):
+    conn = _db(tmp_path)
     store.upsert_lookup_values(conn, [
         {"lookup_code": "unit", "source_value": "kg", "target_value": "KG"},
         {"lookup_code": "unit", "source_value": "box", "target_value": "BOX"},
@@ -87,11 +92,11 @@ def test_lookup_tenant_override_and_inactive_shield():
     conn.close()
 
 
-def test_hooks_lookup_map_uses_tenant_override_and_cache_key():
+def test_hooks_lookup_map_uses_tenant_override_and_cache_key(tmp_path):
     from meta.core.doc_flow_mapping_hooks import DocFlowMappingHooks
     from meta.core.tenant_context import tenant_scope
 
-    conn = _db()
+    conn = _db(tmp_path)
     store.upsert_lookup_values(conn, [
         {"lookup_code": "unit", "source_value": "kg", "target_value": "KG"},
     ], tenant_id=0)
@@ -113,7 +118,7 @@ def test_hooks_lookup_map_uses_tenant_override_and_cache_key():
     conn.close()
 
 
-def test_derive_row_data_uses_tenant_override_and_reports_missing_lookup():
+def test_derive_row_data_uses_tenant_override_and_reports_missing_lookup(tmp_path):
     from meta.core.doc_flow_derive_engine import build_row_data
     from meta.core.doc_flow_mapping_hooks import DocFlowMappingHooks
     from meta.core.tenant_context import tenant_scope
@@ -126,7 +131,7 @@ def test_derive_row_data_uses_tenant_override_and_reports_missing_lookup():
         def get_field(self, field_id):
             return _Field(field_id)
 
-    conn = _db()
+    conn = _db(tmp_path)
     store.upsert_lookup_values(conn, [
         {"lookup_code": "unit", "source_value": "kg", "target_value": "KG"},
     ], tenant_id=0)
@@ -166,42 +171,41 @@ def test_derive_row_data_uses_tenant_override_and_reports_missing_lookup():
 
 
 def test_v672_migration_rebuilds_key_and_rolls_back(tmp_path):
-    db=tmp_path / "lookup_mig.db"
-    conn = sqlite3.connect(str(db))
-    conn.execute(
-        "CREATE TABLE doc_flow_lookup ("
-        "lookup_code TEXT NOT NULL, source_value TEXT NOT NULL, target_value TEXT,"
-        " description TEXT NOT NULL DEFAULT '', is_active INTEGER NOT NULL DEFAULT 1,"
-        " created_at TEXT, updated_at TEXT, PRIMARY KEY (lookup_code, source_value))")
-    conn.execute(
-        "INSERT INTO doc_flow_lookup (lookup_code, source_value, target_value) "
-        "VALUES ('unit', 'kg', 'KG')")
-    conn.commit()
-    conn.close()
+    conn = new_compat_conn("lookup_mig.db", tmp_path=tmp_path)
+    try:
+        conn.execute(
+            "CREATE TABLE doc_flow_lookup ("
+            "lookup_code TEXT NOT NULL, source_value TEXT NOT NULL, target_value TEXT,"
+            " description TEXT NOT NULL DEFAULT '', is_active INTEGER NOT NULL DEFAULT 1,"
+            " created_at TEXT, updated_at TEXT, PRIMARY KEY (lookup_code, source_value))")
+        conn.execute(
+            "INSERT INTO doc_flow_lookup (lookup_code, source_value, target_value) "
+            "VALUES ('unit', 'kg', 'KG')")
+        conn.commit()
 
-    assert mig.migrate(str(db)) is True
-    assert mig.verify(str(db)) is True
-    conn = sqlite3.connect(str(db))
-    cols = {r[1] for r in conn.execute("PRAGMA table_info(doc_flow_lookup)")}
-    assert "tenant_id" in cols
-    row = conn.execute(
-        "SELECT tenant_id, target_value FROM doc_flow_lookup").fetchone()
-    assert row == (0, "KG")
-    # 复合主键允许同 code/source 的租户覆盖行
-    conn.execute(
-        "INSERT INTO doc_flow_lookup (tenant_id, lookup_code, source_value, "
-        "target_value) VALUES (5, 'unit', 'kg', 'KILOGRAM')")
-    conn.commit()
-    conn.close()
+        assert mig.migrate_conn(conn) is True
+        conn.commit()
+        assert mig.verify_conn(conn) is True
+        cols = {r[1] for r in conn.execute("PRAGMA table_info(doc_flow_lookup)")}
+        assert "tenant_id" in cols
+        row = conn.execute(
+            "SELECT tenant_id, target_value FROM doc_flow_lookup").fetchone()
+        assert tuple(row) == (0, "KG")
+        # 复合主键允许同 code/source 的租户覆盖行
+        conn.execute(
+            "INSERT INTO doc_flow_lookup (tenant_id, lookup_code, source_value, "
+            "target_value) VALUES (5, 'unit', 'kg', 'KILOGRAM')")
+        conn.commit()
 
-    assert mig.rollback(str(db)) is True
-    conn = sqlite3.connect(str(db))
-    cols = {r[1] for r in conn.execute("PRAGMA table_info(doc_flow_lookup)")}
-    assert "tenant_id" not in cols
-    rows = conn.execute(
-        "SELECT lookup_code, source_value, target_value FROM doc_flow_lookup").fetchall()
-    assert rows == [("unit", "kg", "KG")]
-    conn.close()
+        assert mig.rollback_conn(conn) is True
+        conn.commit()
+        cols = {r[1] for r in conn.execute("PRAGMA table_info(doc_flow_lookup)")}
+        assert "tenant_id" not in cols
+        rows = [tuple(r) for r in conn.execute(
+            "SELECT lookup_code, source_value, target_value FROM doc_flow_lookup")]
+        assert rows == [("unit", "kg", "KG")]
+    finally:
+        conn.close()
 
 
 def test_customizing_component_includes_lookup_before_rule():

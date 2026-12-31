@@ -294,6 +294,23 @@ def migrate(db_path: Path, skip_backup: bool = False) -> bool:
 
 # -------------------------------------------------------------------- verify
 
+def verify_conn(conn) -> bool:
+    """在既有连接上校验 v437（不 close）。"""
+    problems = []
+    for table in TABLES:
+        if not _table_exists(conn, table):
+            problems.append('缺少表 %s' % table)
+    for index in INDEX_NAMES:
+        if not _index_exists(conn, index):
+            problems.append('缺少索引 %s' % index)
+    if problems:
+        for problem in problems:
+            print('[v437] FAIL: %s' % problem)
+        return False
+    print('[v437] PASS: 7 表 / 26 索引齐备')
+    return True
+
+
 def verify(db_path: Path) -> bool:
     db_path = Path(db_path)
     problems = []
