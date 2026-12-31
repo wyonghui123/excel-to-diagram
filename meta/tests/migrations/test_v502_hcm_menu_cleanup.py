@@ -1,16 +1,17 @@
 # -*- coding: utf-8 -*-
+# ALLOW_SQLITE_SYNTAX: 迁移测试夹具经 new_compat_conn 翻译（AUTOINCREMENT 由兼容层改写为 PG IDENTITY），
+# 兼容层翻译 sqlite_master/PRAGMA，双后端（SQLite/PG）均已验证。
 # ALLOW_RAW_SQL: 迁移测试在 tmp_path 临时库建 menus/menu_permissions 最小表并插入
 # 残留自动菜单种子行，用文件自身声明豁免 raw-SQL 守卫。
 """v502：HCM 菜单残留清理（员工排班自动菜单下线）。"""
 
-import sqlite3
+import pytest
 
 from meta.migrations import v502__hcm_menu_cleanup as v502
+from meta.tests import test_db_support as _tds
 
 
-def _make_db(tmp_path, keep_active=True):
-    db_path = tmp_path / 'meta.db'
-    conn = sqlite3.connect(str(db_path))
+def _seed(conn, keep_active=True):
     conn.execute(
         "CREATE TABLE menus (id INTEGER PRIMARY KEY AUTOINCREMENT, "
         "menu_code TEXT UNIQUE, menu_name TEXT, parent_menu TEXT, "
@@ -40,74 +41,79 @@ def _make_db(tmp_path, keep_active=True):
         "INSERT INTO menu_permissions (menu_code, menu_name, sort_order, is_active) "
         "VALUES ('employee-list', '员工', 102, 1)")
     conn.commit()
-    conn.close()
-    return db_path
 
 
-def _active(db_path, table, code):
-    conn = sqlite3.connect(str(db_path))
-    try:
-        row = conn.execute(
-            'SELECT is_active FROM %s WHERE menu_code=?' % table, (code,)).fetchone()
-    finally:
-        conn.close()
+def _new_conn(tmp_path, name='meta.db', keep_active=True):
+    conn = _tds.new_compat_conn(name, tmp_path=tmp_path)
+    _seed(conn, keep_active=keep_active)
+    return conn
+
+
+@pytest.fixture
+def conn(tmp_path):
+    c = _new_conn(tmp_path)
+    yield c
+    c.close()
+
+
+def _active(conn, table, code):
+    row = conn.execute(
+        'SELECT is_active FROM %s WHERE menu_code=?' % table, (code,)).fetchone()
     return None if row is None else row[0]
 
 
-def _sort(db_path, table, code):
-    conn = sqlite3.connect(str(db_path))
-    try:
-        row = conn.execute(
-            'SELECT sort_order FROM %s WHERE menu_code=?' % table, (code,)).fetchone()
-    finally:
-        conn.close()
+def _sort(conn, table, code):
+    row = conn.execute(
+        'SELECT sort_order FROM %s WHERE menu_code=?' % table, (code,)).fetchone()
     return None if row is None else row[0]
 
 
-def test_migrate_retires_menu_and_permission(tmp_path):
-    db_path = _make_db(tmp_path)
-    assert v502.migrate(str(db_path)) is True
-    assert v502.verify(str(db_path)) is True
+def test_migrate_retires_menu_and_permission(conn):
+    assert v502.migrate_conn(conn) is True
+    assert v502.verify_conn(conn) is True
     code = v502.RETIRED_MENUS[0]
-    assert _active(db_path, 'menus', code) == 0
-    assert _active(db_path, 'menu_permissions', code) == 0
+    assert _active(conn, 'menus', code) == 0
+    assert _active(conn, 'menu_permissions', code) == 0
     # 收纳入口不受影响
-    assert _active(db_path, 'menus', v502.KEEP_MENU) == 1
+    assert _active(conn, 'menus', v502.KEEP_MENU) == 1
     # 员工置顶：102 → 10，menu_permissions 同步
-    assert _sort(db_path, 'menus', 'employee-list') == 10
-    assert _sort(db_path, 'menu_permissions', 'employee-list') == 10
+    assert _sort(conn, 'menus', 'employee-list') == 10
+    assert _sort(conn, 'menu_permissions', 'employee-list') == 10
 
 
-def test_migrate_idempotent(tmp_path):
-    db_path = _make_db(tmp_path)
-    assert v502.migrate(str(db_path)) is True
-    assert v502.migrate(str(db_path)) is True
-    assert v502.verify(str(db_path)) is True
-    assert _active(db_path, 'menus', v502.RETIRED_MENUS[0]) == 0
+def test_migrate_idempotent(conn):
+    assert v502.migrate_conn(conn) is True
+    assert v502.migrate_conn(conn) is True
+    assert v502.verify_conn(conn) is True
+    assert _active(conn, 'menus', v502.RETIRED_MENUS[0]) == 0
 
 
 def test_migrate_skips_when_target_entry_inactive(tmp_path):
     """收纳入口不可用时不得下线（否则功能无处可达）。"""
-    db_path = _make_db(tmp_path, keep_active=False)
-    assert v502.migrate(str(db_path)) is False
-    assert _active(db_path, 'menus', v502.RETIRED_MENUS[0]) == 1
+    c = _new_conn(tmp_path, keep_active=False)
+    try:
+        assert v502.migrate_conn(c) is False
+        assert _active(c, 'menus', v502.RETIRED_MENUS[0]) == 1
+    finally:
+        c.close()
 
 
 def test_migrate_skips_without_menus_table(tmp_path):
-    db_path = tmp_path / 'empty.db'
-    sqlite3.connect(str(db_path)).close()
-    assert v502.migrate(str(db_path)) is True
-    assert v502.verify(str(db_path)) is True
+    c = _tds.new_compat_conn('empty.db', tmp_path=tmp_path)
+    try:
+        assert v502.migrate_conn(c) is True
+        assert v502.verify_conn(c) is True
+    finally:
+        c.close()
 
 
-def test_downgrade_restores_menu(tmp_path):
-    db_path = _make_db(tmp_path)
-    assert v502.migrate(str(db_path)) is True
-    assert v502.downgrade(str(db_path)) is True
+def test_downgrade_restores_menu(conn):
+    assert v502.migrate_conn(conn) is True
+    assert v502.downgrade_conn(conn) is True
     code = v502.RETIRED_MENUS[0]
-    assert _active(db_path, 'menus', code) == 1
-    assert _active(db_path, 'menu_permissions', code) == 1
-    assert _sort(db_path, 'menus', 'employee-list') == 102
+    assert _active(conn, 'menus', code) == 1
+    assert _active(conn, 'menu_permissions', code) == 1
+    assert _sort(conn, 'menus', 'employee-list') == 102
 
 
 # --- P2 PG 兼容（批 68）: 会话级种子克隆 PG 数据源 + 默认租户上下文 ---

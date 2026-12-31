@@ -43,16 +43,14 @@ def _has_table(conn, name):
         "SELECT 1 FROM sqlite_master WHERE type='table' AND name=?", [name]).fetchone())
 
 
-def migrate(db_path, skip_backup=False):
-    # skip_backup: MigrationRunner 已统一备份，迁移内部不再重复备份
-    conn = sqlite3.connect(str(db_path), timeout=30)
-    try:
-        print('[v502] 开始: HCM 菜单残留清理（员工排班自动菜单）')
-        if not _has_table(conn, MENUS_TABLE):
-            print('[v502] [SKIP] menus 表不存在')
-            return True
+def migrate_conn(conn):
+    print('[v502] 开始: HCM 菜单残留清理（员工排班自动菜单）')
+    if not _has_table(conn, MENUS_TABLE):
+        print('[v502] [SKIP] menus 表不存在')
+        return True
 
-        conn.execute('BEGIN')
+    conn.execute('BEGIN')
+    try:
         row = conn.execute(
             'SELECT is_active FROM menus WHERE menu_code=?', (KEEP_MENU,)).fetchone()
         if not row or row[0] != 1:
@@ -87,54 +85,65 @@ def migrate(db_path, skip_backup=False):
     except Exception:
         conn.rollback()
         raise
+
+
+def migrate(db_path, skip_backup=False):
+    # skip_backup: MigrationRunner 已统一备份，迁移内部不再重复备份
+    conn = sqlite3.connect(str(db_path), timeout=30)
+    try:
+        return migrate_conn(conn)
     finally:
         conn.close()
+
+
+def verify_conn(conn):
+    if not _has_table(conn, MENUS_TABLE):
+        print('[v502 verify] [SKIP] menus 表不存在')
+        return True
+    row = conn.execute(
+        'SELECT is_active FROM menus WHERE menu_code=?', (KEEP_MENU,)).fetchone()
+    if not row or row[0] != 1:
+        print('[v502 verify] FAIL: 收纳入口 %s 未启用' % KEEP_MENU)
+        return False
+    for code in RETIRED_MENUS:
+        row = conn.execute(
+            'SELECT is_active FROM menus WHERE menu_code=?', (code,)).fetchone()
+        # 行不存在（干净库）视为已回收
+        if row and row[0] != 0:
+            print('[v502 verify] FAIL: %s is_active=%s，期望 0' % (code, row[0]))
+            return False
+        if _has_table(conn, MENU_PERMISSIONS_TABLE):
+            perm = conn.execute(
+                'SELECT is_active FROM menu_permissions WHERE menu_code=?',
+                (code,)).fetchone()
+            if perm and perm[0] != 0:
+                print('[v502 verify] FAIL: %s 权限行 is_active=%s，期望 0'
+                      % (code, perm[0]))
+                return False
+    for code, sort_order, _old in REORDER_MENUS:
+        row = conn.execute(
+            'SELECT sort_order FROM menus WHERE menu_code=?', (code,)).fetchone()
+        if row and row[0] != sort_order:
+            print('[v502 verify] FAIL: %s sort_order=%s，期望 %d'
+                  % (code, row[0], sort_order))
+            return False
+    print('[v502 verify] OK: %s 已下线，收纳入口 %s 可用'
+          % (', '.join(RETIRED_MENUS), KEEP_MENU))
+    return True
 
 
 def verify(db_path):
     conn = sqlite3.connect(str(db_path), timeout=30)
     try:
-        if not _has_table(conn, MENUS_TABLE):
-            print('[v502 verify] [SKIP] menus 表不存在')
-            return True
-        row = conn.execute(
-            'SELECT is_active FROM menus WHERE menu_code=?', (KEEP_MENU,)).fetchone()
-        if not row or row[0] != 1:
-            print('[v502 verify] FAIL: 收纳入口 %s 未启用' % KEEP_MENU)
-            return False
-        for code in RETIRED_MENUS:
-            row = conn.execute(
-                'SELECT is_active FROM menus WHERE menu_code=?', (code,)).fetchone()
-            # 行不存在（干净库）视为已回收
-            if row and row[0] != 0:
-                print('[v502 verify] FAIL: %s is_active=%s，期望 0' % (code, row[0]))
-                return False
-            if _has_table(conn, MENU_PERMISSIONS_TABLE):
-                perm = conn.execute(
-                    'SELECT is_active FROM menu_permissions WHERE menu_code=?',
-                    (code,)).fetchone()
-                if perm and perm[0] != 0:
-                    print('[v502 verify] FAIL: %s 权限行 is_active=%s，期望 0'
-                          % (code, perm[0]))
-                    return False
-        for code, sort_order, _old in REORDER_MENUS:
-            row = conn.execute(
-                'SELECT sort_order FROM menus WHERE menu_code=?', (code,)).fetchone()
-            if row and row[0] != sort_order:
-                print('[v502 verify] FAIL: %s sort_order=%s，期望 %d'
-                      % (code, row[0], sort_order))
-                return False
-        print('[v502 verify] OK: %s 已下线，收纳入口 %s 可用'
-              % (', '.join(RETIRED_MENUS), KEEP_MENU))
-        return True
+        return verify_conn(conn)
     finally:
         conn.close()
 
 
-def downgrade(db_path):
-    conn = sqlite3.connect(str(db_path), timeout=30)
+def downgrade_conn(conn):
+    print('[v502] 回滚: 恢复被下线菜单')
+    conn.execute('BEGIN')
     try:
-        print('[v502] 回滚: 恢复被下线菜单')
         for code in RETIRED_MENUS:
             conn.execute('UPDATE menus SET is_active=1 WHERE menu_code=?', (code,))
             if _has_table(conn, MENU_PERMISSIONS_TABLE):
@@ -152,6 +161,12 @@ def downgrade(db_path):
     except Exception:
         conn.rollback()
         raise
+
+
+def downgrade(db_path):
+    conn = sqlite3.connect(str(db_path), timeout=30)
+    try:
+        return downgrade_conn(conn)
     finally:
         conn.close()
 

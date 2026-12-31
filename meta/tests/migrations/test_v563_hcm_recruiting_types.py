@@ -1,12 +1,13 @@
 # -*- coding: utf-8 -*-
+# ALLOW_SQLITE_SYNTAX: 迁移测试夹具经 new_compat_conn 翻译（AUTOINCREMENT 由兼容层改写为 PG IDENTITY），
+# 兼容层翻译 sqlite_master/PRAGMA，双后端（SQLite/PG）均已验证。
 # ALLOW_RAW_SQL: 迁移测试在 tmp_path 临时库直接建表/插数，用文件声明豁免 raw-SQL 守卫。
 """v563：招聘 ATS 单头类型定义 + 编号序列挂接。"""
-
-import sqlite3
 
 import pytest
 
 from meta.migrations import v563__hcm_recruiting_types as v563
+from meta.tests import test_db_support as _tds
 
 DDLS = (
     """CREATE TABLE IF NOT EXISTS type_definitions (
@@ -25,89 +26,76 @@ DDLS = (
 )
 
 
-def _make_db(tmp_path, with_sequences=True):
-    db_path = tmp_path / 'meta.db'
-    conn = sqlite3.connect(str(db_path))
-    try:
-        for ddl in DDLS:
-            conn.execute(ddl)
-        if with_sequences:
-            for _code, _name, _bo, seq in v563.TYPES:
-                conn.execute("INSERT INTO number_sequences (code, status) VALUES (?, 'active')",
-                             [seq])
-        conn.commit()
-    finally:
-        conn.close()
-    return db_path
+def _new_conn(tmp_path, name='meta.db', with_sequences=True):
+    conn = _tds.new_compat_conn(name, tmp_path=tmp_path)
+    for ddl in DDLS:
+        conn.execute(ddl)
+    if with_sequences:
+        for _code, _name, _bo, seq in v563.TYPES:
+            conn.execute("INSERT INTO number_sequences (code, status) VALUES (?, 'active')",
+                         [seq])
+    conn.commit()
+    return conn
 
 
-def _types(db_path):
-    conn = sqlite3.connect(str(db_path))
-    try:
-        return {row[0]: row[1:] for row in conn.execute(
-            'SELECT code, scope_bo, is_default, number_sequence_id '
-            'FROM type_definitions')}
-    finally:
-        conn.close()
+@pytest.fixture
+def conn(tmp_path):
+    c = _new_conn(tmp_path)
+    yield c
+    c.close()
 
 
-def test_seeds_four_header_types_and_links_sequences(tmp_path):
-    db_path = _make_db(tmp_path)
-    assert v563.migrate(str(db_path)) is True
+def _types(conn):
+    return {row[0]: row[1:] for row in conn.execute(
+        'SELECT code, scope_bo, is_default, number_sequence_id '
+        'FROM type_definitions')}
 
-    types = _types(db_path)
+
+def test_seeds_four_header_types_and_links_sequences(conn):
+    assert v563.migrate_conn(conn) is True
+
+    types = _types(conn)
     assert set(types) == {code for code, _n, _b, _s in v563.TYPES}
     for code, _name, scope_bo, _seq in v563.TYPES:
         stored_bo, is_default, seq_id = types[code]
         assert stored_bo == scope_bo
         assert is_default == 1
         assert seq_id is not None
-    assert v563.verify(str(db_path)) is True
+    assert v563.verify_conn(conn) is True
 
 
-def test_migrate_is_idempotent(tmp_path):
-    db_path = _make_db(tmp_path)
-    assert v563.migrate(str(db_path)) is True
-    assert v563.migrate(str(db_path)) is True
-
-    conn = sqlite3.connect(str(db_path))
-    try:
-        assert conn.execute('SELECT COUNT(*) FROM type_definitions').fetchone()[0] == len(
-            v563.TYPES)
-    finally:
-        conn.close()
-    assert v563.verify(str(db_path)) is True
+def test_migrate_is_idempotent(conn):
+    assert v563.migrate_conn(conn) is True
+    assert v563.migrate_conn(conn) is True
+    assert conn.execute('SELECT COUNT(*) FROM type_definitions').fetchone()[0] == len(
+        v563.TYPES)
+    assert v563.verify_conn(conn) is True
 
 
 def test_missing_sequence_raises(tmp_path):
-    db_path = _make_db(tmp_path, with_sequences=False)
-    with pytest.raises(RuntimeError) as exc:
-        v563.migrate(str(db_path))
-    assert '编号序列缺失' in str(exc.value)
-    assert _types(db_path) == {}
-
-
-def test_downgrade_removes_new_types(tmp_path):
-    db_path = _make_db(tmp_path)
-    assert v563.migrate(str(db_path)) is True
-    assert v563.downgrade(str(db_path)) is True
-    assert _types(db_path) == {}
-    assert v563.verify(str(db_path)) is False
-
-
-def test_verify_detects_wrong_sequence(tmp_path):
-    db_path = _make_db(tmp_path)
-    assert v563.migrate(str(db_path)) is True
-
-    conn = sqlite3.connect(str(db_path))
+    c = _new_conn(tmp_path, with_sequences=False)
     try:
-        conn.execute("UPDATE type_definitions SET number_sequence_id=NULL "
-                     "WHERE code='OF_STD'")
-        conn.commit()
+        with pytest.raises(RuntimeError) as exc:
+            v563.migrate_conn(c)
+        assert '编号序列缺失' in str(exc.value)
+        assert _types(c) == {}
     finally:
-        conn.close()
+        c.close()
 
-    assert v563.verify(str(db_path)) is False
+
+def test_downgrade_removes_new_types(conn):
+    assert v563.migrate_conn(conn) is True
+    assert v563.downgrade_conn(conn) is True
+    assert _types(conn) == {}
+    assert v563.verify_conn(conn) is False
+
+
+def test_verify_detects_wrong_sequence(conn):
+    assert v563.migrate_conn(conn) is True
+    conn.execute("UPDATE type_definitions SET number_sequence_id=NULL "
+                 "WHERE code='OF_STD'")
+    conn.commit()
+    assert v563.verify_conn(conn) is False
 
 
 # --- P2 PG 兼容（批 68）: 会话级种子克隆 PG 数据源 + 默认租户上下文 ---

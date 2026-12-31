@@ -2299,3 +2299,10 @@
   - 迁移侧：`v537/v538/v539/v546/v547/v548` 各自抽 `verify_conn(conn)` / `rollback_conn(conn)`（`migrate_conn` 原有），path 版 `verify` / `rollback` 保留为薄包装；`v539.rollback_conn` 改为先撤销 `employee_payroll_profiles.payroll_export_profile_id` 列与索引再 `DROP TABLE`（PG 下列级 FK 依赖会阻止删表）。
   - 测试侧：6 文件夹具统一改 `_tds.new_compat_conn`，覆盖 DDL（AUTOINCREMENT 由兼容层翻译，`v546` 菜单页类型默认值改单引号字面量）、`PRAGMA` / `sqlite_master` 查询走兼容层；补 `ALLOW_SQLITE_SYNTAX` + `ALLOW_RAW_SQL` 头注；保留 `_p2_bind_pg_seed_session` 会话种子夹具。
 - **验证**：SQLite 6 文件 41P（39 登记 + 2 未登记：分组归位 / YAML 枚举一致）；PG 分组运行 41P（A 组 v537–v539 18P 后修 v539 回滚顺序，B 组 v539+v546–v548 28P，全部 0F）；`gen_backend_manifests.py --check` pg / sqlite 均 OK；`lint_tests.py --changed HEAD --fail-on medium --sqlite-patterns` high=0/medium=0/low=22。
+
+### P2 批 160 批次记录（2026-12-31，Track A 大批量回收 30 条）
+
+- **回收范围（6 文件 30 条用例级登记，`SQLITE_ONLY_TESTS` 1321 → 1291）**：`test_v501_hcm_menu` 5 / `test_v502_hcm_menu_cleanup` 5 / `test_v503_auto_menu_duplicate` 5 / `test_v563_hcm_recruiting_types` 5 / `test_v567_retail_promotion_approval` 5 / `test_v568_retail_transactions` 5。
+  - 迁移侧：`v501` / `v502` / `v503` / `v563` 抽 `migrate_conn(conn)` / `verify_conn(conn)` / `downgrade_conn(conn)`（`v502` / `v503` 保留原有 `BEGIN` / `commit` / `rollback` 事务语义）；`v567` / `v568` 抽 `verify_conn(conn)` / `rollback_conn(conn)`（`migrate_conn` 原有）；path 版入口全部保留为薄包装。
+  - 测试侧：6 文件夹具统一改 `_tds.new_compat_conn`，DDL 经兼容层翻译（AUTOINCREMENT / DATETIME / REAL / TEXT(n) / FK 子句剥离）；`v568` 计数辅助 `_counts` 改为统计 `sqlite_master` 表集合总数（原 `COUNT(*) FROM sqlite_master` 在 PG 兼容层无法回填），补 `ALLOW_SQLITE_SYNTAX` + `ALLOW_RAW_SQL` 头注；保留 `_p2_bind_pg_seed_session` 会话种子夹具。
+- **验证**：SQLite 6 文件 30P（12s）；PG 分组运行 30P（571s，首个 setup 341s，0F）；`gen_backend_manifests.py --check` pg / sqlite 均 OK；`lint_tests.py --changed HEAD --fail-on medium --sqlite-patterns` high=0/medium=0/low=14。

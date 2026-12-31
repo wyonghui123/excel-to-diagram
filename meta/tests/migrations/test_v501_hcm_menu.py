@@ -1,17 +1,19 @@
 # -*- coding: utf-8 -*-
+# ALLOW_SQLITE_SYNTAX: 迁移测试夹具经 new_compat_conn 翻译（AUTOINCREMENT 由兼容层改写为 PG IDENTITY），
+# 兼容层翻译 sqlite_master/PRAGMA，双后端（SQLite/PG）均已验证。
 # ALLOW_RAW_SQL: 迁移测试在 tmp_path 临时库建 menus/menu_permissions/permissions 最小表并
 # 插旧库种子行（employee-list + 5 个自动菜单），用文件自身声明豁免 raw-SQL 守卫。
 """v501：HCM 人事管理 / 考勤与假勤 菜单结构与分层归位。"""
 
 import json
-import sqlite3
+
+import pytest
 
 from meta.migrations import v501__hcm_menu_structure as v501
+from meta.tests import test_db_support as _tds
 
 
-def _make_db(tmp_path):
-    db_path = tmp_path / 'meta.db'
-    conn = sqlite3.connect(str(db_path))
+def _seed(conn):
     conn.execute(
         "CREATE TABLE menus (id INTEGER PRIMARY KEY AUTOINCREMENT, "
         "menu_code TEXT UNIQUE, menu_name TEXT, menu_path TEXT, "
@@ -46,99 +48,88 @@ def _make_db(tmp_path):
             "'platform-integration', 0, 1, 1)",
             (code, bo, '/platform/' + bo, json.dumps([bo]), bo))
     conn.commit()
-    conn.close()
-    return db_path
 
 
-def _menu_row(db_path, code):
-    conn = sqlite3.connect(str(db_path))
-    try:
-        return conn.execute(
-            'SELECT menu_name, menu_path, page_type, primary_object_type, '
-            'parent_menu, show_in_sidebar, is_active, auto_generated '
-            'FROM menus WHERE menu_code=?', (code,)).fetchone()
-    finally:
-        conn.close()
+@pytest.fixture
+def conn(tmp_path):
+    c = _tds.new_compat_conn('meta.db', tmp_path=tmp_path)
+    _seed(c)
+    yield c
+    c.close()
 
 
-def test_migrate_creates_groups_and_entries(tmp_path):
-    db_path = _make_db(tmp_path)
-    assert v501.migrate(str(db_path)) is True
-    assert v501.verify(str(db_path)) is True
+def _menu_row(conn, code):
+    return conn.execute(
+        'SELECT menu_name, menu_path, page_type, primary_object_type, '
+        'parent_menu, show_in_sidebar, is_active, auto_generated '
+        'FROM menus WHERE menu_code=?', (code,)).fetchone()
+
+
+def test_migrate_creates_groups_and_entries(conn):
+    assert v501.migrate_conn(conn) is True
+    assert v501.verify_conn(conn) is True
 
     for group in v501.GROUP_CODES:
-        row = _menu_row(db_path, group)
+        row = _menu_row(conn, group)
         assert row is not None, group
         assert row[4] == '' and row[5] == 1 and row[6] == 1, group
 
     for entry in v501.HR_CORE_MENUS:
-        row = _menu_row(db_path, entry[0])
+        row = _menu_row(conn, entry[0])
         assert row[4] == 'hr-core' and row[6] == 1 and row[7] == 0
         assert row[2] == 'object_list' and row[3] == entry[2]
     for entry in v501.TIME_ATTENDANCE_MENUS:
-        row = _menu_row(db_path, entry[0])
+        row = _menu_row(conn, entry[0])
         assert row[4] == 'time-attendance' and row[6] == 1 and row[7] == 0
 
     # 既有 employee-list 由 _BO_RULES 改挂人事管理，不被本迁移接管（auto_generated 保持 0）
-    employee = _menu_row(db_path, 'employee-list')
+    employee = _menu_row(conn, 'employee-list')
     assert employee[4] == 'hr-core' and employee[6] == 1
 
 
-def test_migrate_retires_half_baked_menus(tmp_path):
-    db_path = _make_db(tmp_path)
-    assert v501.migrate(str(db_path)) is True
+def test_migrate_retires_half_baked_menus(conn):
+    assert v501.migrate_conn(conn) is True
     for code in v501.DEACTIVATED_MENUS:
-        assert _menu_row(db_path, code)[6] == 0, code
+        assert _menu_row(conn, code)[6] == 0, code
 
 
-def test_migrate_seeds_read_permissions_and_menu_permissions(tmp_path):
-    db_path = _make_db(tmp_path)
-    assert v501.migrate(str(db_path)) is True
-    conn = sqlite3.connect(str(db_path))
-    try:
-        codes = {row[0] for row in conn.execute('SELECT code FROM permissions')}
-        for entry in v501.HR_CORE_MENUS + v501.TIME_ATTENDANCE_MENUS:
-            assert '%s:read' % entry[2] in codes, entry[2]
-        # 分组容器不写 menu_permissions（由 menus 表直接渲染）
-        perm_codes = {row[0] for row in conn.execute(
-            'SELECT menu_code FROM menu_permissions')}
-        expected = set(v501.OWNED_MENU_CODES) - set(v501.GROUP_CODES)
-        assert perm_codes == expected
-    finally:
-        conn.close()
+def test_migrate_seeds_read_permissions_and_menu_permissions(conn):
+    assert v501.migrate_conn(conn) is True
+    codes = {row[0] for row in conn.execute('SELECT code FROM permissions')}
+    for entry in v501.HR_CORE_MENUS + v501.TIME_ATTENDANCE_MENUS:
+        assert '%s:read' % entry[2] in codes, entry[2]
+    # 分组容器不写 menu_permissions（由 menus 表直接渲染）
+    perm_codes = {row[0] for row in conn.execute(
+        'SELECT menu_code FROM menu_permissions')}
+    expected = set(v501.OWNED_MENU_CODES) - set(v501.GROUP_CODES)
+    assert perm_codes == expected
 
 
-def test_migrate_is_idempotent(tmp_path):
-    db_path = _make_db(tmp_path)
-    assert v501.migrate(str(db_path)) is True
+def test_migrate_is_idempotent(conn):
+    assert v501.migrate_conn(conn) is True
 
     def _snapshot():
-        conn = sqlite3.connect(str(db_path))
-        try:
-            menus = conn.execute(
-                'SELECT menu_code, parent_menu, is_active, show_in_sidebar, '
-                'sort_order FROM menus ORDER BY menu_code').fetchall()
-            perms = conn.execute(
-                'SELECT code FROM permissions ORDER BY code').fetchall()
-            return menus, perms
-        finally:
-            conn.close()
+        menus = conn.execute(
+            'SELECT menu_code, parent_menu, is_active, show_in_sidebar, '
+            'sort_order FROM menus ORDER BY menu_code').fetchall()
+        perms = conn.execute(
+            'SELECT code FROM permissions ORDER BY code').fetchall()
+        return menus, perms
 
     first = _snapshot()
-    assert v501.migrate(str(db_path)) is True
+    assert v501.migrate_conn(conn) is True
     assert _snapshot() == first
-    assert v501.verify(str(db_path)) is True
+    assert v501.verify_conn(conn) is True
 
 
-def test_downgrade_restores_retired_menus(tmp_path):
-    db_path = _make_db(tmp_path)
-    assert v501.migrate(str(db_path)) is True
-    v501.downgrade(str(db_path))
+def test_downgrade_restores_retired_menus(conn):
+    assert v501.migrate_conn(conn) is True
+    v501.downgrade_conn(conn)
 
     for code in v501.OWNED_MENU_CODES:
-        assert _menu_row(db_path, code)[6] == 0, code
+        assert _menu_row(conn, code)[6] == 0, code
     for code in v501.DEACTIVATED_MENUS:
-        assert _menu_row(db_path, code)[6] == 1, code
+        assert _menu_row(conn, code)[6] == 1, code
 
 # --- P2 PG 兼容（批 69）: 会话级种子克隆 PG 数据源 + 默认租户上下文 ---
 import pytest as _p2_pytest

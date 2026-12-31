@@ -1,17 +1,18 @@
-# ALLOW_RAW_SQL: 迁移用例在临时库自建 permissions / enum 最小表
 # -*- coding: utf-8 -*-
+# ALLOW_SQLITE_SYNTAX: 迁移测试夹具经 new_compat_conn 翻译（AUTOINCREMENT 由兼容层改写为 PG IDENTITY），
+# 兼容层翻译 sqlite_master/PRAGMA，双后端（SQLite/PG）均已验证。
+# ALLOW_RAW_SQL: 迁移用例在临时库自建 permissions / enum 最小表
 """零售 R4 迁移 v568：4 张表 + 8 枚举 + 3 权限码。
 
 依据: docs/specs/spec-retail-module-scope-2026-12-13.md §12.7.8 B / §12.7.10
 """
-
-import sqlite3
 
 import pytest
 
 pytestmark = pytest.mark.unit
 
 from meta.migrations import v568__retail_transactions as v568  # noqa: E402
+from meta.tests import test_db_support as _tds  # noqa: E402
 
 PARENT_DDL = (
     'CREATE TABLE IF NOT EXISTS permissions ('
@@ -27,124 +28,98 @@ PARENT_DDL = (
 )
 
 
-def _db(tmp_path):
-    path = tmp_path / 'retail_r4.db'
-    conn = sqlite3.connect(str(path))
-    try:
-        for ddl in PARENT_DDL:
-            conn.execute(ddl)
-        conn.commit()
-    finally:
-        conn.close()
-    return str(path)
+def _new_conn(tmp_path, name='retail_r4.db'):
+    conn = _tds.new_compat_conn(name, tmp_path=tmp_path)
+    for ddl in PARENT_DDL:
+        conn.execute(ddl)
+    conn.commit()
+    return conn
 
 
-def _columns(path, table):
-    conn = sqlite3.connect(path)
-    try:
-        return {row[1] for row in conn.execute(
-            'PRAGMA table_info("%s")' % table).fetchall()}
-    finally:
-        conn.close()
+@pytest.fixture
+def conn(tmp_path):
+    c = _new_conn(tmp_path)
+    yield c
+    c.close()
 
 
-def _indexes(path, table):
-    conn = sqlite3.connect(path)
-    try:
-        return {row[1] for row in conn.execute(
-            'PRAGMA index_list("%s")' % table).fetchall()}
-    finally:
-        conn.close()
+def _columns(conn, table):
+    return {row[1] for row in conn.execute(
+        'PRAGMA table_info("%s")' % table).fetchall()}
 
 
-def test_migrate_creates_four_tables_with_indexes(tmp_path):
-    path = _db(tmp_path)
-    assert v568.migrate(path) is True
-    assert v568.verify(path) is True
+def _indexes(conn, table):
+    return {row[1] for row in conn.execute(
+        'PRAGMA index_list("%s")' % table).fetchall()}
+
+
+def _counts(conn):
+    return {
+        'permissions': conn.execute(
+            'SELECT COUNT(*) FROM permissions').fetchone()[0],
+        'enum_values': conn.execute(
+            'SELECT COUNT(*) FROM enum_values').fetchone()[0],
+        'tables': len({row[0] for row in conn.execute(
+            "SELECT name FROM sqlite_master WHERE type='table'").fetchall()}),
+    }
+
+
+def test_migrate_creates_four_tables_with_indexes(conn):
+    assert v568.migrate_conn(conn) is True
+    assert v568.verify_conn(conn) is True
     for table, columns in v568.REQUIRED_COLUMNS.items():
-        assert set(columns) <= _columns(path, table), table
+        assert set(columns) <= _columns(conn, table), table
     assert {'uq_retail_transaction_offline_key',
             'uq_retail_transaction_receipt',
             'uq_retail_transaction_reversal'} <= _indexes(
-                path, 'retail_transactions')
+                conn, 'retail_transactions')
     assert 'uq_retail_transaction_discount_key' in _indexes(
-        path, 'retail_transaction_discounts')
-    assert 'uq_retail_payment_external_ref' in _indexes(path, 'retail_payments')
+        conn, 'retail_transaction_discounts')
+    assert 'uq_retail_payment_external_ref' in _indexes(conn, 'retail_payments')
 
 
-def test_migrate_seeds_eight_locked_enums(tmp_path):
-    path = _db(tmp_path)
-    v568.migrate(path)
-    conn = sqlite3.connect(path)
-    try:
-        for enum_type_id, _, _, values in v568.NEW_ENUMS:
-            codes = {row[0] for row in conn.execute(
-                'SELECT code FROM enum_values WHERE enum_type_id=?',
-                (enum_type_id,)).fetchall()}
-            assert codes == {value[0] for value in values}, enum_type_id
-            mutability = conn.execute(
-                'SELECT mutability FROM enum_types WHERE id=?',
-                (enum_type_id,)).fetchone()[0]
-            assert mutability == 'locked'
-    finally:
-        conn.close()
+def test_migrate_seeds_eight_locked_enums(conn):
+    v568.migrate_conn(conn)
+    for enum_type_id, _, _, values in v568.NEW_ENUMS:
+        codes = {row[0] for row in conn.execute(
+            'SELECT code FROM enum_values WHERE enum_type_id=?',
+            (enum_type_id,)).fetchall()}
+        assert codes == {value[0] for value in values}, enum_type_id
+        mutability = conn.execute(
+            'SELECT mutability FROM enum_types WHERE id=?',
+            (enum_type_id,)).fetchone()[0]
+        assert mutability == 'locked'
     assert len(v568.NEW_ENUMS) == 8
 
 
-def test_migrate_seeds_three_permissions(tmp_path):
-    path = _db(tmp_path)
-    v568.migrate(path)
-    conn = sqlite3.connect(path)
-    try:
-        codes = {row[0] for row in conn.execute(
-            'SELECT code FROM permissions').fetchall()}
-    finally:
-        conn.close()
+def test_migrate_seeds_three_permissions(conn):
+    v568.migrate_conn(conn)
+    codes = {row[0] for row in conn.execute(
+        'SELECT code FROM permissions').fetchall()}
     assert codes == {'retail:submit_transaction', 'retail:post_transaction',
                      'retail:void_transaction'}
 
 
-def test_migrate_is_idempotent(tmp_path):
-    path = _db(tmp_path)
-    assert v568.migrate(path) is True
-    before = _counts(path)
-    assert v568.migrate(path) is True
-    assert _counts(path) == before
+def test_migrate_is_idempotent(conn):
+    assert v568.migrate_conn(conn) is True
+    before = _counts(conn)
+    assert v568.migrate_conn(conn) is True
+    assert _counts(conn) == before
     assert before['permissions'] == len(v568.PERMISSION_SEED)
 
 
-def _counts(path):
-    conn = sqlite3.connect(path)
-    try:
-        return {
-            'permissions': conn.execute(
-                'SELECT COUNT(*) FROM permissions').fetchone()[0],
-            'enum_values': conn.execute(
-                'SELECT COUNT(*) FROM enum_values').fetchone()[0],
-            'transactions': conn.execute(
-                'SELECT COUNT(*) FROM sqlite_master WHERE type="table" '
-                "AND name='retail_transactions'").fetchone()[0],
-        }
-    finally:
-        conn.close()
+def test_rollback_removes_tables_and_seeds(conn):
+    v568.migrate_conn(conn)
+    assert v568.rollback_conn(conn) is True
+    tables = {row[0] for row in conn.execute(
+        "SELECT name FROM sqlite_master WHERE type='table'").fetchall()}
+    assert not ({'retail_transactions', 'retail_transaction_lines',
+                 'retail_payments', 'retail_transaction_discounts'}
+                & tables)
+    assert conn.execute('SELECT COUNT(*) FROM permissions').fetchone()[0] == 0
+    assert conn.execute('SELECT COUNT(*) FROM enum_values').fetchone()[0] == 0
+    assert conn.execute('SELECT COUNT(*) FROM enum_types').fetchone()[0] == 0
 
-
-def test_rollback_removes_tables_and_seeds(tmp_path):
-    path = _db(tmp_path)
-    v568.migrate(path)
-    assert v568.rollback(path) is True
-    conn = sqlite3.connect(path)
-    try:
-        tables = {row[0] for row in conn.execute(
-            "SELECT name FROM sqlite_master WHERE type='table'").fetchall()}
-        assert not ({'retail_transactions', 'retail_transaction_lines',
-                     'retail_payments', 'retail_transaction_discounts'}
-                    & tables)
-        assert conn.execute('SELECT COUNT(*) FROM permissions').fetchone()[0] == 0
-        assert conn.execute('SELECT COUNT(*) FROM enum_values').fetchone()[0] == 0
-        assert conn.execute('SELECT COUNT(*) FROM enum_types').fetchone()[0] == 0
-    finally:
-        conn.close()
 
 # --- P2 PG 兼容（批 69）: 会话级种子克隆 PG 数据源 + 默认租户上下文 ---
 import pytest as _p2_pytest

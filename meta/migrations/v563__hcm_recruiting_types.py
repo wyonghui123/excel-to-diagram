@@ -53,13 +53,10 @@ def _type_id(conn, scope_bo, code):
     return row[0] if row else None
 
 
-def migrate(db_path, skip_backup=False):
-    # skip_backup: MigrationRunner 已统一备份，迁移内部不再重复备份
-    path = Path(db_path)
-    conn = sqlite3.connect(str(path), timeout=30)
+def migrate_conn(conn):
+    print('[v563] 开始: 招聘 ATS 单头类型 + 编号挂接')
+    conn.execute('BEGIN')
     try:
-        print('[v563] 开始: 招聘 ATS 单头类型 + 编号挂接')
-        conn.execute('BEGIN')
         if not _has_table(conn, TYPE_TABLE):
             print('[v563] [SKIP] type_definitions 不存在')
             conn.commit()
@@ -92,6 +89,14 @@ def migrate(db_path, skip_backup=False):
     except Exception:
         conn.rollback()
         raise
+
+
+def migrate(db_path, skip_backup=False):
+    # skip_backup: MigrationRunner 已统一备份，迁移内部不再重复备份
+    path = Path(db_path)
+    conn = sqlite3.connect(str(path), timeout=30)
+    try:
+        return migrate_conn(conn)
     finally:
         conn.close()
 
@@ -99,11 +104,10 @@ def migrate(db_path, skip_backup=False):
 upgrade = migrate
 
 
-def downgrade(db_path):
+def downgrade_conn(conn):
     """移除本迁移新增的 4 条头类型（幂等：不存在即 no-op）。"""
-    conn = sqlite3.connect(str(db_path), timeout=30)
+    conn.execute('BEGIN')
     try:
-        conn.execute('BEGIN')
         if not _has_table(conn, TYPE_TABLE):
             conn.commit()
             return True
@@ -116,8 +120,35 @@ def downgrade(db_path):
     except Exception:
         conn.rollback()
         raise
+
+
+def downgrade(db_path):
+    conn = sqlite3.connect(str(db_path), timeout=30)
+    try:
+        return downgrade_conn(conn)
     finally:
         conn.close()
+
+
+def verify_conn(conn) -> bool:
+    if not _has_table(conn, TYPE_TABLE):
+        print('[v563 verify] [SKIP] type_definitions 不存在')
+        return True
+    problems = []
+    for code, _name, scope_bo, seq_code in TYPES:
+        row = conn.execute(
+            'SELECT t.number_sequence_id, s.code FROM %s t '
+            'LEFT JOIN %s s ON s.id = t.number_sequence_id '
+            "WHERE t.scope_bo=? AND t.level='header' AND t.code=?" % (TYPE_TABLE, SEQ_TABLE),
+            [scope_bo, code]).fetchone()
+        if not row:
+            problems.append('%s(缺头类型)' % code)
+        elif row[1] != seq_code:
+            problems.append('%s(序列=%r)' % (code, row[1]))
+    if problems:
+        print('[v563 verify] FAIL: %s' % ', '.join(problems))
+        return False
+    return True
 
 
 def verify(db_path) -> bool:
@@ -127,23 +158,6 @@ def verify(db_path) -> bool:
         return False
     conn = sqlite3.connect(str(path), timeout=10)
     try:
-        if not _has_table(conn, TYPE_TABLE):
-            print('[v563 verify] [SKIP] type_definitions 不存在')
-            return True
-        problems = []
-        for code, _name, scope_bo, seq_code in TYPES:
-            row = conn.execute(
-                'SELECT t.number_sequence_id, s.code FROM %s t '
-                'LEFT JOIN %s s ON s.id = t.number_sequence_id '
-                "WHERE t.scope_bo=? AND t.level='header' AND t.code=?" % (TYPE_TABLE, SEQ_TABLE),
-                [scope_bo, code]).fetchone()
-            if not row:
-                problems.append('%s(缺头类型)' % code)
-            elif row[1] != seq_code:
-                problems.append('%s(序列=%r)' % (code, row[1]))
-        if problems:
-            print('[v563 verify] FAIL: %s' % ', '.join(problems))
-            return False
-        return True
+        return verify_conn(conn)
     finally:
         conn.close()

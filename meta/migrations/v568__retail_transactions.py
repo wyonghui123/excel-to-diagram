@@ -433,57 +433,56 @@ def migrate(db_path, skip_backup=False):
         conn.close()
 
 
+def verify_conn(conn):
+    problems = []
+    for table, columns in REQUIRED_COLUMNS.items():
+        if not _has_table(conn, table):
+            problems.append('缺表 %s' % table)
+            continue
+        existing = set(_column_names(conn, table))
+        missing = [c for c in columns if c not in existing]
+        if missing:
+            problems.append('%s 缺列: %s' % (table, ', '.join(missing)))
+        indexes = set(_index_names(conn, table))
+        missing_indexes = [name for name in REQUIRED_INDEXES.get(table, ())
+                           if name not in indexes]
+        if missing_indexes:
+            problems.append('%s 缺索引: %s'
+                            % (table, ', '.join(missing_indexes)))
+    if _has_table(conn, ENUM_TYPE_TABLE):
+        for enum_type_id, _, _, values in NEW_ENUMS:
+            codes = {row[0] for row in conn.execute(
+                'SELECT code FROM %s WHERE enum_type_id=?' % ENUM_VALUE_TABLE,
+                (enum_type_id,)).fetchall()}
+            expected = {value[0] for value in values}
+            if codes != expected:
+                problems.append('枚举 %s 值集漂移' % enum_type_id)
+    if _has_table(conn, PERMISSION_TABLE):
+        for code, _, _ in PERMISSION_SEED:
+            if not conn.execute('SELECT 1 FROM %s WHERE code=?'
+                                % PERMISSION_TABLE, (code,)).fetchone():
+                problems.append('缺权限码: %s' % code)
+    if problems:
+        print('[v568 verify] FAIL: ' + '；'.join(problems))
+        return False
+    print('[v568 verify] OK: 4 张表 / 8 个枚举 / 3 个权限码')
+    return True
+
+
 def verify(db_path):
     path = Path(db_path)
     if not path.exists():
         return False
     conn = sqlite3.connect(str(path), timeout=60)
     try:
-        problems = []
-        for table, columns in REQUIRED_COLUMNS.items():
-            if not _has_table(conn, table):
-                problems.append('缺表 %s' % table)
-                continue
-            existing = set(_column_names(conn, table))
-            missing = [c for c in columns if c not in existing]
-            if missing:
-                problems.append('%s 缺列: %s' % (table, ', '.join(missing)))
-            indexes = set(_index_names(conn, table))
-            missing_indexes = [name for name in REQUIRED_INDEXES.get(table, ())
-                               if name not in indexes]
-            if missing_indexes:
-                problems.append('%s 缺索引: %s'
-                                % (table, ', '.join(missing_indexes)))
-        if _has_table(conn, ENUM_TYPE_TABLE):
-            for enum_type_id, _, _, values in NEW_ENUMS:
-                codes = {row[0] for row in conn.execute(
-                    'SELECT code FROM %s WHERE enum_type_id=?' % ENUM_VALUE_TABLE,
-                    (enum_type_id,)).fetchall()}
-                expected = {value[0] for value in values}
-                if codes != expected:
-                    problems.append('枚举 %s 值集漂移' % enum_type_id)
-        if _has_table(conn, PERMISSION_TABLE):
-            for code, _, _ in PERMISSION_SEED:
-                if not conn.execute('SELECT 1 FROM %s WHERE code=?'
-                                    % PERMISSION_TABLE, (code,)).fetchone():
-                    problems.append('缺权限码: %s' % code)
-        if problems:
-            print('[v568 verify] FAIL: ' + '；'.join(problems))
-            return False
-        print('[v568 verify] OK: 4 张表 / 8 个枚举 / 3 个权限码')
-        return True
+        return verify_conn(conn)
     finally:
         conn.close()
 
 
-def rollback(db_path):
-    path = Path(db_path)
-    if not path.exists():
-        print('[v568 rollback] DB 不存在: %s' % path)
-        return False
-    conn = sqlite3.connect(str(path), timeout=60)
+def rollback_conn(conn):
+    conn.execute('BEGIN IMMEDIATE')
     try:
-        conn.execute('BEGIN IMMEDIATE')
         for table in (TABLE_DISCOUNT, TABLE_PAYMENT, TABLE_LINE, TABLE_TXN):
             conn.execute('DROP TABLE IF EXISTS %s' % table)
         if _has_table(conn, ENUM_VALUE_TABLE):
@@ -519,5 +518,15 @@ def rollback(db_path):
     except Exception:
         conn.rollback()
         raise
+
+
+def rollback(db_path):
+    path = Path(db_path)
+    if not path.exists():
+        print('[v568 rollback] DB 不存在: %s' % path)
+        return False
+    conn = sqlite3.connect(str(path), timeout=60)
+    try:
+        return rollback_conn(conn)
     finally:
         conn.close()

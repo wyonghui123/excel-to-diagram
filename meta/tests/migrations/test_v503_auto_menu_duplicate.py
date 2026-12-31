@@ -1,16 +1,17 @@
 # -*- coding: utf-8 -*-
+# ALLOW_SQLITE_SYNTAX: 迁移测试夹具经 new_compat_conn 翻译（AUTOINCREMENT 由兼容层改写为 PG IDENTITY），
+# 兼容层翻译 sqlite_master/PRAGMA，双后端（SQLite/PG）均已验证。
 # ALLOW_RAW_SQL: 迁移测试在 tmp_path 临时库建 menus/menu_permissions 最小表并插入
 # 自动菜单与手工入口种子行，用文件自身声明豁免 raw-SQL 守卫。
 """v503：回收与手工入口重复的自动菜单。"""
 
-import sqlite3
+import pytest
 
 from meta.migrations import v503__auto_menu_duplicate_cleanup as v503
+from meta.tests import test_db_support as _tds
 
 
-def _make_db(tmp_path, keeper_active=True):
-    db_path = tmp_path / 'meta.db'
-    conn = sqlite3.connect(str(db_path))
+def _seed(conn, keeper_active=True):
     conn.execute(
         "CREATE TABLE menus (id INTEGER PRIMARY KEY AUTOINCREMENT, "
         "menu_code TEXT UNIQUE, menu_name TEXT, parent_menu TEXT, "
@@ -33,59 +34,68 @@ def _make_db(tmp_path, keeper_active=True):
         "is_active, auto_generated) VALUES (?, '手工入口', 'sales', 10, ?, 0)",
         (keeper, 1 if keeper_active else 0))
     conn.commit()
-    conn.close()
-    return db_path
 
 
-def _active(db_path, table, code):
-    conn = sqlite3.connect(str(db_path))
-    try:
-        row = conn.execute(
-            'SELECT is_active FROM %s WHERE menu_code=?' % table, (code,)).fetchone()
-    finally:
-        conn.close()
+def _new_conn(tmp_path, name='meta.db', keeper_active=True):
+    conn = _tds.new_compat_conn(name, tmp_path=tmp_path)
+    _seed(conn, keeper_active=keeper_active)
+    return conn
+
+
+@pytest.fixture
+def conn(tmp_path):
+    c = _new_conn(tmp_path)
+    yield c
+    c.close()
+
+
+def _active(conn, table, code):
+    row = conn.execute(
+        'SELECT is_active FROM %s WHERE menu_code=?' % table, (code,)).fetchone()
     return None if row is None else row[0]
 
 
-def test_migrate_retires_only_duplicate(tmp_path):
-    db_path = _make_db(tmp_path)
-    assert v503.migrate(str(db_path)) is True
-    assert v503.verify(str(db_path)) is True
+def test_migrate_retires_only_duplicate(conn):
+    assert v503.migrate_conn(conn) is True
+    assert v503.verify_conn(conn) is True
     old_code, keeper = v503.RETIREMENTS[0]
-    assert _active(db_path, 'menus', old_code) == 0
-    assert _active(db_path, 'menu_permissions', old_code) == 0
-    assert _active(db_path, 'menus', keeper) == 1
+    assert _active(conn, 'menus', old_code) == 0
+    assert _active(conn, 'menu_permissions', old_code) == 0
+    assert _active(conn, 'menus', keeper) == 1
 
 
 def test_migrate_keeps_auto_menu_when_keeper_missing(tmp_path):
     """收纳入口不可用时不得回收（否则功能不可达）。"""
-    db_path = _make_db(tmp_path, keeper_active=False)
-    assert v503.migrate(str(db_path)) is True
-    assert v503.verify(str(db_path)) is True
-    assert _active(db_path, 'menus', v503.RETIREMENTS[0][0]) == 1
+    c = _new_conn(tmp_path, keeper_active=False)
+    try:
+        assert v503.migrate_conn(c) is True
+        assert v503.verify_conn(c) is True
+        assert _active(c, 'menus', v503.RETIREMENTS[0][0]) == 1
+    finally:
+        c.close()
 
 
-def test_migrate_idempotent(tmp_path):
-    db_path = _make_db(tmp_path)
-    assert v503.migrate(str(db_path)) is True
-    assert v503.migrate(str(db_path)) is True
-    assert v503.verify(str(db_path)) is True
+def test_migrate_idempotent(conn):
+    assert v503.migrate_conn(conn) is True
+    assert v503.migrate_conn(conn) is True
+    assert v503.verify_conn(conn) is True
 
 
-def test_downgrade_restores(tmp_path):
-    db_path = _make_db(tmp_path)
-    assert v503.migrate(str(db_path)) is True
-    assert v503.downgrade(str(db_path)) is True
+def test_downgrade_restores(conn):
+    assert v503.migrate_conn(conn) is True
+    assert v503.downgrade_conn(conn) is True
     old_code = v503.RETIREMENTS[0][0]
-    assert _active(db_path, 'menus', old_code) == 1
-    assert _active(db_path, 'menu_permissions', old_code) == 1
+    assert _active(conn, 'menus', old_code) == 1
+    assert _active(conn, 'menu_permissions', old_code) == 1
 
 
 def test_migrate_skips_without_menus_table(tmp_path):
-    db_path = tmp_path / 'empty.db'
-    sqlite3.connect(str(db_path)).close()
-    assert v503.migrate(str(db_path)) is True
-    assert v503.verify(str(db_path)) is True
+    c = _tds.new_compat_conn('empty.db', tmp_path=tmp_path)
+    try:
+        assert v503.migrate_conn(c) is True
+        assert v503.verify_conn(c) is True
+    finally:
+        c.close()
 
 
 # --- P2 PG 兼容（批 67）: 会话级种子克隆 PG 数据源 + 默认租户上下文 ---

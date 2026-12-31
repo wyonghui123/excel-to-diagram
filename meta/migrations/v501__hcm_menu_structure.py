@@ -259,20 +259,17 @@ def _seed_permissions(conn, payloads):
     return created
 
 
-def migrate(db_path, skip_backup=False):
-    # skip_backup: MigrationRunner 已统一备份，迁移内部不再重复备份
-    path = Path(db_path)
-    conn = sqlite3.connect(str(path), timeout=30)
-    try:
-        print('[v501] 开始: HCM 菜单结构（人事管理 / 考勤与假勤）')
-        if not _has_table(conn, MENUS_TABLE):
-            print('[v501] [SKIP] menus 表不存在')
-            return True
-        if not _has_table(conn, MENU_PERMISSIONS_TABLE):
-            print('[v501] [SKIP] menu_permissions 表不存在')
-            return True
+def migrate_conn(conn):
+    print('[v501] 开始: HCM 菜单结构（人事管理 / 考勤与假勤）')
+    if not _has_table(conn, MENUS_TABLE):
+        print('[v501] [SKIP] menus 表不存在')
+        return True
+    if not _has_table(conn, MENU_PERMISSIONS_TABLE):
+        print('[v501] [SKIP] menu_permissions 表不存在')
+        return True
 
-        conn.execute('BEGIN')
+    conn.execute('BEGIN')
+    try:
         payloads = [_object_menu_payload(item) for item in HR_CORE_MENUS]
         payloads += [_object_menu_payload(item) for item in TIME_ATTENDANCE_MENUS]
         payloads.append(SELF_SERVICE_MENU)
@@ -304,11 +301,71 @@ def migrate(db_path, skip_backup=False):
     except Exception:
         conn.rollback()
         raise
+
+
+def migrate(db_path, skip_backup=False):
+    # skip_backup: MigrationRunner 已统一备份，迁移内部不再重复备份
+    path = Path(db_path)
+    conn = sqlite3.connect(str(path), timeout=30)
+    try:
+        return migrate_conn(conn)
     finally:
         conn.close()
 
 
 upgrade = migrate
+
+
+def verify_conn(conn) -> bool:
+    rows = {row[0]: row[1:] for row in conn.execute(
+        'SELECT menu_code, parent_menu, is_active, show_in_sidebar '
+        'FROM menus WHERE menu_code IN (%s)' %
+        ', '.join('?' for _ in OWNED_MENU_CODES), OWNED_MENU_CODES)}
+    missing = [code for code in OWNED_MENU_CODES if code not in rows]
+    if missing:
+        print('[v501 verify] FAIL: 缺失菜单 %d 条: %s'
+              % (len(missing), ', '.join(missing)))
+        return False
+
+    expected = {
+        code: _group_for(code, *(
+            (payload['primary_object_type'], json.loads(payload['object_types'] or '[]'))
+            if payload['page_type'] == 'object_list' else ('', None)))
+        for code, payload in _payload_index().items()
+    }
+    wrong = [code for code in GROUP_CODES if code not in rows]
+    for code, (parent, active, in_sidebar) in rows.items():
+        if code in GROUP_CODES:
+            if not active or not in_sidebar:
+                wrong.append('%s(分组未激活/不可见)' % code)
+            continue
+        if not active:
+            wrong.append('%s(未激活)' % code)
+        if parent != expected[code]:
+            wrong.append('%s(归位 %s != %s)' % (code, parent, expected[code]))
+    if wrong:
+        print('[v501 verify] FAIL: %s' % ', '.join(wrong))
+        return False
+
+    # 分组容器由 menus 表直接渲染（menu_permission_api.get_visible_menu_tree
+    # 查 menus 里 show_in_sidebar=1 的行），不写 menu_permissions 行
+    perm_expected = set(code for code in OWNED_MENU_CODES
+                        if code not in GROUP_CODES)
+    perm_rows = {row[0] for row in conn.execute(
+        'SELECT menu_code FROM menu_permissions WHERE menu_code IN (%s)'
+        % ', '.join('?' for _ in perm_expected), tuple(perm_expected))}
+    if perm_rows != perm_expected:
+        print('[v501 verify] FAIL: menu_permissions 缺失 %s'
+              % sorted(perm_expected - perm_rows))
+        return False
+
+    revoked = {row[0] for row in conn.execute(
+        'SELECT menu_code FROM menus WHERE is_active=1 AND menu_code IN (%s)'
+        % ', '.join('?' for _ in DEACTIVATED_MENUS), DEACTIVATED_MENUS)}
+    if revoked:
+        print('[v501 verify] FAIL: 应下线仍激活: %s' % sorted(revoked))
+        return False
+    return True
 
 
 def verify(db_path) -> bool:
@@ -318,55 +375,7 @@ def verify(db_path) -> bool:
         return False
     conn = sqlite3.connect(str(path), timeout=10)
     try:
-        rows = {row[0]: row[1:] for row in conn.execute(
-            'SELECT menu_code, parent_menu, is_active, show_in_sidebar '
-            'FROM menus WHERE menu_code IN (%s)' %
-            ', '.join('?' for _ in OWNED_MENU_CODES), OWNED_MENU_CODES)}
-        missing = [code for code in OWNED_MENU_CODES if code not in rows]
-        if missing:
-            print('[v501 verify] FAIL: 缺失菜单 %d 条: %s'
-                  % (len(missing), ', '.join(missing)))
-            return False
-
-        expected = {
-            code: _group_for(code, *(
-                (payload['primary_object_type'], json.loads(payload['object_types'] or '[]'))
-                if payload['page_type'] == 'object_list' else ('', None)))
-            for code, payload in _payload_index().items()
-        }
-        wrong = [code for code in GROUP_CODES if code not in rows]
-        for code, (parent, active, in_sidebar) in rows.items():
-            if code in GROUP_CODES:
-                if not active or not in_sidebar:
-                    wrong.append('%s(分组未激活/不可见)' % code)
-                continue
-            if not active:
-                wrong.append('%s(未激活)' % code)
-            if parent != expected[code]:
-                wrong.append('%s(归位 %s != %s)' % (code, parent, expected[code]))
-        if wrong:
-            print('[v501 verify] FAIL: %s' % ', '.join(wrong))
-            return False
-
-        # 分组容器由 menus 表直接渲染（menu_permission_api.get_visible_menu_tree
-        # 查 menus 里 show_in_sidebar=1 的行），不写 menu_permissions 行
-        perm_expected = set(code for code in OWNED_MENU_CODES
-                            if code not in GROUP_CODES)
-        perm_rows = {row[0] for row in conn.execute(
-            'SELECT menu_code FROM menu_permissions WHERE menu_code IN (%s)'
-            % ', '.join('?' for _ in perm_expected), tuple(perm_expected))}
-        if perm_rows != perm_expected:
-            print('[v501 verify] FAIL: menu_permissions 缺失 %s'
-                  % sorted(perm_expected - perm_rows))
-            return False
-
-        revoked = {row[0] for row in conn.execute(
-            'SELECT menu_code FROM menus WHERE is_active=1 AND menu_code IN (%s)'
-            % ', '.join('?' for _ in DEACTIVATED_MENUS), DEACTIVATED_MENUS)}
-        if revoked:
-            print('[v501 verify] FAIL: 应下线仍激活: %s' % sorted(revoked))
-            return False
-        return True
+        return verify_conn(conn)
     finally:
         conn.close()
 
@@ -378,11 +387,9 @@ def _payload_index():
     return {payload['menu_code']: payload for payload in payloads}
 
 
-def downgrade(db_path):
-    path = Path(db_path)
-    conn = sqlite3.connect(str(path), timeout=30)
+def downgrade_conn(conn):
+    conn.execute('BEGIN')
     try:
-        conn.execute('BEGIN')
         for code in OWNED_MENU_CODES:
             conn.execute('UPDATE menus SET is_active=0 WHERE menu_code=?', (code,))
             conn.execute(
@@ -396,5 +403,12 @@ def downgrade(db_path):
     except Exception:
         conn.rollback()
         raise
+
+
+def downgrade(db_path):
+    path = Path(db_path)
+    conn = sqlite3.connect(str(path), timeout=30)
+    try:
+        return downgrade_conn(conn)
     finally:
         conn.close()
