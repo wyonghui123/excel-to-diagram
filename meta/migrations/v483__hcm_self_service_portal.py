@@ -90,17 +90,11 @@ def _seed_catalog(conn: sqlite3.Connection) -> int:
     return inserted
 
 
-def migrate(db_path: Path, skip_backup: bool = False) -> bool:
-    db_path = Path(db_path)
-    if not db_path.exists():
-        print('[v483] DB 不存在: %s' % db_path)
-        return False
-    conn = sqlite3.connect(str(db_path), timeout=60)
+def migrate_conn(conn) -> bool:
     try:
         print('[v483] 开始: HCM 员工自助目录 seed')
         if not _table_exists(conn, CATALOG_TABLE):
             raise RuntimeError('缺少表 %s（请先应用 schema 生成物）' % CATALOG_TABLE)
-        conn.execute('BEGIN IMMEDIATE')
         _seed_catalog(conn)
         conn.commit()
         print('[v483] 迁移提交完成')
@@ -109,8 +103,37 @@ def migrate(db_path: Path, skip_backup: bool = False) -> bool:
         conn.rollback()
         print('[v483] 失败: %s' % exc)
         raise
+
+
+def migrate(db_path: Path, skip_backup: bool = False) -> bool:
+    db_path = Path(db_path)
+    if not db_path.exists():
+        print('[v483] DB 不存在: %s' % db_path)
+        return False
+    conn = sqlite3.connect(str(db_path), timeout=60)
+    try:
+        return migrate_conn(conn)
     finally:
         conn.close()
+
+
+def verify_conn(conn) -> bool:
+    if not _table_exists(conn, CATALOG_TABLE):
+        print('[v483 verify] FAIL: 缺少表 %s' % CATALOG_TABLE)
+        return False
+    codes = [row[0] for row in CATALOG_SEEDS]
+    placeholders = ', '.join('?' * len(codes))
+    rows = conn.execute(
+        'SELECT code FROM service_catalog_items WHERE tenant_id = ? '
+        'AND code IN ({0})'.format(placeholders),
+        [DEFAULT_TENANT_ID] + codes).fetchall()
+    found = {row[0] for row in rows}
+    missing = set(codes) - found
+    if missing:
+        print('[v483 verify] FAIL: 缺目录项 %s' % sorted(missing))
+        return False
+    print('[v483 verify] OK: 3 条目录项就位')
+    return True
 
 
 def verify(db_path: Path) -> bool:
@@ -120,33 +143,13 @@ def verify(db_path: Path) -> bool:
         return False
     conn = sqlite3.connect(str(db_path), timeout=10)
     try:
-        if not _table_exists(conn, CATALOG_TABLE):
-            print('[v483 verify] FAIL: 缺少表 %s' % CATALOG_TABLE)
-            return False
-        codes = [row[0] for row in CATALOG_SEEDS]
-        placeholders = ', '.join('?' * len(codes))
-        rows = conn.execute(
-            'SELECT code FROM service_catalog_items WHERE tenant_id = ? '
-            'AND code IN ({0})'.format(placeholders),
-            [DEFAULT_TENANT_ID] + codes).fetchall()
-        found = {row[0] for row in rows}
-        missing = set(codes) - found
-        if missing:
-            print('[v483 verify] FAIL: 缺目录项 %s' % sorted(missing))
-            return False
-        print('[v483 verify] OK: 3 条目录项就位')
-        return True
+        return verify_conn(conn)
     finally:
         conn.close()
 
 
-def rollback(db_path: Path) -> bool:
+def rollback_conn(conn) -> bool:
     """按 code 回收 3 条目录项；历史请求（service_requests）保留。"""
-    db_path = Path(db_path)
-    if not db_path.exists():
-        print('[v483 rollback] FAIL: DB 不存在')
-        return False
-    conn = sqlite3.connect(str(db_path), timeout=10)
     try:
         if not _table_exists(conn, CATALOG_TABLE):
             print('[v483 rollback] SKIP: 缺表 %s' % CATALOG_TABLE)
@@ -164,6 +167,16 @@ def rollback(db_path: Path) -> bool:
         conn.rollback()
         print('[v483 rollback] 失败: %s' % exc)
         return False
+
+
+def rollback(db_path: Path) -> bool:
+    db_path = Path(db_path)
+    if not db_path.exists():
+        print('[v483 rollback] FAIL: DB 不存在')
+        return False
+    conn = sqlite3.connect(str(db_path), timeout=10)
+    try:
+        return rollback_conn(conn)
     finally:
         conn.close()
 

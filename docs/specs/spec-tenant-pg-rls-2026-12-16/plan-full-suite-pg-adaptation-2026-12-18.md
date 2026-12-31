@@ -2342,3 +2342,10 @@
   - 迁移侧：`v213` / `v126` / `v175` / `v176` / `v177` / `v178` / `v183` 各抽 `migrate_conn` / `verify_conn` / `rollback_conn`，`v659` / `v660` 补抽 `rollback_conn`，path 入口保留存在性检查/连接管理薄包装；v126 查询改 `HAVING COUNT(*) > 1`、verify 兼容 PG 默认值 `'active'::text` 强转。
   - 兼容层/服务侧：`test_db_support` 的 `schema_has_table/schema_table_columns/schema_index_names/schema_table_sql` 在 SQLite compat 连接下改走 `sqlite_master`/`PRAGMA` 分支；`org_party_mirror_service._function_codes` 对租户豁免表 `org_functions` 改 `self.ds.execute` 直连（避免 PG 严格租户守卫误报）；镜像服务测试补 `tenant_scope(1)`。
 - **验证**：SQLite 4 文件 53P（10.59s）；PG 4 文件 53P（30.69s，0F）；`gen_backend_manifests.py --check` pg / sqlite 均 OK；`lint_tests.py --changed HEAD --fail-on medium --sqlite-patterns` high=0/medium=0/low=4。
+
+### P2 批 166 批次记录（2026-12-31，自助服务目录/零售门店收货/重复自动菜单/考勤枚举/请假原因字典迁移批量回收 24 条）
+
+- **回收范围（5 文件 24 条用例级登记，`SQLITE_ONLY_TESTS` 1087 → 1063；实际 24 个测试）**：`test_self_service_seed.py` 7 / `test_v565_store_inventory_works.py` 5 / `test_v504_auto_menu_duplicate_p2.py` 4 / `test_v498_hcm_attendance_request_enums.py` 4 / `test_v533_hcm_absence_reason_dictionary.py` 4。
+  - 迁移侧：`v483` / `v498` / `v533` / `v504` 各抽 `migrate_conn` / `verify_conn` / `rollback_conn`（`v504` 对应 `downgrade_conn`），`v565` 已有 `migrate_conn` 并补抽 `verify_conn` / `rollback_conn`，path 入口保留存在性检查/连接管理薄包装。
+  - 测试侧：统一改 `new_compat_conn` 用例级隔离库并直连验证，移除慢速 `_p2_bind_pg_seed_session` 夹具；`v565` 最小库补 `locations` / `employees` / `tasks` 依赖桩表，满足 PG 外键建表约束。
+- **验证**：SQLite 5 文件 24P（9.70s）；PG 5 文件 24P（26.17s，0F）；`gen_backend_manifests.py --check` pg / sqlite 均 OK；`lint_tests.py --changed HEAD --fail-on medium --sqlite-patterns` high=0/medium=0/low=1。

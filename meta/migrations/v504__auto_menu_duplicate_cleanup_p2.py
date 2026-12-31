@@ -81,16 +81,13 @@ def _reachable(conn, code):
     return True
 
 
-def migrate(db_path, skip_backup=False):
-    # skip_backup: MigrationRunner 已统一备份
-    conn = sqlite3.connect(str(db_path), timeout=30)
+def migrate_conn(conn):
     try:
         print('[v504] 开始: 回收第二批重复自动菜单')
         if not _has_table(conn, MENUS_TABLE):
             print('[v504] [SKIP] menus 表不存在')
             return True
 
-        conn.execute('BEGIN')
         retired, skipped = [], []
         for old_code, keeper in RETIREMENTS:
             if not _reachable(conn, keeper):
@@ -114,39 +111,49 @@ def migrate(db_path, skip_backup=False):
     except Exception:
         conn.rollback()
         raise
+
+
+def migrate(db_path, skip_backup=False):
+    # skip_backup: MigrationRunner 已统一备份
+    conn = sqlite3.connect(str(db_path), timeout=30)
+    try:
+        return migrate_conn(conn)
     finally:
         conn.close()
+
+
+def verify_conn(conn):
+    if not _has_table(conn, MENUS_TABLE):
+        print('[v504 verify] [SKIP] menus 表不存在')
+        return True
+    bad = []
+    for old_code, keeper in RETIREMENTS:
+        if not _reachable(conn, keeper):
+            continue
+        if _active(conn, old_code) == 1:
+            bad.append(old_code)
+        if _has_table(conn, MENU_PERMISSIONS_TABLE):
+            row = conn.execute(
+                'SELECT is_active FROM menu_permissions WHERE menu_code=?',
+                (old_code,)).fetchone()
+            if row and row[0] != 0:
+                bad.append(old_code + '(perm)')
+    if bad:
+        print('[v504 verify] FAIL: 仍活跃 %s' % ', '.join(bad))
+        return False
+    print('[v504 verify] OK: 第二批重复入口均已回收')
+    return True
 
 
 def verify(db_path):
     conn = sqlite3.connect(str(db_path), timeout=30)
     try:
-        if not _has_table(conn, MENUS_TABLE):
-            print('[v504 verify] [SKIP] menus 表不存在')
-            return True
-        bad = []
-        for old_code, keeper in RETIREMENTS:
-            if not _reachable(conn, keeper):
-                continue
-            if _active(conn, old_code) == 1:
-                bad.append(old_code)
-            if _has_table(conn, MENU_PERMISSIONS_TABLE):
-                row = conn.execute(
-                    'SELECT is_active FROM menu_permissions WHERE menu_code=?',
-                    (old_code,)).fetchone()
-                if row and row[0] != 0:
-                    bad.append(old_code + '(perm)')
-        if bad:
-            print('[v504 verify] FAIL: 仍活跃 %s' % ', '.join(bad))
-            return False
-        print('[v504 verify] OK: 第二批重复入口均已回收')
-        return True
+        return verify_conn(conn)
     finally:
         conn.close()
 
 
-def downgrade(db_path):
-    conn = sqlite3.connect(str(db_path), timeout=30)
+def downgrade_conn(conn):
     try:
         print('[v504] 回滚: 恢复被回收的自动菜单')
         for old_code, _keeper in RETIREMENTS:
@@ -160,6 +167,12 @@ def downgrade(db_path):
     except Exception:
         conn.rollback()
         raise
+
+
+def downgrade(db_path):
+    conn = sqlite3.connect(str(db_path), timeout=30)
+    try:
+        return downgrade_conn(conn)
     finally:
         conn.close()
 

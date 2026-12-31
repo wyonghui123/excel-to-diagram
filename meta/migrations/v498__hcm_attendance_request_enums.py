@@ -77,6 +77,18 @@ def _do_enums(conn):
             print('    + INSERT enum_value %s.%s' % (enum_type_id, code))
 
 
+def migrate_conn(conn):
+    try:
+        print('[v498] 开始: 考勤补签 / 申诉枚举注册')
+        _do_enums(conn)
+        conn.commit()
+        print('[v498] 迁移提交完成')
+        return True
+    except Exception:
+        conn.rollback()
+        raise
+
+
 def migrate(db_path, skip_backup=False):
     # skip_backup: MigrationRunner 已统一备份，迁移内部不再重复备份
     path = Path(db_path)
@@ -85,20 +97,35 @@ def migrate(db_path, skip_backup=False):
         return False
     conn = sqlite3.connect(str(path), timeout=60)
     try:
-        print('[v498] 开始: 考勤补签 / 申诉枚举注册')
-        conn.execute('BEGIN IMMEDIATE')
-        _do_enums(conn)
-        conn.commit()
-        print('[v498] 迁移提交完成')
-        return True
-    except Exception:
-        conn.rollback()
-        raise
+        return migrate_conn(conn)
     finally:
         conn.close()
 
 
 upgrade = migrate
+
+
+def verify_conn(conn) -> bool:
+    if not (_table_exists(conn, 'enum_types') and _table_exists(conn, 'enum_values')):
+        print('[v498 verify] FAIL: enum_types / enum_values 不存在')
+        return False
+    ok = True
+    for enum_type_id, _, values in ENUMS:
+        if not conn.execute(
+                'SELECT 1 FROM enum_types WHERE id=?', (enum_type_id,)).fetchone():
+            print('[v498 verify] FAIL: 缺枚举类型 %s' % enum_type_id)
+            ok = False
+            continue
+        codes = {row[0] for row in conn.execute(
+            'SELECT code FROM enum_values WHERE enum_type_id=?', (enum_type_id,))}
+        missing = [code for code, _, _ in values if code not in codes]
+        if missing:
+            print('[v498 verify] FAIL: %s 缺值 %s'
+                  % (enum_type_id, ', '.join(missing)))
+            ok = False
+    if ok:
+        print('[v498 verify] PASS')
+    return ok
 
 
 def verify(db_path) -> bool:
@@ -108,38 +135,13 @@ def verify(db_path) -> bool:
         return False
     conn = sqlite3.connect(str(path), timeout=10)
     try:
-        if not (_table_exists(conn, 'enum_types') and _table_exists(conn, 'enum_values')):
-            print('[v498 verify] FAIL: enum_types / enum_values 不存在')
-            return False
-        ok = True
-        for enum_type_id, _, values in ENUMS:
-            if not conn.execute(
-                    'SELECT 1 FROM enum_types WHERE id=?', (enum_type_id,)).fetchone():
-                print('[v498 verify] FAIL: 缺枚举类型 %s' % enum_type_id)
-                ok = False
-                continue
-            codes = {row[0] for row in conn.execute(
-                'SELECT code FROM enum_values WHERE enum_type_id=?', (enum_type_id,))}
-            missing = [code for code, _, _ in values if code not in codes]
-            if missing:
-                print('[v498 verify] FAIL: %s 缺值 %s'
-                      % (enum_type_id, ', '.join(missing)))
-                ok = False
-        if ok:
-            print('[v498 verify] PASS')
-        return ok
+        return verify_conn(conn)
     finally:
         conn.close()
 
 
-def rollback(db_path, skip_backup=False):
-    path = Path(db_path)
-    if not path.exists():
-        print('[v498 rollback] DB 不存在: %s' % path)
-        return False
-    conn = sqlite3.connect(str(path), timeout=30)
+def rollback_conn(conn):
     try:
-        conn.execute('BEGIN IMMEDIATE')
         if _table_exists(conn, 'enum_types') and _table_exists(conn, 'enum_values'):
             placeholders = ','.join('?' for _ in ENUM_TYPE_IDS)
             conn.execute('DELETE FROM enum_values WHERE enum_type_id IN (%s)' % placeholders,
@@ -153,6 +155,16 @@ def rollback(db_path, skip_backup=False):
     except Exception:
         conn.rollback()
         raise
+
+
+def rollback(db_path, skip_backup=False):
+    path = Path(db_path)
+    if not path.exists():
+        print('[v498 rollback] DB 不存在: %s' % path)
+        return False
+    conn = sqlite3.connect(str(path), timeout=30)
+    try:
+        return rollback_conn(conn)
     finally:
         conn.close()
 

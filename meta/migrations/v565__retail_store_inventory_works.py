@@ -275,68 +275,66 @@ def migrate(db_path, skip_backup=False):
         conn.close()
 
 
+def verify_conn(conn):
+    if not _has_table(conn, TABLE_NOTE):
+        print('[v565 verify] [SKIP] %s 不存在（快照库走 schema 建表）' % TABLE_NOTE)
+        return True
+    problems = []
+    columns = set(_column_names(conn, TABLE_NOTE))
+    missing = [c for c in REQUIRED_COLUMNS if c not in columns]
+    if missing:
+        problems.append('%s 缺列: %s' % (TABLE_NOTE, ', '.join(missing)))
+    indexes = set(_index_names(conn, TABLE_NOTE))
+    miss_idx = [i for i in REQUIRED_INDEXES if i not in indexes]
+    if miss_idx:
+        problems.append('%s 缺索引: %s' % (TABLE_NOTE, ', '.join(miss_idx)))
+    if _has_table(conn, TABLE_TRANSFER):
+        transfer_columns = set(_column_names(conn, TABLE_TRANSFER))
+        missing = [c for c in REQUIRED_TRANSFER_COLUMNS
+                   if c not in transfer_columns]
+        if missing:
+            problems.append('%s 缺列: %s'
+                            % (TABLE_TRANSFER, ', '.join(missing)))
+    if _has_table(conn, PERMISSION_TABLE):
+        for code, _, _ in PERMISSION_SEED:
+            if not conn.execute('SELECT 1 FROM %s WHERE code=?'
+                                % PERMISSION_TABLE, (code,)).fetchone():
+                problems.append('缺权限码: %s' % code)
+    if _has_table(conn, PARAM_TABLE):
+        for code, _, _, _, _, _ in PARAMS:
+            if not conn.execute(
+                    'SELECT 1 FROM %s WHERE code=?' % PARAM_TABLE,
+                    (code,)).fetchone():
+                problems.append('缺控制参数: %s' % code)
+    if _has_table(conn, ENUM_TYPE_TABLE):
+        for enum_type_id, _, _, values in NEW_ENUMS:
+            codes = {row[0] for row in conn.execute(
+                'SELECT code FROM %s WHERE enum_type_id=?'
+                % ENUM_VALUE_TABLE, (enum_type_id,)).fetchall()}
+            miss = [v[0] for v in values if v[0] not in codes]
+            if miss:
+                problems.append('枚举 %s 缺值: %s'
+                                % (enum_type_id, ', '.join(miss)))
+    if problems:
+        print('[v565 verify] FAIL: ' + '；'.join(problems))
+        return False
+    print('[v565 verify] OK: store_receipt_notes / 扩列 / 权限 / 参数')
+    return True
+
+
 def verify(db_path):
     path = Path(db_path)
     if not path.exists():
         return False
     conn = sqlite3.connect(str(path), timeout=60)
     try:
-        if not _has_table(conn, TABLE_NOTE):
-            print('[v565 verify] [SKIP] %s 不存在（快照库走 schema 建表）' % TABLE_NOTE)
-            return True
-        problems = []
-        columns = set(_column_names(conn, TABLE_NOTE))
-        missing = [c for c in REQUIRED_COLUMNS if c not in columns]
-        if missing:
-            problems.append('%s 缺列: %s' % (TABLE_NOTE, ', '.join(missing)))
-        indexes = set(_index_names(conn, TABLE_NOTE))
-        miss_idx = [i for i in REQUIRED_INDEXES if i not in indexes]
-        if miss_idx:
-            problems.append('%s 缺索引: %s' % (TABLE_NOTE, ', '.join(miss_idx)))
-        if _has_table(conn, TABLE_TRANSFER):
-            transfer_columns = set(_column_names(conn, TABLE_TRANSFER))
-            missing = [c for c in REQUIRED_TRANSFER_COLUMNS
-                       if c not in transfer_columns]
-            if missing:
-                problems.append('%s 缺列: %s'
-                                % (TABLE_TRANSFER, ', '.join(missing)))
-        if _has_table(conn, PERMISSION_TABLE):
-            for code, _, _ in PERMISSION_SEED:
-                if not conn.execute('SELECT 1 FROM %s WHERE code=?'
-                                    % PERMISSION_TABLE, (code,)).fetchone():
-                    problems.append('缺权限码: %s' % code)
-        if _has_table(conn, PARAM_TABLE):
-            for code, _, _, _, _, _ in PARAMS:
-                if not conn.execute(
-                        'SELECT 1 FROM %s WHERE code=?' % PARAM_TABLE,
-                        (code,)).fetchone():
-                    problems.append('缺控制参数: %s' % code)
-        if _has_table(conn, ENUM_TYPE_TABLE):
-            for enum_type_id, _, _, values in NEW_ENUMS:
-                codes = {row[0] for row in conn.execute(
-                    'SELECT code FROM %s WHERE enum_type_id=?'
-                    % ENUM_VALUE_TABLE, (enum_type_id,)).fetchall()}
-                miss = [v[0] for v in values if v[0] not in codes]
-                if miss:
-                    problems.append('枚举 %s 缺值: %s'
-                                    % (enum_type_id, ', '.join(miss)))
-        if problems:
-            print('[v565 verify] FAIL: ' + '；'.join(problems))
-            return False
-        print('[v565 verify] OK: store_receipt_notes / 扩列 / 权限 / 参数')
-        return True
+        return verify_conn(conn)
     finally:
         conn.close()
 
 
-def rollback(db_path):
-    path = Path(db_path)
-    if not path.exists():
-        print('[v565 rollback] DB 不存在: %s' % path)
-        return False
-    conn = sqlite3.connect(str(path), timeout=60)
+def rollback_conn(conn):
     try:
-        conn.execute('BEGIN IMMEDIATE')
         conn.execute('DROP TABLE IF EXISTS %s' % TABLE_NOTE)
         if _has_table(conn, ENUM_VALUE_TABLE):
             for enum_type_id, _, _, _ in NEW_ENUMS:
@@ -395,6 +393,16 @@ def rollback(db_path):
     except Exception:
         conn.rollback()
         raise
+
+
+def rollback(db_path):
+    path = Path(db_path)
+    if not path.exists():
+        print('[v565 rollback] DB 不存在: %s' % path)
+        return False
+    conn = sqlite3.connect(str(path), timeout=60)
+    try:
+        return rollback_conn(conn)
     finally:
         conn.close()
 

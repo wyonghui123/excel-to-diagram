@@ -90,16 +90,9 @@ def _column_names(conn, table):
         'PRAGMA table_info("{0}")'.format(table)).fetchall()]
 
 
-def migrate(db_path, skip_backup=False):
-    # skip_backup: MigrationRunner 已统一备份，迁移内部不再重复备份
-    path = Path(db_path)
-    if not path.exists():
-        print('[v533] DB 不存在: %s' % path)
-        return False
-    conn = sqlite3.connect(str(path), timeout=60)
+def migrate_conn(conn):
     try:
         print('[v533] 开始: 请假原因字典')
-        conn.execute('BEGIN IMMEDIATE')
         conn.execute(TABLE_SQL)
         if _has_table(conn, REQUEST_TABLE):
             if 'reason_id' in _column_names(conn, REQUEST_TABLE):
@@ -119,55 +112,64 @@ def migrate(db_path, skip_backup=False):
     except Exception:
         conn.rollback()
         raise
+
+
+def migrate(db_path, skip_backup=False):
+    # skip_backup: MigrationRunner 已统一备份，迁移内部不再重复备份
+    path = Path(db_path)
+    if not path.exists():
+        print('[v533] DB 不存在: %s' % path)
+        return False
+    conn = sqlite3.connect(str(path), timeout=60)
+    try:
+        return migrate_conn(conn)
     finally:
         conn.close()
 
 
-def verify(db_path):
+def verify_conn(conn):
     """校验表 / 列 / 索引落地（只读）。"""
+    if not _has_table(conn, TABLE):
+        print('[v533 verify] [SKIP] 表 %s 不存在（新库走快照建表）' % TABLE)
+        return True
+    problems = []
+    columns = set(_column_names(conn, TABLE))
+    for column in REQUIRED_COLUMNS:
+        if column not in columns:
+            problems.append('列 %s.%s 缺失' % (TABLE, column))
+    if _has_table(conn, REQUEST_TABLE):
+        if 'reason_id' not in set(_column_names(conn, REQUEST_TABLE)):
+            problems.append('列 %s.reason_id 缺失' % REQUEST_TABLE)
+        indexes = {row[1] for row in conn.execute(
+            'PRAGMA index_list("%s")' % REQUEST_TABLE).fetchall()}
+        if 'idx_absence_requests_reason' not in indexes:
+            problems.append('索引 idx_absence_requests_reason 缺失')
+    indexes = {row[1] for row in conn.execute(
+        'PRAGMA index_list("%s")' % TABLE).fetchall()}
+    for name in ('uq_absence_reasons_code', 'idx_absence_reasons_type'):
+        if name not in indexes:
+            problems.append('索引 %s 缺失' % name)
+    if problems:
+        print('[v533 verify] FAIL:\n  - ' + '\n  - '.join(problems))
+        return False
+    print('[v533 verify] OK')
+    return True
+
+
+def verify(db_path):
     path = Path(db_path)
     if not path.exists():
         print('[v533 verify] FAIL: DB 不存在')
         return False
     conn = sqlite3.connect(str(path), timeout=60)
     try:
-        if not _has_table(conn, TABLE):
-            print('[v533 verify] [SKIP] 表 %s 不存在（新库走快照建表）' % TABLE)
-            return True
-        problems = []
-        columns = set(_column_names(conn, TABLE))
-        for column in REQUIRED_COLUMNS:
-            if column not in columns:
-                problems.append('列 %s.%s 缺失' % (TABLE, column))
-        if _has_table(conn, REQUEST_TABLE):
-            if 'reason_id' not in set(_column_names(conn, REQUEST_TABLE)):
-                problems.append('列 %s.reason_id 缺失' % REQUEST_TABLE)
-            indexes = {row[1] for row in conn.execute(
-                'PRAGMA index_list("%s")' % REQUEST_TABLE).fetchall()}
-            if 'idx_absence_requests_reason' not in indexes:
-                problems.append('索引 idx_absence_requests_reason 缺失')
-        indexes = {row[1] for row in conn.execute(
-            'PRAGMA index_list("%s")' % TABLE).fetchall()}
-        for name in ('uq_absence_reasons_code', 'idx_absence_reasons_type'):
-            if name not in indexes:
-                problems.append('索引 %s 缺失' % name)
-        if problems:
-            print('[v533 verify] FAIL:\n  - ' + '\n  - '.join(problems))
-            return False
-        print('[v533 verify] OK')
-        return True
+        return verify_conn(conn)
     finally:
         conn.close()
 
 
-def rollback(db_path, skip_backup=False):
-    path = Path(db_path)
-    if not path.exists():
-        print('[v533 rollback] DB 不存在: %s' % path)
-        return False
-    conn = sqlite3.connect(str(path), timeout=60)
+def rollback_conn(conn):
     try:
-        conn.execute('BEGIN IMMEDIATE')
         if _has_table(conn, TABLE):
             conn.execute('DROP TABLE "%s"' % TABLE)
             print('  - DROP TABLE %s' % TABLE)
@@ -178,6 +180,16 @@ def rollback(db_path, skip_backup=False):
     except Exception:
         conn.rollback()
         raise
+
+
+def rollback(db_path, skip_backup=False):
+    path = Path(db_path)
+    if not path.exists():
+        print('[v533 rollback] DB 不存在: %s' % path)
+        return False
+    conn = sqlite3.connect(str(path), timeout=60)
+    try:
+        return rollback_conn(conn)
     finally:
         conn.close()
 
