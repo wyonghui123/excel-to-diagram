@@ -15,6 +15,11 @@ import sqlite3
 from pathlib import Path
 from typing import Dict, Tuple
 
+from meta.migrations._migration_schema import (
+    has_table as _ms_has_table,
+    table_columns as _ms_table_columns,
+)
+
 TABLES: Tuple[str, ...] = ('decision_definitions', 'decision_dependencies')
 
 TABLE_DDL: Dict[str, str] = {
@@ -85,6 +90,23 @@ def _connect(db_path):
     return sqlite3.connect(str(db_path), timeout=30)
 
 
+def _ddl_for(conn, ddl: str) -> str:
+    if getattr(conn, 'is_pg_shim', False):
+        return ddl.replace(
+            'INTEGER PRIMARY KEY AUTOINCREMENT', 'BIGSERIAL PRIMARY KEY')
+    return ddl
+
+
+def migrate_conn(conn) -> bool:
+    if not getattr(conn, 'is_pg_shim', False):
+        conn.execute('PRAGMA foreign_keys=OFF')
+    for table in TABLES:
+        conn.execute(_ddl_for(conn, TABLE_DDL[table]))
+    for sql in INDEX_SQLS:
+        conn.execute(sql)
+    return True
+
+
 def migrate(db_path, skip_backup: bool = False) -> bool:
     db_path = Path(db_path)
     if not db_path.exists():
@@ -92,11 +114,7 @@ def migrate(db_path, skip_backup: bool = False) -> bool:
         return False
     conn = _connect(db_path)
     try:
-        conn.execute('PRAGMA foreign_keys=OFF')
-        for table in TABLES:
-            conn.execute(TABLE_DDL[table])
-        for sql in INDEX_SQLS:
-            conn.execute(sql)
+        migrate_conn(conn)
         conn.commit()
         print('[v606] 完成: {0}'.format(', '.join(TABLES)))
         return True
@@ -107,6 +125,19 @@ def migrate(db_path, skip_backup: bool = False) -> bool:
         conn.close()
 
 
+def verify_conn(conn) -> bool:
+    for table in TABLES:
+        if not _ms_has_table(conn, table):
+            print('[v606 verify] FAIL: 缺表 {0}'.format(table))
+            return False
+        columns = list(_ms_table_columns(conn, table))
+        if 'tenant_id' not in columns:
+            print('[v606 verify] FAIL: {0} 缺 tenant_id'.format(table))
+            return False
+    print('[v606 verify] PASS')
+    return True
+
+
 def verify(db_path) -> bool:
     db_path = Path(db_path)
     if not db_path.exists():
@@ -114,23 +145,26 @@ def verify(db_path) -> bool:
         return False
     conn = _connect(db_path)
     try:
-        existing = {
-            row[0] for row in conn.execute(
-                "SELECT name FROM sqlite_master WHERE type='table'")
-        }
-        for table in TABLES:
-            if table not in existing:
-                print('[v606 verify] FAIL: 缺表 {0}'.format(table))
-                return False
-            columns = [row[1] for row in conn.execute(
-                'PRAGMA table_info("{0}")'.format(table))]
-            if 'tenant_id' not in columns:
-                print('[v606 verify] FAIL: {0} 缺 tenant_id'.format(table))
-                return False
-        print('[v606 verify] PASS')
-        return True
+        return verify_conn(conn)
     finally:
         conn.close()
+
+
+def rollback_conn(conn) -> bool:
+    for table in TABLES:
+        if not _ms_has_table(conn, table):
+            continue
+        row = conn.execute(
+            'SELECT COUNT(*) FROM "{0}"'.format(table)).fetchone()
+        if row and int(row[0] or 0) > 0:
+            print('[v606 rollback] SKIP: {0} 非空'.format(table))
+            return False
+    for sql in reversed(INDEX_SQLS):
+        name = sql.split('INDEX IF NOT EXISTS ', 1)[1].split(' ', 1)[0]
+        conn.execute('DROP INDEX IF EXISTS "{0}"'.format(name))
+    conn.execute('DROP TABLE IF EXISTS decision_dependencies')
+    conn.execute('DROP TABLE IF EXISTS decision_definitions')
+    return True
 
 
 def rollback(db_path) -> bool:
@@ -139,20 +173,11 @@ def rollback(db_path) -> bool:
         return False
     conn = _connect(db_path)
     try:
-        for table in TABLES:
-            row = conn.execute(
-                'SELECT COUNT(*) FROM "{0}"'.format(table)).fetchone()
-            if row and int(row[0] or 0) > 0:
-                print('[v606 rollback] SKIP: {0} 非空'.format(table))
-                return False
-        for sql in reversed(INDEX_SQLS):
-            name = sql.split('INDEX IF NOT EXISTS ', 1)[1].split(' ', 1)[0]
-            conn.execute('DROP INDEX IF EXISTS "{0}"'.format(name))
-        conn.execute('DROP TABLE IF EXISTS decision_dependencies')
-        conn.execute('DROP TABLE IF EXISTS decision_definitions')
-        conn.commit()
-        print('[v606 rollback] 完成')
-        return True
+        ok = rollback_conn(conn)
+        if ok:
+            conn.commit()
+            print('[v606 rollback] 完成')
+        return ok
     finally:
         conn.close()
 

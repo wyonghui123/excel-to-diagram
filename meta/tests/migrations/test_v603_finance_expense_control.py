@@ -1,19 +1,17 @@
-# ALLOW_RAW_SQL: 迁移用例在临时库自建迁移前最小旧表
+# ALLOW_RAW_SQL: 迁移用例在用例级隔离库自建迁移前最小旧表
+# ALLOW_SQLITE_SYNTAX: 旧基线 DDL 用 AUTOINCREMENT（按 is_pg_shim 换 BIGSERIAL）
 # -*- coding: utf-8 -*-
 """v603 迁移测试：财务费控 P0 8 表 + 31 枚举 + 45 权限 + 4 菜单 + 种子。
 
 依据: docs/specs/spec-finance-expense-control-2026-12-18.md §10.1 / §12
 """
-import os
-import sqlite3
-
-os.environ.setdefault('ALLOW_RAW_SQL', '1')
-
 import pytest
 
 pytestmark = pytest.mark.unit
 
 from meta.migrations import v603__finance_expense_control_metadata as v603
+from meta.migrations._migration_schema import has_table
+from meta.tests.test_db_support import new_compat_conn
 
 _OLD_DDL = """
 CREATE TABLE enum_types (
@@ -53,39 +51,45 @@ CREATE TABLE type_definitions (
     code TEXT, name TEXT, scope_bo TEXT, level TEXT, is_default INTEGER,
     number_sequence_id INTEGER, document_category TEXT, status TEXT,
     sort_order INTEGER, description TEXT, tenant_id INTEGER, created_at TEXT);
+CREATE TABLE employees (id INTEGER PRIMARY KEY);
+CREATE TABLE orgs (id INTEGER PRIMARY KEY);
+CREATE TABLE position (id INTEGER PRIMARY KEY);
+CREATE TABLE currencies (id INTEGER PRIMARY KEY);
+CREATE TABLE expense_requests (id INTEGER PRIMARY KEY);
+CREATE TABLE projects (id INTEGER PRIMARY KEY);
+CREATE TABLE project_tasks (id INTEGER PRIMARY KEY);
+CREATE TABLE attachments (id INTEGER PRIMARY KEY);
+CREATE TABLE parties (id INTEGER PRIMARY KEY);
 """
 
 
-def _db(tmp_path):
-    path = tmp_path / 'expense_v603.db'
-    conn = sqlite3.connect(str(path))
-    conn.executescript(_OLD_DDL)
+def _make_conn(tmp_path):
+    conn = new_compat_conn('expense_v603.db', tmp_path=tmp_path)
+    ddl = _OLD_DDL
+    if getattr(conn, 'is_pg_shim', False):
+        ddl = ddl.replace(
+            'INTEGER PRIMARY KEY AUTOINCREMENT', 'BIGSERIAL PRIMARY KEY')
+    for stmt in ddl.split(';'):
+        if stmt.strip():
+            conn.execute(stmt)
     conn.commit()
-    conn.close()
-    return str(path)
+    return conn
 
 
 def test_migrate_verify_and_idempotent(tmp_path):
-    path = _db(tmp_path)
-    assert v603.migrate(path) is True
-    assert v603.verify(path) is True
-
-    conn = sqlite3.connect(path)
+    conn = _make_conn(tmp_path)
     try:
+        assert v603.migrate_conn(conn) is True
+        conn.commit()
+        assert v603.verify_conn(conn) is True
+
         for table in v603.TABLE_NAMES:
-            assert conn.execute(
-                "SELECT 1 FROM sqlite_master WHERE type='table' AND name=?",
-                (table,)).fetchone()
+            assert has_table(conn, table)
         # 重复执行幂等
         assert v603.migrate_conn(conn) is True
         conn.commit()
-    finally:
-        conn.close()
+        assert v603.verify_conn(conn) is True
 
-    assert v603.verify(path) is True
-
-    conn = sqlite3.connect(path)
-    try:
         assert conn.execute(
             "SELECT COUNT(*) FROM permissions WHERE code='expense_claim:submit'"
         ).fetchone()[0] == 1
@@ -115,21 +119,17 @@ def test_migrate_verify_and_idempotent(tmp_path):
 
 
 def test_rollback_on_empty_db(tmp_path):
-    path = _db(tmp_path)
-    assert v603.migrate(path) is True
-    # 种子默认类别会让表非空：先清空业务表模拟「空库」语义
-    conn = sqlite3.connect(path)
-    conn.execute('DELETE FROM expense_categories')
-    conn.commit()
-    conn.close()
-    assert v603.rollback(path) is True
-
-    conn = sqlite3.connect(path)
+    conn = _make_conn(tmp_path)
     try:
+        assert v603.migrate_conn(conn) is True
+        conn.commit()
+        # 种子默认类别会让表非空：先清空业务表模拟「空库」语义
+        conn.execute('DELETE FROM expense_categories')
+        conn.commit()
+        assert v603.rollback_conn(conn) is True
+        conn.commit()
         for table in v603.TABLE_NAMES:
-            assert not conn.execute(
-                "SELECT 1 FROM sqlite_master WHERE type='table' AND name=?",
-                (table,)).fetchone()
+            assert not has_table(conn, table)
         assert conn.execute(
             "SELECT COUNT(*) FROM menus WHERE menu_code='expense-my-claims'"
         ).fetchone()[0] == 0
@@ -144,39 +144,15 @@ def test_rollback_on_empty_db(tmp_path):
 
 
 def test_rollback_refuses_when_business_data_exists(tmp_path):
-    path = _db(tmp_path)
-    assert v603.migrate(path) is True
-    conn = sqlite3.connect(path)
-    conn.execute(
-        "INSERT INTO expense_claims (claim_no, requester_employee_id, org_id, "
-        "currency_id) VALUES ('EXP-202612-00001', 1, 1, 1)")
-    conn.commit()
-    conn.close()
-    assert v603.rollback(path) is False
-    conn = sqlite3.connect(path)
+    conn = _make_conn(tmp_path)
     try:
-        assert conn.execute(
-            "SELECT 1 FROM sqlite_master WHERE type='table' AND name='expense_claims'"
-        ).fetchone()
+        assert v603.migrate_conn(conn) is True
+        conn.commit()
+        conn.execute(
+            "INSERT INTO expense_claims (claim_no, requester_employee_id, org_id, "
+            "currency_id) VALUES ('EXP-202612-00001', 1, 1, 1)")
+        conn.commit()
+        assert v603.rollback_conn(conn) is False
+        assert has_table(conn, 'expense_claims')
     finally:
         conn.close()
-
-# --- P2 PG 兼容（批 69）: 会话级种子克隆 PG 数据源 + 默认租户上下文 ---
-import pytest as _p2_pytest
-
-
-@_p2_pytest.fixture(scope='session', autouse=True)
-def _p2_bind_pg_seed_session(request, tmp_path_factory):
-    from meta.core import db_backends as _p2_db
-    if _p2_db.resolve_test_backend() != _p2_db.BACKEND_PG:
-        yield
-        return
-    from meta.tests import test_db_support as _p2_tds
-    seed = request.getfixturevalue('platform_migrated_seed')
-    _p2_tds.bind_session_env(seed, tmp_path_factory.mktemp('seed'))
-    from meta.core.tenant_context import tenant_scope
-    try:
-        with tenant_scope(1):
-            yield
-    finally:
-        _p2_tds.release_session_env()

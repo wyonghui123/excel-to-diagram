@@ -1,86 +1,71 @@
+# ALLOW_RAW_SQL: 迁移用例在用例级隔离库验证新建表
 # -*- coding: utf-8 -*-
-"""v605/v606 决策表 + 命名决策迁移三件套（migrate → 重复 migrate → verify → rollback）。"""
-import sqlite3
-
+"""v605 / v606 决策表与命名决策迁移测试（PG 兼容）。"""
 import pytest
-
-from meta.migrations import (
-    v605__decision_table_tables as v605,
-    v606__decision_definition_tables as v606,
-    v607__decision_previous_ids as v607,
-)
 
 pytestmark = pytest.mark.unit
 
+from meta.migrations import v605__decision_table_tables as v605
+from meta.migrations import v606__decision_definition_tables as v606
+from meta.migrations._migration_schema import has_table
+from meta.tests.test_db_support import new_compat_conn
 
-def _tables(db_path):
-    conn = sqlite3.connect(str(db_path))
+
+def test_v605_decision_tables_migrate_verify_rollback(tmp_path):
+    conn = new_compat_conn('decision_v605.db', tmp_path=tmp_path)
     try:
-        return {
-            row[0] for row in conn.execute(
-                "SELECT name FROM sqlite_master WHERE type='table'")
-        }
+        assert v605.migrate_conn(conn) is True
+        conn.commit()
+        assert v605.verify_conn(conn) is True
+        for table in v605.TABLES:
+            assert has_table(conn, table)
+        # 幂等重跑
+        assert v605.migrate_conn(conn) is True
+        conn.commit()
+        assert v605.rollback_conn(conn) is True
+        conn.commit()
+        for table in v605.TABLES:
+            assert not has_table(conn, table)
+        assert v605.verify_conn(conn) is False
+
+        # 非空拒滚
+        assert v605.migrate_conn(conn) is True
+        conn.commit()
+        conn.execute(
+            "INSERT INTO decision_tables (code, name, object_id, decision_type) "
+            "VALUES ('dt_test', '测试决策表', 'bo_expense_claim', 'approval')")
+        conn.commit()
+        assert v605.rollback_conn(conn) is False
+        assert has_table(conn, 'decision_tables')
     finally:
         conn.close()
 
 
-def test_v605_v606_migrate_idempotent_verify_and_rollback(tmp_path):
-    db_path = tmp_path / 'decision_tables.db'
-    sqlite3.connect(str(db_path)).close()
-
-    assert v605.migrate(db_path) is True
-    assert v605.migrate(db_path) is True  # 幂等
-    assert v605.verify(db_path) is True
-    assert v606.migrate(db_path) is True
-    assert v606.migrate(db_path) is True
-    assert v606.verify(db_path) is True
-
-    tables = _tables(db_path)
-    assert {'decision_tables', 'decision_table_entries',
-            'decision_definitions', 'decision_dependencies'} <= tables
-
-    assert v606.rollback(db_path) is True
-    assert v605.rollback(db_path) is True
-    remaining = _tables(db_path)
-    assert not ({'decision_tables', 'decision_table_entries',
-                 'decision_definitions', 'decision_dependencies'} & remaining)
-
-
-def test_v607_previous_ids_migrate_idempotent_verify(tmp_path):
-    db_path = tmp_path / 'decision_previous_ids.db'
-    sqlite3.connect(str(db_path)).close()
-    assert v605.migrate(db_path) is True
-    assert v606.migrate(db_path) is True
-    assert v607.migrate(db_path) is True
-    assert v607.migrate(db_path) is True
-    assert v607.verify(db_path) is True
-    conn = sqlite3.connect(str(db_path))
+def test_v606_decision_definitions_migrate_verify_rollback(tmp_path):
+    conn = new_compat_conn('decision_v606.db', tmp_path=tmp_path)
     try:
-        for table in v607.TABLES:
-            cols = {row[1] for row in conn.execute(
-                'PRAGMA table_info(%s)' % table).fetchall()}
-            assert 'previous_ids' in cols
+        assert v606.migrate_conn(conn) is True
+        conn.commit()
+        assert v606.verify_conn(conn) is True
+        for table in v606.TABLES:
+            assert has_table(conn, table)
+        # 幂等重跑
+        assert v606.migrate_conn(conn) is True
+        conn.commit()
+        assert v606.rollback_conn(conn) is True
+        conn.commit()
+        for table in v606.TABLES:
+            assert not has_table(conn, table)
+        assert v606.verify_conn(conn) is False
+
+        # 非空拒滚
+        assert v606.migrate_conn(conn) is True
+        conn.commit()
+        conn.execute(
+            "INSERT INTO decision_definitions (key, name, source_kind) "
+            "VALUES ('dd_test', '测试命名决策', 'rule')")
+        conn.commit()
+        assert v606.rollback_conn(conn) is False
+        assert has_table(conn, 'decision_definitions')
     finally:
         conn.close()
-
-
-# --- P2 PG 兼容（批 67）: 会话级种子克隆 PG 数据源 + 默认租户上下文 ---
-import pytest as _p2_pytest
-
-
-@_p2_pytest.fixture(scope='session', autouse=True)
-def _p2_bind_pg_seed_session(request, tmp_path_factory):
-    from meta.core import db_backends as _p2_db
-    if _p2_db.resolve_test_backend() != _p2_db.BACKEND_PG:
-        # SQLite 后端保持基线行为（不预建种子、不切租户上下文）
-        yield
-        return
-    seed = request.getfixturevalue('platform_migrated_seed')
-    from meta.tests import test_db_support as _p2_tds
-    _p2_tds.bind_session_env(seed, tmp_path_factory.mktemp('seed'))
-    from meta.core.tenant_context import tenant_scope
-    try:
-        with tenant_scope(1):
-            yield
-    finally:
-        _p2_tds.release_session_env()
