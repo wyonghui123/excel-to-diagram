@@ -2328,3 +2328,10 @@
   - 迁移侧：`v497` / `v494` 新抽 `migrate_conn` / `verify_conn` / `rollback_conn`；`v558` / `v570` / `v598` 已有 `migrate_conn`，补抽 `verify_conn` / `rollback_conn`，path 版入口保留为薄包装与异常回滚语义。
   - 测试侧：6 文件统一改 `_tds.new_compat_conn`；权限迁移 p3 移除 `sqlite3` / `tempfile` / `MockDS` 与慢速 fixture，直接复用兼容连接；`v570` 最小库补齐视图依赖的 `retail_transactions` / `retail_payments`（PG 建视图会校验依赖表存在，SQLite 不校验）。
 - **验证**：SQLite 6 文件 42P（18.17s）；PG 6 文件 42P（86.69s，0F）；`gen_backend_manifests.py --check` pg / sqlite 均 OK；`lint_tests.py --changed HEAD --fail-on medium --sqlite-patterns` high=0/medium=0/low=7。
+
+### P2 批 164 批次记录（2026-12-31，cs_p1 导出 + HCM/日历/应用安装器迁移批量回收 39 条）
+
+- **回收范围（4 文件 39 条用例级登记，`SQLITE_ONLY_TESTS` 1161 → 1122；实际 42 个测试含 3 个未登记守卫）**：`test_cs_p1_bulk_export_knowledge.py` 11 / `test_employee_migration.py` 6 / `test_v103_calendar_momp.py` 7 / `test_app_installer.py` 15。
+  - 迁移侧：`v612__cs_permissions_and_roles.py` 抽 `rollback_conn`；`v185__employee_master.py` / `v103__calendar_momp_page.py` / `v090__create_installed_apps.py` 各抽 `migrate_conn` / `verify_conn`（v103 另抽 `downgrade_conn`），path 版保留存在性检查与连接管理薄包装。
+  - 兼容层/平台侧：`test_db_support._AdapterCompatConnection` 新增 `in_transaction` 属性（供 `MemDataSource` 使用）；`v611__cs_case_view.py` 的建视图跳过条件由无条件 `is_pg_shim` 改为 `is_pg_shim and _has_view(conn, VIEW_NAME)`，隔离 PG schema 下会补建 `cs_case_view`；cs_p1 夹具补 autouse `tenant_scope(1)` 与 `_seed` 后 `conn.commit()`，app_installer 平台库夹具改用兼容连接并补 `tenant_scope(1)`。
+- **验证**：SQLite 4 文件 42P（13.39s）；PG 4 文件 42P（91.88s，0F）；`gen_backend_manifests.py --check` pg / sqlite 均 OK；`lint_tests.py --changed HEAD --fail-on medium --sqlite-patterns` high=0/medium=0/low=2。

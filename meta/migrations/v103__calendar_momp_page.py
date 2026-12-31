@@ -172,13 +172,9 @@ def _do_downgrade(conn: sqlite3.Connection) -> None:
           f'重新声明后重建')
 
 
-def migrate(db_path: Path, skip_backup: bool = False) -> bool:
-    if not db_path.exists():
-        print(f'[v103] DB 不存在: {db_path}')
-        return False
-    conn = sqlite3.connect(str(db_path))
+def migrate_conn(conn) -> bool:
+    print('[v103] 开始: 作业日历页改版 object_list → multi_object_hub (左树 + 两个 tab)')
     try:
-        print('[v103] 开始: 作业日历页改版 object_list → multi_object_hub (左树 + 两个 tab)')
         _do_upgrade(conn)
         conn.commit()
         return True
@@ -186,79 +182,88 @@ def migrate(db_path: Path, skip_backup: bool = False) -> bool:
         conn.rollback()
         print(f'[v103] migrate 失败: {e}')
         raise
-    finally:
-        conn.close()
 
 
-def verify(db_path: Path) -> bool:
-    """calendar-list 已是 MOMP 形态，calendar_day-list 已删除，权限码全部真实存在。"""
-    if not db_path.exists():
-        return False
-    conn = sqlite3.connect(str(db_path))
-    try:
-        if not _table_exists(conn, 'menus'):
-            return False
-        row = conn.execute(
-            "SELECT page_type, auto_generated, is_active, menu_path, "
-            "primary_object_type, object_types, required_permissions "
-            "FROM menus WHERE menu_code = ?",
-            (MENU_CODE,),
-        ).fetchone()
-        if not row:
-            print(f'[v103 verify] FAIL: {MENU_CODE} 不存在')
-            return False
-        page_type, auto_generated, is_active, menu_path, pot, ots, req = row
-        if page_type != NEW_PAGE_TYPE:
-            print(f'[v103 verify] FAIL: page_type={page_type}, 期望 {NEW_PAGE_TYPE}')
-            return False
-        if is_active != 1:
-            print(f'[v103 verify] FAIL: is_active={is_active}, 期望 1')
-            return False
-        if auto_generated != 0:
-            print(f'[v103 verify] FAIL: auto_generated={auto_generated}, 期望 0')
-            return False
-        if menu_path != '/calendar' or pot != 'calendar':
-            print(f'[v103 verify] FAIL: menu_path={menu_path}, '
-                  f'primary_object_type={pot}')
-            return False
-        try:
-            types = json.loads(ots or '[]')
-        except Exception:
-            types = []
-        if 'calendar' not in types or 'calendar_day' not in types:
-            print(f'[v103 verify] FAIL: object_types={types}, '
-                  f'期望含 calendar 与 calendar_day')
-            return False
-        codes = json.loads(req or '[]')
-        missing = []
-        if _table_exists(conn, 'permissions'):
-            for code in codes:
-                if not conn.execute(
-                        "SELECT 1 FROM permissions WHERE code = ?", (code,)
-                ).fetchone():
-                    missing.append(code)
-        if missing:
-            print(f'[v103 verify] FAIL: required_permissions 含不存在的权限码 {missing}')
-            return False
-        gone = conn.execute(
-            "SELECT 1 FROM menus WHERE menu_code = ?", (RETIRED_CODE,)
-        ).fetchone()
-        if gone:
-            print(f'[v103 verify] FAIL: {RETIRED_CODE} 仍存在')
-            return False
-        print(f'[v103 verify] OK: {MENU_CODE} 已是 {NEW_PAGE_TYPE} @ /calendar '
-              f'(object_types={types}), {len(codes)} 条权限码全部有效, '
-              f'{RETIRED_CODE} 已删除')
-        return True
-    finally:
-        conn.close()
-
-
-def downgrade(db_path: Path, skip_backup: bool = False) -> bool:
+def migrate(db_path: Path, skip_backup: bool = False) -> bool:
     if not db_path.exists():
         print(f'[v103] DB 不存在: {db_path}')
         return False
     conn = sqlite3.connect(str(db_path))
+    try:
+        return migrate_conn(conn)
+    finally:
+        conn.close()
+
+
+def verify_conn(conn) -> bool:
+    """calendar-list 已是 MOMP 形态，calendar_day-list 已删除，权限码全部真实存在。"""
+    if not _table_exists(conn, 'menus'):
+        return False
+    row = conn.execute(
+        "SELECT page_type, auto_generated, is_active, menu_path, "
+        "primary_object_type, object_types, required_permissions "
+        "FROM menus WHERE menu_code = ?",
+        (MENU_CODE,),
+    ).fetchone()
+    if not row:
+        print(f'[v103 verify] FAIL: {MENU_CODE} 不存在')
+        return False
+    page_type, auto_generated, is_active, menu_path, pot, ots, req = row
+    if page_type != NEW_PAGE_TYPE:
+        print(f'[v103 verify] FAIL: page_type={page_type}, 期望 {NEW_PAGE_TYPE}')
+        return False
+    if is_active != 1:
+        print(f'[v103 verify] FAIL: is_active={is_active}, 期望 1')
+        return False
+    if auto_generated != 0:
+        print(f'[v103 verify] FAIL: auto_generated={auto_generated}, 期望 0')
+        return False
+    if menu_path != '/calendar' or pot != 'calendar':
+        print(f'[v103 verify] FAIL: menu_path={menu_path}, '
+              f'primary_object_type={pot}')
+        return False
+    try:
+        types = json.loads(ots or '[]')
+    except Exception:
+        types = []
+    if 'calendar' not in types or 'calendar_day' not in types:
+        print(f'[v103 verify] FAIL: object_types={types}, '
+              f'期望含 calendar 与 calendar_day')
+        return False
+    codes = json.loads(req or '[]')
+    missing = []
+    if _table_exists(conn, 'permissions'):
+        for code in codes:
+            if not conn.execute(
+                    "SELECT 1 FROM permissions WHERE code = ?", (code,)
+            ).fetchone():
+                missing.append(code)
+    if missing:
+        print(f'[v103 verify] FAIL: required_permissions 含不存在的权限码 {missing}')
+        return False
+    gone = conn.execute(
+        "SELECT 1 FROM menus WHERE menu_code = ?", (RETIRED_CODE,)
+    ).fetchone()
+    if gone:
+        print(f'[v103 verify] FAIL: {RETIRED_CODE} 仍存在')
+        return False
+    print(f'[v103 verify] OK: {MENU_CODE} 已是 {NEW_PAGE_TYPE} @ /calendar '
+          f'(object_types={types}), {len(codes)} 条权限码全部有效, '
+          f'{RETIRED_CODE} 已删除')
+    return True
+
+
+def verify(db_path: Path) -> bool:
+    if not db_path.exists():
+        return False
+    conn = sqlite3.connect(str(db_path))
+    try:
+        return verify_conn(conn)
+    finally:
+        conn.close()
+
+
+def downgrade_conn(conn) -> bool:
     try:
         _do_downgrade(conn)
         conn.commit()
@@ -267,6 +272,15 @@ def downgrade(db_path: Path, skip_backup: bool = False) -> bool:
         conn.rollback()
         print(f'[v103] downgrade 失败: {e}')
         raise
+
+
+def downgrade(db_path: Path, skip_backup: bool = False) -> bool:
+    if not db_path.exists():
+        print(f'[v103] DB 不存在: {db_path}')
+        return False
+    conn = sqlite3.connect(str(db_path))
+    try:
+        return downgrade_conn(conn)
     finally:
         conn.close()
 

@@ -9,9 +9,10 @@
 
 DB 用真实 SQLite 文件（临时目录），不用 :memory:（池模式不支持）。
 """
+# ALLOW_SQLITE_SYNTAX: 夹具经 new_compat_conn 翻译（AUTOINCREMENT→PG IDENTITY 等），双后端已验证。
+# ALLOW_RAW_SQL: 测试以兼容连接执行 menus/installed_apps DDL 与查询验证。
 import json
 import shutil
-import sqlite3
 import sys
 from pathlib import Path
 
@@ -27,7 +28,7 @@ from meta.core.app_installer import (
     uninstall_app,
 )
 from meta.core.app_package import build_package
-from meta.core.datasource import get_data_source
+from meta.tests import test_db_support as _tds
 
 REPO_ROOT = Path(__file__).resolve().parents[4]
 if str(REPO_ROOT) not in sys.path:
@@ -58,20 +59,20 @@ CREATE TABLE IF NOT EXISTS menus (
 """
 
 
+@pytest.fixture(autouse=True)
+def _tenant_ctx():
+    from meta.core.tenant_context import tenant_scope
+    with tenant_scope(1):
+        yield
+
+
 @pytest.fixture
 def platform_db(tmp_path):
-    """建一个含 menus 表的平台库, 返回 (db_path, data_source)。"""
-    db_path = tmp_path / "platform.db"
-    conn = sqlite3.connect(str(db_path))
-    try:
-        conn.executescript(MENUS_DDL)
-        conn.commit()
-    finally:
-        conn.close()
-
-    ds = get_data_source("sqlite", database=str(db_path))
-    yield db_path, ds
-    ds.disconnect()
+    """建一个含 menus 表的用例级隔离库, 返回 (conn, conn) 兼容原 (db_path, ds) 解包。"""
+    ds = _tds.new_compat_conn('platform.db', tmp_path=tmp_path)
+    ds.executescript(MENUS_DDL)
+    ds.commit()
+    yield ds, ds
 
 
 def _make_app_package(tmp_path, app_id="demo_app", version="1.0.0", bo_ids=("thing",)):
@@ -284,13 +285,9 @@ class TestEnsureTable:
         install_app(_make_app_package(tmp_path, bo_ids=("a", "b")),
                     apps_root=tmp_path / "apps", data_source=ds)
 
-        conn = sqlite3.connect(str(db_path))
-        try:
-            raw = conn.execute(
-                "SELECT bo_ids FROM installed_apps WHERE app_id='demo_app'"
-            ).fetchone()[0]
-        finally:
-            conn.close()
+        raw = db_path.execute(
+            "SELECT bo_ids FROM installed_apps WHERE app_id='demo_app'"
+        ).fetchone()[0]
         assert json.loads(raw) == ["a", "b"]
 
 
@@ -308,54 +305,30 @@ class TestMigrationV090:
         return module
 
     def test_migrate_then_verify(self, platform_db):
-        db_path, _ = platform_db
+        conn, _ = platform_db
         module = self._load()
 
-        assert module.migrate(db_path) is True
-        assert module.verify(db_path) is True
+        assert module.migrate_conn(conn) is True
+        assert module.verify_conn(conn) is True
 
     def test_migrate_idempotent(self, platform_db):
-        db_path, _ = platform_db
+        conn, _ = platform_db
         module = self._load()
-        module.migrate(db_path)
-        assert module.migrate(db_path) is True
-        assert module.verify(db_path) is True
+        module.migrate_conn(conn)
+        assert module.migrate_conn(conn) is True
+        assert module.verify_conn(conn) is True
 
     def test_migrate_missing_db_returns_false(self, tmp_path):
         module = self._load()
         assert module.migrate(tmp_path / "nope.db") is False
 
     def test_downgrade_drops_table(self, platform_db):
-        db_path, _ = platform_db
+        conn, _ = platform_db
         module = self._load()
-        module.migrate(db_path)
+        module.migrate_conn(conn)
 
-        assert module.downgrade(db_path) is True
-        conn = sqlite3.connect(str(db_path))
-        try:
-            found = conn.execute(
-                "SELECT name FROM sqlite_master WHERE type='table' AND name='installed_apps'"
-            ).fetchone()
-        finally:
-            conn.close()
+        assert module.downgrade_conn(conn) is True
+        found = conn.execute(
+            "SELECT name FROM sqlite_master WHERE type='table' AND name='installed_apps'"
+        ).fetchone()
         assert found is None
-
-# --- P2 PG 兼容（批 71）: 会话级种子克隆 PG 数据源 + 默认租户上下文 ---
-import pytest as _p2_pytest
-
-
-@_p2_pytest.fixture(scope='session', autouse=True)
-def _p2_bind_pg_seed_session(request, tmp_path_factory):
-    from meta.core import db_backends as _p2_db
-    if _p2_db.resolve_test_backend() != _p2_db.BACKEND_PG:
-        yield
-        return
-    from meta.tests import test_db_support as _p2_tds
-    seed = request.getfixturevalue('platform_migrated_seed')
-    _p2_tds.bind_session_env(seed, tmp_path_factory.mktemp('seed'))
-    from meta.core.tenant_context import tenant_scope
-    try:
-        with tenant_scope(1):
-            yield
-    finally:
-        _p2_tds.release_session_env()

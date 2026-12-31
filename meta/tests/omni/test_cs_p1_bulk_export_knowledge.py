@@ -1,11 +1,12 @@
 # ALLOW_RAW_SQL: P1 测试直插 cases / sales_orders / kb_articles 等事实表验证批量动作回执、导出脱敏审计与知识推荐反馈
 # -*- coding: utf-8 -*-
+# ALLOW_SQLITE_SYNTAX: 夹具经 new_compat_conn 翻译（AUTOINCREMENT→PG IDENTITY 等），双后端已验证。
+# ALLOW_RAW_SQL: 测试使用兼容连接直接构造最小表并验证迁移/回滚。
 """Spec 1 T9/T10：批量动作 + 权限元数据 + 导出脱敏审计 + 知识推荐与反馈。"""
 from __future__ import annotations
 
 import io
 import json
-import sqlite3
 
 import pytest
 from flask import Flask
@@ -24,6 +25,7 @@ from meta.services.omni_cs_action_service import (
 )
 from meta.services.omni_cs_workbench_service import CaseWorkbenchService
 from meta.services.token_service import TokenService
+from meta.tests import test_db_support as _tds
 from meta.tests.shared.mocks import MemDataSource
 from meta.tests.shared.schema_subset import create_tables
 
@@ -60,7 +62,7 @@ CS_CONFIG = {
 def _conn():
     from meta.core import event_outbox as _event_outbox
 
-    conn = sqlite3.connect(':memory:', isolation_level=None)
+    conn = _tds.new_compat_conn('cs_p1.db')
     create_tables(conn, TABLES)
     conn.executescript(_event_outbox.OUTBOX_DDL)
     for sql in (_event_outbox.OUTBOX_INDEX_DDL,
@@ -70,6 +72,7 @@ def _conn():
     v611.migrate_conn(conn)
     v612.migrate_conn(conn)
     _seed(conn)
+    conn.commit()
     return conn
 
 
@@ -163,6 +166,13 @@ def _seed(conn):
                  '2026-12-17 00:00:00'))
 
 
+@pytest.fixture(autouse=True)
+def _tenant_ctx():
+    from meta.core.tenant_context import tenant_scope
+    with tenant_scope(1):
+        yield
+
+
 @pytest.fixture
 def env():
     conn = _conn()
@@ -200,7 +210,7 @@ def api(monkeypatch, env):
 # ─────────────────────────────────────────────────────────────────────────────
 
 def test_v612_permissions_and_role_sets_idempotent_and_rollback(tmp_path):
-    conn = sqlite3.connect(':memory:', isolation_level=None)
+    conn = _tds.new_compat_conn('cs_p1_v612.db')
     create_tables(conn, ['permissions', 'permission_sets',
                          'permission_set_permissions'])
     v612.migrate_conn(conn)
@@ -236,22 +246,18 @@ def test_v612_permissions_and_role_sets_idempotent_and_rollback(tmp_path):
     assert 'cs_case:assign' not in agent
     assert 'cs_after_sale:submit' in agent
     # 回滚清理运行时权限与角色集，仅保留 v611 的 cs_workbench:view
-    db_file = str(tmp_path / 'v612.db')
-    disk = sqlite3.connect(db_file)
+    disk = _tds.new_compat_conn('cs_p1_v612_rb.db')
     create_tables(disk, ['permissions', 'permission_sets',
                          'permission_set_permissions'])
     v612.migrate_conn(disk)
     disk.commit()
-    disk.close()
-    assert v612.verify(db_file) is True
-    assert v612.rollback(db_file) is True
-    disk = sqlite3.connect(db_file)
+    assert v612.verify_conn(disk) is True
+    assert v612.rollback_conn(disk) is True
     assert disk.execute(
         'SELECT COUNT(*) FROM permission_sets').fetchone()[0] == 0
     remaining = {row[0] for row in disk.execute(
         'SELECT code FROM permissions').fetchall()}
     assert remaining == {'cs_workbench:view'}
-    disk.close()
     conn.close()
 
 
@@ -530,22 +536,4 @@ def test_evidence_attachment_upload_permission_and_scope(api, monkeypatch):
     assert missing.status_code == 404
     assert missing.get_json()['code'] == 'CS_EVIDENCE_NOT_FOUND'
 
-# --- P2 PG 兼容（批 70）: 会话级种子克隆 PG 数据源 + 默认租户上下文 ---
-import pytest as _p2_pytest
 
-
-@_p2_pytest.fixture(scope='session', autouse=True)
-def _p2_bind_pg_seed_session(request, tmp_path_factory):
-    from meta.core import db_backends as _p2_db
-    if _p2_db.resolve_test_backend() != _p2_db.BACKEND_PG:
-        yield
-        return
-    from meta.tests import test_db_support as _p2_tds
-    seed = request.getfixturevalue('platform_migrated_seed')
-    _p2_tds.bind_session_env(seed, tmp_path_factory.mktemp('seed'))
-    from meta.core.tenant_context import tenant_scope
-    try:
-        with tenant_scope(1):
-            yield
-    finally:
-        _p2_tds.release_session_env()

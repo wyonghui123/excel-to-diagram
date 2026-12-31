@@ -1821,6 +1821,10 @@ class _AdapterCompatConnection:
     def cursor(self):
         return _CompatCursorProxy(self)
 
+    @property
+    def in_transaction(self):
+        return bool(getattr(self._adapter, 'in_transaction', False))
+
     def commit(self):
         if getattr(self._adapter, 'in_transaction', False):
             self._adapter.commit()

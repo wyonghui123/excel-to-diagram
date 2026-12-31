@@ -53,65 +53,76 @@ def _table_exists(conn: sqlite3.Connection, name: str) -> bool:
     ).fetchone() is not None
 
 
-def migrate(db_path: Path, skip_backup: bool = False) -> bool:
+def migrate_conn(conn) -> bool:
     """[v090 CREATE] 幂等创建 installed_apps 表。"""
+    existed = _table_exists(conn, INSTALLED_APPS_TABLE)
+    conn.executescript(INSTALLED_APPS_DDL)
+    conn.commit()
+    if existed:
+        rows = conn.execute(
+            f'SELECT COUNT(*) FROM {INSTALLED_APPS_TABLE}'
+        ).fetchone()[0]
+        print(f'[v090] {INSTALLED_APPS_TABLE} 已存在 (rows={rows}) → 保留不动')
+    else:
+        print(f'[v090] 已创建 {INSTALLED_APPS_TABLE}')
+    return True
+
+
+def migrate(db_path: Path, skip_backup: bool = False) -> bool:
     db_path = Path(db_path)
     if not db_path.exists():
         print(f'[v090] DB 不存在: {db_path}')
         return False
-
     conn = sqlite3.connect(str(db_path), timeout=10)
     try:
-        existed = _table_exists(conn, INSTALLED_APPS_TABLE)
-        conn.executescript(INSTALLED_APPS_DDL)
-        conn.commit()
-        if existed:
-            rows = conn.execute(
-                f'SELECT COUNT(*) FROM {INSTALLED_APPS_TABLE}'
-            ).fetchone()[0]
-            print(f'[v090] {INSTALLED_APPS_TABLE} 已存在 (rows={rows}) → 保留不动')
-        else:
-            print(f'[v090] 已创建 {INSTALLED_APPS_TABLE}')
-        return True
+        return migrate_conn(conn)
     finally:
         conn.close()
+
+
+def verify_conn(conn) -> bool:
+    """[v090 verify] installed_apps 存在且列清单完整。"""
+    if not _table_exists(conn, INSTALLED_APPS_TABLE):
+        print(f'[v090 verify] FAIL: {INSTALLED_APPS_TABLE} 不存在')
+        return False
+    actual = tuple(r[1] for r in conn.execute(
+        f'PRAGMA table_info({INSTALLED_APPS_TABLE})'
+    ).fetchall())
+    missing = [c for c in EXPECTED_COLUMNS if c not in actual]
+    if missing:
+        print(f'[v090 verify] FAIL: 缺列 {missing}')
+        return False
+    print(f'[v090 verify] OK: {INSTALLED_APPS_TABLE} 列完整 ({len(actual)} 列)')
+    return True
 
 
 def verify(db_path: Path) -> bool:
-    """[v090 verify] installed_apps 存在且列清单完整。"""
     db_path = Path(db_path)
     if not db_path.exists():
         return False
     conn = sqlite3.connect(str(db_path), timeout=10)
     try:
-        if not _table_exists(conn, INSTALLED_APPS_TABLE):
-            print(f'[v090 verify] FAIL: {INSTALLED_APPS_TABLE} 不存在')
-            return False
-        actual = tuple(r[1] for r in conn.execute(
-            f'PRAGMA table_info({INSTALLED_APPS_TABLE})'
-        ).fetchall())
-        missing = [c for c in EXPECTED_COLUMNS if c not in actual]
-        if missing:
-            print(f'[v090 verify] FAIL: 缺列 {missing}')
-            return False
-        print(f'[v090 verify] OK: {INSTALLED_APPS_TABLE} 列完整 ({len(actual)} 列)')
-        return True
+        return verify_conn(conn)
     finally:
         conn.close()
 
 
-def downgrade(db_path: Path, skip_backup: bool = False) -> bool:
+def downgrade_conn(conn) -> bool:
     """[v090 downgrade] DROP installed_apps（仅登记信息, 可重装恢复）。"""
+    conn.execute(f'DROP TABLE IF EXISTS {INSTALLED_APPS_TABLE}')
+    conn.commit()
+    print(f'[v090] 已 DROP {INSTALLED_APPS_TABLE}')
+    return True
+
+
+def downgrade(db_path: Path, skip_backup: bool = False) -> bool:
     db_path = Path(db_path)
     if not db_path.exists():
         print(f'[v090] DB 不存在: {db_path}')
         return False
     conn = sqlite3.connect(str(db_path), timeout=10)
     try:
-        conn.execute(f'DROP TABLE IF EXISTS {INSTALLED_APPS_TABLE}')
-        conn.commit()
-        print(f'[v090] 已 DROP {INSTALLED_APPS_TABLE}')
-        return True
+        return downgrade_conn(conn)
     finally:
         conn.close()
 

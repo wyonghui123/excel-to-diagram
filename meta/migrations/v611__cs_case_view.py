@@ -165,8 +165,8 @@ def _seed_menu(conn: sqlite3.Connection) -> int:
 
 
 def migrate_conn(conn: sqlite3.Connection, create_sql: str = None) -> bool:
-    # PG 基线已包含视图定义，PG 迁移仅补数据种子（权限 / 菜单）。
-    if getattr(conn, 'is_pg_shim', False):
+    # PG 基线已包含视图定义；兼容层隔离 schema 尚未建视图时仍需补建。
+    if getattr(conn, 'is_pg_shim', False) and _has_view(conn, VIEW_NAME):
         view_changed = False
     else:
         sql = create_sql if create_sql is not None else _view_sql()

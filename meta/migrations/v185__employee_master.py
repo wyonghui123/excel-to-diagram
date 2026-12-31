@@ -393,6 +393,19 @@ def _do_menus(conn: sqlite3.Connection) -> None:
                 print(f"  - [SKIP] menu_permissions: {menu['menu_code']} 已存在")
 
 
+def migrate_conn(conn) -> bool:
+    print('[v185] 开始: 统一资源模型 P3（员工薄主数据 + 员工排班）')
+    _do_tables(conn)
+    _do_indexes(conn)
+    _do_enums(conn)
+    _do_permissions(conn)
+    _do_grants(conn)
+    _do_menus(conn)
+    conn.commit()
+    print('[v185] 迁移提交完成')
+    return True
+
+
 def migrate(db_path: Path, skip_backup: bool = False) -> bool:
     """注意签名：migration_runner 以 `migrate(db_path, skip_backup=True)` 调用。"""
     if not db_path.exists():
@@ -400,16 +413,7 @@ def migrate(db_path: Path, skip_backup: bool = False) -> bool:
         return False
     conn = sqlite3.connect(str(db_path), timeout=10)
     try:
-        print('[v185] 开始: 统一资源模型 P3（员工薄主数据 + 员工排班）')
-        _do_tables(conn)
-        _do_indexes(conn)
-        _do_enums(conn)
-        _do_permissions(conn)
-        _do_grants(conn)
-        _do_menus(conn)
-        conn.commit()
-        print('[v185] 迁移提交完成')
-        return True
+        return migrate_conn(conn)
     except Exception as e:
         conn.rollback()
         print(f'[v185] 失败: {e}')
@@ -418,104 +422,104 @@ def migrate(db_path: Path, skip_backup: bool = False) -> bool:
         conn.close()
 
 
+def verify_conn(conn) -> bool:
+    ok = True
+    required_cols = {
+        EMPLOYEES_TABLE: ('employee_no', 'name', 'person_profile_id', 'user_id',
+                          'org_id', 'location_id', 'position', 'job_grade',
+                          'employment_type', 'status', 'hire_date',
+                          'termination_date', 'manager_employee_id'),
+        ASSIGNMENTS_TABLE: ('employee_id', 'shift_id', 'day_mask_mon',
+                            'day_mask_tue', 'day_mask_wed', 'day_mask_thu',
+                            'day_mask_fri', 'day_mask_sat', 'day_mask_sun',
+                            'seq', 'effective_from', 'effective_to',
+                            'work_center_id', 'note'),
+    }
+    for table, cols in required_cols.items():
+        if not _table_exists(conn, table):
+            print(f'[v185 verify] FAIL: 缺表 {table}')
+            ok = False
+            continue
+        have = _columns(conn, table)
+        for col in cols:
+            if col not in have:
+                print(f'[v185 verify] FAIL: 缺列 {table}.{col}')
+                ok = False
+
+    for name, _table, _sql in INDEXES + UNIQUE_KEYS:
+        if not _index_exists(conn, name):
+            print(f'[v185 verify] FAIL: 缺索引 {name}')
+            ok = False
+
+    if _table_exists(conn, 'enum_types') and _table_exists(conn, 'enum_values'):
+        for type_id, _name, _desc, values in ENUM_SEEDS:
+            if not conn.execute(
+                'SELECT 1 FROM enum_types WHERE id=?', (type_id,)
+            ).fetchone():
+                print(f'[v185 verify] FAIL: 缺枚举类型 {type_id}')
+                ok = False
+            for code, _vname, _en in values:
+                if not conn.execute(
+                    'SELECT 1 FROM enum_values WHERE enum_type_id=? AND code=?',
+                    (type_id, code),
+                ).fetchone():
+                    print(f'[v185 verify] FAIL: 缺枚举值 {type_id}.{code}')
+                    ok = False
+
+    if _table_exists(conn, 'permissions'):
+        for code, _name, _rtype, _action in PERMISSIONS:
+            if not conn.execute(
+                'SELECT 1 FROM permissions WHERE code=?', (code,)
+            ).fetchone():
+                print(f'[v185 verify] FAIL: 缺权限 {code}')
+                ok = False
+
+    if _table_exists(conn, 'menus'):
+        has_parent = conn.execute(
+            'SELECT 1 FROM menus WHERE menu_code=?', (PARENT_MENU,)
+        ).fetchone()
+        for menu in MENUS:
+            row = conn.execute(
+                'SELECT is_active, parent_menu, primary_object_type, '
+                'show_in_sidebar, sort_order FROM menus WHERE menu_code=?',
+                (menu['menu_code'],)
+            ).fetchone()
+            if not row:
+                print(f"[v185 verify] FAIL: 缺菜单 {menu['menu_code']}")
+                ok = False
+                continue
+            if row[0] != 1:
+                print(f"[v185 verify] FAIL: 菜单 {menu['menu_code']} 未启用")
+                ok = False
+            if row[2] != menu['primary_object_type']:
+                print(f"[v185 verify] FAIL: 菜单 {menu['menu_code']} primary_object_type")
+                ok = False
+            if row[3] != 0:
+                print(f"[v185 verify] FAIL: 菜单 {menu['menu_code']} show_in_sidebar")
+                ok = False
+            if row[4] != menu['sort_order']:
+                print(f"[v185 verify] FAIL: 菜单 {menu['menu_code']} sort_order")
+                ok = False
+            if has_parent and row[1] != PARENT_MENU:
+                print(f"[v185 verify] FAIL: 菜单 {menu['menu_code']} 未挂 {PARENT_MENU}")
+                ok = False
+
+    print('[v185 verify] %s' % ('PASS' if ok else 'FAIL'))
+    return ok
+
+
 def verify(db_path: Path) -> bool:
     if not db_path.exists():
         print('[v185 verify] FAIL: DB 不存在')
         return False
     conn = sqlite3.connect(str(db_path), timeout=10)
     try:
-        ok = True
-        required_cols = {
-            EMPLOYEES_TABLE: ('employee_no', 'name', 'person_profile_id', 'user_id',
-                              'org_id', 'location_id', 'position', 'job_grade',
-                              'employment_type', 'status', 'hire_date',
-                              'termination_date', 'manager_employee_id'),
-            ASSIGNMENTS_TABLE: ('employee_id', 'shift_id', 'day_mask_mon',
-                                'day_mask_tue', 'day_mask_wed', 'day_mask_thu',
-                                'day_mask_fri', 'day_mask_sat', 'day_mask_sun',
-                                'seq', 'effective_from', 'effective_to',
-                                'work_center_id', 'note'),
-        }
-        for table, cols in required_cols.items():
-            if not _table_exists(conn, table):
-                print(f'[v185 verify] FAIL: 缺表 {table}')
-                ok = False
-                continue
-            have = _columns(conn, table)
-            for col in cols:
-                if col not in have:
-                    print(f'[v185 verify] FAIL: 缺列 {table}.{col}')
-                    ok = False
-
-        for name, _table, _sql in INDEXES + UNIQUE_KEYS:
-            if not _index_exists(conn, name):
-                print(f'[v185 verify] FAIL: 缺索引 {name}')
-                ok = False
-
-        if _table_exists(conn, 'enum_types') and _table_exists(conn, 'enum_values'):
-            for type_id, _name, _desc, values in ENUM_SEEDS:
-                if not conn.execute(
-                    'SELECT 1 FROM enum_types WHERE id=?', (type_id,)
-                ).fetchone():
-                    print(f'[v185 verify] FAIL: 缺枚举类型 {type_id}')
-                    ok = False
-                for code, _vname, _en in values:
-                    if not conn.execute(
-                        'SELECT 1 FROM enum_values WHERE enum_type_id=? AND code=?',
-                        (type_id, code),
-                    ).fetchone():
-                        print(f'[v185 verify] FAIL: 缺枚举值 {type_id}.{code}')
-                        ok = False
-
-        if _table_exists(conn, 'permissions'):
-            for code, _name, _rtype, _action in PERMISSIONS:
-                if not conn.execute(
-                    'SELECT 1 FROM permissions WHERE code=?', (code,)
-                ).fetchone():
-                    print(f'[v185 verify] FAIL: 缺权限 {code}')
-                    ok = False
-
-        if _table_exists(conn, 'menus'):
-            has_parent = conn.execute(
-                'SELECT 1 FROM menus WHERE menu_code=?', (PARENT_MENU,)
-            ).fetchone()
-            for menu in MENUS:
-                row = conn.execute(
-                    'SELECT is_active, parent_menu, primary_object_type, '
-                    'show_in_sidebar, sort_order FROM menus WHERE menu_code=?',
-                    (menu['menu_code'],)
-                ).fetchone()
-                if not row:
-                    print(f"[v185 verify] FAIL: 缺菜单 {menu['menu_code']}")
-                    ok = False
-                    continue
-                if row[0] != 1:
-                    print(f"[v185 verify] FAIL: 菜单 {menu['menu_code']} 未启用")
-                    ok = False
-                if row[2] != menu['primary_object_type']:
-                    print(f"[v185 verify] FAIL: 菜单 {menu['menu_code']} primary_object_type")
-                    ok = False
-                if row[3] != 0:
-                    print(f"[v185 verify] FAIL: 菜单 {menu['menu_code']} show_in_sidebar")
-                    ok = False
-                if row[4] != menu['sort_order']:
-                    print(f"[v185 verify] FAIL: 菜单 {menu['menu_code']} sort_order")
-                    ok = False
-                if has_parent and row[1] != PARENT_MENU:
-                    print(f"[v185 verify] FAIL: 菜单 {menu['menu_code']} 未挂 {PARENT_MENU}")
-                    ok = False
-
-        print('[v185 verify] %s' % ('PASS' if ok else 'FAIL'))
-        return ok
+        return verify_conn(conn)
     finally:
         conn.close()
 
 
-def rollback(db_path: Path) -> bool:
-    if not db_path.exists():
-        print(f'[v185 rollback] DB 不存在: {db_path}')
-        return False
-    conn = sqlite3.connect(str(db_path), timeout=10)
+def rollback_conn(conn) -> bool:
     try:
         for menu in MENUS:
             if _table_exists(conn, 'menu_permissions'):
@@ -562,6 +566,15 @@ def rollback(db_path: Path) -> bool:
         conn.rollback()
         print(f'[v185 rollback] 失败: {e}')
         return False
+
+
+def rollback(db_path: Path) -> bool:
+    if not db_path.exists():
+        print(f'[v185 rollback] DB 不存在: {db_path}')
+        return False
+    conn = sqlite3.connect(str(db_path), timeout=10)
+    try:
+        return rollback_conn(conn)
     finally:
         conn.close()
 

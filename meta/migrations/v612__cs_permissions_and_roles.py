@@ -253,12 +253,7 @@ def verify(db_path) -> bool:
         conn.close()
 
 
-def rollback(db_path) -> bool:
-    path = Path(db_path)
-    if not path.exists():
-        print('[v612 rollback] DB 不存在: %s' % path)
-        return False
-    conn = sqlite3.connect(str(path), timeout=60)
+def rollback_conn(conn) -> bool:
     try:
         conn.execute('BEGIN IMMEDIATE')
         if _has_table(conn, 'permission_sets') and _has_table(
@@ -291,6 +286,16 @@ def rollback(db_path) -> bool:
     except Exception:
         conn.rollback()
         raise
+
+
+def rollback(db_path) -> bool:
+    path = Path(db_path)
+    if not path.exists():
+        print('[v612 rollback] DB 不存在: %s' % path)
+        return False
+    conn = sqlite3.connect(str(path), timeout=60)
+    try:
+        return rollback_conn(conn)
     finally:
         conn.close()
 
