@@ -17,6 +17,22 @@ INDEX_SQL = (
     'ON retail_transactions(member_ref, business_date)' % INDEX_NAME)
 
 
+def migrate_conn(conn) -> bool:
+    conn.execute(INDEX_SQL)
+    print('[v577] 已创建索引 %s' % INDEX_NAME)
+    return True
+
+
+def verify_conn(conn) -> bool:
+    from meta.migrations._migration_schema import all_index_names
+    return INDEX_NAME in set(all_index_names(conn))
+
+
+def rollback_conn(conn) -> bool:
+    conn.execute('DROP INDEX IF EXISTS %s' % INDEX_NAME)
+    return True
+
+
 def migrate(db_path, skip_backup=False):
     path = Path(db_path)
     if not path.exists():
@@ -24,9 +40,8 @@ def migrate(db_path, skip_backup=False):
         return False
     conn = sqlite3.connect(str(path), timeout=60)
     try:
-        conn.execute(INDEX_SQL)
+        migrate_conn(conn)
         conn.commit()
-        print('[v577] 已创建索引 %s' % INDEX_NAME)
         return True
     finally:
         conn.close()
@@ -38,9 +53,19 @@ def verify(db_path):
         return False
     conn = sqlite3.connect(str(path), timeout=60)
     try:
-        row = conn.execute(
-            "SELECT 1 FROM sqlite_master WHERE type='index' AND name=?",
-            (INDEX_NAME,)).fetchone()
-        return row is not None
+        return verify_conn(conn)
+    finally:
+        conn.close()
+
+
+def rollback(db_path):
+    path = Path(db_path)
+    if not path.exists():
+        return False
+    conn = sqlite3.connect(str(path), timeout=60)
+    try:
+        rollback_conn(conn)
+        conn.commit()
+        return True
     finally:
         conn.close()

@@ -2370,3 +2370,10 @@
   - 迁移侧：9 个模块统一补 `migrate_conn` / `verify_conn` / `rollback_conn`（内部按 `getattr(conn, 'is_pg_shim', False)` 选 PG/SQLite DDL），`migrate_pg` 改为复用 `migrate_conn`，path 入口保留存在性检查/连接管理薄包装。
   - 测试侧：弃用临时文件 `sqlite3.connect`，统一 `new_compat_conn` 用例级隔离库；`v633`/`v666` 权限表 DDL 按 `is_pg_shim` 选 `BIGSERIAL` / `INTEGER PRIMARY KEY AUTOINCREMENT`；唯一约束冲突改通用 `Exception` + unique/duplicate 消息断言（文件头补 `ALLOW_BROAD_RAISES` 理由）。
 - **验证**：SQLite 9 文件 28P（1.73s）；PG 9 文件 28P（8.40s，0F）；`gen_backend_manifests.py --check` pg / sqlite 均 OK；`lint_tests.py --changed HEAD --fail-on medium --sqlite-patterns` high=0/medium=0/low=21。
+
+### P2 批 170 批次记录（2026-12-31，品类/授权 + 临时有效期 + 会员索引 + PLM effectivity 迁移回收 4 条）
+
+- **回收范围（4 文件 4 条登记，`SQLITE_ONLY_TESTS` 1004 → 1000；实际 12 个测试）**：`test_v708_supplier_category_and_asl.py`（整文件 1 条，3 测试）/ `test_v709_party_relation_temporary_validity.py`（整文件 1 条，3 测试）/ `test_v577_retail_member_index.py`（1 条，1 测试）/ `test_v713_add_item_structure_line_effectivity.py`（整文件 1 条，5 测试）。
+  - 迁移侧：`v708` / `v709` 补 `verify_conn` / `rollback_conn`；`v577` 补 `migrate_conn` / `verify_conn` / `rollback_conn`；`v713` 补 `rollback_conn`；path 入口保留薄包装。
+  - 测试侧：统一 `new_compat_conn` 用例级隔离库并移除 sqlite3 临时文件直连；`v713` 枚举/权限表按 `is_pg_shim` 选 `BIGSERIAL` / `INTEGER PRIMARY KEY AUTOINCREMENT`；`_migration_schema.all_index_names` 为 compat PG 连接补 `_adapter` 查询分支；`v708`/`v709` 补入 registry PG ready 列表。
+- **验证**：SQLite 4 文件 12P（1.75s）；PG 4 文件 12P（13.39s，0F）；`gen_backend_manifests.py --check` pg / sqlite 均 OK；`lint_tests.py --changed HEAD --fail-on medium --sqlite-patterns` high=0/medium=0/low=0。

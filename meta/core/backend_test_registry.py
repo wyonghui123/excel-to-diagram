@@ -1845,6 +1845,9 @@ TEST_READY_FILES: Mapping[str, Tuple[str, ...]] = MappingProxyType({
         'meta/tests/unit/test_item_structure_effectivity_resolver.py',
         'meta/tests/api/test_item_structure_effectivity_api.py',
         'meta/tests/migrations/test_v713_add_item_structure_line_effectivity.py',
+        # [P2 批 170] v708 品类/授权与 v709 临时有效期迁移测试改 new_compat_conn 双后端。
+        'meta/tests/migrations/test_v708_supplier_category_and_asl.py',
+        'meta/tests/migrations/test_v709_party_relation_temporary_validity.py',
         # [P2 批 111] 批 109 SQLite 修复后待 PG 终验的 4 文件：recruiting 3 文件 PG 全绿
         # （chain_e2e 日期断言按 [:10] 归一 + PG 参考种子补 control_parameter_defs）；
         # vendor 文件直接调 SQLite 文件级迁移函数，PG 下显式 skip（见 SQLITE_ONLY_TESTS）。
@@ -3100,12 +3103,6 @@ SQLITE_ONLY_TESTS: Tuple[Dict[str, str], ...] = (
     },
     {
         'test': 'meta/tests/integration/test_migration_v295_fulfillment_closed.py::test_rebuild_is_idempotent',
-        'reason': '用例夹具自建 sqlite3 连接/SQLiteAdapter（teardown 阶段，测试写法 SQLite 专有），PG 模式守卫拒绝',
-        'removal_phase': 'P2/M3：改走 db fixture / make_ds 后移除',
-        'owner': 'test-infra',
-    },
-    {
-        'test': 'meta/tests/migrations/test_v577_retail_member_index.py::test_migrate_creates_member_index_idempotently',
         'reason': '用例夹具自建 sqlite3 连接/SQLiteAdapter（teardown 阶段，测试写法 SQLite 专有），PG 模式守卫拒绝',
         'removal_phase': 'P2/M3：改走 db fixture / make_ds 后移除',
         'owner': 'test-infra',
@@ -8206,12 +8203,6 @@ SQLITE_ONLY_TESTS: Tuple[Dict[str, str], ...] = (
         'removal_phase': 'P2/M3：迁移验证改走 provider 双后端后移除',
         'owner': 'test-infra',
     },
-    {
-        'test': 'meta/tests/migrations/test_v713_add_item_structure_line_effectivity.py',
-        'reason': '整文件以 sqlite3.connect 直连 tmp_path 临时库手写 DDL/种子验证 v713 effectivity 子表建表/幂等/rollback（SQLite 专有迁移夹具）',
-        'removal_phase': 'P2/M3：迁移验证改走 provider 双后端后移除',
-        'owner': 'test-infra',
-    },
 
     # ---- P2 第一百零七批（2026-12-26）：sqlite_pattern 池 SQLite 基线全绿候选整文件登记（1 条）----
 
@@ -8273,18 +8264,6 @@ SQLITE_ONLY_TESTS: Tuple[Dict[str, str], ...] = (
         'owner': 'test-infra',
     },
     # ---- 供应商品类授权移植（2026-12-27）：整文件 SQLite 临时库（16 条）----
-    {
-        'test': 'meta/tests/migrations/test_v708_supplier_category_and_asl.py',
-        'reason': '整文件以 sqlite3 直连临时库验证 v708 品类/授权表迁移 migrate/verify/rollback（迁移函数仅接受 sqlite 文件路径）',
-        'removal_phase': 'P2/M3：迁移测试改走 db fixture / PG 后移除',
-        'owner': 'test-infra',
-    },
-    {
-        'test': 'meta/tests/migrations/test_v709_party_relation_temporary_validity.py',
-        'reason': '整文件以 sqlite3 直连临时库验证 v709 临时有效期迁移 migrate/verify/rollback（迁移函数仅接受 sqlite 文件路径）',
-        'removal_phase': 'P2/M3：迁移测试改走 db fixture / PG 后移除',
-        'owner': 'test-infra',
-    },
 
 
     {

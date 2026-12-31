@@ -87,6 +87,28 @@ def migrate_pg(data_source):
     return run_pg_migration_conn(data_source, migrate_conn)
 
 
+def verify_conn(conn) -> bool:
+    ok = True
+    if not has_table(conn, TABLE):
+        print('[v709 verify] FAIL: 表缺失 %s' % TABLE)
+        return False
+    columns = set(table_columns(conn, TABLE))
+    for column, _ddl in NEW_COLUMNS:
+        if column not in columns:
+            print('[v709 verify] FAIL: 列缺失 %s.%s' % (TABLE, column))
+            ok = False
+    if INDEX_NAME not in set(all_index_names(conn)):
+        print('[v709 verify] FAIL: 索引缺失 %s' % INDEX_NAME)
+        ok = False
+    print('[v709 verify]', 'PASS' if ok else 'FAIL')
+    return ok
+
+
+def rollback_conn(conn) -> bool:
+    conn.execute('DROP INDEX IF EXISTS %s' % INDEX_NAME)
+    return True
+
+
 def verify(db_path) -> bool:
     db_path = Path(db_path)
     if not db_path.exists():
@@ -94,20 +116,7 @@ def verify(db_path) -> bool:
         return False
     conn = sqlite3.connect(str(db_path), timeout=30)
     try:
-        ok = True
-        if not has_table(conn, TABLE):
-            print('[v709 verify] FAIL: 表缺失 %s' % TABLE)
-            return False
-        columns = set(table_columns(conn, TABLE))
-        for column, _ddl in NEW_COLUMNS:
-            if column not in columns:
-                print('[v709 verify] FAIL: 列缺失 %s.%s' % (TABLE, column))
-                ok = False
-        if INDEX_NAME not in set(all_index_names(conn)):
-            print('[v709 verify] FAIL: 索引缺失 %s' % INDEX_NAME)
-            ok = False
-        print('[v709 verify]', 'PASS' if ok else 'FAIL')
-        return ok
+        return verify_conn(conn)
     finally:
         conn.close()
 
@@ -118,7 +127,7 @@ def rollback(db_path) -> bool:
         return False
     conn = sqlite3.connect(str(db_path), timeout=30)
     try:
-        conn.execute('DROP INDEX IF EXISTS %s' % INDEX_NAME)
+        rollback_conn(conn)
         conn.commit()
         print('[v709 rollback] 完成（列不回收，可空无副作用）')
         return True

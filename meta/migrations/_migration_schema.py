@@ -220,6 +220,15 @@ def index_columns(conn, index_name: str):
 def all_index_names(conn):
     """返回当前库全部索引名。"""
     if _is_pg(conn):
+        adapter = getattr(conn, '_adapter', None)
+        if adapter is not None and not hasattr(conn, 'ds'):
+            try:
+                rows = adapter.execute(
+                    "SELECT indexname FROM pg_indexes "
+                    "WHERE schemaname = current_schema()").fetchall()
+                return [r[0] for r in rows]
+            except Exception:  # noqa: BLE001
+                return []
         try:
             rows = conn.ds.query(
                 "SELECT indexname FROM pg_indexes "

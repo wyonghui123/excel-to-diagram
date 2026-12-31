@@ -166,6 +166,15 @@ def migrate(db_path, skip_backup: bool = False) -> bool:
         conn.close()
 
 
+def rollback_conn(conn) -> bool:
+    for index_name in EXPECTED_INDEXES:
+        conn.execute('DROP INDEX IF EXISTS %s' % index_name)
+    conn.execute('DROP TABLE IF EXISTS %s' % TABLE)
+    seed_helper.delete_permissions(conn, [code for code, _name in PERMISSIONS])
+    seed_helper.delete_enum_types(conn, ENUM_TYPES)
+    return True
+
+
 def rollback(db_path) -> bool:
     path = Path(db_path)
     if not path.exists():
@@ -174,12 +183,7 @@ def rollback(db_path) -> bool:
     conn = sqlite3.connect(str(path), timeout=60)
     try:
         conn.execute('BEGIN IMMEDIATE')
-        for index_name in EXPECTED_INDEXES:
-            conn.execute('DROP INDEX IF EXISTS %s' % index_name)
-        conn.execute('DROP TABLE IF EXISTS %s' % TABLE)
-        seed_helper.delete_permissions(
-            conn, [code for code, _name in PERMISSIONS])
-        seed_helper.delete_enum_types(conn, ENUM_TYPES)
+        rollback_conn(conn)
         conn.commit()
         print('[v713 rollback] 已删除表/索引/枚举/权限种子')
         return True

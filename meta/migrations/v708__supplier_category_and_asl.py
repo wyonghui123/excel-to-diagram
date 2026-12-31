@@ -237,6 +237,33 @@ def migrate_pg(data_source):
     return run_pg_migration_conn(data_source, migrate_conn)
 
 
+def verify_conn(conn) -> bool:
+    ok = True
+    for table in NEW_TABLES:
+        if not has_table(conn, table):
+            print('[v708 verify] FAIL: 表缺失 %s' % table)
+            ok = False
+    for table, column, _ddl in NEW_COLUMNS:
+        if column not in table_columns(conn, table):
+            print('[v708 verify] FAIL: 列缺失 %s.%s' % (table, column))
+            ok = False
+    existing_indexes = set(all_index_names(conn))
+    for name, _sql in INDEXES:
+        if name not in existing_indexes:
+            print('[v708 verify] FAIL: 索引缺失 %s' % name)
+            ok = False
+    print('[v708 verify]', 'PASS' if ok else 'FAIL')
+    return ok
+
+
+def rollback_conn(conn) -> bool:
+    for name, _sql in INDEXES:
+        conn.execute('DROP INDEX IF EXISTS %s' % name)
+    for table in (AUTH_EVENT_TABLE, VENDOR_CATEGORY_TABLE, SUPPLIER_CATEGORY_TABLE):
+        conn.execute('DROP TABLE IF EXISTS %s' % table)
+    return True
+
+
 def verify(db_path) -> bool:
     db_path = Path(db_path)
     if not db_path.exists():
@@ -244,22 +271,7 @@ def verify(db_path) -> bool:
         return False
     conn = sqlite3.connect(str(db_path), timeout=30)
     try:
-        ok = True
-        for table in NEW_TABLES:
-            if not has_table(conn, table):
-                print('[v708 verify] FAIL: 表缺失 %s' % table)
-                ok = False
-        for table, column, _ddl in NEW_COLUMNS:
-            if column not in table_columns(conn, table):
-                print('[v708 verify] FAIL: 列缺失 %s.%s' % (table, column))
-                ok = False
-        existing_indexes = set(all_index_names(conn))
-        for name, _sql in INDEXES:
-            if name not in existing_indexes:
-                print('[v708 verify] FAIL: 索引缺失 %s' % name)
-                ok = False
-        print('[v708 verify]', 'PASS' if ok else 'FAIL')
-        return ok
+        return verify_conn(conn)
     finally:
         conn.close()
 
@@ -270,10 +282,7 @@ def rollback(db_path) -> bool:
         return False
     conn = sqlite3.connect(str(db_path), timeout=30)
     try:
-        for name, _sql in INDEXES:
-            conn.execute('DROP INDEX IF EXISTS %s' % name)
-        for table in (AUTH_EVENT_TABLE, VENDOR_CATEGORY_TABLE, SUPPLIER_CATEGORY_TABLE):
-            conn.execute('DROP TABLE IF EXISTS %s' % table)
+        rollback_conn(conn)
         conn.commit()
         print('[v708 rollback] 完成（item_groups / vendor_accounts 新增列保留，可空无副作用）')
         return True
