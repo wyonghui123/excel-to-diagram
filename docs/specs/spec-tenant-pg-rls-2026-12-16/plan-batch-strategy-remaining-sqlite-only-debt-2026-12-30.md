@@ -2,6 +2,7 @@
 
 > 状态：批 143 已验证并落地，批 144–152 继续回收 43+19+3+5+8+8+4+3+2 条（`1613 → 1570 → 1551 → 1548 → 1543 → 1535 → 1527 → 1523 → 1520 → 1518`，累计 936；批 151–152 整文件解禁 5 个、真实测试增量 106 个）；本文固化分析与后续批量执行策略，§2 统计为批 143 快照。
 > 真源：`meta/core/backend_test_registry.py`、`meta/core/backend_manifests/pg.json`
+> 单一事实（SSOT，2026-12-31）：剩余债务唯一真源 = `SQLITE_ONLY_TESTS`；**本文是唯一批次账本**；剩余数一律由 `python scripts/pg_debt.py stats` 从真源实时输出，禁止手写；全量计划 / 复盘两份文档只保留批号 + 本文链接，不重复批次明细。
 > 关联文档：
 > - [全量 PG 适配计划](./plan-full-suite-pg-adaptation-2026-12-18.md)
 > - [全量 PG 适配复盘](./retro-test-suite-pg-adaptation-2026-12-28.md)
@@ -136,7 +137,7 @@
 - ✅ 项 4 大批量回收（批 170，2026-12-31）：4 个迁移测试文件（`test_v708_supplier_category_and_asl.py` / `test_v709_party_relation_temporary_validity.py` / `test_v577_retail_member_index.py` / `test_v713_add_item_structure_line_effectivity.py`，共 4 条登记：v577 用例级 1 条 + 其余 3 个整文件登记；实际 12 个测试）；`v708` / `v709` 补 `verify_conn` / `rollback_conn`，`v577` 补 `migrate_conn` / `verify_conn` / `rollback_conn`，`v713` 补 `rollback_conn`，path 入口保留薄包装；测试统一改 `new_compat_conn`，v713 枚举/权限表按 `is_pg_shim` 选自增主键 DDL；`_migration_schema.all_index_names` 为 compat PG 连接补 `_adapter` 查询分支（原走 `conn.ds` 静默返回空）；v708/v709 补入 PG ready 列表；回收 4 条（`1004 → 1000`）；SQLite 12P、PG 12P，lint high=0/medium=0/low=0。
 - ✅ 项 4 大批量回收（批 171，2026-12-31）：5 个迁移测试文件（`test_vendor_account_match_mode_column.py` 3 / `test_v352_seed_mdm_permissions.py` 3 / `test_v559_schema_lint_enum_seed.py` 3 / `test_asset_operation_kind_migration.py` 3 / `test_task_kind_profile_mobile_migration.py` 2，共 14 条用例级登记 / 实际 14 个测试）；`v406` / `v352` / `v559` / `v457` / `v456` 各抽 `migrate_conn` / `verify_conn` / `rollback_conn`（`v352` 抽 `migrate_conn` / `verify_conn`），`_table_exists` / `_has_table` 统一改调 `_migration_schema.has_table`，path 入口保留薄包装；测试统一改 `new_compat_conn`，自增主键 DDL 按 `is_pg_shim` 选 `BIGSERIAL`，并补 `ALLOW_SQLITE_SYNTAX` 理由；回收 14 条（`1000 → 986`）；SQLite 14P、PG 14P，lint high=0/medium=0/low=2。
 - ✅ 项 4 大批量回收（批 172，2026-12-31）：4 个迁移测试文件（`test_vendor_invoice_exception_disposition_migration.py` 4 / `test_v305_purchase_return_origin_delivery.py` 3 / `test_v530_hcm_piece_rate_retro_of_id.py` 2 / `test_v531_hcm_piece_rate_warning.py` 2，共 11 条用例级登记 / 实际 11 个测试）；`v408` / `v305` / `v530` / `v531` 各抽 `migrate_conn` / `verify_conn` / `rollback_conn`，表存在性检查统一走 `_migration_schema.has_table`，path 入口保留薄包装；`v530` 回滚在 PG 走 `ALTER TABLE DROP COLUMN`，`v531` DDL 按 `is_pg_shim` 换 `BIGSERIAL`；测试统一改 `new_compat_conn`，补 `ALLOW_RAW_SQL` / `ALLOW_SQLITE_SYNTAX` / `ALLOW_BROAD_RAISES` 理由；回收 11 条（`986 → 975`）；SQLite 11P、PG 11P，lint high=0/medium=0/low=0。
-- 剩余：迁移类登记约 42 文件 / 111 条，按 `migrate_pg` / `verify_pg` 协议逐批回扫（`test_signature_model.py` 3 条暂保留）。
+- 剩余统计以真源为准：`python scripts/pg_debt.py stats`（`migration: N files / M cases`），不在文档手写剩余数。
 
 ### Track D：永久 SQLite-only 分类
 
@@ -150,22 +151,22 @@
 
 ## 4. 标准批量执行手册（批 143 验证版）
 
-1. **选候选**：从 `SQLITE_ONLY_TESTS` 聚合用例级条目到文件，按文件密度排序；过滤掉 `SQLiteAdapter` / `.migrate(` / `PRAGMA` 文件，输出批次清单。
+1. **选候选**：`python scripts/pg_debt.py triage`（按文件密度/引用数排序，输出建议分类）；也可 `python scripts/pg_debt.py stats --breakdown` 看整体分桶。
 2. **改夹具**：按 Track A 模板改造选中文件；保持无 `current_backend() == 'sqlite'` 分支。
-3. **移除登记**：按 AST 字符偏移精确删除 `SQLITE_ONLY_TESTS` 中匹配路径的条目（含紧跟的逗号），避免破坏同段其他条目。
+3. **移除登记**：`python scripts/pg_debt.py dedupe <file> [<file> ...]`（AST 行范围删除，含整文件条目；先 `--dry-run` 核对条数，`--strict` 无匹配即失败）。
 4. **重生成 manifest**：
    ```powershell
-   python scripts/gen_backend_manifests.py --write --backend pg
-   python scripts/gen_backend_manifests.py --check
+   python scripts/pg_debt.py manifest
    ```
-5. **双后端验证**（逐文件顺序执行，不并发跑 PG）：
+   （内部依次 `gen_backend_manifests.py --write --backend pg` + `--check --backend pg` + `--check --backend sqlite`）
+5. **双后端验证**（逐批顺序执行，不并发跑 PG；`--file` 支持逗号分隔多文件同进程）：
    ```powershell
    # PG
    $env:AGENT_SLOT='15'; $env:TEST_PG_DSN='postgresql://meta_migrator@127.0.0.1:5432/meta_test'; $env:P2_SESSION_SEED='0'
-   python scripts/test_entry.py --db pg --file '<path>' --json 'x.json' --port 3076 --force --timeout 150 --no-perf-gate
+   python scripts/test_entry.py --db pg --file 'a.py,b.py,c.py' --port 3076 --force --timeout 300 --no-perf-gate
    # SQLite
    $env:AGENT_SLOT='17'; $env:SQLITE_DB_PATH='D:\filework\excel-to-diagram\meta\architecture.db'
-   python scripts/test_entry.py --db sqlite --file '<path>' --json 'x.json' --port 3075 --force --timeout 150 --no-perf-gate
+   python scripts/test_entry.py --db sqlite --file 'a.py,b.py,c.py' --port 3075 --force --timeout 300 --no-perf-gate
    ```
 6. **lint 门禁**：
    ```powershell
@@ -176,7 +177,7 @@
    - `AUTOINCREMENT`：DDL 去掉该关键字
    - 新增未登记测试文件：不要提交临时调试测试
 7. **失败处理**：测试文件自动回退 `git checkout --`，恢复对应登记条目；保留原因写入批次记录。
-8. **收尾**：更新 plan/retro 计数与记录 → 清理 `test_temp` 临时脚本/json/log → 提交（trailer：`L1-Worktree: yes` / `L2-NoMain: yes` / `L3-NoStash0: yes`）→ push。
+8. **收尾**：只在本文追加批次记录（另两份文档只引用，不重复明细；剩余数用 `pg_debt.py stats` 输出，不手写）→ 清理 `test_temp` 临时脚本/json/log → 提交（trailer：`L1-Worktree: yes` / `L2-NoMain: yes` / `L3-NoStash0: yes`）→ push。
 
 ---
 
