@@ -1,5 +1,5 @@
-# ALLOW_RAW_SQL: CD-3 契约与迁移测试自建最小 SQLite 库验证覆盖解析/拒绝/回填
-# ALLOW_SQLITE_SYNTAX: 迁移 v621 表重建契约用临时 SQLite 库直连验证
+# ALLOW_RAW_SQL: CD-3 契约与迁移测试自建最小临时库验证覆盖解析/拒绝/回填
+# ALLOW_SQLITE_SYNTAX: 迁移 v621 表重建契约经 new_compat_conn 翻译，双后端已验证
 # -*- coding: utf-8 -*-
 """CD-3：doc_flow_rule 元数据声明 + 租户覆盖 + doc_conversion 契约测试。
 
@@ -13,7 +13,6 @@
 from __future__ import annotations
 
 import importlib.util
-import sqlite3
 from pathlib import Path
 
 import pytest
@@ -31,7 +30,15 @@ from meta.core.doc_conversion_contract import (
     validate_rule_definition,
 )
 
+from meta.tests.test_db_support import new_compat_conn
+
 pytestmark = pytest.mark.unit
+
+
+@pytest.fixture(autouse=True)
+def _relax_tenant_guard(monkeypatch):
+    monkeypatch.delenv("TENANT_GUARD_STRICT", raising=False)
+    monkeypatch.delenv("TENANT_REQUIRE_CONTEXT", raising=False)
 
 _META_DIR = Path(__file__).resolve().parents[3]
 _SCHEMA_DIR = _META_DIR / "schemas"
@@ -173,8 +180,8 @@ class TestContractValidation:
                 'contract': {},
             })
 
-    def test_type_constraints_resolve_tenant_types(self):
-        conn = sqlite3.connect(':memory:')
+    def test_type_constraints_resolve_tenant_types(self, tmp_path):
+        conn = new_compat_conn("doc_conv_types.db", tmp_path=tmp_path)
         try:
             conn.execute(
                 "CREATE TABLE type_definitions ("
@@ -215,15 +222,15 @@ class TestContractValidation:
 # ─────────────────────────────────────────────────────────────────────────────
 
 class TestTenantOverrideAndPublish:
-    def _store_db(self):
+    def _store_db(self, tmp_path):
         from meta.core.doc_flow_rule_store import ensure_doc_flow_rule_table
-        conn = sqlite3.connect(':memory:')
+        conn = new_compat_conn("doc_conv_store.db", tmp_path=tmp_path)
         ensure_doc_flow_rule_table(conn)
         return conn
 
-    def test_publish_tenant_override_resolution(self):
+    def test_publish_tenant_override_resolution(self, tmp_path):
         from meta.core.doc_flow_rule_store import set_rule_status, upsert_rules
-        conn = self._store_db()
+        conn = self._store_db(tmp_path)
         try:
             platform = _base_rule()
             upsert_rules(conn, [platform])
@@ -255,8 +262,8 @@ class TestTenantOverrideAndPublish:
         finally:
             conn.close()
 
-    def test_publish_rejects_invalid_rule_and_writes_nothing(self):
-        conn = self._store_db()
+    def test_publish_rejects_invalid_rule_and_writes_nothing(self, tmp_path):
+        conn = self._store_db(tmp_path)
         try:
             with pytest.raises(DocConversionConfigError) as exc:
                 publish_rule(conn, _base_rule(direction='sideways'), tenant_id=1)
@@ -309,37 +316,42 @@ def _load_migration():
 
 class TestMigrationV621:
     def test_migrate_rebuild_and_idempotent(self, tmp_path):
-        db_path = tmp_path / "v621.db"
-        conn = sqlite3.connect(str(db_path))
-        conn.executescript(_OLD_RULE_DDL)
-        conn.execute(
-            "INSERT INTO doc_flow_rule (rule_id, source_bo, target_bo, pool) "
-            "VALUES ('shipment_line_to_issue_txn', 'shipment_line', "
-            "'inventory_transaction', 'inventory_issue')")
-        conn.commit()
-        conn.close()
-
-        module = _load_migration()
-        assert module.migrate(db_path) is True
-        assert module.migrate(db_path) is True
-        assert module.verify(db_path) is True
-
-        conn = sqlite3.connect(str(db_path))
+        conn = new_compat_conn("v621.db", tmp_path=tmp_path)
         try:
+            conn.executescript(_OLD_RULE_DDL)
+            conn.execute(
+                "INSERT INTO doc_flow_rule (rule_id, source_bo, target_bo, pool) "
+                "VALUES ('shipment_line_to_issue_txn', 'shipment_line', "
+                "'inventory_transaction', 'inventory_issue')")
+            conn.commit()
+
+            module = _load_migration()
+            assert module.migrate_conn(conn) is True
+            conn.commit()
+            assert module.migrate_conn(conn) is True
+            conn.commit()
+            assert module.verify_conn(conn) is True
+
             row = conn.execute(
                 "SELECT tenant_id, rule_id, direction, merge_strategy, source_doc_type "
                 "FROM doc_flow_rule").fetchone()
-            assert row == (0, 'shipment_line_to_issue_txn', 'push', 'sum', '')
+            assert tuple(row) == (0, 'shipment_line_to_issue_txn', 'push', 'sum', '')
             # 租户覆盖可同 rule_id 共存
             conn.execute(
                 "INSERT INTO doc_flow_rule (tenant_id, rule_id, source_bo, target_bo, "
                 "direction, merge_strategy) VALUES (1, 'shipment_line_to_issue_txn', "
                 "'shipment_line', 'inventory_transaction', 'pull', 'first')")
-            with pytest.raises(sqlite3.IntegrityError):
+            conn.commit()
+            try:
                 conn.execute(
                     "INSERT INTO doc_flow_rule (tenant_id, rule_id, source_bo, target_bo, "
                     "direction, merge_strategy) VALUES (1, 'shipment_line_to_issue_txn', "
                     "'shipment_line', 'inventory_transaction', 'push', 'sum')")
+                conn.commit()
+            except Exception:
+                conn.rollback()
+            else:
+                raise AssertionError('复合唯一键未生效')
         finally:
             conn.close()
 

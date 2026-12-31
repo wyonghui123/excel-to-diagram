@@ -105,12 +105,8 @@ def _ensure_indexes(conn) -> None:
         "ON doc_flow_rule(tenant_id, source_bo, target_bo, status)")
 
 
-def migrate(db_path, skip_backup: bool = False) -> bool:
-    db_path = Path(db_path)
-    if not db_path.exists():
-        print('[v621] DB 不存在: {0}'.format(db_path))
-        return False
-    conn = _connect(db_path)
+def migrate_conn(conn) -> bool:
+    """在既有连接上执行 v621（不 commit / 不 close）。"""
     try:
         from meta.migrations._migration_schema import set_legacy_alter_table
         set_legacy_alter_table(conn, True)
@@ -154,14 +150,45 @@ def migrate(db_path, skip_backup: bool = False) -> bool:
             conn.execute(
                 "UPDATE {0} SET tenant_id = 0 WHERE tenant_id IS NULL".format(TABLE))
         _ensure_indexes(conn)
-        conn.commit()
         print('[v621] 完成: doc_flow_rule 租户覆盖键与声明字段就绪')
         return True
     except Exception:
         conn.rollback()
         raise
+
+
+def migrate(db_path, skip_backup: bool = False) -> bool:
+    db_path = Path(db_path)
+    if not db_path.exists():
+        print('[v621] DB 不存在: {0}'.format(db_path))
+        return False
+    conn = _connect(db_path)
+    try:
+        if not migrate_conn(conn):
+            return False
+        conn.commit()
+        return True
     finally:
         conn.close()
+
+
+def verify_conn(conn) -> bool:
+    """在既有连接上校验 v621（不 close）。"""
+    if not _ms_has_table(conn, TABLE):
+        print('[v621 verify] FAIL: 缺表 {0}'.format(TABLE))
+        return False
+    columns = set(_ms_table_columns(conn, TABLE))
+    missing = [col for col in REQUIRED_COLUMNS if col not in columns]
+    if missing:
+        print('[v621 verify] FAIL: 缺列 {0}'.format(', '.join(missing)))
+        return False
+    indexes = set(_ms_index_names(conn, TABLE))
+    missing_idx = [idx for idx in EXPECTED_INDEXES if idx not in indexes]
+    if missing_idx:
+        print('[v621 verify] FAIL: 缺索引 {0}'.format(', '.join(missing_idx)))
+        return False
+    print('[v621 verify] PASS')
+    return True
 
 
 def verify(db_path) -> bool:
@@ -171,23 +198,23 @@ def verify(db_path) -> bool:
         return False
     conn = _connect(db_path)
     try:
-        if not _ms_has_table(conn, TABLE):
-            print('[v621 verify] FAIL: 缺表 {0}'.format(TABLE))
-            return False
-        columns = set(_ms_table_columns(conn, TABLE))
-        missing = [col for col in REQUIRED_COLUMNS if col not in columns]
-        if missing:
-            print('[v621 verify] FAIL: 缺列 {0}'.format(', '.join(missing)))
-            return False
-        indexes = set(_ms_index_names(conn, TABLE))
-        missing_idx = [idx for idx in EXPECTED_INDEXES if idx not in indexes]
-        if missing_idx:
-            print('[v621 verify] FAIL: 缺索引 {0}'.format(', '.join(missing_idx)))
-            return False
-        print('[v621 verify] PASS')
-        return True
+        return verify_conn(conn)
     finally:
         conn.close()
+
+
+def rollback_conn(conn) -> bool:
+    """在既有连接上回滚 v621（不 commit / 不 close）。"""
+    if not _ms_has_table(conn, TABLE):
+        print('[v621 rollback] 表不存在，跳过')
+        return True
+    columns = set(_ms_table_columns(conn, TABLE))
+    if 'tenant_id' in columns:
+        conn.execute("DELETE FROM {0} WHERE tenant_id <> 0".format(TABLE))
+    conn.execute("DROP INDEX IF EXISTS uq_doc_flow_rule_tenant_rule")
+    conn.execute("DROP INDEX IF EXISTS idx_doc_flow_rule_source_target")
+    print('[v621 rollback] 完成（保留列与平台默认行）')
+    return True
 
 
 def rollback(db_path) -> bool:
@@ -196,16 +223,9 @@ def rollback(db_path) -> bool:
         return False
     conn = _connect(db_path)
     try:
-        if not _ms_has_table(conn, TABLE):
-            print('[v621 rollback] 表不存在，跳过')
-            return True
-        columns = set(_ms_table_columns(conn, TABLE))
-        if 'tenant_id' in columns:
-            conn.execute("DELETE FROM {0} WHERE tenant_id <> 0".format(TABLE))
-        conn.execute("DROP INDEX IF EXISTS uq_doc_flow_rule_tenant_rule")
-        conn.execute("DROP INDEX IF EXISTS idx_doc_flow_rule_source_target")
+        if not rollback_conn(conn):
+            return False
         conn.commit()
-        print('[v621 rollback] 完成（保留列与平台默认行）')
         return True
     finally:
         conn.close()

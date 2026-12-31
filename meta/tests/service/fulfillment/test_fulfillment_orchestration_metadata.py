@@ -16,16 +16,18 @@
   6. `v541` 归一迁移：旧 key 清零、可重复执行、可回滚
 """
 
+# ALLOW_SQLITE_SYNTAX: 编排表/v541 路由规则临时表 DDL 经 new_compat_conn 翻译，双后端已验证。
+# ALLOW_RAW_SQL: 测试自建最小临时表并播种路由规则行。
 import copy
 import json
 import os
-import sqlite3
 
 import pytest
 import yaml
 
 from meta.core.task_schema import ensure_task_tables
 from meta.migrations import v541__rename_wf_fulfill_mixed as v541
+from meta.tests.test_db_support import new_compat_conn
 from meta.services.fulfillment_templates import (
     SCHEMA_DIR,
     SCHEMA_FILE,
@@ -206,14 +208,16 @@ def test_registry_keys_are_single_source():
 
 @pytest.fixture()
 def ds(tmp_path):
-    from meta.core.datasource import get_data_source
     from meta.services.fulfillment_action_registrations import register_fulfillment_actions
 
     register_fulfillment_actions()  # publish_workflow 校验节点 action_id 已注册（E14）
-    source = get_data_source("sqlite", database=str(tmp_path / "m0_orchestration.db"))
-    with source.transaction():
-        ensure_task_tables(source)
-    yield source
+    source = new_compat_conn("m0_orchestration.db", tmp_path=tmp_path)
+    try:
+        with source.transaction():
+            ensure_task_tables(source)
+        yield source
+    finally:
+        source.close()
 
 
 def _published_meta(ds, workflow_key, node_id):
@@ -343,6 +347,13 @@ class _StubDS:
     def __init__(self, keys):
         self.keys = keys
 
+    def execute(self, sql, params=None):
+        """供租户列探针使用：桩表带 tenant_id 列。"""
+        class _Cursor:
+            def fetchall(self):
+                return [(0, "tenant_id", "INTEGER")]
+        return _Cursor()
+
     def query(self, sql, params=None):
         return [{"workflow_key": key} for key in self.keys]
 
@@ -397,48 +408,47 @@ CREATE TABLE IF NOT EXISTS fulfillment_routing_rules (
 """
 
 
-def _rule_keys(db_path, key):
-    conn = sqlite3.connect(str(db_path))
-    try:
-        return conn.execute(
-            "SELECT COUNT(*) FROM fulfillment_routing_rules WHERE workflow_key = ?",
-            (key,)).fetchone()[0]
-    finally:
-        conn.close()
+def _rule_keys(conn, key):
+    return conn.execute(
+        "SELECT COUNT(*) FROM fulfillment_routing_rules WHERE workflow_key = ?",
+        (key,)).fetchone()[0]
 
 
 @pytest.fixture()
 def rules_db(tmp_path):
-    db_path = tmp_path / "v541.db"
-    conn = sqlite3.connect(str(db_path))
+    conn = new_compat_conn("v541.db", tmp_path=tmp_path)
     try:
         conn.execute(RULES_DDL)
         insert(conn, "fulfillment_routing_rules",
                rows=[{"priority": 10, "workflow_key": WORKFLOW_STOCK},
                      {"priority": 100, "workflow_key": "wf-fulfilled-mixed"}])
         conn.commit()
+        yield conn
     finally:
         conn.close()
-    return db_path
 
 
 def test_v541_renames_key_idempotently(rules_db):
-    assert v541.migrate(str(rules_db)) is True
+    assert v541.migrate_conn(rules_db) is True
+    rules_db.commit()
     assert _rule_keys(rules_db, "wf-fulfilled-mixed") == 0
     assert _rule_keys(rules_db, WORKFLOW_MIXED) == 1
     assert _rule_keys(rules_db, WORKFLOW_STOCK) == 1  # 其它规则不受影响
-    assert v541.verify(str(rules_db)) is True
+    assert v541.verify_conn(rules_db) is True
 
-    assert v541.migrate(str(rules_db)) is True  # 二次执行幂等
+    assert v541.migrate_conn(rules_db) is True  # 二次执行幂等
+    rules_db.commit()
     assert _rule_keys(rules_db, WORKFLOW_MIXED) == 1
 
 
 def test_v541_rollback_restores_legacy_key(rules_db):
-    v541.migrate(str(rules_db))
-    assert v541.rollback(str(rules_db)) is True
+    assert v541.migrate_conn(rules_db) is True
+    rules_db.commit()
+    assert v541.rollback_conn(rules_db) is True
+    rules_db.commit()
     assert _rule_keys(rules_db, "wf-fulfilled-mixed") == 1
     assert _rule_keys(rules_db, WORKFLOW_MIXED) == 0
-    assert v541.verify(str(rules_db)) is False
+    assert v541.verify_conn(rules_db) is False
 
 # --- P2 PG 兼容（批 70）: 会话级种子克隆 PG 数据源 + 默认租户上下文 ---
 import pytest as _p2_pytest

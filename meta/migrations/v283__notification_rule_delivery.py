@@ -80,14 +80,8 @@ def _has_index(conn: sqlite3.Connection, name: str) -> bool:
     return row is not None
 
 
-def migrate(db_path, skip_backup=True) -> bool:
-    """migration_runner 以 `migrate(db_path, skip_backup=True)` 调用。"""
-    path = Path(db_path)
-    if not path.exists():
-        print('[v283] SKIP: database not found: %s' % path)
-        return True
-
-    conn = sqlite3.connect(str(path), timeout=10)
+def migrate_conn(conn) -> bool:
+    """在既有连接上执行 v283（不 commit / 不 close）。"""
     try:
         columns = _columns(conn, TABLE)
         if not columns:
@@ -99,7 +93,6 @@ def migrate(db_path, skip_backup=True) -> bool:
             conn.execute('BEGIN')
             for _name, sql in INDEXES:
                 conn.execute(sql)
-            conn.commit()
             print('[v283] SKIP: 已迁移')
             return True
 
@@ -121,18 +114,51 @@ def migrate(db_path, skip_backup=True) -> bool:
         conn.execute('ALTER TABLE %s RENAME TO %s' % (STAGING, TABLE))
         for _name, sql in INDEXES:
             conn.execute(sql)
-        conn.commit()
         print('[v283] 完成')
         return True
     except Exception:
         conn.rollback()
         raise
+
+
+def migrate(db_path, skip_backup=True) -> bool:
+    """migration_runner 以 `migrate(db_path, skip_backup=True)` 调用。"""
+    path = Path(db_path)
+    if not path.exists():
+        print('[v283] SKIP: database not found: %s' % path)
+        return True
+
+    conn = sqlite3.connect(str(path), timeout=10)
+    try:
+        result = migrate_conn(conn)
+        if result is None:
+            return None
+        conn.commit()
+        return True
     finally:
         conn.close()
 
 
 #: 部分历史迁移以 `upgrade()` 命名；保留别名便于手工调用。
 upgrade = migrate
+
+
+def verify_conn(conn) -> bool:
+    """在既有连接上校验 v283（不 close）。"""
+    columns = _columns(conn, TABLE)
+    if not columns:
+        print('[v283 verify] SKIP: 未启用消息中心')
+        return True
+    ok = True
+    for column in ('recipient_key', 'rule_id'):
+        if column not in columns:
+            print('[v283 verify] FAIL: 缺列 %s.%s' % (TABLE, column))
+            ok = False
+    for name, _sql in INDEXES:
+        if not _has_index(conn, name):
+            print('[v283 verify] FAIL: 缺索引 %s' % name)
+            ok = False
+    return ok
 
 
 def verify(db_path) -> bool:
@@ -142,19 +168,6 @@ def verify(db_path) -> bool:
         return False
     conn = sqlite3.connect(str(path), timeout=10)
     try:
-        columns = _columns(conn, TABLE)
-        if not columns:
-            print('[v283 verify] SKIP: 未启用消息中心')
-            return True
-        ok = True
-        for column in ('recipient_key', 'rule_id'):
-            if column not in columns:
-                print('[v283 verify] FAIL: 缺列 %s.%s' % (TABLE, column))
-                ok = False
-        for name, _sql in INDEXES:
-            if not _has_index(conn, name):
-                print('[v283 verify] FAIL: 缺索引 %s' % name)
-                ok = False
-        return ok
+        return verify_conn(conn)
     finally:
         conn.close()

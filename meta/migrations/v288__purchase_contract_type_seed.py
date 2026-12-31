@@ -384,6 +384,140 @@ def rollback(db_path: Path, skip_backup: bool = False) -> bool:
         conn.close()
 
 
+def migrate_conn(conn) -> bool:
+    """在既有连接上执行 v288（不 commit / 不 close）。"""
+    try:
+        print('[v288] 开始: 采购合同类型 / 编号 / 控制参数种子')
+        sequence_id = _do_number_sequence(conn)
+        type_ids = _do_types(conn)
+        _do_type_bindings(conn, type_ids, sequence_id)
+        _do_assignment(conn)
+        _do_params(conn)
+        print('[v288] 迁移提交完成')
+        return True
+    except Exception as e:
+        conn.rollback()
+        print(f'[v288] 失败: {e}')
+        raise
+
+
+def verify_conn(conn) -> bool:
+    """在既有连接上校验 v288（不 close）。"""
+    ok = True
+
+    if _table_exists(conn, 'number_sequences'):
+        if not conn.execute(
+                'SELECT 1 FROM number_sequences WHERE code=?',
+                (NUMBER_SEQUENCE[0],)).fetchone():
+            print(f'[v288 verify] FAIL: 缺编号序列 {NUMBER_SEQUENCE[0]}')
+            ok = False
+
+    if _table_exists(conn, TYPE_TABLE):
+        for code, _name, line_category, delivery_relevant, _desc in LINE_TYPES:
+            type_id = _type_id(conn, code, 'line')
+            if not type_id:
+                print(f'[v288 verify] FAIL: 缺行类型 {code}')
+                ok = False
+                continue
+            row = conn.execute(
+                'SELECT line_category, delivery_relevant, status '
+                'FROM type_definitions WHERE id=?', (type_id,)).fetchone()
+            if (row[0] or '') != line_category:
+                print(f'[v288 verify] FAIL: 行类型 {code} line_category 不符')
+                ok = False
+            if int(row[1] or 0) != delivery_relevant:
+                print(f'[v288 verify] FAIL: 行类型 {code} delivery_relevant 不符')
+                ok = False
+            if (row[2] or '') != 'active':
+                print(f'[v288 verify] FAIL: 行类型 {code} 未启用')
+                ok = False
+
+        header_id = _type_id(conn, HEADER_TYPE_CODE, 'header')
+        material_id = _type_id(conn, MATERIAL_LINE_CODE, 'line')
+        if not header_id or not material_id:
+            print(f'[v288 verify] FAIL: 缺 {HEADER_TYPE_CODE} / '
+                  f'{MATERIAL_LINE_CODE}')
+            ok = False
+        else:
+            row = conn.execute(
+                'SELECT default_type_id, number_sequence_id '
+                'FROM type_definitions WHERE id=?', (header_id,)).fetchone()
+            if int(row[0] or 0) != int(material_id):
+                print(f'[v288 verify] FAIL: PC.default_type_id 未指向 '
+                      f'{MATERIAL_LINE_CODE}')
+                ok = False
+            if not row[1]:
+                print('[v288 verify] FAIL: PC.number_sequence_id 未绑定')
+                ok = False
+
+        if _table_exists(conn, ASSIGNMENT_TABLE):
+            if not header_id or not material_id:
+                ok = False
+            elif not conn.execute(
+                    'SELECT 1 FROM line_type_assignments WHERE document_type_id=? '
+                    'AND item_group_id IS NULL AND line_type_id=?',
+                    (header_id, material_id)).fetchone():
+                print(f'[v288 verify] FAIL: 缺 assignment {HEADER_TYPE_CODE}→'
+                      f'{MATERIAL_LINE_CODE}')
+                ok = False
+
+    if _table_exists(conn, PARAM_TABLE):
+        for code, _name, value_type, default_value, _desc in PARAMS:
+            row = conn.execute(
+                'SELECT domain, value_type, target_bo, default_value, status '
+                'FROM control_parameter_defs WHERE code=?', (code,)).fetchone()
+            if not row:
+                print(f'[v288 verify] FAIL: 缺参数 {code}')
+                ok = False
+                continue
+            if (row[0] or '') != DOMAIN:
+                print(f'[v288 verify] FAIL: 参数 {code} domain 不符')
+                ok = False
+            if (row[1] or '') != value_type:
+                print(f'[v288 verify] FAIL: 参数 {code} value_type 不符')
+                ok = False
+            if (row[2] or '') != SCOPE_BO:
+                print(f'[v288 verify] FAIL: 参数 {code} target_bo 不符')
+                ok = False
+            if str(row[3] or '') != default_value:
+                print(f'[v288 verify] FAIL: 参数 {code} default_value 不符')
+                ok = False
+            if (row[4] or '') != 'active':
+                print(f'[v288 verify] FAIL: 参数 {code} 未启用')
+                ok = False
+
+    if ok:
+        print('[v288 verify] OK')
+    return ok
+
+
+def rollback_conn(conn) -> bool:
+    """在既有连接上回滚 v288（不 commit / 不 close）。"""
+    try:
+        if _table_exists(conn, ASSIGNMENT_TABLE):
+            header_id = _type_id(conn, HEADER_TYPE_CODE, 'header')
+            material_id = _type_id(conn, MATERIAL_LINE_CODE, 'line')
+            if header_id and material_id:
+                conn.execute(
+                    'DELETE FROM line_type_assignments WHERE document_type_id=? '
+                    'AND item_group_id IS NULL AND line_type_id=?',
+                    (header_id, material_id))
+        if _table_exists(conn, PARAM_TABLE):
+            for code, _name, _vt, _dv, _desc in PARAMS:
+                conn.execute(
+                    'DELETE FROM control_parameter_defs WHERE code=?', (code,))
+        if _table_exists(conn, 'number_sequences'):
+            conn.execute(
+                'DELETE FROM number_sequences WHERE code=?',
+                (NUMBER_SEQUENCE[0],))
+        print('[v288] 回滚完成（类型行保留）')
+        return True
+    except Exception as e:
+        conn.rollback()
+        print(f'[v288] 回滚失败: {e}')
+        raise
+
+
 if __name__ == '__main__':
     target = Path(sys.argv[1]) if len(sys.argv) > 1 else None
     if not target:

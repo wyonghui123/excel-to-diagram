@@ -1,4 +1,6 @@
 # -*- coding: utf-8 -*-
+# ALLOW_SQLITE_SYNTAX: 投递表临时 DDL / PRAGMA / sqlite_master 经 new_compat_conn 翻译，双后端已验证。
+# ALLOW_RAW_SQL: 测试内直接建临时投递/事件表并执行迁移 SQL 文件。
 """notification 规则合并测试（投递闭环 / 场景校验 / 接线优先级）。
 
 合并自:
@@ -15,7 +17,6 @@
 import importlib.util
 import os
 import sys
-import tempfile
 from types import SimpleNamespace
 
 import pytest
@@ -30,13 +31,20 @@ from meta.core.models import registry
 from meta.core.notification_rule_evaluator import evaluate
 from meta.core.rule_declaration_validator import validate_notification_rules
 from meta.core.rule_dispatcher import _handle_notify
-from meta.core.sql_adapters import SQLiteAdapter
 from meta.core.yaml_loader import parse_rule
 from meta.services.change_event_dispatcher import ChangeEventDispatcher
 from meta.services.notification_inbox_service import NotificationInboxService
 from meta.services.notification_rule_service import NotificationRuleService
+from meta.tests.test_db_support import new_compat_conn
 
 pytestmark = pytest.mark.integration
+
+
+@pytest.fixture(autouse=True)
+def _relax_tenant_guard(monkeypatch):
+    """测试自建投递/收件箱表无 tenant_id 列，走兼容模式「无列跳过」语义。"""
+    monkeypatch.setenv('TENANT_GUARD_STRICT', '0')
+    monkeypatch.delenv('TENANT_REQUIRE_CONTEXT', raising=False)
 
 OBJECT_TYPE = 'demo_notify_dispatch'
 _MIGRATION_SQL = os.path.join(
@@ -94,35 +102,29 @@ def _execute_sql_file(adapter, path):
             adapter.execute(sql)
 
 
-def _run_v283(db_path):
+def _run_v283(conn):
     spec = importlib.util.spec_from_file_location(
         'v283__notification_rule_delivery', _MIGRATION_V283)
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
-    assert module.migrate(db_path) is True
+    assert module.migrate_conn(conn) is True
 
 
-def _make_ds():
-    db_file = tempfile.NamedTemporaryFile(suffix='.db', delete=False)
-    db_file.close()
-    adapter = SQLiteAdapter()
-    adapter.connect(path=db_file.name)
+def _make_ds(tmp_path):
+    adapter = new_compat_conn('notify.db', tmp_path=tmp_path)
     adapter.execute(_CHANGE_EVENTS_DDL)
     adapter.execute(_CHANGE_SUBSCRIPTIONS_DDL)
     _execute_sql_file(adapter, _MIGRATION_SQL)
     adapter.commit()
-    _run_v283(db_file.name)
-    return adapter, db_file.name
+    _run_v283(adapter)
+    adapter.commit()
+    return adapter
 
 
-def _cleanup(ds, db_path):
+def _cleanup(ds):
     try:
-        ds.disconnect()
+        ds.close()
     except Exception:
-        pass
-    try:
-        os.unlink(db_path)
-    except OSError:
         pass
 
 
@@ -169,27 +171,24 @@ def notify_rule(monkeypatch):
     registry.unregister(OBJECT_TYPE)
 
 
-def test_v283_is_idempotent():
-    import sqlite3
-
-    ds, db_path = _make_ds()
+def test_v283_is_idempotent(tmp_path):
+    ds = _make_ds(tmp_path)
     try:
-        _run_v283(db_path)  # 重复执行不报错、不丢列
-        conn = sqlite3.connect(db_path)
-        columns = {row[1] for row in conn.execute(
+        _run_v283(ds)  # 重复执行不报错、不丢列
+        ds.commit()
+        columns = {row[1] for row in ds.execute(
             'PRAGMA table_info(notification_deliveries)')}
-        indexes = {row[0] for row in conn.execute(
+        indexes = {row[0] for row in ds.execute(
             "SELECT name FROM sqlite_master WHERE type='index'")}
-        conn.close()
         assert 'recipient_key' in columns
         assert 'rule_id' in columns
         assert 'uq_delivery_event_recipient_channel' in indexes
     finally:
-        _cleanup(ds, db_path)
+        _cleanup(ds)
 
 
-def test_rule_recipient_gets_delivery_and_inbox(notify_rule):
-    ds, db_path = _make_ds()
+def test_rule_recipient_gets_delivery_and_inbox(notify_rule, tmp_path):
+    ds = _make_ds(tmp_path)
     try:
         result = ChangeEventDispatcher(ds).dispatch(301, _event())
         assert result['matched'] == 1
@@ -210,11 +209,11 @@ def test_rule_recipient_gets_delivery_and_inbox(notify_rule):
         assert inbox[0]['delivery_id'] == delivery['id']
         assert inbox[0]['event_id'] == 301
     finally:
-        _cleanup(ds, db_path)
+        _cleanup(ds)
 
 
-def test_rule_recipient_delivery_is_idempotent(notify_rule):
-    ds, db_path = _make_ds()
+def test_rule_recipient_delivery_is_idempotent(notify_rule, tmp_path):
+    ds = _make_ds(tmp_path)
     try:
         dispatcher = ChangeEventDispatcher(ds)
         assert dispatcher.dispatch(301, _event())['delivered'] == 1
@@ -226,11 +225,11 @@ def test_rule_recipient_delivery_is_idempotent(notify_rule):
         assert rows[0]['attempts'] == 1
         assert NotificationInboxService(ds).list(7)[1] == 1
     finally:
-        _cleanup(ds, db_path)
+        _cleanup(ds)
 
 
-def test_rule_recipient_redelivers_without_subscription(notify_rule):
-    ds, db_path = _make_ds()
+def test_rule_recipient_redelivers_without_subscription(notify_rule, tmp_path):
+    ds = _make_ds(tmp_path)
     try:
         dispatcher = ChangeEventDispatcher(ds)
         dispatcher.dispatch(301, _event())
@@ -244,7 +243,7 @@ def test_rule_recipient_redelivers_without_subscription(notify_rule):
         assert stats['attempted'] == 1
         assert stats['delivered'] == 1
     finally:
-        _cleanup(ds, db_path)
+        _cleanup(ds)
 
 
 # ----------------------------------------------------------------------

@@ -64,11 +64,10 @@ def _table_exists(conn, table):
     return row is not None
 
 
-def migrate(db_path: Path, skip_backup: bool = False) -> bool:
-    db_path = Path(db_path)
-    print('[v289] 开始: 采购合同释放规则')
-    conn = _connect(db_path)
+def migrate_conn(conn) -> bool:
+    """在既有连接上执行 v289（不 commit / 不 close）。"""
     try:
+        print('[v289] 开始: 采购合同释放规则')
         if not _table_exists(conn, RULE_TABLE):
             print('[v289] SKIP: %s 表不存在（未写规则）' % RULE_TABLE)
             return True
@@ -99,41 +98,47 @@ def migrate(db_path: Path, skip_backup: bool = False) -> bool:
             """,
             (rule_id, source_bo, target_bo, qty_field, target_qty_field,
              POOL_PURCHASE_CONTRACT, head_fk_field, display_fields, now, now))
-        conn.commit()
         print('[v289] UPSERT: 规则 %s（pool=%s）' % (rule_id, POOL_PURCHASE_CONTRACT))
         return True
     except Exception:
         conn.rollback()
         raise
-    finally:
-        conn.close()
 
 
-def verify(db_path: Path) -> bool:
+def migrate(db_path: Path, skip_backup: bool = False) -> bool:
     db_path = Path(db_path)
-    problems = []
+    print('[v289] 开始: 采购合同释放规则')
     conn = _connect(db_path)
     try:
-        if not _table_exists(conn, RULE_TABLE):
-            problems.append('缺少表 %s' % RULE_TABLE)
-        else:
-            (rule_id, source_bo, target_bo, qty_field, target_qty_field,
-             head_fk_field, display_fields) = RULE
-            row = conn.execute(
-                'SELECT source_bo, target_bo, source_qty_field, target_qty_field, '
-                'pool, status, head_fk_field, display_fields '
-                'FROM %s WHERE rule_id = ?' % RULE_TABLE, [rule_id]).fetchone()
-            if not row:
-                problems.append('缺少规则 %s' % rule_id)
-            else:
-                expected = (source_bo, target_bo, qty_field, target_qty_field,
-                            POOL_PURCHASE_CONTRACT, 'active', head_fk_field,
-                            display_fields)
-                if tuple(row) != expected:
-                    problems.append('规则 %s 配置漂移: %r（期望 %r）'
-                                    % (rule_id, tuple(row), expected))
+        if not migrate_conn(conn):
+            return False
+        conn.commit()
+        return True
     finally:
         conn.close()
+
+
+def verify_conn(conn) -> bool:
+    """在既有连接上校验 v289（不 close）。"""
+    problems = []
+    if not _table_exists(conn, RULE_TABLE):
+        problems.append('缺少表 %s' % RULE_TABLE)
+    else:
+        (rule_id, source_bo, target_bo, qty_field, target_qty_field,
+         head_fk_field, display_fields) = RULE
+        row = conn.execute(
+            'SELECT source_bo, target_bo, source_qty_field, target_qty_field, '
+            'pool, status, head_fk_field, display_fields '
+            'FROM %s WHERE rule_id = ?' % RULE_TABLE, [rule_id]).fetchone()
+        if not row:
+            problems.append('缺少规则 %s' % rule_id)
+        else:
+            expected = (source_bo, target_bo, qty_field, target_qty_field,
+                        POOL_PURCHASE_CONTRACT, 'active', head_fk_field,
+                        display_fields)
+            if tuple(row) != expected:
+                problems.append('规则 %s 配置漂移: %r（期望 %r）'
+                                % (rule_id, tuple(row), expected))
 
     if problems:
         for problem in problems:
@@ -143,19 +148,36 @@ def verify(db_path: Path) -> bool:
     return True
 
 
-def rollback(db_path: Path) -> bool:
+def verify(db_path: Path) -> bool:
     db_path = Path(db_path)
-    print('[v289] 开始回滚: 删除采购合同释放规则')
     conn = _connect(db_path)
+    try:
+        return verify_conn(conn)
+    finally:
+        conn.close()
+
+
+def rollback_conn(conn) -> bool:
+    """在既有连接上回滚 v289（不 commit / 不 close）。"""
     try:
         if _table_exists(conn, RULE_TABLE):
             conn.execute('DELETE FROM %s WHERE rule_id = ?' % RULE_TABLE, [RULE_ID])
-        conn.commit()
         print('[v289] 完成: 已删除规则 %s' % RULE_ID)
         return True
     except Exception:
         conn.rollback()
         raise
+
+
+def rollback(db_path: Path) -> bool:
+    db_path = Path(db_path)
+    print('[v289] 开始回滚: 删除采购合同释放规则')
+    conn = _connect(db_path)
+    try:
+        if not rollback_conn(conn):
+            return False
+        conn.commit()
+        return True
     finally:
         conn.close()
 

@@ -81,6 +81,30 @@ def migrate(db_path, skip_backup=False):
         conn.close()
 
 
+def verify_conn(conn):
+    """在既有连接上校验 v541（不 close）。"""
+    if not _has_table(conn, RULES_TABLE):
+        print('[v541 verify] [SKIP] 表 %s 不存在（新库走 v164 建表）' % RULES_TABLE)
+        return True
+    remaining = _count(conn, OLD_KEY)
+    if remaining:
+        print('[v541 verify] FAIL: 仍有 %d 行 %s' % (remaining, OLD_KEY))
+        return False
+    print('[v541 verify] OK（%s 共 %d 行）' % (NEW_KEY, _count(conn, NEW_KEY)))
+    return True
+
+
+def rollback_conn(conn):
+    """在既有连接上回滚 v541（不 commit / 不 close）。"""
+    if _has_table(conn, RULES_TABLE):
+        cur = conn.execute(
+            'UPDATE "%s" SET workflow_key = ? WHERE workflow_key = ?' % RULES_TABLE,
+            (OLD_KEY, NEW_KEY))
+        print('  - UPDATE %s: %s → %s（%d 行）'
+              % (RULES_TABLE, NEW_KEY, OLD_KEY, cur.rowcount))
+    return True
+
+
 def verify(db_path):
     path = Path(db_path)
     if not path.exists():

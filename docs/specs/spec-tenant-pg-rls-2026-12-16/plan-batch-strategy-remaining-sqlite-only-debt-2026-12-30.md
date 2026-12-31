@@ -345,3 +345,22 @@
   - `v184`/`v148` 等迁移测试的 `sqlite_master` 统计改为 `SELECT name ...` 列表计数（compat 层 PG 分支仅映射 name/tbl_name/type/sql/rootpage 列，`COUNT(1)` 不翻译）
   - `test_collab_hold` 的夹具由 `SQLiteAdapter` 文件库改为 `new_compat_conn`，`ServiceInboundReceiver` 直接复用兼容连接；`test_audit_change_set` / `test_signature_model` / `test_migration_framework_all` 同口径切换
   - PG 下按需加 `TENANT_GUARD_STRICT`/`TENANT_REQUIRE_CONTEXT` 清理或 `tenant_scope(1)`（pricing/collab），`test_notification_p2_guards` 验证枚举索引去重与唯一约束双后端一致
+
+## 12. 批 186 验收证据（2027-01-01，4 文件 / 16 条）
+
+- 登记口径：`pg_debt.py stats` → `SQLITE_ONLY_TESTS total: 740 / files: 252 / whole_file_entries: 105`（较批 185 的 756 / 256，回收 16 条、4 文件）
+- 覆盖文件（4 个整文件条目测试 + 5 个迁移模块）：
+  1. `meta/tests/service/purchase/test_purchase_contract_doc_flow.py`（4 条；v215/v288/v289）
+  2. `meta/tests/service/notification/test_notification_rule_all.py`（4 条；v283）
+  3. `meta/tests/service/doc_flow/test_doc_conversion_contract.py`（4 条；v621）
+  4. `meta/tests/service/fulfillment/test_fulfillment_orchestration_metadata.py`（4 条；v541）
+- 双后端验证（4 文件合并一次运行）：
+  - SQLite：**64 passed**
+  - PG：首轮 60 passed / 4 failed（均为测试桩/临时表租户口径问题），修复后受影响 2 文件重跑 **45 passed**；其余 2 文件首轮 **19 passed**，合计 4 文件 64 条全部通过
+- lint：`--changed HEAD --fail-on medium --sqlite-patterns` → `high=0 medium=0 low=3`
+- 关键兼容处理：
+  - 迁移模块 `v283/v288/v289/v621/v541` 新增/补全 conn 级入口 `migrate_conn/verify_conn/rollback_conn`，旧 db_path 入口保留为薄包装；`v621` 表重建路径的 RENAME/索引重建在 PG 下同样生效
+  - `test_notification_rule_all` 自建 `notification_inbox` 等临时表无 `tenant_id` 列，PG 严格模式下 `apply_tenant_scope` 抛 `TenantScopeMisuseError`；测试内 autouse fixture 设 `TENANT_GUARD_STRICT=0` 走兼容模式「无列跳过」语义
+  - `test_fulfillment_orchestration_metadata` 的 `_StubDS` 补 `execute()` 返回带 `tenant_id` 列的探针结果，满足 `tenant_scoped_query` 在 PG 严格模式下的列探针；`ds`/`rules_db` 夹具由 sqlite3/`get_data_source('sqlite')` 改为 `new_compat_conn`，`v541` 断言改用 `migrate_conn/verify_conn/rollback_conn` + 显式 `commit()`
+  - `test_purchase_contract_doc_flow` 去掉本地 SQLiteAdapter 与 `_MIGRATION_*` 加载器，统一 `new_compat_conn` + 模块 import
+  - `test_doc_conversion_contract` 加租户守卫放宽 autouse fixture，v621 唯一冲突断言改捕获通用 `Exception` 并 `rollback()`
