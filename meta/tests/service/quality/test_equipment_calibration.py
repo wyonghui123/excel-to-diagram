@@ -1,5 +1,6 @@
 # -*- coding: utf-8 -*-
 # ALLOW_RAW_SQL: 本文件在临时库用原始 SQL 构造设备/枚举/校准规格与记录场景。
+# ALLOW_SQLITE_SYNTAX: 迁移断言用 PRAGMA table_info 查询列，经兼容连接翻译到 PG 目录
 """P2-4a 设备校准主数据测试。
 
 覆盖:
@@ -131,21 +132,20 @@ def _record_row(**kw):
 def test_v643_migration_idempotent_verify_rollback(tmp_path):
     from meta.migrations import v643__quality_calibration_tables as v643
 
-    db = tmp_path / 'v643.db'
-    connection = _tds.new_compat_conn(str(db))
-    create_tables(connection, ('enum_types', 'enum_values', 'number_sequences',
-                               'type_definitions', 'equipment'))
-    connection.commit()
-    connection.close()
-
-    assert v643.verify(str(db)) is False
-    assert v643.migrate(str(db)) is True
-    assert v643.verify(str(db)) is True
-    assert v643.migrate(str(db)) is True
-    assert v643.verify(str(db)) is True
-
-    check = _tds.new_compat_conn(str(db))
+    check = _tds.new_compat_conn('v643.db', tmp_path=tmp_path)
     try:
+        create_tables(check, ('enum_types', 'enum_values', 'number_sequences',
+                              'type_definitions', 'equipment'))
+        check.commit()
+
+        assert v643.verify_conn(check) is False
+        assert v643.migrate_conn(check) is True
+        check.commit()
+        assert v643.verify_conn(check) is True
+        assert v643.migrate_conn(check) is True
+        check.commit()
+        assert v643.verify_conn(check) is True
+
         spec_cols = {r[1] for r in check.execute(
             'PRAGMA table_info(equipment_calibration_specs)').fetchall()}
         assert {'spec_no', 'equipment_id', 'equipment_kind', 'cycle_value',
@@ -184,14 +184,16 @@ def test_v643_migration_idempotent_verify_rollback(tmp_path):
             ('equipment_calibration', 'EQP_CAL_STD', 'EQP_CAL'),
             ('equipment_calibration_spec', 'EQP_CSPEC_STD', 'EQP_CSPEC'),
         }
+
+        assert v643.rollback_conn(check) is True
+        check.commit()
+        assert v643.verify_conn(check) is False
+        # 回滚后重新迁移可恢复
+        assert v643.migrate_conn(check) is True
+        check.commit()
+        assert v643.verify_conn(check) is True
     finally:
         check.close()
-
-    assert v643.rollback(str(db)) is True
-    assert v643.verify(str(db)) is False
-    # 回滚后重新迁移可恢复
-    assert v643.migrate(str(db)) is True
-    assert v643.verify(str(db)) is True
 
 
 # ── 周期计算（单一真源） ────────────────────────────────────────────

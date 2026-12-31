@@ -155,6 +155,14 @@ def _apply(conn) -> Dict[str, Any]:
     return {'params': len(PARAM_DEFS), 'inserted_params': inserted}
 
 
+def migrate_conn(conn) -> bool:
+    """在已打开连接上播种（事务由调用方控制）。"""
+    result = _apply(conn)
+    print('[v646] 完成: 参数=%d（新增 %d）'
+          % (result['params'], result['inserted_params']))
+    return True
+
+
 def migrate(db_path, skip_backup: bool = False) -> bool:
     path = Path(db_path)
     if not path.exists():
@@ -162,10 +170,8 @@ def migrate(db_path, skip_backup: bool = False) -> bool:
         return False
     conn = sqlite3.connect(str(path), timeout=30)
     try:
-        result = _apply(conn)
+        migrate_conn(conn)
         conn.commit()
-        print('[v646] 完成: 参数=%d（新增 %d）'
-              % (result['params'], result['inserted_params']))
         return True
     except Exception as error:
         conn.rollback()
@@ -210,6 +216,10 @@ def _verify_conn(conn) -> bool:
     return True
 
 
+def verify_conn(conn) -> bool:
+    return _verify_conn(conn)
+
+
 def verify(db_path) -> bool:
     path = Path(db_path)
     if not path.exists():
@@ -233,15 +243,21 @@ def _rollback_conn(conn) -> None:
         conn.execute('DELETE FROM control_parameter_defs WHERE id=?', (param_id,))
 
 
+def rollback_conn(conn) -> bool:
+    """在已打开连接上回滚（事务由调用方控制）。"""
+    _rollback_conn(conn)
+    print('[v646 rollback] 完成（删除设备校准门禁参数）')
+    return True
+
+
 def rollback(db_path) -> bool:
     path = Path(db_path)
     if not path.exists():
         return False
     conn = sqlite3.connect(str(path), timeout=30)
     try:
-        _rollback_conn(conn)
+        rollback_conn(conn)
         conn.commit()
-        print('[v646 rollback] 完成（删除设备校准门禁参数）')
         return True
     except Exception as error:
         conn.rollback()

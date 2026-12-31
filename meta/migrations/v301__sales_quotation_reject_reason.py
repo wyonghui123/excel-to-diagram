@@ -29,21 +29,27 @@ def _columns(conn, table):
     return {row[1] for row in conn.execute('PRAGMA table_info(%s)' % table)}
 
 
+def migrate_conn(conn) -> bool:
+    """在已打开连接上加列（事务由调用方控制）。"""
+    print('[v301] 开始: 销售报价拒绝原因列')
+    columns = _columns(conn, TABLE)
+    if not columns:
+        raise RuntimeError('缺少表 %s' % TABLE)
+    if COLUMN in columns:
+        print('[v301] SKIP: 列 %s.%s 已存在' % (TABLE, COLUMN))
+        return True
+    conn.execute('ALTER TABLE %s ADD COLUMN %s %s'
+                 % (TABLE, COLUMN, COLUMN_DDL))
+    print('[v301] CREATE: 列 %s.%s' % (TABLE, COLUMN))
+    return True
+
+
 def migrate(db_path: Path, skip_backup: bool = False) -> bool:
     db_path = Path(db_path)
-    print('[v301] 开始: 销售报价拒绝原因列')
     conn = _connect(db_path)
     try:
-        columns = _columns(conn, TABLE)
-        if not columns:
-            raise RuntimeError('缺少表 %s' % TABLE)
-        if COLUMN in columns:
-            print('[v301] SKIP: 列 %s.%s 已存在' % (TABLE, COLUMN))
-            return True
-        conn.execute('ALTER TABLE %s ADD COLUMN %s %s'
-                     % (TABLE, COLUMN, COLUMN_DDL))
+        migrate_conn(conn)
         conn.commit()
-        print('[v301] CREATE: 列 %s.%s' % (TABLE, COLUMN))
         return True
     except Exception:
         conn.rollback()
@@ -52,19 +58,28 @@ def migrate(db_path: Path, skip_backup: bool = False) -> bool:
         conn.close()
 
 
+def verify_conn(conn) -> bool:
+    if COLUMN not in _columns(conn, TABLE):
+        print('[v301 verify] FAIL: 缺列 %s.%s' % (TABLE, COLUMN))
+        return False
+    print('[v301 verify] OK: %s.%s' % (TABLE, COLUMN))
+    return True
+
+
 def verify(db_path: Path) -> bool:
     db_path = Path(db_path)
     conn = _connect(db_path)
     try:
-        if COLUMN not in _columns(conn, TABLE):
-            print('[v301 verify] FAIL: 缺列 %s.%s' % (TABLE, COLUMN))
-            return False
-        print('[v301 verify] OK: %s.%s' % (TABLE, COLUMN))
-        return True
+        return verify_conn(conn)
     finally:
         conn.close()
 
 
-def rollback(db_path: Path, skip_backup: bool = False) -> bool:
+def rollback_conn(conn) -> bool:
     print('[v301] 回滚：保留 %s.%s（SQLite 禁止 DROP COLUMN）' % (TABLE, COLUMN))
+    return True
+
+
+def rollback(db_path: Path, skip_backup: bool = False) -> bool:
+    rollback_conn(None)
     return True

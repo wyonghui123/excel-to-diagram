@@ -1,4 +1,6 @@
 # -*- coding: utf-8 -*-
+# ALLOW_RAW_SQL: 迁移测试需直接执行 DDL/种子 SQL 并验证迁移入口行为
+# ALLOW_SQLITE_SYNTAX: 迁移测试用 SQLite AUTOINCREMENT DDL 构造旧结构，经兼容连接翻译到 PG
 """v205 库存段铺底迁移测试（INV-2 S1）。
 
 覆盖：段列 / 两新表 / 余额唯一键重建 / items 四列 / 5 枚举 / 5 权限 /
@@ -6,12 +8,15 @@
 """
 
 import importlib
-import os
-import sqlite3
-
-os.environ.setdefault('ALLOW_RAW_SQL', '1')
 
 import pytest
+
+from meta.migrations._migration_schema import (
+    has_table,
+    index_names,
+    table_columns,
+)
+from meta.tests.test_db_support import new_compat_conn
 
 pytestmark = pytest.mark.unit
 
@@ -69,8 +74,8 @@ CREATE TABLE number_sequences (
 """
 
 
-def _build_db(path):
-    conn = sqlite3.connect(str(path))
+def _build_db(tmp_path):
+    conn = new_compat_conn('inv205.db', tmp_path=tmp_path)
     conn.executescript(_SCHEMA)
     for _table, sql in _V201.TABLES:
         conn.execute(sql)
@@ -103,176 +108,138 @@ def _build_db(path):
         VALUES (1, 7, 900, 0, 'unrestricted', 5, 0);
     """)
     conn.commit()
-    conn.close()
+    return conn
 
 
-def _rows(path, sql, params=()):
-    conn = sqlite3.connect(str(path))
-    conn.row_factory = sqlite3.Row
+@pytest.fixture
+def conn(tmp_path):
+    connection = _build_db(tmp_path)
     try:
-        return [dict(row) for row in conn.execute(sql, params).fetchall()]
+        yield connection
     finally:
-        conn.close()
+        connection.close()
 
 
-def _columns(path, table):
-    conn = sqlite3.connect(str(path))
-    try:
-        return {row[1] for row in conn.execute(
-            'PRAGMA table_info(%s)' % table).fetchall()}
-    finally:
-        conn.close()
+def _rows(conn, sql, params=()):
+    return conn.query(sql, params)
 
 
-def _indexes(path):
-    conn = sqlite3.connect(str(path))
-    try:
-        return {row[0] for row in conn.execute(
-            "SELECT name FROM sqlite_master WHERE type='index'").fetchall()}
-    finally:
-        conn.close()
+def _columns(conn, table):
+    return set(table_columns(conn, table))
 
 
-def test_migration_applies(tmp_path):
-    db = tmp_path / 'inv205.db'
-    _build_db(db)
-    assert _MIGRATION.migrate(db, skip_backup=True) is True
+def _indexes(conn):
+    names = set()
+    tables = ['inventory_transactions', 'inventory_balances']
+    tables += [table for table, _sql in _MIGRATION.TABLES]
+    for table in tables:
+        if has_table(conn, table):
+            names.update(index_names(conn, table))
+    return names
+
+
+def _migrate(conn):
+    assert _MIGRATION.migrate_conn(conn) is True
+    conn.commit()
+
+
+def test_migration_applies(conn):
+    _migrate(conn)
 
     for table in ('inventory_transactions', 'inventory_balances'):
-        assert set(_MIGRATION.SEGMENT_COL_NAMES) <= _columns(db, table)
+        assert set(_MIGRATION.SEGMENT_COL_NAMES) <= _columns(conn, table)
     for col in ('so_segment_enabled', 'consignment_enabled',
                 'hard_peg_default', 'valuation_relevant'):
-        assert col in _columns(db, 'items')
+        assert col in _columns(conn, 'items')
 
-    indexes = _indexes(db)
+    indexes = _indexes(conn)
     assert _MIGRATION.NEW_BALANCE_INDEX in indexes
     assert _MIGRATION.OLD_BALANCE_INDEX not in indexes
     for name, _table, _sql in _MIGRATION.INDEXES:
         assert name in indexes
     for table, _sql in _MIGRATION.TABLES:
-        assert _columns(db, table)
+        assert _columns(conn, table)
 
 
-def test_backfill_owned_and_zero_sentinels(tmp_path):
-    db = tmp_path / 'inv205.db'
-    _build_db(db)
-    assert _MIGRATION.migrate(db, skip_backup=True) is True
+def test_backfill_owned_and_zero_sentinels(conn):
+    _migrate(conn)
 
-    tx = _rows(db, 'SELECT * FROM inventory_transactions')[0]
-    bal = _rows(db, 'SELECT * FROM inventory_balances')[0]
+    tx = _rows(conn, 'SELECT * FROM inventory_transactions')[0]
+    bal = _rows(conn, 'SELECT * FROM inventory_balances')[0]
     for row in (tx, bal):
         assert row['stock_segment_type'] == 'owned'
         for col in ('project_id', 'project_task_id',
                     'sales_order_line_id', 'owner_party_id'):
             assert row[col] == 0
     assert bal['qty_on_hand'] == 5
-    assert _rows(db, 'SELECT COUNT(*) AS n FROM inventory_balances')[0]['n'] == 1
+    assert _rows(conn, 'SELECT COUNT(*) AS n FROM inventory_balances')[0]['n'] == 1
 
 
-def test_segment_schema_seeds(tmp_path):
-    db = tmp_path / 'inv205.db'
-    _build_db(db)
-    assert _MIGRATION.migrate(db, skip_backup=True) is True
+def test_segment_schema_seeds(conn):
+    _migrate(conn)
 
     for type_id, _name, _desc, values in _MIGRATION.ENUM_SEEDS:
-        assert _rows(db, 'SELECT id FROM enum_types WHERE id=?',
+        assert _rows(conn, 'SELECT id FROM enum_types WHERE id=?',
                      (type_id,))
         codes = {row['code'] for row in _rows(
-            db, 'SELECT code FROM enum_values WHERE enum_type_id=?',
+            conn, 'SELECT code FROM enum_values WHERE enum_type_id=?',
             (type_id,))}
         assert {code for code, _n, _e in values} == codes
 
     for code, *_ in _MIGRATION.PERMISSIONS:
-        assert _rows(db, 'SELECT id FROM permissions WHERE code=?', (code,))
+        assert _rows(conn, 'SELECT id FROM permissions WHERE code=?', (code,))
     for menu in _MIGRATION.MENUS:
-        row = _rows(db, 'SELECT parent_menu FROM menus WHERE menu_code=?',
+        row = _rows(conn, 'SELECT parent_menu FROM menus WHERE menu_code=?',
                     (menu['menu_code'],))[0]
         assert row['parent_menu'] == 'procurement'
     for code, _name, _vt, default, _target, _desc in _MIGRATION.PARAM_DEFS:
-        row = _rows(db, 'SELECT default_value FROM control_parameter_defs '
-                        'WHERE code=?', (code,))[0]
+        row = _rows(conn, 'SELECT default_value FROM control_parameter_defs '
+                          'WHERE code=?', (code,))[0]
         assert row['default_value'] == default
-    assert _rows(db, 'SELECT code FROM number_sequences WHERE code=?',
+    assert _rows(conn, 'SELECT code FROM number_sequences WHERE code=?',
                  (_MIGRATION.NUMBER_SEQUENCE[0],))
 
 
-def test_migration_is_idempotent(tmp_path):
-    db = tmp_path / 'inv205.db'
-    _build_db(db)
-    assert _MIGRATION.migrate(db, skip_backup=True) is True
-    assert _MIGRATION.migrate(db, skip_backup=True) is True
+def test_migration_is_idempotent(conn):
+    _migrate(conn)
+    _migrate(conn)
     counts = {
-        'permissions': _rows(db, 'SELECT COUNT(*) AS n FROM permissions '
-                                 'WHERE code LIKE ?', ('inventory_reservation:%',))[0]['n'],
-        'menus': _rows(db, 'SELECT COUNT(*) AS n FROM menus WHERE menu_code IN '
-                           "('inventory-reservation-list', "
-                           "'demand-trace-link-list')")[0]['n'],
-        'params': _rows(db, 'SELECT COUNT(*) AS n FROM control_parameter_defs')[0]['n'],
+        'permissions': _rows(conn, 'SELECT COUNT(*) AS n FROM permissions '
+                                   'WHERE code LIKE ?', ('inventory_reservation:%',))[0]['n'],
+        'menus': _rows(conn, 'SELECT COUNT(*) AS n FROM menus WHERE menu_code IN '
+                             "('inventory-reservation-list', "
+                             "'demand-trace-link-list')")[0]['n'],
+        'params': _rows(conn, 'SELECT COUNT(*) AS n FROM control_parameter_defs')[0]['n'],
     }
     assert counts == {'permissions': 4, 'menus': 2, 'params': 5}
 
 
-def test_verify_passes(tmp_path):
-    db = tmp_path / 'inv205.db'
-    _build_db(db)
-    assert _MIGRATION.migrate(db, skip_backup=True) is True
-    assert _MIGRATION.verify(db) is True
+def test_verify_passes(conn):
+    _migrate(conn)
+    assert _MIGRATION.verify_conn(conn) is True
 
 
-def test_rollback_refuses_non_owned(tmp_path):
-    db = tmp_path / 'inv205.db'
-    _build_db(db)
-    assert _MIGRATION.migrate(db, skip_backup=True) is True
+def test_rollback_refuses_non_owned(conn):
+    _migrate(conn)
 
-    conn = sqlite3.connect(str(db))
     conn.execute("INSERT INTO inventory_balances (org_id, location_id, item_id, "
                  "batch_id, stock_status, qty_on_hand, qty_reserved, "
                  "stock_segment_type, project_id, project_task_id) "
                  "VALUES (1, 7, 900, 0, 'unrestricted', 1, 0, 'project_task', 1, 9)")
     conn.commit()
-    conn.close()
 
-    assert _MIGRATION.rollback(db) is False
-    assert _rows(db, "SELECT name FROM sqlite_master WHERE type='table' "
-                     "AND name='inventory_reservations'")
-    assert _MIGRATION.NEW_BALANCE_INDEX in _indexes(db)
+    assert _MIGRATION.rollback_conn(conn) is False
+    assert has_table(conn, 'inventory_reservations')
+    assert _MIGRATION.NEW_BALANCE_INDEX in _indexes(conn)
 
 
-def test_rollback_cleans_when_all_owned(tmp_path):
-    db = tmp_path / 'inv205.db'
-    _build_db(db)
-    assert _MIGRATION.migrate(db, skip_backup=True) is True
-    assert _MIGRATION.rollback(db) is True
+def test_rollback_cleans_when_all_owned(conn):
+    _migrate(conn)
+    assert _MIGRATION.rollback_conn(conn) is True
+    conn.commit()
 
-    indexes = _indexes(db)
+    indexes = _indexes(conn)
     assert _MIGRATION.NEW_BALANCE_INDEX not in indexes
     assert _MIGRATION.OLD_BALANCE_INDEX in indexes
-    conn = sqlite3.connect(str(db))
-    try:
-        assert conn.execute(
-            "SELECT COUNT(*) FROM sqlite_master WHERE type='table' "
-            "AND name IN ('inventory_reservations', 'demand_trace_links')"
-        ).fetchone()[0] == 0
-    finally:
-        conn.close()
-
-
-# --- P2 PG 兼容（批 64）: 会话级种子克隆 PG 数据源 + 默认租户上下文 ---
-import pytest as _p2_pytest
-
-
-@_p2_pytest.fixture(scope='session', autouse=True)
-def _p2_bind_pg_seed_session(request, tmp_path_factory):
-    from meta.core import db_backends as _p2_db
-    if _p2_db.resolve_test_backend() != _p2_db.BACKEND_PG:
-        yield
-        return
-    seed = request.getfixturevalue('platform_migrated_seed')
-    from meta.tests import test_db_support as _p2_tds
-    _p2_tds.bind_session_env(seed, tmp_path_factory.mktemp('seed'))
-    from meta.core.tenant_context import tenant_scope
-    try:
-        with tenant_scope(1):
-            yield
-    finally:
-        _p2_tds.release_session_env()
+    assert not has_table(conn, 'inventory_reservations')
+    assert not has_table(conn, 'demand_trace_links')

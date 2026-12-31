@@ -1,4 +1,5 @@
 # -*- coding: utf-8 -*-
+# ALLOW_SQLITE_SYNTAX: 迁移兼容测试用 SQLite AUTOINCREMENT DDL 构造场景，经兼容连接翻译到 PG
 """属性提升与影响面测试（spec 2026-11-09 §9.5 P2 / FR-009 / FR-012 / TBD-003）。
 
 [定位]
@@ -317,12 +318,15 @@ def test_view_config_derives_scenario_factor_keys_and_variables():
 
 
 def test_migration_is_idempotent(tmp_path):
-    import sqlite3
-
-    db_path = str(tmp_path / 'migration.db')
-    sqlite3.connect(db_path).close()
-    v232.migrate(db_path)
-    v232.migrate(db_path)
-    result = v232.verify(db_path)
-    assert result['ok'] is True
-    assert result['checks']['required_columns'] is True
+    from meta.tests import test_db_support as _tds
+    conn = _tds.new_compat_conn('migration.db', tmp_path=tmp_path)
+    try:
+        v232.migrate_conn(conn)
+        conn.commit()
+        v232.migrate_conn(conn)
+        conn.commit()
+        result = v232.verify_conn(conn)
+        assert result['ok'] is True
+        assert result['checks']['required_columns'] is True
+    finally:
+        conn.close()

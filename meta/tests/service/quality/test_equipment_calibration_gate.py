@@ -162,19 +162,23 @@ def _plan_data(**kw):
 def test_v646_params_seed_idempotent_verify_rollback(tmp_path):
     from meta.migrations import v646__quality_calibration_gate_params as v646
 
-    db = tmp_path / 'v646.db'
-    connection = _tds.new_compat_conn(str(db))
-    create_tables(connection, ('control_parameter_defs',
-                               'control_parameter_values'))
-    connection.commit()
-    connection.close()
-    assert v646.verify(str(db)) is False
-    assert v646.migrate(str(db)) is True
-    assert v646.verify(str(db)) is True
-    assert v646.migrate(str(db)) is True
-    assert v646.verify(str(db)) is True
-    assert v646.rollback(str(db)) is True
-    assert v646.verify(str(db)) is False
+    connection = _tds.new_compat_conn('v646.db', tmp_path=tmp_path)
+    try:
+        create_tables(connection, ('control_parameter_defs',
+                                   'control_parameter_values'))
+        connection.commit()
+        assert v646.verify_conn(connection) is False
+        assert v646.migrate_conn(connection) is True
+        connection.commit()
+        assert v646.verify_conn(connection) is True
+        assert v646.migrate_conn(connection) is True
+        connection.commit()
+        assert v646.verify_conn(connection) is True
+        assert v646.rollback_conn(connection) is True
+        connection.commit()
+        assert v646.verify_conn(connection) is False
+    finally:
+        connection.close()
 
 
 # ── 开关关闭零回归 ──────────────────────────────────────────────────

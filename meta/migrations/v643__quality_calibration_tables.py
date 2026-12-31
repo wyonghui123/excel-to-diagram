@@ -286,6 +286,18 @@ def _do_header_types(conn: sqlite3.Connection) -> None:
 # migrate / verify / rollback
 # ────────────────────────────────────────────
 
+def migrate_conn(conn: sqlite3.Connection) -> bool:
+    """在已打开连接上执行迁移（事务由调用方控制）。"""
+    print('[v643] 开始: 设备校准主数据建表与字典/编号种子')
+    _bootstrap()
+    _do_tables(conn)
+    _do_enums(conn)
+    _do_numbering(conn)
+    _do_header_types(conn)
+    print('[v643] 完成')
+    return True
+
+
 def migrate(db_path, skip_backup: bool = False) -> bool:
     db_path = Path(db_path)
     if not db_path.exists():
@@ -293,18 +305,13 @@ def migrate(db_path, skip_backup: bool = False) -> bool:
         return False
     conn = sqlite3.connect(str(db_path), timeout=60)
     try:
-        print('[v643] 开始: 设备校准主数据建表与字典/编号种子')
         _bootstrap()
         from meta.migrations._migration_schema import set_sqlite_foreign_keys
         set_sqlite_foreign_keys(conn, False)
         conn.execute('BEGIN IMMEDIATE')
-        _do_tables(conn)
-        _do_enums(conn)
-        _do_numbering(conn)
-        _do_header_types(conn)
+        migrate_conn(conn)
         conn.commit()
         set_sqlite_foreign_keys(conn, True)
-        print('[v643] 完成')
         return True
     except Exception as exc:  # noqa: BLE001
         conn.rollback()
@@ -383,6 +390,12 @@ def _verify_rows(conn: sqlite3.Connection) -> bool:
     return ok
 
 
+def verify_conn(conn: sqlite3.Connection) -> bool:
+    ok = _verify_rows(conn)
+    print('[v643 verify]', 'PASS' if ok else 'FAIL')
+    return ok
+
+
 def verify(db_path) -> bool:
     db_path = Path(db_path)
     if not db_path.exists():
@@ -390,11 +403,50 @@ def verify(db_path) -> bool:
         return False
     conn = sqlite3.connect(str(db_path), timeout=30)
     try:
-        ok = _verify_rows(conn)
-        print('[v643 verify]', 'PASS' if ok else 'FAIL')
-        return ok
+        return verify_conn(conn)
     finally:
         conn.close()
+
+
+def rollback_conn(conn: sqlite3.Connection) -> bool:
+    """在已打开连接上回滚（事务由调用方控制）。"""
+    for table, _object_id in TABLES:
+        if not _table_exists(conn, table):
+            continue
+        used = conn.execute('SELECT 1 FROM %s LIMIT 1' % table).fetchone()
+        if used:
+            print('  - [KEEP] 表 %s 已有数据，跳过删除' % table)
+        else:
+            conn.execute('DROP TABLE %s' % table)
+            print('  - [DROP] 表 %s' % table)
+
+    if _table_exists(conn, 'type_definitions'):
+        for scope_bo, code, _name, _category, _sequence_code in HEADER_TYPES:
+            conn.execute(
+                "DELETE FROM type_definitions WHERE scope_bo = ? "
+                "AND level = 'header' AND code = ?", (scope_bo, code))
+        print('  - [DELETE] 头类型 %s'
+              % ', '.join(code for _s, code, *_r in HEADER_TYPES))
+
+    if _table_exists(conn, 'number_sequences'):
+        for code, _name, _pattern, _date_field in NUMBER_SEQUENCES:
+            conn.execute('DELETE FROM number_sequences WHERE code = ?', (code,))
+        print('  - [DELETE] 编号序列 %s'
+              % ', '.join(code for code, *_r in NUMBER_SEQUENCES))
+
+    if _table_exists(conn, 'enum_values'):
+        for item in ENUM_TYPES:
+            conn.execute('DELETE FROM enum_values WHERE enum_type_id = ?',
+                         (item['id'],))
+        if _table_exists(conn, 'enum_types'):
+            for item in ENUM_TYPES:
+                conn.execute('DELETE FROM enum_types WHERE id = ?',
+                             (item['id'],))
+        print('  - [DELETE] 枚举 %s'
+              % ', '.join(item['id'] for item in ENUM_TYPES))
+
+    print('[v643 rollback] 完成')
+    return True
 
 
 def rollback(db_path) -> bool:
@@ -406,44 +458,8 @@ def rollback(db_path) -> bool:
     conn = sqlite3.connect(str(db_path), timeout=60)
     try:
         conn.execute('BEGIN IMMEDIATE')
-
-        for table, _object_id in TABLES:
-            if not _table_exists(conn, table):
-                continue
-            used = conn.execute('SELECT 1 FROM %s LIMIT 1' % table).fetchone()
-            if used:
-                print('  - [KEEP] 表 %s 已有数据，跳过删除' % table)
-            else:
-                conn.execute('DROP TABLE %s' % table)
-                print('  - [DROP] 表 %s' % table)
-
-        if _table_exists(conn, 'type_definitions'):
-            for scope_bo, code, _name, _category, _sequence_code in HEADER_TYPES:
-                conn.execute(
-                    "DELETE FROM type_definitions WHERE scope_bo = ? "
-                    "AND level = 'header' AND code = ?", (scope_bo, code))
-            print('  - [DELETE] 头类型 %s'
-                  % ', '.join(code for _s, code, *_r in HEADER_TYPES))
-
-        if _table_exists(conn, 'number_sequences'):
-            for code, _name, _pattern, _date_field in NUMBER_SEQUENCES:
-                conn.execute('DELETE FROM number_sequences WHERE code = ?', (code,))
-            print('  - [DELETE] 编号序列 %s'
-                  % ', '.join(code for code, *_r in NUMBER_SEQUENCES))
-
-        if _table_exists(conn, 'enum_values'):
-            for item in ENUM_TYPES:
-                conn.execute('DELETE FROM enum_values WHERE enum_type_id = ?',
-                             (item['id'],))
-            if _table_exists(conn, 'enum_types'):
-                for item in ENUM_TYPES:
-                    conn.execute('DELETE FROM enum_types WHERE id = ?',
-                                 (item['id'],))
-            print('  - [DELETE] 枚举 %s'
-                  % ', '.join(item['id'] for item in ENUM_TYPES))
-
+        rollback_conn(conn)
         conn.commit()
-        print('[v643 rollback] 完成')
         return True
     except Exception as exc:  # noqa: BLE001
         conn.rollback()

@@ -652,6 +652,22 @@ def apply_segment_schema(conn: sqlite3.Connection) -> None:
     _do_backfill(conn)
 
 
+def migrate_conn(conn: sqlite3.Connection) -> bool:
+    """在已打开连接上执行迁移（事务由调用方控制）。"""
+    print('[v205] 开始: 库存段、预留与 ATP 铺底（INV-2）')
+    apply_segment_schema(conn)
+    _do_transaction_types(conn)
+    _do_enums(conn)
+    _do_permissions(conn)
+    _do_grants(conn)
+    _do_menus(conn)
+    _do_cleanup_auto_menu(conn)
+    _do_params(conn)
+    _do_number_sequence(conn)
+    print('[v205] 迁移提交完成')
+    return True
+
+
 def migrate(db_path: Path, skip_backup: bool = False) -> bool:
     """注意签名：migration_runner 以 `migrate(db_path, skip_backup=True)` 调用。"""
     if not db_path.exists():
@@ -659,18 +675,8 @@ def migrate(db_path: Path, skip_backup: bool = False) -> bool:
         return False
     conn = sqlite3.connect(str(db_path), timeout=10)
     try:
-        print('[v205] 开始: 库存段、预留与 ATP 铺底（INV-2）')
-        apply_segment_schema(conn)
-        _do_transaction_types(conn)
-        _do_enums(conn)
-        _do_permissions(conn)
-        _do_grants(conn)
-        _do_menus(conn)
-        _do_cleanup_auto_menu(conn)
-        _do_params(conn)
-        _do_number_sequence(conn)
+        migrate_conn(conn)
         conn.commit()
-        print('[v205] 迁移提交完成')
         return True
     except Exception as e:
         conn.rollback()
@@ -680,11 +686,7 @@ def migrate(db_path: Path, skip_backup: bool = False) -> bool:
         conn.close()
 
 
-def verify(db_path: Path) -> bool:
-    if not db_path.exists():
-        print('[v205 verify] FAIL: DB 不存在')
-        return False
-    conn = sqlite3.connect(str(db_path), timeout=10)
+def verify_conn(conn: sqlite3.Connection) -> bool:
     try:
         ok = True
         for table, _sql in TABLES:
@@ -780,6 +782,17 @@ def verify(db_path: Path) -> bool:
         if ok:
             print('[v205 verify] PASS')
         return ok
+    except Exception:
+        raise
+
+
+def verify(db_path: Path) -> bool:
+    if not db_path.exists():
+        print('[v205 verify] FAIL: DB 不存在')
+        return False
+    conn = sqlite3.connect(str(db_path), timeout=10)
+    try:
+        return verify_conn(conn)
     finally:
         conn.close()
 
@@ -804,68 +817,9 @@ def rollback(db_path: Path) -> bool:
         return False
     conn = sqlite3.connect(str(db_path), timeout=10)
     try:
-        non_owned = _non_owned_segment_count(conn)
-        if non_owned:
-            print(f'[v205 rollback] REFUSE: 存在 {non_owned} 条非 owned 段数据，'
-                  '请先清洗后再回滚')
+        if not rollback_conn(conn):
             return False
-
-        for table, _sql in TABLES:
-            if _table_exists(conn, table):
-                conn.execute('DROP TABLE %s' % table)
-                print(f'  - [DROP] 表 {table}')
-        if _table_exists(conn, BAL_TABLE):
-            if _index_exists(conn, NEW_BALANCE_INDEX):
-                conn.execute('DROP INDEX %s' % NEW_BALANCE_INDEX)
-                print(f'  - [DROP] 索引 {NEW_BALANCE_INDEX}')
-            if not _index_exists(conn, OLD_BALANCE_INDEX):
-                conn.execute(
-                    'CREATE UNIQUE INDEX IF NOT EXISTS %s ON %s'
-                    '(org_id, location_id, item_id, batch_id, stock_status)'
-                    % (OLD_BALANCE_INDEX, BAL_TABLE))
-                print(f'  - [RESTORE] 索引 {OLD_BALANCE_INDEX}')
-
-        if _table_exists(conn, 'menus'):
-            for menu in MENUS:
-                conn.execute('DELETE FROM menus WHERE menu_code=?',
-                             (menu['menu_code'],))
-            print('  - [DROP] 菜单 2 个')
-        if _table_exists(conn, 'menu_permissions'):
-            for menu in MENUS:
-                conn.execute('DELETE FROM menu_permissions WHERE menu_code=?',
-                             (menu['menu_code'],))
-        if _table_exists(conn, 'control_parameter_defs'):
-            for code, *_rest in PARAM_DEFS:
-                conn.execute(
-                    'DELETE FROM control_parameter_defs WHERE code=?', (code,))
-        if _table_exists(conn, 'permissions'):
-            codes = [p[0] for p in PERMISSIONS]
-            ids = [row[0] for row in conn.execute(
-                'SELECT id FROM permissions WHERE code IN (%s)'
-                % ', '.join('?' * len(codes)), codes).fetchall()]
-            if ids and _table_exists(conn, 'permission_set_permissions'):
-                conn.execute(
-                    'DELETE FROM permission_set_permissions WHERE permission_id '
-                    'IN (%s)' % ', '.join('?' * len(ids)), ids)
-            conn.execute(
-                'DELETE FROM permissions WHERE code IN (%s)'
-                % ', '.join('?' * len(codes)), codes)
-            print('  - [DROP] 权限 5 条（含已授权行）')
-        if _table_exists(conn, 'enum_values'):
-            for type_id, *_rest in ENUM_SEEDS:
-                conn.execute('DELETE FROM enum_values WHERE enum_type_id=?',
-                             (type_id,))
-            print('  - [DROP] 枚举值 5 类')
-        if _table_exists(conn, 'enum_types'):
-            for type_id, *_rest in ENUM_SEEDS:
-                conn.execute('DELETE FROM enum_types WHERE id=?', (type_id,))
-            print('  - [DROP] 枚举类型 5 个')
-        if _table_exists(conn, 'number_sequences'):
-            conn.execute('DELETE FROM number_sequences WHERE code=?',
-                         (NUMBER_SEQUENCE[0],))
-            print('  - [DROP] 编号序列 RSV')
         conn.commit()
-        print('[v205 rollback] 完成（段列保留，SQLite 无安全 DROP COLUMN）')
         return True
     except Exception as e:
         conn.rollback()
@@ -873,3 +827,69 @@ def rollback(db_path: Path) -> bool:
         raise
     finally:
         conn.close()
+
+
+def rollback_conn(conn: sqlite3.Connection) -> bool:
+    """在已打开连接上回滚（事务由调用方控制）。"""
+    non_owned = _non_owned_segment_count(conn)
+    if non_owned:
+        print(f'[v205 rollback] REFUSE: 存在 {non_owned} 条非 owned 段数据，'
+              '请先清洗后再回滚')
+        return False
+
+    for table, _sql in TABLES:
+        if _table_exists(conn, table):
+            conn.execute('DROP TABLE %s' % table)
+            print(f'  - [DROP] 表 {table}')
+    if _table_exists(conn, BAL_TABLE):
+        if _index_exists(conn, NEW_BALANCE_INDEX):
+            conn.execute('DROP INDEX %s' % NEW_BALANCE_INDEX)
+            print(f'  - [DROP] 索引 {NEW_BALANCE_INDEX}')
+        if not _index_exists(conn, OLD_BALANCE_INDEX):
+            conn.execute(
+                'CREATE UNIQUE INDEX IF NOT EXISTS %s ON %s'
+                '(org_id, location_id, item_id, batch_id, stock_status)'
+                % (OLD_BALANCE_INDEX, BAL_TABLE))
+            print(f'  - [RESTORE] 索引 {OLD_BALANCE_INDEX}')
+
+    if _table_exists(conn, 'menus'):
+        for menu in MENUS:
+            conn.execute('DELETE FROM menus WHERE menu_code=?',
+                         (menu['menu_code'],))
+        print('  - [DROP] 菜单 2 个')
+    if _table_exists(conn, 'menu_permissions'):
+        for menu in MENUS:
+            conn.execute('DELETE FROM menu_permissions WHERE menu_code=?',
+                         (menu['menu_code'],))
+    if _table_exists(conn, 'control_parameter_defs'):
+        for code, *_rest in PARAM_DEFS:
+            conn.execute(
+                'DELETE FROM control_parameter_defs WHERE code=?', (code,))
+    if _table_exists(conn, 'permissions'):
+        codes = [p[0] for p in PERMISSIONS]
+        ids = [row[0] for row in conn.execute(
+            'SELECT id FROM permissions WHERE code IN (%s)'
+            % ', '.join('?' * len(codes)), codes).fetchall()]
+        if ids and _table_exists(conn, 'permission_set_permissions'):
+            conn.execute(
+                'DELETE FROM permission_set_permissions WHERE permission_id '
+                'IN (%s)' % ', '.join('?' * len(ids)), ids)
+        conn.execute(
+            'DELETE FROM permissions WHERE code IN (%s)'
+            % ', '.join('?' * len(codes)), codes)
+        print('  - [DROP] 权限 5 条（含已授权行）')
+    if _table_exists(conn, 'enum_values'):
+        for type_id, *_rest in ENUM_SEEDS:
+            conn.execute('DELETE FROM enum_values WHERE enum_type_id=?',
+                         (type_id,))
+        print('  - [DROP] 枚举值 5 类')
+    if _table_exists(conn, 'enum_types'):
+        for type_id, *_rest in ENUM_SEEDS:
+            conn.execute('DELETE FROM enum_types WHERE id=?', (type_id,))
+        print('  - [DROP] 枚举类型 5 个')
+    if _table_exists(conn, 'number_sequences'):
+        conn.execute('DELETE FROM number_sequences WHERE code=?',
+                     (NUMBER_SEQUENCE[0],))
+        print('  - [DROP] 编号序列 RSV')
+    print('[v205 rollback] 完成（段列保留，SQLite 无安全 DROP COLUMN）')
+    return True

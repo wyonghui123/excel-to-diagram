@@ -435,6 +435,12 @@ def _verify_rows(conn) -> bool:
     return ok
 
 
+def verify_conn(conn) -> bool:
+    ok = _verify_rows(conn)
+    print('[v647 verify]', 'PASS' if ok else 'FAIL')
+    return ok
+
+
 def verify(db_path) -> bool:
     db_path = Path(db_path)
     if not db_path.exists():
@@ -442,11 +448,43 @@ def verify(db_path) -> bool:
         return False
     conn = sqlite3.connect(str(db_path), timeout=30)
     try:
-        ok = _verify_rows(conn)
-        print('[v647 verify]', 'PASS' if ok else 'FAIL')
-        return ok
+        return verify_conn(conn)
     finally:
         conn.close()
+
+
+def rollback_conn(conn) -> bool:
+    """在已打开连接上回滚（事务由调用方控制）。"""
+    for table, _object_id in TABLES:
+        if not _table_exists(conn, table):
+            continue
+        used = conn.execute('SELECT 1 FROM %s LIMIT 1' % table).fetchone()
+        if used:
+            print('  - [KEEP] 表 %s 已有数据，跳过删除' % table)
+        else:
+            conn.execute('DROP TABLE %s' % table)
+            print('  - [DROP] 表 %s' % table)
+    if _table_exists(conn, 'enum_values'):
+        for item in ENUM_TYPES:
+            conn.execute('DELETE FROM enum_values WHERE enum_type_id = ?', (item['id'],))
+        if _table_exists(conn, 'enum_types'):
+            for item in ENUM_TYPES:
+                conn.execute('DELETE FROM enum_types WHERE id = ?', (item['id'],))
+        print('  - [DELETE] 枚举 %s' % ', '.join(item['id'] for item in ENUM_TYPES))
+    for table, columns in EXTEND_COLUMNS.items():
+        if not _table_exists(conn, table):
+            continue
+        existing = _columns(conn, table)
+        for _ddl, name in columns:
+            if name not in existing:
+                continue
+            try:
+                conn.execute('ALTER TABLE %s DROP COLUMN %s' % (table, name))
+                print('  - [DROP] %s.%s' % (table, name))
+            except Exception as exc:  # noqa: BLE001
+                print('  ! 无法删除 %s.%s（%s），保留' % (table, name, exc))
+    print('[v647 rollback] 完成')
+    return True
 
 
 def rollback(db_path) -> bool:
@@ -457,36 +495,8 @@ def rollback(db_path) -> bool:
     conn = sqlite3.connect(str(db_path), timeout=60)
     try:
         conn.execute('BEGIN IMMEDIATE')
-        for table, _object_id in TABLES:
-            if not _table_exists(conn, table):
-                continue
-            used = conn.execute('SELECT 1 FROM %s LIMIT 1' % table).fetchone()
-            if used:
-                print('  - [KEEP] 表 %s 已有数据，跳过删除' % table)
-            else:
-                conn.execute('DROP TABLE %s' % table)
-                print('  - [DROP] 表 %s' % table)
-        if _table_exists(conn, 'enum_values'):
-            for item in ENUM_TYPES:
-                conn.execute('DELETE FROM enum_values WHERE enum_type_id = ?', (item['id'],))
-            if _table_exists(conn, 'enum_types'):
-                for item in ENUM_TYPES:
-                    conn.execute('DELETE FROM enum_types WHERE id = ?', (item['id'],))
-            print('  - [DELETE] 枚举 %s' % ', '.join(item['id'] for item in ENUM_TYPES))
-        for table, columns in EXTEND_COLUMNS.items():
-            if not _table_exists(conn, table):
-                continue
-            existing = _columns(conn, table)
-            for _ddl, name in columns:
-                if name not in existing:
-                    continue
-                try:
-                    conn.execute('ALTER TABLE %s DROP COLUMN %s' % (table, name))
-                    print('  - [DROP] %s.%s' % (table, name))
-                except sqlite3.OperationalError as exc:
-                    print('  ! 无法删除 %s.%s（%s），保留' % (table, name, exc))
+        rollback_conn(conn)
         conn.commit()
-        print('[v647 rollback] 完成')
         return True
     except Exception as exc:  # noqa: BLE001
         conn.rollback()

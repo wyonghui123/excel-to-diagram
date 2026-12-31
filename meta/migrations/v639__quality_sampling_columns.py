@@ -101,6 +101,23 @@ def migrate(db_path, skip_backup: bool = False) -> bool:
         conn.close()
 
 
+def verify_conn(conn) -> bool:
+    problems: List[str] = []
+    for table, columns in EXTEND_COLUMNS.items():
+        if not has_table(conn, table):
+            problems.append('缺表: %s' % table)
+            continue
+        existing = _columns(conn, table)
+        for _ddl, name in columns:
+            if name not in existing:
+                problems.append('缺列: %s.%s' % (table, name))
+    if problems:
+        print('[v639 verify] FAIL: %s' % '; '.join(problems))
+        return False
+    print('[v639 verify] PASS')
+    return True
+
+
 def verify(db_path) -> bool:
     path = Path(db_path)
     if not path.exists():
@@ -108,20 +125,7 @@ def verify(db_path) -> bool:
         return False
     conn = sqlite3.connect(str(path), timeout=30)
     try:
-        problems: List[str] = []
-        for table, columns in EXTEND_COLUMNS.items():
-            if not has_table(conn, table):
-                problems.append('缺表: %s' % table)
-                continue
-            existing = _columns(conn, table)
-            for _ddl, name in columns:
-                if name not in existing:
-                    problems.append('缺列: %s.%s' % (table, name))
-        if problems:
-            print('[v639 verify] FAIL: %s' % '; '.join(problems))
-            return False
-        print('[v639 verify] PASS')
-        return True
+        return verify_conn(conn)
     finally:
         conn.close()
 
@@ -140,6 +144,13 @@ def _drop_columns(conn, table: str, columns: Sequence[Tuple[str, str]]) -> None:
             print('  ! 无法删除 %s.%s（%s），保留' % (table, name, exc))
 
 
+def rollback_conn(conn) -> bool:
+    for table, columns in EXTEND_COLUMNS.items():
+        _drop_columns(conn, table, columns)
+    print('[v639 rollback] 已回滚（删除抽样扩列）')
+    return True
+
+
 def rollback(db_path) -> bool:
     path = Path(db_path)
     if not path.exists():
@@ -147,10 +158,8 @@ def rollback(db_path) -> bool:
     conn = sqlite3.connect(str(path), timeout=60)
     try:
         conn.execute('BEGIN IMMEDIATE')
-        for table, columns in EXTEND_COLUMNS.items():
-            _drop_columns(conn, table, columns)
+        rollback_conn(conn)
         conn.commit()
-        print('[v639 rollback] 已回滚（删除抽样扩列）')
         return True
     except Exception as error:
         conn.rollback()

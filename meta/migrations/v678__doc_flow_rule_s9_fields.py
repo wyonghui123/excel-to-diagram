@@ -79,6 +79,10 @@ def _verify_conn(conn) -> bool:
     return True
 
 
+def verify_conn(conn) -> bool:
+    return _verify_conn(conn)
+
+
 def verify(db_path) -> bool:
     path = Path(db_path)
     if not path.exists():
@@ -91,6 +95,12 @@ def verify(db_path) -> bool:
         conn.close()
 
 
+def migrate_conn(conn) -> bool:
+    result = _apply(conn)
+    print('[v678] 完成: 新增列 %s' % (result['added'] or '无（已存在）'))
+    return True
+
+
 def migrate(db_path, skip_backup: bool = False) -> bool:
     path = Path(db_path)
     if not path.exists():
@@ -98,9 +108,8 @@ def migrate(db_path, skip_backup: bool = False) -> bool:
         return False
     conn = sqlite3.connect(str(path), timeout=30)
     try:
-        result = _apply(conn)
+        migrate_conn(conn)
         conn.commit()
-        print('[v678] 完成: 新增列 %s' % (result['added'] or '无（已存在）'))
         return True
     except Exception as error:
         conn.rollback()
@@ -108,6 +117,11 @@ def migrate(db_path, skip_backup: bool = False) -> bool:
         raise
     finally:
         conn.close()
+
+
+def rollback_conn(conn) -> bool:
+    """additive 列保留（旧版本忽略新列），无数据破坏。"""
+    return True
 
 
 def rollback(db_path) -> bool:

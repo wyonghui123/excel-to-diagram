@@ -81,6 +81,12 @@ def _do_upgrade(conn):
             print('  - [OK] 建索引 %s' % name)
 
 
+def migrate_conn(conn) -> bool:
+    print('[v232] 属性提升表 attribute_promotion')
+    _do_upgrade(conn)
+    return True
+
+
 def migrate(db_path, skip_backup=False):
     print('[v232] 属性提升表 attribute_promotion')
     if not os.path.exists(db_path):
@@ -88,7 +94,7 @@ def migrate(db_path, skip_backup=False):
         return
     conn = sqlite3.connect(db_path)
     try:
-        _do_upgrade(conn)
+        migrate_conn(conn)
         conn.commit()
     except Exception:
         conn.rollback()
@@ -97,26 +103,30 @@ def migrate(db_path, skip_backup=False):
         conn.close()
 
 
+def verify_conn(conn):
+    checks = {
+        'table': _table_exists(conn, 'attribute_promotion'),
+        'status_index': _index_exists(conn, 'idx_attribute_promotion_status'),
+        'target_index': _index_exists(conn, 'idx_attribute_promotion_target'),
+    }
+    if checks['table']:
+        columns = {row[1] for row in conn.execute(
+            'PRAGMA table_info(attribute_promotion)').fetchall()}
+        checks['required_columns'] = {
+            'object_type', 'attribute_code', 'target_table',
+            'target_column', 'sync_mode', 'status',
+        }.issubset(columns)
+    else:
+        checks['required_columns'] = False
+    return {'ok': all(checks.values()), 'checks': checks}
+
+
 def verify(db_path):
     if not os.path.exists(db_path):
         return {'ok': False, 'error': 'db not found'}
     conn = sqlite3.connect(db_path)
     try:
-        checks = {
-            'table': _table_exists(conn, 'attribute_promotion'),
-            'status_index': _index_exists(conn, 'idx_attribute_promotion_status'),
-            'target_index': _index_exists(conn, 'idx_attribute_promotion_target'),
-        }
-        if checks['table']:
-            columns = {row[1] for row in conn.execute(
-                'PRAGMA table_info(attribute_promotion)').fetchall()}
-            checks['required_columns'] = {
-                'object_type', 'attribute_code', 'target_table',
-                'target_column', 'sync_mode', 'status',
-            }.issubset(columns)
-        else:
-            checks['required_columns'] = False
-        return {'ok': all(checks.values()), 'checks': checks}
+        return verify_conn(conn)
     finally:
         conn.close()
 

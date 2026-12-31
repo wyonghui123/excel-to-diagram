@@ -390,6 +390,19 @@ def _do_menus(conn: sqlite3.Connection) -> None:
                 print(f"  - [SKIP] menu_permissions: {menu['menu_code']} 已存在")
 
 
+def migrate_conn(conn: sqlite3.Connection) -> bool:
+    """在已打开连接上执行迁移（事务由调用方控制）。"""
+    print('[v196] 开始: 批次主数据 P4c（batches + batch_attribute_values）')
+    _do_tables(conn)
+    _do_indexes(conn)
+    _do_enums(conn)
+    _do_permissions(conn)
+    _do_grants(conn)
+    _do_menus(conn)
+    print('[v196] 迁移提交完成')
+    return True
+
+
 def migrate(db_path: Path, skip_backup: bool = False) -> bool:
     """注意签名：migration_runner 以 `migrate(db_path, skip_backup=True)` 调用。"""
     if not db_path.exists():
@@ -397,15 +410,8 @@ def migrate(db_path: Path, skip_backup: bool = False) -> bool:
         return False
     conn = sqlite3.connect(str(db_path), timeout=10)
     try:
-        print('[v196] 开始: 批次主数据 P4c（batches + batch_attribute_values）')
-        _do_tables(conn)
-        _do_indexes(conn)
-        _do_enums(conn)
-        _do_permissions(conn)
-        _do_grants(conn)
-        _do_menus(conn)
+        migrate_conn(conn)
         conn.commit()
-        print('[v196] 迁移提交完成')
         return True
     except Exception as e:
         conn.rollback()
@@ -415,11 +421,7 @@ def migrate(db_path: Path, skip_backup: bool = False) -> bool:
         conn.close()
 
 
-def verify(db_path: Path) -> bool:
-    if not db_path.exists():
-        print('[v196 verify] FAIL: DB 不存在')
-        return False
-    conn = sqlite3.connect(str(db_path), timeout=10)
+def verify_conn(conn: sqlite3.Connection) -> bool:
     try:
         ok = True
         expected_columns = {
@@ -480,8 +482,60 @@ def verify(db_path: Path) -> bool:
 
         print('[v196 verify] %s' % ('PASS' if ok else 'FAIL'))
         return ok
+    except Exception:
+        raise
+
+
+def verify(db_path: Path) -> bool:
+    if not db_path.exists():
+        print('[v196 verify] FAIL: DB 不存在')
+        return False
+    conn = sqlite3.connect(str(db_path), timeout=10)
+    try:
+        return verify_conn(conn)
     finally:
         conn.close()
+
+
+def rollback_conn(conn: sqlite3.Connection) -> bool:
+    """在已打开连接上回滚（事务由调用方控制）。"""
+    for menu in MENUS:
+        if _table_exists(conn, 'menu_permissions'):
+            conn.execute('DELETE FROM menu_permissions WHERE menu_code=?',
+                         (menu['menu_code'],))
+        if _table_exists(conn, 'menus'):
+            conn.execute('DELETE FROM menus WHERE menu_code=?',
+                         (menu['menu_code'],))
+        print(f"  - [DROP] 菜单 {menu['menu_code']}")
+
+    codes = [code for code, _name, _rtype, _action in PERMISSIONS]
+    if _table_exists(conn, 'permissions'):
+        ids = [row[0] for row in conn.execute(
+            'SELECT id FROM permissions WHERE code IN (%s)'
+            % ','.join('?' * len(codes)), codes).fetchall()]
+        if ids and _table_exists(conn, 'permission_set_permissions'):
+            conn.execute(
+                'DELETE FROM permission_set_permissions WHERE permission_id IN (%s)'
+                % ','.join('?' * len(ids)), ids,
+            )
+        conn.execute(
+            'DELETE FROM permissions WHERE code IN (%s)'
+            % ','.join('?' * len(codes)), codes,
+        )
+        print(f'  - [DROP] {len(codes)} 条 P4c 权限（含权限集授权行）')
+
+    for _table, name, _sql in INDEXES:
+        if _index_exists(conn, name):
+            conn.execute(f'DROP INDEX IF EXISTS {name}')
+            print(f'  - [DROP] 索引 {name}')
+
+    for name, _ddl in reversed(TABLES):
+        if _table_exists(conn, name):
+            conn.execute(f'DROP TABLE IF EXISTS {name}')
+            print(f'  - [DROP] 表 {name}')
+
+    print('[v196 rollback] 完成（枚举种子保留）')
+    return True
 
 
 def rollback(db_path: Path) -> bool:
@@ -490,43 +544,8 @@ def rollback(db_path: Path) -> bool:
         return False
     conn = sqlite3.connect(str(db_path), timeout=10)
     try:
-        for menu in MENUS:
-            if _table_exists(conn, 'menu_permissions'):
-                conn.execute('DELETE FROM menu_permissions WHERE menu_code=?',
-                             (menu['menu_code'],))
-            if _table_exists(conn, 'menus'):
-                conn.execute('DELETE FROM menus WHERE menu_code=?',
-                             (menu['menu_code'],))
-            print(f"  - [DROP] 菜单 {menu['menu_code']}")
-
-        codes = [code for code, _name, _rtype, _action in PERMISSIONS]
-        if _table_exists(conn, 'permissions'):
-            ids = [row[0] for row in conn.execute(
-                'SELECT id FROM permissions WHERE code IN (%s)'
-                % ','.join('?' * len(codes)), codes).fetchall()]
-            if ids and _table_exists(conn, 'permission_set_permissions'):
-                conn.execute(
-                    'DELETE FROM permission_set_permissions WHERE permission_id IN (%s)'
-                    % ','.join('?' * len(ids)), ids,
-                )
-            conn.execute(
-                'DELETE FROM permissions WHERE code IN (%s)'
-                % ','.join('?' * len(codes)), codes,
-            )
-            print(f'  - [DROP] {len(codes)} 条 P4c 权限（含权限集授权行）')
-
-        for _table, name, _sql in INDEXES:
-            if _index_exists(conn, name):
-                conn.execute(f'DROP INDEX IF EXISTS {name}')
-                print(f'  - [DROP] 索引 {name}')
-
-        for name, _ddl in reversed(TABLES):
-            if _table_exists(conn, name):
-                conn.execute(f'DROP TABLE IF EXISTS {name}')
-                print(f'  - [DROP] 表 {name}')
-
+        rollback_conn(conn)
         conn.commit()
-        print('[v196 rollback] 完成（枚举种子保留）')
         return True
     except Exception as e:
         conn.rollback()

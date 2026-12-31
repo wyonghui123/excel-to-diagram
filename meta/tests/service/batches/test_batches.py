@@ -279,21 +279,23 @@ def test_batch_value_schema_declared():
 # ---------------------------------------------------------------------------
 @pytest.fixture()
 def migrated_db(tmp_path):
-    db_path = tmp_path / 'p4c.db'
-    conn = sqlite3.connect(str(db_path))
-    conn.executescript(BASE_SCHEMA)
-    conn.executemany('INSERT INTO permission_sets (id, code, is_active) '
-                     'VALUES (?, ?, 1)', [(1, 'admin'), (2, 'default')])
-    conn.execute("INSERT INTO menus (menu_code, menu_name, menu_path, "
-                 "sort_order) VALUES ('master-data', '主数据', '/master-data', 100)")
-    conn.execute("INSERT INTO uoms (id, code, uom_group_id) VALUES (1, 'KG', 10)")
-    conn.execute("INSERT INTO items (id, code, base_uom) VALUES (1, 'ITEM1', 1)")
-    conn.execute("INSERT INTO orgs (id, code) VALUES (1, 'PLANT1')")
-    conn.execute("INSERT INTO attribute_definitions (id, code, name) "
-                 "VALUES (1, 'ATTR1', '属性1')")
-    conn.commit()
-    conn.close()
-    return db_path
+    from meta.tests.test_db_support import new_compat_conn
+    conn = new_compat_conn('p4c.db', tmp_path=tmp_path)
+    try:
+        conn.executescript(BASE_SCHEMA)
+        conn.executemany('INSERT INTO permission_sets (id, code, is_active) '
+                         'VALUES (?, ?, 1)', [(1, 'admin'), (2, 'default')])
+        conn.execute("INSERT INTO menus (menu_code, menu_name, menu_path, "
+                     "sort_order) VALUES ('master-data', '主数据', '/master-data', 100)")
+        conn.execute("INSERT INTO uoms (id, code, uom_group_id) VALUES (1, 'KG', 10)")
+        conn.execute("INSERT INTO items (id, code, base_uom) VALUES (1, 'ITEM1', 1)")
+        conn.execute("INSERT INTO orgs (id, code) VALUES (1, 'PLANT1')")
+        conn.execute("INSERT INTO attribute_definitions (id, code, name) "
+                     "VALUES (1, 'ATTR1', '属性1')")
+        conn.commit()
+        yield conn
+    finally:
+        conn.close()
 
 
 def _table_exists(conn, name):
@@ -304,86 +306,90 @@ def _table_exists(conn, name):
 
 def test_v196_migrate_verify_idempotent(migrated_db):
     from meta.migrations import v196__batch_foundation as v196
+    conn = migrated_db
 
-    assert v196.migrate(migrated_db, skip_backup=True) is True
-    assert v196.verify(migrated_db) is True
+    assert v196.migrate_conn(conn) is True
+    conn.commit()
+    assert v196.verify_conn(conn) is True
     # 幂等：重复执行不报错、校验仍通过
-    assert v196.migrate(migrated_db, skip_backup=True) is True
-    assert v196.verify(migrated_db) is True
+    assert v196.migrate_conn(conn) is True
+    conn.commit()
+    assert v196.verify_conn(conn) is True
 
 
 def test_v196_indexes_and_menu_real(migrated_db):
     from meta.migrations import v196__batch_foundation as v196
-    v196.migrate(migrated_db, skip_backup=True)
+    conn = migrated_db
+    v196.migrate_conn(conn)
+    conn.commit()
 
-    conn = sqlite3.connect(str(migrated_db))
-    try:
-        for _table, name, _sql in v196.INDEXES:
-            assert conn.execute(
-                "SELECT name FROM sqlite_master WHERE type='index' AND name=?",
-                (name,)).fetchone() is not None
-        menu = conn.execute(
-            'SELECT menu_path, parent_menu, primary_object_type, sort_order '
-            'FROM menus WHERE menu_code=?', ('batch-management',)).fetchone()
-        assert menu == ('/master-data/batch', 'master-data', 'batch', 104)
-    finally:
-        conn.close()
+    for _table, name, _sql in v196.INDEXES:
+        assert conn.execute(
+            "SELECT name FROM sqlite_master WHERE type='index' AND name=?",
+            (name,)).fetchone() is not None
+    menu = conn.execute(
+        'SELECT menu_path, parent_menu, primary_object_type, sort_order '
+        'FROM menus WHERE menu_code=?', ('batch-management',)).fetchone()
+    assert menu == ('/master-data/batch', 'master-data', 'batch', 104)
 
 
 def test_batch_unique_and_check_constraints_real(migrated_db):
     from meta.migrations import v196__batch_foundation as v196
-    v196.migrate(migrated_db, skip_backup=True)
+    conn = migrated_db
+    v196.migrate_conn(conn)
+    conn.commit()
 
-    conn = sqlite3.connect(str(migrated_db))
-    try:
+    conn.execute(
+        'INSERT INTO batches (batch_no, item_id, org_id, qty, qty_uom_id) '
+        "VALUES ('B001', 1, 1, 10, 1)")
+    conn.commit()
+    with pytest.raises(sqlite3.IntegrityError):
         conn.execute(
             'INSERT INTO batches (batch_no, item_id, org_id, qty, qty_uom_id) '
             "VALUES ('B001', 1, 1, 10, 1)")
-        with pytest.raises(sqlite3.IntegrityError):
-            conn.execute(
-                'INSERT INTO batches (batch_no, item_id, org_id, qty, qty_uom_id) '
-                "VALUES ('B001', 1, 1, 10, 1)")
-        # 换组织可复用同一批次号
+    conn.rollback()
+    # 换组织可复用同一批次号
+    conn.execute(
+        'INSERT INTO batches (batch_no, item_id, org_id, qty, qty_uom_id) '
+        "VALUES ('B001', 1, 2, 10, 1)")
+    conn.commit()
+    # CHECK：数量必须 > 0
+    with pytest.raises(sqlite3.IntegrityError):
         conn.execute(
             'INSERT INTO batches (batch_no, item_id, org_id, qty, qty_uom_id) '
-            "VALUES ('B001', 1, 2, 10, 1)")
-        # CHECK：数量必须 > 0
-        with pytest.raises(sqlite3.IntegrityError):
-            conn.execute(
-                'INSERT INTO batches (batch_no, item_id, org_id, qty, qty_uom_id) '
-                "VALUES ('B002', 1, 1, 0, 1)")
-        # CHECK：效价 0–100
-        with pytest.raises(sqlite3.IntegrityError):
-            conn.execute(
-                'INSERT INTO batches (batch_no, item_id, org_id, qty, qty_uom_id, '
-                "potency_pct) VALUES ('B003', 1, 1, 10, 1, 120)")
+            "VALUES ('B002', 1, 1, 0, 1)")
+    conn.rollback()
+    # CHECK：效价 0–100
+    with pytest.raises(sqlite3.IntegrityError):
         conn.execute(
             'INSERT INTO batches (batch_no, item_id, org_id, qty, qty_uom_id, '
-            "potency_pct) VALUES ('B004', 1, 1, 10, 1, 98.5)")
-    finally:
-        conn.close()
+            "potency_pct) VALUES ('B003', 1, 1, 10, 1, 120)")
+    conn.rollback()
+    conn.execute(
+        'INSERT INTO batches (batch_no, item_id, org_id, qty, qty_uom_id, '
+        "potency_pct) VALUES ('B004', 1, 1, 10, 1, 98.5)")
+    conn.commit()
 
 
 def test_v196_rollback_drops_tables(migrated_db):
     from meta.migrations import v196__batch_foundation as v196
-    v196.migrate(migrated_db, skip_backup=True)
-    assert v196.rollback(migrated_db) is True
+    conn = migrated_db
+    v196.migrate_conn(conn)
+    conn.commit()
+    assert v196.rollback_conn(conn) is True
+    conn.commit()
 
-    conn = sqlite3.connect(str(migrated_db))
-    try:
-        assert not _table_exists(conn, 'batches')
-        assert not _table_exists(conn, 'batch_attribute_values')
-        assert conn.execute(
-            'SELECT 1 FROM menus WHERE menu_code=?',
-            ('batch-management',)).fetchone() is None
-        assert conn.execute(
-            'SELECT 1 FROM permissions WHERE code=?',
-            ('batch:read',)).fetchone() is None
-        # 枚举种子保留
-        assert conn.execute(
-            'SELECT 1 FROM enum_types WHERE id=?', ('batch_status',)).fetchone()
-    finally:
-        conn.close()
+    assert not _table_exists(conn, 'batches')
+    assert not _table_exists(conn, 'batch_attribute_values')
+    assert conn.execute(
+        'SELECT 1 FROM menus WHERE menu_code=?',
+        ('batch-management',)).fetchone() is None
+    assert conn.execute(
+        'SELECT 1 FROM permissions WHERE code=?',
+        ('batch:read',)).fetchone() is None
+    # 枚举种子保留
+    assert conn.execute(
+        'SELECT 1 FROM enum_types WHERE id=?', ('batch_status',)).fetchone()
 
 
 # ---------------------------------------------------------------------------

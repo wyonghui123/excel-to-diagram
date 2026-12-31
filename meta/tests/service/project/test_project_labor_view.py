@@ -276,105 +276,95 @@ class TestLaborViewsAggregation:
 # LV-4 v182 迁移
 # ─────────────────────────────────────────────────────────────────────────────
 
-def _build_db(path):
-    conn = sqlite3.connect(str(path))
-    try:
-        conn.executescript(_BASE_SCHEMA)
-        conn.executescript(_META_SCHEMA)
-        # 视图依赖的骨架表已含；time_entries 由迁移创建
-        conn.execute('DROP TABLE time_entries')
-        conn.commit()
-    finally:
-        conn.close()
-    return path
+def _build_db(tmp_path, filename='g14.db'):
+    conn = new_compat_conn(filename, tmp_path=tmp_path)
+    conn.executescript(_BASE_SCHEMA)
+    conn.executescript(_META_SCHEMA)
+    # 视图依赖的骨架表已含；time_entries 由迁移创建
+    conn.execute('DROP TABLE time_entries')
+    conn.commit()
+    return conn
 
 
-def _table_exists(path, table):
-    conn = sqlite3.connect(str(path))
-    try:
-        return conn.execute(
-            "SELECT COUNT(1) FROM sqlite_master WHERE type='table' AND name=?",
-            (table,)).fetchone()[0] == 1
-    finally:
-        conn.close()
+def _table_exists(conn, table):
+    from meta.migrations._migration_schema import has_table
+    return has_table(conn, table)
 
 
-def _view_exists(path, view):
-    conn = sqlite3.connect(str(path))
-    try:
-        return conn.execute(
-            "SELECT COUNT(1) FROM sqlite_master WHERE type='view' AND name=?",
-            (view,)).fetchone()[0] == 1
-    finally:
-        conn.close()
+def _view_exists(conn, view):
+    from meta.migrations._migration_schema import has_view
+    return has_view(conn, view)
 
 
-def _index_count(path, name):
-    conn = sqlite3.connect(str(path))
-    try:
-        return conn.execute(
-            "SELECT COUNT(1) FROM sqlite_master WHERE type='index' AND name=?",
-            (name,)).fetchone()[0]
-    finally:
-        conn.close()
+def _index_count(conn, name):
+    from meta.migrations._migration_schema import index_names
+    count = 0
+    tables = [v182.TIME_ENTRY_TABLE, 'time_entries']
+    tables += [t for _n, t, _s in v182.INDEXES]
+    for table in set(tables):
+        if _table_exists(conn, table):
+            count += sum(1 for n in index_names(conn, table) if n == name)
+    return count
 
 
-def _permission_codes(path):
-    conn = sqlite3.connect(str(path))
-    try:
-        return {row[0] for row in conn.execute('SELECT code FROM permissions')}
-    finally:
-        conn.close()
+def _permission_codes(conn):
+    return {row[0] for row in conn.execute('SELECT code FROM permissions').fetchall()}
 
 
-def _menu_active(path, code):
-    conn = sqlite3.connect(str(path))
-    try:
-        row = conn.execute('SELECT is_active FROM menus WHERE menu_code=?',
-                           (code,)).fetchone()
-        return row[0] if row else None
-    finally:
-        conn.close()
+def _menu_active(conn, code):
+    row = conn.execute('SELECT is_active FROM menus WHERE menu_code=?',
+                       (code,)).fetchone()
+    return row[0] if row else None
 
 
 class TestMigration:
 
     def test_migrate_creates_table_indexes_permissions_menu_views(self, tmp_path):
-        db = _build_db(tmp_path / 'g14.db')
-        assert v182.verify(db) is False
-        assert v182.migrate(db) is True
-        assert v182.verify(db) is True
-        assert _table_exists(db, v182.TIME_ENTRY_TABLE)
-        for name, _table, _sql in v182.INDEXES:
-            assert _index_count(db, name) == 1, name
-        assert {p[0] for p in v182.PERMISSIONS} <= _permission_codes(db)
-        assert _menu_active(db, v182.TIME_ENTRY_MENU['menu_code']) == 1
-        for name, _sql in v182.VIEW_DEFINITIONS:
-            assert _view_exists(db, name), name
-            conn = sqlite3.connect(str(db))
-            try:
+        conn = _build_db(tmp_path)
+        try:
+            assert v182.verify_conn(conn) is False
+            assert v182.migrate_conn(conn) is True
+            conn.commit()
+            assert v182.verify_conn(conn) is True
+            assert _table_exists(conn, v182.TIME_ENTRY_TABLE)
+            for name, _table, _sql in v182.INDEXES:
+                assert _index_count(conn, name) == 1, name
+            assert {p[0] for p in v182.PERMISSIONS} <= _permission_codes(conn)
+            assert _menu_active(conn, v182.TIME_ENTRY_MENU['menu_code']) == 1
+            for name, _sql in v182.VIEW_DEFINITIONS:
+                assert _view_exists(conn, name), name
                 conn.execute('SELECT * FROM %s LIMIT 1' % name).fetchall()
-            finally:
-                conn.close()
+        finally:
+            conn.close()
 
     def test_migrate_is_idempotent(self, tmp_path):
-        db = _build_db(tmp_path / 'g14_twice.db')
-        assert v182.migrate(db) is True
-        assert v182.migrate(db) is True
-        assert v182.verify(db) is True
-        for name, _table, _sql in v182.INDEXES:
-            assert _index_count(db, name) == 1, name
-        for name, _sql in v182.VIEW_DEFINITIONS:
-            assert _view_exists(db, name), name
+        conn = _build_db(tmp_path, filename='g14_twice.db')
+        try:
+            assert v182.migrate_conn(conn) is True
+            conn.commit()
+            assert v182.migrate_conn(conn) is True
+            conn.commit()
+            assert v182.verify_conn(conn) is True
+            for name, _table, _sql in v182.INDEXES:
+                assert _index_count(conn, name) == 1, name
+            for name, _sql in v182.VIEW_DEFINITIONS:
+                assert _view_exists(conn, name), name
+        finally:
+            conn.close()
 
     def test_rollback_drops_views_table_menu_keeps_permissions(self, tmp_path):
-        db = _build_db(tmp_path / 'g14_rollback.db')
-        assert v182.migrate(db) is True
-        assert v182.rollback(db) is True
-        for name, _sql in v182.VIEW_DEFINITIONS:
-            assert not _view_exists(db, name), name
-        assert not _table_exists(db, v182.TIME_ENTRY_TABLE)
-        for name, _table, _sql in v182.INDEXES:
-            assert _index_count(db, name) == 0, name
-        assert _menu_active(db, v182.TIME_ENTRY_MENU['menu_code']) is None
-        assert {p[0] for p in v182.PERMISSIONS} <= _permission_codes(db)
+        conn = _build_db(tmp_path, filename='g14_rollback.db')
+        try:
+            assert v182.migrate_conn(conn) is True
+            conn.commit()
+            assert v182.rollback_conn(conn) is True
+            conn.commit()
+            for name, _sql in v182.VIEW_DEFINITIONS:
+                assert not _view_exists(conn, name), name
+            assert not _table_exists(conn, v182.TIME_ENTRY_TABLE)
+            for name, _table, _sql in v182.INDEXES:
+                assert _index_count(conn, name) == 0, name
+            assert _menu_active(conn, v182.TIME_ENTRY_MENU['menu_code']) is None
+            assert {p[0] for p in v182.PERMISSIONS} <= _permission_codes(conn)
+        finally:
+            conn.close()

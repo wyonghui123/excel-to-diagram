@@ -265,3 +265,36 @@
   - 日期/类型统一：`CAST(... AS TEXT)`、`substr(...)`、`CURRENT_DATE/CURRENT_TIMESTAMP`、`CASE WHEN` 归一布尔/整型
   - v478 兼容视图只读触发器仅 SQLite 创建（PG 不创建），测试用 `is_pg_shim` 分支跳过只读拒绝断言；SQLite 仍保留触发器断言
   - v711 有效状态视图改用 `substr(valid_from,1,10) > {today}`，同时兼容 SQLite 文本日期与 PG 的 `to_char(...)`
+
+---
+
+## 9. 批 183 验收证据（2026-12-31，15 文件 / 35 条）
+
+- 登记口径：`pg_debt.py stats` → `SQLITE_ONLY_TESTS total: 830 / files: 269 / whole_file_entries: 105`（较批 182 的 865 / 284，回收 35 条、15 文件）
+- 覆盖文件（15 个测试文件 + 17 个迁移/平台模块）：
+  1. `meta/tests/service/quality/test_sampling_policy.py`（2 条：v638/v639）
+  2. `meta/tests/service/inventory/test_inventory_segment_migration.py`（7 条：v205）
+  3. `meta/tests/service/serial/test_serial_number_all.py`（4 条：v202）
+  4. `meta/tests/service/project/test_project_p15.py`（4 条：v179）
+  5. `meta/tests/service/batches/test_batches.py`（4 条：v196）
+  6. `meta/tests/service/quality/test_sampling_plan_aql.py`（1 条：v647）
+  7. `meta/tests/service/quality/test_equipment_calibration_gate.py`（1 条：v646）
+  8. `meta/tests/service/quality/test_equipment_calibration.py`（1 条：v643）
+  9. `meta/tests/service/project/test_project_labor_view.py`（3 条：v182）
+  10. `meta/tests/service/doc_flow/test_doc_flow_rule_s9_fields.py`（1 条：v678）
+  11. `meta/tests/service/sales/test_sales_quotation_lifecycle_all.py`（1 条：v301）
+  12. `meta/tests/service/project/test_project_g15_guards.py`（1 条：v207）
+  13. `meta/tests/service/project/test_project_structure_baseline.py`（1 条：v209）
+  14. `meta/tests/service/attribute/test_attribute_promotion.py`（1 条：v232）
+  15. `meta/tests/omni/test_cs_workbench.py`（3 条：v611）
+- 双后端验证：
+  - SQLite（15 文件全量 217 tests）：**215 passed / 2 failed**。2 failed 均为未登记、本批未改逻辑的既有失败（`test_serial_number_unique_key_and_partial_uii` 缺 `semantics.business_key`；`test_view_config_derives_scenario_factor_keys_and_variables` 多 `origin: platform`，基线分支落后 main 的 schema 清理）。
+  - PG：本批 35 条去登记用例逐条 `--single` 验证 **35/35 passed**；质量+批次 5 文件全量 66 tests 首次唯一失败 v647 修复后单测复验通过。
+- lint：`--changed HEAD --fail-on medium --sqlite-patterns` → `high=0 medium=0 low=24`
+- 关键兼容处理：
+  - 迁移模块统一新增/补齐 conn 级入口 `migrate_conn/verify_conn/rollback_conn`，旧 db_path 入口保留为薄包装
+  - 迁移测试改为单 compat conn + `conn.commit()`，PG 下复用同一隔离 schema；`sqlite3.IntegrityError` 断言后补 `conn.rollback()`
+  - `_migration_schema.has_table/has_view` PG 分支增加 `table_schema = current_schema()` 与 `BASE TABLE` 过滤，修掉跨 schema 视图误判
+  - `schema_ddl/pg.py::rewrite_view_sql` 新增 SQLite `substr(x, -N)` → PG `RIGHT(x, N)` 改写并重生成 `generated_schema_pg.sql`，修复 v611 手机号后四位脱敏在 PG 失效
+  - v611 迁移测试在 PG 下先建齐视图依赖事实表；5 个文件补 `ALLOW_SQLITE_SYNTAX` 说明以通过 SQLite 专有写法门禁
+- 校验补充：`test_schema_single_source.py / test_schema_generator.py / test_schema_projection.py` 45 passed。

@@ -319,23 +319,24 @@ def test_approval_task_wiring_for_sales_quotation():
 # ---------------------------------------------------------------------------
 
 def test_v301_adds_reject_reason_is_idempotent(tmp_path):
-    path = tmp_path / 'app.db'
-    conn = sqlite3.connect(str(path))
-    conn.execute('CREATE TABLE sales_quotations (id INTEGER PRIMARY KEY)')
-    conn.commit()
-    conn.close()
+    conn = new_compat_conn('app.db', tmp_path=tmp_path)
+    try:
+        conn.execute('CREATE TABLE sales_quotations (id INTEGER PRIMARY KEY)')
+        conn.commit()
 
-    assert v301.migrate(path) is True
-    assert v301.verify(path) is True
-    assert v301.migrate(path) is True
-    assert v301.verify(path) is True
+        assert v301.migrate_conn(conn) is True
+        conn.commit()
+        assert v301.verify_conn(conn) is True
+        assert v301.migrate_conn(conn) is True
+        conn.commit()
+        assert v301.verify_conn(conn) is True
 
-    conn = sqlite3.connect(str(path))
-    columns = {row[1] for row in conn.execute(
-        'PRAGMA table_info(sales_quotations)')}
-    conn.close()
-    assert 'reject_reason' in columns
-    assert v301.rollback(path) is True
+        columns = {row[1] for row in conn.execute(
+            'PRAGMA table_info(sales_quotations)')}
+        assert 'reject_reason' in columns
+        assert v301.rollback_conn(conn) is True
+    finally:
+        conn.close()
 
 
 # ============================================================================

@@ -546,23 +546,27 @@ def test_a9_projection_exposes_no_write_entry():
 def test_v207_project_task_index_is_idempotent(tmp_path):
     from meta.migrations import v207__project_task_index as migration
 
-    db = tmp_path / 'g15_index.db'
-    conn = sqlite3.connect(str(db))
-    conn.execute(
-        'CREATE TABLE project_tasks (id INTEGER PRIMARY KEY, project_id INTEGER, '
-        'status TEXT)')
-    conn.commit()
-    conn.close()
+    conn = new_compat_conn('g15_index.db', tmp_path=tmp_path)
+    try:
+        conn.execute(
+            'CREATE TABLE project_tasks (id INTEGER PRIMARY KEY, project_id INTEGER, '
+            'status TEXT)')
+        conn.commit()
 
-    assert migration.migrate(db, skip_backup=True) is True
-    assert migration.verify(db) is True
-    # 重复执行不报错、终态一致
-    assert migration.migrate(db, skip_backup=True) is True
-    assert migration.verify(db) is True
-    # 缺表时幂等跳过（旧库兼容）
-    bare = tmp_path / 'bare.db'
-    sqlite3.connect(str(bare)).close()
-    assert migration.migrate(bare, skip_backup=True) is True
+        assert migration.migrate_conn(conn) is True
+        conn.commit()
+        assert migration.verify_conn(conn) is True
+        # 重复执行不报错、终态一致
+        assert migration.migrate_conn(conn) is True
+        conn.commit()
+        assert migration.verify_conn(conn) is True
+        # 缺表时幂等跳过（旧库兼容）
+        conn.execute('DROP TABLE project_tasks')
+        conn.commit()
+        assert migration.migrate_conn(conn) is True
+        conn.commit()
+    finally:
+        conn.close()
 
 
 # ---------------------------------------------------------------- A10

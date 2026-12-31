@@ -1,5 +1,6 @@
 # -*- coding: utf-8 -*-
 # ALLOW_RAW_SQL: v678 迁移升级用例需在隔离临时库构造旧结构规则表并写入存量行。
+# ALLOW_SQLITE_SYNTAX: 迁移断言用 PRAGMA table_info 查询列，经兼容连接翻译到 PG 目录
 """[S9-2a] 规则 D7/退货声明字段全链路验收（schema/store/normalize/hash/校验/迁移）。"""
 from __future__ import annotations
 
@@ -123,33 +124,36 @@ def test_s9_fields_normalize_roundtrip_and_hash_sensitivity():
 def test_v678_migration_upgrade_idempotent_and_rollback(tmp_path):
     from meta.migrations import v678__doc_flow_rule_s9_fields as v678
 
-    db = tmp_path / 'legacy_rule.db'
-    conn = sqlite3.connect(str(db))
-    conn.execute(
-        "CREATE TABLE doc_flow_rule (tenant_id INTEGER DEFAULT 0, "
-        "rule_id TEXT NOT NULL, source_bo TEXT NOT NULL, target_bo TEXT NOT NULL, "
-        "PRIMARY KEY (tenant_id, rule_id))")
-    conn.execute(
-        "INSERT INTO doc_flow_rule (tenant_id, rule_id, source_bo, target_bo) "
-        "VALUES (0, 'old', 'a', 'b')")
-    conn.commit()
-    conn.close()
+    from meta.tests.test_db_support import new_compat_conn
 
-    assert v678.migrate(str(db)) is True
-    assert v678.verify(str(db)) is True
-    assert v678.migrate(str(db)) is True
-    assert v678.verify(str(db)) is True
-    conn = sqlite3.connect(str(db))
-    cols = {row[1] for row in conn.execute("PRAGMA table_info(doc_flow_rule)")}
-    row = conn.execute(
-        "SELECT edge_kind, reversal_anchor, idem_key_fields, origin_ref_fields, "
-        "return_base_field FROM doc_flow_rule WHERE rule_id='old'").fetchone()
-    conn.close()
-    assert {'edge_kind', 'reversal_anchor', 'idem_key_fields',
-            'origin_ref_fields', 'return_base_field'} <= cols
-    assert row == ('normal', 'auto', '[]', '{}', '')
-    assert v678.rollback(str(db)) is True
-    assert v678.verify(str(db)) is True
+    conn = new_compat_conn('legacy_rule.db', tmp_path=tmp_path)
+    try:
+        conn.execute(
+            "CREATE TABLE doc_flow_rule (tenant_id INTEGER DEFAULT 0, "
+            "rule_id TEXT NOT NULL, source_bo TEXT NOT NULL, target_bo TEXT NOT NULL, "
+            "PRIMARY KEY (tenant_id, rule_id))")
+        conn.execute(
+            "INSERT INTO doc_flow_rule (tenant_id, rule_id, source_bo, target_bo) "
+            "VALUES (0, 'old', 'a', 'b')")
+        conn.commit()
+
+        assert v678.migrate_conn(conn) is True
+        conn.commit()
+        assert v678.verify_conn(conn) is True
+        assert v678.migrate_conn(conn) is True
+        conn.commit()
+        assert v678.verify_conn(conn) is True
+        cols = {row[1] for row in conn.execute("PRAGMA table_info(doc_flow_rule)")}
+        row = conn.execute(
+            "SELECT edge_kind, reversal_anchor, idem_key_fields, origin_ref_fields, "
+            "return_base_field FROM doc_flow_rule WHERE rule_id='old'").fetchone()
+        assert {'edge_kind', 'reversal_anchor', 'idem_key_fields',
+                'origin_ref_fields', 'return_base_field'} <= cols
+        assert row == ('normal', 'auto', '[]', '{}', '')
+        assert v678.rollback_conn(conn) is True
+        assert v678.verify_conn(conn) is True
+    finally:
+        conn.close()
 
 
 # ---------------------------------------------------------------------------

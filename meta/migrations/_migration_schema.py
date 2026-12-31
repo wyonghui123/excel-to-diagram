@@ -129,7 +129,20 @@ def rebuild_sqlite_table(conn, table: str, canonical_ddl: str, copy_columns=None
 
 def has_table(conn, name: str) -> bool:
     if _is_pg(conn):
-        return conn.schema_has_table(name)
+        adapter = getattr(conn, '_adapter', None)
+        try:
+            if adapter is not None:
+                row = adapter.execute(
+                    'SELECT 1 FROM information_schema.tables '
+                    "WHERE table_name = %s AND table_schema = current_schema() "
+                    "AND table_type = 'BASE TABLE'", (name,)).fetchone()
+                return bool(row)
+            return bool(conn.ds.query(
+                'SELECT 1 AS ok FROM information_schema.tables '
+                "WHERE table_name = %s AND table_schema = current_schema() "
+                "AND table_type = 'BASE TABLE'", (name,)))
+        except Exception:  # noqa: BLE001
+            return False
     return bool(conn.execute(
         "SELECT 1 FROM sqlite_master WHERE type='table' AND name=?",
         (name,)).fetchone())
@@ -173,11 +186,13 @@ def has_view(conn, name: str) -> bool:
             if adapter is not None:
                 row = adapter.execute(
                     'SELECT 1 FROM information_schema.views '
-                    'WHERE table_name = %s', (name,)).fetchone()
+                    'WHERE table_name = %s AND table_schema = current_schema()',
+                    (name,)).fetchone()
                 return bool(row)
             return bool(conn.ds.query(
                 'SELECT 1 AS ok FROM information_schema.views '
-                "WHERE table_name = %s", (name,)))
+                "WHERE table_name = %s AND table_schema = current_schema()",
+                (name,)))
         except Exception:  # noqa: BLE001
             return False
     return bool(conn.execute(

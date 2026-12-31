@@ -1,5 +1,5 @@
 -- 自动生成的 PostgreSQL 基线 Schema（禁止手改，由 sync_schema --generate --source postgresql 产出）
--- 生成时间: 2026-12-30 23:10:17.250267
+-- 生成时间: 2026-12-31 23:33:13.558849
 
 -- 应计规则: 假期应计规则（频率、授予量、基数、工龄分档、折算、年度上限）
 CREATE TABLE IF NOT EXISTS absence_accrual_rules (
@@ -19513,7 +19513,7 @@ FROM (
            OR trim(so.contact_phone_text) = '' THEN NULL
       WHEN length(replace(replace(trim(so.contact_phone_text), ' ', ''), '-', '')) < 4
         THEN NULL
-      ELSE substr(replace(replace(trim(so.contact_phone_text), ' ', ''), '-', ''), -4)
+      ELSE RIGHT(replace(replace(trim(so.contact_phone_text), ' ', ''), '-', ''), 4)
     END AS customer_phone_last4,
     k.org_id AS org_id,
     k.updated_at AS updated_at,

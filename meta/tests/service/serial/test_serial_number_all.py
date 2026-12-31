@@ -101,8 +101,8 @@ CREATE TABLE menu_permissions (
 """
 
 
-def _build_db(path):
-    conn = sqlite3.connect(str(path))
+def _build_db(tmp_path):
+    conn = new_compat_conn('v202.db', tmp_path=tmp_path)
     conn.executescript(_SCHEMA)
     conn.executescript("""
         INSERT INTO items (id, code) VALUES (900, 'ITM-900');
@@ -135,110 +135,117 @@ def _build_db(path):
                    ('procurement', '采购', '/procurement', 5, '', 1, 1, 0);
     """)
     conn.commit()
-    conn.close()
+    return conn
 
 
-def _rows(path, sql, params=()):
-    conn = sqlite3.connect(str(path))
+def _rows(conn, sql, params=()):
+    return conn.execute(sql, list(params)).fetchall()
+
+
+def _migrated_db(tmp_path):
+    conn = _build_db(tmp_path)
+    assert _MIGRATION.migrate_conn(conn) is True
+    conn.commit()
+    return conn
+
+
+def test_migrate_creates_model_enums_permissions_and_menus(tmp_path):
+    conn = _migrated_db(tmp_path)
     try:
-        return conn.execute(sql, list(params)).fetchall()
+        for table, _ddl in _MIGRATION.TABLES:
+            assert _rows(conn, "SELECT 1 FROM sqlite_master WHERE type='table' "
+                               'AND name=?', (table,))
+        for _table, name, _sql in _MIGRATION.INDEXES:
+            assert _rows(conn, "SELECT 1 FROM sqlite_master WHERE type='index' "
+                               'AND name=?', (name,))
+        columns = {row[1] for row in _rows(conn, 'PRAGMA table_info(items)')}
+        assert {'serial_tracked', 'require_on_receipt', 'require_on_issue'} <= columns
+
+        assert len(_rows(conn, 'SELECT id FROM enum_types')) == 5
+        assert len(_rows(conn, 'SELECT id FROM enum_values')) == 27
+        assert len(_rows(conn, 'SELECT code FROM permissions')) == 8
+
+        menus = {row[0]: row[1] for row in _rows(
+            conn, 'SELECT menu_code, parent_menu FROM menus')}
+        assert menus['serial-number-list'] == 'master-data'
+        assert menus['serial-transaction-list'] == 'procurement'
+        assert menus['document-serial-link-list'] == 'procurement'
+        assert _rows(conn, "SELECT sort_order FROM menus "
+                           "WHERE menu_code='serial-number-list'")[0][0] == 107
+
+        assert _MIGRATION.verify_conn(conn) is True
     finally:
         conn.close()
 
 
-def _migrated_db(tmp_path):
-    path = tmp_path / 'v202.db'
-    _build_db(path)
-    assert _MIGRATION.migrate(path) is True
-    return path
-
-
-def test_migrate_creates_model_enums_permissions_and_menus(tmp_path):
-    path = _migrated_db(tmp_path)
-
-    for table, _ddl in _MIGRATION.TABLES:
-        assert _rows(path, "SELECT 1 FROM sqlite_master WHERE type='table' "
-                           'AND name=?', (table,))
-    for _table, name, _sql in _MIGRATION.INDEXES:
-        assert _rows(path, "SELECT 1 FROM sqlite_master WHERE type='index' "
-                           'AND name=?', (name,))
-    columns = {row[1] for row in _rows(path, 'PRAGMA table_info(items)')}
-    assert {'serial_tracked', 'require_on_receipt', 'require_on_issue'} <= columns
-
-    assert len(_rows(path, 'SELECT id FROM enum_types')) == 5
-    assert len(_rows(path, 'SELECT id FROM enum_values')) == 27
-    assert len(_rows(path, 'SELECT code FROM permissions')) == 8
-
-    menus = {row[0]: row[1] for row in _rows(
-        path, 'SELECT menu_code, parent_menu FROM menus')}
-    assert menus['serial-number-list'] == 'master-data'
-    assert menus['serial-transaction-list'] == 'procurement'
-    assert menus['document-serial-link-list'] == 'procurement'
-    assert _rows(path, "SELECT sort_order FROM menus "
-                       "WHERE menu_code='serial-number-list'")[0][0] == 107
-
-    assert _MIGRATION.verify(path) is True
-
-
 def test_migrate_backfills_only_single_qty_and_skips_duplicates(tmp_path):
-    path = _migrated_db(tmp_path)
+    conn = _migrated_db(tmp_path)
+    try:
+        serials = {row[0]: row for row in _rows(
+            conn, 'SELECT serial_no, usage_status, org_id, current_location_id, '
+                  'batch_id FROM serial_numbers')}
+        assert set(serials) == {'SN-R1', 'SN-S1'}
+        assert serials['SN-R1'][1:] == ('in_stores', 2, 8, 5)
+        assert serials['SN-S1'][1:] == ('shipped', 1, None, None)
 
-    serials = {row[0]: row for row in _rows(
-        path, 'SELECT serial_no, usage_status, org_id, current_location_id, '
-              'batch_id FROM serial_numbers')}
-    assert set(serials) == {'SN-R1', 'SN-S1'}
-    assert serials['SN-R1'][1:] == ('in_stores', 2, 8, 5)
-    assert serials['SN-S1'][1:] == ('shipped', 1, None, None)
-
-    links = _rows(path, 'SELECT doc_type, doc_id, line_id, direction '
-                        'FROM document_serial_links ORDER BY doc_type')
-    assert [(row[0], row[2], row[3]) for row in links] == [
-        ('receipt', 11, 'in'), ('shipment', 31, 'out'),
-    ]
-    events = _rows(path, 'SELECT txn_type FROM serial_transactions ORDER BY id')
-    assert [row[0] for row in events] == ['receive', 'ship']
+        links = _rows(conn, 'SELECT doc_type, doc_id, line_id, direction '
+                            'FROM document_serial_links ORDER BY doc_type')
+        assert [(row[0], row[2], row[3]) for row in links] == [
+            ('receipt', 11, 'in'), ('shipment', 31, 'out'),
+        ]
+        events = _rows(conn, 'SELECT txn_type FROM serial_transactions ORDER BY id')
+        assert [row[0] for row in events] == ['receive', 'ship']
+    finally:
+        conn.close()
 
 
 def test_migrate_is_idempotent(tmp_path):
-    path = _migrated_db(tmp_path)
-    counts = {
-        'serial_numbers': len(_rows(path, 'SELECT 1 FROM serial_numbers')),
-        'links': len(_rows(path, 'SELECT 1 FROM document_serial_links')),
-        'events': len(_rows(path, 'SELECT 1 FROM serial_transactions')),
-        'permissions': len(_rows(path, 'SELECT 1 FROM permissions')),
-        'menus': len(_rows(path, 'SELECT 1 FROM menus')),
-    }
+    conn = _migrated_db(tmp_path)
+    try:
+        counts = {
+            'serial_numbers': len(_rows(conn, 'SELECT 1 FROM serial_numbers')),
+            'links': len(_rows(conn, 'SELECT 1 FROM document_serial_links')),
+            'events': len(_rows(conn, 'SELECT 1 FROM serial_transactions')),
+            'permissions': len(_rows(conn, 'SELECT 1 FROM permissions')),
+            'menus': len(_rows(conn, 'SELECT 1 FROM menus')),
+        }
 
-    assert _MIGRATION.migrate(path) is True
+        assert _MIGRATION.migrate_conn(conn) is True
+        conn.commit()
 
-    assert len(_rows(path, 'SELECT 1 FROM serial_numbers')) == \
-        counts['serial_numbers']
-    assert len(_rows(path, 'SELECT 1 FROM document_serial_links')) == \
-        counts['links']
-    assert len(_rows(path, 'SELECT 1 FROM serial_transactions')) == \
-        counts['events']
-    assert len(_rows(path, 'SELECT 1 FROM permissions')) == \
-        counts['permissions']
-    assert len(_rows(path, 'SELECT 1 FROM menus')) == counts['menus']
-    assert _MIGRATION.verify(path) is True
+        assert len(_rows(conn, 'SELECT 1 FROM serial_numbers')) == \
+            counts['serial_numbers']
+        assert len(_rows(conn, 'SELECT 1 FROM document_serial_links')) == \
+            counts['links']
+        assert len(_rows(conn, 'SELECT 1 FROM serial_transactions')) == \
+            counts['events']
+        assert len(_rows(conn, 'SELECT 1 FROM permissions')) == \
+            counts['permissions']
+        assert len(_rows(conn, 'SELECT 1 FROM menus')) == counts['menus']
+        assert _MIGRATION.verify_conn(conn) is True
+    finally:
+        conn.close()
 
 
 def test_rollback_removes_model_and_keep_item_columns_zeroed(tmp_path):
-    path = _migrated_db(tmp_path)
+    conn = _migrated_db(tmp_path)
+    try:
+        assert _MIGRATION.rollback_conn(conn) is True
+        conn.commit()
+        assert _MIGRATION.verify_conn(conn) is False
 
-    assert _MIGRATION.rollback(path) is True
-    assert _MIGRATION.verify(path) is False
+        for table, _ddl in _MIGRATION.TABLES:
+            assert not _rows(conn, "SELECT 1 FROM sqlite_master WHERE type='table' "
+                                   'AND name=?', (table,))
+        assert len(_rows(conn, 'SELECT 1 FROM permissions')) == 0
+        menus = {row[0] for row in _rows(conn, 'SELECT menu_code FROM menus')}
+        assert not ({'serial-number-list', 'serial-transaction-list',
+                     'document-serial-link-list'} & menus)
 
-    for table, _ddl in _MIGRATION.TABLES:
-        assert not _rows(path, "SELECT 1 FROM sqlite_master WHERE type='table' "
-                               'AND name=?', (table,))
-    assert len(_rows(path, 'SELECT 1 FROM permissions')) == 0
-    menus = {row[0] for row in _rows(path, 'SELECT menu_code FROM menus')}
-    assert not ({'serial-number-list', 'serial-transaction-list',
-                 'document-serial-link-list'} & menus)
-
-    columns = {row[1] for row in _rows(path, 'PRAGMA table_info(items)')}
-    assert {'serial_tracked', 'require_on_receipt', 'require_on_issue'} <= columns
+        columns = {row[1] for row in _rows(conn, 'PRAGMA table_info(items)')}
+        assert {'serial_tracked', 'require_on_receipt', 'require_on_issue'} <= columns
+    finally:
+        conn.close()
 
 
 def test_migrate_returns_false_when_db_missing(tmp_path):

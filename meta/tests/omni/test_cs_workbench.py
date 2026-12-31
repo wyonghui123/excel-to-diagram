@@ -594,51 +594,50 @@ def test_api_requires_permission_and_applies_shop_scope(api):
 # ─────────────────────────────────────────────────────────────────────────────
 
 def test_migration_v611_seeds_idempotent_and_rollback(tmp_path):
-    db_path = tmp_path / 'v611.db'
-    conn = sqlite3.connect(str(db_path), isolation_level=None)
-    create_tables(conn, ['menus', 'permissions'])
-    conn.close()
+    conn = new_compat_conn('v611.db', tmp_path=tmp_path)
+    try:
+        create_tables(conn, TABLES)
+        conn.commit()
 
-    assert v611.migrate(str(db_path)) is True
-    assert v611.verify(str(db_path)) is True
+        assert v611.migrate_conn(conn) is True
+        conn.commit()
+        assert v611.verify_conn(conn) is True
 
-    conn = sqlite3.connect(str(db_path))
-    view_row = conn.execute(
-        "SELECT sql FROM sqlite_master WHERE type='view' AND "
-        "name='cs_case_view'").fetchone()
-    assert view_row and 'tenant_id' in view_row[0]
-    assert not conn.execute(
-        "SELECT 1 FROM sqlite_master WHERE type='table' AND "
-        "name='cs_case_view'").fetchone()
-    menu = conn.execute(
-        'SELECT menu_code, menu_path, page_type, primary_object_type, '
-        'required_permissions, parent_menu FROM menus '
-        "WHERE menu_code='cs_workbench'").fetchone()
-    assert menu == ('cs_workbench', '/cs/workbench', 'object_list',
-                    'cs_case_view', '["cs_workbench:view"]', 'sales')
-    assert conn.execute(
-        "SELECT 1 FROM permissions WHERE code='cs_workbench:view'").fetchone()
-    conn.close()
+        view_row = conn.execute(
+            "SELECT sql FROM sqlite_master WHERE type='view' AND "
+            "name='cs_case_view'").fetchone()
+        assert view_row and 'tenant_id' in view_row[0]
+        assert not conn.execute(
+            "SELECT 1 FROM sqlite_master WHERE type='table' AND "
+            "name='cs_case_view'").fetchone()
+        menu = conn.execute(
+            'SELECT menu_code, menu_path, page_type, primary_object_type, '
+            'required_permissions, parent_menu FROM menus '
+            "WHERE menu_code='cs_workbench'").fetchone()
+        assert menu == ('cs_workbench', '/cs/workbench', 'object_list',
+                        'cs_case_view', '["cs_workbench:view"]', 'sales')
+        assert conn.execute(
+            "SELECT 1 FROM permissions WHERE code='cs_workbench:view'").fetchone()
 
-    # 幂等：重复执行不报错、不产生重复菜单 / 权限
-    assert v611.migrate(str(db_path)) is True
-    conn = sqlite3.connect(str(db_path))
-    assert conn.execute(
-        "SELECT COUNT(*) FROM menus WHERE menu_code='cs_workbench'"
-    ).fetchone()[0] == 1
-    assert conn.execute(
-        "SELECT COUNT(*) FROM permissions WHERE code='cs_workbench:view'"
-    ).fetchone()[0] == 1
-    conn.close()
+        # 幂等：重复执行不报错、不产生重复菜单 / 权限
+        assert v611.migrate_conn(conn) is True
+        conn.commit()
+        assert conn.execute(
+            "SELECT COUNT(*) FROM menus WHERE menu_code='cs_workbench'"
+        ).fetchone()[0] == 1
+        assert conn.execute(
+            "SELECT COUNT(*) FROM permissions WHERE code='cs_workbench:view'"
+        ).fetchone()[0] == 1
 
-    # 回滚：删除视图 / 菜单 / 权限，事实表不受影响
-    assert v611.rollback(str(db_path)) is True
-    conn = sqlite3.connect(str(db_path))
-    assert not conn.execute(
-        "SELECT 1 FROM sqlite_master WHERE name='cs_case_view'").fetchone()
-    assert not conn.execute(
-        "SELECT 1 FROM menus WHERE menu_code='cs_workbench'").fetchone()
-    assert not conn.execute(
-        "SELECT 1 FROM permissions WHERE code='cs_workbench:view'").fetchone()
-    conn.close()
-    assert v611.verify(str(db_path)) is False
+        # 回滚：删除视图 / 菜单 / 权限，事实表不受影响
+        assert v611.rollback_conn(conn) is True
+        conn.commit()
+        assert not conn.execute(
+            "SELECT 1 FROM sqlite_master WHERE name='cs_case_view'").fetchone()
+        assert not conn.execute(
+            "SELECT 1 FROM menus WHERE menu_code='cs_workbench'").fetchone()
+        assert not conn.execute(
+            "SELECT 1 FROM permissions WHERE code='cs_workbench:view'").fetchone()
+        assert v611.verify_conn(conn) is False
+    finally:
+        conn.close()

@@ -108,45 +108,47 @@ def _add_draft_plan(conn, plan_id, *, item_id=1, lines=((1,),), **sampling):
 def test_v638_seed_idempotent_verify_rollback(tmp_path):
     from meta.migrations import v638__quality_sampling_policy_seed as v638
 
-    db = tmp_path / 'v638.db'
-    connection = _tds.new_compat_conn(str(db))
+    connection = _tds.new_compat_conn('v638.db', tmp_path=tmp_path)
     create_tables(connection, ('enum_types', 'enum_values',
                                'control_parameter_defs', 'control_parameter_values'))
     connection.commit()
-    connection.close()
 
-    assert v638.migrate(str(db)) is True
-    assert v638.verify(str(db)) is True
-    assert v638.migrate(str(db)) is True
-    assert v638.verify(str(db)) is True
+    try:
+        assert v638.migrate_conn(connection) is True
+        connection.commit()
+        assert v638.verify_conn(connection) is True
+        assert v638.migrate_conn(connection) is True
+        connection.commit()
+        assert v638.verify_conn(connection) is True
 
-    check = _tds.new_compat_conn(str(db))
-    codes = {r[0] for r in check.execute(
-        "SELECT code FROM enum_values WHERE enum_type_id=?",
-        (v638.SAMPLING_METHOD_ENUM,)).fetchall()}
-    assert codes == {'full', 'fixed', 'percentage', 'aql'}
-    defs = check.execute(
-        "SELECT code, default_value FROM control_parameter_defs "
-        "WHERE code LIKE 'quality.sampling.%'").fetchall()
-    assert len(defs) == len(v638.PARAM_DEFS)
-    defaults = dict(defs)
-    assert defaults['quality.sampling.enabled_methods'] == 'full,fixed,percentage'
-    assert defaults['quality.sampling.default_method'] == 'full'
-    assert defaults['quality.sampling.default_percentage'] == '10'
-    assert defaults['quality.sampling.over_lot_policy'] == 'clamp'
-    assert defaults['quality.sampling.disallowed_type_policy'] == 'force_full'
-    check.close()
+        codes = {r[0] for r in connection.execute(
+            "SELECT code FROM enum_values WHERE enum_type_id=?",
+            (v638.SAMPLING_METHOD_ENUM,)).fetchall()}
+        assert codes == {'full', 'fixed', 'percentage', 'aql'}
+        defs = connection.execute(
+            "SELECT code, default_value FROM control_parameter_defs "
+            "WHERE code LIKE 'quality.sampling.%'").fetchall()
+        assert len(defs) == len(v638.PARAM_DEFS)
+        defaults = dict(defs)
+        assert defaults['quality.sampling.enabled_methods'] == 'full,fixed,percentage'
+        assert defaults['quality.sampling.default_method'] == 'full'
+        assert defaults['quality.sampling.default_percentage'] == '10'
+        assert defaults['quality.sampling.over_lot_policy'] == 'clamp'
+        assert defaults['quality.sampling.disallowed_type_policy'] == 'force_full'
 
-    assert v638.rollback(str(db)) is True
-    assert v638.verify(str(db)) is False
-    assert v638.rollback(str(db)) is True  # 幂等回滚
+        assert v638.rollback_conn(connection) is True
+        connection.commit()
+        assert v638.verify_conn(connection) is False
+        assert v638.rollback_conn(connection) is True  # 幂等回滚
+        connection.commit()
+    finally:
+        connection.close()
 
 
 def test_v639_ddl_extend_idempotent_verify_rollback(tmp_path):
     from meta.migrations import v639__quality_sampling_columns as v639
 
-    db = tmp_path / 'v639.db'
-    connection = _tds.new_compat_conn(str(db))
+    connection = _tds.new_compat_conn('v639.db', tmp_path=tmp_path)
     connection.executescript("""
         CREATE TABLE inspection_plans (
             id INTEGER PRIMARY KEY, plan_no TEXT, note TEXT);
@@ -154,15 +156,19 @@ def test_v639_ddl_extend_idempotent_verify_rollback(tmp_path):
             id INTEGER PRIMARY KEY, plan_id INTEGER, note TEXT);
     """)
     connection.commit()
-    connection.close()
-
-    assert v639.verify(str(db)) is False
-    assert v639.migrate(str(db)) is True
-    assert v639.verify(str(db)) is True
-    assert v639.migrate(str(db)) is True  # 幂等：列已存在跳过
-    assert v639.verify(str(db)) is True
-    assert v639.rollback(str(db)) is True
-    assert v639.verify(str(db)) is False
+    try:
+        assert v639.verify_conn(connection) is False
+        assert v639.migrate_conn(connection) is True
+        connection.commit()
+        assert v639.verify_conn(connection) is True
+        assert v639.migrate_conn(connection) is True  # 幂等：列已存在跳过
+        connection.commit()
+        assert v639.verify_conn(connection) is True
+        assert v639.rollback_conn(connection) is True
+        connection.commit()
+        assert v639.verify_conn(connection) is False
+    finally:
+        connection.close()
 
 
 # ── 方法可用性 ──────────────────────────────────────────────────────

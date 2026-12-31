@@ -203,6 +203,14 @@ def _apply(conn) -> Dict[str, Any]:
             'inserted_params': inserted}
 
 
+def migrate_conn(conn) -> bool:
+    """在已打开连接上播种（事务由调用方控制）。"""
+    result = _apply(conn)
+    print('[v638] 完成: 枚举=%d 参数=%d（新增 %d）'
+          % (result['enum_types'], result['params'], result['inserted_params']))
+    return True
+
+
 def migrate(db_path, skip_backup: bool = False) -> bool:
     path = Path(db_path)
     if not path.exists():
@@ -210,10 +218,8 @@ def migrate(db_path, skip_backup: bool = False) -> bool:
         return False
     conn = sqlite3.connect(str(path), timeout=30)
     try:
-        result = _apply(conn)
+        migrate_conn(conn)
         conn.commit()
-        print('[v638] 完成: 枚举=%d 参数=%d（新增 %d）'
-              % (result['enum_types'], result['params'], result['inserted_params']))
         return True
     except Exception as error:
         conn.rollback()
@@ -221,6 +227,10 @@ def migrate(db_path, skip_backup: bool = False) -> bool:
         raise
     finally:
         conn.close()
+
+
+def verify_conn(conn) -> bool:
+    return _verify_conn(conn)
 
 
 def _verify_conn(conn) -> bool:
@@ -297,15 +307,21 @@ def _rollback_conn(conn) -> None:
         conn.execute('DELETE FROM enum_types WHERE id=?', (type_id,))
 
 
+def rollback_conn(conn) -> bool:
+    """在已打开连接上回滚（事务由调用方控制）。"""
+    _rollback_conn(conn)
+    print('[v638 rollback] 完成（删除抽样枚举与 8 个控制参数）')
+    return True
+
+
 def rollback(db_path) -> bool:
     path = Path(db_path)
     if not path.exists():
         return False
     conn = sqlite3.connect(str(path), timeout=30)
     try:
-        _rollback_conn(conn)
+        rollback_conn(conn)
         conn.commit()
-        print('[v638 rollback] 完成（删除抽样枚举与 8 个控制参数）')
         return True
     except Exception as error:
         conn.rollback()

@@ -725,6 +725,22 @@ def _do_backfill(conn: sqlite3.Connection) -> dict:
     return stats
 
 
+def migrate_conn(conn: sqlite3.Connection) -> bool:
+    """在已打开连接上执行迁移（事务由调用方控制）。"""
+    print('[v202] 开始: 序列号对象模型（P6a）')
+    _do_tables(conn)
+    _do_indexes(conn)
+    _do_item_columns(conn)
+    _do_enums(conn)
+    _do_permissions(conn)
+    _do_grants(conn)
+    _do_menus(conn)
+    _do_cleanup_auto_menu(conn)
+    _do_backfill(conn)
+    print('[v202] 迁移提交完成')
+    return True
+
+
 def migrate(db_path: Path, skip_backup: bool = False) -> bool:
     """注意签名：migration_runner 以 `migrate(db_path, skip_backup=True)` 调用。"""
     if not db_path.exists():
@@ -732,18 +748,8 @@ def migrate(db_path: Path, skip_backup: bool = False) -> bool:
         return False
     conn = sqlite3.connect(str(db_path), timeout=10)
     try:
-        print('[v202] 开始: 序列号对象模型（P6a）')
-        _do_tables(conn)
-        _do_indexes(conn)
-        _do_item_columns(conn)
-        _do_enums(conn)
-        _do_permissions(conn)
-        _do_grants(conn)
-        _do_menus(conn)
-        _do_cleanup_auto_menu(conn)
-        _do_backfill(conn)
+        migrate_conn(conn)
         conn.commit()
-        print('[v202] 迁移提交完成')
         return True
     except Exception as e:
         conn.rollback()
@@ -753,11 +759,7 @@ def migrate(db_path: Path, skip_backup: bool = False) -> bool:
         conn.close()
 
 
-def verify(db_path: Path) -> bool:
-    if not db_path.exists():
-        print('[v202 verify] FAIL: DB 不存在')
-        return False
-    conn = sqlite3.connect(str(db_path), timeout=10)
+def verify_conn(conn: sqlite3.Connection) -> bool:
     try:
         ok = True
         for table, _sql in TABLES:
@@ -846,8 +848,60 @@ def verify(db_path: Path) -> bool:
         if ok:
             print('[v202 verify] PASS')
         return ok
+    except Exception:
+        raise
+
+
+def verify(db_path: Path) -> bool:
+    if not db_path.exists():
+        print('[v202 verify] FAIL: DB 不存在')
+        return False
+    conn = sqlite3.connect(str(db_path), timeout=10)
+    try:
+        return verify_conn(conn)
     finally:
         conn.close()
+
+
+def rollback_conn(conn: sqlite3.Connection) -> bool:
+    """在已打开连接上回滚（事务由调用方控制）。"""
+    print('[v202] 回滚: 序列号对象模型')
+    if _table_exists(conn, 'menu_permissions'):
+        for menu in MENUS:
+            conn.execute('DELETE FROM menu_permissions WHERE menu_code=?',
+                         (menu['menu_code'],))
+    if _table_exists(conn, 'menus'):
+        for menu in MENUS:
+            conn.execute('DELETE FROM menus WHERE menu_code=?',
+                         (menu['menu_code'],))
+
+    if _table_exists(conn, 'permissions'):
+        for code, *_ in PERMISSIONS:
+            if _table_exists(conn, 'permission_set_permissions'):
+                conn.execute(
+                    'DELETE FROM permission_set_permissions WHERE permission_id '
+                    'IN (SELECT id FROM permissions WHERE code=?)', (code,))
+            conn.execute('DELETE FROM permissions WHERE code=?', (code,))
+
+    for _table, name, _sql in INDEXES:
+        if _index_exists(conn, name):
+            conn.execute(f'DROP INDEX IF EXISTS {name}')
+
+    for table in (LINK_TABLE, TX_TABLE, SERIAL_TABLE):
+        if _table_exists(conn, table):
+            conn.execute(f'DROP TABLE IF EXISTS {table}')
+            print(f'  - [DROP] 表 {table}')
+
+    if _table_exists(conn, ITEM_TABLE):
+        have = _columns(conn, ITEM_TABLE)
+        for column in ('serial_tracked', 'require_on_receipt',
+                       'require_on_issue'):
+            if column in have:
+                conn.execute('UPDATE items SET %s = 0' % column)
+        print('  - [KEEP] items 三开关列保留（SQLite 不支持安全 DROP COLUMN，取值已清零）')
+
+    print('[v202] 回滚完成')
+    return True
 
 
 def rollback(db_path: Path) -> bool:
@@ -856,43 +910,8 @@ def rollback(db_path: Path) -> bool:
         return False
     conn = sqlite3.connect(str(db_path), timeout=10)
     try:
-        print('[v202] 回滚: 序列号对象模型')
-        if _table_exists(conn, 'menu_permissions'):
-            for menu in MENUS:
-                conn.execute('DELETE FROM menu_permissions WHERE menu_code=?',
-                             (menu['menu_code'],))
-        if _table_exists(conn, 'menus'):
-            for menu in MENUS:
-                conn.execute('DELETE FROM menus WHERE menu_code=?',
-                             (menu['menu_code'],))
-
-        if _table_exists(conn, 'permissions'):
-            for code, *_ in PERMISSIONS:
-                if _table_exists(conn, 'permission_set_permissions'):
-                    conn.execute(
-                        'DELETE FROM permission_set_permissions WHERE permission_id '
-                        'IN (SELECT id FROM permissions WHERE code=?)', (code,))
-                conn.execute('DELETE FROM permissions WHERE code=?', (code,))
-
-        for _table, name, _sql in INDEXES:
-            if _index_exists(conn, name):
-                conn.execute(f'DROP INDEX IF EXISTS {name}')
-
-        for table in (LINK_TABLE, TX_TABLE, SERIAL_TABLE):
-            if _table_exists(conn, table):
-                conn.execute(f'DROP TABLE IF EXISTS {table}')
-                print(f'  - [DROP] 表 {table}')
-
-        if _table_exists(conn, ITEM_TABLE):
-            have = _columns(conn, ITEM_TABLE)
-            for column in ('serial_tracked', 'require_on_receipt',
-                           'require_on_issue'):
-                if column in have:
-                    conn.execute('UPDATE items SET %s = 0' % column)
-            print('  - [KEEP] items 三开关列保留（SQLite 不支持安全 DROP COLUMN，取值已清零）')
-
+        rollback_conn(conn)
         conn.commit()
-        print('[v202] 回滚完成')
         return True
     except Exception as e:
         conn.rollback()

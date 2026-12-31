@@ -52,6 +52,14 @@ def _do_index(conn: sqlite3.Connection) -> None:
     print('  - [ADD] 索引 {0}'.format(INDEX_NAME))
 
 
+def migrate_conn(conn: sqlite3.Connection) -> bool:
+    """在已打开连接上建索引（事务由调用方控制）。"""
+    print('[v207] 开始: 项目任务执行守卫索引（G15 P1-5）')
+    _do_index(conn)
+    print('[v207] 迁移提交完成')
+    return True
+
+
 def migrate(db_path: Path, skip_backup: bool = False) -> bool:
     """注意签名：migration_runner 以 `migrate(db_path, skip_backup=True)` 调用。"""
     if not db_path.exists():
@@ -59,10 +67,8 @@ def migrate(db_path: Path, skip_backup: bool = False) -> bool:
         return False
     conn = sqlite3.connect(str(db_path), timeout=10)
     try:
-        print('[v207] 开始: 项目任务执行守卫索引（G15 P1-5）')
-        _do_index(conn)
+        migrate_conn(conn)
         conn.commit()
-        print('[v207] 迁移提交完成')
         return True
     except Exception as e:
         conn.rollback()
@@ -72,23 +78,35 @@ def migrate(db_path: Path, skip_backup: bool = False) -> bool:
         conn.close()
 
 
+def verify_conn(conn: sqlite3.Connection) -> bool:
+    ok = True
+    if not _table_exists(conn, TASK_TABLE):
+        print('[v207 verify] FAIL: 缺表 {0}'.format(TASK_TABLE))
+        ok = False
+    elif not _index_exists(conn, INDEX_NAME):
+        print('[v207 verify] FAIL: 缺索引 {0}'.format(INDEX_NAME))
+        ok = False
+    print('[v207 verify] %s' % ('PASS' if ok else 'FAIL'))
+    return ok
+
+
 def verify(db_path: Path) -> bool:
     if not db_path.exists():
         print('[v207 verify] FAIL: DB 不存在')
         return False
     conn = sqlite3.connect(str(db_path), timeout=10)
     try:
-        ok = True
-        if not _table_exists(conn, TASK_TABLE):
-            print('[v207 verify] FAIL: 缺表 {0}'.format(TASK_TABLE))
-            ok = False
-        elif not _index_exists(conn, INDEX_NAME):
-            print('[v207 verify] FAIL: 缺索引 {0}'.format(INDEX_NAME))
-            ok = False
-        print('[v207 verify] %s' % ('PASS' if ok else 'FAIL'))
-        return ok
+        return verify_conn(conn)
     finally:
         conn.close()
+
+
+def rollback_conn(conn: sqlite3.Connection) -> bool:
+    if _index_exists(conn, INDEX_NAME):
+        conn.execute('DROP INDEX IF EXISTS {0}'.format(INDEX_NAME))
+        print('  - [DROP] 索引 {0}'.format(INDEX_NAME))
+    print('[v207 rollback] 完成')
+    return True
 
 
 def rollback(db_path: Path) -> bool:
@@ -97,11 +115,8 @@ def rollback(db_path: Path) -> bool:
         return False
     conn = sqlite3.connect(str(db_path), timeout=10)
     try:
-        if _index_exists(conn, INDEX_NAME):
-            conn.execute('DROP INDEX IF EXISTS {0}'.format(INDEX_NAME))
-            print('  - [DROP] 索引 {0}'.format(INDEX_NAME))
+        rollback_conn(conn)
         conn.commit()
-        print('[v207 rollback] 完成')
         return True
     except Exception as e:
         conn.rollback()

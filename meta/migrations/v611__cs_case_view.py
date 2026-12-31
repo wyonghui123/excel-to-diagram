@@ -246,6 +246,21 @@ def verify(db_path) -> bool:
         conn.close()
 
 
+def rollback_conn(conn: sqlite3.Connection) -> bool:
+    """在已打开连接上回滚（事务由调用方控制）。"""
+    conn.execute('DROP VIEW IF EXISTS %s' % VIEW_NAME)
+    if _has_table(conn, MENU_TABLE):
+        conn.execute('DELETE FROM menus WHERE menu_code = ?',
+                     (MENU_SEED['menu_code'],))
+    if _has_table(conn, PERMISSION_TABLE):
+        for code, _name in PERMISSIONS:
+            conn.execute(
+                'DELETE FROM %s WHERE code=?' % PERMISSION_TABLE,
+                (code,))
+    print('[v611 rollback] 已回滚 cs_case_view 视图 / 菜单 / 权限')
+    return True
+
+
 def rollback(db_path) -> bool:
     path = Path(db_path)
     if not path.exists():
@@ -254,17 +269,8 @@ def rollback(db_path) -> bool:
     conn = sqlite3.connect(str(path), timeout=60)
     try:
         conn.execute('BEGIN IMMEDIATE')
-        conn.execute('DROP VIEW IF EXISTS %s' % VIEW_NAME)
-        if _has_table(conn, MENU_TABLE):
-            conn.execute('DELETE FROM menus WHERE menu_code = ?',
-                         (MENU_SEED['menu_code'],))
-        if _has_table(conn, PERMISSION_TABLE):
-            for code, _name in PERMISSIONS:
-                conn.execute(
-                    'DELETE FROM %s WHERE code=?' % PERMISSION_TABLE,
-                    (code,))
+        rollback_conn(conn)
         conn.commit()
-        print('[v611 rollback] 已回滚 cs_case_view 视图 / 菜单 / 权限')
         return True
     except Exception:
         conn.rollback()

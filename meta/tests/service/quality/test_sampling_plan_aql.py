@@ -1,4 +1,5 @@
 # -*- coding: utf-8 -*-
+# ALLOW_SQLITE_SYNTAX: 迁移断言用 PRAGMA table_info 查询列，经兼容连接翻译到 PG 目录
 """P2-5（T-Q8 P2-B1）AQL 抽样方案主数据 / 解析 / 快照测试。
 
 覆盖:
@@ -87,52 +88,50 @@ def conn():
 # ── v647 迁移 ────────────────────────────────────────────────────────
 
 def test_v647_migrate_columns_enum_seed_idempotent_rollback(tmp_path):
-    db = tmp_path / 'v647.db'
-    connection = _tds.new_compat_conn(str(db))
-    create_tables(connection, ('enum_types', 'enum_values'))
-    connection.executescript("""
-        CREATE TABLE inspection_plans (id INTEGER PRIMARY KEY, plan_no TEXT);
-        CREATE TABLE inspection_plan_lines (id INTEGER PRIMARY KEY, plan_id INTEGER);
-        CREATE TABLE inspections (id INTEGER PRIMARY KEY, inspection_no TEXT);
-    """)
-    connection.commit()
-    connection.close()
+    connection = _tds.new_compat_conn('v647.db', tmp_path=tmp_path)
+    try:
+        create_tables(connection, ('enum_types', 'enum_values'))
+        connection.executescript("""
+            CREATE TABLE inspection_plans (id INTEGER PRIMARY KEY, plan_no TEXT);
+            CREATE TABLE inspection_plan_lines (id INTEGER PRIMARY KEY, plan_id INTEGER);
+            CREATE TABLE inspections (id INTEGER PRIMARY KEY, inspection_no TEXT);
+        """)
+        connection.commit()
 
-    assert v647.verify(str(db)) is False
-    assert v647.migrate(str(db)) is True
-    assert v647.verify(str(db)) is True
-    assert v647.migrate(str(db)) is True
-    assert v647.verify(str(db)) is True
+        assert v647.verify_conn(connection) is False
+        assert v647.migrate_conn(connection) is True
+        connection.commit()
+        assert v647.verify_conn(connection) is True
+        assert v647.migrate_conn(connection) is True
+        connection.commit()
+        assert v647.verify_conn(connection) is True
 
-    check = _tds.new_compat_conn(str(db))
-    count = check.execute('SELECT COUNT(*) FROM sampling_plans').fetchone()[0]
-    assert count == len(v647.SEED_ROWS) == 75
-    codes = {row[0] for row in check.execute(
-        'SELECT code FROM enum_values WHERE enum_type_id=?',
-        ('quality_aql_inspection_level',)).fetchall()}
-    assert codes == {'I', 'II', 'III', 'S1', 'S2', 'S3', 'S4'}
-    plan_cols = {row[1] for row in check.execute(
-        'PRAGMA table_info(inspection_plans)').fetchall()}
-    assert {'sampling_standard_code', 'sampling_standard_edition',
-            'inspection_level', 'aql'} <= plan_cols
-    insp_cols = {row[1] for row in check.execute(
-        'PRAGMA table_info(inspections)').fetchall()}
-    assert {'sampling_standard_code', 'sampling_standard_edition',
-            'inspection_level', 'aql', 'sample_size_code', 'accept_number',
-            'reject_number'} <= insp_cols
-    check.close()
+        count = connection.execute('SELECT COUNT(*) FROM sampling_plans').fetchone()[0]
+        assert count == len(v647.SEED_ROWS) == 75
+        codes = {row[0] for row in connection.execute(
+            'SELECT code FROM enum_values WHERE enum_type_id=?',
+            ('quality_aql_inspection_level',)).fetchall()}
+        assert codes == {'I', 'II', 'III', 'S1', 'S2', 'S3', 'S4'}
+        plan_cols = {row[1] for row in connection.execute(
+            'PRAGMA table_info(inspection_plans)').fetchall()}
+        assert {'sampling_standard_code', 'sampling_standard_edition',
+                'inspection_level', 'aql'} <= plan_cols
+        insp_cols = {row[1] for row in connection.execute(
+            'PRAGMA table_info(inspections)').fetchall()}
+        assert {'sampling_standard_code', 'sampling_standard_edition',
+                'inspection_level', 'aql', 'sample_size_code', 'accept_number',
+                'reject_number'} <= insp_cols
 
-    assert v647.rollback(str(db)) is True
-    # 表非空保留；枚举被清除 -> verify 失败
-    assert v647.verify(str(db)) is False
-    check = _tds.new_compat_conn(str(db))
-    assert check.execute(
-        "SELECT COUNT(*) FROM sqlite_master WHERE type='table' "
-        "AND name='sampling_plans'").fetchone()[0] == 1
-    assert check.execute(
-        "SELECT COUNT(*) FROM enum_types WHERE id='quality_aql_inspection_level'"
-    ).fetchone()[0] == 0
-    check.close()
+        assert v647.rollback_conn(connection) is True
+        connection.commit()
+        # 表非空保留；枚举被清除 -> verify 失败
+        assert v647.verify_conn(connection) is False
+        assert v647._table_exists(connection, 'sampling_plans') is True
+        assert connection.execute(
+            "SELECT COUNT(*) FROM enum_types WHERE id='quality_aql_inspection_level'"
+        ).fetchone()[0] == 0
+    finally:
+        connection.close()
 
 
 def test_seed_baseline_anchors_intervals_and_consistency():

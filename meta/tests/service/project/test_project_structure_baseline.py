@@ -397,15 +397,14 @@ def test_refresh_moves_drift_back_to_ok():
 # ─────────────────────────────────────────────────────────────────────────────
 
 def test_migration_is_idempotent_and_verifies(tmp_path):
-    db_path = tmp_path / 'baseline.db'
-    sqlite3.connect(str(db_path)).close()
-
-    assert v209.migrate(db_path, skip_backup=True) is True
-    assert v209.migrate(db_path, skip_backup=True) is True
-    assert v209.verify(db_path) is True
-
-    conn = sqlite3.connect(str(db_path))
+    conn = new_compat_conn('baseline.db', tmp_path=tmp_path)
     try:
+        assert v209.migrate_conn(conn) is True
+        conn.commit()
+        assert v209.migrate_conn(conn) is True
+        conn.commit()
+        assert v209.verify_conn(conn) is True
+
         assert conn.execute(
             "SELECT 1 FROM sqlite_master WHERE type='table' "
             "AND name='project_structure_baselines'").fetchone() is not None

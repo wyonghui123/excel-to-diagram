@@ -217,6 +217,13 @@ def _do_downgrade(conn: sqlite3.Connection) -> None:
         print('  - [DEL] 表 %s' % TABLE)
 
 
+def migrate_conn(conn: sqlite3.Connection) -> bool:
+    print('[v209] 开始: 项目结构基线指针表（G15 ETO P2-2）')
+    _do_upgrade(conn)
+    print('[v209] 迁移提交完成')
+    return True
+
+
 def migrate(db_path: Path, skip_backup: bool = True) -> bool:
     """注意签名：migration_runner 以 `migrate(db_path, skip_backup=True)` 调用。"""
     db_path = Path(db_path)
@@ -225,10 +232,8 @@ def migrate(db_path: Path, skip_backup: bool = True) -> bool:
         return False
     conn = sqlite3.connect(str(db_path), timeout=10)
     try:
-        print('[v209] 开始: 项目结构基线指针表（G15 ETO P2-2）')
-        _do_upgrade(conn)
+        migrate_conn(conn)
         conn.commit()
-        print('[v209] 迁移提交完成')
         return True
     except Exception as e:
         conn.rollback()
@@ -238,6 +243,24 @@ def migrate(db_path: Path, skip_backup: bool = True) -> bool:
         conn.close()
 
 
+def verify_conn(conn: sqlite3.Connection) -> bool:
+    if not _table_exists(conn, TABLE):
+        print('[v209 verify] FAIL: 缺表 %s' % TABLE)
+        return False
+    expected = {'id', 'project_id', 'item_id', 'usage', 'alternative_no',
+                'structure_id', 'baseline_hash', 'captured_at', 'note'}
+    missing = expected - _columns(conn, TABLE)
+    if missing:
+        print('[v209 verify] FAIL: 缺列 %s' % sorted(missing))
+        return False
+    for name, _sql in INDEX_SQL:
+        if not _index_exists(conn, name):
+            print('[v209 verify] FAIL: 缺索引 %s' % name)
+            return False
+    print('[v209 verify] PASS')
+    return True
+
+
 def verify(db_path: Path) -> bool:
     db_path = Path(db_path)
     if not db_path.exists():
@@ -245,21 +268,7 @@ def verify(db_path: Path) -> bool:
         return False
     conn = sqlite3.connect(str(db_path), timeout=10)
     try:
-        if not _table_exists(conn, TABLE):
-            print('[v209 verify] FAIL: 缺表 %s' % TABLE)
-            return False
-        expected = {'id', 'project_id', 'item_id', 'usage', 'alternative_no',
-                    'structure_id', 'baseline_hash', 'captured_at', 'note'}
-        missing = expected - _columns(conn, TABLE)
-        if missing:
-            print('[v209 verify] FAIL: 缺列 %s' % sorted(missing))
-            return False
-        for name, _sql in INDEX_SQL:
-            if not _index_exists(conn, name):
-                print('[v209 verify] FAIL: 缺索引 %s' % name)
-                return False
-        print('[v209 verify] PASS')
-        return True
+        return verify_conn(conn)
     finally:
         conn.close()
 

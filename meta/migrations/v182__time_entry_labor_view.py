@@ -304,6 +304,18 @@ def _do_menu(conn: sqlite3.Connection) -> None:
                 TIME_ENTRY_MENU['menu_code']))
 
 
+def migrate_conn(conn: sqlite3.Connection) -> bool:
+    """在已打开连接上执行迁移（事务由调用方控制）。"""
+    print('[v182] 开始: 工时记录 time_entry + 工时回聚视图（G14）')
+    _do_table(conn)
+    _do_indexes(conn)
+    _do_permissions(conn)
+    _do_menu(conn)
+    create_views(conn)
+    print('[v182] 迁移提交完成')
+    return True
+
+
 def migrate(db_path: Path, skip_backup: bool = False) -> bool:
     """注意签名：migration_runner 以 `migrate(db_path, skip_backup=True)` 调用。"""
     if not db_path.exists():
@@ -311,14 +323,8 @@ def migrate(db_path: Path, skip_backup: bool = False) -> bool:
         return False
     conn = sqlite3.connect(str(db_path), timeout=10)
     try:
-        print('[v182] 开始: 工时记录 time_entry + 工时回聚视图（G14）')
-        _do_table(conn)
-        _do_indexes(conn)
-        _do_permissions(conn)
-        _do_menu(conn)
-        create_views(conn)
+        migrate_conn(conn)
         conn.commit()
-        print('[v182] 迁移提交完成')
         return True
     except Exception as e:
         conn.rollback()
@@ -328,11 +334,7 @@ def migrate(db_path: Path, skip_backup: bool = False) -> bool:
         conn.close()
 
 
-def verify(db_path: Path) -> bool:
-    if not db_path.exists():
-        print('[v182 verify] FAIL: DB 不存在')
-        return False
-    conn = sqlite3.connect(str(db_path), timeout=10)
+def verify_conn(conn: sqlite3.Connection) -> bool:
     try:
         ok = True
         for table, cols in REQUIRED_COLUMNS.items():
@@ -377,13 +379,55 @@ def verify(db_path: Path) -> bool:
                 continue
             try:
                 conn.execute('SELECT * FROM {0} LIMIT 1'.format(name)).fetchone()
-            except sqlite3.Error as e:
+            except Exception as e:
                 print('[v182 verify] FAIL: 视图 {0} 无法查询: {1}'.format(name, e))
                 ok = False
         print('[v182 verify] %s' % ('PASS' if ok else 'FAIL'))
         return ok
+    except Exception:
+        raise
+
+
+def verify(db_path: Path) -> bool:
+    if not db_path.exists():
+        print('[v182 verify] FAIL: DB 不存在')
+        return False
+    conn = sqlite3.connect(str(db_path), timeout=10)
+    try:
+        return verify_conn(conn)
     finally:
         conn.close()
+
+
+def rollback_conn(conn: sqlite3.Connection) -> bool:
+    """在已打开连接上回滚（事务由调用方控制）。"""
+    for name, _sql in VIEW_DEFINITIONS:
+        if _view_exists(conn, name):
+            conn.execute('DROP VIEW IF EXISTS {0}'.format(name))
+            print('  - [DROP] 视图 {0}'.format(name))
+
+    for name, _table, _sql in INDEXES:
+        if _index_exists(conn, name):
+            conn.execute('DROP INDEX IF EXISTS {0}'.format(name))
+            print('  - [DROP] 索引 {0}'.format(name))
+
+    if _table_exists(conn, TIME_ENTRY_TABLE):
+        conn.execute('DROP TABLE IF EXISTS {0}'.format(TIME_ENTRY_TABLE))
+        print('  - [DROP] 表 {0}'.format(TIME_ENTRY_TABLE))
+
+    if _table_exists(conn, 'menu_permissions'):
+        conn.execute(
+            'DELETE FROM menu_permissions WHERE menu_code=?',
+            (TIME_ENTRY_MENU['menu_code'],),
+        )
+    if _table_exists(conn, 'menus'):
+        conn.execute(
+            'DELETE FROM menus WHERE menu_code=?', (TIME_ENTRY_MENU['menu_code'],)
+        )
+        print('  - [DROP] 菜单 {0}'.format(TIME_ENTRY_MENU['menu_code']))
+
+    print('[v182 rollback] 完成（permissions 行保留）')
+    return True
 
 
 def rollback(db_path: Path) -> bool:
@@ -392,33 +436,8 @@ def rollback(db_path: Path) -> bool:
         return False
     conn = sqlite3.connect(str(db_path), timeout=10)
     try:
-        for name, _sql in VIEW_DEFINITIONS:
-            if _view_exists(conn, name):
-                conn.execute('DROP VIEW IF EXISTS {0}'.format(name))
-                print('  - [DROP] 视图 {0}'.format(name))
-
-        for name, _table, _sql in INDEXES:
-            if _index_exists(conn, name):
-                conn.execute('DROP INDEX IF EXISTS {0}'.format(name))
-                print('  - [DROP] 索引 {0}'.format(name))
-
-        if _table_exists(conn, TIME_ENTRY_TABLE):
-            conn.execute('DROP TABLE IF EXISTS {0}'.format(TIME_ENTRY_TABLE))
-            print('  - [DROP] 表 {0}'.format(TIME_ENTRY_TABLE))
-
-        if _table_exists(conn, 'menu_permissions'):
-            conn.execute(
-                'DELETE FROM menu_permissions WHERE menu_code=?',
-                (TIME_ENTRY_MENU['menu_code'],),
-            )
-        if _table_exists(conn, 'menus'):
-            conn.execute(
-                'DELETE FROM menus WHERE menu_code=?', (TIME_ENTRY_MENU['menu_code'],)
-            )
-            print('  - [DROP] 菜单 {0}'.format(TIME_ENTRY_MENU['menu_code']))
-
+        rollback_conn(conn)
         conn.commit()
-        print('[v182 rollback] 完成（permissions 行保留）')
         return True
     except Exception as e:
         conn.rollback()

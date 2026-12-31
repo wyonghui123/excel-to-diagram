@@ -107,6 +107,7 @@ class PgDDLProvider(SchemaDDLProvider):
             r"\bdatetime\s*\(\s*'now'\s*\)", "CURRENT_TIMESTAMP", sql, flags=re.I)
         sql = re.sub(
             r"\bdatetime\s*\(\s*([A-Za-z_][\w.]*)\s*\)", r"\1", sql, flags=re.I)
+        sql = self._rewrite_sqlite_negative_substr(sql)
         bool_columns = {
             f.db_column for f in meta_object.fields
             if getattr(f, "field_type", None) == FieldType.BOOLEAN and f.db_column
@@ -123,6 +124,52 @@ class PgDDLProvider(SchemaDDLProvider):
                 result,
             )
         return result
+
+    @staticmethod
+    def _rewrite_sqlite_negative_substr(sql: str) -> str:
+        """PG ``substr(text, -N)`` 语义与 SQLite 不同；改写为 ``RIGHT(text, N)``。"""
+        lower = sql.lower()
+        out = []
+        i = 0
+        while True:
+            idx = lower.find('substr(', i)
+            if idx < 0:
+                out.append(sql[i:])
+                break
+            out.append(sql[i:idx])
+            j = idx + len('substr(')
+            depth = 1
+            commas = []
+            quote = None
+            while j < len(sql) and depth > 0:
+                ch = sql[j]
+                if quote:
+                    if ch == quote:
+                        quote = None
+                elif ch in ("'", '"'):
+                    quote = ch
+                elif ch == '(':
+                    depth += 1
+                elif ch == ')':
+                    depth -= 1
+                    if depth == 0:
+                        break
+                elif ch == ',' and depth == 1:
+                    commas.append(j)
+                j += 1
+            if j >= len(sql) or len(commas) != 1:
+                out.append(sql[idx:j + 1])
+                i = j + 1
+                continue
+            first_arg = sql[idx + len('substr('):commas[0]]
+            second_arg = sql[commas[0] + 1:j].strip()
+            m = re.match(r'^-\s*(\d+)$', second_arg)
+            if m:
+                out.append('RIGHT(%s, %s)' % (first_arg, m.group(1)))
+            else:
+                out.append(sql[idx:j + 1])
+            i = j + 1
+        return ''.join(out)
 
     # -- 索引 ------------------------------------------------------------
     def tenant_leading_applies(self, is_unique: bool) -> bool:

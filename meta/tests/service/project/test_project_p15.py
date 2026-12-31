@@ -393,97 +393,98 @@ CREATE TABLE menu_permissions (
 """
 
 
-def _build_db(path, with_meta=True):
-    conn = sqlite3.connect(str(path))
-    try:
-        if with_meta:
-            conn.executescript(_MIGRATION_SCHEMA)
-        conn.commit()
-    finally:
-        conn.close()
-    return path
+def _build_db(tmp_path, with_meta=True, filename='p15.db'):
+    conn = new_compat_conn(filename, tmp_path=tmp_path)
+    if with_meta:
+        conn.executescript(_MIGRATION_SCHEMA)
+    conn.commit()
+    return conn
 
 
-def _table_exists(path, table):
-    conn = sqlite3.connect(str(path))
-    try:
-        return conn.execute(
-            "SELECT COUNT(1) FROM sqlite_master WHERE type='table' AND name=?",
-            (table,)).fetchone()[0] == 1
-    finally:
-        conn.close()
+def _table_exists(conn, table):
+    from meta.migrations._migration_schema import has_table
+    return has_table(conn, table)
 
 
-def _index_count(path, name):
-    conn = sqlite3.connect(str(path))
-    try:
-        return conn.execute(
-            "SELECT COUNT(1) FROM sqlite_master WHERE type='index' AND name=?",
-            (name,)).fetchone()[0]
-    finally:
-        conn.close()
+def _index_count(conn, name):
+    from meta.migrations._migration_schema import index_names
+    count = 0
+    for table in (v179.TASK_TABLE, v179.DEPENDENCY_TABLE):
+        if _table_exists(conn, table):
+            count += sum(1 for n in index_names(conn, table) if n == name)
+    return count
 
 
-def _permission_codes(path):
-    conn = sqlite3.connect(str(path))
-    try:
-        return {row[0] for row in conn.execute('SELECT code FROM permissions')}
-    finally:
-        conn.close()
+def _permission_codes(conn):
+    return {row[0] for row in conn.execute('SELECT code FROM permissions').fetchall()}
 
 
-def _menu_active(path, code):
-    conn = sqlite3.connect(str(path))
-    try:
-        row = conn.execute('SELECT is_active FROM menus WHERE menu_code=?',
-                           (code,)).fetchone()
-        return row[0] if row else None
-    finally:
-        conn.close()
+def _menu_active(conn, code):
+    row = conn.execute('SELECT is_active FROM menus WHERE menu_code=?',
+                       (code,)).fetchone()
+    return row[0] if row else None
 
 
 class TestMigration:
 
     def test_migrations_create_tables_indexes_permissions_menu(self, tmp_path):
-        db = _build_db(tmp_path / 'p15.db')
-        assert v179.verify(db) is False
-        assert v179.migrate(db) is True
-        assert v179.verify(db) is True
-        assert _table_exists(db, v179.TASK_TABLE)
-        assert _table_exists(db, v179.DEPENDENCY_TABLE)
-        for name, _table, _sql in v179.INDEXES:
-            assert _index_count(db, name) == 1, name
-        assert {p[0] for p in v179.PERMISSIONS} <= _permission_codes(db)
-        assert _menu_active(db, v179.TASK_MENU['menu_code']) == 1
+        conn = _build_db(tmp_path)
+        try:
+            assert v179.verify_conn(conn) is False
+            assert v179.migrate_conn(conn) is True
+            conn.commit()
+            assert v179.verify_conn(conn) is True
+            assert _table_exists(conn, v179.TASK_TABLE)
+            assert _table_exists(conn, v179.DEPENDENCY_TABLE)
+            for name, _table, _sql in v179.INDEXES:
+                assert _index_count(conn, name) == 1, name
+            assert {p[0] for p in v179.PERMISSIONS} <= _permission_codes(conn)
+            assert _menu_active(conn, v179.TASK_MENU['menu_code']) == 1
+        finally:
+            conn.close()
 
     def test_migrate_is_idempotent(self, tmp_path):
-        db = _build_db(tmp_path / 'p15_twice.db')
-        assert v179.migrate(db) is True
-        assert v179.migrate(db) is True
-        assert v179.verify(db) is True
-        for name, _table, _sql in v179.INDEXES:
-            assert _index_count(db, name) == 1, name
-        assert len(v179.PERMISSIONS) == len(
-            {p[0] for p in v179.PERMISSIONS} & _permission_codes(db))
+        conn = _build_db(tmp_path, filename='p15_twice.db')
+        try:
+            assert v179.migrate_conn(conn) is True
+            conn.commit()
+            assert v179.migrate_conn(conn) is True
+            conn.commit()
+            assert v179.verify_conn(conn) is True
+            for name, _table, _sql in v179.INDEXES:
+                assert _index_count(conn, name) == 1, name
+            assert len(v179.PERMISSIONS) == len(
+                {p[0] for p in v179.PERMISSIONS} & _permission_codes(conn))
+        finally:
+            conn.close()
 
     def test_migrate_skips_meta_tables_when_absent(self, tmp_path):
         """最小库里没有 permissions / menus 时仍能建表（权限与菜单 fail-open）。"""
-        db = _build_db(tmp_path / 'p15_plain.db', with_meta=False)
-        assert v179.migrate(db) is True
-        assert v179.verify(db) is True
-        assert _table_exists(db, v179.TASK_TABLE)
-        assert _table_exists(db, v179.DEPENDENCY_TABLE)
+        conn = _build_db(tmp_path, with_meta=False, filename='p15_plain.db')
+        try:
+            assert v179.migrate_conn(conn) is True
+            conn.commit()
+            assert v179.verify_conn(conn) is True
+            assert _table_exists(conn, v179.TASK_TABLE)
+            assert _table_exists(conn, v179.DEPENDENCY_TABLE)
+        finally:
+            conn.close()
 
     def test_rollback_drops_tables_keeps_permissions(self, tmp_path):
-        db = _build_db(tmp_path / 'p15_rollback.db')
-        assert v179.migrate(db) is True
-        assert v179.rollback(db) is True
-        assert not _table_exists(db, v179.TASK_TABLE)
-        assert not _table_exists(db, v179.DEPENDENCY_TABLE)
-        for name, _table, _sql in v179.INDEXES:
-            assert _index_count(db, name) == 0, name
-        assert _menu_active(db, v179.TASK_MENU['menu_code']) is None
-        assert {p[0] for p in v179.PERMISSIONS} <= _permission_codes(db)
+        conn = _build_db(tmp_path, filename='p15_rollback.db')
+        try:
+            assert v179.migrate_conn(conn) is True
+            conn.commit()
+            assert v179.rollback_conn(conn) is True
+            conn.commit()
+            assert not _table_exists(conn, v179.TASK_TABLE)
+            assert not _table_exists(conn, v179.DEPENDENCY_TABLE)
+            for name, _table, _sql in v179.INDEXES:
+                assert _index_count(conn, name) == 0, name
+            assert _menu_active(conn, v179.TASK_MENU['menu_code']) is None
+            assert {p[0] for p in v179.PERMISSIONS} <= _permission_codes(conn)
+        finally:
+            conn.close()
 
 
 # ─────────────────────────────────────────────────────────────────────────────
