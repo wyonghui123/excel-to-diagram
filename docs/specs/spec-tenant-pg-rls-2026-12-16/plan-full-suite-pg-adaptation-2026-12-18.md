@@ -2377,3 +2377,10 @@
   - 迁移侧：`v708` / `v709` 补 `verify_conn` / `rollback_conn`；`v577` 补 `migrate_conn` / `verify_conn` / `rollback_conn`；`v713` 补 `rollback_conn`；path 入口保留薄包装。
   - 测试侧：统一 `new_compat_conn` 用例级隔离库并移除 sqlite3 临时文件直连；`v713` 枚举/权限表按 `is_pg_shim` 选 `BIGSERIAL` / `INTEGER PRIMARY KEY AUTOINCREMENT`；`_migration_schema.all_index_names` 为 compat PG 连接补 `_adapter` 查询分支；`v708`/`v709` 补入 registry PG ready 列表。
 - **验证**：SQLite 4 文件 12P（1.75s）；PG 4 文件 12P（13.39s，0F）；`gen_backend_manifests.py --check` pg / sqlite 均 OK；`lint_tests.py --changed HEAD --fail-on medium --sqlite-patterns` high=0/medium=0/low=0。
+
+### P2 批 171 批次记录（2026-12-31，枚举种子 + 加列/回填类迁移回收 14 条）
+
+- **回收范围（5 文件 14 条用例级登记，`SQLITE_ONLY_TESTS` 1000 → 986；实际 14 个测试）**：`test_vendor_account_match_mode_column.py` 3 / `test_v352_seed_mdm_permissions.py` 3 / `test_v559_schema_lint_enum_seed.py` 3 / `test_asset_operation_kind_migration.py` 3 / `test_task_kind_profile_mobile_migration.py` 2。
+  - 迁移侧：`v406` / `v352` / `v559` / `v457` / `v456` 各抽 `migrate_conn` / `verify_conn` / `rollback_conn`（`v352` 为 `migrate_conn` / `verify_conn`），`_table_exists` / `_has_table` 统一改调 `_migration_schema.has_table`，path 入口保留存在性检查/连接管理薄包装。
+  - 测试侧：统一改 `new_compat_conn` 用例级隔离库并移除 P2 seed 夹具；自增主键 DDL 按 `is_pg_shim` 选 `BIGSERIAL` / `INTEGER PRIMARY KEY AUTOINCREMENT`；旧版 DDL + `PRAGMA table_info` 文件补 `ALLOW_SQLITE_SYNTAX` 理由。
+- **验证**：SQLite 5 文件 14P（3.84s）；PG 5 文件 14P（9.41s，0F）；`gen_backend_manifests.py --check` pg / sqlite 均 OK；`lint_tests.py --changed HEAD --fail-on medium --sqlite-patterns` high=0/medium=0/low=2。

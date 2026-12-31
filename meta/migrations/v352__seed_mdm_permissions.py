@@ -33,8 +33,39 @@ SEED = (
 
 
 def _has_table(conn, name):
-    return bool(conn.execute(
-        "SELECT 1 FROM sqlite_master WHERE type='table' AND name=?", [name]).fetchone())
+    from meta.migrations._migration_schema import has_table
+    return has_table(conn, name)
+
+
+def migrate_conn(conn):
+    print('[v352] 开始: 播种 MDM-P1 权限码')
+    if not _has_table(conn, PERMISSIONS):
+        print('[v352] [SKIP] permissions 表不存在')
+        return True
+    created = 0
+    for code, name in SEED:
+        resource_type, action = code.split(':', 1)
+        cur = conn.execute(
+            'INSERT OR IGNORE INTO permissions (code, name, resource_type, action) '
+            'VALUES (?, ?, ?, ?)', [code, name, resource_type, action])
+        if cur.rowcount and cur.rowcount > 0:
+            created += 1
+    print('[v352] 完成: 新增权限码 %d 条（共 %d 条候选）' % (created, len(SEED)))
+    if not created:
+        print('[v352] [SKIP] 全部已存在')
+    return True
+
+
+def verify_conn(conn) -> bool:
+    if not _has_table(conn, PERMISSIONS):
+        print('[v352 verify] FAIL: permissions 表不存在')
+        return False
+    existing = {row[0] for row in conn.execute('SELECT code FROM %s' % PERMISSIONS)}
+    missing = [code for code, _ in SEED if code not in existing]
+    if missing:
+        print('[v352 verify] FAIL: 缺失 %d 条: %s' % (len(missing), ', '.join(missing)))
+        return False
+    return True
 
 
 def migrate(db_path, skip_backup=False):
@@ -45,23 +76,8 @@ def migrate(db_path, skip_backup=False):
         return True
     conn = sqlite3.connect(str(path), timeout=30)
     try:
-        print('[v352] 开始: 播种 MDM-P1 权限码')
-        if not _has_table(conn, PERMISSIONS):
-            print('[v352] [SKIP] permissions 表不存在')
-            return True
-        conn.execute('BEGIN')
-        created = 0
-        for code, name in SEED:
-            resource_type, action = code.split(':', 1)
-            cur = conn.execute(
-                'INSERT OR IGNORE INTO permissions (code, name, resource_type, action) '
-                'VALUES (?, ?, ?, ?)', [code, name, resource_type, action])
-            if cur.rowcount and cur.rowcount > 0:
-                created += 1
+        migrate_conn(conn)
         conn.commit()
-        print('[v352] 完成: 新增权限码 %d 条（共 %d 条候选）' % (created, len(SEED)))
-        if not created:
-            print('[v352] [SKIP] 全部已存在')
         return True
     except Exception:
         conn.rollback()
@@ -80,14 +96,6 @@ def verify(db_path) -> bool:
         return False
     conn = sqlite3.connect(str(path), timeout=10)
     try:
-        if not _has_table(conn, PERMISSIONS):
-            print('[v352 verify] FAIL: permissions 表不存在')
-            return False
-        existing = {row[0] for row in conn.execute('SELECT code FROM %s' % PERMISSIONS)}
-        missing = [code for code, _ in SEED if code not in existing]
-        if missing:
-            print('[v352 verify] FAIL: 缺失 %d 条: %s' % (len(missing), ', '.join(missing)))
-            return False
-        return True
+        return verify_conn(conn)
     finally:
         conn.close()

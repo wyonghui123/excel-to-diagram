@@ -49,9 +49,8 @@ def _bootstrap() -> None:
 
 
 def _table_exists(conn, name) -> bool:
-    return conn.execute(
-        "SELECT name FROM sqlite_master WHERE type='table' AND name=?", (name,)
-    ).fetchone() is not None
+    from meta.migrations._migration_schema import has_table
+    return has_table(conn, name)
 
 
 def _column_exists(conn, table, column) -> bool:
@@ -75,6 +74,98 @@ def _seed_defaults(conn, columns_added) -> None:
             % PROFILE_TABLE)
 
 
+def migrate_conn(conn) -> bool:
+    if not _table_exists(conn, PROFILE_TABLE):
+        print('[v456] %s 不存在，请先执行 schema 同步' % PROFILE_TABLE)
+        return False
+
+    # 1. 加列（幂等）
+    added = []
+    for column, ddl in NEW_COLUMNS:
+        if _column_exists(conn, PROFILE_TABLE, column):
+            print('    - [SKIP] 列已存在 %s' % column)
+            continue
+        conn.execute('ALTER TABLE %s ADD COLUMN %s %s'
+                     % (PROFILE_TABLE, column, ddl))
+        added.append(column)
+        print('    - [NEW] %s.%s' % (PROFILE_TABLE, column))
+
+    _seed_defaults(conn, added)
+
+    # 2. WMS 移动类：准入 + 模板 + 离线
+    placeholders = ','.join('?' * len(MOBILE_SEEDS))
+    conn.execute(
+        'UPDATE %s SET is_mobile_enabled = 1, mobile_profile = ?, '
+        'is_offline_allowed = 1 WHERE tenant_id = 1 AND kind IN (%s)'
+        % (PROFILE_TABLE, placeholders),
+        ('wms_default',) + MOBILE_SEEDS)
+    print('    - [SEED] 手持准入：%s' % ', '.join(MOBILE_SEEDS))
+
+    # 3. 盘点：预置模板，准入保持关闭
+    for kind, profile, offline in PREPARED_SEEDS:
+        conn.execute(
+            'UPDATE %s SET is_mobile_enabled = 0, mobile_profile = ?, '
+            'is_offline_allowed = ? WHERE tenant_id = 1 AND kind = ?'
+            % PROFILE_TABLE,
+            (profile, offline, kind))
+        print('    - [SEED] 预置模板（未放开准入）：%s' % kind)
+
+    # 4. 校验：放开准入必须指定模板
+    bad = conn.execute(
+        "SELECT kind FROM %s WHERE tenant_id = 1 AND is_mobile_enabled = 1 "
+        "AND (mobile_profile IS NULL OR mobile_profile = 'none')"
+        % PROFILE_TABLE).fetchall()
+    if bad:
+        raise ValueError('is_mobile_enabled=1 但模板为 none: %s'
+                         % [r[0] for r in bad])
+    return True
+
+
+def verify_conn(conn) -> bool:
+    ok = True
+    for column, _ddl in NEW_COLUMNS:
+        if not _column_exists(conn, PROFILE_TABLE, column):
+            print('[v456 verify] FAIL: 列缺失 %s' % column)
+            ok = False
+    if not ok:
+        print('[v456 verify] FAIL')
+        return False
+    rows = {r[0]: (r[1], r[2], r[3]) for r in conn.execute(
+        'SELECT kind, is_mobile_enabled, mobile_profile, '
+        'is_offline_allowed FROM %s WHERE tenant_id = 1' % PROFILE_TABLE)}
+    for kind in MOBILE_SEEDS:
+        if kind in rows and rows[kind] != (1, 'wms_default', 1):
+            print('[v456 verify] FAIL: %s seed 不符 %s'
+                  % (kind, rows[kind]))
+            ok = False
+    for kind, profile, offline in PREPARED_SEEDS:
+        if kind in rows and rows[kind] != (0, profile, offline):
+            print('[v456 verify] FAIL: %s seed 不符 %s'
+                  % (kind, rows[kind]))
+            ok = False
+    bad = [k for k, (enabled, profile, _o) in rows.items()
+           if enabled == 1 and profile in (None, 'none')]
+    if bad:
+        print('[v456 verify] FAIL: 准入未配模板 %s' % bad)
+        ok = False
+    print('[v456 verify]', 'PASS' if ok else 'FAIL')
+    return ok
+
+
+def rollback_conn(conn) -> bool:
+    rollback_values = (
+        ('is_mobile_enabled', DEFAULT_SEED[0]),
+        ('mobile_profile', DEFAULT_SEED[1]),
+        ('is_offline_allowed', DEFAULT_SEED[2]),
+    )
+    for column, value in rollback_values:
+        if not _column_exists(conn, PROFILE_TABLE, column):
+            continue
+        conn.execute('UPDATE %s SET %s = ?' % (PROFILE_TABLE, column),
+                     (value,))
+    return True
+
+
 def migrate(db_path, skip_backup: bool = False) -> bool:
     db_path = Path(db_path)
     if not db_path.exists():
@@ -82,51 +173,9 @@ def migrate(db_path, skip_backup: bool = False) -> bool:
         return False
     conn = sqlite3.connect(str(db_path), timeout=60)
     try:
-        if not _table_exists(conn, PROFILE_TABLE):
-            print('[v456] %s 不存在，请先执行 schema 同步' % PROFILE_TABLE)
+        ok = migrate_conn(conn)
+        if not ok:
             return False
-        conn.execute('BEGIN IMMEDIATE')
-
-        # 1. 加列（幂等）
-        added = []
-        for column, ddl in NEW_COLUMNS:
-            if _column_exists(conn, PROFILE_TABLE, column):
-                print('    - [SKIP] 列已存在 %s' % column)
-                continue
-            conn.execute('ALTER TABLE %s ADD COLUMN %s %s'
-                         % (PROFILE_TABLE, column, ddl))
-            added.append(column)
-            print('    - [NEW] %s.%s' % (PROFILE_TABLE, column))
-
-        _seed_defaults(conn, added)
-
-        # 2. WMS 移动类：准入 + 模板 + 离线
-        placeholders = ','.join('?' * len(MOBILE_SEEDS))
-        conn.execute(
-            'UPDATE %s SET is_mobile_enabled = 1, mobile_profile = ?, '
-            'is_offline_allowed = 1 WHERE tenant_id = 1 AND kind IN (%s)'
-            % (PROFILE_TABLE, placeholders),
-            ('wms_default',) + MOBILE_SEEDS)
-        print('    - [SEED] 手持准入：%s' % ', '.join(MOBILE_SEEDS))
-
-        # 3. 盘点：预置模板，准入保持关闭
-        for kind, profile, offline in PREPARED_SEEDS:
-            conn.execute(
-                'UPDATE %s SET is_mobile_enabled = 0, mobile_profile = ?, '
-                'is_offline_allowed = ? WHERE tenant_id = 1 AND kind = ?'
-                % PROFILE_TABLE,
-                (profile, offline, kind))
-            print('    - [SEED] 预置模板（未放开准入）：%s' % kind)
-
-        # 4. 校验：放开准入必须指定模板
-        bad = conn.execute(
-            "SELECT kind FROM %s WHERE tenant_id = 1 AND is_mobile_enabled = 1 "
-            "AND (mobile_profile IS NULL OR mobile_profile = 'none')"
-            % PROFILE_TABLE).fetchall()
-        if bad:
-            raise ValueError('is_mobile_enabled=1 但模板为 none: %s'
-                             % [r[0] for r in bad])
-
         conn.commit()
         print('[v456] 完成')
         return True
@@ -145,34 +194,7 @@ def verify(db_path) -> bool:
         return False
     conn = sqlite3.connect(str(db_path), timeout=30)
     try:
-        ok = True
-        for column, _ddl in NEW_COLUMNS:
-            if not _column_exists(conn, PROFILE_TABLE, column):
-                print('[v456 verify] FAIL: 列缺失 %s' % column)
-                ok = False
-        if not ok:
-            print('[v456 verify] FAIL')
-            return False
-        rows = {r[0]: (r[1], r[2], r[3]) for r in conn.execute(
-            'SELECT kind, is_mobile_enabled, mobile_profile, '
-            'is_offline_allowed FROM %s WHERE tenant_id = 1' % PROFILE_TABLE)}
-        for kind in MOBILE_SEEDS:
-            if kind in rows and rows[kind] != (1, 'wms_default', 1):
-                print('[v456 verify] FAIL: %s seed 不符 %s'
-                      % (kind, rows[kind]))
-                ok = False
-        for kind, profile, offline in PREPARED_SEEDS:
-            if kind in rows and rows[kind] != (0, profile, offline):
-                print('[v456 verify] FAIL: %s seed 不符 %s'
-                      % (kind, rows[kind]))
-                ok = False
-        bad = [k for k, (enabled, profile, _o) in rows.items()
-               if enabled == 1 and profile in (None, 'none')]
-        if bad:
-            print('[v456 verify] FAIL: 准入未配模板 %s' % bad)
-            ok = False
-        print('[v456 verify]', 'PASS' if ok else 'FAIL')
-        return ok
+        return verify_conn(conn)
     finally:
         conn.close()
 
@@ -183,17 +205,7 @@ def rollback(db_path) -> bool:
         return False
     conn = sqlite3.connect(str(db_path), timeout=30)
     try:
-        conn.execute('BEGIN IMMEDIATE')
-        rollback_values = (
-            ('is_mobile_enabled', DEFAULT_SEED[0]),
-            ('mobile_profile', DEFAULT_SEED[1]),
-            ('is_offline_allowed', DEFAULT_SEED[2]),
-        )
-        for column, value in rollback_values:
-            if not _column_exists(conn, PROFILE_TABLE, column):
-                continue
-            conn.execute('UPDATE %s SET %s = ?' % (PROFILE_TABLE, column),
-                         (value,))
+        rollback_conn(conn)
         conn.commit()
         print('[v456 rollback] 完成（列不回收，SQLite 旧版本不支持 DROP COLUMN）')
         return True

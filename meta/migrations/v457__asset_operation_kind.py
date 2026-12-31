@@ -55,9 +55,8 @@ def _bootstrap() -> None:
 
 
 def _table_exists(conn, name) -> bool:
-    return conn.execute(
-        "SELECT name FROM sqlite_master WHERE type='table' AND name=?", (name,)
-    ).fetchone() is not None
+    from meta.migrations._migration_schema import has_table
+    return has_table(conn, name)
 
 
 def _upsert_profile(conn) -> None:
@@ -94,6 +93,88 @@ def _backfill_tasks(conn) -> int:
     return cur.rowcount
 
 
+def migrate_conn(conn) -> bool:
+    if not (_table_exists(conn, 'enum_types') and _table_exists(conn, 'enum_values')):
+        print('[v457] enum_types / enum_values 不存在')
+        return False
+    if not _table_exists(conn, 'task_kind_profiles'):
+        print('[v457] task_kind_profiles 不存在，请先执行 schema 同步')
+        return False
+
+    # 1. 枚举值（幂等）
+    for type_id, code, name, name_en, sort_order in ENUM_VALUES:
+        if conn.execute(
+                'SELECT 1 FROM enum_values WHERE enum_type_id = ? AND code = ?',
+                (type_id, code)).fetchone():
+            print('    - [SKIP] 枚举值 %s.%s 已存在' % (type_id, code))
+            continue
+        conn.execute(
+            "INSERT INTO enum_values (enum_type_id, code, name, name_en, "
+            "sort_order, is_active, is_system, created_at) "
+            "VALUES (?, ?, ?, ?, ?, 1, 0, datetime('now'))",
+            (type_id, code, name, name_en, sort_order))
+        print('    - [NEW] 枚举值 %s.%s' % (type_id, code))
+
+    # 2. profile seed
+    _upsert_profile(conn)
+
+    # 3. 存量资产任务回填
+    _backfill_tasks(conn)
+
+    # 4. 校验：准入必须配模板
+    bad = conn.execute(
+        "SELECT kind FROM task_kind_profiles WHERE tenant_id = 1 "
+        "AND kind = ? AND (is_mobile_enabled = 1 "
+        "AND (mobile_profile IS NULL OR mobile_profile = 'none'))",
+        (ASSET_KIND,)).fetchall()
+    if bad:
+        raise ValueError('asset_operation 允许手持但模板为 none')
+    return True
+
+
+def verify_conn(conn) -> bool:
+    ok = True
+    for type_id, code, _n, _e, _s in ENUM_VALUES:
+        if not conn.execute(
+                'SELECT 1 FROM enum_values WHERE enum_type_id = ? AND code = ?',
+                (type_id, code)).fetchone():
+            print('[v457 verify] FAIL: 枚举值缺失 %s.%s' % (type_id, code))
+            ok = False
+    row = conn.execute(
+        'SELECT is_warehouse_task_required, transaction_profile, result_profile, '
+        'is_mobile_enabled, mobile_profile, is_offline_allowed '
+        'FROM task_kind_profiles WHERE tenant_id = 1 AND kind = ?',
+        (ASSET_KIND,)).fetchone()
+    expected = (0, 'none', 'asset_result', 1, 'asset_default', 0)
+    if row != expected:
+        print('[v457 verify] FAIL: profile seed 不符 %s' % (row,))
+        ok = False
+    if _table_exists(conn, 'tasks') and _table_exists(conn, 'asset_tasks'):
+        missing = conn.execute(
+            "SELECT COUNT(*) FROM tasks WHERE (task_kind IS NULL OR task_kind = '') "
+            "AND EXISTS (SELECT 1 FROM asset_tasks WHERE asset_tasks.task_id = tasks.id)"
+        ).fetchone()[0]
+        if missing:
+            print('[v457 verify] FAIL: 仍有 %s 条资产任务未回填' % missing)
+            ok = False
+    print('[v457 verify]', 'PASS' if ok else 'FAIL')
+    return ok
+
+
+def rollback_conn(conn) -> bool:
+    conn.execute('DELETE FROM task_kind_profiles WHERE tenant_id = 1 AND kind = ?',
+                 (ASSET_KIND,))
+    for type_id, code, _n, _e, _s in ENUM_VALUES:
+        conn.execute('DELETE FROM enum_values WHERE enum_type_id = ? AND code = ?',
+                     (type_id, code))
+    if _table_exists(conn, 'tasks') and _table_exists(conn, 'asset_tasks'):
+        conn.execute(
+            "UPDATE tasks SET task_kind = NULL WHERE task_kind = ? "
+            "AND EXISTS (SELECT 1 FROM asset_tasks WHERE asset_tasks.task_id = tasks.id)",
+            (ASSET_KIND,))
+    return True
+
+
 def migrate(db_path, skip_backup: bool = False) -> bool:
     db_path = Path(db_path)
     if not db_path.exists():
@@ -101,43 +182,9 @@ def migrate(db_path, skip_backup: bool = False) -> bool:
         return False
     conn = sqlite3.connect(str(db_path), timeout=60)
     try:
-        if not (_table_exists(conn, 'enum_types') and _table_exists(conn, 'enum_values')):
-            print('[v457] enum_types / enum_values 不存在')
+        ok = migrate_conn(conn)
+        if not ok:
             return False
-        if not _table_exists(conn, 'task_kind_profiles'):
-            print('[v457] task_kind_profiles 不存在，请先执行 schema 同步')
-            return False
-        conn.execute('BEGIN IMMEDIATE')
-
-        # 1. 枚举值（幂等）
-        for type_id, code, name, name_en, sort_order in ENUM_VALUES:
-            if conn.execute(
-                    'SELECT 1 FROM enum_values WHERE enum_type_id = ? AND code = ?',
-                    (type_id, code)).fetchone():
-                print('    - [SKIP] 枚举值 %s.%s 已存在' % (type_id, code))
-                continue
-            conn.execute(
-                "INSERT INTO enum_values (enum_type_id, code, name, name_en, "
-                "sort_order, is_active, is_system, created_at) "
-                "VALUES (?, ?, ?, ?, ?, 1, 0, datetime('now'))",
-                (type_id, code, name, name_en, sort_order))
-            print('    - [NEW] 枚举值 %s.%s' % (type_id, code))
-
-        # 2. profile seed
-        _upsert_profile(conn)
-
-        # 3. 存量资产任务回填
-        _backfill_tasks(conn)
-
-        # 4. 校验：准入必须配模板
-        bad = conn.execute(
-            "SELECT kind FROM task_kind_profiles WHERE tenant_id = 1 "
-            "AND kind = ? AND (is_mobile_enabled = 1 "
-            "AND (mobile_profile IS NULL OR mobile_profile = 'none'))",
-            (ASSET_KIND,)).fetchall()
-        if bad:
-            raise ValueError('asset_operation 允许手持但模板为 none')
-
         conn.commit()
         print('[v457] 完成')
         return True
@@ -156,32 +203,7 @@ def verify(db_path) -> bool:
         return False
     conn = sqlite3.connect(str(db_path), timeout=30)
     try:
-        ok = True
-        for type_id, code, _n, _e, _s in ENUM_VALUES:
-            if not conn.execute(
-                    'SELECT 1 FROM enum_values WHERE enum_type_id = ? AND code = ?',
-                    (type_id, code)).fetchone():
-                print('[v457 verify] FAIL: 枚举值缺失 %s.%s' % (type_id, code))
-                ok = False
-        row = conn.execute(
-            'SELECT is_warehouse_task_required, transaction_profile, result_profile, '
-            'is_mobile_enabled, mobile_profile, is_offline_allowed '
-            'FROM task_kind_profiles WHERE tenant_id = 1 AND kind = ?',
-            (ASSET_KIND,)).fetchone()
-        expected = (0, 'none', 'asset_result', 1, 'asset_default', 0)
-        if row != expected:
-            print('[v457 verify] FAIL: profile seed 不符 %s' % (row,))
-            ok = False
-        if _table_exists(conn, 'tasks') and _table_exists(conn, 'asset_tasks'):
-            missing = conn.execute(
-                "SELECT COUNT(*) FROM tasks WHERE (task_kind IS NULL OR task_kind = '') "
-                "AND EXISTS (SELECT 1 FROM asset_tasks WHERE asset_tasks.task_id = tasks.id)"
-            ).fetchone()[0]
-            if missing:
-                print('[v457 verify] FAIL: 仍有 %s 条资产任务未回填' % missing)
-                ok = False
-        print('[v457 verify]', 'PASS' if ok else 'FAIL')
-        return ok
+        return verify_conn(conn)
     finally:
         conn.close()
 
@@ -192,17 +214,7 @@ def rollback(db_path) -> bool:
         return False
     conn = sqlite3.connect(str(db_path), timeout=30)
     try:
-        conn.execute('BEGIN IMMEDIATE')
-        conn.execute('DELETE FROM task_kind_profiles WHERE tenant_id = 1 AND kind = ?',
-                     (ASSET_KIND,))
-        for type_id, code, _n, _e, _s in ENUM_VALUES:
-            conn.execute('DELETE FROM enum_values WHERE enum_type_id = ? AND code = ?',
-                         (type_id, code))
-        if _table_exists(conn, 'tasks') and _table_exists(conn, 'asset_tasks'):
-            conn.execute(
-                "UPDATE tasks SET task_kind = NULL WHERE task_kind = ? "
-                "AND EXISTS (SELECT 1 FROM asset_tasks WHERE asset_tasks.task_id = tasks.id)",
-                (ASSET_KIND,))
+        rollback_conn(conn)
         conn.commit()
         print('[v457 rollback] 完成')
         return True

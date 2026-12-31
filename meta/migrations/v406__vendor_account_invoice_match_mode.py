@@ -43,9 +43,8 @@ def _columns(conn):
 
 
 def _table_exists(conn, name):
-    row = conn.execute(
-        "SELECT type FROM sqlite_master WHERE name = ?", (name,)).fetchone()
-    return bool(row) and row[0] == 'table'
+    from meta.migrations._migration_schema import has_table
+    return has_table(conn, name)
 
 
 def _seed_enum(conn):
@@ -90,17 +89,53 @@ def _remove_enum(conn):
     conn.execute('DELETE FROM enum_types WHERE id = ?', (ENUM_TYPE_ID,))
 
 
+def migrate_conn(conn) -> bool:
+    if COLUMN in _columns(conn):
+        print('[v406] 列已存在，跳过: %s.%s' % (TABLE, COLUMN))
+    else:
+        conn.execute(COLUMN_DDL)
+        print('[v406] ADD COLUMN: %s.%s' % (TABLE, COLUMN))
+    _seed_enum(conn)
+    return True
+
+
+def verify_conn(conn) -> bool:
+    if COLUMN not in _columns(conn):
+        print('[v406] FAIL: 缺列 %s.%s' % (TABLE, COLUMN))
+        return False
+    if (_table_exists(conn, 'enum_types')
+            and _table_exists(conn, 'enum_values')):
+        count = conn.execute(
+            'SELECT COUNT(*) FROM enum_values WHERE enum_type_id = ?',
+            (ENUM_TYPE_ID,)).fetchone()[0]
+        if count < len(ENUM_VALUES):
+            print('[v406] FAIL: 枚举 %s 值不足 (%d/%d)'
+                  % (ENUM_TYPE_ID, count, len(ENUM_VALUES)))
+            return False
+    print('[v406] PASS: %s.%s 存在' % (TABLE, COLUMN))
+    return True
+
+
+def rollback_conn(conn) -> bool:
+    if COLUMN not in _columns(conn):
+        print('[v406] 列不存在，无需回滚')
+        return True
+    try:
+        conn.execute('ALTER TABLE %s DROP COLUMN %s' % (TABLE, COLUMN))
+        _remove_enum(conn)
+    except sqlite3.OperationalError:
+        conn.rollback()
+        print('[v406] 当前 SQLite 不支持 DROP COLUMN，需人工处理')
+        return False
+    return True
+
+
 def migrate(db_path: Path, skip_backup: bool = False) -> bool:
     db_path = Path(db_path)
     print('[v406] 开始: 供应商级发票匹配模式列')
     conn = _connect(db_path)
     try:
-        if COLUMN in _columns(conn):
-            print('[v406] 列已存在，跳过: %s.%s' % (TABLE, COLUMN))
-        else:
-            conn.execute(COLUMN_DDL)
-            print('[v406] ADD COLUMN: %s.%s' % (TABLE, COLUMN))
-        _seed_enum(conn)
+        migrate_conn(conn)
         conn.commit()
         return True
     except Exception:
@@ -114,22 +149,9 @@ def verify(db_path: Path) -> bool:
     db_path = Path(db_path)
     conn = _connect(db_path)
     try:
-        if COLUMN not in _columns(conn):
-            print('[v406] FAIL: 缺列 %s.%s' % (TABLE, COLUMN))
-            return False
-        if (_table_exists(conn, 'enum_types')
-                and _table_exists(conn, 'enum_values')):
-            count = conn.execute(
-                'SELECT COUNT(*) FROM enum_values WHERE enum_type_id = ?',
-                (ENUM_TYPE_ID,)).fetchone()[0]
-            if count < len(ENUM_VALUES):
-                print('[v406] FAIL: 枚举 %s 值不足 (%d/%d)'
-                      % (ENUM_TYPE_ID, count, len(ENUM_VALUES)))
-                return False
+        return verify_conn(conn)
     finally:
         conn.close()
-    print('[v406] PASS: %s.%s 存在' % (TABLE, COLUMN))
-    return True
 
 
 def rollback(db_path: Path) -> bool:
@@ -137,18 +159,10 @@ def rollback(db_path: Path) -> bool:
     print('[v406] 开始回滚: 删除 %s.%s' % (TABLE, COLUMN))
     conn = _connect(db_path)
     try:
-        if COLUMN not in _columns(conn):
-            print('[v406] 列不存在，无需回滚')
-            return True
-        try:
-            conn.execute('ALTER TABLE %s DROP COLUMN %s' % (TABLE, COLUMN))
-            _remove_enum(conn)
+        ok = rollback_conn(conn)
+        if ok:
             conn.commit()
-        except sqlite3.OperationalError:
-            conn.rollback()
-            print('[v406] 当前 SQLite 不支持 DROP COLUMN，需人工处理')
-            return False
-        return True
+        return ok
     finally:
         conn.close()
 
