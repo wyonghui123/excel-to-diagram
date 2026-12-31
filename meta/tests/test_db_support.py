@@ -1869,21 +1869,42 @@ class _AdapterCompatConnection:
         return _is_pg_dialect(self._adapter)
 
     def schema_has_table(self, name):
+        if _is_pg_dialect(self._adapter):
+            try:
+                return bool(self._adapter.table_exists(name))
+            except Exception:  # noqa: BLE001
+                return False
         try:
-            return bool(self._adapter.table_exists(name))
+            return self.execute(
+                "SELECT 1 FROM sqlite_master WHERE type='table' AND name=?",
+                (name,)).fetchone() is not None
         except Exception:  # noqa: BLE001
             return False
 
     def schema_table_columns(self, table):
+        if _is_pg_dialect(self._adapter):
+            try:
+                cols = self._adapter.get_table_columns(table)
+            except Exception:  # noqa: BLE001
+                return []
+            if isinstance(cols, dict):
+                return list(cols.keys())
+            return list(cols or [])
         try:
-            cols = self._adapter.get_table_columns(table)
+            return [r[1] for r in self.execute(
+                'PRAGMA table_info("%s")' % table).fetchall()]
         except Exception:  # noqa: BLE001
             return []
-        if isinstance(cols, dict):
-            return list(cols.keys())
-        return list(cols or [])
 
     def schema_index_names(self, table):
+        if not _is_pg_dialect(self._adapter):
+            try:
+                rows = self.execute(
+                    "SELECT name FROM sqlite_master "
+                    "WHERE type='index' AND tbl_name=?", (table,)).fetchall()
+                return [r[0] for r in rows]
+            except Exception:  # noqa: BLE001
+                return []
         try:
             rows = self._adapter.execute(
                 "SELECT indexname FROM pg_indexes WHERE schemaname = current_schema() "
@@ -1893,6 +1914,14 @@ class _AdapterCompatConnection:
             return []
 
     def schema_table_sql(self, table):
+        if not _is_pg_dialect(self._adapter):
+            try:
+                row = self.execute(
+                    "SELECT sql FROM sqlite_master "
+                    "WHERE type='table' AND name=?", (table,)).fetchone()
+                return row[0] if row else None
+            except Exception:  # noqa: BLE001
+                return None
         from meta.migrations._pg_migration_shim import PgMigrationConn
         return PgMigrationConn(self._adapter).schema_table_sql(table)
 

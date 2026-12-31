@@ -172,11 +172,7 @@ def _do_downgrade(conn: sqlite3.Connection) -> None:
           f'{len(OLD_PERMISSIONS)} 条权限')
 
 
-def migrate(db_path: Path, skip_backup: bool = False) -> bool:
-    if not db_path.exists():
-        print(f'[v213] DB 不存在: {db_path}')
-        return False
-    conn = sqlite3.connect(str(db_path), timeout=10)
+def migrate_conn(conn) -> bool:
     try:
         print('[v213] 开始: handling-unit-list → multi_object_hub（容器树 + 三 tab）')
         _do_upgrade(conn)
@@ -186,72 +182,81 @@ def migrate(db_path: Path, skip_backup: bool = False) -> bool:
         conn.rollback()
         print(f'[v213] migrate 失败: {e}')
         raise
-    finally:
-        conn.close()
 
 
-def verify(db_path: Path) -> bool:
-    """handling-unit-list 为 MOMP 形态，且 required_permissions 全部真实存在。"""
-    if not db_path.exists():
-        return False
-    conn = sqlite3.connect(str(db_path))
-    try:
-        if not _table_exists(conn, 'menus'):
-            return False
-        row = conn.execute(
-            "SELECT page_type, auto_generated, is_active, menu_path, "
-            "primary_object_type, object_types, required_permissions "
-            "FROM menus WHERE menu_code = ?",
-            (MENU_CODE,),
-        ).fetchone()
-        if not row:
-            print(f'[v213 verify] FAIL: {MENU_CODE} 不存在')
-            return False
-        page_type, auto_generated, is_active, menu_path, pot, ots, req = row
-        if page_type != NEW_PAGE_TYPE:
-            print(f'[v213 verify] FAIL: page_type={page_type}, 期望 {NEW_PAGE_TYPE}')
-            return False
-        if is_active != 1:
-            print(f'[v213 verify] FAIL: is_active={is_active}, 期望 1')
-            return False
-        if auto_generated != 0:
-            print(f'[v213 verify] FAIL: auto_generated={auto_generated}, 期望 0')
-            return False
-        if menu_path != '/inventory/handling-units' or pot != 'handling_unit':
-            print(f'[v213 verify] FAIL: menu_path={menu_path}, '
-                  f'primary_object_type={pot}')
-            return False
-        if set(json.loads(ots or '[]')) != set(NEW_OBJECT_TYPES):
-            print(f'[v213 verify] FAIL: object_types={ots}, '
-                  f'期望 {NEW_OBJECT_TYPES}')
-            return False
-        codes = json.loads(req or '[]')
-        if codes != NEW_PERMISSIONS:
-            print(f'[v213 verify] FAIL: required_permissions 与 MOMP 形态不一致')
-            return False
-        # 权限码必须真实存在：路由守卫 every 判定，假码会整页被拦
-        if _table_exists(conn, 'permissions'):
-            missing = []
-            for code in codes:
-                if not conn.execute(
-                    "SELECT 1 FROM permissions WHERE code = ?", (code,)
-                ).fetchone():
-                    missing.append(code)
-            if missing:
-                print(f'[v213 verify] FAIL: 含不存在的权限码 {missing}')
-                return False
-        print(f'[v213 verify] OK: {MENU_CODE} 已是 {NEW_PAGE_TYPE} '
-              f'@ {menu_path}, {len(codes)} 条权限码全部有效')
-        return True
-    finally:
-        conn.close()
-
-
-def downgrade(db_path: Path, skip_backup: bool = False) -> bool:
+def migrate(db_path: Path, skip_backup: bool = False) -> bool:
     if not db_path.exists():
         print(f'[v213] DB 不存在: {db_path}')
         return False
     conn = sqlite3.connect(str(db_path), timeout=10)
+    try:
+        return migrate_conn(conn)
+    finally:
+        conn.close()
+
+
+def verify_conn(conn) -> bool:
+    """handling-unit-list 为 MOMP 形态，且 required_permissions 全部真实存在。"""
+    if not _table_exists(conn, 'menus'):
+        return False
+    row = conn.execute(
+        "SELECT page_type, auto_generated, is_active, menu_path, "
+        "primary_object_type, object_types, required_permissions "
+        "FROM menus WHERE menu_code = ?",
+        (MENU_CODE,),
+    ).fetchone()
+    if not row:
+        print(f'[v213 verify] FAIL: {MENU_CODE} 不存在')
+        return False
+    page_type, auto_generated, is_active, menu_path, pot, ots, req = row
+    if page_type != NEW_PAGE_TYPE:
+        print(f'[v213 verify] FAIL: page_type={page_type}, 期望 {NEW_PAGE_TYPE}')
+        return False
+    if is_active != 1:
+        print(f'[v213 verify] FAIL: is_active={is_active}, 期望 1')
+        return False
+    if auto_generated != 0:
+        print(f'[v213 verify] FAIL: auto_generated={auto_generated}, 期望 0')
+        return False
+    if menu_path != '/inventory/handling-units' or pot != 'handling_unit':
+        print(f'[v213 verify] FAIL: menu_path={menu_path}, '
+              f'primary_object_type={pot}')
+        return False
+    if set(json.loads(ots or '[]')) != set(NEW_OBJECT_TYPES):
+        print(f'[v213 verify] FAIL: object_types={ots}, '
+              f'期望 {NEW_OBJECT_TYPES}')
+        return False
+    codes = json.loads(req or '[]')
+    if codes != NEW_PERMISSIONS:
+        print(f'[v213 verify] FAIL: required_permissions 与 MOMP 形态不一致')
+        return False
+    # 权限码必须真实存在：路由守卫 every 判定，假码会整页被拦
+    if _table_exists(conn, 'permissions'):
+        missing = []
+        for code in codes:
+            if not conn.execute(
+                "SELECT 1 FROM permissions WHERE code = ?", (code,)
+            ).fetchone():
+                missing.append(code)
+        if missing:
+            print(f'[v213 verify] FAIL: 含不存在的权限码 {missing}')
+            return False
+    print(f'[v213 verify] OK: {MENU_CODE} 已是 {NEW_PAGE_TYPE} '
+          f'@ {menu_path}, {len(codes)} 条权限码全部有效')
+    return True
+
+
+def verify(db_path: Path) -> bool:
+    if not db_path.exists():
+        return False
+    conn = sqlite3.connect(str(db_path))
+    try:
+        return verify_conn(conn)
+    finally:
+        conn.close()
+
+
+def downgrade_conn(conn) -> bool:
     try:
         _do_downgrade(conn)
         conn.commit()
@@ -260,6 +265,15 @@ def downgrade(db_path: Path, skip_backup: bool = False) -> bool:
         conn.rollback()
         print(f'[v213] downgrade 失败: {e}')
         raise
+
+
+def downgrade(db_path: Path, skip_backup: bool = False) -> bool:
+    if not db_path.exists():
+        print(f'[v213] DB 不存在: {db_path}')
+        return False
+    conn = sqlite3.connect(str(db_path), timeout=10)
+    try:
+        return downgrade_conn(conn)
     finally:
         conn.close()
 

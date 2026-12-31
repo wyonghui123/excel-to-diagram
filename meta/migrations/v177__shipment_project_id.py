@@ -81,12 +81,7 @@ def _do_index(conn: sqlite3.Connection) -> None:
     print('  - [ADD] 索引 {0}'.format(PROJECT_INDEX))
 
 
-def migrate(db_path: Path, skip_backup: bool = False) -> bool:
-    """注意签名：migration_runner 以 `migrate(db_path, skip_backup=True)` 调用。"""
-    if not db_path.exists():
-        print('[v177] DB 不存在: {0}'.format(db_path))
-        return False
-    conn = sqlite3.connect(str(db_path), timeout=10)
+def migrate_conn(conn) -> bool:
     try:
         print('[v177] 开始: 交货单补项目锚点（G6）')
         _do_column(conn)
@@ -98,8 +93,35 @@ def migrate(db_path: Path, skip_backup: bool = False) -> bool:
         conn.rollback()
         print('[v177] 失败: %s' % e)
         raise
+
+
+def migrate(db_path: Path, skip_backup: bool = False) -> bool:
+    """注意签名：migration_runner 以 `migrate(db_path, skip_backup=True)` 调用。"""
+    if not db_path.exists():
+        print('[v177] DB 不存在: {0}'.format(db_path))
+        return False
+    conn = sqlite3.connect(str(db_path), timeout=10)
+    try:
+        return migrate_conn(conn)
     finally:
         conn.close()
+
+
+def verify_conn(conn) -> bool:
+    ok = True
+    if not _table_exists(conn, SHIPMENT_TABLE):
+        print('[v177 verify] FAIL: 缺表 {0}'.format(SHIPMENT_TABLE))
+        ok = False
+    else:
+        if PROJECT_COLUMN not in _columns(conn, SHIPMENT_TABLE):
+            print('[v177 verify] FAIL: 缺列 {0}.{1}'.format(
+                SHIPMENT_TABLE, PROJECT_COLUMN))
+            ok = False
+        if not _index_exists(conn, PROJECT_INDEX):
+            print('[v177 verify] FAIL: 缺索引 {0}'.format(PROJECT_INDEX))
+            ok = False
+    print('[v177 verify] %s' % ('PASS' if ok else 'FAIL'))
+    return ok
 
 
 def verify(db_path: Path) -> bool:
@@ -108,29 +130,12 @@ def verify(db_path: Path) -> bool:
         return False
     conn = sqlite3.connect(str(db_path), timeout=10)
     try:
-        ok = True
-        if not _table_exists(conn, SHIPMENT_TABLE):
-            print('[v177 verify] FAIL: 缺表 {0}'.format(SHIPMENT_TABLE))
-            ok = False
-        else:
-            if PROJECT_COLUMN not in _columns(conn, SHIPMENT_TABLE):
-                print('[v177 verify] FAIL: 缺列 {0}.{1}'.format(
-                    SHIPMENT_TABLE, PROJECT_COLUMN))
-                ok = False
-            if not _index_exists(conn, PROJECT_INDEX):
-                print('[v177 verify] FAIL: 缺索引 {0}'.format(PROJECT_INDEX))
-                ok = False
-        print('[v177 verify] %s' % ('PASS' if ok else 'FAIL'))
-        return ok
+        return verify_conn(conn)
     finally:
         conn.close()
 
 
-def rollback(db_path: Path) -> bool:
-    if not db_path.exists():
-        print('[v177 rollback] DB 不存在: {0}'.format(db_path))
-        return False
-    conn = sqlite3.connect(str(db_path), timeout=10)
+def rollback_conn(conn) -> bool:
     try:
         if _index_exists(conn, PROJECT_INDEX):
             conn.execute('DROP INDEX IF EXISTS {0}'.format(PROJECT_INDEX))
@@ -143,6 +148,15 @@ def rollback(db_path: Path) -> bool:
         conn.rollback()
         print('[v177 rollback] 失败: %s' % e)
         return False
+
+
+def rollback(db_path: Path) -> bool:
+    if not db_path.exists():
+        print('[v177 rollback] DB 不存在: {0}'.format(db_path))
+        return False
+    conn = sqlite3.connect(str(db_path), timeout=10)
+    try:
+        return rollback_conn(conn)
     finally:
         conn.close()
 

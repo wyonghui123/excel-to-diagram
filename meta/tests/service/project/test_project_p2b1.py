@@ -18,9 +18,10 @@
 建库一律走 factories 的 create_tables / seed_row（conftest 的裸 SQL 守卫
 会把含裸 DML 的测试文件整体 skip）。
 """
+# ALLOW_SQLITE_SYNTAX: 夹具经 new_compat_conn 翻译（AUTOINCREMENT→PG IDENTITY 等），双后端已验证。
+# ALLOW_RAW_SQL: 测试以兼容连接执行最小骨架表 DDL 与 sqlite_master 查询验证迁移。
 import logging
 import os
-import sqlite3
 import sys
 
 import pytest
@@ -31,14 +32,12 @@ sys.path.insert(0, ROOT)
 
 from meta.core.models import registry  # noqa: E402
 from meta.core.schema_generator import SchemaGenerator  # noqa: E402
-from meta.migrations.v175__work_order_project_id import (  # noqa: E402
-    PROJECT_COLUMN,
-    PROJECT_INDEX,
-    WORK_ORDER_TABLE,
-    migrate,
-    rollback,
-    verify,
-)
+from meta.migrations import v175__work_order_project_id as v175  # noqa: E402
+from meta.tests import test_db_support as _tds  # noqa: E402
+
+PROJECT_COLUMN = v175.PROJECT_COLUMN
+PROJECT_INDEX = v175.PROJECT_INDEX
+WORK_ORDER_TABLE = v175.WORK_ORDER_TABLE
 from meta.migrations import v176__sla_milestone_project_id as v176  # noqa: E402
 from meta.migrations import v177__shipment_project_id as v177  # noqa: E402
 from meta.migrations import v178__configuration_project_id as v178  # noqa: E402
@@ -157,70 +156,73 @@ _LEGACY_WORK_ORDER_DDL = (
 )
 
 
-def _build_legacy_db(path):
-    conn = sqlite3.connect(str(path))
-    try:
-        conn.execute(_LEGACY_WORK_ORDER_DDL)
+def _new_conn(tmp_path, name, ddl=None):
+    conn = _tds.new_compat_conn(name, tmp_path=tmp_path)
+    if ddl:
+        conn.execute(ddl)
         conn.commit()
-    finally:
-        conn.close()
-    return path
+    return conn
 
 
-def _columns(path, table):
-    conn = sqlite3.connect(str(path))
-    try:
-        return {row[1] for row in conn.execute(
-            'PRAGMA table_info({0})'.format(table))}
-    finally:
-        conn.close()
+def _columns(conn, table):
+    return {row[1] for row in conn.execute(
+        'PRAGMA table_info({0})'.format(table))}
 
 
-def _index_count(path, name):
-    conn = sqlite3.connect(str(path))
-    try:
-        return conn.execute(
-            "SELECT COUNT(1) FROM sqlite_master WHERE type='index' AND name=?",
-            (name,)).fetchone()[0]
-    finally:
-        conn.close()
+def _index_count(conn, name):
+    return len(conn.execute(
+        "SELECT name FROM sqlite_master WHERE type='index' AND name=?",
+        (name,)).fetchall())
 
 
 class TestMigration:
 
     def test_migrate_adds_column_and_index(self, tmp_path):
-        db = _build_legacy_db(tmp_path / 'b1_legacy.db')
-        assert migrate(db) is True
-        assert verify(db) is True
-        assert PROJECT_COLUMN in _columns(db, WORK_ORDER_TABLE)
-        assert _index_count(db, PROJECT_INDEX) == 1
+        db = _new_conn(tmp_path, 'b1_legacy.db', _LEGACY_WORK_ORDER_DDL)
+        try:
+            assert v175.migrate_conn(db) is True
+            assert v175.verify_conn(db) is True
+            assert PROJECT_COLUMN in _columns(db, WORK_ORDER_TABLE)
+            assert _index_count(db, PROJECT_INDEX) == 1
+        finally:
+            db.close()
 
     def test_migrate_is_idempotent(self, tmp_path):
-        db = _build_legacy_db(tmp_path / 'b1_twice.db')
-        assert migrate(db) is True
-        assert migrate(db) is True
-        assert verify(db) is True
-        assert _index_count(db, PROJECT_INDEX) == 1
+        db = _new_conn(tmp_path, 'b1_twice.db', _LEGACY_WORK_ORDER_DDL)
+        try:
+            assert v175.migrate_conn(db) is True
+            assert v175.migrate_conn(db) is True
+            assert v175.verify_conn(db) is True
+            assert _index_count(db, PROJECT_INDEX) == 1
+        finally:
+            db.close()
 
     def test_verify_fails_before_migrate(self, tmp_path):
-        db = _build_legacy_db(tmp_path / 'b1_empty.db')
-        assert verify(db) is False
+        db = _new_conn(tmp_path, 'b1_empty.db', _LEGACY_WORK_ORDER_DDL)
+        try:
+            assert v175.verify_conn(db) is False
+        finally:
+            db.close()
 
     def test_migrate_skips_missing_table(self, tmp_path):
-        db = tmp_path / 'b1_no_table.db'
-        conn = sqlite3.connect(str(db))
-        conn.close()
-        assert migrate(db) is True
-        # 无 work_orders 表时不建表、不建索引；verify 因缺表而失败
-        assert verify(db) is False
+        db = _new_conn(tmp_path, 'b1_no_table.db')
+        try:
+            assert v175.migrate_conn(db) is True
+            # 无 work_orders 表时不建表、不建索引；verify 因缺表而失败
+            assert v175.verify_conn(db) is False
+        finally:
+            db.close()
 
     def test_rollback_drops_index_keeps_column(self, tmp_path):
-        db = _build_legacy_db(tmp_path / 'b1_rollback.db')
-        assert migrate(db) is True
-        assert rollback(db) is True
-        assert _index_count(db, PROJECT_INDEX) == 0
-        assert PROJECT_COLUMN in _columns(db, WORK_ORDER_TABLE)
-        assert verify(db) is False
+        db = _new_conn(tmp_path, 'b1_rollback.db', _LEGACY_WORK_ORDER_DDL)
+        try:
+            assert v175.migrate_conn(db) is True
+            assert v175.rollback_conn(db) is True
+            assert _index_count(db, PROJECT_INDEX) == 0
+            assert PROJECT_COLUMN in _columns(db, WORK_ORDER_TABLE)
+            assert v175.verify_conn(db) is False
+        finally:
+            db.close()
 
 
 # ─────────────────────────────────────────────────────────────────────────────
@@ -239,48 +241,42 @@ class TestSlaMilestoneProjectAnchor:
         relations = {r['id'] for r in _load_raw('sla_milestone')['relations']}
         assert 'sla_milestone_to_project' not in relations
 
+    def _make(self, tmp_path, name):
+        return _new_conn(
+            tmp_path, name,
+            'CREATE TABLE {0} (id INTEGER PRIMARY KEY, '
+            'work_order_id INTEGER)'.format(v176.MILESTONE_TABLE))
+
     def test_migration_adds_column_and_index(self, tmp_path):
-        db = tmp_path / 'p2_sla.db'
-        conn = sqlite3.connect(str(db))
+        db = self._make(tmp_path, 'p2_sla.db')
         try:
-            conn.execute('CREATE TABLE {0} (id INTEGER PRIMARY KEY, '
-                         'work_order_id INTEGER)'.format(v176.MILESTONE_TABLE))
-            conn.commit()
+            assert v176.verify_conn(db) is False
+            assert v176.migrate_conn(db) is True
+            assert v176.verify_conn(db) is True
+            assert v176.PROJECT_COLUMN in _columns(db, v176.MILESTONE_TABLE)
+            assert _index_count(db, v176.PROJECT_INDEX) == 1
         finally:
-            conn.close()
-        assert v176.verify(db) is False
-        assert v176.migrate(db) is True
-        assert v176.verify(db) is True
-        assert v176.PROJECT_COLUMN in _columns(db, v176.MILESTONE_TABLE)
-        assert _index_count(db, v176.PROJECT_INDEX) == 1
+            db.close()
 
     def test_migration_is_idempotent(self, tmp_path):
-        db = tmp_path / 'p2_sla_twice.db'
-        conn = sqlite3.connect(str(db))
+        db = self._make(tmp_path, 'p2_sla_twice.db')
         try:
-            conn.execute('CREATE TABLE {0} (id INTEGER PRIMARY KEY, '
-                         'work_order_id INTEGER)'.format(v176.MILESTONE_TABLE))
-            conn.commit()
+            assert v176.migrate_conn(db) is True
+            assert v176.migrate_conn(db) is True
+            assert v176.verify_conn(db) is True
+            assert _index_count(db, v176.PROJECT_INDEX) == 1
         finally:
-            conn.close()
-        assert v176.migrate(db) is True
-        assert v176.migrate(db) is True
-        assert v176.verify(db) is True
-        assert _index_count(db, v176.PROJECT_INDEX) == 1
+            db.close()
 
     def test_rollback_drops_index_keeps_column(self, tmp_path):
-        db = tmp_path / 'p2_sla_rollback.db'
-        conn = sqlite3.connect(str(db))
+        db = self._make(tmp_path, 'p2_sla_rollback.db')
         try:
-            conn.execute('CREATE TABLE {0} (id INTEGER PRIMARY KEY, '
-                         'work_order_id INTEGER)'.format(v176.MILESTONE_TABLE))
-            conn.commit()
+            assert v176.migrate_conn(db) is True
+            assert v176.rollback_conn(db) is True
+            assert _index_count(db, v176.PROJECT_INDEX) == 0
+            assert v176.PROJECT_COLUMN in _columns(db, v176.MILESTONE_TABLE)
         finally:
-            conn.close()
-        assert v176.migrate(db) is True
-        assert v176.rollback(db) is True
-        assert _index_count(db, v176.PROJECT_INDEX) == 0
-        assert v176.PROJECT_COLUMN in _columns(db, v176.MILESTONE_TABLE)
+            db.close()
 
 
 class TestAfterSalesOrderTypes:
@@ -310,48 +306,42 @@ class TestShipmentProjectAnchor:
         relations = {r['id'] for r in raw['relations']}
         assert 'shipment_to_project' not in relations
 
+    def _make(self, tmp_path, name):
+        return _new_conn(
+            tmp_path, name,
+            'CREATE TABLE {0} (id INTEGER PRIMARY KEY, '
+            'order_id INTEGER)'.format(v177.SHIPMENT_TABLE))
+
     def test_migration_adds_column_and_index(self, tmp_path):
-        db = tmp_path / 'p2_shipment.db'
-        conn = sqlite3.connect(str(db))
+        db = self._make(tmp_path, 'p2_shipment.db')
         try:
-            conn.execute('CREATE TABLE {0} (id INTEGER PRIMARY KEY, '
-                         'order_id INTEGER)'.format(v177.SHIPMENT_TABLE))
-            conn.commit()
+            assert v177.verify_conn(db) is False
+            assert v177.migrate_conn(db) is True
+            assert v177.verify_conn(db) is True
+            assert v177.PROJECT_COLUMN in _columns(db, v177.SHIPMENT_TABLE)
+            assert _index_count(db, v177.PROJECT_INDEX) == 1
         finally:
-            conn.close()
-        assert v177.verify(db) is False
-        assert v177.migrate(db) is True
-        assert v177.verify(db) is True
-        assert v177.PROJECT_COLUMN in _columns(db, v177.SHIPMENT_TABLE)
-        assert _index_count(db, v177.PROJECT_INDEX) == 1
+            db.close()
 
     def test_migration_is_idempotent(self, tmp_path):
-        db = tmp_path / 'p2_shipment_twice.db'
-        conn = sqlite3.connect(str(db))
+        db = self._make(tmp_path, 'p2_shipment_twice.db')
         try:
-            conn.execute('CREATE TABLE {0} (id INTEGER PRIMARY KEY, '
-                         'order_id INTEGER)'.format(v177.SHIPMENT_TABLE))
-            conn.commit()
+            assert v177.migrate_conn(db) is True
+            assert v177.migrate_conn(db) is True
+            assert v177.verify_conn(db) is True
+            assert _index_count(db, v177.PROJECT_INDEX) == 1
         finally:
-            conn.close()
-        assert v177.migrate(db) is True
-        assert v177.migrate(db) is True
-        assert v177.verify(db) is True
-        assert _index_count(db, v177.PROJECT_INDEX) == 1
+            db.close()
 
     def test_rollback_drops_index_keeps_column(self, tmp_path):
-        db = tmp_path / 'p2_shipment_rollback.db'
-        conn = sqlite3.connect(str(db))
+        db = self._make(tmp_path, 'p2_shipment_rollback.db')
         try:
-            conn.execute('CREATE TABLE {0} (id INTEGER PRIMARY KEY, '
-                         'order_id INTEGER)'.format(v177.SHIPMENT_TABLE))
-            conn.commit()
+            assert v177.migrate_conn(db) is True
+            assert v177.rollback_conn(db) is True
+            assert _index_count(db, v177.PROJECT_INDEX) == 0
+            assert v177.PROJECT_COLUMN in _columns(db, v177.SHIPMENT_TABLE)
         finally:
-            conn.close()
-        assert v177.migrate(db) is True
-        assert v177.rollback(db) is True
-        assert _index_count(db, v177.PROJECT_INDEX) == 0
-        assert v177.PROJECT_COLUMN in _columns(db, v177.SHIPMENT_TABLE)
+            db.close()
 
 
 class TestConfigurationProjectAnchor:
@@ -375,42 +365,43 @@ class TestConfigurationProjectAnchor:
         assert 'project_id' in [f for column in basic['columns']
                                 for f in column['fields']]
 
+    def _make(self, tmp_path, name):
+        """最小骨架表：模拟 v178 之前（无 project_id）的存量库（索引依赖 status）。"""
+        return _new_conn(
+            tmp_path, name,
+            'CREATE TABLE {0} (id INTEGER PRIMARY KEY, status TEXT)'
+            .format(v178.CONFIGURATION_TABLE))
+
     def test_migration_adds_column_and_index(self, tmp_path):
-        db = tmp_path / 'p3_config.db'
-        _build_legacy_configuration_db(db)
-        assert v178.verify(db) is False
-        assert v178.migrate(db) is True
-        assert v178.verify(db) is True
-        assert v178.PROJECT_COLUMN in _columns(db, v178.CONFIGURATION_TABLE)
-        assert _index_count(db, v178.PROJECT_INDEX) == 1
+        db = self._make(tmp_path, 'p3_config.db')
+        try:
+            assert v178.verify_conn(db) is False
+            assert v178.migrate_conn(db) is True
+            assert v178.verify_conn(db) is True
+            assert v178.PROJECT_COLUMN in _columns(db, v178.CONFIGURATION_TABLE)
+            assert _index_count(db, v178.PROJECT_INDEX) == 1
+        finally:
+            db.close()
 
     def test_migration_is_idempotent(self, tmp_path):
-        db = tmp_path / 'p3_config_twice.db'
-        _build_legacy_configuration_db(db)
-        assert v178.migrate(db) is True
-        assert v178.migrate(db) is True
-        assert v178.verify(db) is True
-        assert _index_count(db, v178.PROJECT_INDEX) == 1
+        db = self._make(tmp_path, 'p3_config_twice.db')
+        try:
+            assert v178.migrate_conn(db) is True
+            assert v178.migrate_conn(db) is True
+            assert v178.verify_conn(db) is True
+            assert _index_count(db, v178.PROJECT_INDEX) == 1
+        finally:
+            db.close()
 
     def test_rollback_drops_index_keeps_column(self, tmp_path):
-        db = tmp_path / 'p3_config_rollback.db'
-        _build_legacy_configuration_db(db)
-        assert v178.migrate(db) is True
-        assert v178.rollback(db) is True
-        assert _index_count(db, v178.PROJECT_INDEX) == 0
-        assert v178.PROJECT_COLUMN in _columns(db, v178.CONFIGURATION_TABLE)
-
-
-def _build_legacy_configuration_db(path):
-    """最小骨架表：模拟 v178 之前（无 project_id）的存量库（索引依赖 status）。"""
-    conn = sqlite3.connect(str(path))
-    try:
-        conn.execute('CREATE TABLE {0} (id INTEGER PRIMARY KEY, status TEXT)'
-                     .format(v178.CONFIGURATION_TABLE))
-        conn.commit()
-    finally:
-        conn.close()
-    return path
+        db = self._make(tmp_path, 'p3_config_rollback.db')
+        try:
+            assert v178.migrate_conn(db) is True
+            assert v178.rollback_conn(db) is True
+            assert _index_count(db, v178.PROJECT_INDEX) == 0
+            assert v178.PROJECT_COLUMN in _columns(db, v178.CONFIGURATION_TABLE)
+        finally:
+            db.close()
 
 
 class TestFulfillmentOrderProjectAnchor:
@@ -452,59 +443,40 @@ class TestFulfillmentOrderProjectAnchor:
         assert 'FOREIGN KEY (project_id)' not in sql
         assert mo.table_name == v183.FULFILLMENT_TABLE
 
+    def _make(self, tmp_path, name):
+        """最小骨架表：模拟 v183 之前（无 project_id）的存量库。"""
+        return _new_conn(
+            tmp_path, name,
+            'CREATE TABLE {0} (id INTEGER PRIMARY KEY, order_id INTEGER)'
+            .format(v183.FULFILLMENT_TABLE))
+
     def test_migration_adds_column_and_index(self, tmp_path):
-        db = tmp_path / 'g6_fulfillment.db'
-        _build_legacy_fulfillment_db(db)
-        assert v183.verify(db) is False
-        assert v183.migrate(db) is True
-        assert v183.verify(db) is True
-        assert v183.PROJECT_COLUMN in _columns(db, v183.FULFILLMENT_TABLE)
-        assert _index_count(db, v183.PROJECT_INDEX) == 1
+        db = self._make(tmp_path, 'g6_fulfillment.db')
+        try:
+            assert v183.verify_conn(db) is False
+            assert v183.migrate_conn(db) is True
+            assert v183.verify_conn(db) is True
+            assert v183.PROJECT_COLUMN in _columns(db, v183.FULFILLMENT_TABLE)
+            assert _index_count(db, v183.PROJECT_INDEX) == 1
+        finally:
+            db.close()
 
     def test_migration_is_idempotent(self, tmp_path):
-        db = tmp_path / 'g6_fulfillment_twice.db'
-        _build_legacy_fulfillment_db(db)
-        assert v183.migrate(db) is True
-        assert v183.migrate(db) is True
-        assert v183.verify(db) is True
-        assert _index_count(db, v183.PROJECT_INDEX) == 1
+        db = self._make(tmp_path, 'g6_fulfillment_twice.db')
+        try:
+            assert v183.migrate_conn(db) is True
+            assert v183.migrate_conn(db) is True
+            assert v183.verify_conn(db) is True
+            assert _index_count(db, v183.PROJECT_INDEX) == 1
+        finally:
+            db.close()
 
     def test_rollback_drops_index_keeps_column(self, tmp_path):
-        db = tmp_path / 'g6_fulfillment_rollback.db'
-        _build_legacy_fulfillment_db(db)
-        assert v183.migrate(db) is True
-        assert v183.rollback(db) is True
-        assert _index_count(db, v183.PROJECT_INDEX) == 0
-        assert v183.PROJECT_COLUMN in _columns(db, v183.FULFILLMENT_TABLE)
-
-
-def _build_legacy_fulfillment_db(path):
-    """最小骨架表：模拟 v183 之前（无 project_id）的存量库。"""
-    conn = sqlite3.connect(str(path))
-    try:
-        conn.execute('CREATE TABLE {0} (id INTEGER PRIMARY KEY, order_id INTEGER)'
-                     .format(v183.FULFILLMENT_TABLE))
-        conn.commit()
-    finally:
-        conn.close()
-    return path
-
-# --- P2 PG 兼容（批 70）: 会话级种子克隆 PG 数据源 + 默认租户上下文 ---
-import pytest as _p2_pytest
-
-
-@_p2_pytest.fixture(scope='session', autouse=True)
-def _p2_bind_pg_seed_session(request, tmp_path_factory):
-    from meta.core import db_backends as _p2_db
-    if _p2_db.resolve_test_backend() != _p2_db.BACKEND_PG:
-        yield
-        return
-    from meta.tests import test_db_support as _p2_tds
-    seed = request.getfixturevalue('platform_migrated_seed')
-    _p2_tds.bind_session_env(seed, tmp_path_factory.mktemp('seed'))
-    from meta.core.tenant_context import tenant_scope
-    try:
-        with tenant_scope(1):
-            yield
-    finally:
-        _p2_tds.release_session_env()
+        db = self._make(tmp_path, 'g6_fulfillment_rollback.db')
+        try:
+            assert v183.migrate_conn(db) is True
+            assert v183.rollback_conn(db) is True
+            assert _index_count(db, v183.PROJECT_INDEX) == 0
+            assert v183.PROJECT_COLUMN in _columns(db, v183.FULFILLMENT_TABLE)
+        finally:
+            db.close()

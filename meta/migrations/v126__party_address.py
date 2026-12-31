@@ -69,14 +69,14 @@ def _duplicate_triples(conn: sqlite3.Connection):
     return conn.execute(
         f'SELECT party_id, address_id, role, COUNT(*) AS n '
         f'FROM {TABLE} GROUP BY party_id, address_id, role '
-        f'HAVING n > 1').fetchall()
+        f'HAVING COUNT(*) > 1').fetchall()
 
 
 def _duplicate_defaults(conn: sqlite3.Connection):
     return conn.execute(
         f'SELECT party_id, role, COUNT(*) AS n FROM {TABLE} '
         f"WHERE is_default = 1 AND status = 'active' "
-        f'GROUP BY party_id, role HAVING n > 1').fetchall()
+        f'GROUP BY party_id, role HAVING COUNT(*) > 1').fetchall()
 
 
 def _seed_default_ship_to(conn: sqlite3.Connection) -> int:
@@ -118,19 +118,12 @@ def _seed_default_ship_to(conn: sqlite3.Connection) -> int:
     return inserted
 
 
-def migrate(db_path: Path, skip_backup: bool = False) -> bool:
-    if not db_path.exists():
-        print(f'[v126] DB 不存在: {db_path}')
+def migrate_conn(conn) -> bool:
+    print('[v126] 开始: 往来单位地址表索引与种子')
+    if not _table_exists(conn, TABLE):
+        print(f'[v126] 表 {TABLE} 不存在：请先建表')
         return False
-    conn = sqlite3.connect(str(db_path))
     try:
-        print('[v126] 开始: 往来单位地址表索引与种子')
-        if not _table_exists(conn, TABLE):
-            print(f'[v126] 表 {TABLE} 不存在：请先执行 '
-                  f'`python -m meta.tools.sync_schema --source sqlite '
-                  f'--local {db_path} --execute` 建表')
-            return False
-
         if _duplicate_triples(conn):
             print(f'[v126] 发现重复 (往来单位, 地址, 角色) 组合，无法建唯一索引')
             return False
@@ -152,70 +145,82 @@ def migrate(db_path: Path, skip_backup: bool = False) -> bool:
         conn.rollback()
         print(f'[v126] migrate 失败: {e}')
         raise
+
+
+def migrate(db_path: Path, skip_backup: bool = False) -> bool:
+    if not db_path.exists():
+        print(f'[v126] DB 不存在: {db_path}')
+        return False
+    conn = sqlite3.connect(str(db_path))
+    try:
+        return migrate_conn(conn)
     finally:
         conn.close()
 
 
-def verify(db_path: Path) -> bool:
+def verify_conn(conn) -> bool:
     """断言表结构、四条索引口径与「同角色至多一条默认」齐备。"""
+    if not _table_exists(conn, TABLE):
+        print(f'[v126 verify] FAIL: 表 {TABLE} 不存在')
+        return False
+
+    info = {row[1]: row for row in conn.execute(f'PRAGMA table_info({TABLE})')}
+    for column in REQUIRED_COLUMNS:
+        if column not in info:
+            print(f'[v126 verify] FAIL: 缺列 {TABLE}.{column}')
+            return False
+        if info[column][3] != 1:
+            print(f'[v126 verify] FAIL: {TABLE}.{column} 应为 NOT NULL')
+            return False
+    for column in NULLABLE_COLUMNS:
+        if column in info and info[column][3] != 0:
+            print(f'[v126 verify] FAIL: {TABLE}.{column} 应可空')
+            return False
+
+    if 'status' not in info:
+        print(f'[v126 verify] FAIL: 缺列 {TABLE}.status')
+        return False
+    default_val = str(info['status'][4]).strip()
+    if '::' in default_val:
+        default_val = default_val.split('::', 1)[0].strip()
+    if default_val.strip("'\"") != 'active':
+        print(f'[v126 verify] FAIL: status 默认值异常 {info["status"][4]!r}')
+        return False
+
+    unique_sql = _index_sql(conn, UNIQUE_INDEX)
+    if not unique_sql or 'UNIQUE' not in unique_sql.upper():
+        print(f'[v126 verify] FAIL: 缺唯一索引 {UNIQUE_INDEX}')
+        return False
+    default_sql = _index_sql(conn, DEFAULT_INDEX)
+    if not default_sql or 'UNIQUE' not in default_sql.upper() \
+            or 'IS_DEFAULT' not in default_sql.upper():
+        print(f'[v126 verify] FAIL: 缺部分唯一索引 {DEFAULT_INDEX}')
+        return False
+    if not _index_sql(conn, ADDRESS_INDEX) or not _index_sql(conn, STATUS_INDEX):
+        print('[v126 verify] FAIL: 缺普通索引')
+        return False
+
+    if _duplicate_triples(conn) or _duplicate_defaults(conn):
+        print('[v126 verify] FAIL: 存在重复组合或同角色多条默认地址')
+        return False
+
+    print(f'[v126 verify] OK: {TABLE} 结构就位，索引与默认唯一性齐备')
+    return True
+
+
+def verify(db_path: Path) -> bool:
     if not db_path.exists():
         print('[v126 verify] FAIL: DB 不存在')
         return False
     conn = sqlite3.connect(str(db_path))
     try:
-        if not _table_exists(conn, TABLE):
-            print(f'[v126 verify] FAIL: 表 {TABLE} 不存在')
-            return False
-
-        info = {row[1]: row for row in conn.execute(f'PRAGMA table_info({TABLE})')}
-        for column in REQUIRED_COLUMNS:
-            if column not in info:
-                print(f'[v126 verify] FAIL: 缺列 {TABLE}.{column}')
-                return False
-            if info[column][3] != 1:
-                print(f'[v126 verify] FAIL: {TABLE}.{column} 应为 NOT NULL')
-                return False
-        for column in NULLABLE_COLUMNS:
-            if column in info and info[column][3] != 0:
-                print(f'[v126 verify] FAIL: {TABLE}.{column} 应可空')
-                return False
-
-        if 'status' not in info:
-            print(f'[v126 verify] FAIL: 缺列 {TABLE}.status')
-            return False
-        if str(info['status'][4]).strip("'\"") != 'active':
-            print(f'[v126 verify] FAIL: status 默认值异常 {info["status"][4]!r}')
-            return False
-
-        unique_sql = _index_sql(conn, UNIQUE_INDEX)
-        if not unique_sql or 'UNIQUE' not in unique_sql.upper():
-            print(f'[v126 verify] FAIL: 缺唯一索引 {UNIQUE_INDEX}')
-            return False
-        default_sql = _index_sql(conn, DEFAULT_INDEX)
-        if not default_sql or 'UNIQUE' not in default_sql.upper() \
-                or 'IS_DEFAULT' not in default_sql.upper():
-            print(f'[v126 verify] FAIL: 缺部分唯一索引 {DEFAULT_INDEX}')
-            return False
-        if not _index_sql(conn, ADDRESS_INDEX) or not _index_sql(conn, STATUS_INDEX):
-            print('[v126 verify] FAIL: 缺普通索引')
-            return False
-
-        if _duplicate_triples(conn) or _duplicate_defaults(conn):
-            print('[v126 verify] FAIL: 存在重复组合或同角色多条默认地址')
-            return False
-
-        print(f'[v126 verify] OK: {TABLE} 结构就位，索引与默认唯一性齐备')
-        return True
+        return verify_conn(conn)
     finally:
         conn.close()
 
 
-def rollback(db_path: Path, skip_backup: bool = False) -> bool:
+def rollback_conn(conn) -> bool:
     """只删本迁移补的索引；表与数据由 YAML 管理、保留。"""
-    if not db_path.exists():
-        print(f'[v126] DB 不存在: {db_path}')
-        return False
-    conn = sqlite3.connect(str(db_path))
     try:
         for name in _INDEX_DDL:
             if _index_sql(conn, name):
@@ -230,6 +235,15 @@ def rollback(db_path: Path, skip_backup: bool = False) -> bool:
         conn.rollback()
         print(f'[v126] rollback 失败: {e}')
         raise
+
+
+def rollback(db_path: Path, skip_backup: bool = False) -> bool:
+    if not db_path.exists():
+        print(f'[v126] DB 不存在: {db_path}')
+        return False
+    conn = sqlite3.connect(str(db_path))
+    try:
+        return rollback_conn(conn)
     finally:
         conn.close()
 

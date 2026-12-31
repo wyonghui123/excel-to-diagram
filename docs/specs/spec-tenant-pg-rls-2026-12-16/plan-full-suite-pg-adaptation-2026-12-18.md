@@ -2335,3 +2335,10 @@
   - 迁移侧：`v612__cs_permissions_and_roles.py` 抽 `rollback_conn`；`v185__employee_master.py` / `v103__calendar_momp_page.py` / `v090__create_installed_apps.py` 各抽 `migrate_conn` / `verify_conn`（v103 另抽 `downgrade_conn`），path 版保留存在性检查与连接管理薄包装。
   - 兼容层/平台侧：`test_db_support._AdapterCompatConnection` 新增 `in_transaction` 属性（供 `MemDataSource` 使用）；`v611__cs_case_view.py` 的建视图跳过条件由无条件 `is_pg_shim` 改为 `is_pg_shim and _has_view(conn, VIEW_NAME)`，隔离 PG schema 下会补建 `cs_case_view`；cs_p1 夹具补 autouse `tenant_scope(1)` 与 `_seed` 后 `conn.commit()`，app_installer 平台库夹具改用兼容连接并补 `tenant_scope(1)`。
 - **验证**：SQLite 4 文件 42P（13.39s）；PG 4 文件 42P（91.88s，0F）；`gen_backend_manifests.py --check` pg / sqlite 均 OK；`lint_tests.py --changed HEAD --fail-on medium --sqlite-patterns` high=0/medium=0/low=2。
+
+### P2 批 165 批次记录（2026-12-31，项目锚点/包装容器/往来单位地址/组织法人迁移批量回收 35 条）
+
+- **回收范围（4 文件 35 条用例级登记，`SQLITE_ONLY_TESTS` 1122 → 1087；实际 53 个测试含未登记守卫与策略矩阵）**：`test_project_p2b1.py` 17 / `test_hu_momp.py` 6 / `test_party_address_migration.py` 6 / `test_org_domain_legal_entity.py` 6。
+  - 迁移侧：`v213` / `v126` / `v175` / `v176` / `v177` / `v178` / `v183` 各抽 `migrate_conn` / `verify_conn` / `rollback_conn`，`v659` / `v660` 补抽 `rollback_conn`，path 入口保留存在性检查/连接管理薄包装；v126 查询改 `HAVING COUNT(*) > 1`、verify 兼容 PG 默认值 `'active'::text` 强转。
+  - 兼容层/服务侧：`test_db_support` 的 `schema_has_table/schema_table_columns/schema_index_names/schema_table_sql` 在 SQLite compat 连接下改走 `sqlite_master`/`PRAGMA` 分支；`org_party_mirror_service._function_codes` 对租户豁免表 `org_functions` 改 `self.ds.execute` 直连（避免 PG 严格租户守卫误报）；镜像服务测试补 `tenant_scope(1)`。
+- **验证**：SQLite 4 文件 53P（10.59s）；PG 4 文件 53P（30.69s，0F）；`gen_backend_manifests.py --check` pg / sqlite 均 OK；`lint_tests.py --changed HEAD --fail-on medium --sqlite-patterns` high=0/medium=0/low=4。

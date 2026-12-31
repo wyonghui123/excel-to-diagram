@@ -303,11 +303,7 @@ def verify(db_path: Path) -> bool:
         conn.close()
 
 
-def rollback(db_path: Path, skip_backup: bool = False) -> bool:
-    if not db_path.exists():
-        print('[v624 rollback] DB 不存在: {0}'.format(db_path))
-        return False
-    conn = sqlite3.connect(str(db_path), timeout=10)
+def rollback_conn(conn) -> bool:
     try:
         if _index_exists(conn, CLASS_INDEX):
             conn.execute('DROP INDEX IF EXISTS {0}'.format(CLASS_INDEX))
@@ -320,6 +316,15 @@ def rollback(db_path: Path, skip_backup: bool = False) -> bool:
         conn.rollback()
         print('[v624 rollback] 失败: {0}'.format(exc))
         return False
+
+
+def rollback(db_path: Path, skip_backup: bool = False) -> bool:
+    if not db_path.exists():
+        print('[v624 rollback] DB 不存在: {0}'.format(db_path))
+        return False
+    conn = sqlite3.connect(str(db_path), timeout=10)
+    try:
+        return rollback_conn(conn)
     finally:
         conn.close()
 

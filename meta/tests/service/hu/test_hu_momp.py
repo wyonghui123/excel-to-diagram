@@ -8,14 +8,16 @@
   3. 权限码缺失时 verify 必须失败（否则路由守卫 every 判定会整页被拦）。
   4. downgrade 恢复 v211 的 object_list 形态。
 """
+# ALLOW_SQLITE_SYNTAX: 夹具经 new_compat_conn 翻译（AUTOINCREMENT→PG IDENTITY 等），双后端已验证。
+# ALLOW_RAW_SQL: 测试以兼容连接执行 menus/permissions DDL 与种子，验证 v213 迁移。
 import json
-import sqlite3
 from pathlib import Path
 
 import pytest
 import yaml
 
 from meta.migrations import v213__handling_unit_momp as v213
+from meta.tests import test_db_support as _tds
 
 REPO_ROOT = Path(__file__).resolve().parents[4]
 HU_SCHEMA = REPO_ROOT / 'meta' / 'schemas' / 'handling_unit.yaml'
@@ -69,51 +71,47 @@ V211_BO_BINDINGS = [
 ]
 
 
-def _make_db(path: Path, with_menu: bool = True) -> Path:
-    db = path / 'architecture.db'
-    conn = sqlite3.connect(str(db))
-    try:
-        conn.executescript(DDL)
-        for code in v213.NEW_PERMISSIONS:
-            conn.execute('INSERT INTO permissions (code) VALUES (?)', (code,))
-        if with_menu:
-            conn.execute(
-                'INSERT INTO menus (menu_code, menu_name, menu_path, page_type, '
-                'object_types, primary_object_type, bo_bindings, '
-                'required_permissions, parent_menu, icon, sort_order) '
-                "VALUES (?, ?, ?, 'object_list', ?, 'handling_unit', ?, ?, "
-                "'inventory', 'Box', 9)",
-                (v213.MENU_CODE, '包装容器', MENU_PATH,
-                 json.dumps(V211_OBJECT_TYPES), json.dumps(V211_BO_BINDINGS),
-                 json.dumps(v213.OLD_PERMISSIONS)),
-            )
-            conn.execute(
-                'INSERT INTO menu_permissions (menu_code, menu_name, menu_path, '
-                'required_permissions, parent_menu, icon, sort_order) '
-                "VALUES (?, '包装容器', ?, ?, 'inventory', 'Box', 9)",
-                (v213.MENU_CODE, MENU_PATH, json.dumps(v213.OLD_PERMISSIONS)),
-            )
-        conn.commit()
-    finally:
-        conn.close()
-    return db
+def _make_db(tmp_path, with_menu: bool = True):
+    conn = _tds.new_compat_conn('hu_momp.db', tmp_path=tmp_path)
+    conn.executescript(DDL)
+    for code in v213.NEW_PERMISSIONS:
+        conn.execute('INSERT INTO permissions (code) VALUES (?)', (code,))
+    if with_menu:
+        conn.execute(
+            'INSERT INTO menus (menu_code, menu_name, menu_path, page_type, '
+            'object_types, primary_object_type, bo_bindings, '
+            'required_permissions, parent_menu, icon, sort_order) '
+            "VALUES (?, ?, ?, 'object_list', ?, 'handling_unit', ?, ?, "
+            "'inventory', 'Box', 9)",
+            (v213.MENU_CODE, '包装容器', MENU_PATH,
+             json.dumps(V211_OBJECT_TYPES), json.dumps(V211_BO_BINDINGS),
+             json.dumps(v213.OLD_PERMISSIONS)),
+        )
+        conn.execute(
+            'INSERT INTO menu_permissions (menu_code, menu_name, menu_path, '
+            'required_permissions, parent_menu, icon, sort_order) '
+            "VALUES (?, '包装容器', ?, ?, 'inventory', 'Box', 9)",
+            (v213.MENU_CODE, MENU_PATH, json.dumps(v213.OLD_PERMISSIONS)),
+        )
+    conn.commit()
+    return conn
 
 
-def _read_menu(db: Path):
-    conn = sqlite3.connect(str(db))
-    try:
-        return conn.execute(
-            'SELECT page_type, object_types, bo_bindings, required_permissions, '
-            'auto_generated, menu_path, primary_object_type, parent_menu '
-            'FROM menus WHERE menu_code = ?', (v213.MENU_CODE,)
-        ).fetchone()
-    finally:
-        conn.close()
+def _read_menu(conn):
+    return conn.execute(
+        'SELECT page_type, object_types, bo_bindings, required_permissions, '
+        'auto_generated, menu_path, primary_object_type, parent_menu '
+        'FROM menus WHERE menu_code = ?', (v213.MENU_CODE,)
+    ).fetchone()
 
 
 @pytest.fixture()
 def db(tmp_path):
-    return _make_db(tmp_path)
+    conn = _make_db(tmp_path)
+    try:
+        yield conn
+    finally:
+        conn.close()
 
 
 # ---------------------------------------------------------------- YAML 契约
@@ -167,8 +165,8 @@ def test_hub_object_types_have_schemas():
 # ---------------------------------------------------------------- v213
 
 def test_migrate_to_momp_and_verify(db):
-    assert v213.migrate(db) is True
-    assert v213.verify(db) is True
+    assert v213.migrate_conn(db) is True
+    assert v213.verify_conn(db) is True
 
     page_type, ots, bo, perms, auto, path, pot, parent = _read_menu(db)
     assert page_type == 'multi_object_hub'
@@ -182,52 +180,47 @@ def test_migrate_to_momp_and_verify(db):
 
 
 def test_migrate_is_idempotent(db, capsys):
-    assert v213.migrate(db) is True
-    assert v213.migrate(db) is True
+    assert v213.migrate_conn(db) is True
+    assert v213.migrate_conn(db) is True
     output = capsys.readouterr().out
     assert '[SKIP]' in output
-    assert v213.verify(db) is True
+    assert v213.verify_conn(db) is True
 
 
 def test_menu_permissions_synced_to_eight_codes(db):
-    assert v213.migrate(db) is True
-    conn = sqlite3.connect(str(db))
-    try:
-        row = conn.execute(
-            'SELECT required_permissions, required_any_permission '
-            'FROM menu_permissions WHERE menu_code = ?', (v213.MENU_CODE,)
-        ).fetchone()
-    finally:
-        conn.close()
+    assert v213.migrate_conn(db) is True
+    row = db.execute(
+        'SELECT required_permissions, required_any_permission '
+        'FROM menu_permissions WHERE menu_code = ?', (v213.MENU_CODE,)
+    ).fetchone()
     assert json.loads(row[0]) == v213.NEW_PERMISSIONS
     assert row[1] == 0
 
 
 def test_menu_missing_is_skipped(tmp_path, capsys):
     db = _make_db(tmp_path, with_menu=False)
-    assert v213.migrate(db) is True
-    assert '[MISS]' in capsys.readouterr().out
-    assert v213.verify(db) is False
+    try:
+        assert v213.migrate_conn(db) is True
+        assert '[MISS]' in capsys.readouterr().out
+        assert v213.verify_conn(db) is False
+    finally:
+        db.close()
 
 
 def test_verify_rejects_missing_permission_code(db):
     """权限码在 permissions 表缺失时必须 FAIL：路由守卫是 every 判定。"""
-    assert v213.migrate(db) is True
-    conn = sqlite3.connect(str(db))
-    try:
-        conn.execute(
-            'DELETE FROM permissions WHERE code = ?',
-            ('hu_transaction:hu_transaction_list',),
-        )
-        conn.commit()
-    finally:
-        conn.close()
-    assert v213.verify(db) is False
+    assert v213.migrate_conn(db) is True
+    db.execute(
+        'DELETE FROM permissions WHERE code = ?',
+        ('hu_transaction:hu_transaction_list',),
+    )
+    db.commit()
+    assert v213.verify_conn(db) is False
 
 
 def test_downgrade_restores_object_list(db):
-    assert v213.migrate(db) is True
-    assert v213.downgrade(db) is True
+    assert v213.migrate_conn(db) is True
+    assert v213.downgrade_conn(db) is True
 
     page_type, ots, bo, perms, auto, path, pot, parent = _read_menu(db)
     assert page_type == 'object_list'
@@ -237,34 +230,10 @@ def test_downgrade_restores_object_list(db):
     assert path == MENU_PATH
     assert pot == 'handling_unit'
     assert parent == 'inventory'
-    assert v213.verify(db) is False
+    assert v213.verify_conn(db) is False
 
-    conn = sqlite3.connect(str(db))
-    try:
-        row = conn.execute(
-            'SELECT required_permissions FROM menu_permissions '
-            'WHERE menu_code = ?', (v213.MENU_CODE,)
-        ).fetchone()
-    finally:
-        conn.close()
+    row = db.execute(
+        'SELECT required_permissions FROM menu_permissions '
+        'WHERE menu_code = ?', (v213.MENU_CODE,)
+    ).fetchone()
     assert json.loads(row[0]) == v213.OLD_PERMISSIONS
-
-# --- P2 PG 兼容（批 69）: 会话级种子克隆 PG 数据源 + 默认租户上下文 ---
-import pytest as _p2_pytest
-
-
-@_p2_pytest.fixture(scope='session', autouse=True)
-def _p2_bind_pg_seed_session(request, tmp_path_factory):
-    from meta.core import db_backends as _p2_db
-    if _p2_db.resolve_test_backend() != _p2_db.BACKEND_PG:
-        yield
-        return
-    from meta.tests import test_db_support as _p2_tds
-    seed = request.getfixturevalue('platform_migrated_seed')
-    _p2_tds.bind_session_env(seed, tmp_path_factory.mktemp('seed'))
-    from meta.core.tenant_context import tenant_scope
-    try:
-        with tenant_scope(1):
-            yield
-    finally:
-        _p2_tds.release_session_env()

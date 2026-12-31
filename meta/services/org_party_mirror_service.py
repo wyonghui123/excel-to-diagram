@@ -117,8 +117,8 @@ class OrgPartyMirrorService:
         return all(self._table_exists(t) for t in ('orgs', 'org_functions', 'parties'))
 
     def _function_codes(self, org_id: int) -> List[str]:
-        cursor = self._scoped_execute(
-            'org_functions',
+        # org_functions 是租户豁免表（无 tenant_id 列），不可走租户作用域助手。
+        cursor = self.ds.execute(
             "SELECT function_type FROM org_functions WHERE org_id = ?",
             (org_id,),
         )
