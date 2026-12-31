@@ -170,75 +170,74 @@ def migrate(db_path, skip_backup=False) -> bool:
         conn.close()
 
 
+def verify_conn(conn) -> bool:
+    if not _has_table(conn, MENU_TABLE):
+        print('[v546 verify] [SKIP] %s 不存在（快照库走 schema 建表）' % MENU_TABLE)
+        return True
+    problems: List[str] = []
+    for row in MENUS:
+        menu = conn.execute(
+            'SELECT parent_menu, is_active, show_in_sidebar FROM menus '
+            'WHERE menu_code=?', (row['menu_code'],)).fetchone()
+        if not menu:
+            problems.append('缺菜单: %s' % row['menu_code'])
+            continue
+        if menu[0] != GROUP_CODE:
+            problems.append('%s 父菜单应为 %s，实为 %s'
+                            % (row['menu_code'], GROUP_CODE, menu[0]))
+        if not menu[1]:
+            problems.append('%s 未启用' % row['menu_code'])
+        perm = conn.execute(
+            'SELECT required_permissions FROM %s WHERE menu_code=? AND is_active=1'
+            % MENU_PERMISSION_TABLE, (row['menu_code'],)).fetchone()
+        if not perm:
+            problems.append('缺菜单权限: %s' % row['menu_code'])
+        elif not json.loads(perm[0] or '[]'):
+            problems.append('%s 未绑定权限' % row['menu_code'])
+
+    if _has_table(conn, MENU_PERMISSION_TABLE):
+        orphans = [row[0] for row in conn.execute(
+            'SELECT menu_code FROM %s WHERE menu_code NOT IN '
+            '(SELECT menu_code FROM menus)' % MENU_PERMISSION_TABLE)]
+        if orphans:
+            problems.append('孤儿菜单权限: %s' % ', '.join(orphans))
+
+    if _has_table(conn, PERMISSION_TABLE):
+        codes = {row[0] for row in conn.execute(
+            'SELECT code FROM %s' % PERMISSION_TABLE)}
+        missing = [code for code, _name in PERMISSION_CODES if code not in codes]
+        if missing:
+            problems.append('缺权限码: %s' % ', '.join(missing))
+
+    placeholders = ', '.join('?' for _ in CONFIG_OBJECTS)
+    auto = [row[0] for row in conn.execute(
+        'SELECT menu_code FROM menus WHERE primary_object_type IN (%s) '
+        'AND menu_code NOT IN (?, ?)' % placeholders,
+        CONFIG_OBJECTS + (WORKBENCH, ENROLLMENT_MENU))]
+    if auto:
+        problems.append('配置对象出现菜单行: %s' % ', '.join(auto))
+
+    if problems:
+        print('[v546 verify] 失败:')
+        for item in problems:
+            print('  ! %s' % item)
+        return False
+    print('[v546 verify] 通过')
+    return True
+
+
 def verify(db_path) -> bool:
     path = Path(db_path)
     if not path.exists():
         return False
     conn = sqlite3.connect(str(path), timeout=60)
     try:
-        if not _has_table(conn, MENU_TABLE):
-            print('[v546 verify] [SKIP] %s 不存在（快照库走 schema 建表）' % MENU_TABLE)
-            return True
-        problems: List[str] = []
-        for row in MENUS:
-            menu = conn.execute(
-                'SELECT parent_menu, is_active, show_in_sidebar FROM menus '
-                'WHERE menu_code=?', (row['menu_code'],)).fetchone()
-            if not menu:
-                problems.append('缺菜单: %s' % row['menu_code'])
-                continue
-            if menu[0] != GROUP_CODE:
-                problems.append('%s 父菜单应为 %s，实为 %s'
-                                % (row['menu_code'], GROUP_CODE, menu[0]))
-            if not menu[1]:
-                problems.append('%s 未启用' % row['menu_code'])
-            perm = conn.execute(
-                'SELECT required_permissions FROM %s WHERE menu_code=? AND is_active=1'
-                % MENU_PERMISSION_TABLE, (row['menu_code'],)).fetchone()
-            if not perm:
-                problems.append('缺菜单权限: %s' % row['menu_code'])
-            elif not json.loads(perm[0] or '[]'):
-                problems.append('%s 未绑定权限' % row['menu_code'])
-
-        if _has_table(conn, MENU_PERMISSION_TABLE):
-            orphans = [row[0] for row in conn.execute(
-                'SELECT menu_code FROM %s WHERE menu_code NOT IN '
-                '(SELECT menu_code FROM menus)' % MENU_PERMISSION_TABLE)]
-            if orphans:
-                problems.append('孤儿菜单权限: %s' % ', '.join(orphans))
-
-        if _has_table(conn, PERMISSION_TABLE):
-            codes = {row[0] for row in conn.execute(
-                'SELECT code FROM %s' % PERMISSION_TABLE)}
-            missing = [code for code, _name in PERMISSION_CODES if code not in codes]
-            if missing:
-                problems.append('缺权限码: %s' % ', '.join(missing))
-
-        placeholders = ', '.join('?' for _ in CONFIG_OBJECTS)
-        auto = [row[0] for row in conn.execute(
-            'SELECT menu_code FROM menus WHERE primary_object_type IN (%s) '
-            'AND menu_code NOT IN (?, ?)' % placeholders,
-            CONFIG_OBJECTS + (WORKBENCH, ENROLLMENT_MENU))]
-        if auto:
-            problems.append('配置对象出现菜单行: %s' % ', '.join(auto))
-
-        if problems:
-            print('[v546 verify] 失败:')
-            for item in problems:
-                print('  ! %s' % item)
-            return False
-        print('[v546 verify] 通过')
-        return True
+        return verify_conn(conn)
     finally:
         conn.close()
 
 
-def rollback(db_path) -> bool:
-    path = Path(db_path)
-    if not path.exists():
-        print('[v546 rollback] DB 不存在: %s' % path)
-        return False
-    conn = sqlite3.connect(str(path), timeout=60)
+def rollback_conn(conn) -> bool:
     try:
         print('[v546 rollback] 撤销福利菜单与权限码')
         conn.execute('BEGIN IMMEDIATE')
@@ -257,5 +256,15 @@ def rollback(db_path) -> bool:
     except Exception:
         conn.rollback()
         raise
+
+
+def rollback(db_path) -> bool:
+    path = Path(db_path)
+    if not path.exists():
+        print('[v546 rollback] DB 不存在: %s' % path)
+        return False
+    conn = sqlite3.connect(str(path), timeout=60)
+    try:
+        return rollback_conn(conn)
     finally:
         conn.close()

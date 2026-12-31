@@ -1,5 +1,6 @@
 # -*- coding: utf-8 -*-
-# ALLOW_RAW_SQL: 迁移测试在 tmp_path 临时库手写枚举 / 权限表结构。
+# ALLOW_SQLITE_SYNTAX: 迁移测试夹具经 new_compat_conn 翻译（AUTOINCREMENT / PRAGMA / sqlite_master 由兼容层改写），双后端已验证。
+# ALLOW_RAW_SQL: 迁移测试在临时库手写枚举 / 权限表结构。
 """[T1] v548 薪资结果承接 + 工资条迁移：三表 / 索引 / 2 个状态枚举 / 4 个动作权限码
 / 幂等 / 回滚 / YAML 一致。
 
@@ -15,9 +16,11 @@
 import pathlib
 import sqlite3
 
+import pytest
 import yaml
 
 from meta.migrations import v548__hcm_payroll_result_payslip as v548
+from meta.tests import test_db_support as _tds
 
 SCHEMA_DIR = pathlib.Path(__file__).resolve().parents[2] / 'schemas'
 
@@ -37,40 +40,39 @@ ENUM_FIELDS = {
 }
 
 
-def _make_db(tmp_path, with_seed_tables=True):
-    db_path = tmp_path / 'meta.db'
-    conn = sqlite3.connect(str(db_path))
-    try:
-        conn.execute('CREATE TABLE _anchor (id INTEGER PRIMARY KEY)')
-        if with_seed_tables:
-            conn.execute(
-                'CREATE TABLE enum_types (id TEXT PRIMARY KEY, name TEXT, '
-                'category TEXT, mutability TEXT, dimension_schema TEXT, '
-                'description TEXT, created_at TEXT)')
-            conn.execute(
-                'CREATE TABLE enum_values (enum_type_id TEXT, code TEXT, name TEXT, '
-                'name_en TEXT, sort_order INTEGER, is_active INTEGER, '
-                'is_system INTEGER, created_at TEXT)')
-            conn.execute(
-                'CREATE TABLE permissions (id INTEGER PRIMARY KEY AUTOINCREMENT, '
-                'code VARCHAR(200) UNIQUE NOT NULL, name VARCHAR(200) NOT NULL, '
-                'resource_type VARCHAR(200), action VARCHAR(200), description TEXT)')
-        conn.commit()
-    finally:
-        conn.close()
-    return db_path
+def _make_conn(tmp_path, with_seed_tables=True):
+    conn = _tds.new_compat_conn('meta.db', tmp_path=tmp_path)
+    conn.execute('CREATE TABLE _anchor (id INTEGER PRIMARY KEY)')
+    if with_seed_tables:
+        conn.execute(
+            'CREATE TABLE enum_types (id TEXT PRIMARY KEY, name TEXT, '
+            'category TEXT, mutability TEXT, dimension_schema TEXT, '
+            'description TEXT, created_at TEXT)')
+        conn.execute(
+            'CREATE TABLE enum_values (enum_type_id TEXT, code TEXT, name TEXT, '
+            'name_en TEXT, sort_order INTEGER, is_active INTEGER, '
+            'is_system INTEGER, created_at TEXT)')
+        conn.execute(
+            'CREATE TABLE permissions (id INTEGER PRIMARY KEY AUTOINCREMENT, '
+            'code VARCHAR(200) UNIQUE NOT NULL, name VARCHAR(200) NOT NULL, '
+            'resource_type VARCHAR(200), action VARCHAR(200), description TEXT)')
+    conn.commit()
+    return conn
 
 
-def _q(db_path, sql, params=()):
-    conn = sqlite3.connect(str(db_path))
-    try:
-        return conn.execute(sql, params).fetchall()
-    finally:
-        conn.close()
+@pytest.fixture
+def conn(tmp_path):
+    c = _make_conn(tmp_path)
+    yield c
+    c.close()
 
 
-def _has_table(db_path, table):
-    return bool(_q(db_path,
+def _q(conn, sql, params=()):
+    return conn.execute(sql, params).fetchall()
+
+
+def _has_table(conn, table):
+    return bool(_q(conn,
                    "SELECT 1 FROM sqlite_master WHERE type='table' AND name=?",
                    (table,)))
 
@@ -85,9 +87,8 @@ def _enum_codes(field):
     return [v if isinstance(v, str) else v.get('value') for v in values]
 
 
-def test_三表与索引落地(tmp_path):
-    db_path = _make_db(tmp_path)
-    assert v548.migrate(str(db_path)) is True
+def test_三表与索引落地(conn):
+    assert v548.migrate_conn(conn) is True
 
     for table, columns, indexes in (
             (v548.TABLE_BATCH, v548.REQUIRED_COLUMNS[v548.TABLE_BATCH],
@@ -96,88 +97,80 @@ def test_三表与索引落地(tmp_path):
              v548.REQUIRED_INDEXES[v548.TABLE_PAYSLIP]),
             (v548.TABLE_LINE, v548.REQUIRED_COLUMNS[v548.TABLE_LINE],
              v548.REQUIRED_INDEXES[v548.TABLE_LINE])):
-        assert _has_table(db_path, table)
-        actual_columns = {row[1] for row in _q(db_path, 'PRAGMA table_info("%s")' % table)}
+        assert _has_table(conn, table)
+        actual_columns = {row[1] for row in _q(conn, 'PRAGMA table_info("%s")' % table)}
         for name in columns:
             assert name in actual_columns, '%s.%s' % (table, name)
-        actual_indexes = {row[1] for row in _q(db_path, 'PRAGMA index_list("%s")' % table)}
+        actual_indexes = {row[1] for row in _q(conn, 'PRAGMA index_list("%s")' % table)}
         for name in indexes:
             assert name in actual_indexes, '%s.%s' % (table, name)
 
-    assert v548.verify(str(db_path)) is True
+    assert v548.verify_conn(conn) is True
 
 
-def test_批次唯一键按租户(tmp_path):
-    db_path = _make_db(tmp_path)
-    v548.migrate(str(db_path))
+def test_批次唯一键按租户(conn):
+    v548.migrate_conn(conn)
     insert = (
         'INSERT INTO payroll_result_batches (code, payroll_period_id, source_system, '
         'source_batch_no, currency_id, imported_at, tenant_id) '
         'VALUES (?, 1, ?, ?, 1, ?, ?)')
-    conn = sqlite3.connect(str(db_path))
+    conn.execute(insert, ('PRB-001', 'GENERIC_CSV', 'EXT-1', '2026-12-13', 1))
+    # 同编码不同租户：允许
+    conn.execute(insert, ('PRB-001', 'GENERIC_CSV', 'EXT-2', '2026-12-13', 2))
+    conn.commit()
+    duplicated = True
     try:
-        conn.execute(insert, ('PRB-001', 'GENERIC_CSV', 'EXT-1', '2026-12-13', 1))
-        # 同编码不同租户：允许
-        conn.execute(insert, ('PRB-001', 'GENERIC_CSV', 'EXT-2', '2026-12-13', 2))
+        conn.execute(insert, ('PRB-001', 'SAP_HCM', 'EXT-3', '2026-12-13', 1))
         conn.commit()
-        duplicated = True
-        try:
-            conn.execute(insert, ('PRB-001', 'SAP_HCM', 'EXT-3', '2026-12-13', 1))
-            conn.commit()
-        except sqlite3.IntegrityError:
-            duplicated = False
-        assert duplicated is False
+    except sqlite3.IntegrityError:
+        conn.rollback()
+        duplicated = False
+    assert duplicated is False
 
-        # 同租户同 (source_system, source_batch_no)：拒绝
-        conn.execute(insert, ('PRB-010', 'SAP_HCM', 'EXT-9', '2026-12-13', 1))
+    # 同租户同 (source_system, source_batch_no)：拒绝
+    conn.execute(insert, ('PRB-010', 'SAP_HCM', 'EXT-9', '2026-12-13', 1))
+    conn.commit()
+    duplicated_source = True
+    try:
+        conn.execute(insert, ('PRB-011', 'SAP_HCM', 'EXT-9', '2026-12-13', 1))
         conn.commit()
-        duplicated_source = True
-        try:
-            conn.execute(insert, ('PRB-011', 'SAP_HCM', 'EXT-9', '2026-12-13', 1))
-            conn.commit()
-        except sqlite3.IntegrityError:
-            duplicated_source = False
-        assert duplicated_source is False
-    finally:
-        conn.close()
+    except sqlite3.IntegrityError:
+        conn.rollback()
+        duplicated_source = False
+    assert duplicated_source is False
 
 
-def test_工资条按批次员工唯一(tmp_path):
-    db_path = _make_db(tmp_path)
-    v548.migrate(str(db_path))
+def test_工资条按批次员工唯一(conn):
+    v548.migrate_conn(conn)
     insert = (
         'INSERT INTO payslips (batch_id, employee_id, period_code, period_start, '
         'period_end, currency, published_at, tenant_id) '
         'VALUES (1, ?, ?, ?, ?, ?, ?, 1)')
-    conn = sqlite3.connect(str(db_path))
+    conn.execute(insert, (100, '2026-12', '2026-12-01', '2026-12-31',
+                         'CNY', '2026-12-13'))
+    conn.commit()
+    duplicated = True
     try:
         conn.execute(insert, (100, '2026-12', '2026-12-01', '2026-12-31',
                              'CNY', '2026-12-13'))
         conn.commit()
-        duplicated = True
-        try:
-            conn.execute(insert, (100, '2026-12', '2026-12-01', '2026-12-31',
-                                 'CNY', '2026-12-13'))
-            conn.commit()
-        except sqlite3.IntegrityError:
-            duplicated = False
-        assert duplicated is False
-    finally:
-        conn.close()
+    except sqlite3.IntegrityError:
+        conn.rollback()
+        duplicated = False
+    assert duplicated is False
 
 
-def test_状态枚举播种(tmp_path):
-    db_path = _make_db(tmp_path)
-    v548.migrate(str(db_path))
+def test_状态枚举播种(conn):
+    v548.migrate_conn(conn)
 
-    batch_status = dict(_q(db_path,
+    batch_status = dict(_q(conn,
                            'SELECT code, sort_order FROM enum_values '
                            'WHERE enum_type_id=? ORDER BY sort_order',
                            ('payroll_result_status',)))
     assert set(batch_status) == {'IMPORTED', 'RECONCILED', 'PUBLISHED', 'REVOKED'}
     assert sorted(batch_status.values()) == [1, 2, 3, 4]
 
-    payslip_status = dict(_q(db_path,
+    payslip_status = dict(_q(conn,
                              'SELECT code, sort_order FROM enum_values '
                              'WHERE enum_type_id=? ORDER BY sort_order',
                              ('payslip_status',)))
@@ -185,14 +178,13 @@ def test_状态枚举播种(tmp_path):
     assert sorted(payslip_status.values()) == [1, 2]
 
     for enum_type_id, _name, _values in v548.NEW_ENUMS:
-        assert _q(db_path, 'SELECT category FROM enum_types WHERE id=?',
+        assert _q(conn, 'SELECT category FROM enum_types WHERE id=?',
                   (enum_type_id,))[0][0] == 'business'
 
 
-def test_动作权限码播种(tmp_path):
-    db_path = _make_db(tmp_path)
-    v548.migrate(str(db_path))
-    rows = dict(_q(db_path,
+def test_动作权限码播种(conn):
+    v548.migrate_conn(conn)
+    rows = dict(_q(conn,
                    'SELECT code, action FROM permissions '
                    'WHERE resource_type=? ORDER BY code',
                    ('payroll_result_batch',)))
@@ -204,35 +196,37 @@ def test_动作权限码播种(tmp_path):
     assert rows['payroll_result_batch:revoke'] == 'revoke'
 
 
-def test_重复执行幂等(tmp_path):
-    db_path = _make_db(tmp_path)
-    v548.migrate(str(db_path))
-    before = _q(db_path, 'SELECT COUNT(*) FROM permissions')[0][0]
-    v548.migrate(str(db_path))
-    assert _q(db_path, 'SELECT COUNT(*) FROM permissions')[0][0] == before == 4
-    assert len(_q(db_path, 'SELECT code FROM enum_values WHERE enum_type_id=?',
+def test_重复执行幂等(conn):
+    v548.migrate_conn(conn)
+    before = _q(conn, 'SELECT COUNT(*) FROM permissions')[0][0]
+    v548.migrate_conn(conn)
+    assert _q(conn, 'SELECT COUNT(*) FROM permissions')[0][0] == before == 4
+    assert len(_q(conn, 'SELECT code FROM enum_values WHERE enum_type_id=?',
                   ('payroll_result_status',))) == 4
-    assert len(_q(db_path, 'SELECT code FROM enum_values WHERE enum_type_id=?',
+    assert len(_q(conn, 'SELECT code FROM enum_values WHERE enum_type_id=?',
                   ('payslip_status',))) == 2
 
 
-def test_回滚删除三表与枚举权限(tmp_path):
-    db_path = _make_db(tmp_path)
-    v548.migrate(str(db_path))
-    assert v548.rollback(str(db_path)) is True
+def test_回滚删除三表与枚举权限(conn):
+    v548.migrate_conn(conn)
+    assert v548.rollback_conn(conn) is True
+    conn.commit()
     for table in (v548.TABLE_LINE, v548.TABLE_PAYSLIP, v548.TABLE_BATCH):
-        assert not _has_table(db_path, table)
+        assert not _has_table(conn, table)
     for enum_type_id, _name, _values in v548.NEW_ENUMS:
-        assert not _q(db_path, 'SELECT 1 FROM enum_types WHERE id=?', (enum_type_id,))
-        assert not _q(db_path, 'SELECT 1 FROM enum_values WHERE enum_type_id=?',
+        assert not _q(conn, 'SELECT 1 FROM enum_types WHERE id=?', (enum_type_id,))
+        assert not _q(conn, 'SELECT 1 FROM enum_values WHERE enum_type_id=?',
                       (enum_type_id,))
     for code, _name in v548.PERMISSION_SEED:
-        assert not _q(db_path, 'SELECT 1 FROM permissions WHERE code=?', (code,))
+        assert not _q(conn, 'SELECT 1 FROM permissions WHERE code=?', (code,))
 
 
 def test_快照建表时_verify_跳过(tmp_path):
-    db_path = _make_db(tmp_path, with_seed_tables=False)
-    assert v548.verify(str(db_path)) is True
+    conn = _make_conn(tmp_path, with_seed_tables=False)
+    try:
+        assert v548.verify_conn(conn) is True
+    finally:
+        conn.close()
 
 
 def test_YAML枚举声明与迁移一致():

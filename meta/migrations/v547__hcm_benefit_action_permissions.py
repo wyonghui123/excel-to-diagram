@@ -65,35 +65,34 @@ def migrate(db_path, skip_backup=False) -> bool:
         conn.close()
 
 
+def verify_conn(conn) -> bool:
+    if not _has_table(conn, PERMISSION_TABLE):
+        print('[v547 verify] [SKIP] %s 不存在（快照库走 schema 建表）'
+              % PERMISSION_TABLE)
+        return True
+    codes = {row[0] for row in conn.execute(
+        'SELECT code FROM %s' % PERMISSION_TABLE)}
+    missing: List[str] = [code for code, _name in PERMISSION_CODES
+                          if code not in codes]
+    if missing:
+        print('[v547 verify] 失败: 缺权限码 %s' % ', '.join(missing))
+        return False
+    print('[v547 verify] 通过')
+    return True
+
+
 def verify(db_path) -> bool:
     path = Path(db_path)
     if not path.exists():
         return False
     conn = sqlite3.connect(str(path), timeout=60)
     try:
-        if not _has_table(conn, PERMISSION_TABLE):
-            print('[v547 verify] [SKIP] %s 不存在（快照库走 schema 建表）'
-                  % PERMISSION_TABLE)
-            return True
-        codes = {row[0] for row in conn.execute(
-            'SELECT code FROM %s' % PERMISSION_TABLE)}
-        missing: List[str] = [code for code, _name in PERMISSION_CODES
-                              if code not in codes]
-        if missing:
-            print('[v547 verify] 失败: 缺权限码 %s' % ', '.join(missing))
-            return False
-        print('[v547 verify] 通过')
-        return True
+        return verify_conn(conn)
     finally:
         conn.close()
 
 
-def rollback(db_path) -> bool:
-    path = Path(db_path)
-    if not path.exists():
-        print('[v547 rollback] DB 不存在: %s' % path)
-        return False
-    conn = sqlite3.connect(str(path), timeout=60)
+def rollback_conn(conn) -> bool:
     try:
         print('[v547 rollback] 撤销福利动作权限码')
         conn.execute('BEGIN IMMEDIATE')
@@ -107,5 +106,15 @@ def rollback(db_path) -> bool:
     except Exception:
         conn.rollback()
         raise
+
+
+def rollback(db_path) -> bool:
+    path = Path(db_path)
+    if not path.exists():
+        print('[v547 rollback] DB 不存在: %s' % path)
+        return False
+    conn = sqlite3.connect(str(path), timeout=60)
+    try:
+        return rollback_conn(conn)
     finally:
         conn.close()

@@ -351,6 +351,52 @@ def migrate(db_path, skip_backup=False):
         conn.close()
 
 
+def verify_conn(conn):
+    if not any(_has_table(conn, t)
+               for t in (TABLE_BATCH, TABLE_PAYSLIP, TABLE_LINE)):
+        print('[v548 verify] [SKIP] 三张表均不存在（新库走快照建表）')
+        return True
+
+    problems = []
+    for table in (TABLE_BATCH, TABLE_PAYSLIP, TABLE_LINE):
+        if not _has_table(conn, table):
+            problems.append('缺表: %s' % table)
+            continue
+        columns = set(_column_names(conn, table))
+        missing = [c for c in REQUIRED_COLUMNS[table] if c not in columns]
+        if missing:
+            problems.append('%s 缺列: %s' % (table, ', '.join(missing)))
+        indexes = set(_index_names(conn, table))
+        miss_idx = [i for i in REQUIRED_INDEXES[table] if i not in indexes]
+        if miss_idx:
+            problems.append('%s 缺索引: %s' % (table, ', '.join(miss_idx)))
+
+    if _has_table(conn, ENUM_VALUE_TABLE):
+        for enum_type_id, _name, values in NEW_ENUMS:
+            if not conn.execute('SELECT 1 FROM %s WHERE id=?' % ENUM_TYPE_TABLE,
+                                (enum_type_id,)).fetchone():
+                problems.append('缺枚举类型: %s' % enum_type_id)
+                continue
+            codes = {row[0] for row in conn.execute(
+                'SELECT code FROM %s WHERE enum_type_id=?' % ENUM_VALUE_TABLE,
+                (enum_type_id,)).fetchall()}
+            miss = [v[0] for v in values if v[0] not in codes]
+            if miss:
+                problems.append('枚举 %s 缺值: %s' % (enum_type_id, ', '.join(miss)))
+
+    if _has_table(conn, PERMISSION_TABLE):
+        for code, _name in PERMISSION_SEED:
+            if not conn.execute('SELECT 1 FROM %s WHERE code=?' % PERMISSION_TABLE,
+                                (code,)).fetchone():
+                problems.append('缺权限: %s' % code)
+
+    if problems:
+        print('[v548 verify] FAIL:\n  - ' + '\n  - '.join(problems))
+        return False
+    print('[v548 verify] OK')
+    return True
+
+
 def verify(db_path):
     path = Path(db_path)
     if not path.exists():
@@ -358,59 +404,12 @@ def verify(db_path):
         return False
     conn = sqlite3.connect(str(path), timeout=60)
     try:
-        if not any(_has_table(conn, t)
-                   for t in (TABLE_BATCH, TABLE_PAYSLIP, TABLE_LINE)):
-            print('[v548 verify] [SKIP] 三张表均不存在（新库走快照建表）')
-            return True
-
-        problems = []
-        for table in (TABLE_BATCH, TABLE_PAYSLIP, TABLE_LINE):
-            if not _has_table(conn, table):
-                problems.append('缺表: %s' % table)
-                continue
-            columns = set(_column_names(conn, table))
-            missing = [c for c in REQUIRED_COLUMNS[table] if c not in columns]
-            if missing:
-                problems.append('%s 缺列: %s' % (table, ', '.join(missing)))
-            indexes = set(_index_names(conn, table))
-            miss_idx = [i for i in REQUIRED_INDEXES[table] if i not in indexes]
-            if miss_idx:
-                problems.append('%s 缺索引: %s' % (table, ', '.join(miss_idx)))
-
-        if _has_table(conn, ENUM_VALUE_TABLE):
-            for enum_type_id, _name, values in NEW_ENUMS:
-                if not conn.execute('SELECT 1 FROM %s WHERE id=?' % ENUM_TYPE_TABLE,
-                                    (enum_type_id,)).fetchone():
-                    problems.append('缺枚举类型: %s' % enum_type_id)
-                    continue
-                codes = {row[0] for row in conn.execute(
-                    'SELECT code FROM %s WHERE enum_type_id=?' % ENUM_VALUE_TABLE,
-                    (enum_type_id,)).fetchall()}
-                miss = [v[0] for v in values if v[0] not in codes]
-                if miss:
-                    problems.append('枚举 %s 缺值: %s' % (enum_type_id, ', '.join(miss)))
-
-        if _has_table(conn, PERMISSION_TABLE):
-            for code, _name in PERMISSION_SEED:
-                if not conn.execute('SELECT 1 FROM %s WHERE code=?' % PERMISSION_TABLE,
-                                    (code,)).fetchone():
-                    problems.append('缺权限: %s' % code)
-
-        if problems:
-            print('[v548 verify] FAIL:\n  - ' + '\n  - '.join(problems))
-            return False
-        print('[v548 verify] OK')
-        return True
+        return verify_conn(conn)
     finally:
         conn.close()
 
 
-def rollback(db_path, skip_backup=False):
-    path = Path(db_path)
-    if not path.exists():
-        print('[v548 rollback] DB 不存在: %s' % path)
-        return False
-    conn = sqlite3.connect(str(path), timeout=60)
+def rollback_conn(conn):
     try:
         conn.execute('BEGIN IMMEDIATE')
         # 子表先删：lines 真外键引用 payslips，payslips 引用 batches
@@ -447,5 +446,15 @@ def rollback(db_path, skip_backup=False):
     except Exception:
         conn.rollback()
         raise
+
+
+def rollback(db_path, skip_backup=False):
+    path = Path(db_path)
+    if not path.exists():
+        print('[v548 rollback] DB 不存在: %s' % path)
+        return False
+    conn = sqlite3.connect(str(path), timeout=60)
+    try:
+        return rollback_conn(conn)
     finally:
         conn.close()

@@ -219,66 +219,65 @@ def migrate(db_path, skip_backup=False):
         conn.close()
 
 
+def verify_conn(conn):
+    if not _has_table(conn, TABLE):
+        print('[v537 verify] [SKIP] %s 不存在（快照库走 schema 建表）' % TABLE)
+        return True
+    problems = []
+    columns = set(_column_names(conn, TABLE))
+    missing = [c for c in REQUIRED_COLUMNS if c not in columns]
+    if missing:
+        problems.append('缺列: %s' % ', '.join(missing))
+    indexes = set(_index_names(conn, TABLE))
+    miss_idx = [i for i in REQUIRED_INDEXES if i not in indexes]
+    if miss_idx:
+        problems.append('缺索引: %s' % ', '.join(miss_idx))
+
+    for enum_type_id, _, values in NEW_ENUMS:
+        if not _has_table(conn, ENUM_TYPE_TABLE):
+            break
+        if not conn.execute('SELECT 1 FROM %s WHERE id=?' % ENUM_TYPE_TABLE,
+                            (enum_type_id,)).fetchone():
+            problems.append('缺枚举类型: %s' % enum_type_id)
+            continue
+        codes = {row[0] for row in conn.execute(
+            'SELECT code FROM %s WHERE enum_type_id=?' % ENUM_VALUE_TABLE,
+            (enum_type_id,)).fetchall()}
+        miss = [v[0] for v in values if v[0] not in codes]
+        if miss:
+            problems.append('枚举 %s 缺值: %s' % (enum_type_id, ', '.join(miss)))
+
+    rows = conn.execute(
+        'SELECT source_item_code, calc_type FROM %s WHERE tenant_id=?' % TABLE,
+        (TENANT_ID,)).fetchall()
+    existing = {row[0]: row[1] for row in rows}
+    miss_seed = [s[0] for s in SEEDS if s[0] not in existing]
+    if miss_seed:
+        problems.append('缺种子: %s' % ', '.join(miss_seed))
+    mismatch = [s[0] for s in SEEDS
+                if existing.get(s[0]) and existing[s[0]] != s[4]]
+    if mismatch:
+        problems.append('种子 calc_type 漂移: %s' % ', '.join(mismatch))
+
+    if problems:
+        print('[v537 verify] FAIL: ' + '；'.join(problems))
+        return False
+    print('[v537 verify] OK: %s 列 / 索引 / 枚举 / 13 条种子' % TABLE)
+    return True
+
+
 def verify(db_path):
     path = Path(db_path)
     if not path.exists():
         return False
     conn = sqlite3.connect(str(path), timeout=60)
     try:
-        if not _has_table(conn, TABLE):
-            print('[v537 verify] [SKIP] %s 不存在（快照库走 schema 建表）' % TABLE)
-            return True
-        problems = []
-        columns = set(_column_names(conn, TABLE))
-        missing = [c for c in REQUIRED_COLUMNS if c not in columns]
-        if missing:
-            problems.append('缺列: %s' % ', '.join(missing))
-        indexes = set(_index_names(conn, TABLE))
-        miss_idx = [i for i in REQUIRED_INDEXES if i not in indexes]
-        if miss_idx:
-            problems.append('缺索引: %s' % ', '.join(miss_idx))
-
-        for enum_type_id, _, values in NEW_ENUMS:
-            if not _has_table(conn, ENUM_TYPE_TABLE):
-                break
-            if not conn.execute('SELECT 1 FROM %s WHERE id=?' % ENUM_TYPE_TABLE,
-                                (enum_type_id,)).fetchone():
-                problems.append('缺枚举类型: %s' % enum_type_id)
-                continue
-            codes = {row[0] for row in conn.execute(
-                'SELECT code FROM %s WHERE enum_type_id=?' % ENUM_VALUE_TABLE,
-                (enum_type_id,)).fetchall()}
-            miss = [v[0] for v in values if v[0] not in codes]
-            if miss:
-                problems.append('枚举 %s 缺值: %s' % (enum_type_id, ', '.join(miss)))
-
-        rows = conn.execute(
-            'SELECT source_item_code, calc_type FROM %s WHERE tenant_id=?' % TABLE,
-            (TENANT_ID,)).fetchall()
-        existing = {row[0]: row[1] for row in rows}
-        miss_seed = [s[0] for s in SEEDS if s[0] not in existing]
-        if miss_seed:
-            problems.append('缺种子: %s' % ', '.join(miss_seed))
-        mismatch = [s[0] for s in SEEDS
-                    if existing.get(s[0]) and existing[s[0]] != s[4]]
-        if mismatch:
-            problems.append('种子 calc_type 漂移: %s' % ', '.join(mismatch))
-
-        if problems:
-            print('[v537 verify] FAIL: ' + '；'.join(problems))
-            return False
-        print('[v537 verify] OK: %s 列 / 索引 / 枚举 / 13 条种子' % TABLE)
-        return True
+        return verify_conn(conn)
     finally:
         conn.close()
 
 
-def rollback(db_path):
-    path = Path(db_path)
-    if not path.exists():
-        print('[v537 rollback] DB 不存在: %s' % path)
-        return False
-    conn = sqlite3.connect(str(path), timeout=60)
+def rollback_conn(conn):
     try:
         conn.execute('BEGIN IMMEDIATE')
         if _has_table(conn, TABLE):
@@ -298,6 +297,16 @@ def rollback(db_path):
     except Exception:
         conn.rollback()
         raise
+
+
+def rollback(db_path):
+    path = Path(db_path)
+    if not path.exists():
+        print('[v537 rollback] DB 不存在: %s' % path)
+        return False
+    conn = sqlite3.connect(str(path), timeout=60)
+    try:
+        return rollback_conn(conn)
     finally:
         conn.close()
 

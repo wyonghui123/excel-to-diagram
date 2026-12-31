@@ -2292,3 +2292,10 @@
   - 夹具统一改 `_tds.new_compat_conn`；`v269` 增 `verify_conn`，`v468` 增 `migrate_conn` / `verify_conn` / `rollback_conn`；attachment / supplier / pii 夹具移除 `sqlite3.connect`、`SQLiteAdapter`、`get_data_source('sqlite')`，并补 `ALLOW_SQLITE_SYNTAX` 理由。
   - 平台侧修复：`v269` 将 `attachment_links.target_id` 由 `INTEGER` 改为 `TEXT`（支持 UUID task id）；`enrichment_engine._tenant_scope_parts` 与 `pii_backfill_service._tenant_condition` 先 `has_tenant_column` 再调 `tenant_condition`，避免 PG 严格模式对无 `tenant_id` 列的表抛 `TenantScopeMisuseError`。
 - **验证**：4 文件 SQLite 53P；PG 分组运行 53P（attachment 14P、supplier + attachment_tenant_scope 29P、pii 10P，全部 0F）；`gen_backend_manifests.py --check` OK；`lint_tests.py --changed HEAD --fail-on medium --sqlite-patterns` high=0/medium=0/low=5。
+
+### P2 批 159 批次记录（2026-12-31，Track A 大批量回收 39 条）
+
+- **回收范围（6 文件 39 条用例级登记，`SQLITE_ONLY_TESTS` 1360 → 1321）**：`test_v537_hcm_payroll_item` 6 / `test_v538_hcm_payroll_period` 7 / `test_v539_hcm_payroll_export_profile` 6 / `test_v546_benefit_menu` 7 / `test_v547_benefit_action_permissions` 5 / `test_v548_hcm_payroll_result` 8。
+  - 迁移侧：`v537/v538/v539/v546/v547/v548` 各自抽 `verify_conn(conn)` / `rollback_conn(conn)`（`migrate_conn` 原有），path 版 `verify` / `rollback` 保留为薄包装；`v539.rollback_conn` 改为先撤销 `employee_payroll_profiles.payroll_export_profile_id` 列与索引再 `DROP TABLE`（PG 下列级 FK 依赖会阻止删表）。
+  - 测试侧：6 文件夹具统一改 `_tds.new_compat_conn`，覆盖 DDL（AUTOINCREMENT 由兼容层翻译，`v546` 菜单页类型默认值改单引号字面量）、`PRAGMA` / `sqlite_master` 查询走兼容层；补 `ALLOW_SQLITE_SYNTAX` + `ALLOW_RAW_SQL` 头注；保留 `_p2_bind_pg_seed_session` 会话种子夹具。
+- **验证**：SQLite 6 文件 41P（39 登记 + 2 未登记：分组归位 / YAML 枚举一致）；PG 分组运行 41P（A 组 v537–v539 18P 后修 v539 回滚顺序，B 组 v539+v546–v548 28P，全部 0F）；`gen_backend_manifests.py --check` pg / sqlite 均 OK；`lint_tests.py --changed HEAD --fail-on medium --sqlite-patterns` high=0/medium=0/low=22。
