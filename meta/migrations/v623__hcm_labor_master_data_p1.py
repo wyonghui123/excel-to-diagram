@@ -237,7 +237,7 @@ def _extend_columns(conn: sqlite3.Connection) -> List[str]:
     for sql in EXTRA_INDEXES:
         try:
             conn.execute(sql)
-        except sqlite3.Error:
+        except Exception:  # noqa: BLE001 索引已存在/后端不支持时跳过
             pass
     return added
 
@@ -364,6 +364,51 @@ def migrate(db_path, skip_backup: bool = False) -> bool:  # noqa: ARG001
     return True
 
 
+def verify_conn(conn) -> bool:
+    problems: List[str] = []
+    for table, _ddl, _indexes in NEW_TABLES:
+        if not _has_table(conn, table):
+            problems.append('缺表: %s' % table)
+        else:
+            cols = _columns(conn, table)
+            if 'tenant_id' not in cols:
+                problems.append('缺列: %s.tenant_id' % table)
+    for table, columns in EXTEND_COLUMNS.items():
+        if not _has_table(conn, table):
+            problems.append('缺表: %s' % table)
+            continue
+        existing = _columns(conn, table)
+        for _ddl, name in columns:
+            if name not in existing:
+                problems.append('缺扩展列: %s.%s' % (table, name))
+    problems.extend(verify_menu(conn, MENUS, group_code=GROUP_CODE))
+    problems.extend(verify_permissions(conn, ALL_CODES))
+    if _has_table(conn, 'enum_types') and _has_table(conn, 'enum_values'):
+        problems.extend(verify_enum_types(conn, NEW_ENUMS))
+    set_ids = _resolve_set_ids(conn)
+    if 'admin' not in set_ids:
+        print('[v623 verify] [warn] 未找到系统管理员权限集 admin，跳过默认授权校验')
+    elif _has_table(conn, 'permission_set_permissions'):
+        for code in ALL_CODES:
+            perm = conn.execute(
+                'SELECT id FROM permissions WHERE code = ?', (code,)).fetchone()
+            if not perm:
+                continue
+            grant = conn.execute(
+                'SELECT 1 FROM permission_set_permissions '
+                'WHERE permission_set_id = ? AND permission_id = ?',
+                (set_ids['admin'], perm[0])).fetchone()
+            if not grant:
+                problems.append('admin 未授权: %s' % code)
+    if problems:
+        print('[v623 verify] 失败:')
+        for item in problems:
+            print('  ! %s' % item)
+        return False
+    print('[v623 verify] 通过')
+    return True
+
+
 def verify(db_path) -> bool:
     path = Path(db_path)
     if not path.exists():
@@ -371,50 +416,39 @@ def verify(db_path) -> bool:
         return False
     conn = sqlite3.connect(str(path), timeout=60)
     try:
-        problems: List[str] = []
-        for table, _ddl, _indexes in NEW_TABLES:
-            if not _has_table(conn, table):
-                problems.append('缺表: %s' % table)
-            else:
-                cols = _columns(conn, table)
-                if 'tenant_id' not in cols:
-                    problems.append('缺列: %s.tenant_id' % table)
-        for table, columns in EXTEND_COLUMNS.items():
-            if not _has_table(conn, table):
-                problems.append('缺表: %s' % table)
-                continue
-            existing = _columns(conn, table)
-            for _ddl, name in columns:
-                if name not in existing:
-                    problems.append('缺扩展列: %s.%s' % (table, name))
-        problems.extend(verify_menu(conn, MENUS, group_code=GROUP_CODE))
-        problems.extend(verify_permissions(conn, ALL_CODES))
-        if _has_table(conn, 'enum_types') and _has_table(conn, 'enum_values'):
-            problems.extend(verify_enum_types(conn, NEW_ENUMS))
-        set_ids = _resolve_set_ids(conn)
-        if 'admin' not in set_ids:
-            print('[v623 verify] [warn] 未找到系统管理员权限集 admin，跳过默认授权校验')
-        elif _has_table(conn, 'permission_set_permissions'):
-            for code in ALL_CODES:
-                perm = conn.execute(
-                    'SELECT id FROM permissions WHERE code = ?', (code,)).fetchone()
-                if not perm:
-                    continue
-                grant = conn.execute(
-                    'SELECT 1 FROM permission_set_permissions '
-                    'WHERE permission_set_id = ? AND permission_id = ?',
-                    (set_ids['admin'], perm[0])).fetchone()
-                if not grant:
-                    problems.append('admin 未授权: %s' % code)
-        if problems:
-            print('[v623 verify] 失败:')
-            for item in problems:
-                print('  ! %s' % item)
-            return False
-        print('[v623 verify] 通过')
-        return True
+        return verify_conn(conn)
     finally:
         conn.close()
+
+
+def rollback_conn(conn) -> bool:
+    delete_menu(conn, MENUS)
+    if _has_table(conn, 'permission_set_permissions'):
+        marks = ', '.join('?' for _ in ALL_CODES)
+        conn.execute(
+            'DELETE FROM permission_set_permissions WHERE permission_id IN '
+            '(SELECT id FROM permissions WHERE code IN (%s))' % marks, ALL_CODES)
+    if _has_table(conn, 'permission_set_menu_permissions'):
+        codes = [row['menu_code'] for row in MENUS]
+        marks = ', '.join('?' for _ in codes)
+        conn.execute(
+            'DELETE FROM permission_set_menu_permissions WHERE menu_code IN (%s)'
+            % marks, codes)
+    delete_permissions(conn, ALL_CODES)
+    delete_enum_types(conn, NEW_ENUMS)
+    for table, columns in EXTEND_COLUMNS.items():
+        if not _has_table(conn, table):
+            continue
+        existing = _columns(conn, table)
+        for _ddl, name in columns:
+            if name in existing:
+                try:
+                    conn.execute('ALTER TABLE %s DROP COLUMN %s' % (table, name))
+                except Exception:  # noqa: BLE001 后端不支持时跳过
+                    pass
+    for table, _ddl, _indexes in NEW_TABLES:
+        conn.execute('DROP TABLE IF EXISTS %s' % table)
+    return True
 
 
 def rollback(db_path) -> bool:
@@ -425,32 +459,7 @@ def rollback(db_path) -> bool:
     conn = sqlite3.connect(str(path), timeout=60)
     try:
         conn.execute('BEGIN IMMEDIATE')
-        delete_menu(conn, MENUS)
-        if _has_table(conn, 'permission_set_permissions'):
-            marks = ', '.join('?' for _ in ALL_CODES)
-            conn.execute(
-                'DELETE FROM permission_set_permissions WHERE permission_id IN '
-                '(SELECT id FROM permissions WHERE code IN (%s))' % marks, ALL_CODES)
-        if _has_table(conn, 'permission_set_menu_permissions'):
-            codes = [row['menu_code'] for row in MENUS]
-            marks = ', '.join('?' for _ in codes)
-            conn.execute(
-                'DELETE FROM permission_set_menu_permissions WHERE menu_code IN (%s)'
-                % marks, codes)
-        delete_permissions(conn, ALL_CODES)
-        delete_enum_types(conn, NEW_ENUMS)
-        for table, columns in EXTEND_COLUMNS.items():
-            if not _has_table(conn, table):
-                continue
-            existing = _columns(conn, table)
-            for _ddl, name in columns:
-                if name in existing:
-                    try:
-                        conn.execute('ALTER TABLE %s DROP COLUMN %s' % (table, name))
-                    except sqlite3.OperationalError:
-                        pass
-        for table, _ddl, _indexes in NEW_TABLES:
-            conn.execute('DROP TABLE IF EXISTS %s' % table)
+        rollback_conn(conn)
         conn.commit()
         print('[v623 rollback] 已回滚')
         return True

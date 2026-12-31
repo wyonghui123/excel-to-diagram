@@ -1,19 +1,18 @@
-# ALLOW_RAW_SQL: 迁移用例在临时库自建迁移前最小旧表，验证 v623 建表/ALTER/枚举/菜单/权限。
 # -*- coding: utf-8 -*-
+# ALLOW_RAW_SQL: 迁移用例在用例级隔离库自建迁移前最小旧表，验证 v623 建表/ALTER/枚举/菜单/权限。
+# ALLOW_SQLITE_SYNTAX: 旧版基线 DDL 用 AUTOINCREMENT（按 is_pg_shim 换 BIGSERIAL），并用 PRAGMA table_info 校验列。
 """v623 迁移测试：HCM 劳动力主数据 P1（资格条件 + 时间录入码 + 计划分型 + 维度）。
 
 依据: docs/specs/spec-hcm-labor-p1-implementation-2026-12-19.md §2–§3
 """
-import os
-import sqlite3
-
-os.environ.setdefault('ALLOW_RAW_SQL', '1')
 
 import pytest
 
 pytestmark = pytest.mark.unit
 
 from meta.migrations import v623__hcm_labor_master_data_p1 as v623
+from meta.migrations._migration_schema import has_table
+from meta.tests.test_db_support import new_compat_conn
 
 _BASE_DDL = """
 CREATE TABLE absence_plans (
@@ -100,36 +99,43 @@ CREATE TABLE enum_values (
 """
 
 
-def _make_db(tmp_path):
-    path = tmp_path / 'hcm_p1_v623.db'
-    conn = sqlite3.connect(str(path))
-    conn.executescript(_BASE_DDL)
+def _make_conn(tmp_path):
+    conn = new_compat_conn('hcm_p1_v623.db', tmp_path=tmp_path)
+    ddl = _BASE_DDL
+    if getattr(conn, 'is_pg_shim', False):
+        ddl = ddl.replace(
+            'INTEGER PRIMARY KEY AUTOINCREMENT', 'BIGSERIAL PRIMARY KEY')
+    for stmt in ddl.split(';'):
+        if stmt.strip():
+            conn.execute(stmt)
     conn.execute(
         "INSERT INTO permission_sets (id, code, name, is_active, is_system) "
         "VALUES (1, 'admin', '系统管理员', 1, 1)")
+    if getattr(conn, 'is_pg_shim', False):
+        conn.execute(
+            "SELECT setval(pg_get_serial_sequence('permission_sets', 'id'), "
+            "(SELECT COALESCE(MAX(id), 1) FROM permission_sets))")
     conn.commit()
-    conn.close()
-    return str(path)
+    return conn
 
 
-def _conn(path):
-    return sqlite3.connect(path)
+def _columns(conn, table):
+    return {r[1] for r in conn.execute('PRAGMA table_info(%s)' % table)}
 
 
 def test_migrate_verify_tables_columns_enums(tmp_path):
-    path = _make_db(tmp_path)
-    assert v623.migrate(path) is True
-    assert v623.verify(path) is True
-    conn = _conn(path)
+    conn = _make_conn(tmp_path)
     try:
-        tables = {r[0] for r in conn.execute(
-            "SELECT name FROM sqlite_master WHERE type='table'")}
-        assert {'absence_eligibility_profiles', 'time_entry_codes'} <= tables
-        plan_cols = {r[1] for r in conn.execute('PRAGMA table_info(absence_plans)')}
+        assert v623.migrate_conn(conn) is True
+        conn.commit()
+        assert v623.verify_conn(conn) is True
+
+        assert has_table(conn, 'absence_eligibility_profiles')
+        assert has_table(conn, 'time_entry_codes')
+        plan_cols = _columns(conn, 'absence_plans')
         assert {'plan_kind', 'eligibility_profile_id', 'accrual_term',
                 'plan_year_start_month'} <= plan_cols
-        line_cols = {
-            r[1] for r in conn.execute('PRAGMA table_info(attendance_payroll_input_lines)')}
+        line_cols = _columns(conn, 'attendance_payroll_input_lines')
         assert {'time_entry_code_id', 'project_id'} <= line_cols
 
         enums = {r[0]: r[1] for r in conn.execute(
@@ -147,12 +153,14 @@ def test_migrate_verify_tables_columns_enums(tmp_path):
 
 
 def test_menus_permissions_grants_and_idempotency(tmp_path):
-    path = _make_db(tmp_path)
-    assert v623.migrate(path) is True
-    assert v623.migrate(path) is True
-    assert v623.verify(path) is True
-    conn = _conn(path)
+    conn = _make_conn(tmp_path)
     try:
+        assert v623.migrate_conn(conn) is True
+        conn.commit()
+        assert v623.migrate_conn(conn) is True
+        conn.commit()
+        assert v623.verify_conn(conn) is True
+
         menus = {r[0]: (r[1], r[2]) for r in conn.execute(
             'SELECT menu_code, parent_menu, is_active FROM menus')}
         assert set(menus) == {
@@ -183,35 +191,14 @@ def test_menu_codes_registered_in_migration_owned():
 
 
 def test_rollback_removes_objects(tmp_path):
-    path = _make_db(tmp_path)
-    assert v623.migrate(path) is True
-    assert v623.rollback(path) is True
-    conn = _conn(path)
+    conn = _make_conn(tmp_path)
     try:
-        tables = {r[0] for r in conn.execute(
-            "SELECT name FROM sqlite_master WHERE type='table'")}
-        assert 'absence_eligibility_profiles' not in tables
-        assert 'time_entry_codes' not in tables
+        assert v623.migrate_conn(conn) is True
+        conn.commit()
+        assert v623.rollback_conn(conn) is True
+        conn.commit()
+        assert not has_table(conn, 'absence_eligibility_profiles')
+        assert not has_table(conn, 'time_entry_codes')
         assert conn.execute('SELECT COUNT(*) FROM menus').fetchone()[0] == 0
     finally:
         conn.close()
-
-# --- P2 PG 兼容（批 69）: 会话级种子克隆 PG 数据源 + 默认租户上下文 ---
-import pytest as _p2_pytest
-
-
-@_p2_pytest.fixture(scope='session', autouse=True)
-def _p2_bind_pg_seed_session(request, tmp_path_factory):
-    from meta.core import db_backends as _p2_db
-    if _p2_db.resolve_test_backend() != _p2_db.BACKEND_PG:
-        yield
-        return
-    from meta.tests import test_db_support as _p2_tds
-    seed = request.getfixturevalue('platform_migrated_seed')
-    _p2_tds.bind_session_env(seed, tmp_path_factory.mktemp('seed'))
-    from meta.core.tenant_context import tenant_scope
-    try:
-        with tenant_scope(1):
-            yield
-    finally:
-        _p2_tds.release_session_env()
