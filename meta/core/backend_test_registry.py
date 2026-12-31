@@ -7580,24 +7580,6 @@ SQLITE_ONLY_TESTS: Tuple[Dict[str, str], ...] = (
         'owner': 'test-infra',
     },
     {
-        'test': 'meta/tests/migrations/test_platform_exception_retry_params_migration.py',
-        'reason': '整文件以 sqlite3.connect 直连临时库验证平台异常重试参数迁移（SQLite 专有 DDL 语义）',
-        'removal_phase': 'P2/M3：迁移用例改走 make_ds/current_backend 后移除',
-        'owner': 'test-infra',
-    },
-    {
-        'test': 'meta/tests/migrations/test_hcm_gray_menu_repair_migration.py',
-        'reason': '整文件以 sqlite3.connect 直连临时库验证 HCM 灰度菜单修复迁移（SQLite 专有 DDL 语义）',
-        'removal_phase': 'P2/M3：迁移用例改走 make_ds/current_backend 后移除',
-        'owner': 'test-infra',
-    },
-    {
-        'test': 'meta/tests/migrations/test_hcm_absence_accrual_jobs_migration.py',
-        'reason': '整文件以 sqlite3.connect 直连临时库验证 HCM 缺勤计提任务迁移（SQLite 专有 DDL 语义）',
-        'removal_phase': 'P2/M3：迁移用例改走 make_ds/current_backend 后移除',
-        'owner': 'test-infra',
-    },
-    {
         'test': 'meta/tests/migrations/test_rebate_accrual_calendar_migration.py',
         'reason': '整文件以 sqlite3.connect 直连临时库验证返利计提日历迁移（SQLite 专有 DDL 语义）',
         'removal_phase': 'P2/M3：迁移用例改走 make_ds/current_backend 后移除',

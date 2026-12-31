@@ -31,8 +31,8 @@ SEED = (
 
 
 def _has_table(conn, name):
-    return bool(conn.execute(
-        "SELECT 1 FROM sqlite_master WHERE type='table' AND name=?", [name]).fetchone())
+    from meta.migrations._migration_schema import has_table
+    return has_table(conn, name)
 
 
 def _index_columns(conn):
@@ -42,7 +42,8 @@ def _index_columns(conn):
 
 def _seed_permissions(conn, seed):
     """按 code 幂等播种；列按实际表裁剪（部分库无 action 列、code 无唯一约束）。"""
-    columns = {row[1] for row in conn.execute('PRAGMA table_info(permissions)')}
+    from meta.migrations._migration_schema import table_columns
+    columns = set(table_columns(conn, 'permissions'))
     insert_cols = [c for c in ('code', 'name', 'resource_type', 'action') if c in columns]
     created = 0
     for code, name in seed:
@@ -60,6 +61,24 @@ def _seed_permissions(conn, seed):
     return created
 
 
+def migrate_conn(conn) -> int:
+    if _has_table(conn, 'absence_ledgers'):
+        conn.execute('DROP INDEX IF EXISTS %s' % INDEX_NAME)
+        conn.execute(
+            'CREATE UNIQUE INDEX IF NOT EXISTS %s ON absence_ledgers(%s)'
+            % (INDEX_NAME, ', '.join(INDEX_COLUMNS)))
+        print('[v507] 已重建唯一索引 %s' % INDEX_NAME)
+    else:
+        print('[v507] [SKIP] absence_ledgers 表不存在，跳过索引重建')
+
+    created = 0
+    if _has_table(conn, 'permissions'):
+        created = _seed_permissions(conn, SEED)
+    else:
+        print('[v507] [SKIP] permissions 表不存在，跳过权限播种')
+    return created
+
+
 def migrate(db_path, skip_backup=False):
     # skip_backup: MigrationRunner 已统一备份，迁移内部不再重复备份
     path = Path(db_path)
@@ -67,20 +86,7 @@ def migrate(db_path, skip_backup=False):
     try:
         print('[v507] 开始: 应计作业索引与权限码')
         conn.execute('BEGIN')
-        if _has_table(conn, 'absence_ledgers'):
-            conn.execute('DROP INDEX IF EXISTS %s' % INDEX_NAME)
-            conn.execute(
-                'CREATE UNIQUE INDEX IF NOT EXISTS %s ON absence_ledgers(%s)'
-                % (INDEX_NAME, ', '.join(INDEX_COLUMNS)))
-            print('[v507] 已重建唯一索引 %s' % INDEX_NAME)
-        else:
-            print('[v507] [SKIP] absence_ledgers 表不存在，跳过索引重建')
-
-        created = 0
-        if _has_table(conn, 'permissions'):
-            created = _seed_permissions(conn, SEED)
-        else:
-            print('[v507] [SKIP] permissions 表不存在，跳过权限播种')
+        created = migrate_conn(conn)
         conn.commit()
         print('[v507] 完成: 新增权限码 %d 条（共 %d 条候选）' % (created, len(SEED)))
         return True
@@ -94,6 +100,21 @@ def migrate(db_path, skip_backup=False):
 upgrade = migrate
 
 
+def verify_conn(conn) -> bool:
+    if _has_table(conn, 'absence_ledgers'):
+        if tuple(_index_columns(conn)) != INDEX_COLUMNS:
+            print('[v507 verify] FAIL: 索引列不符: %s' % (_index_columns(conn),))
+            return False
+    if _has_table(conn, 'permissions'):
+        existing = {row[0] for row in conn.execute('SELECT code FROM permissions')}
+        missing = [code for code, _ in SEED if code not in existing]
+        if missing:
+            print('[v507 verify] FAIL: 缺失 %d 条: %s'
+                  % (len(missing), ', '.join(missing)))
+            return False
+    return True
+
+
 def verify(db_path) -> bool:
     path = Path(db_path)
     if not path.exists():
@@ -101,17 +122,6 @@ def verify(db_path) -> bool:
         return False
     conn = sqlite3.connect(str(path), timeout=10)
     try:
-        if _has_table(conn, 'absence_ledgers'):
-            if tuple(_index_columns(conn)) != INDEX_COLUMNS:
-                print('[v507 verify] FAIL: 索引列不符: %s' % (_index_columns(conn),))
-                return False
-        if _has_table(conn, 'permissions'):
-            existing = {row[0] for row in conn.execute('SELECT code FROM permissions')}
-            missing = [code for code, _ in SEED if code not in existing]
-            if missing:
-                print('[v507 verify] FAIL: 缺失 %d 条: %s'
-                      % (len(missing), ', '.join(missing)))
-                return False
-        return True
+        return verify_conn(conn)
     finally:
         conn.close()

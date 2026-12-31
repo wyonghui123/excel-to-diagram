@@ -36,8 +36,8 @@ PARAM_DEFS = (
 
 
 def _table_exists(conn: sqlite3.Connection, name: str) -> bool:
-    return bool(conn.execute(
-        "SELECT 1 FROM sqlite_master WHERE type='table' AND name=?", [name]).fetchone())
+    from meta.migrations._migration_schema import has_table
+    return has_table(conn, name)
 
 
 def _seed_parameters(conn: sqlite3.Connection) -> int:
@@ -84,6 +84,10 @@ def _seed_parameters(conn: sqlite3.Connection) -> int:
     return inserted
 
 
+def migrate_conn(conn) -> int:
+    return _seed_parameters(conn)
+
+
 def migrate(db_path, skip_backup: bool = False) -> bool:
     path = Path(db_path)
     if not path.exists():
@@ -93,7 +97,7 @@ def migrate(db_path, skip_backup: bool = False) -> bool:
     try:
         print('[v510] 开始: 平台异常队列重试参数外置')
         conn.execute('BEGIN')
-        inserted = _seed_parameters(conn)
+        inserted = migrate_conn(conn)
         conn.commit()
         print('[v510] 完成: 新增参数定义 %d 条' % inserted)
         return True
@@ -107,6 +111,26 @@ def migrate(db_path, skip_backup: bool = False) -> bool:
 upgrade = migrate
 
 
+def verify_conn(conn) -> bool:
+    if not _table_exists(conn, 'control_parameter_defs'):
+        print('[v510 verify] [SKIP] control_parameter_defs 不存在')
+        return True
+    missing = []
+    for code, _name, _domain, _vtype, default_value, _desc in PARAM_DEFS:
+        row = conn.execute(
+            'SELECT default_value, status FROM control_parameter_defs '
+            'WHERE tenant_id = ? AND code = ?',
+            (DEFAULT_TENANT_ID, code)).fetchone()
+        if not row:
+            missing.append(code)
+            print('[v510 verify] FAIL: 参数缺失 %s' % code)
+        elif str(row[0]) != default_value or row[1] != 'active':
+            print('[v510 verify] FAIL: 参数默认值/状态不符 %s -> %s/%s'
+                  % (code, row[0], row[1]))
+            return False
+    return not missing
+
+
 def verify(db_path) -> bool:
     path = Path(db_path)
     if not path.exists():
@@ -114,22 +138,6 @@ def verify(db_path) -> bool:
         return False
     conn = sqlite3.connect(str(path), timeout=10)
     try:
-        if not _table_exists(conn, 'control_parameter_defs'):
-            print('[v510 verify] [SKIP] control_parameter_defs 不存在')
-            return True
-        missing = []
-        for code, _name, _domain, _vtype, default_value, _desc in PARAM_DEFS:
-            row = conn.execute(
-                'SELECT default_value, status FROM control_parameter_defs '
-                'WHERE tenant_id = ? AND code = ?',
-                (DEFAULT_TENANT_ID, code)).fetchone()
-            if not row:
-                missing.append(code)
-                print('[v510 verify] FAIL: 参数缺失 %s' % code)
-            elif str(row[0]) != default_value or row[1] != 'active':
-                print('[v510 verify] FAIL: 参数默认值/状态不符 %s -> %s/%s'
-                      % (code, row[0], row[1]))
-                return False
-        return not missing
+        return verify_conn(conn)
     finally:
         conn.close()

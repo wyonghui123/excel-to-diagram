@@ -49,12 +49,13 @@ MENU_CODES = tuple(entry[0] for entry in GREY_MENUS)
 
 
 def _has_table(conn, name):
-    return bool(conn.execute(
-        "SELECT 1 FROM sqlite_master WHERE type='table' AND name=?", [name]).fetchone())
+    from meta.migrations._migration_schema import has_table
+    return has_table(conn, name)
 
 
 def _columns(conn, table):
-    return {row[1] for row in conn.execute('PRAGMA table_info(%s)' % table)}
+    from meta.migrations._migration_schema import table_columns
+    return set(table_columns(conn, table))
 
 
 def _group_for(menu_code, bo):
@@ -129,6 +130,19 @@ def _upsert_menu_permission(conn, payload):
     return 'inserted'
 
 
+def migrate_conn(conn):
+    counts = {'inserted': 0, 'updated': 0, 'perms': 0, 'skipped': 0}
+    payloads = [_menu_payload(entry) for entry in GREY_MENUS]
+    for payload in payloads:
+        if _has_table(conn, MENUS_TABLE):
+            counts[_upsert_menu(conn, payload)] += 1
+        else:
+            counts['skipped'] += 1
+        if _has_table(conn, MENU_PERMISSIONS_TABLE):
+            _upsert_menu_permission(conn, payload)
+    return counts
+
+
 def migrate(db_path, skip_backup=False):
     # skip_backup: MigrationRunner 已统一备份，迁移内部不再重复备份
     path = Path(db_path)
@@ -136,15 +150,7 @@ def migrate(db_path, skip_backup=False):
     try:
         print('[v511] 开始: HCM 灰名单菜单修复')
         conn.execute('BEGIN')
-        counts = {'inserted': 0, 'updated': 0, 'perms': 0, 'skipped': 0}
-        payloads = [_menu_payload(entry) for entry in GREY_MENUS]
-        for payload in payloads:
-            if _has_table(conn, MENUS_TABLE):
-                counts[_upsert_menu(conn, payload)] += 1
-            else:
-                counts['skipped'] += 1
-            if _has_table(conn, MENU_PERMISSIONS_TABLE):
-                _upsert_menu_permission(conn, payload)
+        counts = migrate_conn(conn)
         conn.commit()
         print('[v511] 完成: 菜单 新增 %d / 更新 %d；跳过 %d'
               % (counts['inserted'], counts['updated'], counts['skipped']))
@@ -159,6 +165,44 @@ def migrate(db_path, skip_backup=False):
 upgrade = migrate
 
 
+def verify_conn(conn) -> bool:
+    if not _has_table(conn, MENUS_TABLE):
+        print('[v511 verify] [SKIP] menus 表不存在')
+        return True
+    rows = {row[0]: row[1:] for row in conn.execute(
+        'SELECT menu_code, parent_menu, is_active, show_in_sidebar '
+        'FROM menus WHERE menu_code IN (%s)'
+        % ', '.join('?' for _ in MENU_CODES), MENU_CODES)}
+    problems = []
+    for entry in GREY_MENUS:
+        code, bo = entry[0], entry[1]
+        if code not in rows:
+            problems.append('%s(缺失)' % code)
+            continue
+        parent, active, in_sidebar = rows[code]
+        expected = _group_for(code, bo)
+        if active != 1:
+            problems.append('%s(未上架)' % code)
+        if parent != expected:
+            problems.append('%s(归位 %s != %s)' % (code, parent, expected))
+        if in_sidebar != 0:
+            problems.append('%s(应为子菜单)' % code)
+
+    if _has_table(conn, MENU_PERMISSIONS_TABLE):
+        perm_rows = {row[0] for row in conn.execute(
+            'SELECT menu_code FROM menu_permissions WHERE is_active=1 '
+            'AND menu_code IN (%s)' % ', '.join('?' for _ in MENU_CODES),
+            MENU_CODES)}
+        missing = [code for code in MENU_CODES if code not in perm_rows]
+        if missing:
+            problems.append('menu_permissions 缺失 %s' % ', '.join(missing))
+
+    if problems:
+        print('[v511 verify] FAIL: %s' % ', '.join(problems))
+        return False
+    return True
+
+
 def verify(db_path) -> bool:
     path = Path(db_path)
     if not path.exists():
@@ -166,40 +210,6 @@ def verify(db_path) -> bool:
         return False
     conn = sqlite3.connect(str(path), timeout=10)
     try:
-        if not _has_table(conn, MENUS_TABLE):
-            print('[v511 verify] [SKIP] menus 表不存在')
-            return True
-        rows = {row[0]: row[1:] for row in conn.execute(
-            'SELECT menu_code, parent_menu, is_active, show_in_sidebar '
-            'FROM menus WHERE menu_code IN (%s)'
-            % ', '.join('?' for _ in MENU_CODES), MENU_CODES)}
-        problems = []
-        for entry in GREY_MENUS:
-            code, bo = entry[0], entry[1]
-            if code not in rows:
-                problems.append('%s(缺失)' % code)
-                continue
-            parent, active, in_sidebar = rows[code]
-            expected = _group_for(code, bo)
-            if active != 1:
-                problems.append('%s(未上架)' % code)
-            if parent != expected:
-                problems.append('%s(归位 %s != %s)' % (code, parent, expected))
-            if in_sidebar != 0:
-                problems.append('%s(应为子菜单)' % code)
-
-        if _has_table(conn, MENU_PERMISSIONS_TABLE):
-            perm_rows = {row[0] for row in conn.execute(
-                'SELECT menu_code FROM menu_permissions WHERE is_active=1 '
-                'AND menu_code IN (%s)' % ', '.join('?' for _ in MENU_CODES),
-                MENU_CODES)}
-            missing = [code for code in MENU_CODES if code not in perm_rows]
-            if missing:
-                problems.append('menu_permissions 缺失 %s' % ', '.join(missing))
-
-        if problems:
-            print('[v511 verify] FAIL: %s' % ', '.join(problems))
-            return False
-        return True
+        return verify_conn(conn)
     finally:
         conn.close()
