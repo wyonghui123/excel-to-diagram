@@ -3012,12 +3012,6 @@ SQLITE_ONLY_TESTS: Tuple[Dict[str, str], ...] = (
         'owner': 'test-infra',
     },
     {
-        'test': 'meta/tests/migrations/test_v671__execution_ref_and_receipts.py::test_v671_migrate_verify_idempotent_and_rollback',
-        'reason': '用例夹具自建 sqlite3 连接/SQLiteAdapter（teardown 阶段，测试写法 SQLite 专有），PG 模式守卫拒绝',
-        'removal_phase': 'P2/M3：改走 db fixture / make_ds 后移除',
-        'owner': 'test-infra',
-    },
-    {
         'test': 'meta/tests/integration/test_migration_v295_fulfillment_closed.py::test_rebuild_preserves_alter_added_column_and_data',
         'reason': '用例夹具自建 sqlite3 连接/SQLiteAdapter（teardown 阶段，测试写法 SQLite 专有），PG 模式守卫拒绝',
         'removal_phase': 'P2/M3：改走 db fixture / make_ds 后移除',
@@ -7583,18 +7577,6 @@ SQLITE_ONLY_TESTS: Tuple[Dict[str, str], ...] = (
         'test': 'meta/tests/api/test_self_service_api.py',
         'reason': 'module 模板库 sqlite3 直连建表种数据 + 每用例 copyfile + SQLiteAdapter/PRAGMA 直连',
         'removal_phase': 'P2/M3：模板改走 make_ds/后端无关 DDL 后移除',
-        'owner': 'test-infra',
-    },
-    {
-        'test': 'meta/tests/migrations/test_rebate_disable_unimplemented_fulfillment_options.py',
-        'reason': '整文件以 sqlite3.connect 直连临时库验证迁移禁用未实现履约选项的 migrate/verify/rollback（SQLite 专有 DDL 语义）',
-        'removal_phase': 'P2/M3：迁移用例改走 make_ds/current_backend 后移除',
-        'owner': 'test-infra',
-    },
-    {
-        'test': 'meta/tests/migrations/test_hcm_gray_menu_activation_migration.py',
-        'reason': '整文件以 sqlite3.connect 直连临时库验证 HCM 灰度菜单激活迁移（SQLite 专有 DDL 语义）',
-        'removal_phase': 'P2/M3：迁移用例改走 make_ds/current_backend 后移除',
         'owner': 'test-infra',
     },
     {

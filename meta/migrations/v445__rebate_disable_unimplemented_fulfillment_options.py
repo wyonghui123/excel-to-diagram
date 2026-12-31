@@ -35,10 +35,8 @@ def _connect(db_path):
 
 
 def _table_exists(conn, table):
-    row = conn.execute(
-        "SELECT name FROM sqlite_master WHERE type='table' AND name=?", (table,)
-    ).fetchone()
-    return row is not None
+    from meta.migrations._migration_schema import has_table
+    return has_table(conn, table)
 
 
 def _set_active(conn, active):
@@ -80,6 +78,41 @@ def upgrade(db_path, skip_backup=True):
         conn.close()
 
 
+def upgrade_conn(conn):
+    if not _table_exists(conn, ENUM_TABLE):
+        print('[v445] SKIP: %s 表不存在' % ENUM_TABLE)
+        return False
+    _set_active(conn, 0)
+    return True
+
+
+def verify_conn(conn):
+    if not _table_exists(conn, ENUM_TABLE):
+        print('[v445] verify: 缺表 %s' % ENUM_TABLE)
+        return False
+    placeholders = ', '.join('?' for _ in DISABLED_CODES)
+    active = conn.execute(
+        'SELECT code FROM ' + ENUM_TABLE +
+        ' WHERE enum_type_id = ? AND is_active = 1 AND code IN (%s)'
+        % placeholders,
+        (ENUM_TYPE_ID,) + DISABLED_CODES,
+    ).fetchall()
+    if active:
+        print('[v445] verify: 未实现形态仍启用: %s'
+              % ', '.join(row[0] for row in active))
+        return False
+    kept = conn.execute(
+        'SELECT is_active FROM ' + ENUM_TABLE +
+        ' WHERE enum_type_id = ? AND code = ?',
+        (ENUM_TYPE_ID, KEPT_CODE),
+    ).fetchone()
+    if kept and kept[0] != 1:
+        print('[v445] verify: %s 被误停用（is_active=%s）'
+              % (KEPT_CODE, kept[0]))
+        return False
+    return True
+
+
 def verify(db_path):
     path = Path(db_path)
     if not path.exists():
@@ -87,32 +120,16 @@ def verify(db_path):
 
     conn = _connect(path)
     try:
-        if not _table_exists(conn, ENUM_TABLE):
-            print('[v445] verify: 缺表 %s' % ENUM_TABLE)
-            return False
-        placeholders = ', '.join('?' for _ in DISABLED_CODES)
-        active = conn.execute(
-            'SELECT code FROM ' + ENUM_TABLE +
-            ' WHERE enum_type_id = ? AND is_active = 1 AND code IN (%s)'
-            % placeholders,
-            (ENUM_TYPE_ID,) + DISABLED_CODES,
-        ).fetchall()
-        if active:
-            print('[v445] verify: 未实现形态仍启用: %s'
-                  % ', '.join(row[0] for row in active))
-            return False
-        kept = conn.execute(
-            'SELECT is_active FROM ' + ENUM_TABLE +
-            ' WHERE enum_type_id = ? AND code = ?',
-            (ENUM_TYPE_ID, KEPT_CODE),
-        ).fetchone()
-        if kept and kept[0] != 1:
-            print('[v445] verify: %s 被误停用（is_active=%s）'
-                  % (KEPT_CODE, kept[0]))
-            return False
-        return True
+        return verify_conn(conn)
     finally:
         conn.close()
+
+
+def rollback_conn(conn):
+    if not _table_exists(conn, ENUM_TABLE):
+        return False
+    _set_active(conn, 1)
+    return True
 
 
 def rollback(db_path):
@@ -122,9 +139,8 @@ def rollback(db_path):
 
     conn = _connect(path)
     try:
-        if not _table_exists(conn, ENUM_TABLE):
+        if not rollback_conn(conn):
             return False
-        _set_active(conn, 1)
         conn.commit()
         print('[v445] rollback: 已恢复 %s 的启用状态'
               % '/'.join(DISABLED_CODES))

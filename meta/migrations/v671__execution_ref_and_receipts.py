@@ -222,6 +222,34 @@ def migrate(db_path, skip_backup: bool = False) -> bool:
         conn.close()
 
 
+def verify_conn(conn) -> bool:
+    problems: List[str] = []
+    for table in TABLES:
+        if not has_table(conn, table):
+            problems.append('缺表: %s' % table)
+            continue
+        existing = _columns(conn, table)
+        for column in REQUIRED_COLUMNS_BY_TABLE[table]:
+            if column not in existing:
+                problems.append('缺列: %s.%s' % (table, column))
+        for index_name in EXPECTED_INDEXES_BY_TABLE.get(table, ()):
+            if not _has_index(conn, table, index_name):
+                problems.append('缺索引: %s' % index_name)
+    for table, columns in EXTEND_COLUMNS.items():
+        if not has_table(conn, table):
+            problems.append('缺表: %s' % table)
+            continue
+        existing = _columns(conn, table)
+        for _ddl, name in columns:
+            if name not in existing:
+                problems.append('缺列: %s.%s' % (table, name))
+    if problems:
+        print('[v671 verify] FAIL: %s' % '; '.join(problems))
+        return False
+    print('[v671 verify] PASS')
+    return True
+
+
 def verify(db_path) -> bool:
     path = Path(db_path)
     if not path.exists():
@@ -229,33 +257,28 @@ def verify(db_path) -> bool:
         return False
     conn = sqlite3.connect(str(path), timeout=30)
     try:
-        problems: List[str] = []
-        for table in TABLES:
-            if not has_table(conn, table):
-                problems.append('缺表: %s' % table)
-                continue
-            existing = _columns(conn, table)
-            for column in REQUIRED_COLUMNS_BY_TABLE[table]:
-                if column not in existing:
-                    problems.append('缺列: %s.%s' % (table, column))
-            for index_name in EXPECTED_INDEXES_BY_TABLE.get(table, ()):
-                if not _has_index(conn, table, index_name):
-                    problems.append('缺索引: %s' % index_name)
-        for table, columns in EXTEND_COLUMNS.items():
-            if not has_table(conn, table):
-                problems.append('缺表: %s' % table)
-                continue
-            existing = _columns(conn, table)
-            for _ddl, name in columns:
-                if name not in existing:
-                    problems.append('缺列: %s.%s' % (table, name))
-        if problems:
-            print('[v671 verify] FAIL: %s' % '; '.join(problems))
-            return False
-        print('[v671 verify] PASS')
-        return True
+        return verify_conn(conn)
     finally:
         conn.close()
+
+
+def rollback_conn(conn):
+    for index_name in EXPECTED_INDEXES:
+        conn.execute('DROP INDEX IF EXISTS %s' % index_name)
+    conn.execute('DROP TABLE IF EXISTS %s' % TABLE_SEED_BATCHES)
+    conn.execute('DROP TABLE IF EXISTS %s' % TABLE_REFS)
+    for table, columns in EXTEND_COLUMNS.items():
+        if not has_table(conn, table):
+            continue
+        existing = _columns(conn, table)
+        for _ddl, name in columns:
+            if name not in existing:
+                continue
+            try:
+                conn.execute('ALTER TABLE %s DROP COLUMN %s' % (table, name))
+            except Exception as exc:  # noqa: BLE001
+                print('  ! 无法删除 %s.%s（%s），保留' % (table, name, exc))
+    return True
 
 
 def rollback(db_path) -> bool:
@@ -264,21 +287,7 @@ def rollback(db_path) -> bool:
         return False
     conn = sqlite3.connect(str(path), timeout=60)
     try:
-        for index_name in EXPECTED_INDEXES:
-            conn.execute('DROP INDEX IF EXISTS %s' % index_name)
-        conn.execute('DROP TABLE IF EXISTS %s' % TABLE_SEED_BATCHES)
-        conn.execute('DROP TABLE IF EXISTS %s' % TABLE_REFS)
-        for table, columns in EXTEND_COLUMNS.items():
-            if not has_table(conn, table):
-                continue
-            existing = _columns(conn, table)
-            for _ddl, name in columns:
-                if name not in existing:
-                    continue
-                try:
-                    conn.execute('ALTER TABLE %s DROP COLUMN %s' % (table, name))
-                except sqlite3.OperationalError as exc:
-                    print('  ! 无法删除 %s.%s（%s），保留' % (table, name, exc))
+        rollback_conn(conn)
         conn.commit()
         print('[v671 rollback] 完成（删除执行引用表/列/索引）')
         return True
