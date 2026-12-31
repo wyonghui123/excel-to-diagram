@@ -152,19 +152,23 @@ def _do_drop_columns(conn):
             print('  - [SKIP] 无法删除列 {0}.{1}: {2}'.format(table, column, exc))
 
 
+def migrate_conn(conn) -> bool:
+    print('[v494] 开始: HCM 时间协同字段与字典')
+    _do_columns(conn)
+    _do_indexes(conn)
+    _do_enums(conn)
+    conn.commit()
+    print('[v494] 迁移提交完成')
+    return True
+
+
 def migrate(db_path: Path, skip_backup: bool = False) -> bool:
     if not db_path.exists():
         print('[v494] DB 不存在: {0}'.format(db_path))
         return False
     conn = sqlite3.connect(str(db_path), timeout=10)
     try:
-        print('[v494] 开始: HCM 时间协同字段与字典')
-        _do_columns(conn)
-        _do_indexes(conn)
-        _do_enums(conn)
-        conn.commit()
-        print('[v494] 迁移提交完成')
-        return True
+        return migrate_conn(conn)
     except Exception as e:
         conn.rollback()
         print('[v494] 失败: {0}'.format(e))
@@ -173,21 +177,25 @@ def migrate(db_path: Path, skip_backup: bool = False) -> bool:
         conn.close()
 
 
+def rollback_conn(conn) -> bool:
+    print('[v494 rollback] 开始: 回收 HCM 时间协同结构与字典')
+    if _table_exists(conn, 'time_entries'):
+        for name, _sql in INDEXES:
+            conn.execute('DROP INDEX IF EXISTS {0}'.format(name))
+    _do_remove_enums(conn)
+    _do_drop_columns(conn)
+    conn.commit()
+    print('[v494 rollback] 回滚提交完成')
+    return True
+
+
 def rollback(db_path: Path, skip_backup: bool = False) -> bool:
     if not db_path.exists():
         print('[v494 rollback] DB 不存在: {0}'.format(db_path))
         return False
     conn = sqlite3.connect(str(db_path), timeout=10)
     try:
-        print('[v494 rollback] 开始: 回收 HCM 时间协同结构与字典')
-        if _table_exists(conn, 'time_entries'):
-            for name, _sql in INDEXES:
-                conn.execute('DROP INDEX IF EXISTS {0}'.format(name))
-        _do_remove_enums(conn)
-        _do_drop_columns(conn)
-        conn.commit()
-        print('[v494 rollback] 回滚提交完成')
-        return True
+        return rollback_conn(conn)
     except Exception as e:
         conn.rollback()
         print('[v494 rollback] 失败: {0}'.format(e))
@@ -200,38 +208,42 @@ def rollback(db_path: Path, skip_backup: bool = False) -> bool:
 downgrade = rollback
 
 
+def verify_conn(conn) -> bool:
+    for table, column, _ddl in COLUMNS:
+        if not _table_exists(conn, table) or column not in _columns(conn, table):
+            print('[v494 verify] FAIL: 缺列 {0}.{1}'.format(table, column))
+            return False
+    if _table_exists(conn, 'time_entries'):
+        indexes = {row[0] for row in conn.execute(
+            "SELECT name FROM sqlite_master WHERE type='index' "
+            "AND tbl_name='time_entries'")}
+        for name, _sql in INDEXES:
+            if name not in indexes:
+                print('[v494 verify] FAIL: 缺索引 {0}'.format(name))
+                return False
+    if _table_exists(conn, 'enum_types'):
+        for enum_type_id, _, values in ENUMS:
+            if not conn.execute(
+                    'SELECT 1 FROM enum_types WHERE id=?', (enum_type_id,)).fetchone():
+                print('[v494 verify] FAIL: 缺枚举类型 {0}'.format(enum_type_id))
+                return False
+            for code, _, _ in values:
+                if not conn.execute(
+                        'SELECT 1 FROM enum_values WHERE enum_type_id=? AND code=?',
+                        (enum_type_id, code)).fetchone():
+                    print('[v494 verify] FAIL: 缺枚举值 {0}.{1}'.format(
+                        enum_type_id, code))
+                    return False
+    print('[v494 verify] OK')
+    return True
+
+
 def verify(db_path: Path) -> bool:
     if not db_path.exists():
         print('[v494 verify] FAIL: DB 不存在')
         return False
     conn = sqlite3.connect(str(db_path), timeout=10)
     try:
-        for table, column, _ddl in COLUMNS:
-            if not _table_exists(conn, table) or column not in _columns(conn, table):
-                print('[v494 verify] FAIL: 缺列 {0}.{1}'.format(table, column))
-                return False
-        if _table_exists(conn, 'time_entries'):
-            indexes = {row[0] for row in conn.execute(
-                "SELECT name FROM sqlite_master WHERE type='index' "
-                "AND tbl_name='time_entries'")}
-            for name, _sql in INDEXES:
-                if name not in indexes:
-                    print('[v494 verify] FAIL: 缺索引 {0}'.format(name))
-                    return False
-        if _table_exists(conn, 'enum_types'):
-            for enum_type_id, _, values in ENUMS:
-                if not conn.execute(
-                        'SELECT 1 FROM enum_types WHERE id=?', (enum_type_id,)).fetchone():
-                    print('[v494 verify] FAIL: 缺枚举类型 {0}'.format(enum_type_id))
-                    return False
-                for code, _, _ in values:
-                    if not conn.execute(
-                            'SELECT 1 FROM enum_values WHERE enum_type_id=? AND code=?',
-                            (enum_type_id, code)).fetchone():
-                        print('[v494 verify] FAIL: 缺枚举值 {0}.{1}'.format(
-                            enum_type_id, code))
-                        return False
-        print('[v494 verify] OK')
-        return True
+        return verify_conn(conn)
     finally:
         conn.close()

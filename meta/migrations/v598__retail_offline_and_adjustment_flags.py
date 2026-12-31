@@ -156,49 +156,48 @@ def migrate(db_path, skip_backup=False):
         conn.close()
 
 
+def verify_conn(conn):
+    problems = []
+    for table, column, _sql in COLUMNS:
+        if not _has_table(conn, table):
+            problems.append('缺表 %s' % table)
+            continue
+        if column not in _column_names(conn, table):
+            problems.append('%s 缺列 %s' % (table, column))
+    if not _has_table(conn, 'retail_transactions'):
+        problems.append('缺表 retail_transactions')
+    elif INDEX_NAME not in _index_names(conn, 'retail_transactions'):
+        problems.append('缺索引 %s' % INDEX_NAME)
+    if not _has_table(conn, PARAM_TABLE):
+        problems.append('缺表 %s' % PARAM_TABLE)
+    else:
+        for code, _name, _domain, _vt, default_value, _desc in PARAMS:
+            row = conn.execute(
+                'SELECT default_value FROM %s WHERE tenant_id=? AND code=?'
+                % PARAM_TABLE, (TENANT_ID, code)).fetchone()
+            if not row:
+                problems.append('缺控制参数: %s' % code)
+            elif str(row[0]) != default_value:
+                problems.append('控制参数默认值漂移: %s' % code)
+    if problems:
+        print('[v598 verify] FAIL: ' + '；'.join(problems))
+        return False
+    print('[v598 verify] OK: 2 列 ALTER / 1 索引 / 4 参数')
+    return True
+
+
 def verify(db_path):
     path = Path(db_path)
     if not path.exists():
         return False
     conn = sqlite3.connect(str(path), timeout=60)
     try:
-        problems = []
-        for table, column, _sql in COLUMNS:
-            if not _has_table(conn, table):
-                problems.append('缺表 %s' % table)
-                continue
-            if column not in _column_names(conn, table):
-                problems.append('%s 缺列 %s' % (table, column))
-        if not _has_table(conn, 'retail_transactions'):
-            problems.append('缺表 retail_transactions')
-        elif INDEX_NAME not in _index_names(conn, 'retail_transactions'):
-            problems.append('缺索引 %s' % INDEX_NAME)
-        if not _has_table(conn, PARAM_TABLE):
-            problems.append('缺表 %s' % PARAM_TABLE)
-        else:
-            for code, _name, _domain, _vt, default_value, _desc in PARAMS:
-                row = conn.execute(
-                    'SELECT default_value FROM %s WHERE tenant_id=? AND code=?'
-                    % PARAM_TABLE, (TENANT_ID, code)).fetchone()
-                if not row:
-                    problems.append('缺控制参数: %s' % code)
-                elif str(row[0]) != default_value:
-                    problems.append('控制参数默认值漂移: %s' % code)
-        if problems:
-            print('[v598 verify] FAIL: ' + '；'.join(problems))
-            return False
-        print('[v598 verify] OK: 2 列 ALTER / 1 索引 / 4 参数')
-        return True
+        return verify_conn(conn)
     finally:
         conn.close()
 
 
-def rollback(db_path):
-    path = Path(db_path)
-    if not path.exists():
-        print('[v598 rollback] DB 不存在: %s' % path)
-        return False
-    conn = sqlite3.connect(str(path), timeout=60)
+def rollback_conn(conn):
     try:
         conn.execute('BEGIN IMMEDIATE')
         if _has_table(conn, 'retail_transactions') and \
@@ -224,6 +223,16 @@ def rollback(db_path):
     except Exception:
         conn.rollback()
         raise
+
+
+def rollback(db_path):
+    path = Path(db_path)
+    if not path.exists():
+        print('[v598 rollback] DB 不存在: %s' % path)
+        return False
+    conn = sqlite3.connect(str(path), timeout=60)
+    try:
+        return rollback_conn(conn)
     finally:
         conn.close()
 

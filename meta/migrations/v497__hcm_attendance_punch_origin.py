@@ -80,6 +80,16 @@ def _do_drop(conn):
             print('  - [SKIP] 无法删除列 {0}.{1}: {2}'.format(TABLE, column, exc))
 
 
+def migrate_conn(conn):
+    print('[v497] 开始: 打卡记录补录溯源字段')
+    conn.execute('BEGIN')
+    _do_columns(conn)
+    _do_index(conn)
+    conn.commit()
+    print('[v497] 迁移提交完成')
+    return True
+
+
 def migrate(db_path, skip_backup=False):
     # skip_backup: MigrationRunner 已统一备份，迁移内部不再重复备份
     path = Path(db_path)
@@ -88,13 +98,7 @@ def migrate(db_path, skip_backup=False):
         return False
     conn = sqlite3.connect(str(path), timeout=30)
     try:
-        print('[v497] 开始: 打卡记录补录溯源字段')
-        conn.execute('BEGIN')
-        _do_columns(conn)
-        _do_index(conn)
-        conn.commit()
-        print('[v497] 迁移提交完成')
-        return True
+        return migrate_conn(conn)
     except Exception:
         conn.rollback()
         raise
@@ -105,6 +109,15 @@ def migrate(db_path, skip_backup=False):
 upgrade = migrate
 
 
+def rollback_conn(conn):
+    print('[v497 rollback] 开始: 回收打卡补录溯源字段')
+    conn.execute('BEGIN')
+    _do_drop(conn)
+    conn.commit()
+    print('[v497 rollback] 回滚提交完成')
+    return True
+
+
 def rollback(db_path, skip_backup=False):
     path = Path(db_path)
     if not path.exists():
@@ -112,12 +125,7 @@ def rollback(db_path, skip_backup=False):
         return False
     conn = sqlite3.connect(str(path), timeout=30)
     try:
-        print('[v497 rollback] 开始: 回收打卡补录溯源字段')
-        conn.execute('BEGIN')
-        _do_drop(conn)
-        conn.commit()
-        print('[v497 rollback] 回滚提交完成')
-        return True
+        return rollback_conn(conn)
     except Exception:
         conn.rollback()
         raise
@@ -128,6 +136,24 @@ def rollback(db_path, skip_backup=False):
 downgrade = rollback
 
 
+def verify_conn(conn) -> bool:
+    if not _table_exists(conn, TABLE):
+        print('[v497 verify] FAIL: 表不存在 {0}'.format(TABLE))
+        return False
+    existing = _columns(conn, TABLE)
+    missing = [column for column, _ddl in COLUMNS if column not in existing]
+    if missing:
+        print('[v497 verify] FAIL: 缺列 {0}'.format(', '.join(missing)))
+        return False
+    idx = conn.execute(
+        "SELECT 1 FROM sqlite_master WHERE type='index' AND name=?", (INDEX,)
+    ).fetchone()
+    if idx is None:
+        print('[v497 verify] FAIL: 缺索引 {0}'.format(INDEX))
+        return False
+    return True
+
+
 def verify(db_path) -> bool:
     path = Path(db_path)
     if not path.exists():
@@ -135,20 +161,6 @@ def verify(db_path) -> bool:
         return False
     conn = sqlite3.connect(str(path), timeout=10)
     try:
-        if not _table_exists(conn, TABLE):
-            print('[v497 verify] FAIL: 表不存在 {0}'.format(TABLE))
-            return False
-        existing = _columns(conn, TABLE)
-        missing = [column for column, _ddl in COLUMNS if column not in existing]
-        if missing:
-            print('[v497 verify] FAIL: 缺列 {0}'.format(', '.join(missing)))
-            return False
-        idx = conn.execute(
-            "SELECT 1 FROM sqlite_master WHERE type='index' AND name=?", (INDEX,)
-        ).fetchone()
-        if idx is None:
-            print('[v497 verify] FAIL: 缺索引 {0}'.format(INDEX))
-            return False
-        return True
+        return verify_conn(conn)
     finally:
         conn.close()

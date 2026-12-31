@@ -2321,3 +2321,10 @@
   - 迁移侧：`v566` 新抽 `verify_conn` / `rollback_conn`；`v536` / `v534` / `v516` / `v515` / `v495` 各新抽 `migrate_conn` / `verify_conn` / `rollback_conn`，path 版保留为薄包装；`v514` 新抽 `migrate_conn` / `verify_conn`，并把重复组检测 `HAVING n > 1` 改为 `HAVING COUNT(*) > 1`（PG 不允许 HAVING 引用列别名）。
   - 测试侧：7 个文件全部改用 `_tds.new_compat_conn`，查询/断言复用同一兼容连接，移除慢速 `_p2_bind_pg_seed_session` 夹具；`v534` 保留 `sqlite3.IntegrityError` 断言（兼容层已归一化 PG 唯一约束异常）。
 - **验证**：SQLite 7 文件 46P（36s）；PG 7 文件 46P（105s，0F）；`gen_backend_manifests.py --check` pg / sqlite 均 OK；`lint_tests.py --changed HEAD --fail-on medium --sqlite-patterns` high=0/medium=0/low=7。
+
+### P2 批 163 批次记录（2026-12-31，Track B/C 权限迁移 + 零售/HCM 迁移批量回收 39 条）
+
+- **回收范围（6 文件 39 条用例级登记，`SQLITE_ONLY_TESTS` 1200 → 1161；实际 42 个测试含 3 个快照/DDL 守卫）**：`test_permission_migration_p3.py` 14 / `test_v497_hcm_attendance_punch_origin.py` 5 / `test_v494_hcm_time_sync.py` 5 / `test_v558_hcm_recruiting.py` 5 / `test_v570_store_day_close.py` 5 / `test_v598_retail_offline.py` 5（v570 / v598 各另有 1 个未登记的快照守卫，权限 p3 另有 1 个未登记的 schema 守卫）。
+  - 迁移侧：`v497` / `v494` 新抽 `migrate_conn` / `verify_conn` / `rollback_conn`；`v558` / `v570` / `v598` 已有 `migrate_conn`，补抽 `verify_conn` / `rollback_conn`，path 版入口保留为薄包装与异常回滚语义。
+  - 测试侧：6 文件统一改 `_tds.new_compat_conn`；权限迁移 p3 移除 `sqlite3` / `tempfile` / `MockDS` 与慢速 fixture，直接复用兼容连接；`v570` 最小库补齐视图依赖的 `retail_transactions` / `retail_payments`（PG 建视图会校验依赖表存在，SQLite 不校验）。
+- **验证**：SQLite 6 文件 42P（18.17s）；PG 6 文件 42P（86.69s，0F）；`gen_backend_manifests.py --check` pg / sqlite 均 OK；`lint_tests.py --changed HEAD --fail-on medium --sqlite-patterns` high=0/medium=0/low=7。

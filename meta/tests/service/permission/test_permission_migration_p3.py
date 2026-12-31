@@ -1,4 +1,5 @@
 # -*- coding: utf-8 -*-
+# ALLOW_SQLITE_SYNTAX: 夹具经 new_compat_conn 翻译（AUTOINCREMENT→PG IDENTITY），双后端已验证。
 # ALLOW_RAW_SQL: 本文件含裸 SQL 构造迁移测试数据/DDL，守卫豁免（2026-11-09 恢复覆盖）
 """
 [FILE] test_permission_migration_p3.py
@@ -20,9 +21,6 @@ pytestmark = pytest.mark.unit
 import sys
 import os
 import json
-import sqlite3
-import tempfile
-from unittest.mock import Mock, MagicMock, patch
 
 _PROJECT_ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.dirname(
     os.path.dirname(os.path.abspath(__file__))))))
@@ -34,12 +32,10 @@ sys.path.insert(0, _PROJECT_ROOT)
 # ============================================================================
 
 @pytest.fixture
-def db_with_legacy_tables():
+def db_with_legacy_tables(tmp_path):
     """创建含 role_dimension_scopes + permission_rules + data_permission_rules 的测试数据库"""
-    db_file = tempfile.NamedTemporaryFile(suffix='.db', delete=False)
-    db_path = db_file.name
-    db_file.close()
-    conn = sqlite3.connect(db_path)
+    from meta.tests import test_db_support as _tds
+    conn = _tds.new_compat_conn('meta.db', tmp_path=tmp_path)
     conn.executescript("""
         -- [P3-T1] 新统一表
         CREATE TABLE IF NOT EXISTS data_permission_rules (
@@ -112,34 +108,15 @@ def db_with_legacy_tables():
     conn.execute(
         "INSERT INTO permission_rules "
         "(permission_set_id, resource_type, condition, permission_level, is_denied) "
-        "VALUES (1, 'product', \"status = 'active'\", 'read', 0)"
+        "VALUES (1, 'product', 'status = ''active''', 'read', 0)"
     )
     conn.execute(
         "INSERT INTO permission_rules "
         "(permission_set_id, resource_type, condition, permission_level, is_denied) "
-        "VALUES (2, 'business_object', \"owner_id = 1\", 'write', 0)"
+        "VALUES (2, 'business_object', 'owner_id = 1', 'write', 0)"
     )
     conn.commit()
-
-    class MockDS:
-        def __init__(self, connection):
-            self._conn = connection
-
-        def execute(self, sql, params=None):
-            cursor = self._conn.cursor()
-            if params:
-                cursor.execute(sql, params)
-            else:
-                cursor.execute(sql)
-            self._conn.commit()
-            return cursor
-
-        def commit(self):
-            self._conn.commit()
-
-    yield MockDS(conn)
-    conn.close()
-    os.unlink(db_path)
+    yield conn
 
 
 # ============================================================================
@@ -299,7 +276,7 @@ class TestMigratePermissionRules:
         ds.execute(
             "INSERT INTO permission_rules "
             "(permission_set_id, resource_type, condition, is_denied) "
-            "VALUES (1, 'product', \"status = 'archived'\", 1)"
+            "VALUES (1, 'product', 'status = ''archived''', 1)"
         )
         migrate_permission_rules(ds)
         row = ds.execute(
@@ -332,23 +309,3 @@ class TestMigrateAll:
             "SELECT COUNT(*) FROM data_permission_rules"
         ).fetchone()
         assert row[0] == 5
-
-# --- P2 PG 兼容（批 69）: 会话级种子克隆 PG 数据源 + 默认租户上下文 ---
-import pytest as _p2_pytest
-
-
-@_p2_pytest.fixture(scope='session', autouse=True)
-def _p2_bind_pg_seed_session(request, tmp_path_factory):
-    from meta.core import db_backends as _p2_db
-    if _p2_db.resolve_test_backend() != _p2_db.BACKEND_PG:
-        yield
-        return
-    from meta.tests import test_db_support as _p2_tds
-    seed = request.getfixturevalue('platform_migrated_seed')
-    _p2_tds.bind_session_env(seed, tmp_path_factory.mktemp('seed'))
-    from meta.core.tenant_context import tenant_scope
-    try:
-        with tenant_scope(1):
-            yield
-    finally:
-        _p2_tds.release_session_env()
