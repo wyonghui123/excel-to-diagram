@@ -289,6 +289,54 @@ def migrate_conn(conn) -> bool:
     return True
 
 
+def verify_conn(conn) -> bool:
+    for table, required_cols in (
+            (RUNS_TABLE, ('run_no', 'period_code', 'org_id',
+                          'currency_code', 'as_of', 'status',
+                          'posted_at', 'tenant_id')),
+            (LINES_TABLE, ('run_id', 'line_no', 'source_object',
+                           'source_line_id', 'qty_snapshot',
+                           'price_snapshot', 'amount_snapshot',
+                           'posting_date', 'accrual_account_id',
+                           'reversed_by_line_id'))):
+        if not _table_exists(conn, table):
+            print('[v413] FAIL: 缺表 %s' % table)
+            return False
+        cols = {row[1] for row in conn.execute('PRAGMA table_info(%s)' % table)}
+        missing = [c for c in required_cols if c not in cols]
+        if missing:
+            print('[v413] FAIL: %s 缺列 %s' % (table, missing))
+            return False
+    if not conn.execute(
+            "SELECT 1 FROM sqlite_master WHERE type='index' "
+            "AND name='uidx_grir_accrual_run_period'").fetchone():
+        print('[v413] FAIL: 缺唯一索引 uidx_grir_accrual_run_period')
+        return False
+    if _table_exists(conn, 'permissions'):
+        for code, _name, _rtype, _action in PERMISSIONS:
+            if not conn.execute('SELECT 1 FROM permissions WHERE code=?',
+                                (code,)).fetchone():
+                print('[v413] FAIL: 缺权限 %s' % code)
+                return False
+    if _table_exists(conn, 'menus'):
+        row = conn.execute(
+            'SELECT page_type, is_active, show_in_sidebar, '
+            'primary_object_type, required_permissions '
+            'FROM menus WHERE menu_code=?', (MENU['menu_code'],)).fetchone()
+        if not row:
+            print('[v413] FAIL: 缺菜单 %s' % MENU['menu_code'])
+            return False
+        if (row[0] != 'object_list' or not row[1] or not row[2]
+                or row[3] != MENU['bo_id']):
+            print('[v413] FAIL: 菜单属性不符: %s' % (row,))
+            return False
+        if 'grir_accrual:read' not in (row[4] or ''):
+            print('[v413] FAIL: 菜单权限门槛缺失')
+            return False
+    print('[v413] PASS: 表 + 菜单权限就绪')
+    return True
+
+
 def verify(db_path: Path) -> bool:
     db_path = Path(db_path)
     if not db_path.exists():
@@ -296,59 +344,12 @@ def verify(db_path: Path) -> bool:
         return False
     conn = sqlite3.connect(str(db_path), timeout=10)
     try:
-        for table, required_cols in (
-                (RUNS_TABLE, ('run_no', 'period_code', 'org_id',
-                              'currency_code', 'as_of', 'status',
-                              'posted_at', 'tenant_id')),
-                (LINES_TABLE, ('run_id', 'line_no', 'source_object',
-                               'source_line_id', 'qty_snapshot',
-                               'price_snapshot', 'amount_snapshot',
-                               'posting_date', 'accrual_account_id',
-                               'reversed_by_line_id'))):
-            if not _table_exists(conn, table):
-                print('[v413] FAIL: 缺表 %s' % table)
-                return False
-            cols = {row[1] for row in conn.execute('PRAGMA table_info(%s)' % table)}
-            missing = [c for c in required_cols if c not in cols]
-            if missing:
-                print('[v413] FAIL: %s 缺列 %s' % (table, missing))
-                return False
-        if not conn.execute(
-                "SELECT 1 FROM sqlite_master WHERE type='index' "
-                "AND name='uidx_grir_accrual_run_period'").fetchone():
-            print('[v413] FAIL: 缺唯一索引 uidx_grir_accrual_run_period')
-            return False
-        if _table_exists(conn, 'permissions'):
-            for code, _name, _rtype, _action in PERMISSIONS:
-                if not conn.execute('SELECT 1 FROM permissions WHERE code=?',
-                                    (code,)).fetchone():
-                    print('[v413] FAIL: 缺权限 %s' % code)
-                    return False
-        if _table_exists(conn, 'menus'):
-            row = conn.execute(
-                'SELECT page_type, is_active, show_in_sidebar, '
-                'primary_object_type, required_permissions '
-                'FROM menus WHERE menu_code=?', (MENU['menu_code'],)).fetchone()
-            if not row:
-                print('[v413] FAIL: 缺菜单 %s' % MENU['menu_code'])
-                return False
-            if (row[0] != 'object_list' or not row[1] or not row[2]
-                    or row[3] != MENU['bo_id']):
-                print('[v413] FAIL: 菜单属性不符: %s' % (row,))
-                return False
-            if 'grir_accrual:read' not in (row[4] or ''):
-                print('[v413] FAIL: 菜单权限门槛缺失')
-                return False
+        return verify_conn(conn)
     finally:
         conn.close()
-    print('[v413] PASS: 表 + 菜单权限就绪')
-    return True
 
 
-def rollback(db_path: Path) -> bool:
-    db_path = Path(db_path)
-    print('[v413] 开始回滚: 删除表 + 菜单退役')
-    conn = sqlite3.connect(str(db_path), timeout=10)
+def rollback_conn(conn) -> bool:
     try:
         conn.execute('DROP TABLE IF EXISTS %s' % LINES_TABLE)
         conn.execute('DROP TABLE IF EXISTS %s' % RUNS_TABLE)
@@ -374,6 +375,14 @@ def rollback(db_path: Path) -> bool:
         conn.rollback()
         print('[v413] 回滚失败: %s' % exc)
         return False
+
+
+def rollback(db_path: Path) -> bool:
+    db_path = Path(db_path)
+    print('[v413] 开始回滚: 删除表 + 菜单退役')
+    conn = sqlite3.connect(str(db_path), timeout=10)
+    try:
+        return rollback_conn(conn)
     finally:
         conn.close()
 

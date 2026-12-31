@@ -181,14 +181,19 @@ def _upsert_menu(conn: sqlite3.Connection) -> None:
         print('  - [SYNC] menu_permissions: %s' % MENU['menu_code'])
 
 
+def migrate_conn(conn) -> bool:
+    _do_permissions(conn)
+    _do_grants(conn)
+    _upsert_menu(conn)
+    return True
+
+
 def migrate(db_path: Path, skip_backup: bool = False) -> bool:
     db_path = Path(db_path)
     print('[v407] 开始: 供应商待开票台账 权限 + 菜单')
     conn = sqlite3.connect(str(db_path), timeout=10)
     try:
-        _do_permissions(conn)
-        _do_grants(conn)
-        _upsert_menu(conn)
+        migrate_conn(conn)
         conn.commit()
         return True
     except Exception:
@@ -198,6 +203,31 @@ def migrate(db_path: Path, skip_backup: bool = False) -> bool:
         conn.close()
 
 
+def verify_conn(conn) -> bool:
+    if not _table_exists(conn, 'permissions'):
+        print('[v407] FAIL: permissions 表不存在')
+        return False
+    for code, _name, _rtype, _action in PERMISSIONS:
+        if not conn.execute('SELECT 1 FROM permissions WHERE code=?',
+                            (code,)).fetchone():
+            print('[v407] FAIL: 缺权限 %s' % code)
+            return False
+    row = conn.execute(
+        'SELECT page_type, is_active, show_in_sidebar, required_permissions '
+        'FROM menus WHERE menu_code=?', (MENU['menu_code'],)).fetchone()
+    if not row:
+        print('[v407] FAIL: 缺菜单 %s' % MENU['menu_code'])
+        return False
+    if row[0] != 'custom_page' or not row[1] or not row[2]:
+        print('[v407] FAIL: 菜单属性不符: %s' % (row,))
+        return False
+    if 'supplier_uninvoiced:read' not in (row[3] or ''):
+        print('[v407] FAIL: 菜单权限门槛缺失')
+        return False
+    print('[v407] PASS: 权限 + 菜单就绪')
+    return True
+
+
 def verify(db_path: Path) -> bool:
     db_path = Path(db_path)
     if not db_path.exists():
@@ -205,36 +235,12 @@ def verify(db_path: Path) -> bool:
         return False
     conn = sqlite3.connect(str(db_path), timeout=10)
     try:
-        if not _table_exists(conn, 'permissions'):
-            print('[v407] FAIL: permissions 表不存在')
-            return False
-        for code, _name, _rtype, _action in PERMISSIONS:
-            if not conn.execute('SELECT 1 FROM permissions WHERE code=?',
-                                (code,)).fetchone():
-                print('[v407] FAIL: 缺权限 %s' % code)
-                return False
-        row = conn.execute(
-            'SELECT page_type, is_active, show_in_sidebar, required_permissions '
-            'FROM menus WHERE menu_code=?', (MENU['menu_code'],)).fetchone()
-        if not row:
-            print('[v407] FAIL: 缺菜单 %s' % MENU['menu_code'])
-            return False
-        if row[0] != 'custom_page' or not row[1] or not row[2]:
-            print('[v407] FAIL: 菜单属性不符: %s' % (row,))
-            return False
-        if 'supplier_uninvoiced:read' not in (row[3] or ''):
-            print('[v407] FAIL: 菜单权限门槛缺失')
-            return False
+        return verify_conn(conn)
     finally:
         conn.close()
-    print('[v407] PASS: 权限 + 菜单就绪')
-    return True
 
 
-def rollback(db_path: Path) -> bool:
-    db_path = Path(db_path)
-    print('[v407] 开始回滚: 菜单退役')
-    conn = sqlite3.connect(str(db_path), timeout=10)
+def rollback_conn(conn) -> bool:
     try:
         if _table_exists(conn, 'menus'):
             conn.execute('UPDATE menus SET is_active=0 WHERE menu_code=?',
@@ -258,6 +264,14 @@ def rollback(db_path: Path) -> bool:
         conn.rollback()
         print('[v407] 回滚失败: %s' % exc)
         return False
+
+
+def rollback(db_path: Path) -> bool:
+    db_path = Path(db_path)
+    print('[v407] 开始回滚: 菜单退役')
+    conn = sqlite3.connect(str(db_path), timeout=10)
+    try:
+        return rollback_conn(conn)
     finally:
         conn.close()
 

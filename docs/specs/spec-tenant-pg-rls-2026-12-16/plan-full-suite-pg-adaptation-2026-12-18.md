@@ -2356,3 +2356,10 @@
   - 迁移侧：`v512` / `v571` / `v562` 各抽 `migrate_conn` / `verify_conn`，`v540` 补抽 `verify_conn` / `rollback_conn`，`v628` 补抽 `migrate_conn` / `verify_conn` / `rollback_conn` 且 `_ensure_columns` 按 `is_pg_shim` 选择 PG DDL；path 入口保留存在性检查/连接管理薄包装。
   - 测试侧：统一改 `new_compat_conn` 用例级隔离库并直连验证，移除慢速 `_p2_bind_pg_seed_session` 夹具。
 - **验证**：SQLite 5 文件 21P（8.25s）；PG 5 文件 21P（22.11s，0F）；`gen_backend_manifests.py --check` pg / sqlite 均 OK；`lint_tests.py --changed HEAD --fail-on medium --sqlite-patterns` high=0/medium=0/low=8。
+
+### P2 批 168 批次记录（2026-12-31，盘点/验收/上门服务手持与离线 + 供应商待开票台账 + GRIR 期间暂估迁移批量回收 20 条）
+
+- **回收范围（5 文件 20 条用例级登记，`SQLITE_ONLY_TESTS` 1043 → 1023；实际 20 个测试）**：`test_wms_count_mobile_migration.py` 4 / `test_wms_service_acceptance_mobile_migration.py` 4 / `test_wms_service_visit_offline_migration.py` 4 / `test_supplier_uninvoiced_ledger_menu.py` 4 / `test_grir_accrual_run_v413.py` 4。
+  - 迁移侧：`v458` / `v459` / `v460` 各抽 `migrate_conn` / `verify_conn` / `rollback_conn`（`v460` 回滚仅把 `is_offline_allowed=0`、保留 `offline_ttl_minutes`），`v407` 补抽 `migrate_conn` / `verify_conn` / `rollback_conn`，`v413` 已有 `migrate_conn` 并补抽 `verify_conn` / `rollback_conn`；path 入口保留存在性检查/连接管理薄包装。
+  - 测试侧：统一改 `new_compat_conn` 用例级隔离库并移除慢速 `_p2_bind_pg_seed_session` 夹具；`v413` 的 `sqlite_master` 计数断言改 `SELECT name ...` 列表断言，唯一约束冲突异常改通用 `Exception` 并断言消息含 `unique`/`duplicate`（文件头补 `ALLOW_BROAD_RAISES` 理由）。
+- **验证**：SQLite 5 文件 20P（7.73s）；PG 5 文件 20P（21.09s，0F）；`gen_backend_manifests.py --check` pg / sqlite 均 OK；`lint_tests.py --changed HEAD --fail-on medium --sqlite-patterns` high=0/medium=0/low=11。

@@ -52,12 +52,7 @@ def _set_offline(conn, kind, allowed, ttl) -> int:
     return cur.rowcount
 
 
-def migrate(db_path, skip_backup: bool = False) -> bool:
-    db_path = Path(db_path)
-    if not db_path.exists():
-        print('[v460] DB 不存在: %s' % db_path)
-        return False
-    conn = sqlite3.connect(str(db_path), timeout=60)
+def migrate_conn(conn) -> bool:
     try:
         if not _table_exists(conn, 'task_kind_profiles'):
             print('[v460] task_kind_profiles 不存在，请先执行 schema 同步')
@@ -82,7 +77,6 @@ def migrate(db_path, skip_backup: bool = False) -> bool:
             print('[v460] 前置断言失败：acceptance 不应允许离线')
             return False
 
-        conn.execute('BEGIN IMMEDIATE')
         if not _column_exists(conn, 'task_kind_profiles',
                               'offline_ttl_minutes'):
             conn.execute(
@@ -103,6 +97,16 @@ def migrate(db_path, skip_backup: bool = False) -> bool:
         conn.rollback()
         print('[v460] 失败: %s' % exc)
         return False
+
+
+def migrate(db_path, skip_backup: bool = False) -> bool:
+    db_path = Path(db_path)
+    if not db_path.exists():
+        print('[v460] DB 不存在: %s' % db_path)
+        return False
+    conn = sqlite3.connect(str(db_path), timeout=60)
+    try:
+        return migrate_conn(conn)
     finally:
         conn.close()
 
@@ -112,6 +116,32 @@ def _all_kinds(conn):
         'SELECT kind FROM task_kind_profiles WHERE tenant_id = 1')]
 
 
+def verify_conn(conn) -> bool:
+    if not _column_exists(conn, 'task_kind_profiles',
+                          'offline_ttl_minutes'):
+        print('[v460 verify] FAIL: 缺少 offline_ttl_minutes 列')
+        return False
+    ok = True
+    bad_ttl = conn.execute(
+        'SELECT kind, offline_ttl_minutes FROM task_kind_profiles '
+        'WHERE tenant_id = 1 AND offline_ttl_minutes != ?',
+        (OFFLINE_TTL_MINUTES,)).fetchall()
+    if bad_ttl:
+        ok = False
+        print('[v460 verify] FAIL: 时效不符 %s' % (bad_ttl,))
+    rows = dict(conn.execute(
+        'SELECT kind, is_offline_allowed FROM task_kind_profiles '
+        'WHERE tenant_id = 1').fetchall())
+    for kind, allowed in rows.items():
+        expected = 1 if kind in OFFLINE_KINDS else 0
+        if int(allowed or 0) != expected:
+            ok = False
+            print('[v460 verify] FAIL: %s offline=%s 期望 %s'
+                  % (kind, allowed, expected))
+    print('[v460 verify]', 'PASS' if ok else 'FAIL')
+    return ok
+
+
 def verify(db_path) -> bool:
     db_path = Path(db_path)
     if not db_path.exists():
@@ -119,40 +149,13 @@ def verify(db_path) -> bool:
         return False
     conn = sqlite3.connect(str(db_path), timeout=30)
     try:
-        if not _column_exists(conn, 'task_kind_profiles',
-                              'offline_ttl_minutes'):
-            print('[v460 verify] FAIL: 缺少 offline_ttl_minutes 列')
-            return False
-        ok = True
-        bad_ttl = conn.execute(
-            'SELECT kind, offline_ttl_minutes FROM task_kind_profiles '
-            'WHERE tenant_id = 1 AND offline_ttl_minutes != ?',
-            (OFFLINE_TTL_MINUTES,)).fetchall()
-        if bad_ttl:
-            ok = False
-            print('[v460 verify] FAIL: 时效不符 %s' % (bad_ttl,))
-        rows = dict(conn.execute(
-            'SELECT kind, is_offline_allowed FROM task_kind_profiles '
-            'WHERE tenant_id = 1').fetchall())
-        for kind, allowed in rows.items():
-            expected = 1 if kind in OFFLINE_KINDS else 0
-            if int(allowed or 0) != expected:
-                ok = False
-                print('[v460 verify] FAIL: %s offline=%s 期望 %s'
-                      % (kind, allowed, expected))
-        print('[v460 verify]', 'PASS' if ok else 'FAIL')
-        return ok
+        return verify_conn(conn)
     finally:
         conn.close()
 
 
-def rollback(db_path) -> bool:
-    db_path = Path(db_path)
-    if not db_path.exists():
-        return False
-    conn = sqlite3.connect(str(db_path), timeout=30)
+def rollback_conn(conn) -> bool:
     try:
-        conn.execute('BEGIN IMMEDIATE')
         conn.execute(
             'UPDATE task_kind_profiles SET is_offline_allowed = 0 '
             'WHERE tenant_id = 1')
@@ -163,6 +166,15 @@ def rollback(db_path) -> bool:
         conn.rollback()
         print('[v460 rollback] 失败: %s' % exc)
         return False
+
+
+def rollback(db_path) -> bool:
+    db_path = Path(db_path)
+    if not db_path.exists():
+        return False
+    conn = sqlite3.connect(str(db_path), timeout=30)
+    try:
+        return rollback_conn(conn)
     finally:
         conn.close()
 

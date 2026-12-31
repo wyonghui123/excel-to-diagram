@@ -54,12 +54,7 @@ def _set_mobile(conn, enabled, profile, offline) -> int:
     return cur.rowcount
 
 
-def migrate(db_path, skip_backup: bool = False) -> bool:
-    db_path = Path(db_path)
-    if not db_path.exists():
-        print('[v458] DB 不存在: %s' % db_path)
-        return False
-    conn = sqlite3.connect(str(db_path), timeout=60)
+def migrate_conn(conn) -> bool:
     try:
         if not _table_exists(conn, 'task_kind_profiles'):
             print('[v458] task_kind_profiles 不存在，请先执行 schema 同步')
@@ -79,7 +74,6 @@ def migrate(db_path, skip_backup: bool = False) -> bool:
             print('[v458] %s result_profile 异常: %s' % (COUNT_KIND, row[0]))
             return False
 
-        conn.execute('BEGIN IMMEDIATE')
         _set_mobile(conn, 1, MOBILE_PROFILE, 1)
 
         bad = conn.execute(
@@ -97,8 +91,31 @@ def migrate(db_path, skip_backup: bool = False) -> bool:
         conn.rollback()
         print('[v458] 失败: %s' % exc)
         return False
+
+
+def migrate(db_path, skip_backup: bool = False) -> bool:
+    db_path = Path(db_path)
+    if not db_path.exists():
+        print('[v458] DB 不存在: %s' % db_path)
+        return False
+    conn = sqlite3.connect(str(db_path), timeout=60)
+    try:
+        return migrate_conn(conn)
     finally:
         conn.close()
+
+
+def verify_conn(conn) -> bool:
+    row = conn.execute(
+        'SELECT is_mobile_enabled, mobile_profile, is_offline_allowed, '
+        'result_profile FROM task_kind_profiles '
+        'WHERE tenant_id = 1 AND kind = ?', (COUNT_KIND,)).fetchone()
+    expected = (1, MOBILE_PROFILE, 1, RESULT_PROFILE)
+    ok = row == expected
+    if not ok:
+        print('[v458 verify] FAIL: profile 不符 %s' % (row,))
+    print('[v458 verify]', 'PASS' if ok else 'FAIL')
+    return ok
 
 
 def verify(db_path) -> bool:
@@ -108,27 +125,13 @@ def verify(db_path) -> bool:
         return False
     conn = sqlite3.connect(str(db_path), timeout=30)
     try:
-        row = conn.execute(
-            'SELECT is_mobile_enabled, mobile_profile, is_offline_allowed, '
-            'result_profile FROM task_kind_profiles '
-            'WHERE tenant_id = 1 AND kind = ?', (COUNT_KIND,)).fetchone()
-        expected = (1, MOBILE_PROFILE, 1, RESULT_PROFILE)
-        ok = row == expected
-        if not ok:
-            print('[v458 verify] FAIL: profile 不符 %s' % (row,))
-        print('[v458 verify]', 'PASS' if ok else 'FAIL')
-        return ok
+        return verify_conn(conn)
     finally:
         conn.close()
 
 
-def rollback(db_path) -> bool:
-    db_path = Path(db_path)
-    if not db_path.exists():
-        return False
-    conn = sqlite3.connect(str(db_path), timeout=30)
+def rollback_conn(conn) -> bool:
     try:
-        conn.execute('BEGIN IMMEDIATE')
         _set_mobile(conn, 0, 'none', 0)
         conn.commit()
         print('[v458 rollback] 完成')
@@ -137,6 +140,15 @@ def rollback(db_path) -> bool:
         conn.rollback()
         print('[v458 rollback] 失败: %s' % exc)
         return False
+
+
+def rollback(db_path) -> bool:
+    db_path = Path(db_path)
+    if not db_path.exists():
+        return False
+    conn = sqlite3.connect(str(db_path), timeout=30)
+    try:
+        return rollback_conn(conn)
     finally:
         conn.close()
 
