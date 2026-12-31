@@ -75,6 +75,19 @@ def migrate(db_path, skip_backup=False):
         conn.close()
 
 
+def verify_conn(conn):
+    if not _has_table(conn, TABLE):
+        print('[v540 verify] [SKIP] 表 %s 不存在（新库走快照建表）' % TABLE)
+        return True
+    columns = set(_column_names(conn, TABLE))
+    missing = [column for column, _ddl in SNAPSHOT_COLUMNS if column not in columns]
+    if missing:
+        print('[v540 verify] FAIL: 缺列 %s' % ', '.join(missing))
+        return False
+    print('[v540 verify] OK')
+    return True
+
+
 def verify(db_path):
     path = Path(db_path)
     if not path.exists():
@@ -82,18 +95,23 @@ def verify(db_path):
         return False
     conn = sqlite3.connect(str(path), timeout=60)
     try:
-        if not _has_table(conn, TABLE):
-            print('[v540 verify] [SKIP] 表 %s 不存在（新库走快照建表）' % TABLE)
-            return True
-        columns = set(_column_names(conn, TABLE))
-        missing = [column for column, _ddl in SNAPSHOT_COLUMNS if column not in columns]
-        if missing:
-            print('[v540 verify] FAIL: 缺列 %s' % ', '.join(missing))
-            return False
-        print('[v540 verify] OK')
-        return True
+        return verify_conn(conn)
     finally:
         conn.close()
+
+
+def rollback_conn(conn):
+    if _has_table(conn, TABLE):
+        columns = _column_names(conn, TABLE)
+        for column, _ddl in SNAPSHOT_COLUMNS:
+            if column not in columns:
+                continue
+            try:
+                conn.execute('ALTER TABLE "%s" DROP COLUMN %s' % (TABLE, column))
+                print('  - ALTER %s DROP COLUMN %s' % (TABLE, column))
+            except sqlite3.OperationalError:
+                print('  - [SKIP] 当前 SQLite 不支持 DROP COLUMN，保留 %s' % column)
+    return True
 
 
 def rollback(db_path, skip_backup=False):
@@ -103,17 +121,7 @@ def rollback(db_path, skip_backup=False):
         return False
     conn = sqlite3.connect(str(path), timeout=60)
     try:
-        conn.execute('BEGIN IMMEDIATE')
-        if _has_table(conn, TABLE):
-            columns = _column_names(conn, TABLE)
-            for column, _ddl in SNAPSHOT_COLUMNS:
-                if column not in columns:
-                    continue
-                try:
-                    conn.execute('ALTER TABLE "%s" DROP COLUMN %s' % (TABLE, column))
-                    print('  - ALTER %s DROP COLUMN %s' % (TABLE, column))
-                except sqlite3.OperationalError:
-                    print('  - [SKIP] 当前 SQLite 不支持 DROP COLUMN，保留 %s' % column)
+        rollback_conn(conn)
         conn.commit()
         return True
     except Exception:

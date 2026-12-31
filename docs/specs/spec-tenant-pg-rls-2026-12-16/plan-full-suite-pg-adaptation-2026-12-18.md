@@ -2349,3 +2349,10 @@
   - 迁移侧：`v483` / `v498` / `v533` / `v504` 各抽 `migrate_conn` / `verify_conn` / `rollback_conn`（`v504` 对应 `downgrade_conn`），`v565` 已有 `migrate_conn` 并补抽 `verify_conn` / `rollback_conn`，path 入口保留存在性检查/连接管理薄包装。
   - 测试侧：统一改 `new_compat_conn` 用例级隔离库并直连验证，移除慢速 `_p2_bind_pg_seed_session` 夹具；`v565` 最小库补 `locations` / `employees` / `tasks` 依赖桩表，满足 PG 外键建表约束。
 - **验证**：SQLite 5 文件 24P（9.70s）；PG 5 文件 24P（26.17s，0F）；`gen_backend_manifests.py --check` pg / sqlite 均 OK；`lint_tests.py --changed HEAD --fail-on medium --sqlite-patterns` high=0/medium=0/low=1。
+
+### P2 批 167 批次记录（2026-12-31，薪资明细快照/属性字典稳定引用/三类 HCM 作业定义迁移批量回收 20 条）
+
+- **回收范围（5 文件 20 条用例级登记，`SQLITE_ONLY_TESTS` 1063 → 1043；实际 21 个测试）**：`test_v540_hcm_payroll_input_line_snapshot.py` 4 / `test_v628_attribute_dictionary_stable_refs.py` 4 / `test_v571_hr_helpdesk_jobs.py` 4 / `test_v562_hcm_recruiting_jobs.py` 4 / `test_hcm_accrual_job_definitions_migration.py` 4。
+  - 迁移侧：`v512` / `v571` / `v562` 各抽 `migrate_conn` / `verify_conn`，`v540` 补抽 `verify_conn` / `rollback_conn`，`v628` 补抽 `migrate_conn` / `verify_conn` / `rollback_conn` 且 `_ensure_columns` 按 `is_pg_shim` 选择 PG DDL；path 入口保留存在性检查/连接管理薄包装。
+  - 测试侧：统一改 `new_compat_conn` 用例级隔离库并直连验证，移除慢速 `_p2_bind_pg_seed_session` 夹具。
+- **验证**：SQLite 5 文件 21P（8.25s）；PG 5 文件 21P（22.11s，0F）；`gen_backend_manifests.py --check` pg / sqlite 均 OK；`lint_tests.py --changed HEAD --fail-on medium --sqlite-patterns` high=0/medium=0/low=8。

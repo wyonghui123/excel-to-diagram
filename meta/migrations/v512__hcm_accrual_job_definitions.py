@@ -103,28 +103,31 @@ def _seed_trigger(conn, job_id, job):
     return True
 
 
+def migrate_conn(conn):
+    print('[v512] 开始: HCM 假勤全量作业定义')
+    if not (_has_table(conn, JOB_TABLE) and _has_table(conn, TRIGGER_TABLE)):
+        print('[v512] [SKIP] 作业表不存在，跳过播种')
+        return True
+    created_jobs = created_triggers = 0
+    for job in JOBS:
+        job_id, created = _seed_job(conn, job)
+        created_jobs += 1 if created else 0
+        if _seed_trigger(conn, job_id, job):
+            created_triggers += 1
+        print('[v512] %s %s（cron=%s, enabled=0）'
+              % ('[NEW]' if created else '[SKIP]', job['code'], job['cron']))
+    print('[v512] 完成: 作业定义 %d / 触发器 %d（候选 %d 条）'
+          % (created_jobs, created_triggers, len(JOBS)))
+    return True
+
+
 def migrate(db_path, skip_backup=False):
     # skip_backup: MigrationRunner 已统一备份，迁移内部不再重复备份
     path = Path(db_path)
     conn = sqlite3.connect(str(path), timeout=30)
     try:
-        print('[v512] 开始: HCM 假勤全量作业定义')
-        conn.execute('BEGIN')
-        if not (_has_table(conn, JOB_TABLE) and _has_table(conn, TRIGGER_TABLE)):
-            print('[v512] [SKIP] 作业表不存在，跳过播种')
-            conn.commit()
-            return True
-        created_jobs = created_triggers = 0
-        for job in JOBS:
-            job_id, created = _seed_job(conn, job)
-            created_jobs += 1 if created else 0
-            if _seed_trigger(conn, job_id, job):
-                created_triggers += 1
-            print('[v512] %s %s（cron=%s, enabled=0）'
-                  % ('[NEW]' if created else '[SKIP]', job['code'], job['cron']))
+        migrate_conn(conn)
         conn.commit()
-        print('[v512] 完成: 作业定义 %d / 触发器 %d（候选 %d 条）'
-              % (created_jobs, created_triggers, len(JOBS)))
         return True
     except Exception:
         conn.rollback()
@@ -136,6 +139,43 @@ def migrate(db_path, skip_backup=False):
 upgrade = migrate
 
 
+def verify_conn(conn) -> bool:
+    if not (_has_table(conn, JOB_TABLE) and _has_table(conn, TRIGGER_TABLE)):
+        print('[v512 verify] [SKIP] 作业表不存在')
+        return True
+    problems = []
+    for job in JOBS:
+        row = conn.execute(
+            'SELECT id, status, default_params FROM %s WHERE code=?' % JOB_TABLE,
+            [job['code']]).fetchone()
+        if not row:
+            problems.append('%s(缺作业定义)' % job['code'])
+            continue
+        job_id, status, default_params = row
+        # v514 把历史值 disabled 归一为 paused（两者均不可执行）；verify 接受两值，
+        # 避免已执行的 v512 在 v514 之后校验失败（迁移链条不因状态命名翻转）。
+        if status not in ('disabled', 'paused'):
+            problems.append('%s(status=%s)' % (job['code'], status))
+        try:
+            action_id = json.loads(default_params or '{}').get('action_id')
+        except (TypeError, ValueError):
+            action_id = None
+        if action_id != job['action_id']:
+            problems.append('%s(action_id=%r)' % (job['code'], action_id))
+        trigger = conn.execute(
+            'SELECT cron_expr, enabled FROM %s WHERE job_id=? AND trigger_type=?'
+            % TRIGGER_TABLE, [job_id, 'cron']).fetchone()
+        if not trigger:
+            problems.append('%s(缺触发器)' % job['code'])
+        elif trigger[0] != job['cron'] or trigger[1] != 0:
+            problems.append('%s(触发器 cron=%r enabled=%r)'
+                            % (job['code'], trigger[0], trigger[1]))
+    if problems:
+        print('[v512 verify] FAIL: %s' % ', '.join(problems))
+        return False
+    return True
+
+
 def verify(db_path) -> bool:
     path = Path(db_path)
     if not path.exists():
@@ -143,39 +183,6 @@ def verify(db_path) -> bool:
         return False
     conn = sqlite3.connect(str(path), timeout=10)
     try:
-        if not (_has_table(conn, JOB_TABLE) and _has_table(conn, TRIGGER_TABLE)):
-            print('[v512 verify] [SKIP] 作业表不存在')
-            return True
-        problems = []
-        for job in JOBS:
-            row = conn.execute(
-                'SELECT id, status, default_params FROM %s WHERE code=?' % JOB_TABLE,
-                [job['code']]).fetchone()
-            if not row:
-                problems.append('%s(缺作业定义)' % job['code'])
-                continue
-            job_id, status, default_params = row
-            # v514 把历史值 disabled 归一为 paused（两者均不可执行）；verify 接受两值，
-            # 避免已执行的 v512 在 v514 之后校验失败（迁移链条不因状态命名翻转）。
-            if status not in ('disabled', 'paused'):
-                problems.append('%s(status=%s)' % (job['code'], status))
-            try:
-                action_id = json.loads(default_params or '{}').get('action_id')
-            except (TypeError, ValueError):
-                action_id = None
-            if action_id != job['action_id']:
-                problems.append('%s(action_id=%r)' % (job['code'], action_id))
-            trigger = conn.execute(
-                'SELECT cron_expr, enabled FROM %s WHERE job_id=? AND trigger_type=?'
-                % TRIGGER_TABLE, [job_id, 'cron']).fetchone()
-            if not trigger:
-                problems.append('%s(缺触发器)' % job['code'])
-            elif trigger[0] != job['cron'] or trigger[1] != 0:
-                problems.append('%s(触发器 cron=%r enabled=%r)'
-                                % (job['code'], trigger[0], trigger[1]))
-        if problems:
-            print('[v512 verify] FAIL: %s' % ', '.join(problems))
-            return False
-        return True
+        return verify_conn(conn)
     finally:
         conn.close()

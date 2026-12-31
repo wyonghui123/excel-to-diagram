@@ -66,12 +66,13 @@ def _connect(db_path):
 
 
 def _ensure_columns(conn) -> None:
-    for table, (column, sqlite_ddl, _pg_ddl) in STABLE_COLUMNS.items():
+    is_pg = bool(getattr(conn, 'is_pg_shim', False))
+    for table, (column, sqlite_ddl, pg_ddl) in STABLE_COLUMNS.items():
         if not _ms_has_table(conn, table):
             continue
         columns = set(_ms_table_columns(conn, table))
         if column not in columns:
-            conn.execute(sqlite_ddl)
+            conn.execute(pg_ddl if is_pg else sqlite_ddl)
 
 
 def _backfill(conn) -> None:
@@ -99,6 +100,17 @@ def _backfill(conn) -> None:
             ")")
 
 
+def migrate_conn(conn) -> bool:
+    existing = [t for t in TABLES if _ms_has_table(conn, t)]
+    if not existing:
+        print('[v628] SKIP: 属性字典快照表均不存在')
+        return True
+    _ensure_columns(conn)
+    _backfill(conn)
+    print('[v628] 完成: 属性字典稳定引用快照 {0}'.format(','.join(existing)))
+    return True
+
+
 def migrate(db_path, skip_backup: bool = False) -> bool:
     db_path = Path(db_path)
     if not db_path.exists():
@@ -106,20 +118,51 @@ def migrate(db_path, skip_backup: bool = False) -> bool:
         return False
     conn = _connect(db_path)
     try:
-        existing = [t for t in TABLES if _ms_has_table(conn, t)]
-        if not existing:
-            print('[v628] SKIP: 属性字典快照表均不存在')
-            return True
-        _ensure_columns(conn)
-        _backfill(conn)
+        migrate_conn(conn)
         conn.commit()
-        print('[v628] 完成: 属性字典稳定引用快照 {0}'.format(','.join(existing)))
         return True
     except Exception:
         conn.rollback()
         raise
     finally:
         conn.close()
+
+
+def verify_conn(conn) -> bool:
+    checked = 0
+    for table, (column, _sqlite_ddl, _pg_ddl) in STABLE_COLUMNS.items():
+        if not _ms_has_table(conn, table):
+            continue
+        checked += 1
+        columns = set(_ms_table_columns(conn, table))
+        if column not in columns:
+            print('[v628 verify] FAIL: {0} 缺列 {1}'.format(table, column))
+            return False
+    if (_ms_has_table(conn, SCOPE_TABLE)
+            and _ms_has_table(conn, DEFINITION_TABLE)):
+        drifted = conn.execute(
+            "SELECT COUNT(*) FROM attribute_scopes s "
+            "JOIN attribute_definitions d ON d.id = s.attribute_id "
+            "WHERE COALESCE(s.attribute_code, '') <> COALESCE(d.code, '')"
+        ).fetchone()[0]
+        if drifted:
+            print('[v628 verify] FAIL: attribute_scopes 快照未回填 {0} 行'.format(
+                drifted))
+            return False
+    if (_ms_has_table(conn, ITEM_GROUP_TABLE)
+            and _ms_has_table(conn, GROUPS_TABLE)):
+        drifted = conn.execute(
+            "SELECT COUNT(*) FROM item_group_attributes a "
+            "JOIN item_groups g ON g.id = a.item_group_id "
+            "WHERE COALESCE(a.item_group_code, '') <> COALESCE(g.code, '')"
+        ).fetchone()[0]
+        if drifted:
+            print(
+                '[v628 verify] FAIL: item_group_attributes 快照未回填 {0} 行'
+                .format(drifted))
+            return False
+    print('[v628 verify] PASS ({0} 表)'.format(checked))
+    return True
 
 
 def verify(db_path) -> bool:
@@ -129,50 +172,21 @@ def verify(db_path) -> bool:
         return False
     conn = _connect(db_path)
     try:
-        checked = 0
-        for table, (column, _sqlite_ddl, _pg_ddl) in STABLE_COLUMNS.items():
-            if not _ms_has_table(conn, table):
-                continue
-            checked += 1
-            columns = set(_ms_table_columns(conn, table))
-            if column not in columns:
-                print('[v628 verify] FAIL: {0} 缺列 {1}'.format(table, column))
-                return False
-        if (_ms_has_table(conn, SCOPE_TABLE)
-                and _ms_has_table(conn, DEFINITION_TABLE)):
-            drifted = conn.execute(
-                "SELECT COUNT(*) FROM attribute_scopes s "
-                "JOIN attribute_definitions d ON d.id = s.attribute_id "
-                "WHERE COALESCE(s.attribute_code, '') <> COALESCE(d.code, '')"
-            ).fetchone()[0]
-            if drifted:
-                print('[v628 verify] FAIL: attribute_scopes 快照未回填 {0} 行'.format(
-                    drifted))
-                return False
-        if (_ms_has_table(conn, ITEM_GROUP_TABLE)
-                and _ms_has_table(conn, GROUPS_TABLE)):
-            drifted = conn.execute(
-                "SELECT COUNT(*) FROM item_group_attributes a "
-                "JOIN item_groups g ON g.id = a.item_group_id "
-                "WHERE COALESCE(a.item_group_code, '') <> COALESCE(g.code, '')"
-            ).fetchone()[0]
-            if drifted:
-                print(
-                    '[v628 verify] FAIL: item_group_attributes 快照未回填 {0} 行'
-                    .format(drifted))
-                return False
-        print('[v628 verify] PASS ({0} 表)'.format(checked))
-        return True
+        return verify_conn(conn)
     finally:
         conn.close()
+
+
+def rollback_conn(conn) -> bool:
+    print('[v628 rollback] 完成（稳定引用快照列保留，兼容旧包 id 回退）')
+    return True
 
 
 def rollback(db_path) -> bool:
     db_path = Path(db_path)
     if not db_path.exists():
         return False
-    print('[v628 rollback] 完成（稳定引用快照列保留，兼容旧包 id 回退）')
-    return True
+    return rollback_conn(None)
 
 
 def migrate_pg(data_source) -> bool:
