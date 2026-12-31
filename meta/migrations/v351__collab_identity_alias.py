@@ -51,15 +51,24 @@ INDEXES = (
 
 
 def _table_exists(conn: sqlite3.Connection, table: str) -> bool:
-    row = conn.execute(
-        "SELECT 1 FROM sqlite_master WHERE type='table' AND name=?", (table,)
-    ).fetchone()
-    return row is not None
+    from meta.migrations._migration_schema import has_table
+    return has_table(conn, table)
 
 
 def _index_names(conn: sqlite3.Connection) -> set:
-    return {row[0] for row in conn.execute(
-        "SELECT name FROM sqlite_master WHERE type='index'")}
+    from meta.migrations._migration_schema import all_index_names
+    return set(all_index_names(conn))
+
+
+def migrate_conn(conn) -> bool:
+    ddl = TABLE_DDL
+    if getattr(conn, 'is_pg_shim', False):
+        ddl = ddl.replace(
+            'INTEGER PRIMARY KEY AUTOINCREMENT', 'BIGSERIAL PRIMARY KEY')
+    conn.execute(ddl)
+    for _name, idx_ddl in INDEXES:
+        conn.execute(idx_ddl)
+    return True
 
 
 def migrate(db_path, skip_backup=True) -> bool:
@@ -72,9 +81,7 @@ def migrate(db_path, skip_backup=True) -> bool:
     conn = sqlite3.connect(str(path), timeout=10)
     try:
         conn.execute('BEGIN')
-        conn.execute(TABLE_DDL)
-        for _name, ddl in INDEXES:
-            conn.execute(ddl)
+        migrate_conn(conn)
         conn.commit()
         print('[v351] 完成：%s 与 3 个索引就绪' % TABLE)
         return True
@@ -89,6 +96,19 @@ def migrate(db_path, skip_backup=True) -> bool:
 upgrade = migrate
 
 
+def verify_conn(conn) -> bool:
+    if not _table_exists(conn, TABLE):
+        print('[v351 verify] FAIL: 缺表 %s' % TABLE)
+        return False
+    existing = _index_names(conn)
+    missing = [name for name, _ddl in INDEXES if name not in existing]
+    if missing:
+        print('[v351 verify] FAIL: 缺索引 %s' % ', '.join(missing))
+        return False
+    print('[v351 verify] OK')
+    return True
+
+
 def verify(db_path) -> bool:
     path = Path(db_path)
     if not path.exists():
@@ -96,15 +116,6 @@ def verify(db_path) -> bool:
         return False
     conn = sqlite3.connect(str(path), timeout=10)
     try:
-        if not _table_exists(conn, TABLE):
-            print('[v351 verify] FAIL: 缺表 %s' % TABLE)
-            return False
-        existing = _index_names(conn)
-        missing = [name for name, _ddl in INDEXES if name not in existing]
-        if missing:
-            print('[v351 verify] FAIL: 缺索引 %s' % ', '.join(missing))
-            return False
-        print('[v351 verify] OK')
-        return True
+        return verify_conn(conn)
     finally:
         conn.close()

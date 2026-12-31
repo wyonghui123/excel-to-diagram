@@ -255,23 +255,30 @@ REQUIRED_INDEXES = {
 
 
 def _has_table(conn, name):
-    return bool(conn.execute(
-        "SELECT 1 FROM sqlite_master WHERE type='table' AND name=?", (name,)).fetchone())
+    from meta.migrations._migration_schema import has_table
+    return has_table(conn, name)
 
 
 def _column_names(conn, table):
-    return [row[1] for row in conn.execute(
-        'PRAGMA table_info("{0}")'.format(table)).fetchall()]
+    from meta.migrations._migration_schema import table_columns
+    return list(table_columns(conn, table))
 
 
 def _index_names(conn, table):
-    return [row[1] for row in conn.execute(
-        'PRAGMA index_list("{0}")'.format(table)).fetchall()]
+    from meta.migrations._migration_schema import all_index_names
+    return list(all_index_names(conn))
+
+
+def _ddl_for(conn, ddl):
+    if getattr(conn, 'is_pg_shim', False):
+        return ddl.replace(
+            'INTEGER PRIMARY KEY AUTOINCREMENT', 'BIGSERIAL PRIMARY KEY')
+    return ddl
 
 
 def migrate_conn(conn):
     for table in TABLE_ORDER:
-        conn.execute(TABLE_SQLS[table])
+        conn.execute(_ddl_for(conn, TABLE_SQLS[table]))
     for sql in INDEX_SQLS:
         conn.execute(sql)
     print('  + CREATE TABLE %d 张（含 %d 条索引）: %s'
@@ -300,35 +307,45 @@ def migrate(db_path, skip_backup=False):
         conn.close()
 
 
+def verify_conn(conn):
+    if not _has_table(conn, TABLE_SHIFT):
+        print('[v560 verify] [SKIP] %s 不存在（快照库走 schema 建表）' % TABLE_SHIFT)
+        return True
+    problems = []
+    all_indexes = set(_index_names(conn, TABLE_SHIFT))
+    for table in TABLE_ORDER:
+        if not _has_table(conn, table):
+            problems.append('缺表: %s' % table)
+            continue
+        columns = set(_column_names(conn, table))
+        missing = [c for c in REQUIRED_COLUMNS[table] if c not in columns]
+        if missing:
+            problems.append('%s 缺列: %s' % (table, ', '.join(missing)))
+        miss_idx = [i for i in REQUIRED_INDEXES[table] if i not in all_indexes]
+        if miss_idx:
+            problems.append('%s 缺索引: %s' % (table, ', '.join(miss_idx)))
+    if problems:
+        print('[v560 verify] FAIL: ' + '；'.join(problems))
+        return False
+    print('[v560 verify] OK: 6 张表 / 列 / 关键索引')
+    return True
+
+
 def verify(db_path):
     path = Path(db_path)
     if not path.exists():
         return False
     conn = sqlite3.connect(str(path), timeout=60)
     try:
-        if not _has_table(conn, TABLE_SHIFT):
-            print('[v560 verify] [SKIP] %s 不存在（快照库走 schema 建表）' % TABLE_SHIFT)
-            return True
-        problems = []
-        for table in TABLE_ORDER:
-            if not _has_table(conn, table):
-                problems.append('缺表: %s' % table)
-                continue
-            columns = set(_column_names(conn, table))
-            missing = [c for c in REQUIRED_COLUMNS[table] if c not in columns]
-            if missing:
-                problems.append('%s 缺列: %s' % (table, ', '.join(missing)))
-            indexes = set(_index_names(conn, table))
-            miss_idx = [i for i in REQUIRED_INDEXES[table] if i not in indexes]
-            if miss_idx:
-                problems.append('%s 缺索引: %s' % (table, ', '.join(miss_idx)))
-        if problems:
-            print('[v560 verify] FAIL: ' + '；'.join(problems))
-            return False
-        print('[v560 verify] OK: 6 张表 / 列 / 关键索引')
-        return True
+        return verify_conn(conn)
     finally:
         conn.close()
+
+
+def rollback_conn(conn):
+    for table in reversed(TABLE_ORDER):
+        conn.execute('DROP TABLE IF EXISTS %s' % table)
+    return True
 
 
 def rollback(db_path):
@@ -339,8 +356,7 @@ def rollback(db_path):
     conn = sqlite3.connect(str(path), timeout=60)
     try:
         conn.execute('BEGIN IMMEDIATE')
-        for table in reversed(TABLE_ORDER):
-            conn.execute('DROP TABLE IF EXISTS %s' % table)
+        rollback_conn(conn)
         conn.commit()
         print('[v560 rollback] 完成')
         return True

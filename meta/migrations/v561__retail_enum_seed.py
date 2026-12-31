@@ -80,8 +80,8 @@ NEW_ENUMS = (
 
 
 def _has_table(conn, name):
-    return bool(conn.execute(
-        "SELECT 1 FROM sqlite_master WHERE type='table' AND name=?", (name,)).fetchone())
+    from meta.migrations._migration_schema import has_table
+    return has_table(conn, name)
 
 
 def _insert_values(conn, enum_type_id, values):
@@ -157,27 +157,43 @@ def _verify_values(conn, enum_type_id, values, problems):
         problems.append('枚举 %s 缺值: %s' % (enum_type_id, ', '.join(miss)))
 
 
+def verify_conn(conn):
+    if not _has_table(conn, ENUM_TYPE_TABLE):
+        print('[v561 verify] [SKIP] enum_types 不存在（快照库走 schema 建表）')
+        return True
+    problems = []
+    for enum_type_id, _, _, values in NEW_ENUMS:
+        _verify_values(conn, enum_type_id, values, problems)
+    if problems:
+        print('[v561 verify] FAIL: ' + '；'.join(problems))
+        return False
+    total = sum(len(values) for _, _, _, values in NEW_ENUMS)
+    print('[v561 verify] OK: %d 个枚举类型 / %d 个枚举值'
+          % (len(NEW_ENUMS), total))
+    return True
+
+
 def verify(db_path):
     path = Path(db_path)
     if not path.exists():
         return False
     conn = sqlite3.connect(str(path), timeout=60)
     try:
-        if not _has_table(conn, ENUM_TYPE_TABLE):
-            print('[v561 verify] [SKIP] enum_types 不存在（快照库走 schema 建表）')
-            return True
-        problems = []
-        for enum_type_id, _, _, values in NEW_ENUMS:
-            _verify_values(conn, enum_type_id, values, problems)
-        if problems:
-            print('[v561 verify] FAIL: ' + '；'.join(problems))
-            return False
-        total = sum(len(values) for _, _, _, values in NEW_ENUMS)
-        print('[v561 verify] OK: %d 个枚举类型 / %d 个枚举值'
-              % (len(NEW_ENUMS), total))
-        return True
+        return verify_conn(conn)
     finally:
         conn.close()
+
+
+def rollback_conn(conn):
+    if _has_table(conn, ENUM_VALUE_TABLE):
+        for enum_type_id, _, _, _ in NEW_ENUMS:
+            conn.execute('DELETE FROM %s WHERE enum_type_id=?' % ENUM_VALUE_TABLE,
+                         (enum_type_id,))
+    if _has_table(conn, ENUM_TYPE_TABLE):
+        for enum_type_id, _, _, _ in NEW_ENUMS:
+            conn.execute('DELETE FROM %s WHERE id=?' % ENUM_TYPE_TABLE,
+                         (enum_type_id,))
+    return True
 
 
 def rollback(db_path):
@@ -188,14 +204,7 @@ def rollback(db_path):
     conn = sqlite3.connect(str(path), timeout=60)
     try:
         conn.execute('BEGIN IMMEDIATE')
-        if _has_table(conn, ENUM_VALUE_TABLE):
-            for enum_type_id, _, _, _ in NEW_ENUMS:
-                conn.execute('DELETE FROM %s WHERE enum_type_id=?' % ENUM_VALUE_TABLE,
-                             (enum_type_id,))
-        if _has_table(conn, ENUM_TYPE_TABLE):
-            for enum_type_id, _, _, _ in NEW_ENUMS:
-                conn.execute('DELETE FROM %s WHERE id=?' % ENUM_TYPE_TABLE,
-                             (enum_type_id,))
+        rollback_conn(conn)
         conn.commit()
         print('[v561 rollback] 完成')
         return True

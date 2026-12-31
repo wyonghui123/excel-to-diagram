@@ -3012,12 +3012,6 @@ SQLITE_ONLY_TESTS: Tuple[Dict[str, str], ...] = (
         'owner': 'test-infra',
     },
     {
-        'test': 'meta/tests/migrations/test_v351_collab_identity_alias.py::test_migrate_and_verify_are_idempotent',
-        'reason': '用例夹具自建 sqlite3 连接/SQLiteAdapter（teardown 阶段，测试写法 SQLite 专有），PG 模式守卫拒绝',
-        'removal_phase': 'P2/M3：改走 db fixture / make_ds 后移除',
-        'owner': 'test-infra',
-    },
-    {
         'test': 'meta/tests/migrations/test_v671__execution_ref_and_receipts.py::test_v671_migrate_verify_idempotent_and_rollback',
         'reason': '用例夹具自建 sqlite3 连接/SQLiteAdapter（teardown 阶段，测试写法 SQLite 专有），PG 模式守卫拒绝',
         'removal_phase': 'P2/M3：改走 db fixture / make_ds 后移除',
@@ -7610,12 +7604,6 @@ SQLITE_ONLY_TESTS: Tuple[Dict[str, str], ...] = (
         'owner': 'test-infra',
     },
     {
-        'test': 'meta/tests/migrations/test_v560_store_foundation.py',
-        'reason': '整文件以 sqlite3.connect 直连临时库验证 v560 门店基础表迁移（SQLite 专有 DDL 语义）',
-        'removal_phase': 'P2/M3：迁移用例改走 make_ds/current_backend 后移除',
-        'owner': 'test-infra',
-    },
-    {
         'test': 'meta/tests/migrations/test_hcm_gray_menu_repair_migration.py',
         'reason': '整文件以 sqlite3.connect 直连临时库验证 HCM 灰度菜单修复迁移（SQLite 专有 DDL 语义）',
         'removal_phase': 'P2/M3：迁移用例改走 make_ds/current_backend 后移除',
@@ -7861,12 +7849,6 @@ SQLITE_ONLY_TESTS: Tuple[Dict[str, str], ...] = (
         'owner': 'test-infra',
     },
     # ---- P2 第一百零五批（2026-12-26）：SQLite 直连迁移/告警服务套件整文件登记（3 条）----
-    {
-        'test': 'meta/tests/migrations/test_v694_alert_event_metadata.py',
-        'reason': '整文件以 sqlite3.connect 直连 tmp_path 临时库 + 迁移函数 migrate(db_path)/verify(db_path) 验证 v694 告警元数据迁移（SQLite 专有迁移夹具）',
-        'removal_phase': 'P2/M3：迁移验证改走 provider 双后端后移除',
-        'owner': 'test-infra',
-    },
     {
         'test': 'meta/tests/migrations/test_v695_journey_template_and_alert_backfill.py',
         'reason': '整文件以 sqlite3.connect 直连 tmp_path 临时库手写 tasks 基线表 + 迁移函数 migrate(db_path)/verify(db_path) 验证 v695 回填迁移（SQLite 专有迁移夹具）',

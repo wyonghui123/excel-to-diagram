@@ -11167,12 +11167,6 @@
       "removal_phase": "P2/M3：_vendor_invoice_helpers 后端无关化后移除"
     },
     {
-      "test": "meta/tests/migrations/test_v351_collab_identity_alias.py::test_migrate_and_verify_are_idempotent",
-      "reason": "用例夹具自建 sqlite3 连接/SQLiteAdapter（teardown 阶段，测试写法 SQLite 专有），PG 模式守卫拒绝",
-      "owner": "test-infra",
-      "removal_phase": "P2/M3：改走 db fixture / make_ds 后移除"
-    },
-    {
       "test": "meta/tests/migrations/test_v415_device_integration.py::test_migrate_creates_tables_and_seeds",
       "reason": "用例夹具自建 sqlite3 连接/SQLiteAdapter（teardown 阶段，测试写法 SQLite 专有），PG 模式守卫拒绝",
       "owner": "test-infra",
@@ -11377,12 +11371,6 @@
       "removal_phase": "P2/M3：改走 db fixture / make_ds 后移除"
     },
     {
-      "test": "meta/tests/migrations/test_v560_store_foundation.py",
-      "reason": "整文件以 sqlite3.connect 直连临时库验证 v560 门店基础表迁移（SQLite 专有 DDL 语义）",
-      "owner": "test-infra",
-      "removal_phase": "P2/M3：迁移用例改走 make_ds/current_backend 后移除"
-    },
-    {
       "test": "meta/tests/migrations/test_v569_hr_helpdesk_metadata.py::test_check_constraints_extended",
       "reason": "用例夹具自建 sqlite3 连接/SQLiteAdapter（teardown 阶段，测试写法 SQLite 专有），PG 模式守卫拒绝",
       "owner": "test-infra",
@@ -11489,12 +11477,6 @@
       "reason": "整文件以 sqlite3.connect 直连临时库验证 v693 task_kind 清理迁移（SQLite 专有 DDL 语义）",
       "owner": "test-infra",
       "removal_phase": "P2/M3：迁移用例改走 make_ds/current_backend 后移除"
-    },
-    {
-      "test": "meta/tests/migrations/test_v694_alert_event_metadata.py",
-      "reason": "整文件以 sqlite3.connect 直连 tmp_path 临时库 + 迁移函数 migrate(db_path)/verify(db_path) 验证 v694 告警元数据迁移（SQLite 专有迁移夹具）",
-      "owner": "test-infra",
-      "removal_phase": "P2/M3：迁移验证改走 provider 双后端后移除"
     },
     {
       "test": "meta/tests/migrations/test_v695_journey_template_and_alert_backfill.py",

@@ -138,10 +138,16 @@ def prerequisites() -> List[str]:
     return []
 
 
+def _pg_ddl(ddl: str) -> str:
+    return ddl.replace(
+        'id INTEGER PRIMARY KEY,', 'id BIGSERIAL PRIMARY KEY,')
+
+
 def migrate_conn(conn):
     """在已打开连接上执行（内存库 / PG shim / 测试用；事务由调用方控制）。"""
-    conn.execute(_ALERT_EVENTS_DDL)
-    conn.execute(_ALERT_TYPE_PROFILES_DDL)
+    is_pg = getattr(conn, 'is_pg_shim', False)
+    conn.execute(_pg_ddl(_ALERT_EVENTS_DDL) if is_pg else _ALERT_EVENTS_DDL)
+    conn.execute(_pg_ddl(_ALERT_TYPE_PROFILES_DDL) if is_pg else _ALERT_TYPE_PROFILES_DDL)
     for ddl in _ALERT_EVENTS_INDEXES + _ALERT_TYPE_PROFILES_INDEXES:
         conn.execute(ddl)
     seeded = _seed_profiles(conn)
@@ -193,20 +199,15 @@ def migrate(db_path: str, skip_backup: bool = False) -> bool:
         conn.close()
 
 
-def verify(db_path: str) -> bool:
-    """断言两表结构 + 索引 + 24 行 profile 无重复。"""
-    path = Path(db_path)
-    if not path.exists():
+def verify_conn(conn) -> bool:
+    problems = []
+    for table in ('alert_events', 'alert_type_profiles'):
+        if not has_table(conn, table):
+            problems.append('缺表 %s' % table)
+    if problems:
+        print('[v694 verify] FAIL: ' + '；'.join(problems))
         return False
-    conn = sqlite3.connect(str(path), timeout=60)
-    try:
-        problems = []
-        for table in ('alert_events', 'alert_type_profiles'):
-            if not has_table(conn, table):
-                problems.append('缺表 %s' % table)
-        if problems:
-            print('[v694 verify] FAIL: ' + '；'.join(problems))
-            return False
+    if not getattr(conn, 'is_pg_shim', False):
         events_sql = table_sql(conn, 'alert_events') or ''
         for fragment in ("alert_key VARCHAR(200) NOT NULL",
                          "UNIQUE (tenant_id, alert_key)",
@@ -216,24 +217,51 @@ def verify(db_path: str) -> bool:
         profiles_sql = table_sql(conn, 'alert_type_profiles') or ''
         if 'UNIQUE (tenant_id, alert_type)' not in profiles_sql:
             problems.append('alert_type_profiles 缺少复合唯一约束')
-        dup = conn.execute(
-            'SELECT alert_type, COUNT(1) FROM alert_type_profiles '
-            'WHERE tenant_id = 1 GROUP BY alert_type '
-            'HAVING COUNT(1) > 1').fetchall()
-        if dup:
-            problems.append('alert_type_profiles 存在重复: %r' % dup)
-        count = conn.execute(
-            'SELECT COUNT(1) FROM alert_type_profiles '
-            'WHERE tenant_id = 1').fetchone()[0]
-        if count != 24:
-            problems.append('alert_type_profiles 应 24 行，实际 %s' % count)
-        if problems:
-            print('[v694 verify] FAIL: ' + '；'.join(problems))
-            return False
-        print('[v694 verify] OK: 两表 + 索引 + 24 行 profile')
-        return True
+    dup = conn.execute(
+        'SELECT alert_type, COUNT(1) FROM alert_type_profiles '
+        'WHERE tenant_id = 1 GROUP BY alert_type '
+        'HAVING COUNT(1) > 1').fetchall()
+    if dup:
+        problems.append('alert_type_profiles 存在重复: %r' % dup)
+    count = conn.execute(
+        'SELECT COUNT(1) FROM alert_type_profiles '
+        'WHERE tenant_id = 1').fetchone()[0]
+    if count != 24:
+        problems.append('alert_type_profiles 应 24 行，实际 %s' % count)
+    if problems:
+        print('[v694 verify] FAIL: ' + '；'.join(problems))
+        return False
+    print('[v694 verify] OK: 两表 + 索引 + 24 行 profile')
+    return True
+
+
+def verify(db_path: str) -> bool:
+    """断言两表结构 + 索引 + 24 行 profile 无重复。"""
+    path = Path(db_path)
+    if not path.exists():
+        return False
+    conn = sqlite3.connect(str(path), timeout=60)
+    try:
+        return verify_conn(conn)
     finally:
         conn.close()
+
+
+def rollback_conn(conn) -> bool:
+    for ddl in (
+            'DROP INDEX IF EXISTS ux_alert_events_uid',
+            'DROP INDEX IF EXISTS idx_alert_events_tenant',
+            'DROP INDEX IF EXISTS idx_alert_events_severity',
+            'DROP INDEX IF EXISTS idx_alert_events_biz',
+            'DROP INDEX IF EXISTS idx_alert_events_type_status',
+            'DROP INDEX IF EXISTS uq_alert_events_key',
+            'DROP INDEX IF EXISTS idx_alert_type_profiles_tenant',
+            'DROP INDEX IF EXISTS idx_alert_type_profiles_severity',
+            'DROP INDEX IF EXISTS uq_alert_type_profiles_type',
+            'DROP TABLE IF EXISTS alert_events',
+            'DROP TABLE IF EXISTS alert_type_profiles'):
+        conn.execute(ddl)
+    return True
 
 
 def rollback(db_path: str) -> bool:
@@ -245,19 +273,7 @@ def rollback(db_path: str) -> bool:
     conn = sqlite3.connect(str(path), timeout=60)
     try:
         conn.execute('BEGIN IMMEDIATE')
-        for ddl in (
-                'DROP INDEX IF EXISTS ux_alert_events_uid',
-                'DROP INDEX IF EXISTS idx_alert_events_tenant',
-                'DROP INDEX IF EXISTS idx_alert_events_severity',
-                'DROP INDEX IF EXISTS idx_alert_events_biz',
-                'DROP INDEX IF EXISTS idx_alert_events_type_status',
-                'DROP INDEX IF EXISTS uq_alert_events_key',
-                'DROP INDEX IF EXISTS idx_alert_type_profiles_tenant',
-                'DROP INDEX IF EXISTS idx_alert_type_profiles_severity',
-                'DROP INDEX IF EXISTS uq_alert_type_profiles_type',
-                'DROP TABLE IF EXISTS alert_events',
-                'DROP TABLE IF EXISTS alert_type_profiles'):
-            conn.execute(ddl)
+        rollback_conn(conn)
         conn.commit()
         print('[v694 rollback] 已删除告警两表')
         return True
