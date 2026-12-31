@@ -7820,12 +7820,6 @@ SQLITE_ONLY_TESTS: Tuple[Dict[str, str], ...] = (
     },
     # ---- P2 第一百零五批（2026-12-26）：SQLite 直连迁移/告警服务套件整文件登记（3 条）----
     {
-        'test': 'meta/tests/migrations/test_v696_task_kind_channel_alert_retire.py',
-        'reason': '整文件以 sqlite3.connect 直连 tmp_path 临时库手写 tasks / task_kind_profiles / enum_values 基线表 + 迁移函数 migrate/rollback/verify 验证 v696 退役迁移（SQLite 专有迁移夹具）',
-        'removal_phase': 'P2/M3：迁移验证改走 provider 双后端后移除',
-        'owner': 'test-infra',
-    },
-    {
         'test': 'meta/tests/migrations/test_v697_retire_alert_event_legacy_task_id.py',
         'reason': '整文件以 sqlite3.connect 直连 tmp_path 临时库（v694 建表）验证 v697 回链列归档 + DROP COLUMN + rollback/verify（SQLite 专有迁移夹具）',
         'removal_phase': 'P2/M3：迁移验证改走 provider 双后端后移除',

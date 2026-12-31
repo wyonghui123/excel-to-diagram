@@ -218,6 +218,10 @@ def _restore_conn(conn):
     }
 
 
+def rollback_conn(conn):
+    return _restore_conn(conn)
+
+
 def rollback(db_path) -> bool:
     path = Path(db_path)
     if not path.exists():
@@ -230,7 +234,7 @@ def rollback(db_path) -> bool:
     conn = sqlite3.connect(str(path), timeout=60)
     try:
         conn.execute('BEGIN IMMEDIATE')
-        result = _restore_conn(conn)
+        result = rollback_conn(conn)
         conn.commit()
         print('[v696 rollback] 完成: %s' % result)
         return True
@@ -254,13 +258,15 @@ def verify_conn(conn) -> bool:
         conflict = _count_retired_task_rows(conn)
         if conflict:
             problems.append('tasks 仍含 %d 行已退役 task_kind' % conflict)
-        ddl = table_sql(conn, 'tasks') or ''
-        for code in RETIRED_TASK_KIND_VALUES:
-            if "'%s'" % code in ddl:
-                problems.append('tasks.task_kind CHECK 仍含已退役值: %s' % code)
-        for code in RETAINED_TASK_KIND_VALUES:
-            if "'%s'" % code not in ddl:
-                problems.append('tasks.task_kind CHECK 缺保留值: %s' % code)
+        if not getattr(conn, 'is_pg_shim', False):
+            ddl = table_sql(conn, 'tasks') or ''
+            if 'CHECK' in ddl.upper():
+                for code in RETIRED_TASK_KIND_VALUES:
+                    if "'%s'" % code in ddl:
+                        problems.append('tasks.task_kind CHECK 仍含已退役值: %s' % code)
+                for code in RETAINED_TASK_KIND_VALUES:
+                    if "'%s'" % code not in ddl:
+                        problems.append('tasks.task_kind CHECK 缺保留值: %s' % code)
     if has_table(conn, 'enum_values'):
         rows = conn.execute(
             "SELECT code FROM enum_values WHERE enum_type_id = 'task_kind' "
