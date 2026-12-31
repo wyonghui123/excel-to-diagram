@@ -94,29 +94,33 @@ def _seed_enums(conn):
             print('[v515]   + enum_value %s.%s' % (enum_type_id, code))
 
 
+def migrate_conn(conn):
+    print('[v515] 开始: 工龄口径 + 取整口径')
+    conn.execute('BEGIN')
+
+    for table, column, ddl in COLUMN_DDL:
+        if not _has_table(conn, table):
+            print('[v515] [SKIP] %s 不存在' % table)
+            continue
+        if column in _columns(conn, table):
+            print('[v515] [SKIP] %s.%s 已存在' % (table, column))
+            continue
+        conn.execute('ALTER TABLE %s ADD COLUMN %s' % (table, ddl))
+        print('[v515] + %s.%s' % (table, column))
+
+    _seed_enums(conn)
+
+    conn.commit()
+    print('[v515] 完成')
+    return True
+
+
 def migrate(db_path, skip_backup=False):
     # skip_backup: MigrationRunner 已统一备份，迁移内部不再重复备份
     path = Path(db_path)
     conn = sqlite3.connect(str(path), timeout=30)
     try:
-        print('[v515] 开始: 工龄口径 + 取整口径')
-        conn.execute('BEGIN')
-
-        for table, column, ddl in COLUMN_DDL:
-            if not _has_table(conn, table):
-                print('[v515] [SKIP] %s 不存在' % table)
-                continue
-            if column in _columns(conn, table):
-                print('[v515] [SKIP] %s.%s 已存在' % (table, column))
-                continue
-            conn.execute('ALTER TABLE %s ADD COLUMN %s' % (table, ddl))
-            print('[v515] + %s.%s' % (table, column))
-
-        _seed_enums(conn)
-
-        conn.commit()
-        print('[v515] 完成')
-        return True
+        return migrate_conn(conn)
     except Exception:
         conn.rollback()
         raise
@@ -127,6 +131,32 @@ def migrate(db_path, skip_backup=False):
 upgrade = migrate
 
 
+def verify_conn(conn) -> bool:
+    problems = []
+    for table, column, _ddl in COLUMN_DDL:
+        if not _has_table(conn, table):
+            continue
+        if column not in _columns(conn, table):
+            problems.append('%s 缺列 %s' % (table, column))
+    if _has_table(conn, 'enum_types') and _has_table(conn, 'enum_values'):
+        for enum_type_id, _, values in ENUMS:
+            if not conn.execute('SELECT 1 FROM enum_types WHERE id=?',
+                                (enum_type_id,)).fetchone():
+                problems.append('缺枚举类型 %s' % enum_type_id)
+                continue
+            count = conn.execute(
+                'SELECT COUNT(*) FROM enum_values WHERE enum_type_id=?',
+                (enum_type_id,)).fetchone()[0]
+            if count < len(values):
+                problems.append('枚举 %s 值不足 %s/%s'
+                                % (enum_type_id, count, len(values)))
+    if problems:
+        print('[v515 verify] FAIL: ' + '; '.join(problems))
+        return False
+    print('[v515 verify] OK')
+    return True
+
+
 def verify(db_path) -> bool:
     path = Path(db_path)
     if not path.exists():
@@ -134,31 +164,22 @@ def verify(db_path) -> bool:
         return False
     conn = sqlite3.connect(str(path), timeout=10)
     try:
-        problems = []
-        for table, column, _ddl in COLUMN_DDL:
-            if not _has_table(conn, table):
-                continue
-            if column not in _columns(conn, table):
-                problems.append('%s 缺列 %s' % (table, column))
-        if _has_table(conn, 'enum_types') and _has_table(conn, 'enum_values'):
-            for enum_type_id, _, values in ENUMS:
-                if not conn.execute('SELECT 1 FROM enum_types WHERE id=?',
-                                    (enum_type_id,)).fetchone():
-                    problems.append('缺枚举类型 %s' % enum_type_id)
-                    continue
-                count = conn.execute(
-                    'SELECT COUNT(*) FROM enum_values WHERE enum_type_id=?',
-                    (enum_type_id,)).fetchone()[0]
-                if count < len(values):
-                    problems.append('枚举 %s 值不足 %s/%s'
-                                    % (enum_type_id, count, len(values)))
-        if problems:
-            print('[v515 verify] FAIL: ' + '; '.join(problems))
-            return False
-        print('[v515 verify] OK')
-        return True
+        return verify_conn(conn)
     finally:
         conn.close()
+
+
+def rollback_conn(conn) -> bool:
+    conn.execute('BEGIN')
+    if _has_table(conn, 'enum_types') and _has_table(conn, 'enum_values'):
+        placeholders = ','.join('?' for _ in ENUM_TYPE_IDS)
+        conn.execute('DELETE FROM enum_values WHERE enum_type_id IN (%s)'
+                     % placeholders, ENUM_TYPE_IDS)
+        conn.execute('DELETE FROM enum_types WHERE id IN (%s)' % placeholders,
+                     ENUM_TYPE_IDS)
+    conn.commit()
+    print('[v515 rollback] 完成（列按 SQLite 能力保留）')
+    return True
 
 
 def rollback(db_path, skip_backup=False) -> bool:
@@ -168,16 +189,7 @@ def rollback(db_path, skip_backup=False) -> bool:
         return False
     conn = sqlite3.connect(str(path), timeout=30)
     try:
-        conn.execute('BEGIN')
-        if _has_table(conn, 'enum_types') and _has_table(conn, 'enum_values'):
-            placeholders = ','.join('?' for _ in ENUM_TYPE_IDS)
-            conn.execute('DELETE FROM enum_values WHERE enum_type_id IN (%s)'
-                         % placeholders, ENUM_TYPE_IDS)
-            conn.execute('DELETE FROM enum_types WHERE id IN (%s)' % placeholders,
-                         ENUM_TYPE_IDS)
-        conn.commit()
-        print('[v515 rollback] 完成（列按 SQLite 能力保留）')
-        return True
+        return rollback_conn(conn)
     except Exception:
         conn.rollback()
         raise

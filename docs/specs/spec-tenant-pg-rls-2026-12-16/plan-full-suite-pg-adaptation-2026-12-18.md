@@ -2314,3 +2314,10 @@
   - 测试侧：`test_fulfillment_source_profile.py` 整体重写为 unittest + `_tds.new_compat_conn`（临时库用 mkdtemp 不手动 cleanup），显式 `tenant_scope(1)`；`test_work_definition_sequence_graph.py` fixture 改 `new_compat_conn` + `executescript`，partial index 断言改为包含判断；`test_auth_services.py` 用 `connect_compat` 查询、SQLite 模式不预开兼容连接避免服务 `journal_mode=DELETE` 同文件锁；3 文件均移除慢速 `_p2_bind_pg_seed_session` 夹具。
   - 平台修复：`fulfillment_source_profile._require_table` 先探测表存在再走租户守卫，避免 PG 严格模式表缺失时抛 `TenantScopeMisuseError` 而非 `ERR_TABLE`；`TokenBlacklistService._init` 平台库为 PG 时跳过本地 SQLite `_ensure_table`（改由 `_ensure_pg_table` 懒建表）。
 - **验证**：SQLite 3 文件 66P；PG 3 文件 66P；`gen_backend_manifests.py --check` pg / sqlite 均 OK；`lint_tests.py --changed HEAD --fail-on medium --sqlite-patterns` high=0/medium=0/low=3。
+
+### P2 批 162 批次记录（2026-12-31，Track B 迁移测试批量回收 46 条）
+
+- **回收范围（7 文件 46 条用例级登记，`SQLITE_ONLY_TESTS` 1246 → 1200）**：`test_v566_pricing_promotion.py` 6 / `test_v536_hcm_employee_payroll_profile.py` 7 / `test_v534_hcm_social_insurance_city.py` 7 / `test_hcm_absence_ledger_batch_migration.py` 9 / `test_hcm_ledger_key_and_job_status_migration.py` 6 / `test_hcm_absence_tenure_and_rounding_migration.py` 6 / `test_v495_fulfillment_source_fields.py` 5。
+  - 迁移侧：`v566` 新抽 `verify_conn` / `rollback_conn`；`v536` / `v534` / `v516` / `v515` / `v495` 各新抽 `migrate_conn` / `verify_conn` / `rollback_conn`，path 版保留为薄包装；`v514` 新抽 `migrate_conn` / `verify_conn`，并把重复组检测 `HAVING n > 1` 改为 `HAVING COUNT(*) > 1`（PG 不允许 HAVING 引用列别名）。
+  - 测试侧：7 个文件全部改用 `_tds.new_compat_conn`，查询/断言复用同一兼容连接，移除慢速 `_p2_bind_pg_seed_session` 夹具；`v534` 保留 `sqlite3.IntegrityError` 断言（兼容层已归一化 PG 唯一约束异常）。
+- **验证**：SQLite 7 文件 46P（36s）；PG 7 文件 46P（105s，0F）；`gen_backend_manifests.py --check` pg / sqlite 均 OK；`lint_tests.py --changed HEAD --fail-on medium --sqlite-patterns` high=0/medium=0/low=7。

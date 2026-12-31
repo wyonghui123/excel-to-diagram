@@ -227,6 +227,18 @@ def _do_table(conn):
     print('  + CREATE TABLE %s（含 %d 条索引）' % (TABLE, len(INDEX_SQLS)))
 
 
+def migrate_conn(conn):
+    print('[v536] 开始: 员工薪资关系 + 薪资频率枚举 + 月计薪天数参数')
+    conn.execute('BEGIN IMMEDIATE')
+    _do_table(conn)
+    _do_enums(conn)
+    _do_params(conn)
+    _do_permissions(conn)
+    conn.commit()
+    print('[v536] 迁移提交完成')
+    return True
+
+
 def migrate(db_path, skip_backup=False):
     # skip_backup: MigrationRunner 已统一备份，迁移内部不再重复备份
     path = Path(db_path)
@@ -235,20 +247,56 @@ def migrate(db_path, skip_backup=False):
         return False
     conn = sqlite3.connect(str(path), timeout=60)
     try:
-        print('[v536] 开始: 员工薪资关系 + 薪资频率枚举 + 月计薪天数参数')
-        conn.execute('BEGIN IMMEDIATE')
-        _do_table(conn)
-        _do_enums(conn)
-        _do_params(conn)
-        _do_permissions(conn)
-        conn.commit()
-        print('[v536] 迁移提交完成')
-        return True
+        return migrate_conn(conn)
     except Exception:
         conn.rollback()
         raise
     finally:
         conn.close()
+
+
+def verify_conn(conn):
+    problems = []
+    if not _has_table(conn, TABLE):
+        print('[v536 verify] [SKIP] 表 %s 不存在（新库走快照建表）' % TABLE)
+        return True
+    columns = set(_column_names(conn, TABLE))
+    for column in REQUIRED_COLUMNS:
+        if column not in columns:
+            problems.append('列 %s.%s 缺失' % (TABLE, column))
+    indexes = {row[1] for row in conn.execute(
+        'PRAGMA index_list("%s")' % TABLE).fetchall()}
+    for name in REQUIRED_INDEXES:
+        if name not in indexes:
+            problems.append('索引 %s 缺失' % name)
+
+    if _has_table(conn, ENUM_VALUE_TABLE):
+        for enum_type_id, _name, values in NEW_ENUMS:
+            for code, _label, _en in values:
+                if not conn.execute(
+                        'SELECT 1 FROM %s WHERE enum_type_id=? AND code=?'
+                        % ENUM_VALUE_TABLE, (enum_type_id, code)).fetchone():
+                    problems.append('枚举值 %s.%s 缺失' % (enum_type_id, code))
+    if _has_table(conn, PARAM_TABLE):
+        for code, _name, domain, _value_type, default_value, _desc in PARAMS:
+            row = conn.execute(
+                'SELECT default_value, domain FROM %s WHERE tenant_id=? AND code=?'
+                % PARAM_TABLE, (TENANT_ID, code)).fetchone()
+            if row is None:
+                problems.append('参数 %s 缺失' % code)
+            elif str(row[0]) != str(default_value) or row[1] != domain:
+                problems.append('参数 %s 定义漂移（%s/%s）' % (code, row[0], row[1]))
+    if _has_table(conn, PERMISSION_TABLE):
+        for code, _name in PERMISSION_SEED:
+            if not conn.execute('SELECT 1 FROM %s WHERE code=?'
+                                % PERMISSION_TABLE, (code,)).fetchone():
+                problems.append('权限 %s 缺失' % code)
+
+    if problems:
+        print('[v536 verify] FAIL:\n  - ' + '\n  - '.join(problems))
+        return False
+    print('[v536 verify] OK')
+    return True
 
 
 def verify(db_path):
@@ -259,49 +307,38 @@ def verify(db_path):
         return False
     conn = sqlite3.connect(str(path), timeout=60)
     try:
-        problems = []
-        if not _has_table(conn, TABLE):
-            print('[v536 verify] [SKIP] 表 %s 不存在（新库走快照建表）' % TABLE)
-            return True
-        columns = set(_column_names(conn, TABLE))
-        for column in REQUIRED_COLUMNS:
-            if column not in columns:
-                problems.append('列 %s.%s 缺失' % (TABLE, column))
-        indexes = {row[1] for row in conn.execute(
-            'PRAGMA index_list("%s")' % TABLE).fetchall()}
-        for name in REQUIRED_INDEXES:
-            if name not in indexes:
-                problems.append('索引 %s 缺失' % name)
-
-        if _has_table(conn, ENUM_VALUE_TABLE):
-            for enum_type_id, _name, values in NEW_ENUMS:
-                for code, _label, _en in values:
-                    if not conn.execute(
-                            'SELECT 1 FROM %s WHERE enum_type_id=? AND code=?'
-                            % ENUM_VALUE_TABLE, (enum_type_id, code)).fetchone():
-                        problems.append('枚举值 %s.%s 缺失' % (enum_type_id, code))
-        if _has_table(conn, PARAM_TABLE):
-            for code, _name, domain, _value_type, default_value, _desc in PARAMS:
-                row = conn.execute(
-                    'SELECT default_value, domain FROM %s WHERE tenant_id=? AND code=?'
-                    % PARAM_TABLE, (TENANT_ID, code)).fetchone()
-                if row is None:
-                    problems.append('参数 %s 缺失' % code)
-                elif str(row[0]) != str(default_value) or row[1] != domain:
-                    problems.append('参数 %s 定义漂移（%s/%s）' % (code, row[0], row[1]))
-        if _has_table(conn, PERMISSION_TABLE):
-            for code, _name in PERMISSION_SEED:
-                if not conn.execute('SELECT 1 FROM %s WHERE code=?'
-                                    % PERMISSION_TABLE, (code,)).fetchone():
-                    problems.append('权限 %s 缺失' % code)
-
-        if problems:
-            print('[v536 verify] FAIL:\n  - ' + '\n  - '.join(problems))
-            return False
-        print('[v536 verify] OK')
-        return True
+        return verify_conn(conn)
     finally:
         conn.close()
+
+
+def rollback_conn(conn):
+    conn.execute('BEGIN IMMEDIATE')
+    if _has_table(conn, TABLE):
+        conn.execute('DROP TABLE "%s"' % TABLE)
+        print('  - DROP TABLE %s' % TABLE)
+    else:
+        print('  - [SKIP] %s 不存在' % TABLE)
+    if _has_table(conn, ENUM_VALUE_TABLE):
+        for enum_type_id, _name, values in NEW_ENUMS:
+            for code, _label, _en in values:
+                conn.execute(
+                    'DELETE FROM %s WHERE enum_type_id=? AND code=?'
+                    % ENUM_VALUE_TABLE, (enum_type_id, code))
+            conn.execute('DELETE FROM %s WHERE id=?' % ENUM_TYPE_TABLE,
+                         (enum_type_id,))
+            print('  - DELETE enum %s' % enum_type_id)
+    if _has_table(conn, PARAM_TABLE):
+        for code, _name, _domain, _value_type, _default_value, _desc in PARAMS:
+            conn.execute('DELETE FROM %s WHERE tenant_id=? AND code=?'
+                         % PARAM_TABLE, (TENANT_ID, code))
+            print('  - DELETE 参数 %s' % code)
+    if _has_table(conn, PERMISSION_TABLE):
+        for code, _name in PERMISSION_SEED:
+            conn.execute('DELETE FROM %s WHERE code=?' % PERMISSION_TABLE, (code,))
+            print('  - DELETE 权限 %s' % code)
+    conn.commit()
+    return True
 
 
 def rollback(db_path, skip_backup=False):
@@ -311,32 +348,7 @@ def rollback(db_path, skip_backup=False):
         return False
     conn = sqlite3.connect(str(path), timeout=60)
     try:
-        conn.execute('BEGIN IMMEDIATE')
-        if _has_table(conn, TABLE):
-            conn.execute('DROP TABLE "%s"' % TABLE)
-            print('  - DROP TABLE %s' % TABLE)
-        else:
-            print('  - [SKIP] %s 不存在' % TABLE)
-        if _has_table(conn, ENUM_VALUE_TABLE):
-            for enum_type_id, _name, values in NEW_ENUMS:
-                for code, _label, _en in values:
-                    conn.execute(
-                        'DELETE FROM %s WHERE enum_type_id=? AND code=?'
-                        % ENUM_VALUE_TABLE, (enum_type_id, code))
-                conn.execute('DELETE FROM %s WHERE id=?' % ENUM_TYPE_TABLE,
-                             (enum_type_id,))
-                print('  - DELETE enum %s' % enum_type_id)
-        if _has_table(conn, PARAM_TABLE):
-            for code, _name, _domain, _value_type, _default_value, _desc in PARAMS:
-                conn.execute('DELETE FROM %s WHERE tenant_id=? AND code=?'
-                             % PARAM_TABLE, (TENANT_ID, code))
-                print('  - DELETE 参数 %s' % code)
-        if _has_table(conn, PERMISSION_TABLE):
-            for code, _name in PERMISSION_SEED:
-                conn.execute('DELETE FROM %s WHERE code=?' % PERMISSION_TABLE, (code,))
-                print('  - DELETE 权限 %s' % code)
-        conn.commit()
-        return True
+        return rollback_conn(conn)
     except Exception:
         conn.rollback()
         raise

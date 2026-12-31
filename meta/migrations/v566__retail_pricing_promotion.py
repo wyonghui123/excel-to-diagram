@@ -502,64 +502,118 @@ def migrate(db_path, skip_backup=False):
         conn.close()
 
 
+def verify_conn(conn):
+    problems = []
+    for table, columns in REQUIRED_COLUMNS.items():
+        if not _has_table(conn, table):
+            problems.append('缺表 %s' % table)
+            continue
+        existing = set(_column_names(conn, table))
+        missing = [c for c in columns if c not in existing]
+        if missing:
+            problems.append('%s 缺列: %s' % (table, ', '.join(missing)))
+        indexes = set(_index_names(conn, table))
+        miss_idx = [i for i in REQUIRED_INDEXES.get(table, ())
+                    if i not in indexes]
+        if miss_idx:
+            problems.append('%s 缺索引: %s' % (table, ', '.join(miss_idx)))
+    if _has_table(conn, ENUM_TYPE_TABLE) and _has_table(conn, ENUM_VALUE_TABLE):
+        for enum_type_id, _, _, values in NEW_ENUMS:
+            codes = {row[0] for row in conn.execute(
+                'SELECT code FROM %s WHERE enum_type_id=?'
+                % ENUM_VALUE_TABLE, (enum_type_id,)).fetchall()}
+            miss = [v[0] for v in values if v[0] not in codes]
+            if miss:
+                problems.append('枚举 %s 缺值: %s'
+                                % (enum_type_id, ', '.join(miss)))
+    if _has_table(conn, PERMISSION_TABLE):
+        for code, _, _ in PERMISSION_SEED:
+            if not conn.execute('SELECT 1 FROM %s WHERE code=?'
+                                % PERMISSION_TABLE, (code,)).fetchone():
+                problems.append('缺权限码: %s' % code)
+    if _has_table(conn, FACTOR_TABLE):
+        for object_type, field_id, _, _, _ in FACTOR_SEED:
+            if not conn.execute(
+                    'SELECT 1 FROM %s WHERE object_type=? AND field_id=?'
+                    % FACTOR_TABLE, (object_type, field_id)).fetchone():
+                problems.append('缺因子: %s.%s' % (object_type, field_id))
+    if _has_table(conn, KEY_SCHEMA_TABLE):
+        for code, _, _, _ in KEY_SCHEMA_SEED:
+            if not conn.execute('SELECT 1 FROM %s WHERE code=?'
+                                % KEY_SCHEMA_TABLE, (code,)).fetchone():
+                problems.append('缺 key_schema: %s' % code)
+    if _has_table(conn, LOOKUP_SEQUENCE_TABLE):
+        for code, _, _, _ in LOOKUP_SEQUENCE_SEED:
+            if not conn.execute('SELECT 1 FROM %s WHERE code=?'
+                                % LOOKUP_SEQUENCE_TABLE,
+                                (code,)).fetchone():
+                problems.append('缺 lookup_sequence: %s' % code)
+    if problems:
+        print('[v566 verify] FAIL: ' + '；'.join(problems))
+        return False
+    print('[v566 verify] OK: 5 表 / 7 枚举 / 3 权限 / 门店价种子')
+    return True
+
+
 def verify(db_path):
     path = Path(db_path)
     if not path.exists():
         return False
     conn = sqlite3.connect(str(path), timeout=60)
     try:
-        problems = []
-        for table, columns in REQUIRED_COLUMNS.items():
-            if not _has_table(conn, table):
-                problems.append('缺表 %s' % table)
-                continue
-            existing = set(_column_names(conn, table))
-            missing = [c for c in columns if c not in existing]
-            if missing:
-                problems.append('%s 缺列: %s' % (table, ', '.join(missing)))
-            indexes = set(_index_names(conn, table))
-            miss_idx = [i for i in REQUIRED_INDEXES.get(table, ())
-                        if i not in indexes]
-            if miss_idx:
-                problems.append('%s 缺索引: %s' % (table, ', '.join(miss_idx)))
-        if _has_table(conn, ENUM_TYPE_TABLE) and _has_table(conn, ENUM_VALUE_TABLE):
-            for enum_type_id, _, _, values in NEW_ENUMS:
-                codes = {row[0] for row in conn.execute(
-                    'SELECT code FROM %s WHERE enum_type_id=?'
-                    % ENUM_VALUE_TABLE, (enum_type_id,)).fetchall()}
-                miss = [v[0] for v in values if v[0] not in codes]
-                if miss:
-                    problems.append('枚举 %s 缺值: %s'
-                                    % (enum_type_id, ', '.join(miss)))
-        if _has_table(conn, PERMISSION_TABLE):
-            for code, _, _ in PERMISSION_SEED:
-                if not conn.execute('SELECT 1 FROM %s WHERE code=?'
-                                    % PERMISSION_TABLE, (code,)).fetchone():
-                    problems.append('缺权限码: %s' % code)
-        if _has_table(conn, FACTOR_TABLE):
-            for object_type, field_id, _, _, _ in FACTOR_SEED:
-                if not conn.execute(
-                        'SELECT 1 FROM %s WHERE object_type=? AND field_id=?'
-                        % FACTOR_TABLE, (object_type, field_id)).fetchone():
-                    problems.append('缺因子: %s.%s' % (object_type, field_id))
-        if _has_table(conn, KEY_SCHEMA_TABLE):
-            for code, _, _, _ in KEY_SCHEMA_SEED:
-                if not conn.execute('SELECT 1 FROM %s WHERE code=?'
-                                    % KEY_SCHEMA_TABLE, (code,)).fetchone():
-                    problems.append('缺 key_schema: %s' % code)
-        if _has_table(conn, LOOKUP_SEQUENCE_TABLE):
-            for code, _, _, _ in LOOKUP_SEQUENCE_SEED:
-                if not conn.execute('SELECT 1 FROM %s WHERE code=?'
-                                    % LOOKUP_SEQUENCE_TABLE,
-                                    (code,)).fetchone():
-                    problems.append('缺 lookup_sequence: %s' % code)
-        if problems:
-            print('[v566 verify] FAIL: ' + '；'.join(problems))
-            return False
-        print('[v566 verify] OK: 5 表 / 7 枚举 / 3 权限 / 门店价种子')
-        return True
+        return verify_conn(conn)
     finally:
         conn.close()
+
+
+def rollback_conn(conn):
+    conn.execute('BEGIN IMMEDIATE')
+    for table in (TABLE_CLEARANCE_LINE, TABLE_CLEARANCE, TABLE_SCOPE,
+                  TABLE_RULE, TABLE_PROMOTION):
+        conn.execute('DROP TABLE IF EXISTS %s' % table)
+    if _has_table(conn, LOOKUP_SEQUENCE_TABLE):
+        for code, _, _, _ in LOOKUP_SEQUENCE_SEED:
+            conn.execute('DELETE FROM %s WHERE code=?'
+                         % LOOKUP_SEQUENCE_TABLE, (code,))
+    if _has_table(conn, KEY_SCHEMA_TABLE):
+        for code, _, _, _ in KEY_SCHEMA_SEED:
+            conn.execute('DELETE FROM %s WHERE code=?' % KEY_SCHEMA_TABLE,
+                         (code,))
+    if _has_table(conn, FACTOR_TABLE):
+        for object_type, field_id, _, _, _ in FACTOR_SEED:
+            conn.execute(
+                'DELETE FROM %s WHERE object_type=? AND field_id=?'
+                % FACTOR_TABLE, (object_type, field_id))
+    if _has_table(conn, ENUM_VALUE_TABLE):
+        for enum_type_id, _, _, _ in NEW_ENUMS:
+            conn.execute('DELETE FROM %s WHERE enum_type_id=?'
+                         % ENUM_VALUE_TABLE, (enum_type_id,))
+    if _has_table(conn, ENUM_TYPE_TABLE):
+        for enum_type_id, _, _, _ in NEW_ENUMS:
+            conn.execute('DELETE FROM %s WHERE id=?'
+                         % ENUM_TYPE_TABLE, (enum_type_id,))
+    if _has_table(conn, PERMISSION_TABLE):
+        for code, _, _ in PERMISSION_SEED:
+            row = conn.execute('SELECT id FROM %s WHERE code=?'
+                               % PERMISSION_TABLE, (code,)).fetchone()
+            if not row:
+                continue
+            bound = False
+            for table in _BINDING_TABLES:
+                if not _has_table(conn, table):
+                    continue
+                if conn.execute('SELECT 1 FROM %s WHERE permission_id=? '
+                                'LIMIT 1' % table, (row[0],)).fetchone():
+                    bound = True
+                    break
+            if bound:
+                print('  - [KEEP] %s 已有角色绑定，保留' % code)
+                continue
+            conn.execute('DELETE FROM %s WHERE id=?' % PERMISSION_TABLE,
+                         (row[0],))
+    conn.commit()
+    print('[v566 rollback] 完成')
+    return True
 
 
 def rollback(db_path):
@@ -569,53 +623,7 @@ def rollback(db_path):
         return False
     conn = sqlite3.connect(str(path), timeout=60)
     try:
-        conn.execute('BEGIN IMMEDIATE')
-        for table in (TABLE_CLEARANCE_LINE, TABLE_CLEARANCE, TABLE_SCOPE,
-                      TABLE_RULE, TABLE_PROMOTION):
-            conn.execute('DROP TABLE IF EXISTS %s' % table)
-        if _has_table(conn, LOOKUP_SEQUENCE_TABLE):
-            for code, _, _, _ in LOOKUP_SEQUENCE_SEED:
-                conn.execute('DELETE FROM %s WHERE code=?'
-                             % LOOKUP_SEQUENCE_TABLE, (code,))
-        if _has_table(conn, KEY_SCHEMA_TABLE):
-            for code, _, _, _ in KEY_SCHEMA_SEED:
-                conn.execute('DELETE FROM %s WHERE code=?' % KEY_SCHEMA_TABLE,
-                             (code,))
-        if _has_table(conn, FACTOR_TABLE):
-            for object_type, field_id, _, _, _ in FACTOR_SEED:
-                conn.execute(
-                    'DELETE FROM %s WHERE object_type=? AND field_id=?'
-                    % FACTOR_TABLE, (object_type, field_id))
-        if _has_table(conn, ENUM_VALUE_TABLE):
-            for enum_type_id, _, _, _ in NEW_ENUMS:
-                conn.execute('DELETE FROM %s WHERE enum_type_id=?'
-                             % ENUM_VALUE_TABLE, (enum_type_id,))
-        if _has_table(conn, ENUM_TYPE_TABLE):
-            for enum_type_id, _, _, _ in NEW_ENUMS:
-                conn.execute('DELETE FROM %s WHERE id=?'
-                             % ENUM_TYPE_TABLE, (enum_type_id,))
-        if _has_table(conn, PERMISSION_TABLE):
-            for code, _, _ in PERMISSION_SEED:
-                row = conn.execute('SELECT id FROM %s WHERE code=?'
-                                   % PERMISSION_TABLE, (code,)).fetchone()
-                if not row:
-                    continue
-                bound = False
-                for table in _BINDING_TABLES:
-                    if not _has_table(conn, table):
-                        continue
-                    if conn.execute('SELECT 1 FROM %s WHERE permission_id=? '
-                                    'LIMIT 1' % table, (row[0],)).fetchone():
-                        bound = True
-                        break
-                if bound:
-                    print('  - [KEEP] %s 已有角色绑定，保留' % code)
-                    continue
-                conn.execute('DELETE FROM %s WHERE id=?' % PERMISSION_TABLE,
-                             (row[0],))
-        conn.commit()
-        print('[v566 rollback] 完成')
-        return True
+        return rollback_conn(conn)
     except Exception:
         conn.rollback()
         raise

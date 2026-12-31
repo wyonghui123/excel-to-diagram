@@ -213,45 +213,49 @@ def _reconcile(conn):
         raise RuntimeError('[v516] batch_id 指向非 GRANT 行: %s 条' % orphan)
 
 
+def migrate_conn(conn) -> bool:
+    print('[v516] 开始: 台账批号核销')
+    if not _has_table(conn, TABLE):
+        print('[v516] [SKIP] %s 不存在' % TABLE)
+        return True
+    conn.execute('BEGIN')
+
+    if 'batch_id' not in _columns(conn, TABLE):
+        conn.execute('ALTER TABLE %s ADD COLUMN batch_id INTEGER NOT NULL DEFAULT 0'
+                     % TABLE)
+        print('[v516] + %s.batch_id' % TABLE)
+
+    # 拆分行会与旧 7 列幂等键冲突，先撤旧键再回填
+    conn.execute('DROP INDEX IF EXISTS %s' % INDEX)
+
+    before = _signed_totals(conn)
+    if conn.execute(
+            "SELECT 1 FROM {0} WHERE event_type='GRANT' AND batch_id=0 LIMIT 1"
+            .format(TABLE)).fetchone():
+        total, split_count = _backfill(conn)
+        print('[v516] 回填消费行 %s 条，拆分新增 %s 条' % (total, split_count))
+    else:
+        print('[v516] [SKIP] 无遗留消费行需回填')
+
+    _reconcile(conn)
+    after = _signed_totals(conn)
+    if before != after:
+        raise RuntimeError('[v516] 回填改变了余额，需人工裁决')
+
+    conn.execute(_UNIQUE_DDL)
+    conn.execute('CREATE INDEX IF NOT EXISTS %s ON %s(batch_id)'
+                 % (BATCH_INDEX, TABLE))
+    conn.commit()
+    print('[v516] 完成')
+    return True
+
+
 def migrate(db_path, skip_backup=False):
     # skip_backup: MigrationRunner 已统一备份，迁移内部不再重复备份
     path = Path(db_path)
     conn = sqlite3.connect(str(path), timeout=30)
     try:
-        print('[v516] 开始: 台账批号核销')
-        if not _has_table(conn, TABLE):
-            print('[v516] [SKIP] %s 不存在' % TABLE)
-            return True
-        conn.execute('BEGIN')
-
-        if 'batch_id' not in _columns(conn, TABLE):
-            conn.execute('ALTER TABLE %s ADD COLUMN batch_id INTEGER NOT NULL DEFAULT 0'
-                         % TABLE)
-            print('[v516] + %s.batch_id' % TABLE)
-
-        # 拆分行会与旧 7 列幂等键冲突，先撤旧键再回填
-        conn.execute('DROP INDEX IF EXISTS %s' % INDEX)
-
-        before = _signed_totals(conn)
-        if conn.execute(
-                "SELECT 1 FROM {0} WHERE event_type='GRANT' AND batch_id=0 LIMIT 1"
-                .format(TABLE)).fetchone():
-            total, split_count = _backfill(conn)
-            print('[v516] 回填消费行 %s 条，拆分新增 %s 条' % (total, split_count))
-        else:
-            print('[v516] [SKIP] 无遗留消费行需回填')
-
-        _reconcile(conn)
-        after = _signed_totals(conn)
-        if before != after:
-            raise RuntimeError('[v516] 回填改变了余额，需人工裁决')
-
-        conn.execute(_UNIQUE_DDL)
-        conn.execute('CREATE INDEX IF NOT EXISTS %s ON %s(batch_id)'
-                     % (BATCH_INDEX, TABLE))
-        conn.commit()
-        print('[v516] 完成')
-        return True
+        return migrate_conn(conn)
     except Exception:
         conn.rollback()
         raise
@@ -262,6 +266,31 @@ def migrate(db_path, skip_backup=False):
 upgrade = migrate
 
 
+def verify_conn(conn) -> bool:
+    if not _has_table(conn, TABLE):
+        print('[v516 verify] [SKIP] %s 不存在' % TABLE)
+        return True
+    problems = []
+    if 'batch_id' not in _columns(conn, TABLE):
+        problems.append('%s 缺列 batch_id' % TABLE)
+    else:
+        if _index_columns(conn, INDEX) != NEW_INDEX_COLUMNS:
+            problems.append('幂等键列不符: %s' % _index_columns(conn, INDEX))
+        if not conn.execute(
+                "SELECT 1 FROM sqlite_master WHERE type='index' AND name=?",
+                [BATCH_INDEX]).fetchone():
+            problems.append('缺批次索引 %s' % BATCH_INDEX)
+        try:
+            _reconcile(conn)
+        except RuntimeError as exc:
+            problems.append(str(exc))
+    if problems:
+        print('[v516 verify] FAIL: ' + '; '.join(problems))
+        return False
+    print('[v516 verify] OK')
+    return True
+
+
 def verify(db_path) -> bool:
     path = Path(db_path)
     if not path.exists():
@@ -269,30 +298,23 @@ def verify(db_path) -> bool:
         return False
     conn = sqlite3.connect(str(path), timeout=10)
     try:
-        if not _has_table(conn, TABLE):
-            print('[v516 verify] [SKIP] %s 不存在' % TABLE)
-            return True
-        problems = []
-        if 'batch_id' not in _columns(conn, TABLE):
-            problems.append('%s 缺列 batch_id' % TABLE)
-        else:
-            if _index_columns(conn, INDEX) != NEW_INDEX_COLUMNS:
-                problems.append('幂等键列不符: %s' % _index_columns(conn, INDEX))
-            if not conn.execute(
-                    "SELECT 1 FROM sqlite_master WHERE type='index' AND name=?",
-                    [BATCH_INDEX]).fetchone():
-                problems.append('缺批次索引 %s' % BATCH_INDEX)
-            try:
-                _reconcile(conn)
-            except RuntimeError as exc:
-                problems.append(str(exc))
-        if problems:
-            print('[v516 verify] FAIL: ' + '; '.join(problems))
-            return False
-        print('[v516 verify] OK')
-        return True
+        return verify_conn(conn)
     finally:
         conn.close()
+
+
+def rollback_conn(conn) -> bool:
+    if not _has_table(conn, TABLE):
+        print('[v516 rollback] [SKIP] %s 不存在' % TABLE)
+        return True
+    conn.execute('BEGIN')
+    conn.execute('DROP INDEX IF EXISTS %s' % INDEX)
+    conn.execute('DROP INDEX IF EXISTS %s' % BATCH_INDEX)
+    conn.execute('CREATE UNIQUE INDEX IF NOT EXISTS %s ON %s (%s)'
+                 % (INDEX, TABLE, ', '.join(OLD_INDEX_COLUMNS)))
+    conn.commit()
+    print('[v516 rollback] 完成（batch_id 列保留）')
+    return True
 
 
 def rollback(db_path, skip_backup=False) -> bool:
@@ -302,17 +324,7 @@ def rollback(db_path, skip_backup=False) -> bool:
         return False
     conn = sqlite3.connect(str(path), timeout=30)
     try:
-        if not _has_table(conn, TABLE):
-            print('[v516 rollback] [SKIP] %s 不存在' % TABLE)
-            return True
-        conn.execute('BEGIN')
-        conn.execute('DROP INDEX IF EXISTS %s' % INDEX)
-        conn.execute('DROP INDEX IF EXISTS %s' % BATCH_INDEX)
-        conn.execute('CREATE UNIQUE INDEX IF NOT EXISTS %s ON %s (%s)'
-                     % (INDEX, TABLE, ', '.join(OLD_INDEX_COLUMNS)))
-        conn.commit()
-        print('[v516 rollback] 完成（batch_id 列保留）')
-        return True
+        return rollback_conn(conn)
     except Exception:
         conn.rollback()
         raise

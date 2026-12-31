@@ -69,7 +69,38 @@ def _duplicate_groups(conn, limit=5):
         'SELECT tenant_id, source_type, source_id, event_type, employee_id, '
         'expire_date, COUNT(*) AS n FROM %s '
         'GROUP BY tenant_id, source_type, source_id, event_type, employee_id, '
-        'expire_date HAVING n > 1 LIMIT ?' % COMP_LEDGER_TABLE, [limit]).fetchall()
+        'expire_date HAVING COUNT(*) > 1 LIMIT ?' % COMP_LEDGER_TABLE, [limit]).fetchall()
+
+
+def migrate_conn(conn):
+    print('[v514] 开始: 台账键同形 + 作业状态归一')
+    conn.execute('BEGIN')
+
+    normalized = 0
+    if _has_table(conn, JOB_TABLE):
+        cur = conn.execute(
+            "UPDATE %s SET status='paused', updated_at=datetime('now') "
+            "WHERE status='disabled'" % JOB_TABLE)
+        normalized = cur.rowcount or 0
+        print('[v514] 作业状态 disabled→paused: %d 行' % normalized)
+    else:
+        print('[v514] [SKIP] job_definitions 不存在')
+
+    if _has_table(conn, COMP_LEDGER_TABLE):
+        dups = _duplicate_groups(conn)
+        if dups:
+            raise RuntimeError(
+                '[v514] comp_time_ledgers 新键下存在重复组，需人工裁决: %r'
+                % [tuple(row) for row in dups])
+        conn.execute('DROP INDEX IF EXISTS %s' % COMP_INDEX)
+        conn.execute(DDL_COMP_NEW)
+        print('[v514] comp_time_ledgers 唯一键 → (tenant, source, source_id, event, employee, expire)')
+    else:
+        print('[v514] [SKIP] comp_time_ledgers 不存在')
+
+    conn.commit()
+    print('[v514] 完成')
+    return True
 
 
 def migrate(db_path, skip_backup=False):
@@ -77,34 +108,7 @@ def migrate(db_path, skip_backup=False):
     path = Path(db_path)
     conn = sqlite3.connect(str(path), timeout=30)
     try:
-        print('[v514] 开始: 台账键同形 + 作业状态归一')
-        conn.execute('BEGIN')
-
-        normalized = 0
-        if _has_table(conn, JOB_TABLE):
-            cur = conn.execute(
-                "UPDATE %s SET status='paused', updated_at=datetime('now') "
-                "WHERE status='disabled'" % JOB_TABLE)
-            normalized = cur.rowcount or 0
-            print('[v514] 作业状态 disabled→paused: %d 行' % normalized)
-        else:
-            print('[v514] [SKIP] job_definitions 不存在')
-
-        if _has_table(conn, COMP_LEDGER_TABLE):
-            dups = _duplicate_groups(conn)
-            if dups:
-                raise RuntimeError(
-                    '[v514] comp_time_ledgers 新键下存在重复组，需人工裁决: %r'
-                    % [tuple(row) for row in dups])
-            conn.execute('DROP INDEX IF EXISTS %s' % COMP_INDEX)
-            conn.execute(DDL_COMP_NEW)
-            print('[v514] comp_time_ledgers 唯一键 → (tenant, source, source_id, event, employee, expire)')
-        else:
-            print('[v514] [SKIP] comp_time_ledgers 不存在')
-
-        conn.commit()
-        print('[v514] 完成')
-        return True
+        return migrate_conn(conn)
     except Exception:
         conn.rollback()
         raise
@@ -115,6 +119,26 @@ def migrate(db_path, skip_backup=False):
 upgrade = migrate
 
 
+def verify_conn(conn) -> bool:
+    problems = []
+    if _has_table(conn, JOB_TABLE):
+        leftover = conn.execute(
+            "SELECT COUNT(*) FROM %s WHERE status='disabled'" % JOB_TABLE).fetchone()[0]
+        if leftover:
+            problems.append('仍有 %d 条 status=disabled' % leftover)
+    if _has_table(conn, COMP_LEDGER_TABLE):
+        columns = _index_columns(conn, COMP_INDEX)
+        if columns != EXPECTED_COLUMNS:
+            problems.append('%s 列=%r（期望 %r）' % (COMP_INDEX, columns, EXPECTED_COLUMNS))
+        if _duplicate_groups(conn):
+            problems.append('新键下存在重复组')
+    if problems:
+        print('[v514 verify] FAIL: ' + '; '.join(problems))
+        return False
+    print('[v514 verify] OK')
+    return True
+
+
 def verify(db_path) -> bool:
     path = Path(db_path)
     if not path.exists():
@@ -122,22 +146,6 @@ def verify(db_path) -> bool:
         return False
     conn = sqlite3.connect(str(path), timeout=10)
     try:
-        problems = []
-        if _has_table(conn, JOB_TABLE):
-            leftover = conn.execute(
-                "SELECT COUNT(*) FROM %s WHERE status='disabled'" % JOB_TABLE).fetchone()[0]
-            if leftover:
-                problems.append('仍有 %d 条 status=disabled' % leftover)
-        if _has_table(conn, COMP_LEDGER_TABLE):
-            columns = _index_columns(conn, COMP_INDEX)
-            if columns != EXPECTED_COLUMNS:
-                problems.append('%s 列=%r（期望 %r）' % (COMP_INDEX, columns, EXPECTED_COLUMNS))
-            if _duplicate_groups(conn):
-                problems.append('新键下存在重复组')
-        if problems:
-            print('[v514 verify] FAIL: ' + '; '.join(problems))
-            return False
-        print('[v514 verify] OK')
-        return True
+        return verify_conn(conn)
     finally:
         conn.close()

@@ -90,19 +90,23 @@ def migrate(db_path, skip_backup=False):
         return False
     conn = sqlite3.connect(str(path), timeout=60)
     try:
-        print('[v534] 开始: 参保城市字典')
-        conn.execute('BEGIN IMMEDIATE')
-        conn.execute(TABLE_SQL)
-        for sql in INDEX_SQLS:
-            conn.execute(sql)
-        conn.commit()
-        print('[v534] 迁移提交完成')
-        return True
+        return migrate_conn(conn)
     except Exception:
         conn.rollback()
         raise
     finally:
         conn.close()
+
+
+def migrate_conn(conn):
+    print('[v534] 开始: 参保城市字典')
+    conn.execute('BEGIN IMMEDIATE')
+    conn.execute(TABLE_SQL)
+    for sql in INDEX_SQLS:
+        conn.execute(sql)
+    conn.commit()
+    print('[v534] 迁移提交完成')
+    return True
 
 
 def verify(db_path):
@@ -113,26 +117,30 @@ def verify(db_path):
         return False
     conn = sqlite3.connect(str(path), timeout=60)
     try:
-        if not _has_table(conn, TABLE):
-            print('[v534 verify] [SKIP] 表 %s 不存在（新库走快照建表）' % TABLE)
-            return True
-        problems = []
-        columns = set(_column_names(conn, TABLE))
-        for column in REQUIRED_COLUMNS:
-            if column not in columns:
-                problems.append('列 %s.%s 缺失' % (TABLE, column))
-        indexes = {row[1] for row in conn.execute(
-            'PRAGMA index_list("%s")' % TABLE).fetchall()}
-        for name in REQUIRED_INDEXES:
-            if name not in indexes:
-                problems.append('索引 %s 缺失' % name)
-        if problems:
-            print('[v534 verify] FAIL:\n  - ' + '\n  - '.join(problems))
-            return False
-        print('[v534 verify] OK')
-        return True
+        return verify_conn(conn)
     finally:
         conn.close()
+
+
+def verify_conn(conn):
+    if not _has_table(conn, TABLE):
+        print('[v534 verify] [SKIP] 表 %s 不存在（新库走快照建表）' % TABLE)
+        return True
+    problems = []
+    columns = set(_column_names(conn, TABLE))
+    for column in REQUIRED_COLUMNS:
+        if column not in columns:
+            problems.append('列 %s.%s 缺失' % (TABLE, column))
+    indexes = {row[1] for row in conn.execute(
+        'PRAGMA index_list("%s")' % TABLE).fetchall()}
+    for name in REQUIRED_INDEXES:
+        if name not in indexes:
+            problems.append('索引 %s 缺失' % name)
+    if problems:
+        print('[v534 verify] FAIL:\n  - ' + '\n  - '.join(problems))
+        return False
+    print('[v534 verify] OK')
+    return True
 
 
 def rollback(db_path, skip_backup=False):
@@ -142,19 +150,23 @@ def rollback(db_path, skip_backup=False):
         return False
     conn = sqlite3.connect(str(path), timeout=60)
     try:
-        conn.execute('BEGIN IMMEDIATE')
-        if _has_table(conn, TABLE):
-            conn.execute('DROP TABLE "%s"' % TABLE)
-            print('  - DROP TABLE %s' % TABLE)
-        else:
-            print('  - [SKIP] %s 不存在' % TABLE)
-        conn.commit()
-        return True
+        return rollback_conn(conn)
     except Exception:
         conn.rollback()
         raise
     finally:
         conn.close()
+
+
+def rollback_conn(conn):
+    conn.execute('BEGIN IMMEDIATE')
+    if _has_table(conn, TABLE):
+        conn.execute('DROP TABLE "%s"' % TABLE)
+        print('  - DROP TABLE %s' % TABLE)
+    else:
+        print('  - [SKIP] %s 不存在' % TABLE)
+    conn.commit()
+    return True
 
 
 downgrade = rollback

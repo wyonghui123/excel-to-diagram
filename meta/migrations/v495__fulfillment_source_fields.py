@@ -199,6 +199,18 @@ def _do_indexes(conn: sqlite3.Connection) -> None:
             print('  - [SKIP] 索引 {0} 已存在'.format(LINE_SOURCE_INDEX))
 
 
+def migrate_conn(conn) -> bool:
+    print('[v495] 开始: 履约多态来源字段 + 建行敞口快照')
+    _add_columns(conn, HEADER_TABLE, HEADER_COLUMNS)
+    _add_columns(conn, LINE_TABLE, LINE_COLUMNS)
+    _backfill_header(conn)
+    _backfill_line(conn)
+    _do_indexes(conn)
+    conn.commit()
+    print('[v495] 迁移提交完成')
+    return True
+
+
 def migrate(db_path: Path, skip_backup: bool = False) -> bool:
     """注意签名：migration_runner 以 `migrate(db_path, skip_backup=True)` 调用。"""
     if not db_path.exists():
@@ -206,15 +218,7 @@ def migrate(db_path: Path, skip_backup: bool = False) -> bool:
         return False
     conn = sqlite3.connect(str(db_path), timeout=10)
     try:
-        print('[v495] 开始: 履约多态来源字段 + 建行敞口快照')
-        _add_columns(conn, HEADER_TABLE, HEADER_COLUMNS)
-        _add_columns(conn, LINE_TABLE, LINE_COLUMNS)
-        _backfill_header(conn)
-        _backfill_line(conn)
-        _do_indexes(conn)
-        conn.commit()
-        print('[v495] 迁移提交完成')
-        return True
+        return migrate_conn(conn)
     except Exception as e:
         conn.rollback()
         print('[v495] 失败: %s' % e)
@@ -223,52 +227,67 @@ def migrate(db_path: Path, skip_backup: bool = False) -> bool:
         conn.close()
 
 
+def verify_conn(conn) -> bool:
+    ok = True
+    header_columns = _columns(conn, HEADER_TABLE)
+    line_columns = _columns(conn, LINE_TABLE)
+    for column, _ddl in HEADER_COLUMNS:
+        if header_columns and column not in header_columns:
+            print('[v495 verify] FAIL: 缺列 {0}.{1}'.format(
+                HEADER_TABLE, column))
+            ok = False
+    for column, _ddl in LINE_COLUMNS:
+        if line_columns and column not in line_columns:
+            print('[v495 verify] FAIL: 缺列 {0}.{1}'.format(
+                LINE_TABLE, column))
+            ok = False
+    for index, table_present in (
+            (HEADER_SOURCE_INDEX, bool(header_columns)),
+            (HEADER_CHANNEL_INDEX, bool(header_columns)),
+            (LINE_SOURCE_INDEX, bool(line_columns))):
+        if table_present and not _index_exists(conn, index):
+            print('[v495 verify] FAIL: 缺索引 {0}'.format(index))
+            ok = False
+    if header_columns:
+        duplicates = _duplicate_source_keys(conn)
+        if duplicates:
+            print('[v495 verify] FAIL: 同来源同通道重复 {0} 组'.format(
+                len(duplicates)))
+            ok = False
+        inbound_bad = conn.execute(
+            """
+            SELECT COUNT(*) FROM {table}
+             WHERE direction = 'inbound'
+               AND execution_channel IN ('ship', 'pickup')
+            """.format(table=HEADER_TABLE)).fetchone()[0]
+        if inbound_bad:
+            print('[v495 verify] FAIL: inbound 方向存在发运/提货通道 {0} 行'.
+                  format(inbound_bad))
+            ok = False
+    print('[v495 verify] %s' % ('PASS' if ok else 'FAIL'))
+    return ok
+
+
 def verify(db_path: Path) -> bool:
     if not db_path.exists():
         print('[v495 verify] FAIL: DB 不存在')
         return False
     conn = sqlite3.connect(str(db_path), timeout=10)
     try:
-        ok = True
-        header_columns = _columns(conn, HEADER_TABLE)
-        line_columns = _columns(conn, LINE_TABLE)
-        for column, _ddl in HEADER_COLUMNS:
-            if header_columns and column not in header_columns:
-                print('[v495 verify] FAIL: 缺列 {0}.{1}'.format(
-                    HEADER_TABLE, column))
-                ok = False
-        for column, _ddl in LINE_COLUMNS:
-            if line_columns and column not in line_columns:
-                print('[v495 verify] FAIL: 缺列 {0}.{1}'.format(
-                    LINE_TABLE, column))
-                ok = False
-        for index, table_present in (
-                (HEADER_SOURCE_INDEX, bool(header_columns)),
-                (HEADER_CHANNEL_INDEX, bool(header_columns)),
-                (LINE_SOURCE_INDEX, bool(line_columns))):
-            if table_present and not _index_exists(conn, index):
-                print('[v495 verify] FAIL: 缺索引 {0}'.format(index))
-                ok = False
-        if header_columns:
-            duplicates = _duplicate_source_keys(conn)
-            if duplicates:
-                print('[v495 verify] FAIL: 同来源同通道重复 {0} 组'.format(
-                    len(duplicates)))
-                ok = False
-            inbound_bad = conn.execute(
-                """
-                SELECT COUNT(*) FROM {table}
-                 WHERE direction = 'inbound'
-                   AND execution_channel IN ('ship', 'pickup')
-                """.format(table=HEADER_TABLE)).fetchone()[0]
-            if inbound_bad:
-                print('[v495 verify] FAIL: inbound 方向存在发运/提货通道 {0} 行'.
-                      format(inbound_bad))
-                ok = False
-        print('[v495 verify] %s' % ('PASS' if ok else 'FAIL'))
-        return ok
+        return verify_conn(conn)
     finally:
         conn.close()
+
+
+def rollback_conn(conn) -> bool:
+    for index in (HEADER_SOURCE_INDEX, HEADER_CHANNEL_INDEX,
+                  LINE_SOURCE_INDEX):
+        if _index_exists(conn, index):
+            conn.execute('DROP INDEX IF EXISTS {0}'.format(index))
+            print('  - [DROP] 索引 {0}'.format(index))
+    conn.commit()
+    print('[v495 rollback] 完成（新增列保留）')
+    return True
 
 
 def rollback(db_path: Path) -> bool:
@@ -277,14 +296,7 @@ def rollback(db_path: Path) -> bool:
         return False
     conn = sqlite3.connect(str(db_path), timeout=10)
     try:
-        for index in (HEADER_SOURCE_INDEX, HEADER_CHANNEL_INDEX,
-                      LINE_SOURCE_INDEX):
-            if _index_exists(conn, index):
-                conn.execute('DROP INDEX IF EXISTS {0}'.format(index))
-                print('  - [DROP] 索引 {0}'.format(index))
-        conn.commit()
-        print('[v495 rollback] 完成（新增列保留）')
-        return True
+        return rollback_conn(conn)
     except Exception as e:
         conn.rollback()
         print('[v495 rollback] 失败: %s' % e)
