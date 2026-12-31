@@ -1,19 +1,17 @@
-# ALLOW_RAW_SQL: 迁移用例在临时库自建迁移前最小旧表
+# ALLOW_RAW_SQL: 迁移用例在用例级隔离库自建迁移前最小旧表
+# ALLOW_SQLITE_SYNTAX: 旧基线 DDL 用 AUTOINCREMENT（按 is_pg_shim 换 BIGSERIAL），并用 PRAGMA table_info 校验列
 # -*- coding: utf-8 -*-
 """v599 迁移测试：技能与能力 5 表 + 3 表扩展列 + 7 枚举 + 3 权限 + 3 菜单。
 
 依据: docs/specs/spec-hcm-skills-capability-2026-12-17.md §10.1 / AC12
 """
-import os
-import sqlite3
-
-os.environ.setdefault('ALLOW_RAW_SQL', '1')
-
 import pytest
 
 pytestmark = pytest.mark.unit
 
 from meta.migrations import v599__hcm_skills_metadata as v599
+from meta.migrations._migration_schema import has_table
+from meta.tests.test_db_support import new_compat_conn
 
 _OLD_DDL = """
 CREATE TABLE skills (
@@ -79,44 +77,47 @@ CREATE TABLE menu_permissions (
 """
 
 
-def _db(tmp_path):
-    path = tmp_path / 'skills_v599.db'
-    conn = sqlite3.connect(str(path))
-    conn.executescript(_OLD_DDL)
+def _make_conn(tmp_path):
+    conn = new_compat_conn('skills_v599.db', tmp_path=tmp_path)
+    ddl = _OLD_DDL
+    if getattr(conn, 'is_pg_shim', False):
+        ddl = ddl.replace(
+            'INTEGER PRIMARY KEY AUTOINCREMENT', 'BIGSERIAL PRIMARY KEY')
+    for stmt in ddl.split(';'):
+        if stmt.strip():
+            conn.execute(stmt)
     conn.execute(
-        "INSERT INTO skills (code, name) VALUES ('OLD', '旧技能')")
+        "INSERT INTO skills (id, code, name) VALUES (1, 'OLD', '旧技能')")
     conn.execute(
-        "INSERT INTO person_skills (holder_party_id, skill_id, acquired_date) "
-        "VALUES (1, 1, '2026-01-01')")
+        "INSERT INTO person_skills (id, holder_party_id, skill_id, acquired_date) "
+        "VALUES (1, 1, 1, '2026-01-01')")
     conn.execute(
-        "INSERT INTO skill_requirements (skill_id, scope_type, scope_id, "
-        "effective_start_date) VALUES (1, 'job', 1, '2026-01-01')")
+        "INSERT INTO skill_requirements (id, skill_id, scope_type, scope_id, "
+        "effective_start_date) VALUES (1, 1, 'job', 1, '2026-01-01')")
+    if getattr(conn, 'is_pg_shim', False):
+        for table in ('skills', 'person_skills', 'skill_requirements'):
+            conn.execute(
+                "SELECT setval(pg_get_serial_sequence('%s', 'id'), "
+                "(SELECT COALESCE(MAX(id), 1) FROM %s))" % (table, table))
     conn.commit()
-    conn.close()
-    return str(path)
+    return conn
 
 
-def _columns(path, table):
-    conn = sqlite3.connect(path)
-    try:
-        return {r[1] for r in conn.execute('PRAGMA table_info(%s)' % table)}
-    finally:
-        conn.close()
+def _columns(conn, table):
+    return {r[1] for r in conn.execute('PRAGMA table_info(%s)' % table)}
 
 
 def test_migrate_verify_and_idempotent(tmp_path):
-    path = _db(tmp_path)
-    assert v599.migrate(path) is True
-    assert v599.verify(path) is True
-
-    conn = sqlite3.connect(path)
+    conn = _make_conn(tmp_path)
     try:
+        assert v599.migrate_conn(conn) is True
+        conn.commit()
+        assert v599.verify_conn(conn) is True
+
         for table in v599.TABLE_NAMES:
-            assert conn.execute(
-                "SELECT 1 FROM sqlite_master WHERE type='table' AND name=?",
-                (table,)).fetchone()
+            assert has_table(conn, table)
         for table, columns in v599.EXTEND_COLUMNS.items():
-            existing = _columns(path, table)
+            existing = _columns(conn, table)
             for name, _ddl in columns:
                 assert name in existing
         # 存量行取默认值
@@ -149,39 +150,40 @@ def test_migrate_verify_and_idempotent(tmp_path):
         assert 'skill:read' in overview[0]
         assert conn.execute(
             'SELECT COUNT(*) FROM menu_permissions').fetchone()[0] == 4
+
+        # 幂等重跑
+        assert v599.migrate_conn(conn) is True
+        conn.commit()
+        assert v599.verify_conn(conn) is True
     finally:
         conn.close()
 
-    # 幂等重跑
-    assert v599.migrate(path) is True
-    assert v599.verify(path) is True
-
 
 def test_rollback_refuses_when_new_table_non_empty(tmp_path):
-    path = _db(tmp_path)
-    assert v599.migrate(path) is True
-    conn = sqlite3.connect(path)
+    conn = _make_conn(tmp_path)
     try:
+        assert v599.migrate_conn(conn) is True
+        conn.commit()
         conn.execute(
             "INSERT INTO skill_aliases (skill_id, alias, normalized_alias) "
             "VALUES (1, 'x', 'x')")
         conn.commit()
+        assert v599.rollback_conn(conn) is False
+        conn.rollback()
+        assert v599.verify_conn(conn) is True
     finally:
         conn.close()
-    assert v599.rollback(path) is False
-    assert v599.verify(path) is True
 
 
 def test_rollback_cleans_metadata_when_empty(tmp_path):
-    path = _db(tmp_path)
-    assert v599.migrate(path) is True
-    assert v599.rollback(path) is True
-    conn = sqlite3.connect(path)
+    conn = _make_conn(tmp_path)
     try:
+        assert v599.migrate_conn(conn) is True
+        conn.commit()
+        assert v599.rollback_conn(conn) is True
+        conn.commit()
         for table in v599.TABLE_NAMES:
-            assert conn.execute(
-                "SELECT 1 FROM sqlite_master WHERE type='table' AND name=?",
-                (table,)).fetchone() is None
+            assert not has_table(conn, table)
         assert conn.execute(
             'SELECT COUNT(*) FROM permissions').fetchone()[0] == 0
         assert conn.execute('SELECT COUNT(*) FROM menus').fetchone()[0] == 0
@@ -189,23 +191,3 @@ def test_rollback_cleans_metadata_when_empty(tmp_path):
             'SELECT COUNT(*) FROM enum_values').fetchone()[0] == 0
     finally:
         conn.close()
-
-# --- P2 PG 兼容（批 69）: 会话级种子克隆 PG 数据源 + 默认租户上下文 ---
-import pytest as _p2_pytest
-
-
-@_p2_pytest.fixture(scope='session', autouse=True)
-def _p2_bind_pg_seed_session(request, tmp_path_factory):
-    from meta.core import db_backends as _p2_db
-    if _p2_db.resolve_test_backend() != _p2_db.BACKEND_PG:
-        yield
-        return
-    from meta.tests import test_db_support as _p2_tds
-    seed = request.getfixturevalue('platform_migrated_seed')
-    _p2_tds.bind_session_env(seed, tmp_path_factory.mktemp('seed'))
-    from meta.core.tenant_context import tenant_scope
-    try:
-        with tenant_scope(1):
-            yield
-    finally:
-        _p2_tds.release_session_env()

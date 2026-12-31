@@ -298,9 +298,16 @@ def _columns(conn, table: str) -> set:
     return set(_ms_table_columns(conn, table))
 
 
+def _ddl_for(conn: sqlite3.Connection, ddl: str) -> str:
+    if getattr(conn, 'is_pg_shim', False):
+        return ddl.replace(
+            'INTEGER PRIMARY KEY AUTOINCREMENT', 'BIGSERIAL PRIMARY KEY')
+    return ddl
+
+
 def _create_tables(conn: sqlite3.Connection) -> None:
     for table in TABLE_NAMES:
-        conn.execute(TABLE_DDL[table])
+        conn.execute(_ddl_for(conn, TABLE_DDL[table]))
     for statement in INDEX_SQLS:
         conn.execute(statement)
     print('  + CREATE TABLE %d 张 / INDEX %d 条'
@@ -447,68 +454,148 @@ def migrate(db_path, skip_backup=False) -> bool:
     return True
 
 
+def verify_conn(conn) -> bool:
+    problems: List[str] = []
+    for table in TABLE_NAMES:
+        if not _has_table(conn, table):
+            problems.append('缺表: %s' % table)
+    for table, columns in EXTEND_COLUMNS.items():
+        if not _has_table(conn, table):
+            problems.append('缺扩展表: %s' % table)
+            continue
+        existing = _columns(conn, table)
+        for name, _ddl in columns:
+            if name not in existing:
+                problems.append('缺扩展列: %s.%s' % (table, name))
+    if _has_table(conn, ENUM_TYPE_TABLE):
+        for enum_type_id, _name, values in NEW_ENUMS:
+            if not conn.execute('SELECT 1 FROM %s WHERE id=?' % ENUM_TYPE_TABLE,
+                                (enum_type_id,)).fetchone():
+                problems.append('缺枚举组: %s' % enum_type_id)
+                continue
+            codes = {row[0] for row in conn.execute(
+                'SELECT code FROM %s WHERE enum_type_id=?' % ENUM_VALUE_TABLE,
+                (enum_type_id,))}
+            expected = {code for code, _n, _e in values}
+            if not expected <= codes:
+                problems.append('枚举值缺失: %s %s'
+                                % (enum_type_id, sorted(expected - codes)))
+    if _has_table(conn, PERMISSION_TABLE):
+        codes = {row[0] for row in conn.execute(
+            'SELECT code FROM %s' % PERMISSION_TABLE)}
+        missing = [code for code, _n, _s in PERMISSION_SEED if code not in codes]
+        if missing:
+            problems.append('缺权限码: %s' % ', '.join(missing))
+    if _has_table(conn, MENU_TABLE):
+        for row in MENUS:
+            menu = conn.execute(
+                'SELECT parent_menu, is_active FROM menus WHERE menu_code=?',
+                (row['menu_code'],)).fetchone()
+            if not menu:
+                problems.append('缺菜单: %s' % row['menu_code'])
+            elif menu[0] != GROUP_CODE:
+                problems.append('%s 父菜单应为 %s，实为 %s'
+                                % (row['menu_code'], GROUP_CODE, menu[0]))
+        if _has_table(conn, MENU_PERMISSION_TABLE):
+            orphans = [r[0] for r in conn.execute(
+                'SELECT menu_code FROM %s WHERE menu_code NOT IN '
+                '(SELECT menu_code FROM menus)' % MENU_PERMISSION_TABLE)]
+            if orphans:
+                problems.append('孤儿菜单权限: %s' % ', '.join(orphans))
+    if problems:
+        print('[v599 verify] 失败:')
+        for item in problems:
+            print('  ! %s' % item)
+        return False
+    print('[v599 verify] 通过')
+    return True
+
+
 def verify(db_path) -> bool:
     path = Path(db_path)
     if not path.exists():
         return False
     conn = sqlite3.connect(str(path), timeout=60)
     try:
-        problems: List[str] = []
-        for table in TABLE_NAMES:
-            if not _has_table(conn, table):
-                problems.append('缺表: %s' % table)
-        for table, columns in EXTEND_COLUMNS.items():
-            if not _has_table(conn, table):
-                problems.append('缺扩展表: %s' % table)
-                continue
-            existing = _columns(conn, table)
-            for name, _ddl in columns:
-                if name not in existing:
-                    problems.append('缺扩展列: %s.%s' % (table, name))
-        if _has_table(conn, ENUM_TYPE_TABLE):
-            for enum_type_id, _name, values in NEW_ENUMS:
-                if not conn.execute('SELECT 1 FROM %s WHERE id=?' % ENUM_TYPE_TABLE,
-                                    (enum_type_id,)).fetchone():
-                    problems.append('缺枚举组: %s' % enum_type_id)
-                    continue
-                codes = {row[0] for row in conn.execute(
-                    'SELECT code FROM %s WHERE enum_type_id=?' % ENUM_VALUE_TABLE,
-                    (enum_type_id,))}
-                expected = {code for code, _n, _e in values}
-                if not expected <= codes:
-                    problems.append('枚举值缺失: %s %s'
-                                    % (enum_type_id, sorted(expected - codes)))
-        if _has_table(conn, PERMISSION_TABLE):
-            codes = {row[0] for row in conn.execute(
-                'SELECT code FROM %s' % PERMISSION_TABLE)}
-            missing = [code for code, _n, _s in PERMISSION_SEED if code not in codes]
-            if missing:
-                problems.append('缺权限码: %s' % ', '.join(missing))
-        if _has_table(conn, MENU_TABLE):
-            for row in MENUS:
-                menu = conn.execute(
-                    'SELECT parent_menu, is_active FROM menus WHERE menu_code=?',
-                    (row['menu_code'],)).fetchone()
-                if not menu:
-                    problems.append('缺菜单: %s' % row['menu_code'])
-                elif menu[0] != GROUP_CODE:
-                    problems.append('%s 父菜单应为 %s，实为 %s'
-                                    % (row['menu_code'], GROUP_CODE, menu[0]))
-            if _has_table(conn, MENU_PERMISSION_TABLE):
-                orphans = [r[0] for r in conn.execute(
-                    'SELECT menu_code FROM %s WHERE menu_code NOT IN '
-                    '(SELECT menu_code FROM menus)' % MENU_PERMISSION_TABLE)]
-                if orphans:
-                    problems.append('孤儿菜单权限: %s' % ', '.join(orphans))
-        if problems:
-            print('[v599 verify] 失败:')
-            for item in problems:
-                print('  ! %s' % item)
-            return False
-        print('[v599 verify] 通过')
-        return True
+        return verify_conn(conn)
     finally:
         conn.close()
+
+
+def rollback_conn(conn) -> bool:
+    existing = [t for t in TABLE_NAMES if _has_table(conn, t)]
+    non_empty = []
+    for table in existing:
+        count = conn.execute('SELECT COUNT(*) FROM %s' % table).fetchone()[0]
+        if int(count) > 0:
+            non_empty.append('%s(%d)' % (table, int(count)))
+    if non_empty:
+        print('[v599 rollback] 拒绝: 表非空: %s' % ', '.join(non_empty))
+        return False
+    # 扩展列存在非默认数据时拒绝回滚
+    if _has_table(conn, 'skills') and 'skill_type' in _columns(conn, 'skills'):
+        extra = conn.execute(
+            "SELECT COUNT(*) FROM skills WHERE skill_type != 'specialist' "
+            "OR steward_party_id IS NOT NULL OR review_cycle_months IS NOT NULL "
+            "OR merged_into_skill_id IS NOT NULL OR deprecated_at IS NOT NULL"
+        ).fetchone()[0]
+        if int(extra) > 0:
+            print('[v599 rollback] 拒绝: skills 扩展列存在数据')
+            return False
+    if _has_table(conn, 'person_skills') and 'level_source' in _columns(conn, 'person_skills'):
+        extra = conn.execute(
+            "SELECT COUNT(*) FROM person_skills WHERE declared_level IS NOT NULL "
+            "OR level_source != 'self_declared'").fetchone()[0]
+        if int(extra) > 0:
+            print('[v599 rollback] 拒绝: person_skills 扩展列存在数据')
+            return False
+    if _has_table(conn, 'skill_requirements') and 'is_critical' in _columns(conn, 'skill_requirements'):
+        extra = conn.execute(
+            'SELECT COUNT(*) FROM skill_requirements WHERE is_critical != 0'
+        ).fetchone()[0]
+        if int(extra) > 0:
+            print('[v599 rollback] 拒绝: skill_requirements.is_critical 存在数据')
+            return False
+    for statement in reversed(INDEX_SQLS):
+        conn.execute(statement.replace('CREATE UNIQUE INDEX IF NOT EXISTS',
+                                       'DROP INDEX IF EXISTS')
+                     .replace('CREATE INDEX IF NOT EXISTS', 'DROP INDEX IF EXISTS')
+                     .split(' ON ', 1)[0])
+    for table in reversed(existing):
+        conn.execute('DROP TABLE IF EXISTS %s' % table)
+    for table, columns in EXTEND_COLUMNS.items():
+        if not _has_table(conn, table):
+            continue
+        existing_cols = _columns(conn, table)
+        for name, _ddl in columns:
+            if name in existing_cols:
+                try:
+                    conn.execute('ALTER TABLE %s DROP COLUMN %s' % (table, name))
+                except Exception:  # noqa: BLE001 后端不支持时跳过
+                    pass
+    if _has_table(conn, ENUM_VALUE_TABLE):
+        for enum_type_id, _name, _values in NEW_ENUMS:
+            conn.execute('DELETE FROM %s WHERE enum_type_id=?' % ENUM_VALUE_TABLE,
+                         (enum_type_id,))
+    if _has_table(conn, ENUM_TYPE_TABLE):
+        for enum_type_id, _name, _values in NEW_ENUMS:
+            conn.execute('DELETE FROM %s WHERE id=?' % ENUM_TYPE_TABLE,
+                         (enum_type_id,))
+    if _has_table(conn, PERMISSION_TABLE):
+        for code, _name, _source in PERMISSION_SEED:
+            conn.execute('DELETE FROM %s WHERE code=?' % PERMISSION_TABLE,
+                         (code,))
+    if _has_table(conn, MENU_PERMISSION_TABLE):
+        codes = [row['menu_code'] for row in MENUS]
+        placeholders = ', '.join('?' for _ in codes)
+        conn.execute('DELETE FROM %s WHERE menu_code IN (%s)'
+                     % (MENU_PERMISSION_TABLE, placeholders), codes)
+    if _has_table(conn, MENU_TABLE):
+        codes = [row['menu_code'] for row in MENUS]
+        placeholders = ', '.join('?' for _ in codes)
+        conn.execute('DELETE FROM menus WHERE menu_code IN (%s)' % placeholders,
+                     codes)
+    return True
 
 
 def rollback(db_path) -> bool:
@@ -518,82 +605,13 @@ def rollback(db_path) -> bool:
         return False
     conn = sqlite3.connect(str(path), timeout=60)
     try:
-        existing = [t for t in TABLE_NAMES if _has_table(conn, t)]
-        non_empty = []
-        for table in existing:
-            count = conn.execute('SELECT COUNT(*) FROM %s' % table).fetchone()[0]
-            if int(count) > 0:
-                non_empty.append('%s(%d)' % (table, int(count)))
-        if non_empty:
-            print('[v599 rollback] 拒绝: 表非空: %s' % ', '.join(non_empty))
-            return False
-        # 扩展列存在非默认数据时拒绝回滚
-        if _has_table(conn, 'skills') and 'skill_type' in _columns(conn, 'skills'):
-            extra = conn.execute(
-                "SELECT COUNT(*) FROM skills WHERE skill_type != 'specialist' "
-                "OR steward_party_id IS NOT NULL OR review_cycle_months IS NOT NULL "
-                "OR merged_into_skill_id IS NOT NULL OR deprecated_at IS NOT NULL"
-            ).fetchone()[0]
-            if int(extra) > 0:
-                print('[v599 rollback] 拒绝: skills 扩展列存在数据')
-                return False
-        if _has_table(conn, 'person_skills') and 'level_source' in _columns(conn, 'person_skills'):
-            extra = conn.execute(
-                "SELECT COUNT(*) FROM person_skills WHERE declared_level IS NOT NULL "
-                "OR level_source != 'self_declared'").fetchone()[0]
-            if int(extra) > 0:
-                print('[v599 rollback] 拒绝: person_skills 扩展列存在数据')
-                return False
-        if _has_table(conn, 'skill_requirements') and 'is_critical' in _columns(conn, 'skill_requirements'):
-            extra = conn.execute(
-                'SELECT COUNT(*) FROM skill_requirements WHERE is_critical != 0'
-            ).fetchone()[0]
-            if int(extra) > 0:
-                print('[v599 rollback] 拒绝: skill_requirements.is_critical 存在数据')
-                return False
         conn.execute('BEGIN IMMEDIATE')
-        for statement in reversed(INDEX_SQLS):
-            conn.execute(statement.replace('CREATE UNIQUE INDEX IF NOT EXISTS',
-                                           'DROP INDEX IF EXISTS')
-                         .replace('CREATE INDEX IF NOT EXISTS', 'DROP INDEX IF EXISTS')
-                         .split(' ON ', 1)[0])
-        for table in reversed(existing):
-            conn.execute('DROP TABLE IF EXISTS %s' % table)
-        for table, columns in EXTEND_COLUMNS.items():
-            if not _has_table(conn, table):
-                continue
-            existing_cols = _columns(conn, table)
-            for name, _ddl in columns:
-                if name in existing_cols:
-                    try:
-                        conn.execute('ALTER TABLE %s DROP COLUMN %s' % (table, name))
-                    except sqlite3.OperationalError:
-                        pass
-        if _has_table(conn, ENUM_VALUE_TABLE):
-            for enum_type_id, _name, _values in NEW_ENUMS:
-                conn.execute('DELETE FROM %s WHERE enum_type_id=?' % ENUM_VALUE_TABLE,
-                             (enum_type_id,))
-        if _has_table(conn, ENUM_TYPE_TABLE):
-            for enum_type_id, _name, _values in NEW_ENUMS:
-                conn.execute('DELETE FROM %s WHERE id=?' % ENUM_TYPE_TABLE,
-                             (enum_type_id,))
-        if _has_table(conn, PERMISSION_TABLE):
-            for code, _name, _source in PERMISSION_SEED:
-                conn.execute('DELETE FROM %s WHERE code=?' % PERMISSION_TABLE,
-                             (code,))
-        if _has_table(conn, MENU_PERMISSION_TABLE):
-            codes = [row['menu_code'] for row in MENUS]
-            placeholders = ', '.join('?' for _ in codes)
-            conn.execute('DELETE FROM %s WHERE menu_code IN (%s)'
-                         % (MENU_PERMISSION_TABLE, placeholders), codes)
-        if _has_table(conn, MENU_TABLE):
-            codes = [row['menu_code'] for row in MENUS]
-            placeholders = ', '.join('?' for _ in codes)
-            conn.execute('DELETE FROM menus WHERE menu_code IN (%s)' % placeholders,
-                         codes)
-        conn.commit()
-        print('[v599 rollback] 已回滚')
-        return True
+        if rollback_conn(conn):
+            conn.commit()
+            print('[v599 rollback] 已回滚')
+            return True
+        conn.rollback()
+        return False
     except Exception:
         conn.rollback()
         raise

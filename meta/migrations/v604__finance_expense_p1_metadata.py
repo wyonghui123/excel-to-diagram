@@ -22,6 +22,7 @@ from pathlib import Path
 from typing import Any, Dict, List, Tuple
 
 from meta.migrations._migration_schema import (
+    all_index_names as _ms_all_index_names,
     has_table as _ms_has_table,
     sqlite_ddl_with_autoincrement as _ms_ddl,
     table_columns as _ms_table_columns,
@@ -414,9 +415,16 @@ def _extend_columns(conn: sqlite3.Connection) -> None:
             conn.execute('ALTER TABLE %s ADD COLUMN %s %s' % (table, column, col_type))
 
 
+def _ddl_for(conn: sqlite3.Connection, ddl: str) -> str:
+    if getattr(conn, 'is_pg_shim', False):
+        return ddl.replace(
+            'INTEGER PRIMARY KEY AUTOINCREMENT', 'BIGSERIAL PRIMARY KEY')
+    return ddl
+
+
 def _create_tables(conn: sqlite3.Connection) -> None:
     for table in TABLE_NAMES:
-        conn.execute(TABLE_DDL[table])
+        conn.execute(_ddl_for(conn, TABLE_DDL[table]))
     for statement in INDEX_SQLS:
         if table_exists_in_conn(conn, statement):
             conn.execute(statement)
@@ -485,51 +493,86 @@ def migrate(db_path, skip_backup=False) -> bool:
     return True
 
 
+def verify_conn(conn) -> bool:
+    problems: List[str] = []
+    for table in TABLE_NAMES:
+        if not _has_table(conn, table):
+            problems.append('缺表: %s' % table)
+    if _has_table(conn, 'expense_claims') and 'request_id' not in _columns(conn, 'expense_claims'):
+        problems.append('expense_claims 缺列: request_id')
+    expected_indexes = (
+        'uq_expense_request_no', 'uq_expense_advance_no',
+        'uq_expense_advance_application', 'uq_expense_corporate_card_ref',
+        'uq_expense_card_txn_ref', 'uq_expense_budget_code',
+        'uq_expense_doc_verification_idem',
+    )
+    if not problems:
+        existing_idx = set(_ms_all_index_names(conn))
+        for name in expected_indexes:
+            if name not in existing_idx:
+                problems.append('缺唯一索引: %s' % name)
+    from meta.migrations import _seed_helper as seed
+    problems.extend(seed.verify_enum_types(
+        conn, NEW_ENUMS, enum_type_table=ENUM_TYPE_TABLE,
+        enum_value_table=ENUM_VALUE_TABLE))
+    problems.extend(seed.verify_permissions(
+        conn, PERMISSION_CODES, table=PERMISSION_TABLE))
+    problems.extend(seed.verify_menu(
+        conn, MENUS, group_code=GROUP_CODE, menu_table=MENU_TABLE,
+        menu_permission_table=MENU_PERMISSION_TABLE))
+    problems.extend(seed.verify_control_params(
+        conn, CONTROL_PARAMETERS, tenant_id=TENANT_ID, table=PARAM_TABLE))
+    if problems:
+        print('[v604 verify] 失败:')
+        for item in problems:
+            print('  ! %s' % item)
+        return False
+    print('[v604 verify] 通过')
+    return True
+
+
 def verify(db_path) -> bool:
     path = Path(db_path)
     if not path.exists():
         return False
     conn = sqlite3.connect(str(path), timeout=60)
     try:
-        problems: List[str] = []
-        for table in TABLE_NAMES:
-            if not _has_table(conn, table):
-                problems.append('缺表: %s' % table)
-        if _has_table(conn, 'expense_claims') and 'request_id' not in _columns(conn, 'expense_claims'):
-            problems.append('expense_claims 缺列: request_id')
-        expected_indexes = (
-            'uq_expense_request_no', 'uq_expense_advance_no',
-            'uq_expense_advance_application', 'uq_expense_corporate_card_ref',
-            'uq_expense_card_txn_ref', 'uq_expense_budget_code',
-            'uq_expense_doc_verification_idem',
-        )
-        if not problems:
-            existing_idx = {
-                row[0] for row in conn.execute(
-                    "SELECT name FROM sqlite_master WHERE type='index'")}
-            for name in expected_indexes:
-                if name not in existing_idx:
-                    problems.append('缺唯一索引: %s' % name)
-        from meta.migrations import _seed_helper as seed
-        problems.extend(seed.verify_enum_types(
-            conn, NEW_ENUMS, enum_type_table=ENUM_TYPE_TABLE,
-            enum_value_table=ENUM_VALUE_TABLE))
-        problems.extend(seed.verify_permissions(
-            conn, PERMISSION_CODES, table=PERMISSION_TABLE))
-        problems.extend(seed.verify_menu(
-            conn, MENUS, group_code=GROUP_CODE, menu_table=MENU_TABLE,
-            menu_permission_table=MENU_PERMISSION_TABLE))
-        problems.extend(seed.verify_control_params(
-            conn, CONTROL_PARAMETERS, tenant_id=TENANT_ID, table=PARAM_TABLE))
-        if problems:
-            print('[v604 verify] 失败:')
-            for item in problems:
-                print('  ! %s' % item)
-            return False
-        print('[v604 verify] 通过')
-        return True
+        return verify_conn(conn)
     finally:
         conn.close()
+
+
+def rollback_conn(conn) -> bool:
+    existing = [t for t in TABLE_NAMES if _has_table(conn, t)]
+    non_empty = []
+    for table in existing:
+        count = conn.execute('SELECT COUNT(*) FROM %s' % table).fetchone()[0]
+        if int(count) > 0:
+            non_empty.append('%s(%d)' % (table, int(count)))
+    if non_empty:
+        print('[v604 rollback] 拒绝: 表非空: %s' % ', '.join(non_empty))
+        return False
+    for statement in reversed(INDEX_SQLS):
+        try:
+            table = statement.split(' ON ', 1)[1].split('(', 1)[0].strip()
+            if not _has_table(conn, table):
+                continue
+            name = statement.replace('CREATE UNIQUE INDEX IF NOT EXISTS', '')
+            name = name.replace('CREATE INDEX IF NOT EXISTS', '').split(' ON ', 1)[0].strip()
+            conn.execute('DROP INDEX IF EXISTS %s' % name)
+        except Exception:  # noqa: BLE001
+            pass
+    for table in reversed(existing):
+        conn.execute('DROP TABLE IF EXISTS %s' % table)
+    from meta.migrations import _seed_helper as seed
+    seed.delete_menu(conn, MENUS, menu_table=MENU_TABLE,
+                     menu_permission_table=MENU_PERMISSION_TABLE)
+    seed.delete_permissions(conn, PERMISSION_CODES, table=PERMISSION_TABLE)
+    seed.delete_control_params(conn, CONTROL_PARAMETERS, tenant_id=TENANT_ID,
+                               table=PARAM_TABLE)
+    seed.delete_enum_types(conn, NEW_ENUMS, enum_type_table=ENUM_TYPE_TABLE,
+                           enum_value_table=ENUM_VALUE_TABLE)
+    return True
 
 
 def rollback(db_path) -> bool:
@@ -539,44 +582,18 @@ def rollback(db_path) -> bool:
         return False
     conn = sqlite3.connect(str(path), timeout=60)
     try:
-        existing = [t for t in TABLE_NAMES if _has_table(conn, t)]
-        non_empty = []
-        for table in existing:
-            count = conn.execute('SELECT COUNT(*) FROM %s' % table).fetchone()[0]
-            if int(count) > 0:
-                non_empty.append('%s(%d)' % (table, int(count)))
-        if non_empty:
-            print('[v604 rollback] 拒绝: 表非空: %s' % ', '.join(non_empty))
-            return False
         conn.execute('BEGIN IMMEDIATE')
-        for statement in reversed(INDEX_SQLS):
-            try:
-                table = statement.split(' ON ', 1)[1].split('(', 1)[0].strip()
-                if not _has_table(conn, table):
-                    continue
-                name = statement.replace('CREATE UNIQUE INDEX IF NOT EXISTS', '')
-                name = name.replace('CREATE INDEX IF NOT EXISTS', '').split(' ON ', 1)[0].strip()
-                conn.execute('DROP INDEX IF EXISTS %s' % name)
-            except Exception:  # noqa: BLE001
-                pass
-        for table in reversed(existing):
-            conn.execute('DROP TABLE IF EXISTS %s' % table)
-        from meta.migrations import _seed_helper as seed
-        seed.delete_menu(conn, MENUS, menu_table=MENU_TABLE,
-                         menu_permission_table=MENU_PERMISSION_TABLE)
-        seed.delete_permissions(conn, PERMISSION_CODES, table=PERMISSION_TABLE)
-        seed.delete_control_params(conn, CONTROL_PARAMETERS, tenant_id=TENANT_ID,
-                                   table=PARAM_TABLE)
-        seed.delete_enum_types(conn, NEW_ENUMS, enum_type_table=ENUM_TYPE_TABLE,
-                               enum_value_table=ENUM_VALUE_TABLE)
-        conn.commit()
-        print('[v604 rollback] 完成')
+        if rollback_conn(conn):
+            conn.commit()
+            print('[v604 rollback] 完成')
+            return True
+        conn.rollback()
+        return False
     except Exception:
         conn.rollback()
         raise
     finally:
         conn.close()
-    return True
 
 
 downgrade = rollback
