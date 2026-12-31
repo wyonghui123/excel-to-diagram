@@ -1,12 +1,14 @@
 # -*- coding: utf-8 -*-
-# ALLOW_RAW_SQL: 迁移测试在 tmp_path 临时库直接建表/插数，用文件声明豁免 raw-SQL 守卫。
+# ALLOW_RAW_SQL: 迁移测试在用例级隔离库建表/插数并查询索引。
+# ALLOW_SQLITE_SYNTAX: 迁移测试用 PRAGMA table_info 校验列名与类型。
+# ALLOW_BROAD_RAISES: 唯一约束违约在两个后端异常类型不同（sqlite3.IntegrityError / psycopg2 UniqueViolation）。
 """v430：平台级文档抽取（2 表 + 9 索引），与 generated_schema.sql 逐字一致。"""
-
-import sqlite3
 
 import pytest
 
 from meta.migrations import v430__document_extraction as v430
+from meta.migrations._migration_schema import all_index_names
+from meta.tests.test_db_support import new_compat_conn
 
 EXTRACTION_COLUMNS = (
     'id', 'attachment_id', 'attachment_sha256', 'doc_type', 'engine',
@@ -29,133 +31,131 @@ FIELD_COLUMNS = (
 )
 
 
-def _make_db(tmp_path):
-    db_path = tmp_path / 'meta.db'
-    sqlite3.connect(str(db_path)).close()
-    return db_path
+def _make_conn(tmp_path):
+    return new_compat_conn('meta.db', tmp_path=tmp_path)
 
 
-def _columns(db_path, table):
-    conn = sqlite3.connect(str(db_path))
-    try:
-        return {row[1] for row in conn.execute('PRAGMA table_info(%s)' % table)}
-    finally:
-        conn.close()
+def _columns(conn, table):
+    return {row[1] for row in conn.execute('PRAGMA table_info(%s)' % table)}
 
 
-def _indexes(db_path):
-    conn = sqlite3.connect(str(db_path))
-    try:
-        return {row[0] for row in conn.execute(
-            "SELECT name FROM sqlite_master WHERE type='index'")}
-    finally:
-        conn.close()
+def _indexes(conn):
+    return set(all_index_names(conn))
+
+
+def _assert_unique_violation(exc_info):
+    message = str(exc_info.value).lower()
+    assert 'unique' in message or 'duplicate' in message
 
 
 def test_migrate_creates_tables_and_indexes(tmp_path):
-    db_path = _make_db(tmp_path)
+    conn = _make_conn(tmp_path)
+    try:
+        assert v430.migrate_conn(conn) is True
+        conn.commit()
+        assert v430.verify_conn(conn) is True
 
-    assert v430.migrate(db_path) is True
-    assert v430.verify(db_path) is True
-
-    assert set(EXTRACTION_COLUMNS) <= _columns(db_path, 'attachment_extractions')
-    assert set(FIELD_COLUMNS) <= _columns(db_path, 'attachment_extraction_fields')
-    assert set(v430.INDEX_NAMES) <= _indexes(db_path)
+        assert set(EXTRACTION_COLUMNS) <= _columns(conn, 'attachment_extractions')
+        assert set(FIELD_COLUMNS) <= _columns(conn, 'attachment_extraction_fields')
+        assert set(v430.INDEX_NAMES) <= _indexes(conn)
+    finally:
+        conn.close()
 
 
 def test_numeric_columns_are_real(tmp_path):
     """金额/置信度/坐标列为 REAL（yaml number → FLOAT → REAL），不得建成 TEXT。"""
-    db_path = _make_db(tmp_path)
-    assert v430.migrate(db_path) is True
-
-    conn = sqlite3.connect(str(db_path))
+    conn = _make_conn(tmp_path)
     try:
-        conn.execute(
-            'INSERT INTO attachment_extractions '
-            '(attachment_id, attachment_sha256, engine, engine_version, channel, '
-            'confidence_avg) VALUES (1, ?, ?, ?, ?, ?)',
-            ['a' * 64, 'rapidocr', '1.0', 'ocr', 0.93])
-        assert conn.execute(
-            'SELECT typeof(confidence_avg) FROM attachment_extractions'
-        ).fetchone()[0] == 'real'
+        assert v430.migrate_conn(conn) is True
+        conn.commit()
+        if getattr(conn, 'is_pg_shim', False):
+            row = conn.execute(
+                "SELECT data_type FROM information_schema.columns "
+                "WHERE table_schema = current_schema() "
+                "AND table_name = 'attachment_extractions' "
+                "AND column_name = 'confidence_avg'").fetchone()
+            assert row is not None
+            assert row[0].lower() in ('real', 'double precision')
+        else:
+            conn.execute(
+                'INSERT INTO attachment_extractions '
+                '(attachment_id, attachment_sha256, engine, engine_version, channel, '
+                'confidence_avg) VALUES (1, ?, ?, ?, ?, ?)',
+                ['a' * 64, 'rapidocr', '1.0', 'ocr', 0.93])
+            assert conn.execute(
+                'SELECT typeof(confidence_avg) FROM attachment_extractions'
+            ).fetchone()[0] == 'real'
     finally:
         conn.close()
 
 
 def test_dedup_partial_unique_only_blocks_active_status(tmp_path):
     """uq_extraction_dedup 仅拦 queued/running/succeeded；failed 可重复。"""
-    db_path = _make_db(tmp_path)
-    assert v430.migrate(db_path) is True
-
-    insert = (
-        'INSERT INTO attachment_extractions '
-        '(attachment_id, attachment_sha256, doc_type, engine, engine_version, '
-        'channel, status) VALUES (?, ?, ?, ?, ?, ?, ?)')
-    args = (1, 'b' * 64, 'vendor_invoice', 'rapidocr', '1.0', 'ocr')
-
-    conn = sqlite3.connect(str(db_path))
+    conn = _make_conn(tmp_path)
     try:
+        assert v430.migrate_conn(conn) is True
+        conn.commit()
+        insert = (
+            'INSERT INTO attachment_extractions '
+            '(attachment_id, attachment_sha256, doc_type, engine, engine_version, '
+            'channel, status) VALUES (?, ?, ?, ?, ?, ?, ?)')
+        args = (1, 'b' * 64, 'vendor_invoice', 'rapidocr', '1.0', 'ocr')
+
         conn.execute(insert, args + ('succeeded',))
-        with pytest.raises(sqlite3.IntegrityError):
+        conn.commit()
+        with pytest.raises(Exception) as exc_info:
             conn.execute(insert, args + ('running',))
+        _assert_unique_violation(exc_info)
+        conn.rollback()
         conn.execute(insert, args + ('failed',))
         conn.execute(insert, args + ('failed',))
+        conn.commit()
     finally:
         conn.close()
 
 
 def test_field_unique_key_includes_line_no(tmp_path):
     """同一字段可按行项目存多行（line_no 参与唯一键）。"""
-    db_path = _make_db(tmp_path)
-    assert v430.migrate(db_path) is True
-
-    insert = (
-        'INSERT INTO attachment_extraction_fields '
-        '(extraction_id, field_key, line_no) VALUES (1, ?, ?)')
-    conn = sqlite3.connect(str(db_path))
+    conn = _make_conn(tmp_path)
     try:
+        assert v430.migrate_conn(conn) is True
+        conn.commit()
+        insert = (
+            'INSERT INTO attachment_extraction_fields '
+            '(extraction_id, field_key, line_no) VALUES (1, ?, ?)')
         conn.execute(insert, ('line.item_name', 1))
         conn.execute(insert, ('line.item_name', 2))
-        with pytest.raises(sqlite3.IntegrityError):
+        conn.commit()
+        with pytest.raises(Exception) as exc_info:
             conn.execute(insert, ('line.item_name', 2))
+        _assert_unique_violation(exc_info)
+        conn.rollback()
     finally:
         conn.close()
 
 
 def test_migrate_is_idempotent(tmp_path):
-    db_path = _make_db(tmp_path)
-    assert v430.migrate(db_path) is True
-    assert v430.migrate(db_path) is True
-    assert v430.verify(db_path) is True
+    conn = _make_conn(tmp_path)
+    try:
+        assert v430.migrate_conn(conn) is True
+        conn.commit()
+        assert v430.migrate_conn(conn) is True
+        conn.commit()
+        assert v430.verify_conn(conn) is True
+    finally:
+        conn.close()
 
 
 def test_downgrade_drops_tables_and_indexes(tmp_path):
-    db_path = _make_db(tmp_path)
-    assert v430.migrate(db_path) is True
-
-    assert v430.downgrade(db_path) is True
-    assert v430.verify(db_path) is False
-    assert 'attachment_extractions' not in _indexes(db_path)
-    assert 'uq_extraction_dedup' not in _indexes(db_path)
-
-
-# --- P2 PG 兼容（批 68）: 会话级种子克隆 PG 数据源 + 默认租户上下文 ---
-import pytest as _p2_pytest
-
-
-@_p2_pytest.fixture(scope='session', autouse=True)
-def _p2_bind_pg_seed_session(request, tmp_path_factory):
-    from meta.core import db_backends as _p2_db
-    if _p2_db.resolve_test_backend() != _p2_db.BACKEND_PG:
-        # SQLite 后端保持基线行为（不预建种子、不切租户上下文）
-        yield
-        return
-    seed = request.getfixturevalue('platform_migrated_seed')
-    from meta.tests import test_db_support as _p2_tds
-    _p2_tds.bind_session_env(seed, tmp_path_factory.mktemp('seed'))
-    from meta.core.tenant_context import tenant_scope
+    conn = _make_conn(tmp_path)
     try:
-        with tenant_scope(1):
-            yield
+        assert v430.migrate_conn(conn) is True
+        conn.commit()
+        assert v430.rollback_conn(conn) is True
+        conn.commit()
+        assert v430.verify_conn(conn) is False
+        indexes = _indexes(conn)
+        assert 'attachment_extractions' not in indexes
+        assert 'uq_extraction_dedup' not in indexes
     finally:
-        _p2_tds.release_session_env()
+        conn.close()

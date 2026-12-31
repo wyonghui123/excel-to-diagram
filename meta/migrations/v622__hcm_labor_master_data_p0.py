@@ -293,7 +293,7 @@ def _do_grants(conn) -> int:
 def _first_value(conn, sql: str, params: Sequence[Any] = ()) -> Optional[Any]:
     try:
         row = conn.execute(sql, tuple(params)).fetchone()
-    except sqlite3.Error:
+    except Exception:  # noqa: BLE001 缺表/后端错误统一视为无值
         return None
     return row[0] if row else None
 
@@ -489,6 +489,71 @@ def migrate(db_path, skip_backup: bool = False) -> bool:  # noqa: ARG001
     return True
 
 
+def verify_conn(conn) -> bool:
+    problems: List[str] = []
+    for table, columns in EXTEND_COLUMNS.items():
+        if not _has_table(conn, table):
+            problems.append('缺表: %s' % table)
+            continue
+        existing = _columns(conn, table)
+        for name, _ddl in columns:
+            if name not in existing:
+                problems.append('缺扩展列: %s.%s' % (table, name))
+    problems.extend(verify_menu(conn, MENUS, group_code=GROUP_CODE))
+    problems.extend(verify_permissions(
+        conn, [code for code, _name in PERMISSION_SEEDS]))
+    set_ids = _resolve_set_ids(conn)
+    if 'admin' not in set_ids:
+        print('[v622 verify] [warn] 未找到系统管理员权限集 admin，跳过默认授权校验')
+    elif _has_table(conn, 'permission_set_permissions'):
+        for code in ('absence_reason:read', 'piece_rate_rule:read',
+                     'piece_rate_record:read'):
+            perm = conn.execute(
+                'SELECT id FROM permissions WHERE code = ?', (code,)).fetchone()
+            if not perm:
+                continue
+            grant = conn.execute(
+                'SELECT 1 FROM permission_set_permissions '
+                'WHERE permission_set_id = ? AND permission_id = ?',
+                (set_ids['admin'], perm[0])).fetchone()
+            if not grant:
+                problems.append('admin 未授权: %s' % code)
+    # 演示租户种子：仅当前置数据齐全时校验
+    ready = (_first_value(
+        conn, 'SELECT id FROM orgs WHERE tenant_id = ? ORDER BY id LIMIT 1',
+        (TENANT_ID,)) is not None
+        and _first_value(
+            conn,
+            "SELECT id FROM employees WHERE tenant_id = ? "
+            "AND lower(COALESCE(status, '')) = 'active' ORDER BY id LIMIT 1",
+            (TENANT_ID,)) is not None
+        and _first_value(
+            conn,
+            "SELECT id FROM calendars WHERE tenant_id = ? "
+            "AND lower(COALESCE(status, '')) = 'active' ORDER BY id LIMIT 1",
+            (TENANT_ID,)) is not None)
+    if ready and _has_table(conn, 'attendance_groups'):
+        group = conn.execute(
+            'SELECT id FROM attendance_groups WHERE tenant_id = ? AND code = ?',
+            (TENANT_ID, SEED_GROUP_CODE)).fetchone()
+        if not group:
+            problems.append('缺演示考勤组: %s' % SEED_GROUP_CODE)
+        elif _has_table(conn, 'attendance_group_members'):
+            member = conn.execute(
+                'SELECT 1 FROM attendance_group_members '
+                'WHERE tenant_id = ? AND group_id = ? LIMIT 1',
+                (TENANT_ID, group[0])).fetchone()
+            if not member:
+                problems.append('演示考勤组缺成员: %s' % SEED_GROUP_CODE)
+    if problems:
+        print('[v622 verify] 失败:')
+        for item in problems:
+            print('  ! %s' % item)
+        return False
+    print('[v622 verify] 通过')
+    return True
+
+
 def verify(db_path) -> bool:
     path = Path(db_path)
     if not path.exists():
@@ -496,73 +561,54 @@ def verify(db_path) -> bool:
         return False
     conn = sqlite3.connect(str(path), timeout=60)
     try:
-        problems: List[str] = []
-        for table, columns in EXTEND_COLUMNS.items():
-            if not _has_table(conn, table):
-                problems.append('缺表: %s' % table)
-                continue
-            existing = _columns(conn, table)
-            for name, _ddl in columns:
-                if name not in existing:
-                    problems.append('缺扩展列: %s.%s' % (table, name))
-        problems.extend(verify_menu(conn, MENUS, group_code=GROUP_CODE))
-        problems.extend(verify_permissions(
-            conn, [code for code, _name in PERMISSION_SEEDS]))
-        set_ids = _resolve_set_ids(conn)
-        if 'admin' not in set_ids:
-            print('[v622 verify] [warn] 未找到系统管理员权限集 admin，跳过默认授权校验')
-        elif _has_table(conn, 'permission_set_permissions'):
-            for code in ('absence_reason:read', 'piece_rate_rule:read',
-                         'piece_rate_record:read'):
-                perm = conn.execute(
-                    'SELECT id FROM permissions WHERE code = ?', (code,)).fetchone()
-                if not perm:
-                    continue
-                grant = conn.execute(
-                    'SELECT 1 FROM permission_set_permissions '
-                    'WHERE permission_set_id = ? AND permission_id = ?',
-                    (set_ids['admin'], perm[0])).fetchone()
-                if not grant:
-                    problems.append('admin 未授权: %s' % code)
-        # 演示租户种子：仅当前置数据齐全时校验
-        try:
-            ready = (_first_value(
-                conn, 'SELECT id FROM orgs WHERE tenant_id = ? ORDER BY id LIMIT 1',
-                (TENANT_ID,)) is not None
-                and _first_value(
-                    conn,
-                    "SELECT id FROM employees WHERE tenant_id = ? "
-                    "AND lower(COALESCE(status, '')) = 'active' ORDER BY id LIMIT 1",
-                    (TENANT_ID,)) is not None
-                and _first_value(
-                    conn,
-                    "SELECT id FROM calendars WHERE tenant_id = ? "
-                    "AND lower(COALESCE(status, '')) = 'active' ORDER BY id LIMIT 1",
-                    (TENANT_ID,)) is not None)
-        except sqlite3.Error:
-            ready = False
-        if ready and _has_table(conn, 'attendance_groups'):
-            group = conn.execute(
-                'SELECT id FROM attendance_groups WHERE tenant_id = ? AND code = ?',
-                (TENANT_ID, SEED_GROUP_CODE)).fetchone()
-            if not group:
-                problems.append('缺演示考勤组: %s' % SEED_GROUP_CODE)
-            elif _has_table(conn, 'attendance_group_members'):
-                member = conn.execute(
-                    'SELECT 1 FROM attendance_group_members '
-                    'WHERE tenant_id = ? AND group_id = ? LIMIT 1',
-                    (TENANT_ID, group[0])).fetchone()
-                if not member:
-                    problems.append('演示考勤组缺成员: %s' % SEED_GROUP_CODE)
-        if problems:
-            print('[v622 verify] 失败:')
-            for item in problems:
-                print('  ! %s' % item)
-            return False
-        print('[v622 verify] 通过')
-        return True
+        return verify_conn(conn)
     finally:
         conn.close()
+
+
+def rollback_conn(conn) -> bool:
+    # 演示种子（仅 tenant_id=1 且按 code 精确匹配）
+    if _has_table(conn, 'attendance_group_members'):
+        conn.execute(
+            'DELETE FROM attendance_group_members WHERE tenant_id = ? AND group_id IN '
+            '(SELECT id FROM attendance_groups WHERE tenant_id = ? AND code = ?)',
+            (TENANT_ID, TENANT_ID, SEED_GROUP_CODE))
+    for table, code in (
+            ('attendance_groups', SEED_GROUP_CODE),
+            ('shifts', SEED_SHIFT_CODE),
+            ('resource_groups', SEED_RESOURCE_GROUP_CODE)):
+        if _has_table(conn, table):
+            conn.execute(
+                'DELETE FROM %s WHERE tenant_id = ? AND code = ?' % table,
+                (TENANT_ID, code))
+    delete_menu(conn, MENUS)
+    if _has_table(conn, 'permission_set_permissions'):
+        codes = [code for code, _name in PERMISSION_SEEDS]
+        marks = ', '.join('?' for _ in codes)
+        conn.execute(
+            'DELETE FROM permission_set_permissions WHERE permission_id IN '
+            '(SELECT id FROM permissions WHERE code IN (%s))' % marks, codes)
+    if _has_table(conn, 'permission_set_menu_permissions'):
+        menu_codes = [row['menu_code'] for row in MENUS]
+        marks = ', '.join('?' for _ in menu_codes)
+        conn.execute(
+            'DELETE FROM permission_set_menu_permissions WHERE menu_code IN (%s)'
+            % marks, menu_codes)
+    if _has_table(conn, 'permissions'):
+        conn.executemany(
+            'DELETE FROM permissions WHERE code = ?',
+            [(code,) for code, _name in PERMISSION_SEEDS])
+    for table, columns in EXTEND_COLUMNS.items():
+        if not _has_table(conn, table):
+            continue
+        existing = _columns(conn, table)
+        for name, _ddl in columns:
+            if name in existing:
+                try:
+                    conn.execute('ALTER TABLE %s DROP COLUMN %s' % (table, name))
+                except Exception:  # noqa: BLE001 后端不支持时跳过
+                    pass
+    return True
 
 
 def rollback(db_path) -> bool:
@@ -573,47 +619,7 @@ def rollback(db_path) -> bool:
     conn = sqlite3.connect(str(path), timeout=60)
     try:
         conn.execute('BEGIN IMMEDIATE')
-        # 演示种子（仅 tenant_id=1 且按 code 精确匹配）
-        if _has_table(conn, 'attendance_group_members'):
-            conn.execute(
-                'DELETE FROM attendance_group_members WHERE tenant_id = ? AND group_id IN '
-                '(SELECT id FROM attendance_groups WHERE tenant_id = ? AND code = ?)',
-                (TENANT_ID, TENANT_ID, SEED_GROUP_CODE))
-        for table, code in (
-                ('attendance_groups', SEED_GROUP_CODE),
-                ('shifts', SEED_SHIFT_CODE),
-                ('resource_groups', SEED_RESOURCE_GROUP_CODE)):
-            if _has_table(conn, table):
-                conn.execute(
-                    'DELETE FROM %s WHERE tenant_id = ? AND code = ?' % table,
-                    (TENANT_ID, code))
-        delete_menu(conn, MENUS)
-        if _has_table(conn, 'permission_set_permissions'):
-            codes = [code for code, _name in PERMISSION_SEEDS]
-            marks = ', '.join('?' for _ in codes)
-            conn.execute(
-                'DELETE FROM permission_set_permissions WHERE permission_id IN '
-                '(SELECT id FROM permissions WHERE code IN (%s))' % marks, codes)
-        if _has_table(conn, 'permission_set_menu_permissions'):
-            menu_codes = [row['menu_code'] for row in MENUS]
-            marks = ', '.join('?' for _ in menu_codes)
-            conn.execute(
-                'DELETE FROM permission_set_menu_permissions WHERE menu_code IN (%s)'
-                % marks, menu_codes)
-        if _has_table(conn, 'permissions'):
-            conn.executemany(
-                'DELETE FROM permissions WHERE code = ?',
-                [(code,) for code, _name in PERMISSION_SEEDS])
-        for table, columns in EXTEND_COLUMNS.items():
-            if not _has_table(conn, table):
-                continue
-            existing = _columns(conn, table)
-            for name, _ddl in columns:
-                if name in existing:
-                    try:
-                        conn.execute('ALTER TABLE %s DROP COLUMN %s' % (table, name))
-                    except sqlite3.OperationalError:
-                        pass
+        rollback_conn(conn)
         conn.commit()
         print('[v622 rollback] 已回滚')
         return True

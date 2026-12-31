@@ -22,6 +22,8 @@ DDL 与 meta/schemas/generated_schema.sql 逐字一致（由 sync_schema --gener
 import sqlite3
 from pathlib import Path
 
+from meta.migrations._migration_schema import all_index_names, has_table
+
 MIGRATION_NAME = 'v430__document_extraction'
 
 EXTRACTION_TABLE = 'attachment_extractions'
@@ -140,15 +142,18 @@ def _connect(db_path):
 
 
 def _table_exists(conn, table):
-    return conn.execute(
-        "SELECT 1 FROM sqlite_master WHERE type='table' AND name=?",
-        [table]).fetchone() is not None
+    return has_table(conn, table)
 
 
 def _index_exists(conn, index):
-    return conn.execute(
-        "SELECT 1 FROM sqlite_master WHERE type='index' AND name=?",
-        [index]).fetchone() is not None
+    return index in all_index_names(conn)
+
+
+def _ddl(conn, ddl):
+    if getattr(conn, 'is_pg_shim', False):
+        return ddl.replace(
+            'INTEGER PRIMARY KEY AUTOINCREMENT', 'BIGSERIAL PRIMARY KEY')
+    return ddl
 
 
 # --------------------------------------------------------------------- tables
@@ -157,7 +162,7 @@ def _do_tables(conn):
     for table, ddl in ((EXTRACTION_TABLE, EXTRACTION_DDL),
                        (FIELD_TABLE, FIELD_DDL)):
         existed = _table_exists(conn, table)
-        conn.execute(ddl)
+        conn.execute(_ddl(conn, ddl))
         print('[v430] %s: %s' % ('SKIP' if existed else 'CREATE', table))
     for ddl in INDEX_DDL:
         conn.execute(ddl)
@@ -166,12 +171,18 @@ def _do_tables(conn):
 
 # ------------------------------------------------------------------- migrate
 
+def migrate_conn(conn) -> bool:
+    """连接级迁移：不 commit / 不关闭连接（由调用方管理事务）。"""
+    _do_tables(conn)
+    return True
+
+
 def migrate(db_path: Path, skip_backup: bool = False) -> bool:
     db_path = Path(db_path)
     print('[v430] 开始: 平台级文档抽取（2 表 + 9 索引）')
     conn = _connect(db_path)
     try:
-        _do_tables(conn)
+        migrate_conn(conn)
         conn.commit()
         print('[v430] 完成: attachment_extractions / '
               'attachment_extraction_fields')
@@ -185,20 +196,15 @@ def migrate(db_path: Path, skip_backup: bool = False) -> bool:
 
 # -------------------------------------------------------------------- verify
 
-def verify(db_path: Path) -> bool:
-    db_path = Path(db_path)
+def verify_conn(conn) -> bool:
     problems = []
-    conn = _connect(db_path)
-    try:
-        for table in (EXTRACTION_TABLE, FIELD_TABLE):
-            if not _table_exists(conn, table):
-                problems.append('缺少表 %s' % table)
-        for index in INDEX_NAMES:
-            if not _index_exists(conn, index):
-                problems.append('缺少索引 %s' % index)
-    finally:
-        conn.close()
-
+    for table in (EXTRACTION_TABLE, FIELD_TABLE):
+        if not _table_exists(conn, table):
+            problems.append('缺少表 %s' % table)
+    existing_indexes = set(all_index_names(conn))
+    for index in INDEX_NAMES:
+        if index not in existing_indexes:
+            problems.append('缺少索引 %s' % index)
     if problems:
         for problem in problems:
             print('[v430] FAIL: %s' % problem)
@@ -207,21 +213,36 @@ def verify(db_path: Path) -> bool:
     return True
 
 
+def verify(db_path: Path) -> bool:
+    db_path = Path(db_path)
+    conn = _connect(db_path)
+    try:
+        return verify_conn(conn)
+    finally:
+        conn.close()
+
+
 # ------------------------------------------------------------------- downgrade
+
+def rollback_conn(conn) -> bool:
+    """连接级回滚：不 commit / 不关闭连接（由调用方管理事务）。"""
+    for index in INDEX_NAMES:
+        if _index_exists(conn, index):
+            conn.execute('DROP INDEX IF EXISTS %s' % index)
+            print('[v430] DROP: 索引 %s' % index)
+    for table in (FIELD_TABLE, EXTRACTION_TABLE):
+        if _table_exists(conn, table):
+            conn.execute('DROP TABLE IF EXISTS %s' % table)
+            print('[v430] DROP: 表 %s' % table)
+    return True
+
 
 def downgrade(db_path: Path, skip_backup: bool = False) -> bool:
     db_path = Path(db_path)
     print('[v430] 开始回滚: 删索引 / 2 表')
     conn = _connect(db_path)
     try:
-        for index in INDEX_NAMES:
-            if _index_exists(conn, index):
-                conn.execute('DROP INDEX IF EXISTS %s' % index)
-                print('[v430] DROP: 索引 %s' % index)
-        for table in (FIELD_TABLE, EXTRACTION_TABLE):
-            if _table_exists(conn, table):
-                conn.execute('DROP TABLE IF EXISTS %s' % table)
-                print('[v430] DROP: 表 %s' % table)
+        rollback_conn(conn)
         conn.commit()
         return True
     except Exception:
