@@ -2363,3 +2363,10 @@
   - 迁移侧：`v458` / `v459` / `v460` 各抽 `migrate_conn` / `verify_conn` / `rollback_conn`（`v460` 回滚仅把 `is_offline_allowed=0`、保留 `offline_ttl_minutes`），`v407` 补抽 `migrate_conn` / `verify_conn` / `rollback_conn`，`v413` 已有 `migrate_conn` 并补抽 `verify_conn` / `rollback_conn`；path 入口保留存在性检查/连接管理薄包装。
   - 测试侧：统一改 `new_compat_conn` 用例级隔离库并移除慢速 `_p2_bind_pg_seed_session` 夹具；`v413` 的 `sqlite_master` 计数断言改 `SELECT name ...` 列表断言，唯一约束冲突异常改通用 `Exception` 并断言消息含 `unique`/`duplicate`（文件头补 `ALLOW_BROAD_RAISES` 理由）。
 - **验证**：SQLite 5 文件 20P（7.73s）；PG 5 文件 20P（21.09s，0F）；`gen_backend_manifests.py --check` pg / sqlite 均 OK；`lint_tests.py --changed HEAD --fail-on medium --sqlite-patterns` high=0/medium=0/low=11。
+
+### P2 批 169 批次记录（2026-12-31，控制面/注册表/治理迁移探针批量回收 19 条）
+
+- **回收范围（9 文件 19 条用例级登记，`SQLITE_ONLY_TESTS` 1023 → 1004；实际 28 个测试）**：`test_v629_seed_deployments.py` 2 / `test_v630_extension_package_installations.py` 2 / `test_v631_feature_flag_overrides.py` 2 / `test_v633__change_control_tables.py` 3 / `test_v634__approval_policy_tables.py` 2 / `test_v637__fleet_rollout_tables.py` 2 / `test_v640__feature_flag_targeting_rules.py` 2 / `test_v666__package_registry_tables.py` 2 / `test_v667__agent_governance_tables.py` 2。
+  - 迁移侧：9 个模块统一补 `migrate_conn` / `verify_conn` / `rollback_conn`（内部按 `getattr(conn, 'is_pg_shim', False)` 选 PG/SQLite DDL），`migrate_pg` 改为复用 `migrate_conn`，path 入口保留存在性检查/连接管理薄包装。
+  - 测试侧：弃用临时文件 `sqlite3.connect`，统一 `new_compat_conn` 用例级隔离库；`v633`/`v666` 权限表 DDL 按 `is_pg_shim` 选 `BIGSERIAL` / `INTEGER PRIMARY KEY AUTOINCREMENT`；唯一约束冲突改通用 `Exception` + unique/duplicate 消息断言（文件头补 `ALLOW_BROAD_RAISES` 理由）。
+- **验证**：SQLite 9 文件 28P（1.73s）；PG 9 文件 28P（8.40s，0F）；`gen_backend_manifests.py --check` pg / sqlite 均 OK；`lint_tests.py --changed HEAD --fail-on medium --sqlite-patterns` high=0/medium=0/low=21。

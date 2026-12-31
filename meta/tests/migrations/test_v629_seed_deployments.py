@@ -1,39 +1,43 @@
 # -*- coding: utf-8 -*-
-# ALLOW_RAW_SQL: 迁移探针用例直接用 sqlite3 建临时库、插重复键并查表/权限码。
+# ALLOW_SQLITE_SYNTAX: 迁移探针用例在用例级隔离库建 permissions 表并用 PRAGMA 查列/索引。
+# ALLOW_RAW_SQL: 迁移探针用例在用例级隔离库建 permissions 表并插重复键验证唯一约束。
+# ALLOW_BROAD_RAISES: 唯一约束冲突在 sqlite 抛 sqlite3.IntegrityError、PG 抛 psycopg 异常类，双后端统一断言需兜底 Exception 并校验 unique/duplicate 消息。
 """v629 迁移测试：seed_deployments 独立账本表/索引/权限码（AI-L4r）。"""
 from __future__ import annotations
-
-import sqlite3
 
 import pytest
 
 from meta.migrations import v629__seed_deployments as mig
+from meta.tests.test_db_support import new_compat_conn
 
 pytestmark = pytest.mark.unit
 
 
-def _make_db(tmp_path, with_permissions=True):
-    db_path = tmp_path / 'v629.db'
-    conn = sqlite3.connect(str(db_path))
+def _make_conn(tmp_path, with_permissions=True):
+    conn = new_compat_conn('v629.db', tmp_path=tmp_path)
     if with_permissions:
         conn.execute(
             'CREATE TABLE permissions (code TEXT PRIMARY KEY, name TEXT)')
     conn.commit()
-    conn.close()
-    return db_path
+    return conn
+
+
+def _raise_has_unique(exc):
+    msg = str(exc.value).lower()
+    assert 'unique' in msg or 'duplicate' in msg
 
 
 def test_migrate_creates_table_indexes_and_permissions_idempotently(tmp_path):
-    db_path = _make_db(tmp_path)
-    assert mig.migrate(db_path) is True
-    assert mig.verify(db_path) is True
-    # 幂等重跑
-    assert mig.migrate(db_path) is True
-    assert mig.verify(db_path) is True
-
-    conn = sqlite3.connect(str(db_path))
+    conn = _make_conn(tmp_path)
     try:
-        cols = [row[1] for row in conn.execute('PRAGMA table_info(seed_deployments)')]
+        assert mig.migrate_conn(conn) is True
+        assert mig.verify_conn(conn) is True
+        # 幂等重跑
+        assert mig.migrate_conn(conn) is True
+        assert mig.verify_conn(conn) is True
+
+        cols = [row[1] for row in conn.execute(
+            'PRAGMA table_info(seed_deployments)')]
         assert cols == list(mig.REQUIRED_COLUMNS)
         indexes = {row[1] for row in conn.execute(
             'PRAGMA index_list(seed_deployments)')}
@@ -46,22 +50,27 @@ def test_migrate_creates_table_indexes_and_permissions_idempotently(tmp_path):
             'seed_sha256, plan_hash, status, applied_by) '
             "VALUES (101, 'staging', 'acme.rating_levels', '1.0.0', ?, ?, "
             "'applied', 'tester')", ('a' * 64, 'b' * 64))
-        with pytest.raises(sqlite3.IntegrityError):
+        with pytest.raises(Exception) as exc:
             conn.execute(
                 'INSERT INTO seed_deployments (tenant_id, env, seed_code, '
                 'version, seed_sha256, plan_hash, status, applied_by) '
                 "VALUES (101, 'staging', 'acme.rating_levels', '1.0.0', ?, ?, "
                 "'applied', 'tester')", ('a' * 64, 'c' * 64))
+        _raise_has_unique(exc)
+        conn.rollback()
     finally:
         conn.close()
 
 
 def test_migrate_without_permissions_table_and_rollback(tmp_path):
-    db_path = _make_db(tmp_path, with_permissions=False)
-    assert mig.migrate(db_path) is True
-    assert mig.verify(db_path) is True
-    assert mig.rollback(db_path) is True
-    assert mig.verify(db_path) is False
+    conn = _make_conn(tmp_path, with_permissions=False)
+    try:
+        assert mig.migrate_conn(conn) is True
+        assert mig.verify_conn(conn) is True
+        assert mig.rollback_conn(conn) is True
+        assert mig.verify_conn(conn) is False
+    finally:
+        conn.close()
 
 
 def test_metadata_schema_matches_runtime_columns():
@@ -76,25 +85,3 @@ def test_metadata_schema_matches_runtime_columns():
     assert doc.get('table_name') == 'seed_deployments'
     semantics = doc.get('semantics') or {}
     assert semantics.get('category') == 'business_config'
-
-
-# --- P2 PG 兼容（批 67）: 会话级种子克隆 PG 数据源 + 默认租户上下文 ---
-import pytest as _p2_pytest
-
-
-@_p2_pytest.fixture(scope='session', autouse=True)
-def _p2_bind_pg_seed_session(request, tmp_path_factory):
-    from meta.core import db_backends as _p2_db
-    if _p2_db.resolve_test_backend() != _p2_db.BACKEND_PG:
-        # SQLite 后端保持基线行为（不预建种子、不切租户上下文）
-        yield
-        return
-    seed = request.getfixturevalue('platform_migrated_seed')
-    from meta.tests import test_db_support as _p2_tds
-    _p2_tds.bind_session_env(seed, tmp_path_factory.mktemp('seed'))
-    from meta.core.tenant_context import tenant_scope
-    try:
-        with tenant_scope(1):
-            yield
-    finally:
-        _p2_tds.release_session_env()

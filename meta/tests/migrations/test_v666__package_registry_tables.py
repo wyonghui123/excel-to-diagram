@@ -1,54 +1,60 @@
 # -*- coding: utf-8 -*-
-# ALLOW_RAW_SQL: 迁移探针用例直接用 sqlite3 建临时库并查表/唯一键/权限种子。
+# ALLOW_SQLITE_SYNTAX: 迁移探针用例在用例级隔离库建 permissions 表并用 PRAGMA 查索引。
+# ALLOW_RAW_SQL: 迁移探针用例在用例级隔离库插重复键验证唯一约束。
+# ALLOW_BROAD_RAISES: 唯一约束冲突在 sqlite 抛 sqlite3.IntegrityError、PG 抛 psycopg 异常类，双后端统一断言需兜底 Exception 并校验 unique/duplicate 消息。
 """v666 迁移测试：package_registry_artifacts + registry:publish 权限种子。"""
 from __future__ import annotations
-
-import sqlite3
 
 import pytest
 
 from meta.migrations import v666__package_registry_tables as mig
+from meta.tests.test_db_support import new_compat_conn
 
 pytestmark = pytest.mark.unit
 
 
-def _make_db(tmp_path):
-    db_path = tmp_path / 'v666.db'
-    conn = sqlite3.connect(str(db_path))
+def _make_conn(tmp_path):
+    conn = new_compat_conn('v666.db', tmp_path=tmp_path)
+    pk = ('BIGSERIAL PRIMARY KEY' if getattr(conn, 'is_pg_shim', False)
+          else 'INTEGER PRIMARY KEY AUTOINCREMENT')
     conn.execute(
-        'CREATE TABLE permissions (id INTEGER PRIMARY KEY, code TEXT UNIQUE, '
-        'name TEXT, description TEXT, category TEXT)')
+        'CREATE TABLE permissions (id %s, code TEXT UNIQUE, '
+        'name TEXT, description TEXT, category TEXT)' % pk)
     conn.commit()
-    conn.close()
-    return db_path
+    return conn
 
 
 def test_migrate_verify_idempotent_and_rollback(tmp_path):
-    db_path = _make_db(tmp_path)
-    assert mig.migrate(db_path) is True
-    assert mig.verify(db_path) is True
-    assert mig.migrate(db_path) is True
-    assert mig.verify(db_path) is True
-    assert mig.rollback(db_path) is True
-    assert mig.verify(db_path) is False
+    conn = _make_conn(tmp_path)
+    try:
+        assert mig.migrate_conn(conn) is True
+        assert mig.verify_conn(conn) is True
+        assert mig.migrate_conn(conn) is True
+        assert mig.verify_conn(conn) is True
+        assert mig.rollback_conn(conn) is True
+        assert mig.verify_conn(conn) is False
+    finally:
+        conn.close()
 
 
 def test_unique_version_and_indexes(tmp_path):
-    db_path = _make_db(tmp_path)
-    assert mig.migrate(db_path) is True
-    conn = sqlite3.connect(str(db_path))
+    conn = _make_conn(tmp_path)
     try:
+        assert mig.migrate_conn(conn) is True
         conn.execute(
             'INSERT INTO package_registry_artifacts (publisher, namespace, '
             'package_code, package_version, package_sha256) VALUES '
             "('acme','acme.industry','acme.industry.erp','1.0.0', ?)",
             ('a' * 64,))
-        with pytest.raises(sqlite3.IntegrityError):
+        with pytest.raises(Exception) as exc:
             conn.execute(
                 'INSERT INTO package_registry_artifacts (publisher, namespace, '
                 'package_code, package_version, package_sha256) VALUES '
                 "('acme','acme.industry','acme.industry.erp','1.0.0', ?)",
                 ('b' * 64,))
+        msg = str(exc.value).lower()
+        assert 'unique' in msg or 'duplicate' in msg
+        conn.rollback()
         indexes = {row[1] for row in conn.execute(
             'PRAGMA index_list(package_registry_artifacts)')}
         assert set(mig.EXPECTED_INDEXES_BY_TABLE[mig.TABLE]) <= indexes
@@ -71,25 +77,3 @@ def test_metadata_schema_matches_runtime_columns():
     assert set(mig.REQUIRED_COLUMNS) == declared
     for item in fields:
         assert not item.get('enum_values')
-
-
-# --- P2 PG 兼容（批 67）: 会话级种子克隆 PG 数据源 + 默认租户上下文 ---
-import pytest as _p2_pytest
-
-
-@_p2_pytest.fixture(scope='session', autouse=True)
-def _p2_bind_pg_seed_session(request, tmp_path_factory):
-    from meta.core import db_backends as _p2_db
-    if _p2_db.resolve_test_backend() != _p2_db.BACKEND_PG:
-        # SQLite 后端保持基线行为（不预建种子、不切租户上下文）
-        yield
-        return
-    seed = request.getfixturevalue('platform_migrated_seed')
-    from meta.tests import test_db_support as _p2_tds
-    _p2_tds.bind_session_env(seed, tmp_path_factory.mktemp('seed'))
-    from meta.core.tenant_context import tenant_scope
-    try:
-        with tenant_scope(1):
-            yield
-    finally:
-        _p2_tds.release_session_env()

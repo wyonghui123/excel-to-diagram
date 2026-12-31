@@ -223,6 +223,55 @@ def _connect(db_path):
     return sqlite3.connect(str(db_path), timeout=30)
 
 
+def migrate_conn(conn) -> bool:
+    if getattr(conn, 'is_pg_shim', False):
+        ddls = (_CREATE_TABLE_PG, _CREATE_TABLE_DECISIONS_PG, _CREATE_TABLE_POLICY_PG)
+    else:
+        ddls = (_CREATE_TABLE_SQLITE, _CREATE_TABLE_DECISIONS_SQLITE,
+                _CREATE_TABLE_POLICY_SQLITE)
+    for ddl in ddls:
+        conn.execute(ddl)
+    for index_sql in _INDEX_SQL:
+        conn.execute(index_sql)
+    return True
+
+
+def verify_conn(conn) -> bool:
+    from meta.migrations._migration_schema import (
+        has_table, index_names, table_columns,
+    )
+    for table in TABLES:
+        if not has_table(conn, table):
+            print('[v634 verify] FAIL: 缺表 {0}'.format(table))
+            return False
+        columns = set(table_columns(conn, table))
+        missing = [
+            col for col in REQUIRED_COLUMNS_BY_TABLE[table]
+            if col not in columns]
+        if missing:
+            print('[v634 verify] FAIL: {0} 缺列 {1}'.format(
+                table, ', '.join(missing)))
+            return False
+        indexes = set(index_names(conn, table))
+        missing_idx = [
+            idx for idx in EXPECTED_INDEXES_BY_TABLE[table]
+            if idx not in indexes]
+        if missing_idx:
+            print('[v634 verify] FAIL: {0} 缺索引 {1}'.format(
+                table, ', '.join(missing_idx)))
+            return False
+    print('[v634 verify] PASS')
+    return True
+
+
+def rollback_conn(conn) -> bool:
+    for index_name in EXPECTED_INDEXES:
+        conn.execute("DROP INDEX IF EXISTS {0}".format(index_name))
+    for table in reversed(TABLES):
+        conn.execute("DROP TABLE IF EXISTS {0}".format(table))
+    return True
+
+
 def migrate(db_path, skip_backup: bool = False) -> bool:
     db_path = Path(db_path)
     if not db_path.exists():
@@ -230,11 +279,7 @@ def migrate(db_path, skip_backup: bool = False) -> bool:
         return False
     conn = _connect(db_path)
     try:
-        conn.execute(_CREATE_TABLE_SQLITE)
-        conn.execute(_CREATE_TABLE_DECISIONS_SQLITE)
-        conn.execute(_CREATE_TABLE_POLICY_SQLITE)
-        for index_sql in _INDEX_SQL:
-            conn.execute(index_sql)
+        migrate_conn(conn)
         conn.commit()
         print('[v634] 完成: 审批单/审批票/策略决策表与索引就绪')
         return True
@@ -252,31 +297,7 @@ def verify(db_path) -> bool:
         return False
     conn = _connect(db_path)
     try:
-        from meta.migrations._migration_schema import (
-            has_table, index_names, table_columns,
-        )
-        for table in TABLES:
-            if not has_table(conn, table):
-                print('[v634 verify] FAIL: 缺表 {0}'.format(table))
-                return False
-            columns = set(table_columns(conn, table))
-            missing = [
-                col for col in REQUIRED_COLUMNS_BY_TABLE[table]
-                if col not in columns]
-            if missing:
-                print('[v634 verify] FAIL: {0} 缺列 {1}'.format(
-                    table, ', '.join(missing)))
-                return False
-            indexes = set(index_names(conn, table))
-            missing_idx = [
-                idx for idx in EXPECTED_INDEXES_BY_TABLE[table]
-                if idx not in indexes]
-            if missing_idx:
-                print('[v634 verify] FAIL: {0} 缺索引 {1}'.format(
-                    table, ', '.join(missing_idx)))
-                return False
-        print('[v634 verify] PASS')
-        return True
+        return verify_conn(conn)
     finally:
         conn.close()
 
@@ -287,10 +308,7 @@ def rollback(db_path) -> bool:
         return False
     conn = _connect(db_path)
     try:
-        for index_name in EXPECTED_INDEXES:
-            conn.execute("DROP INDEX IF EXISTS {0}".format(index_name))
-        for table in reversed(TABLES):
-            conn.execute("DROP TABLE IF EXISTS {0}".format(table))
+        rollback_conn(conn)
         conn.commit()
         print('[v634 rollback] 完成（删除审批/策略决策表）')
         return True
@@ -302,12 +320,7 @@ def migrate_pg(data_source) -> bool:
     """PG 幂等迁移：建审批/策略决策表与索引（runtime-managed 不进 PG 基线）。"""
     from meta.migrations._pg_migration_shim import PgMigrationConn
     conn = PgMigrationConn(data_source)
-    conn.execute(_CREATE_TABLE_PG)
-    conn.execute(_CREATE_TABLE_DECISIONS_PG)
-    conn.execute(_CREATE_TABLE_POLICY_PG)
-    for index_sql in _INDEX_SQL:
-        conn.execute(index_sql)
-    return True
+    return migrate_conn(conn)
 
 
 downgrade = rollback

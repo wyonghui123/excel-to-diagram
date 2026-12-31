@@ -1,60 +1,68 @@
 # -*- coding: utf-8 -*-
-# ALLOW_RAW_SQL: 迁移探针用例直接用 sqlite3 建临时库并查表/唯一键/索引。
+# ALLOW_SQLITE_SYNTAX: 迁移探针用例在用例级隔离库用 PRAGMA 查索引。
+# ALLOW_RAW_SQL: 迁移探针用例在用例级隔离库插重复键验证唯一约束。
+# ALLOW_BROAD_RAISES: 唯一约束冲突在 sqlite 抛 sqlite3.IntegrityError、PG 抛 psycopg 异常类，双后端统一断言需兜底 Exception 并校验 unique/duplicate 消息。
 """v637 迁移测试：rollout_plans / rollout_steps。"""
 from __future__ import annotations
-
-import sqlite3
 
 import pytest
 
 from meta.migrations import v637__fleet_rollout_tables as mig
+from meta.tests.test_db_support import new_compat_conn
 
 pytestmark = pytest.mark.unit
 
 
-def _make_db(tmp_path):
-    db_path = tmp_path / 'v637.db'
-    sqlite3.connect(str(db_path)).close()
-    return db_path
+def _assert_unique(exc):
+    msg = str(exc.value).lower()
+    assert 'unique' in msg or 'duplicate' in msg
 
 
 def test_migrate_verify_idempotent_and_rollback(tmp_path):
-    db_path = _make_db(tmp_path)
-    assert mig.migrate(db_path) is True
-    assert mig.verify(db_path) is True
-    assert mig.migrate(db_path) is True
-    assert mig.verify(db_path) is True
-    assert mig.rollback(db_path) is True
-    assert mig.verify(db_path) is False
+    conn = new_compat_conn('v637.db', tmp_path=tmp_path)
+    try:
+        assert mig.migrate_conn(conn) is True
+        assert mig.verify_conn(conn) is True
+        assert mig.migrate_conn(conn) is True
+        assert mig.verify_conn(conn) is True
+        assert mig.rollback_conn(conn) is True
+        assert mig.verify_conn(conn) is False
+    finally:
+        conn.close()
 
 
 def test_unique_constraints_and_indexes(tmp_path):
-    db_path = _make_db(tmp_path)
-    assert mig.migrate(db_path) is True
-    conn = sqlite3.connect(str(db_path))
+    conn = new_compat_conn('v637.db', tmp_path=tmp_path)
     try:
+        assert mig.migrate_conn(conn) is True
         conn.execute(
             'INSERT INTO rollout_plans (change_request_id, strategy, status, '
             'created_at) VALUES (1, ?, ?, ?)', ('rings', 'draft', 'now'))
-        with pytest.raises(sqlite3.IntegrityError):
+        with pytest.raises(Exception) as exc:
             conn.execute(
                 'INSERT INTO rollout_plans (change_request_id, strategy, '
                 'status, created_at) VALUES (1, ?, ?, ?)',
                 ('rings', 'draft', 'now'))
+        _assert_unique(exc)
+        conn.rollback()
         conn.execute(
             "INSERT INTO rollout_steps (rollout_plan_id, sequence, ring_code, "
             "tenant_id, env, status) VALUES (1, 1, 'canary', 101, "
             "'production', 'pending')")
-        with pytest.raises(sqlite3.IntegrityError):
+        with pytest.raises(Exception) as exc:
             conn.execute(
                 "INSERT INTO rollout_steps (rollout_plan_id, sequence, "
                 "ring_code, tenant_id, env, status) VALUES (1, 1, 'canary', "
                 "102, 'production', 'pending')")
-        with pytest.raises(sqlite3.IntegrityError):
+        _assert_unique(exc)
+        conn.rollback()
+        with pytest.raises(Exception) as exc:
             conn.execute(
                 "INSERT INTO rollout_steps (rollout_plan_id, sequence, "
                 "ring_code, tenant_id, env, status) VALUES (1, 2, 'canary', "
                 "101, 'production', 'pending')")
+        _assert_unique(exc)
+        conn.rollback()
         indexes = {row[1] for row in conn.execute(
             'PRAGMA index_list(rollout_steps)')}
         assert set(mig.EXPECTED_INDEXES_BY_TABLE[mig.TABLE_STEPS]) <= indexes
@@ -75,25 +83,3 @@ def test_metadata_schema_matches_runtime_columns():
         assert set(mig.REQUIRED_COLUMNS_BY_TABLE[table]) <= declared
         for item in fields:
             assert not item.get('enum_values')
-
-
-# --- P2 PG 兼容（批 67）: 会话级种子克隆 PG 数据源 + 默认租户上下文 ---
-import pytest as _p2_pytest
-
-
-@_p2_pytest.fixture(scope='session', autouse=True)
-def _p2_bind_pg_seed_session(request, tmp_path_factory):
-    from meta.core import db_backends as _p2_db
-    if _p2_db.resolve_test_backend() != _p2_db.BACKEND_PG:
-        # SQLite 后端保持基线行为（不预建种子、不切租户上下文）
-        yield
-        return
-    seed = request.getfixturevalue('platform_migrated_seed')
-    from meta.tests import test_db_support as _p2_tds
-    _p2_tds.bind_session_env(seed, tmp_path_factory.mktemp('seed'))
-    from meta.core.tenant_context import tenant_scope
-    try:
-        with tenant_scope(1):
-            yield
-    finally:
-        _p2_tds.release_session_env()

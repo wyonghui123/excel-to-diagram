@@ -105,6 +105,51 @@ def _connect(db_path):
     return sqlite3.connect(str(db_path), timeout=30)
 
 
+def migrate_conn(conn) -> bool:
+    if getattr(conn, 'is_pg_shim', False):
+        conn.execute(_CREATE_TABLE_PG)
+    else:
+        conn.execute(_ms_ddl(_CREATE_TABLE_SQLITE))
+    for index_sql in _INDEX_SQL:
+        conn.execute(index_sql)
+    seed_helper.ensure_permissions(conn, PERMISSIONS)
+    return True
+
+
+def verify_conn(conn) -> bool:
+    from meta.migrations._migration_schema import (
+        has_table, index_names, table_columns,
+    )
+    if not has_table(conn, TABLE):
+        print('[v629 verify] FAIL: 缺表 {0}'.format(TABLE))
+        return False
+    columns = set(table_columns(conn, TABLE))
+    missing = [col for col in REQUIRED_COLUMNS if col not in columns]
+    if missing:
+        print('[v629 verify] FAIL: 缺列 {0}'.format(', '.join(missing)))
+        return False
+    indexes = set(index_names(conn, TABLE))
+    missing_idx = [idx for idx in EXPECTED_INDEXES if idx not in indexes]
+    if missing_idx:
+        print('[v629 verify] FAIL: 缺索引 {0}'.format(', '.join(missing_idx)))
+        return False
+    perm_problems = seed_helper.verify_permissions(
+        conn, [code for code, _ in PERMISSIONS])
+    if perm_problems:
+        print('[v629 verify] FAIL: {0}'.format('; '.join(perm_problems)))
+        return False
+    print('[v629 verify] PASS')
+    return True
+
+
+def rollback_conn(conn) -> bool:
+    for index_name in EXPECTED_INDEXES:
+        conn.execute("DROP INDEX IF EXISTS {0}".format(index_name))
+    conn.execute("DROP TABLE IF EXISTS {0}".format(TABLE))
+    seed_helper.delete_permissions(conn, [code for code, _ in PERMISSIONS])
+    return True
+
+
 def migrate(db_path, skip_backup: bool = False) -> bool:
     db_path = Path(db_path)
     if not db_path.exists():
@@ -112,10 +157,7 @@ def migrate(db_path, skip_backup: bool = False) -> bool:
         return False
     conn = _connect(db_path)
     try:
-        conn.execute(_ms_ddl(_CREATE_TABLE_SQLITE))
-        for index_sql in _INDEX_SQL:
-            conn.execute(index_sql)
-        seed_helper.ensure_permissions(conn, PERMISSIONS)
+        migrate_conn(conn)
         conn.commit()
         print('[v629] 完成: seed_deployments 账本表、索引与 master_data 权限码就绪')
         return True
@@ -133,29 +175,7 @@ def verify(db_path) -> bool:
         return False
     conn = _connect(db_path)
     try:
-        from meta.migrations._migration_schema import (
-            has_table, index_names, table_columns,
-        )
-        if not has_table(conn, TABLE):
-            print('[v629 verify] FAIL: 缺表 {0}'.format(TABLE))
-            return False
-        columns = set(table_columns(conn, TABLE))
-        missing = [col for col in REQUIRED_COLUMNS if col not in columns]
-        if missing:
-            print('[v629 verify] FAIL: 缺列 {0}'.format(', '.join(missing)))
-            return False
-        indexes = set(index_names(conn, TABLE))
-        missing_idx = [idx for idx in EXPECTED_INDEXES if idx not in indexes]
-        if missing_idx:
-            print('[v629 verify] FAIL: 缺索引 {0}'.format(', '.join(missing_idx)))
-            return False
-        perm_problems = seed_helper.verify_permissions(
-            conn, [code for code, _ in PERMISSIONS])
-        if perm_problems:
-            print('[v629 verify] FAIL: {0}'.format('; '.join(perm_problems)))
-            return False
-        print('[v629 verify] PASS')
-        return True
+        return verify_conn(conn)
     finally:
         conn.close()
 
@@ -166,10 +186,7 @@ def rollback(db_path) -> bool:
         return False
     conn = _connect(db_path)
     try:
-        for index_name in EXPECTED_INDEXES:
-            conn.execute("DROP INDEX IF EXISTS {0}".format(index_name))
-        conn.execute("DROP TABLE IF EXISTS {0}".format(TABLE))
-        seed_helper.delete_permissions(conn, [code for code, _ in PERMISSIONS])
+        rollback_conn(conn)
         conn.commit()
         print('[v629 rollback] 完成（删除 seed_deployments 账本表与权限码）')
         return True
@@ -181,11 +198,7 @@ def migrate_pg(data_source) -> bool:
     """PG 幂等迁移：建账本表与索引并补种权限码（运行期表不进 PG 基线）。"""
     from meta.migrations._pg_migration_shim import PgMigrationConn
     conn = PgMigrationConn(data_source)
-    conn.execute(_CREATE_TABLE_PG)
-    for index_sql in _INDEX_SQL:
-        conn.execute(index_sql)
-    seed_helper.ensure_permissions(conn, PERMISSIONS)
-    return True
+    return migrate_conn(conn)
 
 
 downgrade = rollback

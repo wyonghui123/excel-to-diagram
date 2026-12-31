@@ -1,34 +1,31 @@
 # -*- coding: utf-8 -*-
-# ALLOW_RAW_SQL: 迁移探针用例直接用 sqlite3 建临时库并查表/唯一键/索引。
+# ALLOW_SQLITE_SYNTAX: 迁移探针用例在用例级隔离库用 PRAGMA 查列/索引。
+# ALLOW_RAW_SQL: 迁移探针用例在用例级隔离库插重复键验证唯一约束。
+# ALLOW_BROAD_RAISES: 唯一约束冲突在 sqlite 抛 sqlite3.IntegrityError、PG 抛 psycopg 异常类，双后端统一断言需兜底 Exception 并校验 unique/duplicate 消息。
 """v634 迁移测试：governance_approval_requests / governance_approval_decisions / governance_policy_decisions。"""
 from __future__ import annotations
-
-import sqlite3
 
 import pytest
 
 from meta.migrations import v634__approval_policy_tables as mig
+from meta.tests.test_db_support import new_compat_conn
 
 pytestmark = pytest.mark.unit
 
 
-def _make_db(tmp_path):
-    db_path = tmp_path / 'v634.db'
-    conn = sqlite3.connect(str(db_path))
-    conn.commit()
-    conn.close()
-    return db_path
+def _assert_unique(exc):
+    msg = str(exc.value).lower()
+    assert 'unique' in msg or 'duplicate' in msg
 
 
 def test_migrate_creates_tables_indexes_idempotently(tmp_path):
-    db_path = _make_db(tmp_path)
-    assert mig.migrate(db_path) is True
-    assert mig.verify(db_path) is True
-    assert mig.migrate(db_path) is True
-    assert mig.verify(db_path) is True
-
-    conn = sqlite3.connect(str(db_path))
+    conn = new_compat_conn('v634.db', tmp_path=tmp_path)
     try:
+        assert mig.migrate_conn(conn) is True
+        assert mig.verify_conn(conn) is True
+        assert mig.migrate_conn(conn) is True
+        assert mig.verify_conn(conn) is True
+
         for table in mig.TABLES:
             cols = [row[1] for row in conn.execute(
                 'PRAGMA table_info(%s)' % table)]
@@ -40,28 +37,35 @@ def test_migrate_creates_tables_indexes_idempotently(tmp_path):
         conn.execute(
             "INSERT INTO governance_approval_decisions (approval_request_id, approver_id, "
             "decision) VALUES (1, 'bob', 'approve')")
-        with pytest.raises(sqlite3.IntegrityError):
+        with pytest.raises(Exception) as exc:
             conn.execute(
                 "INSERT INTO governance_approval_decisions (approval_request_id, approver_id, "
                 "decision) VALUES (1, 'bob', 'reject')")
+        _assert_unique(exc)
+        conn.rollback()
         # governance_policy_decisions decision_code 唯一
         conn.execute(
             "INSERT INTO governance_policy_decisions (decision_code, action, effect) "
             "VALUES ('PD-20261220-00000001', 'apply', 'allow')")
-        with pytest.raises(sqlite3.IntegrityError):
+        with pytest.raises(Exception) as exc:
             conn.execute(
                 "INSERT INTO governance_policy_decisions (decision_code, action, effect) "
                 "VALUES ('PD-20261220-00000001', 'apply', 'deny')")
+        _assert_unique(exc)
+        conn.rollback()
     finally:
         conn.close()
 
 
 def test_rollback_removes_tables(tmp_path):
-    db_path = _make_db(tmp_path)
-    assert mig.migrate(db_path) is True
-    assert mig.verify(db_path) is True
-    assert mig.rollback(db_path) is True
-    assert mig.verify(db_path) is False
+    conn = new_compat_conn('v634.db', tmp_path=tmp_path)
+    try:
+        assert mig.migrate_conn(conn) is True
+        assert mig.verify_conn(conn) is True
+        assert mig.rollback_conn(conn) is True
+        assert mig.verify_conn(conn) is False
+    finally:
+        conn.close()
 
 
 def test_metadata_schema_matches_runtime_columns():
@@ -77,25 +81,3 @@ def test_metadata_schema_matches_runtime_columns():
         assert doc.get('table_name') == table
         for item in fields:
             assert not item.get('enum_values')
-
-
-# --- P2 PG 兼容（批 67）: 会话级种子克隆 PG 数据源 + 默认租户上下文 ---
-import pytest as _p2_pytest
-
-
-@_p2_pytest.fixture(scope='session', autouse=True)
-def _p2_bind_pg_seed_session(request, tmp_path_factory):
-    from meta.core import db_backends as _p2_db
-    if _p2_db.resolve_test_backend() != _p2_db.BACKEND_PG:
-        # SQLite 后端保持基线行为（不预建种子、不切租户上下文）
-        yield
-        return
-    seed = request.getfixturevalue('platform_migrated_seed')
-    from meta.tests import test_db_support as _p2_tds
-    _p2_tds.bind_session_env(seed, tmp_path_factory.mktemp('seed'))
-    from meta.core.tenant_context import tenant_scope
-    try:
-        with tenant_scope(1):
-            yield
-    finally:
-        _p2_tds.release_session_env()

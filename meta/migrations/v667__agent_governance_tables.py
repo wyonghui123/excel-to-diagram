@@ -208,6 +208,49 @@ def _connect(db_path):
     return sqlite3.connect(str(db_path), timeout=30)
 
 
+def migrate_conn(conn) -> bool:
+    ddls = _CREATE_PG if getattr(conn, 'is_pg_shim', False) else _CREATE_SQLITE
+    for sql in ddls:
+        conn.execute(sql)
+    for index_sql in _INDEX_SQL:
+        conn.execute(index_sql)
+    return True
+
+
+def verify_conn(conn) -> bool:
+    from meta.migrations._migration_schema import (
+        has_table, index_names, table_columns,
+    )
+    for table in TABLES:
+        if not has_table(conn, table):
+            print('[v667 verify] FAIL: 缺表 {0}'.format(table))
+            return False
+        columns = set(table_columns(conn, table))
+        missing = [c for c in REQUIRED_COLUMNS_BY_TABLE[table]
+                   if c not in columns]
+        if missing:
+            print('[v667 verify] FAIL: {0} 缺列 {1}'.format(
+                table, ', '.join(missing)))
+            return False
+        indexes = set(index_names(conn, table))
+        missing_idx = [idx for idx in EXPECTED_INDEXES_BY_TABLE[table]
+                       if idx not in indexes]
+        if missing_idx:
+            print('[v667 verify] FAIL: {0} 缺索引 {1}'.format(
+                table, ', '.join(missing_idx)))
+            return False
+    print('[v667 verify] PASS')
+    return True
+
+
+def rollback_conn(conn) -> bool:
+    for index_name in EXPECTED_INDEXES:
+        conn.execute("DROP INDEX IF EXISTS {0}".format(index_name))
+    for table in reversed(TABLES):
+        conn.execute("DROP TABLE IF EXISTS {0}".format(table))
+    return True
+
+
 def migrate(db_path, skip_backup: bool = False) -> bool:
     db_path = Path(db_path)
     if not db_path.exists():
@@ -215,10 +258,7 @@ def migrate(db_path, skip_backup: bool = False) -> bool:
         return False
     conn = _connect(db_path)
     try:
-        for sql in _CREATE_SQLITE:
-            conn.execute(sql)
-        for index_sql in _INDEX_SQL:
-            conn.execute(index_sql)
+        migrate_conn(conn)
         conn.commit()
         print('[v667] 完成: Agent 治理三表就绪')
         return True
@@ -236,29 +276,7 @@ def verify(db_path) -> bool:
         return False
     conn = _connect(db_path)
     try:
-        from meta.migrations._migration_schema import (
-            has_table, index_names, table_columns,
-        )
-        for table in TABLES:
-            if not has_table(conn, table):
-                print('[v667 verify] FAIL: 缺表 {0}'.format(table))
-                return False
-            columns = set(table_columns(conn, table))
-            missing = [c for c in REQUIRED_COLUMNS_BY_TABLE[table]
-                       if c not in columns]
-            if missing:
-                print('[v667 verify] FAIL: {0} 缺列 {1}'.format(
-                    table, ', '.join(missing)))
-                return False
-            indexes = set(index_names(conn, table))
-            missing_idx = [idx for idx in EXPECTED_INDEXES_BY_TABLE[table]
-                           if idx not in indexes]
-            if missing_idx:
-                print('[v667 verify] FAIL: {0} 缺索引 {1}'.format(
-                    table, ', '.join(missing_idx)))
-                return False
-        print('[v667 verify] PASS')
-        return True
+        return verify_conn(conn)
     finally:
         conn.close()
 
@@ -269,10 +287,7 @@ def rollback(db_path) -> bool:
         return False
     conn = _connect(db_path)
     try:
-        for index_name in EXPECTED_INDEXES:
-            conn.execute("DROP INDEX IF EXISTS {0}".format(index_name))
-        for table in reversed(TABLES):
-            conn.execute("DROP TABLE IF EXISTS {0}".format(table))
+        rollback_conn(conn)
         conn.commit()
         print('[v667 rollback] 完成（删除 Agent 治理三表）')
         return True
@@ -284,11 +299,7 @@ def migrate_pg(data_source) -> bool:
     """PG 幂等迁移：建 Agent 治理三表与索引。"""
     from meta.migrations._pg_migration_shim import PgMigrationConn
     conn = PgMigrationConn(data_source)
-    for sql in _CREATE_PG:
-        conn.execute(sql)
-    for index_sql in _INDEX_SQL:
-        conn.execute(index_sql)
-    return True
+    return migrate_conn(conn)
 
 
 downgrade = rollback

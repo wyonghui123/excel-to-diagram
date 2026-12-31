@@ -340,6 +340,76 @@ def _verify_permissions_and_role(conn) -> list:
     return problems
 
 
+def migrate_conn(conn) -> bool:
+    if getattr(conn, 'is_pg_shim', False):
+        ddls = (_CREATE_TABLE_PG, _CREATE_TABLE_TARGETS_PG)
+    else:
+        ddls = (_CREATE_TABLE_SQLITE, _CREATE_TABLE_TARGETS_SQLITE)
+    for ddl in ddls:
+        conn.execute(ddl)
+    for index_sql in _INDEX_SQL:
+        conn.execute(index_sql)
+    _ensure_permissions_and_role(conn)
+    return True
+
+
+def verify_conn(conn) -> bool:
+    from meta.migrations._migration_schema import (
+        has_table, index_names, table_columns,
+    )
+    for table in TABLES:
+        if not has_table(conn, table):
+            print('[v633 verify] FAIL: 缺表 {0}'.format(table))
+            return False
+        columns = set(table_columns(conn, table))
+        missing = [
+            col for col in REQUIRED_COLUMNS_BY_TABLE[table]
+            if col not in columns]
+        if missing:
+            print('[v633 verify] FAIL: {0} 缺列 {1}'.format(
+                table, ', '.join(missing)))
+            return False
+        indexes = set(index_names(conn, table))
+        missing_idx = [
+            idx for idx in EXPECTED_INDEXES_BY_TABLE[table]
+            if idx not in indexes]
+        if missing_idx:
+            print('[v633 verify] FAIL: {0} 缺索引 {1}'.format(
+                table, ', '.join(missing_idx)))
+            return False
+    problems = _verify_permissions_and_role(conn)
+    if problems:
+        print('[v633 verify] FAIL: {0}'.format('; '.join(problems)))
+        return False
+    print('[v633 verify] PASS')
+    return True
+
+
+def rollback_conn(conn) -> bool:
+    from meta.migrations._migration_schema import has_table, table_columns
+
+    for index_name in EXPECTED_INDEXES:
+        conn.execute("DROP INDEX IF EXISTS {0}".format(index_name))
+    for table in reversed(TABLES):
+        conn.execute("DROP TABLE IF EXISTS {0}".format(table))
+    if has_table(conn, 'permission_sets'):
+        row = conn.execute(
+            'SELECT id FROM permission_sets WHERE code = ?',
+            (ROLE_CODE,)).fetchone()
+        if row is not None and has_table(conn, 'permission_set_permissions'):
+            psp_cols = set(table_columns(conn, 'permission_set_permissions'))
+            id_col = 'permission_set_id' if 'permission_set_id' in psp_cols else (
+                'role_id' if 'role_id' in psp_cols else None)
+            if id_col:
+                conn.execute(
+                    'DELETE FROM permission_set_permissions WHERE %s = ?'
+                    % id_col, (row[0],))
+            conn.execute(
+                'DELETE FROM permission_sets WHERE id = ?', (row[0],))
+    seed_helper.delete_permissions(conn, [code for code, _ in PERMISSIONS])
+    return True
+
+
 def migrate(db_path, skip_backup: bool = False) -> bool:
     db_path = Path(db_path)
     if not db_path.exists():
@@ -347,11 +417,7 @@ def migrate(db_path, skip_backup: bool = False) -> bool:
         return False
     conn = _connect(db_path)
     try:
-        conn.execute(_CREATE_TABLE_SQLITE)
-        conn.execute(_CREATE_TABLE_TARGETS_SQLITE)
-        for index_sql in _INDEX_SQL:
-            conn.execute(index_sql)
-        _ensure_permissions_and_role(conn)
+        migrate_conn(conn)
         conn.commit()
         print('[v633] 完成: governance_change_requests/governance_change_request_targets 与治理权限/角色就绪')
         return True
@@ -369,35 +435,7 @@ def verify(db_path) -> bool:
         return False
     conn = _connect(db_path)
     try:
-        from meta.migrations._migration_schema import (
-            has_table, index_names, table_columns,
-        )
-        for table in TABLES:
-            if not has_table(conn, table):
-                print('[v633 verify] FAIL: 缺表 {0}'.format(table))
-                return False
-            columns = set(table_columns(conn, table))
-            missing = [
-                col for col in REQUIRED_COLUMNS_BY_TABLE[table]
-                if col not in columns]
-            if missing:
-                print('[v633 verify] FAIL: {0} 缺列 {1}'.format(
-                    table, ', '.join(missing)))
-                return False
-            indexes = set(index_names(conn, table))
-            missing_idx = [
-                idx for idx in EXPECTED_INDEXES_BY_TABLE[table]
-                if idx not in indexes]
-            if missing_idx:
-                print('[v633 verify] FAIL: {0} 缺索引 {1}'.format(
-                    table, ', '.join(missing_idx)))
-                return False
-        problems = _verify_permissions_and_role(conn)
-        if problems:
-            print('[v633 verify] FAIL: {0}'.format('; '.join(problems)))
-            return False
-        print('[v633 verify] PASS')
-        return True
+        return verify_conn(conn)
     finally:
         conn.close()
 
@@ -408,27 +446,7 @@ def rollback(db_path) -> bool:
         return False
     conn = _connect(db_path)
     try:
-        from meta.migrations._migration_schema import has_table, table_columns
-
-        for index_name in EXPECTED_INDEXES:
-            conn.execute("DROP INDEX IF EXISTS {0}".format(index_name))
-        for table in reversed(TABLES):
-            conn.execute("DROP TABLE IF EXISTS {0}".format(table))
-        if has_table(conn, 'permission_sets'):
-            row = conn.execute(
-                'SELECT id FROM permission_sets WHERE code = ?',
-                (ROLE_CODE,)).fetchone()
-            if row is not None and has_table(conn, 'permission_set_permissions'):
-                psp_cols = set(table_columns(conn, 'permission_set_permissions'))
-                id_col = 'permission_set_id' if 'permission_set_id' in psp_cols else (
-                    'role_id' if 'role_id' in psp_cols else None)
-                if id_col:
-                    conn.execute(
-                        'DELETE FROM permission_set_permissions WHERE %s = ?'
-                        % id_col, (row[0],))
-                conn.execute(
-                    'DELETE FROM permission_sets WHERE id = ?', (row[0],))
-        seed_helper.delete_permissions(conn, [code for code, _ in PERMISSIONS])
+        rollback_conn(conn)
         conn.commit()
         print('[v633 rollback] 完成（删除控制面变更表与治理权限/角色）')
         return True
@@ -440,12 +458,7 @@ def migrate_pg(data_source) -> bool:
     """PG 幂等迁移：建控制面变更表/索引并补种权限/角色（runtime-managed 不进 PG 基线）。"""
     from meta.migrations._pg_migration_shim import PgMigrationConn
     conn = PgMigrationConn(data_source)
-    conn.execute(_CREATE_TABLE_PG)
-    conn.execute(_CREATE_TABLE_TARGETS_PG)
-    for index_sql in _INDEX_SQL:
-        conn.execute(index_sql)
-    _ensure_permissions_and_role(conn)
-    return True
+    return migrate_conn(conn)
 
 
 downgrade = rollback
