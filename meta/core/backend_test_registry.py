@@ -1909,6 +1909,8 @@ TEST_READY_FILES: Mapping[str, Tuple[str, ...]] = MappingProxyType({
         'meta/tests/service/test_vendor_default_site_guard.py',
         # [SASS B4 2026-12-29] 评估域接线验收（SS-05 / D-SS-4）
         'meta/tests/service/test_evaluation_wiring.py',
+        # [P2 批 209 2027-01-01] 评估域服务层夹具后端中性化（new_compat_conn 双后端）
+        'meta/tests/service/test_evaluation_services.py',
         'meta/tests/service/customer/test_customer_consignment_schema.py',
         # [P2 批 120] 待办池复判（test_app_db_routing 测试侧修复：平台库回落桩
         # 改打到 `meta.core.datasource.get_platform_data_source`，原模块级
@@ -4678,12 +4680,6 @@ SQLITE_ONLY_TESTS: Tuple[Dict[str, str], ...] = (
     },
     # P2 第九十七批：SQLite 文件/直连夹具专有（PG 下由 conftest 显式 skip）
     {
-        'test': 'meta/tests/service/asset/test_asset_lifecycle_service.py',
-        'reason': '用例夹具以 sqlite3 直连临时库执行 SQLite DDL 模板构造资产服务（SQLite 文件专有）',
-        'removal_phase': 'P2/M3：夹具改走后端无关 db fixture 后移除',
-        'owner': 'test-infra',
-    },
-    {
         'test': 'meta/tests/service/audit/test_audit_parent_object_and_extract.py',
         'reason': "用例硬编码 get_data_source('sqlite') 并以裸 SQL 往应用库插入/清理审计日志（SQLite 文件专有）",
         'removal_phase': 'P2/M3：改用 db fixture（后端无关）后移除',
@@ -4783,12 +4779,6 @@ SQLITE_ONLY_TESTS: Tuple[Dict[str, str], ...] = (
         'test': 'meta/tests/service/work/test_mes_execution_followup.py',
         'reason': "整文件以 sqlite3.connect(':memory:') 手写 MES 报工/入库/发运链路 DDL 验证履约跟进（SQLite 专有内存库夹具）",
         'removal_phase': 'P2/M3：改用 make_ds + 后端无关 DDL 子集后移除',
-        'owner': 'test-infra',
-    },
-    {
-        'test': 'meta/tests/service/inventory/test_inventory_issue_service.py',
-        'reason': '整文件以 sqlite3.connect 直连临时库并配合模板库验证领料出库资产卡/回滚（SQLite 文件模板夹具）',
-        'removal_phase': 'P2/M3：改用 db fixture / make_ds 后移除',
         'owner': 'test-infra',
     },
     {
@@ -4972,12 +4962,6 @@ SQLITE_ONLY_TESTS: Tuple[Dict[str, str], ...] = (
     # ---- CRM P0 移植（2026-12-27）：整文件以 sqlite3 :memory: 自建最小表结构验证（4 条）----
 
     # ---- 绩效评估引擎移植（2026-12-27）：整文件 SQLite 临时库（1 条）----
-    {
-        'test': 'meta/tests/service/test_evaluation_services.py',
-        'reason': '整文件复制 SQLite schema 快照并以 sqlite3.connect 直连 + SQLiteAdapter 验证评估域六类服务（SQLite 专有夹具）',
-        'removal_phase': 'P2/M3：改走 db fixture / PG 适配后移除',
-        'owner': 'test-infra',
-    },
     # ---- 供应商品类授权移植（2026-12-27）：整文件 SQLite 临时库（16 条）----
 
 
@@ -5055,12 +5039,6 @@ SQLITE_ONLY_TESTS: Tuple[Dict[str, str], ...] = (
     },
 
 
-    {
-        'test': 'meta/tests/service/test_evaluation_wiring.py',
-        'reason': '整文件复制 SQLite schema 快照并以 sqlite3.connect 直连 + SQLiteAdapter 验证评估菜单/action_runtime/通用动作路径/非法 object_type/绩效消费（SQLite 专有夹具）',
-        'removal_phase': 'P2/M3：改走 db fixture / PG 适配后移除',
-        'owner': 'test-infra',
-    },
     # ---- P2 第一百二十批（2026-12-28，PG 适配）：待办池复判，SQLite 基线全绿但整文件开 SQLite app 库（1 条）----
     {
         'test': 'meta/tests/service/app/test_app_db_routing.py',

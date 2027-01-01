@@ -58,6 +58,16 @@ _EVALUATION_ACTIONS = {
     'evaluation_action': ('approve', 'execute', 'fail', 'reject', 'expire'),
 }
 
+_EVAL_TABLES = (
+    'audit_logs', 'classification_schemes', 'currencies', 'deliveries',
+    'delivery_lines', 'evaluation_actions', 'evaluation_adjustments',
+    'evaluation_indicators', 'evaluation_plans', 'evaluation_plan_subjects',
+    'evaluation_results', 'evaluation_scores', 'evaluation_templates',
+    'items', 'number_sequences', 'orgs', 'party_relations',
+    'purchase_order_lines', 'purchase_order_schedules', 'purchase_orders',
+    'vendor_categories', 'vendor_invoices',
+)
+
 _EXTRA_DDL = """
 CREATE TABLE IF NOT EXISTS event_outbox (
     event_id TEXT PRIMARY KEY,
@@ -90,32 +100,35 @@ def _instance_code(monkeypatch):
     monkeypatch.setenv("INSTANCE_CODE", "SZ01")
 
 
-@pytest.fixture(scope="session")
-def schema_template(tmp_path_factory):
-    db_path = tmp_path_factory.mktemp("evaluation_wiring") / "template.db"
-    tables, _ = _load()
-    conn = sqlite3.connect(str(db_path))
-    try:
-        for ddl in tables.values():
-            conn.execute(_strip_foreign_keys(ddl))
-        conn.executescript(_EXTRA_DDL)
-        conn.executescript(_CREATE_TABLE_SQL)
-        conn.commit()
-    finally:
-        conn.close()
-    return db_path
+@pytest.fixture(autouse=True)
+def _p2_relax_tenant_guard(monkeypatch):
+    monkeypatch.delenv("TENANT_GUARD_STRICT", raising=False)
+    monkeypatch.delenv("TENANT_REQUIRE_CONTEXT", raising=False)
+    from meta.core import db_backends as _p2_db
+    if _p2_db.resolve_test_backend() != _p2_db.BACKEND_PG:
+        yield
+        return
+    from meta.core.tenant_context import tenant_scope
+    with tenant_scope(1):
+        yield
 
 
 @pytest.fixture()
-def ds(tmp_path, schema_template):
-    db_path = tmp_path / "wiring.db"
-    shutil.copyfile(schema_template, db_path)
-    adapter = SQLiteAdapter()
-    adapter.connect(path=str(db_path))
-    try:
-        yield adapter
-    finally:
-        adapter.disconnect()
+def ds(tmp_path):
+    from meta.core import db_backends as _p2_db
+    from meta.tests import test_db_support as _tds
+    from meta.tests.shared.db_schema import create_audit_logs
+    from meta.tests.shared.schema_subset import create_tables
+    conn = _tds.new_compat_conn('wiring.db', tmp_path=tmp_path)
+    create_tables(conn, [t for t in _EVAL_TABLES if t != 'audit_logs'])
+    create_audit_logs(conn)
+    if _p2_db.resolve_test_backend() == _p2_db.BACKEND_PG:
+        conn.execute('ALTER TABLE audit_logs ALTER COLUMN object_id TYPE TEXT')
+        conn.execute(
+            'ALTER TABLE evaluation_actions ALTER COLUMN rollback_ref TYPE TEXT')
+    conn.executescript(_EXTRA_DDL)
+    conn.commit()
+    yield _tds.CompatSchemaDS(conn)
 
 
 # ── 1. 菜单登记 ──

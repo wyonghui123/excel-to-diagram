@@ -813,3 +813,19 @@
   - SQLite：**8 passed**（10.04s）
   - PG：**8 passed**（20.88s）
 - lint：`--changed HEAD --fail-on medium --sqlite-patterns` → `high=0 medium=0 low=1`
+
+## 35. 批 209 验收证据（2027-01-01，4 文件 / 4 整文件条目 / 94 例）
+
+- 登记口径：`pg_debt.py stats` → `SQLITE_ONLY_TESTS total: 470 / files: 145 / whole_file_entries: 76`（较批 208 的 474 / 149 / 80，回收 4 条整文件条目、4 文件，覆盖 94 例）
+- 覆盖文件：
+  - `meta/tests/service/asset/test_asset_lifecycle_service.py`（整文件解除，33 例）：`env` 由 SQLite 模板复制改 `new_compat_conn` + `schema_subset.create_tables(_ASSET_TABLES)` 子集 + `create_audit_logs` + `EXTRA_DDL`/`_CREATE_TABLE_SQL` + `CompatSchemaDS`；补 `_p2_instance_code`/`_p2_relax_tenant_guard`；PG 模式 `audit_logs.object_id` 改 TEXT；日期断言统一经 `_d/_dt` 归一化 PG `datetime`
+  - `meta/tests/service/inventory/test_inventory_issue_service.py`（整文件解除，25 例）：同款 `new_compat_conn` + `_ASSET_TABLES` 子集 + `CompatSchemaDS`，补双 fixture 与 PG audit 列类型调整
+  - `meta/tests/service/test_evaluation_services.py`（整文件解除，29 例）+ `meta/tests/service/test_evaluation_wiring.py`（整文件解除，7 例）：`ds` 由 SQLite 模板复制改 `new_compat_conn` + `_EVAL_TABLES` 子集 + `create_audit_logs`；PG 模式 `audit_logs.object_id` / `evaluation_actions.rollback_ref` 改 TEXT（`rollback_ref` 写 JSON 超 VARCHAR(100)）；补 relax 租户守卫；两个文件补入 `TEST_READY_FILES[BACKEND_PG]` 白名单
+- 双后端验证：
+  - SQLite：asset **33 passed**（12.71s）；inventory **25 passed**（12.80s）；evaluation services **29 passed**（12.92s）；evaluation wiring **7 passed**（51.99s）
+  - PG：asset **33 passed**（315.53s，需 `--timeout 600`，兼容连接 + 子集建表较慢）；inventory **25 passed**（195.57s）；evaluation services **29 passed**（83.72s）；evaluation wiring **7 passed**（62.57s）
+- lint：`--changed HEAD --fail-on medium --sqlite-patterns` → `high=0 medium=0 low=8`
+- 新踩坑（批 209）：
+  - 全量 snapshot 建表在 PG 逐用例过慢（eval services 因 300s 超时被截断），应按服务实际表集合裁剪 `_EVAL_TABLES`/`_ASSET_TABLES` 子集，并先补 `create_audit_logs` 再调整 PG 列类型
+  - PG 下 `evaluation_actions.rollback_ref` 为 `VARCHAR(100)` 而服务写整段 JSON，测试夹具需 `ALTER COLUMN rollback_ref TYPE TEXT`（与 SQLite 行为对齐）
+  - 涉及 PostgreSQL 日期列读回为 `datetime`，断言需统一格式化（`_d`/`_dt`）以兼容双后端

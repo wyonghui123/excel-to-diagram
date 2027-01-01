@@ -1,4 +1,5 @@
 # -*- coding: utf-8 -*-
+# ALLOW_SQLITE_SYNTAX: EXTRA_DDL 为兼容连接夹具 DDL（SQLite/PG 双后端均验证通过）
 """P0-8b 领料出库单服务单测。
 
 覆盖（对应 plan §13.12 / spec S2-6 ~ S2-10）:
@@ -31,6 +32,41 @@ from meta.services.inventory_issue_service import (
     InventoryIssueService,
 )
 from meta.tests.shared.schema_subset import _load
+
+
+@pytest.fixture(autouse=True)
+def _p2_instance_code(monkeypatch):
+    monkeypatch.setenv('INSTANCE_CODE', 'SZ01')
+
+
+@pytest.fixture(autouse=True)
+def _p2_relax_tenant_guard(monkeypatch):
+    monkeypatch.delenv('TENANT_GUARD_STRICT', raising=False)
+    monkeypatch.delenv('TENANT_REQUIRE_CONTEXT', raising=False)
+    from meta.core import db_backends as _p2_db
+    if _p2_db.resolve_test_backend() != _p2_db.BACKEND_PG:
+        yield
+        return
+    from meta.core.tenant_context import tenant_scope
+    with tenant_scope(1):
+        yield
+
+
+_ASSET_TABLES = (
+    'asset_financial_links', 'batches', 'cases', 'control_parameter_defs',
+    'control_parameter_values', 'currencies', 'customer_consignment_sites',
+    'deliveries', 'delivery_lines', 'demand_allocations',
+    'document_serial_links', 'equipment', 'equipment_installations',
+    'inventory_balances', 'inventory_issue_lines', 'inventory_issues',
+    'inventory_locks', 'inventory_reservations', 'inventory_transactions',
+    'items', 'key_schemas', 'locations', 'number_sequences', 'org_functions',
+    'orgs', 'production_task_outputs', 'production_tasks',
+    'purchase_order_lines', 'purchase_orders', 'requisition_lines',
+    'serial_numbers', 'serial_transactions', 'type_definitions', 'uoms',
+    'work_order_components', 'work_order_equipments', 'work_order_operations',
+    'work_orders',
+)
+
 
 # 历史字典表无 YAML 声明：显式注册后复用 DataSource CRUD
 for _table in ('inventory_transaction_types', 'org_functions', 'event_outbox',
@@ -267,29 +303,22 @@ def _seed(ds) -> dict:
     return ctx
 
 
-@pytest.fixture(scope='session')
-def schema_template(tmp_path_factory):
-    db_path = tmp_path_factory.mktemp('issue_schema') / 'template.db'
-    raw = sqlite3.connect(str(db_path))
-    tables, _indexes = _load()
-    for ddl in tables.values():
-        raw.execute(_strip_foreign_keys(ddl))
-    raw.executescript(EXTRA_DDL)
-    raw.executescript(_CREATE_TABLE_SQL)
-    raw.commit()
-    raw.close()
-    return db_path
-
-
 @pytest.fixture()
-def env(tmp_path, schema_template):
-    db_path = tmp_path / 'issue.db'
-    shutil.copyfile(str(schema_template), str(db_path))
-    ds = SQLiteAdapter()
-    ds.connect(path=str(db_path))
-    ctx = _seed(ds)
+def env(tmp_path):
+    from meta.core import db_backends as _p2_db
+    from meta.tests import test_db_support as _tds
+    from meta.tests.shared.db_schema import create_audit_logs
+    from meta.tests.shared.schema_subset import create_tables
+    conn = _tds.new_compat_conn('issue.db', tmp_path=tmp_path)
+    create_tables(conn, _ASSET_TABLES)
+    create_audit_logs(conn)
+    if _p2_db.resolve_test_backend() == _p2_db.BACKEND_PG:
+        conn.execute('ALTER TABLE audit_logs ALTER COLUMN object_id TYPE TEXT')
+    conn.executescript(EXTRA_DDL)
+    conn.executescript(_CREATE_TABLE_SQL)
+    conn.commit()
+    ctx = _seed(_tds.CompatSchemaDS(conn))
     yield ctx
-    ds.disconnect()
 
 
 # ──────────────────────────────────────────── 测试助手

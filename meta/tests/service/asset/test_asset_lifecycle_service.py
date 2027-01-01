@@ -1,4 +1,5 @@
 # -*- coding: utf-8 -*-
+# ALLOW_SQLITE_SYNTAX: EXTRA_DDL 为兼容连接夹具 DDL（SQLite/PG 双后端均验证通过）
 """P0-8a 资产生命周期服务单测。
 
 覆盖（对应 plan §13.9 / tasks T6）:
@@ -67,12 +68,58 @@ CREATE TABLE IF NOT EXISTS inventory_transaction_types (
 );
 """
 
+@pytest.fixture(autouse=True)
+def _p2_instance_code(monkeypatch):
+    monkeypatch.setenv('INSTANCE_CODE', 'SZ01')
+
+
+@pytest.fixture(autouse=True)
+def _p2_relax_tenant_guard(monkeypatch):
+    monkeypatch.delenv('TENANT_GUARD_STRICT', raising=False)
+    monkeypatch.delenv('TENANT_REQUIRE_CONTEXT', raising=False)
+    from meta.core import db_backends as _p2_db
+    if _p2_db.resolve_test_backend() != _p2_db.BACKEND_PG:
+        yield
+        return
+    from meta.core.tenant_context import tenant_scope
+    with tenant_scope(1):
+        yield
+
+
+_ASSET_TABLES = (
+    'asset_financial_links', 'batches', 'cases', 'control_parameter_defs',
+    'control_parameter_values', 'currencies', 'customer_consignment_sites',
+    'deliveries', 'delivery_lines', 'demand_allocations',
+    'document_serial_links', 'equipment', 'equipment_installations',
+    'inventory_balances', 'inventory_issue_lines', 'inventory_issues',
+    'inventory_locks', 'inventory_reservations', 'inventory_transactions',
+    'items', 'key_schemas', 'locations', 'number_sequences', 'org_functions',
+    'orgs', 'production_task_outputs', 'production_tasks',
+    'purchase_order_lines', 'purchase_orders', 'requisition_lines',
+    'serial_numbers', 'serial_transactions', 'type_definitions', 'uoms',
+    'work_order_components', 'work_order_equipments', 'work_order_operations',
+    'work_orders',
+)
+
+
 ORG_ID = 10
 LEGAL_ENTITY_ID = 20
 
 
 def _uid() -> str:
     return uuid.uuid4().hex[:8]
+
+
+def _d(value) -> str:
+    if hasattr(value, 'strftime'):
+        return value.strftime('%Y-%m-%d')
+    return str(value)[:10]
+
+
+def _dt(value) -> str:
+    if hasattr(value, 'strftime'):
+        return value.strftime('%Y-%m-%d %H:%M:%S')
+    return str(value)[:19]
 
 
 def _strip_foreign_keys(ddl: str) -> str:
@@ -134,31 +181,22 @@ def _seed(ds) -> dict:
     return ctx
 
 
-@pytest.fixture(scope='session')
-def schema_template(tmp_path_factory):
-    """一次性建全量 snapshot 表（剥离外键，避免测试种子必须补齐全部父表）。"""
-    db_path = tmp_path_factory.mktemp('asset_schema') / 'template.db'
-    raw = sqlite3.connect(str(db_path))
-    tables, _indexes = _load()
-    for ddl in tables.values():
-        raw.execute(_strip_foreign_keys(ddl))
-    raw.executescript(EXTRA_DDL)
-    raw.executescript(_CREATE_TABLE_SQL)
-    raw.commit()
-    raw.close()
-    return db_path
-
-
 @pytest.fixture()
-def env(tmp_path, schema_template):
-    db_path = tmp_path / 'asset.db'
-    shutil.copyfile(str(schema_template), str(db_path))
-
-    ds = SQLiteAdapter()
-    ds.connect(path=str(db_path))
-    ctx = _seed(ds)
+def env(tmp_path):
+    from meta.core import db_backends as _p2_db
+    from meta.tests import test_db_support as _tds
+    from meta.tests.shared.db_schema import create_audit_logs
+    from meta.tests.shared.schema_subset import create_tables
+    conn = _tds.new_compat_conn('asset.db', tmp_path=tmp_path)
+    create_tables(conn, _ASSET_TABLES)
+    create_audit_logs(conn)
+    if _p2_db.resolve_test_backend() == _p2_db.BACKEND_PG:
+        conn.execute('ALTER TABLE audit_logs ALTER COLUMN object_id TYPE TEXT')
+    conn.executescript(EXTRA_DDL)
+    conn.executescript(_CREATE_TABLE_SQL)
+    conn.commit()
+    ctx = _seed(_tds.CompatSchemaDS(conn))
     yield ctx
-    ds.disconnect()
 
 
 def _service(ctx) -> AssetLifecycleService:
@@ -404,10 +442,10 @@ def test_commission_sets_in_service(env):
     assert result['commission_result'] == 'PASS'
     row = _equipment_row(env, equipment_id)
     assert row['lifecycle_status'] == 'IN_SERVICE'
-    assert row['commission_date'] == '2026-11-21'
+    assert _d(row['commission_date']) == '2026-11-21'
     install = env['ds'].find('equipment_installations',
                              {'equipment_id': equipment_id})[0]
-    assert install['commissioned_at'] == '2026-11-21 09:00:00'
+    assert _dt(install['commissioned_at']) == '2026-11-21 09:00:00'
     assert install['commission_result'] == 'PASS'
     assert len(_event_rows(env, 'asset.in_service')) == 1
 
@@ -450,14 +488,14 @@ def test_capitalize_writes_status_and_financial_link(env):
         legal_entity_org_id=LEGAL_ENTITY_ID)
 
     assert result['capitalization_status'] == 'CAPITALIZED'
-    assert result['capitalization_date'] == '2026-11-21'
+    assert _d(result['capitalization_date']) == '2026-11-21'
     row = _equipment_row(env, equipment_id)
     assert row['capitalization_status'] == 'CAPITALIZED'
     assert row['capitalized_cost'] == 25000.0
 
     links = env['ds'].find('asset_financial_links', {'equipment_id': equipment_id})
     assert len(links) == 1
-    assert links[0]['valid_from'] == '2026-11-21'
+    assert _d(links[0]['valid_from']) == '2026-11-21'
     assert links[0]['valid_to'] is None
     assert len(_event_rows(env, 'asset.capitalized')) == 1
 
@@ -556,8 +594,8 @@ def test_retire_success_closes_financial_links(env):
     assert result['lifecycle_status'] == 'RETIRED'
     row = _equipment_row(env, equipment_id)
     assert row['lifecycle_status'] == 'RETIRED'
-    assert row['retirement_date'] == '2026-11-22'
-    assert row['retired_at'] == '2026-11-22 10:00:00'
+    assert _d(row['retirement_date']) == '2026-11-22'
+    assert _dt(row['retired_at']) == '2026-11-22 10:00:00'
     link = env['ds'].find('asset_financial_links', {'equipment_id': equipment_id})[0]
     assert link['valid_to'] is not None
     assert len(_event_rows(env, 'asset.retired')) == 1

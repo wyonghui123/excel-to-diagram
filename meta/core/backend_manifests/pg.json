@@ -9077,6 +9077,12 @@
       "removal_phase": "Phase 5（SQLite 退役后清单随后端收敛）"
     },
     {
+      "path": "meta/tests/service/test_evaluation_services.py",
+      "reason": "PG 就绪测试文件（可在 PG/SQLite 双后端运行）",
+      "owner": "test-infra",
+      "removal_phase": "Phase 5（SQLite 退役后清单随后端收敛）"
+    },
+    {
       "path": "meta/tests/service/test_evaluation_wiring.py",
       "reason": "PG 就绪测试文件（可在 PG/SQLite 双后端运行）",
       "owner": "test-infra",
@@ -11083,12 +11089,6 @@
       "removal_phase": "P2/M3：用例夹具改走后端无关数据源或拆入 sqlite-only 套件后移除"
     },
     {
-      "test": "meta/tests/service/asset/test_asset_lifecycle_service.py",
-      "reason": "用例夹具以 sqlite3 直连临时库执行 SQLite DDL 模板构造资产服务（SQLite 文件专有）",
-      "owner": "test-infra",
-      "removal_phase": "P2/M3：夹具改走后端无关 db fixture 后移除"
-    },
-    {
       "test": "meta/tests/service/audit/test_audit_parent_object_and_extract.py",
       "reason": "用例硬编码 get_data_source('sqlite') 并以裸 SQL 往应用库插入/清理审计日志（SQLite 文件专有）",
       "owner": "test-infra",
@@ -11879,12 +11879,6 @@
       "reason": "用例夹具自建 sqlite3 连接/SQLiteAdapter（setup/teardown 阶段，测试写法 SQLite 专有），PG 模式守卫拒绝",
       "owner": "test-infra",
       "removal_phase": "P2/M3：改走 db fixture / make_ds 后移除"
-    },
-    {
-      "test": "meta/tests/service/inventory/test_inventory_issue_service.py",
-      "reason": "整文件以 sqlite3.connect 直连临时库并配合模板库验证领料出库资产卡/回滚（SQLite 文件模板夹具）",
-      "owner": "test-infra",
-      "removal_phase": "P2/M3：改用 db fixture / make_ds 后移除"
     },
     {
       "test": "meta/tests/service/menu/test_menu_reachability.py",
@@ -12863,18 +12857,6 @@
       "reason": "用例夹具自建 sqlite3 连接/SQLiteAdapter（teardown 阶段，测试写法 SQLite 专有），PG 模式守卫拒绝",
       "owner": "test-infra",
       "removal_phase": "P2/M3：改走 db fixture / make_ds 后移除"
-    },
-    {
-      "test": "meta/tests/service/test_evaluation_services.py",
-      "reason": "整文件复制 SQLite schema 快照并以 sqlite3.connect 直连 + SQLiteAdapter 验证评估域六类服务（SQLite 专有夹具）",
-      "owner": "test-infra",
-      "removal_phase": "P2/M3：改走 db fixture / PG 适配后移除"
-    },
-    {
-      "test": "meta/tests/service/test_evaluation_wiring.py",
-      "reason": "整文件复制 SQLite schema 快照并以 sqlite3.connect 直连 + SQLiteAdapter 验证评估菜单/action_runtime/通用动作路径/非法 object_type/绩效消费（SQLite 专有夹具）",
-      "owner": "test-infra",
-      "removal_phase": "P2/M3：改走 db fixture / PG 适配后移除"
     },
     {
       "test": "meta/tests/service/transaction/test_transaction_advanced.py::TestAllOrNone::test_all_or_none_false_partial_success",
