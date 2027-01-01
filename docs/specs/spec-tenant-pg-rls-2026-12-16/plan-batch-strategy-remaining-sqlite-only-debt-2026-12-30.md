@@ -364,3 +364,24 @@
   - `test_fulfillment_orchestration_metadata` 的 `_StubDS` 补 `execute()` 返回带 `tenant_id` 列的探针结果，满足 `tenant_scoped_query` 在 PG 严格模式下的列探针；`ds`/`rules_db` 夹具由 sqlite3/`get_data_source('sqlite')` 改为 `new_compat_conn`，`v541` 断言改用 `migrate_conn/verify_conn/rollback_conn` + 显式 `commit()`
   - `test_purchase_contract_doc_flow` 去掉本地 SQLiteAdapter 与 `_MIGRATION_*` 加载器，统一 `new_compat_conn` + 模块 import
   - `test_doc_conversion_contract` 加租户守卫放宽 autouse fixture，v621 唯一冲突断言改捕获通用 `Exception` 并 `rollback()`
+
+---
+
+## 13. 批 187 验收证据（2027-01-01，4 文件 / 24 条）
+
+- 登记口径：`pg_debt.py stats` → `SQLITE_ONLY_TESTS total: 716 / files: 248 / whole_file_entries: 105`（较批 186 的 740 / 252，回收 24 条、4 文件）
+- 覆盖文件（4 个测试文件 + 3 个迁移模块）：
+  1. `meta/tests/service/migration/test_migration_runtime_all.py`（10 条；v300 抽 `migrate_conn/verify_conn`）
+  2. `meta/tests/service/v007/test_v007_51_materialized_updated_at.py`（5 条；v007_51 抽 `migrate_conn`）
+  3. `meta/tests/service/type/test_type_definition_tenant.py`（6 条；v620 抽 `migrate_conn/verify_conn`）
+  4. `meta/tests/service/seeds/test_seeds_consignment.py`（3 条；生成式种子迁移 v330/perm_seed）
+- 双后端验证（4 文件合并一次运行，含未登记守卫与策略用例，共 45 个测试）：
+  - SQLite：**45 passed**
+  - PG：**45 passed**
+- lint：`--changed HEAD --fail-on medium --sqlite-patterns` → `high=0 medium=0 low=3`
+- 关键兼容处理：
+  - 迁移模块 `v300/v620` 新增 `migrate_conn/verify_conn`，旧 db_path 入口保留薄包装；`v007_51` 新增 `migrate_conn`，`_column_exists/_view_exists` 改为消费 `execute(...)` 返回的 cursor（不再依赖 `Connection.cursor()` 语义）
+  - `v007_51` 回填 SQL 用 `CAST(object_id AS TEXT) = CAST(id AS TEXT)`、`batch_refresh` 用 `WHERE CAST(id AS TEXT) = ?` 消除 PG `text = integer` 类型错误；测试夹具 `created_at_epoch` 改 `BIGINT`（原 `INTEGER` 在 PG 为 32 位，毫秒时间戳溢出）
+  - `test_type_definition_tenant` 的 `full_db` 改为 `new_compat_conn` + `MemDataSource`（由 SchemaMigrator 走 PG dialect 建表），v620 单测复用同一兼容连接并显式 `commit/rollback`，唯一冲突断言收窄为 `pytest.raises(sqlite3.IntegrityError)`；部分索引断言改方言中性 `is_default = 1`（PG indexdef 带括号）
+  - `test_migration_runtime_all` 的 `_ds()/env` 夹具改 `new_compat_conn(tmp_path=...)` 并移除会话种子夹具；`sqlite_master` 表存在断言替换为 `conn.schema_has_table(...)`；DDL 去除 `AUTOINCREMENT`（compat 将 `INTEGER PRIMARY KEY` 翻译为 PG identity）
+  - `test_seeds_consignment`：v330/perm_seed 生成式迁移内部仍用 `sqlite3.connect(db_path)`，测试通过**仅替换迁移模块内 `sqlite3` 引用**连接到兼容连接代理（`close()` 置空以复用共享连接）；禁止 patch 全局 `sqlite3.connect`——会打断 SQLite 连接池的 `_create_connection` 导致读池重入死锁（批 187 实测卡死 90s 证据）

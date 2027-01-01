@@ -1,7 +1,6 @@
 # -*- coding: utf-8 -*-
 """[C8 2026-11-21] 寄售消耗 seeds 声明与生成迁移的一致性 / 幂等。"""
 import importlib.util
-import sqlite3
 from pathlib import Path
 
 import pytest
@@ -9,6 +8,13 @@ import pytest
 pytestmark = pytest.mark.unit
 
 from meta.core.seed_declaration import check_declaration, load_declarations
+from meta.tests.test_db_support import new_compat_conn
+
+
+@pytest.fixture(autouse=True)
+def _relax_tenant_guard(monkeypatch):
+    monkeypatch.setenv('TENANT_GUARD_STRICT', '0')
+    monkeypatch.delenv('TENANT_REQUIRE_CONTEXT', raising=False)
 
 SCHEMA_DIR = Path(__file__).resolve().parents[3] / 'schemas'
 CONSIGNMENT_BOS = (
@@ -34,21 +40,21 @@ def _load_migration():
 
 
 def _temp_db(tmp_path):
-    conn = sqlite3.connect(str(tmp_path / 'seed.db'))
+    conn = new_compat_conn('seed.db', tmp_path=tmp_path)
     conn.executescript("""
         CREATE TABLE type_definitions (
-            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            id INTEGER PRIMARY KEY,
             scope_bo TEXT, level TEXT, code TEXT, name TEXT, status TEXT,
             document_category TEXT, line_category TEXT, is_default INTEGER,
             default_type_id INTEGER, number_sequence_id INTEGER);
         CREATE TABLE number_sequences (
-            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            id INTEGER PRIMARY KEY,
             code TEXT, name TEXT, pattern TEXT, date_field TEXT,
             start_value INTEGER, on_exhaust TEXT, status TEXT);
         CREATE TABLE permissions (
-            id INTEGER PRIMARY KEY AUTOINCREMENT, code TEXT, name TEXT);
+            id INTEGER PRIMARY KEY, code TEXT, name TEXT);
         CREATE TABLE control_parameter_defs (
-            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            id INTEGER PRIMARY KEY,
             code TEXT, name TEXT, domain TEXT, target_bo TEXT);
         CREATE TABLE menus (
             menu_code TEXT PRIMARY KEY, menu_name TEXT, menu_path TEXT,
@@ -63,7 +69,34 @@ def _temp_db(tmp_path):
     return conn
 
 
-def _seed_permissions(db_path, *codes):
+class _KeepOpenConn:
+    """sqlite3.connect 代理：迁移内部 close 不关闭共享兼容连接。"""
+
+    def __init__(self, conn):
+        self._conn = conn
+
+    def __getattr__(self, name):
+        return getattr(self._conn, name)
+
+    def close(self):
+        pass
+
+
+class _CompatSqliteModule:
+    """仅替换迁移模块内的 sqlite3 引用，避免影响全局 sqlite3.connect（连接池）。"""
+
+    def __init__(self, conn):
+        self._conn = conn
+
+    def connect(self, *args, **kwargs):
+        return _KeepOpenConn(self._conn)
+
+
+def _bind_migration_conn(monkeypatch, module, conn):
+    monkeypatch.setattr(module, 'sqlite3', _CompatSqliteModule(conn))
+
+
+def _seed_permissions(db_path, *codes, monkeypatch=None, conn=None):
     """[C3 / TP-28 2026-11-21] 用生成器把权限码落库，避免测试内联 raw SQL。"""
     from meta.core.seed_declaration import SeedDeclaration
     from meta.core.seed_generator import render_migration
@@ -74,6 +107,8 @@ def _seed_permissions(db_path, *codes):
     spec = importlib.util.spec_from_file_location('perm_seed', path)
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
+    if monkeypatch is not None and conn is not None:
+        _bind_migration_conn(monkeypatch, module, conn)
     return module.migrate(db_path)
 
 
@@ -97,17 +132,17 @@ def test_generated_migration_matches_declaration():
         [item['code'] for item in declaration.control_parameters]
 
 
-def test_migration_is_idempotent(tmp_path):
+def test_migration_is_idempotent(tmp_path, monkeypatch):
     module = _load_migration()
     db_path = tmp_path / 'seed.db'
     conn = _temp_db(tmp_path)
-    conn.close()
+    db_path.touch(exist_ok=True)
+    _bind_migration_conn(monkeypatch, module, conn)
 
-    assert module.migrate(db_path) is True
-    assert module.migrate(db_path) is True
-
-    conn = sqlite3.connect(str(db_path))
     try:
+        assert module.migrate(db_path) is True
+        assert module.migrate(db_path) is True
+
         counts = {
             table: conn.execute('SELECT COUNT(*) FROM %s' % table).fetchone()[0]
             for table in ('type_definitions', 'number_sequences',
@@ -133,10 +168,12 @@ def test_menu_seed_declared_for_consignment_bos():
         assert codes == [menu_code]
 
 
-def test_menu_seed_missing_reports_error(tmp_path):
+def test_menu_seed_missing_reports_error(tmp_path, monkeypatch):
     from meta.services.menu_auto_generator import MenuAutoGenerator
 
     conn = _temp_db(tmp_path)
+    db_path = tmp_path / 'seed.db'
+    db_path.touch(exist_ok=True)
     declaration = load_declarations()['customer_consignment_site']
     issues = check_declaration(declaration, conn)
     assert any(issue.level == 'ERROR' and
@@ -150,8 +187,9 @@ def test_menu_seed_missing_reports_error(tmp_path):
     }], force=True)
     conn.commit()  # 释放写锁，供生成器另开连接补种权限
     # [C3 / TP-28 2026-11-21] 菜单权限联动校验：权限码须在库，用生成器补种。
-    assert _seed_permissions(tmp_path / 'seed.db',
-                             'customer_consignment_site:read') is True
+    assert _seed_permissions(db_path,
+                             'customer_consignment_site:read',
+                             monkeypatch=monkeypatch, conn=conn) is True
     issues = check_declaration(declaration, conn)
     assert not [i for i in issues if i.item.startswith('seeds.menus')]
     conn.close()
@@ -181,23 +219,3 @@ def test_menu_auto_generator_is_idempotent(tmp_path):
     count = conn.execute('SELECT COUNT(*) FROM menus').fetchone()[0]
     conn.close()
     assert count == len(CONSIGNMENT_BOS)
-
-# --- P2 PG 兼容（批 69）: 会话级种子克隆 PG 数据源 + 默认租户上下文 ---
-import pytest as _p2_pytest
-
-
-@_p2_pytest.fixture(scope='session', autouse=True)
-def _p2_bind_pg_seed_session(request, tmp_path_factory):
-    from meta.core import db_backends as _p2_db
-    if _p2_db.resolve_test_backend() != _p2_db.BACKEND_PG:
-        yield
-        return
-    from meta.tests import test_db_support as _p2_tds
-    seed = request.getfixturevalue('platform_migrated_seed')
-    _p2_tds.bind_session_env(seed, tmp_path_factory.mktemp('seed'))
-    from meta.core.tenant_context import tenant_scope
-    try:
-        with tenant_scope(1):
-            yield
-    finally:
-        _p2_tds.release_session_env()

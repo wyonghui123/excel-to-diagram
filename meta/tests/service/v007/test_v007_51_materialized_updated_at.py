@@ -10,7 +10,6 @@
 6. 迁移幂等性
 """
 import os
-import sqlite3
 import sys
 from pathlib import Path
 from unittest.mock import MagicMock, patch
@@ -20,35 +19,36 @@ import pytest
 ROOT = Path(__file__).resolve().parent.parent.parent.parent.parent
 sys.path.insert(0, str(ROOT))
 
+from meta.tests.test_db_support import new_compat_conn
+
 
 class TestV00751MaterializedColumns:
     """v007_51 物化 updated_at 列测试套件"""
 
     @pytest.fixture
-    def db_path(self, tmp_path):
-        """创建临时 DB，预设业务表 + audit_logs + v_audit_all VIEW"""
-        p = str(tmp_path / "test_materialized.db")
-        conn = sqlite3.connect(p)
-        cur = conn.cursor()
+    def db_conn(self, tmp_path):
+        """创建临时 DB（后端无关兼容连接），预设业务表 + audit_logs + v_audit_all VIEW"""
+        conn = new_compat_conn("test_materialized.db", tmp_path=tmp_path)
+        cur = conn
 
         # enum_types 表（不含 updated_at，迁移后添加）
         cur.execute("""
             CREATE TABLE enum_types (
-                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                id INTEGER PRIMARY KEY,
                 code TEXT, name TEXT, category TEXT, created_at TEXT
             )
         """)
         # enum_values 表
         cur.execute("""
             CREATE TABLE enum_values (
-                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                id INTEGER PRIMARY KEY,
                 enum_type_id INTEGER, code TEXT, name TEXT, created_at TEXT
             )
         """)
         # users 表
         cur.execute("""
             CREATE TABLE users (
-                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                id INTEGER PRIMARY KEY,
                 username TEXT, email TEXT, status TEXT, created_at TEXT
             )
         """)
@@ -56,7 +56,7 @@ class TestV00751MaterializedColumns:
         # audit_logs 表（含 v007_50 所需列）
         cur.execute("""
             CREATE TABLE audit_logs (
-                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                id INTEGER PRIMARY KEY,
                 object_type TEXT, object_id TEXT, action TEXT,
                 field_name TEXT, old_value TEXT, new_value TEXT,
                 extra_data TEXT,
@@ -67,7 +67,7 @@ class TestV00751MaterializedColumns:
                 parent_object_type TEXT, parent_object_id INTEGER,
                 log_category TEXT, log_level TEXT,
                 action_kind TEXT, outcome TEXT, parent_action_id INTEGER,
-                retention_until TEXT, created_at_epoch INTEGER
+                retention_until TEXT, created_at_epoch BIGINT
             )
         """)
         # audit_logs_archive 表
@@ -135,58 +135,55 @@ class TestV00751MaterializedColumns:
         )
 
         conn.commit()
+        yield conn
         conn.close()
-        return p
 
-    def _run_migrate(self, db_path: str) -> bool:
+    def _run_migrate(self, conn) -> bool:
         """运行 v007_51 迁移"""
-        from meta.migrations.v007_51_add_updated_at_materialized import migrate
-        return migrate(Path(db_path), skip_backup=True)
+        from meta.migrations.v007_51_add_updated_at_materialized import migrate_conn
+        return migrate_conn(conn)
 
     # ────────────────────────────────────────────────────────────
     # 场景 1：迁移添加物化列 + Backfill
     # ────────────────────────────────────────────────────────────
-    def test_migration_adds_columns_and_backfills(self, db_path):
+    def test_migration_adds_columns_and_backfills(self, db_conn):
         """场景 1：迁移后 3 张表都有 updated_at，且值正确回填"""
-        assert self._run_migrate(db_path)
+        assert self._run_migrate(db_conn)
 
-        conn = sqlite3.connect(db_path)
-        conn.row_factory = sqlite3.Row
+        conn = db_conn
 
         # enum_types: id=1 有 UPDATE 审计 → updated_at = 2026-06-01T10:00:00
         row = conn.execute("SELECT updated_at FROM enum_types WHERE id = 1").fetchone()
-        assert row["updated_at"] == "2026-06-01T10:00:00", f"enum_type 1 updated_at 应为审计 UPDATE 时间，实际 {row['updated_at']}"
+        assert row[0] == "2026-06-01T10:00:00", f"enum_type 1 updated_at 应为审计 UPDATE 时间，实际 {row[0]}"
 
         # enum_types: id=2 无 UPDATE 审计 → fallback 到 created_at
         row = conn.execute("SELECT updated_at FROM enum_types WHERE id = 2").fetchone()
-        assert row["updated_at"] == "2026-02-01T00:00:00", f"enum_type 2 应 fallback 到 created_at"
+        assert row[0] == "2026-02-01T00:00:00", f"enum_type 2 应 fallback 到 created_at"
 
         # users: id=1 有 UPDATE 审计
         row = conn.execute("SELECT updated_at FROM users WHERE id = 1").fetchone()
-        assert row["updated_at"] == "2026-05-01T10:00:00"
+        assert row[0] == "2026-05-01T10:00:00"
 
         # users: id=2 无 UPDATE 审计 → fallback 到 created_at
         row = conn.execute("SELECT updated_at FROM users WHERE id = 2").fetchone()
-        assert row["updated_at"] == "2026-03-01T00:00:00"
-
-        conn.close()
+        assert row[0] == "2026-03-01T00:00:00"
 
     # ────────────────────────────────────────────────────────────
     # 场景 2：迁移幂等性
     # ────────────────────────────────────────────────────────────
-    def test_migration_is_idempotent(self, db_path):
+    def test_migration_is_idempotent(self, db_conn):
         """场景 2：重复执行迁移不报错"""
-        assert self._run_migrate(db_path)
-        assert self._run_migrate(db_path), "二次迁移应幂等成功"
+        assert self._run_migrate(db_conn)
+        assert self._run_migrate(db_conn), "二次迁移应幂等成功"
 
     # ────────────────────────────────────────────────────────────
     # 场景 3：batch_refresh 批量刷新
     # ────────────────────────────────────────────────────────────
-    def test_batch_refresh_updates_materialized_columns(self, db_path):
+    def test_batch_refresh_updates_materialized_columns(self, db_conn):
         """场景 3：审计写入后，batch_refresh 更新物化列"""
-        assert self._run_migrate(db_path)
+        assert self._run_migrate(db_conn)
 
-        conn = sqlite3.connect(db_path)
+        conn = db_conn
 
         # 模拟新的 UPDATE 审计日志写入
         conn.execute(
@@ -208,12 +205,10 @@ class TestV00751MaterializedColumns:
         new_val = conn.execute("SELECT updated_at FROM enum_types WHERE id = 2").fetchone()[0]
         assert new_val == "2026-07-14T12:00:00", f"刷新后应为新审计时间，实际 {new_val}"
 
-        conn.close()
-
     # ────────────────────────────────────────────────────────────
     # 场景 4：audit_derived_fields 物化列优先
     # ────────────────────────────────────────────────────────────
-    def test_enrich_skips_query_when_materialized(self, db_path):
+    def test_enrich_skips_query_when_materialized(self, db_conn):
         """场景 4：enrich_audit_virtual_fields 通过 SSOT 读取物化列
 
         [V007.52 SSOT 重构后] 调用 get_updated_at() 走 SSOT 路径：
@@ -221,19 +216,12 @@ class TestV00751MaterializedColumns:
         - 物化列非 NULL → 返回物化值
         - 物化列 NULL → fallback 到 created_at
         """
-        assert self._run_migrate(db_path)
+        assert self._run_migrate(db_conn)
 
         from meta.core.audit_derived_fields import enrich_audit_virtual_fields
 
-        # 用 sqlite3 直连包装（V007.52 后 enrich 通过 SSOT 调用 ds.execute）
-        import sqlite3
-        class _SimpleDS:
-            def __init__(self, path):
-                self._conn = sqlite3.connect(path)
-                self._conn.row_factory = sqlite3.Row
-            def execute(self, sql, params=()):
-                return self._conn.execute(sql, params)
-        ds = _SimpleDS(db_path)
+        # 兼容连接直接作为 ds 使用（V007.52 后 enrich 通过 SSOT 调用 ds.query）
+        ds = db_conn
 
         # record[0]: 物化列 = 2026-06-01T10:00:00（已 backfill）
         # record[1]: 物化列 NULL（无 UPDATE 审计）→ fallback 到 created_at
@@ -288,9 +276,9 @@ class TestV00751MaterializedColumns:
     # ────────────────────────────────────────────────────────────
     # 场景 6：enum_api _enrich_updated_at 物化列优先
     # ────────────────────────────────────────────────────────────
-    def test_enum_enrich_skips_query_when_materialized(self, db_path):
+    def test_enum_enrich_skips_query_when_materialized(self, db_conn):
         """场景 6：_enrich_updated_at 有物化值时跳过 v_audit_all"""
-        assert self._run_migrate(db_path)
+        assert self._run_migrate(db_conn)
 
         # 直接导入 enum_api 的 _enrich_updated_at
         # 用 mock DataSource（不需要真正连接 DB）
@@ -310,22 +298,8 @@ class TestV00751MaterializedColumns:
         # 已有物化值不应被覆盖
         assert records[0]["updated_at"] == "2026-06-01T10:00:00"
 
-# --- P2 PG 兼容（批 69）: 会话级种子克隆 PG 数据源 + 默认租户上下文 ---
-import pytest as _p2_pytest
 
-
-@_p2_pytest.fixture(scope='session', autouse=True)
-def _p2_bind_pg_seed_session(request, tmp_path_factory):
-    from meta.core import db_backends as _p2_db
-    if _p2_db.resolve_test_backend() != _p2_db.BACKEND_PG:
-        yield
-        return
-    from meta.tests import test_db_support as _p2_tds
-    seed = request.getfixturevalue('platform_migrated_seed')
-    _p2_tds.bind_session_env(seed, tmp_path_factory.mktemp('seed'))
-    from meta.core.tenant_context import tenant_scope
-    try:
-        with tenant_scope(1):
-            yield
-    finally:
-        _p2_tds.release_session_env()
+@pytest.fixture(autouse=True)
+def _relax_tenant_guard(monkeypatch):
+    monkeypatch.setenv('TENANT_GUARD_STRICT', '0')
+    monkeypatch.delenv('TENANT_REQUIRE_CONTEXT', raising=False)

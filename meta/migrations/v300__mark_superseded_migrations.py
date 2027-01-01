@@ -26,13 +26,7 @@ SUPERSEDED = (
 )
 
 
-def migrate(db_path, skip_backup=True) -> bool:
-    path = Path(db_path)
-    if not path.exists():
-        print('[v300] SKIP: database not found: %s' % path)
-        return False
-
-    conn = sqlite3.connect(str(path), timeout=10)
+def migrate_conn(conn) -> bool:
     try:
         cols = {r[1] for r in conn.execute('PRAGMA table_info(schema_migrations)')}
         if 'status' not in cols:
@@ -50,8 +44,31 @@ def migrate(db_path, skip_backup=True) -> bool:
     except Exception:
         conn.rollback()
         raise
+
+
+def migrate(db_path, skip_backup=True) -> bool:
+    path = Path(db_path)
+    if not path.exists():
+        print('[v300] SKIP: database not found: %s' % path)
+        return False
+
+    conn = sqlite3.connect(str(path), timeout=10)
+    try:
+        return migrate_conn(conn)
     finally:
         conn.close()
+
+
+def verify_conn(conn) -> bool:
+    rows = conn.execute(
+        "SELECT migration_name FROM schema_migrations "
+        "WHERE status='FAILED' AND migration_name IN (%s)"
+        % ','.join('?' * len(SUPERSEDED)), list(SUPERSEDED)).fetchall()
+    if rows:
+        print('[v300 verify] FAIL: 仍为 FAILED %s' % [r[0] for r in rows])
+        return False
+    print('[v300 verify] OK: 6 条历史失败已标记 SUPERSEDED')
+    return True
 
 
 def verify(db_path) -> bool:
@@ -61,15 +78,7 @@ def verify(db_path) -> bool:
         return False
     conn = sqlite3.connect(str(path), timeout=10)
     try:
-        rows = conn.execute(
-            "SELECT migration_name FROM schema_migrations "
-            "WHERE status='FAILED' AND migration_name IN (%s)"
-            % ','.join('?' * len(SUPERSEDED)), list(SUPERSEDED)).fetchall()
-        if rows:
-            print('[v300 verify] FAIL: 仍为 FAILED %s' % [r[0] for r in rows])
-            return False
-        print('[v300 verify] OK: 6 条历史失败已标记 SUPERSEDED')
-        return True
+        return verify_conn(conn)
     finally:
         conn.close()
 

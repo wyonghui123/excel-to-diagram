@@ -52,12 +52,7 @@ def _connect(db_path):
     return sqlite3.connect(str(db_path), timeout=30)
 
 
-def migrate(db_path, skip_backup: bool = False) -> bool:
-    db_path = Path(db_path)
-    if not db_path.exists():
-        print('[v620] DB 不存在: {0}'.format(db_path))
-        return False
-    conn = _connect(db_path)
+def migrate_conn(conn) -> bool:
     try:
         if not _ms_has_table(conn, TABLE):
             print('[v620] SKIP: {0} 不存在'.format(TABLE))
@@ -98,8 +93,37 @@ def migrate(db_path, skip_backup: bool = False) -> bool:
     except Exception:
         conn.rollback()
         raise
+
+
+def migrate(db_path, skip_backup: bool = False) -> bool:
+    db_path = Path(db_path)
+    if not db_path.exists():
+        print('[v620] DB 不存在: {0}'.format(db_path))
+        return False
+    conn = _connect(db_path)
+    try:
+        return migrate_conn(conn)
     finally:
         conn.close()
+
+
+def verify_conn(conn) -> bool:
+    if not _ms_has_table(conn, TABLE):
+        print('[v620 verify] FAIL: 缺表 {0}'.format(TABLE))
+        return False
+    columns = set(_ms_table_columns(conn, TABLE))
+    missing = [col for col in EXPECTED_COLUMNS if col not in columns]
+    if missing:
+        print('[v620 verify] FAIL: {0} 缺列 {1}'.format(TABLE, ', '.join(missing)))
+        return False
+    indexes = set(_ms_index_names(conn, TABLE))
+    missing_idx = [idx for idx in EXPECTED_INDEXES if idx not in indexes]
+    if missing_idx:
+        print('[v620 verify] FAIL: {0} 缺索引 {1}'.format(
+            TABLE, ', '.join(missing_idx)))
+        return False
+    print('[v620 verify] PASS')
+    return True
 
 
 def verify(db_path) -> bool:
@@ -109,22 +133,7 @@ def verify(db_path) -> bool:
         return False
     conn = _connect(db_path)
     try:
-        if not _ms_has_table(conn, TABLE):
-            print('[v620 verify] FAIL: 缺表 {0}'.format(TABLE))
-            return False
-        columns = set(_ms_table_columns(conn, TABLE))
-        missing = [col for col in EXPECTED_COLUMNS if col not in columns]
-        if missing:
-            print('[v620 verify] FAIL: {0} 缺列 {1}'.format(TABLE, ', '.join(missing)))
-            return False
-        indexes = set(_ms_index_names(conn, TABLE))
-        missing_idx = [idx for idx in EXPECTED_INDEXES if idx not in indexes]
-        if missing_idx:
-            print('[v620 verify] FAIL: {0} 缺索引 {1}'.format(
-                TABLE, ', '.join(missing_idx)))
-            return False
-        print('[v620 verify] PASS')
-        return True
+        return verify_conn(conn)
     finally:
         conn.close()
 

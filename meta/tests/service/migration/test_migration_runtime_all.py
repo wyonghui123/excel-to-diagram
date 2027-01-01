@@ -11,7 +11,6 @@
 
 import json
 import os
-import sqlite3
 import tempfile
 import threading
 import time
@@ -32,6 +31,13 @@ from meta.migrations import v246__background_job_infrastructure as v246
 from meta.migrations import v293__migration_profiles as v293
 from meta.migrations import v300__mark_superseded_migrations as v300
 from meta.tests import inventory_test_doubles as inv
+from meta.tests.test_db_support import new_compat_conn
+
+
+@pytest.fixture(autouse=True)
+def _relax_tenant_guard(monkeypatch):
+    monkeypatch.setenv('TENANT_GUARD_STRICT', '0')
+    monkeypatch.delenv('TENANT_REQUIRE_CONTEXT', raising=False)
 
 pytestmark = pytest.mark.unit
 
@@ -208,8 +214,8 @@ SCHEMA_EXPECTED = {
 }
 
 
-def _ds(with_qty=False):
-    conn = sqlite3.connect(':memory:', isolation_level=None)
+def _ds(tmp_path, with_qty=False):
+    conn = new_compat_conn('items.db', tmp_path=tmp_path)
     qty = ', qty INTEGER' if with_qty else ''
     conn.execute('CREATE TABLE items (id INTEGER, name TEXT%s)' % qty)
     return conn, inv.MemDS(conn)
@@ -228,8 +234,8 @@ def _schema_plan():
     return MigrationPlan(kind='schema', target='schema')
 
 
-def test_plan_is_read_only_and_lists_missing_column():
-    conn, ds = _ds()
+def test_plan_is_read_only_and_lists_missing_column(tmp_path):
+    conn, ds = _ds(tmp_path)
     adapter = SchemaAdapter(ds, schema_provider=lambda: SCHEMA_EXPECTED)
     before = conn.total_changes
 
@@ -241,8 +247,8 @@ def test_plan_is_read_only_and_lists_missing_column():
     assert conn.total_changes == before
 
 
-def test_verify_fails_on_drift_then_passes():
-    conn, ds = _ds()
+def test_verify_fails_on_drift_then_passes(tmp_path):
+    conn, ds = _ds(tmp_path)
     adapter = SchemaAdapter(ds, schema_provider=lambda: SCHEMA_EXPECTED)
 
     first = adapter.verify(_schema_ctx(), _schema_plan())
@@ -256,16 +262,16 @@ def test_verify_fails_on_drift_then_passes():
     assert second.mismatches == []
 
 
-def test_simulate_not_allowed():
-    _conn, ds = _ds()
+def test_simulate_not_allowed(tmp_path):
+    _conn, ds = _ds(tmp_path)
     adapter = SchemaAdapter(ds, schema_provider=lambda: SCHEMA_EXPECTED)
     with pytest.raises(Exception) as exc:
         adapter.simulate(_schema_ctx(), _schema_plan())
     assert getattr(exc.value, 'code', '') == errors.MODE_NOT_ALLOWED
 
 
-def _adapter_with_runner(executed, pending=0, rollback_ok=True):
-    conn, ds = _ds()
+def _adapter_with_runner(executed, pending=0, rollback_ok=True, tmp_path=None):
+    conn, ds = _ds(tmp_path)
     adapter = SchemaAdapter(ds, schema_provider=lambda: SCHEMA_EXPECTED)
 
     class _Runner:
@@ -289,32 +295,33 @@ def _adapter_with_runner(executed, pending=0, rollback_ok=True):
     return adapter, runner
 
 
-def test_apply_reports_executed_migrations():
-    adapter, runner = _adapter_with_runner([], pending=0)
+def test_apply_reports_executed_migrations(tmp_path):
+    adapter, runner = _adapter_with_runner([], pending=0, tmp_path=tmp_path)
     steps = adapter.apply(_schema_ctx(), _schema_plan())
 
     # run_pending_migrations 追加了 v999，故应报告一条执行结果
     assert len(steps) == 1 and steps[0].step == 'v999__new.py'
 
 
-def test_apply_cancel_short_circuits():
-    adapter, runner = _adapter_with_runner([], pending=0)
+def test_apply_cancel_short_circuits(tmp_path):
+    adapter, runner = _adapter_with_runner([], pending=0, tmp_path=tmp_path)
     with pytest.raises(Exception) as exc:
         adapter.apply(_schema_ctx(cancel=True), _schema_plan())
     assert getattr(exc.value, 'code', '') == errors.APPLY_FAILED
     assert runner.rolled == []
 
 
-def test_rollback_only_latest():
-    adapter, runner = _adapter_with_runner(['v001__a.py', 'v002__b.py'])
+def test_rollback_only_latest(tmp_path):
+    adapter, runner = _adapter_with_runner(['v001__a.py', 'v002__b.py'],
+                                          tmp_path=tmp_path)
     steps = adapter.rollback(_schema_ctx(), _schema_plan())
 
     assert [s.step for s in steps] == ['v002__b.py']
     assert runner.rolled == ['v002__b.py']
 
 
-def test_rollback_without_history():
-    adapter, _runner = _adapter_with_runner([])
+def test_rollback_without_history(tmp_path):
+    adapter, _runner = _adapter_with_runner([], tmp_path=tmp_path)
     with pytest.raises(Exception) as exc:
         adapter.rollback(_schema_ctx(), _schema_plan())
     assert getattr(exc.value, 'code', '') == errors.ROLLBACK_UNAVAILABLE
@@ -329,8 +336,8 @@ RUN_EXPECTED = {
 
 
 @pytest.fixture()
-def env():
-    conn = sqlite3.connect(':memory:', isolation_level=None)
+def env(tmp_path):
+    conn = new_compat_conn('migration_runtime.db', tmp_path=tmp_path)
     v246._do_tables(conn)
     v246._do_indexes(conn)
     v246._do_job_definitions(conn)
@@ -406,9 +413,8 @@ def test_plan_then_verify_persisted_to_task_runs(env):
     assert verified.success is True
     assert verified.data['ok'] is True
 
-    tables = {r[0] for r in conn.execute(
-        "SELECT name FROM sqlite_master WHERE type='table'")}
-    assert 'schema_migrations' not in tables  # plan/verify 不触碰结构账本
+    assert conn.schema_has_table('items')
+    assert not conn.schema_has_table('schema_migrations')  # plan/verify 不触碰结构账本
 
 
 # ── superseded 名单 + v300 失败记录归档 ────────────────────────────────
@@ -432,10 +438,9 @@ def test_runner_loads_superseded_from_migrations_dir(tmp_path):
 
 
 def _history_db(tmp_path):
-    path = tmp_path / 'history.db'
-    conn = sqlite3.connect(str(path))
+    conn = new_compat_conn('history.db', tmp_path=tmp_path)
     conn.execute(
-        "CREATE TABLE schema_migrations (id INTEGER PRIMARY KEY AUTOINCREMENT, "
+        "CREATE TABLE schema_migrations (id INTEGER PRIMARY KEY, "
         "migration_name TEXT UNIQUE, status TEXT, error_message TEXT)")
     for name in v300.SUPERSEDED:
         conn.execute(
@@ -445,40 +450,18 @@ def _history_db(tmp_path):
         "INSERT INTO schema_migrations (migration_name, status) "
         "VALUES ('v301__future.py', 'SUCCESS')")
     conn.commit()
-    conn.close()
-    return path
+    return conn
 
 
 def test_v300_marks_failed_as_superseded_idempotently(tmp_path):
-    db = _history_db(tmp_path)
+    conn = _history_db(tmp_path)
 
-    assert v300.migrate(str(db)) is True
-    assert v300.migrate(str(db)) is True
-    assert v300.verify(str(db)) is True
+    assert v300.migrate_conn(conn) is True
+    assert v300.migrate_conn(conn) is True
+    assert v300.verify_conn(conn) is True
 
-    conn = sqlite3.connect(str(db))
     statuses = conn.execute(
         "SELECT status FROM schema_migrations WHERE migration_name IN (%s)"
         % ','.join('?' * len(v300.SUPERSEDED)), list(v300.SUPERSEDED)).fetchall()
     conn.close()
     assert {s[0] for s in statuses} == {'SUPERSEDED'}
-
-# --- P2 PG 兼容（批 69）: 会话级种子克隆 PG 数据源 + 默认租户上下文 ---
-import pytest as _p2_pytest
-
-
-@_p2_pytest.fixture(scope='session', autouse=True)
-def _p2_bind_pg_seed_session(request, tmp_path_factory):
-    from meta.core import db_backends as _p2_db
-    if _p2_db.resolve_test_backend() != _p2_db.BACKEND_PG:
-        yield
-        return
-    from meta.tests import test_db_support as _p2_tds
-    seed = request.getfixturevalue('platform_migrated_seed')
-    _p2_tds.bind_session_env(seed, tmp_path_factory.mktemp('seed'))
-    from meta.core.tenant_context import tenant_scope
-    try:
-        with tenant_scope(1):
-            yield
-    finally:
-        _p2_tds.release_session_env()

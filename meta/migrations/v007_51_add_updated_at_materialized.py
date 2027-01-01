@@ -73,16 +73,101 @@ _TABLES_WITH_UPDATED_AT_ALREADY = [
 
 def _column_exists(cur, table_name: str, column_name: str) -> bool:
     """检查表中是否已存在某列"""
-    cur.execute(f"PRAGMA table_info({table_name})")
-    return any(col[1] == column_name for col in cur.fetchall())
+    rows = cur.execute(f"PRAGMA table_info({table_name})").fetchall()
+    return any(col[1] == column_name for col in rows)
 
 
 def _view_exists(cur) -> bool:
     """检查 v_audit_all VIEW 是否存在"""
-    cur.execute(
+    row = cur.execute(
         "SELECT name FROM sqlite_master WHERE type='view' AND name='v_audit_all'"
-    )
-    return cur.fetchone() is not None
+    ).fetchone()
+    return row is not None
+
+
+def migrate_conn(conn, target_tables=None) -> bool:
+    """在给定连接上执行 v007_51 迁移（不关闭连接，成功时 commit）。"""
+    target_tables = target_tables or _get_target_tables()
+    if not target_tables:
+        logger.warning("[V007.51] No audit_callback tables found in SSOT, skipping")
+        return True
+    try:
+        # Step 1: 添加物化列
+        for table_name, _ in target_tables:
+            if _column_exists(conn, table_name, "updated_at"):
+                logger.info(f"[V007.51] {table_name}.updated_at already exists, skipping ADD COLUMN")
+                continue
+            try:
+                conn.execute(f"ALTER TABLE {table_name} ADD COLUMN updated_at TEXT")
+                logger.info(f"[V007.51] Added updated_at TEXT to {table_name}")
+            except Exception as e:
+                msg = str(e).lower()
+                if "duplicate column" in msg or "already exists" in msg:
+                    conn.rollback()
+                    logger.info(f"[V007.51] {table_name}.updated_at already exists (duplicate)")
+                else:
+                    raise
+
+        conn.commit()
+
+        # Step 2: Backfill from v_audit_all
+        if _view_exists(conn):
+            for table_name, object_type in target_tables:
+                logger.info(f"[V007.51] Backfilling {table_name}.updated_at from v_audit_all (object_type={object_type})...")
+                cur = conn.execute(f"""
+                    UPDATE {table_name}
+                    SET updated_at = (
+                        SELECT MAX(va.created_at)
+                        FROM v_audit_all va
+                        WHERE va.object_type = ?
+                          AND CAST(va.object_id AS TEXT) = CAST({table_name}.id AS TEXT)
+                          AND va.action = 'UPDATE'
+                    )
+                    WHERE updated_at IS NULL
+                """, (object_type,))
+                updated = cur.rowcount
+                logger.info(f"[V007.51] {table_name}: backfilled {updated} rows")
+
+                # 没有 UPDATE 审计记录的行，fallback 为 created_at
+                cur = conn.execute(f"""
+                    UPDATE {table_name}
+                    SET updated_at = created_at
+                    WHERE updated_at IS NULL AND created_at IS NOT NULL
+                """)
+                fallback = cur.rowcount
+                if fallback:
+                    logger.info(f"[V007.51] {table_name}: fallback {fallback} rows to created_at")
+        else:
+            # v_audit_all 不存在，fallback 从 audit_logs (热表) 回填
+            logger.warning("[V007.51] v_audit_all not found, backfilling from audit_logs (hot table only)")
+            for table_name, object_type in target_tables:
+                cur = conn.execute(f"""
+                    UPDATE {table_name}
+                    SET updated_at = (
+                        SELECT MAX(al.created_at)
+                        FROM audit_logs al
+                        WHERE al.object_type = ?
+                          AND CAST(al.object_id AS TEXT) = CAST({table_name}.id AS TEXT)
+                          AND al.action = 'UPDATE'
+                    )
+                    WHERE updated_at IS NULL
+                """, (object_type,))
+                updated = cur.rowcount
+                logger.info(f"[V007.51] {table_name}: backfilled {updated} rows from audit_logs")
+
+                conn.execute(f"""
+                    UPDATE {table_name}
+                    SET updated_at = created_at
+                    WHERE updated_at IS NULL AND created_at IS NOT NULL
+                """)
+
+        conn.commit()
+        logger.info("[V007.51] Migration completed successfully")
+        return True
+    except Exception as e:
+        logger.error(f"[V007.51] Migration failed: {e}")
+        conn.rollback()
+        return False
 
 
 def migrate(db_path: Path, skip_backup: bool = False) -> bool:
@@ -107,12 +192,14 @@ def migrate(db_path: Path, skip_backup: bool = False) -> bool:
 
     # 幂等检查：如果所有目标表都已有 updated_at 列，跳过
     conn_check = sqlite3.connect(str(db_path))
-    cur_check = conn_check.cursor()
-    all_exist = all(
-        _column_exists(cur_check, tbl, "updated_at")
-        for tbl, _ in target_tables
-    )
-    conn_check.close()
+    try:
+        cur_check = conn_check.cursor()
+        all_exist = all(
+            _column_exists(cur_check, tbl, "updated_at")
+            for tbl, _ in target_tables
+        )
+    finally:
+        conn_check.close()
     if all_exist:
         logger.info("[V007.51] All target tables already have updated_at, skipping")
         return True
@@ -126,86 +213,10 @@ def migrate(db_path: Path, skip_backup: bool = False) -> bool:
             shutil.copy2(str(db_path), bak_path)
 
     conn = sqlite3.connect(str(db_path), timeout=30)
-    conn.execute("PRAGMA busy_timeout = 30000")
-    conn.execute("PRAGMA journal_mode = DELETE")  # 安全模式，避免 WAL 并发问题
-    cur = conn.cursor()
-
     try:
-        # Step 1: 添加物化列
-        for table_name, _ in target_tables:
-            if _column_exists(cur, table_name, "updated_at"):
-                logger.info(f"[V007.51] {table_name}.updated_at already exists, skipping ADD COLUMN")
-                continue
-            try:
-                cur.execute(f"ALTER TABLE {table_name} ADD COLUMN updated_at TEXT")
-                logger.info(f"[V007.51] Added updated_at TEXT to {table_name}")
-            except sqlite3.OperationalError as e:
-                if "duplicate column name" in str(e).lower():
-                    logger.info(f"[V007.51] {table_name}.updated_at already exists (duplicate)")
-                else:
-                    raise
-
-        conn.commit()
-
-        # Step 2: Backfill from v_audit_all
-        if _view_exists(cur):
-            for table_name, object_type in target_tables:
-                logger.info(f"[V007.51] Backfilling {table_name}.updated_at from v_audit_all (object_type={object_type})...")
-                cur.execute(f"""
-                    UPDATE {table_name}
-                    SET updated_at = (
-                        SELECT MAX(va.created_at)
-                        FROM v_audit_all va
-                        WHERE va.object_type = ?
-                          AND va.object_id = {table_name}.id
-                          AND va.action = 'UPDATE'
-                    )
-                    WHERE updated_at IS NULL
-                """, (object_type,))
-                updated = cur.rowcount
-                logger.info(f"[V007.51] {table_name}: backfilled {updated} rows")
-
-                # 没有 UPDATE 审计记录的行，fallback 为 created_at
-                cur.execute(f"""
-                    UPDATE {table_name}
-                    SET updated_at = created_at
-                    WHERE updated_at IS NULL AND created_at IS NOT NULL
-                """)
-                fallback = cur.rowcount
-                if fallback:
-                    logger.info(f"[V007.51] {table_name}: fallback {fallback} rows to created_at")
-        else:
-            # v_audit_all 不存在，fallback 从 audit_logs (热表) 回填
-            logger.warning("[V007.51] v_audit_all not found, backfilling from audit_logs (hot table only)")
-            for table_name, object_type in target_tables:
-                cur.execute(f"""
-                    UPDATE {table_name}
-                    SET updated_at = (
-                        SELECT MAX(al.created_at)
-                        FROM audit_logs al
-                        WHERE al.object_type = ?
-                          AND al.object_id = {table_name}.id
-                          AND al.action = 'UPDATE'
-                    )
-                    WHERE updated_at IS NULL
-                """, (object_type,))
-                updated = cur.rowcount
-                logger.info(f"[V007.51] {table_name}: backfilled {updated} rows from audit_logs")
-
-                cur.execute(f"""
-                    UPDATE {table_name}
-                    SET updated_at = created_at
-                    WHERE updated_at IS NULL AND created_at IS NOT NULL
-                """)
-
-        conn.commit()
-        logger.info("[V007.51] Migration completed successfully")
-        return True
-
-    except Exception as e:
-        logger.error(f"[V007.51] Migration failed: {e}")
-        conn.rollback()
-        return False
+        conn.execute("PRAGMA busy_timeout = 30000")
+        conn.execute("PRAGMA journal_mode = DELETE")  # 安全模式，避免 WAL 并发问题
+        return migrate_conn(conn, target_tables)
     finally:
         conn.close()
 
@@ -297,7 +308,8 @@ def batch_refresh_materialized_updated_at(conn, updates: list) -> None:
                     max_created = row[1]
                     if max_created:
                         conn.execute(
-                            f"UPDATE {table_name} SET updated_at = ? WHERE id = ?",
+                            f"UPDATE {table_name} SET updated_at = ? "
+                            f"WHERE CAST(id AS TEXT) = ?",
                             (max_created, oid),
                         )
             except Exception as e:

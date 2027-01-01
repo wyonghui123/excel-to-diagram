@@ -26,6 +26,8 @@ from meta.core.type_dictionary_tenant import (
     normalize_tenant_references,
     promote_platform_templates,
 )
+from meta.tests.shared.mocks import MemDataSource
+from meta.tests.test_db_support import new_compat_conn
 
 pytestmark = pytest.mark.unit
 
@@ -34,14 +36,19 @@ _SCHEMA_DIR = _META_DIR / "schemas"
 _MIGRATION = _META_DIR / "migrations" / "v620__type_definitions_tenant.py"
 
 
+@pytest.fixture(autouse=True)
+def _relax_tenant_guard(monkeypatch):
+    monkeypatch.setenv('TENANT_GUARD_STRICT', '0')
+    monkeypatch.delenv('TENANT_REQUIRE_CONTEXT', raising=False)
+
+
 def _yaml(name: str) -> dict:
     return yaml.safe_load((_SCHEMA_DIR / name).read_text(encoding="utf-8"))
 
 
 @pytest.fixture
 def full_db(tmp_path):
-    """按当前 YAML 建 type_definitions / number_sequences 的独立 SQLite 库。"""
-    from meta.core.datasource import _clear_data_source_cache_for_testing, get_data_source
+    """按当前 YAML 建 type_definitions / number_sequences 的独立兼容后端库。"""
     from meta.core.schema_generator import sync_schema_from_meta
     from meta.core.yaml_loader import load_yaml_file, parse_aspects_yaml
 
@@ -51,10 +58,11 @@ def full_db(tmp_path):
         for name in ("number_sequence.yaml", "type_definition.yaml")
     ]
     assert all(objs)
-    ds = get_data_source("sqlite", database=str(tmp_path / "cd2.db"))
+    conn = new_compat_conn("cd2.db", tmp_path=tmp_path)
+    ds = MemDataSource(conn)
     sync_schema_from_meta(ds, objs)
     yield ds
-    _clear_data_source_cache_for_testing()
+    conn.close()
 
 
 def _exec(ds, sql, params=()):
@@ -99,10 +107,6 @@ class TestSchemaTenantFace:
             assert tenancy.is_tenant_scoped(table), table
 
     def test_generated_ddl_has_tenant_keys(self, tmp_path):
-        from meta.core.datasource import (
-            _clear_data_source_cache_for_testing, get_data_source,
-        )
-        gen = tmp_path / "type.db"
         # 用同一 YAML 生成 DDL 并断言索引
         from meta.core.schema_generator import sync_schema_from_meta
         from meta.core.yaml_loader import load_yaml_file, parse_aspects_yaml
@@ -110,7 +114,8 @@ class TestSchemaTenantFace:
         objs = [load_yaml_file(str(_SCHEMA_DIR / n), aspects_defs=aspects)
                 for n in ("number_sequence.yaml", "type_definition.yaml",
                           "document_type.yaml", "line_type.yaml")]
-        ds = get_data_source("sqlite", database=str(gen))
+        conn = new_compat_conn("type.db", tmp_path=tmp_path)
+        ds = MemDataSource(conn)
         try:
             sync_schema_from_meta(ds, objs)
             cols = [r["name"] for r in _rows(ds, "PRAGMA table_info(type_definitions)")]
@@ -123,7 +128,7 @@ class TestSchemaTenantFace:
                 "idx_type_definition_scope_code"]
             assert "(tenant_id, scope_bo, level, document_role)" in indexes[
                 "uq_type_default_role"]
-            assert "WHERE is_default = 1" in indexes["uq_type_default_role"]
+            assert "is_default = 1" in indexes["uq_type_default_role"]
             assert "idx_type_definitions_tenant" in indexes
             # 视图暴露 tenant_id
             for view_name in ("document_types", "line_types"):
@@ -131,7 +136,7 @@ class TestSchemaTenantFace:
                     ds, "PRAGMA table_info(%s)" % view_name)]
                 assert "tenant_id" in view_cols
         finally:
-            _clear_data_source_cache_for_testing()
+            conn.close()
 
 
 # ─────────────────────────────────────────────────────────────────────────────
@@ -255,43 +260,42 @@ CREATE UNIQUE INDEX uq_type_default_role
 
 class TestMigrationV620:
     def test_migrate_backfill_and_idempotent(self, tmp_path):
-        db_path = tmp_path / "old.db"
-        conn = sqlite3.connect(str(db_path))
-        conn.executescript(_OLD_DDL)
-        conn.execute("INSERT INTO number_sequences (id, code, tenant_id) VALUES (1, 'SO', 1)")
-        conn.execute("INSERT INTO type_definitions (id, code, scope_bo, level, "
-                     "line_category, status) VALUES (10, 'STD', 'sales_order', 'line', "
-                     "'material', 'active')")
-        conn.execute("INSERT INTO type_definitions (id, code, scope_bo, level, "
-                     "document_category, document_role, is_default, default_type_id, "
-                     "number_sequence_id, status) VALUES (11, 'TA', 'sales_order', 'header', "
-                     "'standard', 'invoice', 1, 10, 1, 'active')")
-        conn.commit()
-        conn.close()
-
-        module = _load_migration()
-        assert module.migrate(db_path) is True
-        assert module.migrate(db_path) is True
-        assert module.verify(db_path) is True
-
-        conn = sqlite3.connect(str(db_path))
+        conn = new_compat_conn("old.db", tmp_path=tmp_path)
         try:
+            conn.executescript(_OLD_DDL)
+            conn.execute("INSERT INTO number_sequences (id, code, tenant_id) VALUES (1, 'SO', 1)")
+            conn.execute("INSERT INTO type_definitions (id, code, scope_bo, level, "
+                         "line_category, status) VALUES (10, 'STD', 'sales_order', 'line', "
+                         "'material', 'active')")
+            conn.execute("INSERT INTO type_definitions (id, code, scope_bo, level, "
+                         "document_category, document_role, is_default, default_type_id, "
+                         "number_sequence_id, status) VALUES (11, 'TA', 'sales_order', 'header', "
+                         "'standard', 'invoice', 1, 10, 1, 'active')")
+            conn.commit()
+
+            module = _load_migration()
+            assert module.migrate_conn(conn) is True
+            assert module.migrate_conn(conn) is True
+            assert module.verify_conn(conn) is True
+
             cols = [r[1] for r in conn.execute("PRAGMA table_info(type_definitions)")]
             assert "tenant_id" in cols and "uid" in cols
             row = conn.execute(
                 "SELECT tenant_id, default_type_id, number_sequence_id "
                 "FROM type_definitions WHERE id = 11").fetchone()
-            assert row == (1, 10, 1)
+            assert tuple(row) == (1, 10, 1)
             # 同租户唯一：跨租户可同码，同租户内冲突
             conn.execute(
                 "INSERT INTO type_definitions (tenant_id, code, name, scope_bo, level, "
                 "document_category, status) VALUES (2, 'TA', '租户2订单', 'sales_order', "
                 "'header', 'standard', 'active')")
+            conn.commit()
             with pytest.raises(sqlite3.IntegrityError):
                 conn.execute(
                     "INSERT INTO type_definitions (tenant_id, code, name, scope_bo, level, "
                     "document_category, status) VALUES (1, 'TA', '重复', 'sales_order', "
                     "'header', 'standard', 'active')")
+            conn.rollback()
             # 跨租户引用归一：tenant 2 的 default_type_id 指向同租户同编码行
             conn.execute(
                 "INSERT INTO type_definitions (tenant_id, code, name, scope_bo, level, "
@@ -363,24 +367,3 @@ class TestGuardAndResolverTenant:
             assert res2["line_type_id"] == 3
             assert res2["source"] == "default"
             assert resolver.resolve(1)["source"] == "missing"
-
-
-# --- P2 PG 兼容（批 72）: 会话级种子克隆 PG 数据源 + 默认租户上下文 ---
-import pytest as _p2_pytest
-
-
-@_p2_pytest.fixture(scope='session', autouse=True)
-def _p2_bind_pg_seed_session(request, tmp_path_factory):
-    from meta.core import db_backends as _p2_db
-    if _p2_db.resolve_test_backend() != _p2_db.BACKEND_PG:
-        yield
-        return
-    from meta.tests import test_db_support as _p2_tds
-    seed = request.getfixturevalue('platform_migrated_seed')
-    _p2_tds.bind_session_env(seed, tmp_path_factory.mktemp('seed'))
-    from meta.core.tenant_context import tenant_scope
-    try:
-        with tenant_scope(1):
-            yield
-    finally:
-        _p2_tds.release_session_env()
