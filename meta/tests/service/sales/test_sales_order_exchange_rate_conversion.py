@@ -14,14 +14,14 @@
 前半段用假数据源 + 桩服务验证接线；后半段用临时 SQLite 真跑定价确定服务。
 """
 
+# ALLOW_SQLITE_SYNTAX: 假数据源桩需响应租户列探针的 PRAGMA table_info；真实库走 new_compat_conn 双后端翻译
 from pathlib import Path
-import sqlite3
 
 import pytest
 
 pytestmark = pytest.mark.unit
 
-from meta.core.sql_adapters import SQLiteAdapter
+from meta.tests import test_db_support as _tds
 from meta.services.pricing_determination_service import (
     REASON_CURRENCY_MISMATCH,
     PricingDeterminationService,
@@ -40,6 +40,16 @@ CNY_ID, USD_ID = 8, 9
 # ─────────────────────────────────────────────────────────────────────────────
 # 假数据源：只覆盖接线层用到的 SQL 形态
 # ─────────────────────────────────────────────────────────────────────────────
+
+class _ProbeCursor:
+    """租户列探针（PRAGMA table_info）返回的最小游标。"""
+
+    def __init__(self, rows):
+        self._rows = rows
+
+    def fetchall(self):
+        return list(self._rows)
+
 
 class _FakeDS:
     def __init__(self, orders=None, lines=None, rates=None):
@@ -69,15 +79,21 @@ class _FakeDS:
                     return [{'id': cid}]
             return []
         if 'FROM currency_rates' in sql:
-            src, dst, on_date = p[0], p[1], p[2]
+            src, dst, rate_type, on_date = p[0], p[1], p[2], p[3]
             rows = [r for r in self.rates
                     if r['currency_id'] == src and r['to_currency_id'] == dst
+                    and r.get('rate_type', 'spot') == rate_type
                     and r['valid_from'] <= on_date]
             rows.sort(key=lambda r: (r['valid_from'], r.get('id', 0)), reverse=True)
             return rows[:1]
         raise AssertionError('unexpected sql: %s' % sql)
 
     def execute(self, sql, params=None):
+        if sql.strip().upper().startswith('PRAGMA TABLE_INFO'):
+            return _ProbeCursor([
+                (0, 'id', 'INTEGER', 0, None, 0),
+                (1, 'tenant_id', 'INTEGER', 0, None, 0),
+            ])
         if not sql.strip().upper().startswith('UPDATE'):
             return
         head, where = sql.split(' WHERE ', 1)
@@ -85,6 +101,8 @@ class _FakeDS:
         sets = head.split(' SET ', 1)[1]
         cols = [seg.strip().split(' = ')[0] for seg in sets.split(',') if '?' in seg]
         values = list(params or [])
+        if 'tenant_id' in where:
+            values.pop()
         target = values.pop()
         store = self.orders if table == 'sales_orders' else self.lines
         row = store.get(target)
@@ -239,26 +257,22 @@ class TestFreezeRateOnPricing:
 # ─────────────────────────────────────────────────────────────────────────────
 
 @pytest.fixture
-def db_path(tmp_path: Path) -> Path:
-    path = tmp_path / 'pricing.db'
-    conn = sqlite3.connect(str(path))
-    try:
-        create_pricing_tables(conn)
-    finally:
-        conn.close()
-    seed_row(path, 'calc_procedures', id=1, code='PRICE_STD', name='标准销售定价过程')
-    seed_row(path, 'lookup_sequences', id=1, code='LK_ITEM_STD', name='物料标准查找序列')
-    seed_rate_table(path, code='PL_STD', name='标准价目表', currency='CNY')
-    seed_rule(path, code='PD_STD', rate_table_id=1)
-    return path
+def ds(tmp_path: Path):
+    conn = _tds.new_compat_conn('pricing.db', tmp_path=tmp_path)
+    create_pricing_tables(conn)
+    seed_row(conn, 'calc_procedures', id=1, code='PRICE_STD', name='标准销售定价过程')
+    seed_row(conn, 'lookup_sequences', id=1, code='LK_ITEM_STD', name='物料标准查找序列')
+    seed_rate_table(conn, code='PL_STD', name='标准价目表', currency='CNY')
+    seed_rule(conn, code='PD_STD', rate_table_id=1)
+    yield conn
+    conn.close()
 
 
-@pytest.fixture
-def ds(db_path: Path):
-    adapter = SQLiteAdapter()
-    assert adapter.connect(path=str(db_path))
-    yield adapter
-    adapter.disconnect()
+@pytest.fixture(autouse=True)
+def _p2_tenant_ctx():
+    from meta.core.tenant_context import tenant_scope
+    with tenant_scope(1):
+        yield
 
 
 class _StubPricing:
@@ -333,24 +347,3 @@ class TestDetermineLineConversion:
         assert out['trace']['exchange_rate'] is None
         assert 'currency_converted' not in out['trace']
         assert 'table_amount' not in out['trace']
-
-
-# --- P2 PG 兼容（批 72）: 会话级种子克隆 PG 数据源 + 默认租户上下文 ---
-import pytest as _p2_pytest
-
-
-@_p2_pytest.fixture(scope='session', autouse=True)
-def _p2_bind_pg_seed_session(request, tmp_path_factory):
-    from meta.core import db_backends as _p2_db
-    if _p2_db.resolve_test_backend() != _p2_db.BACKEND_PG:
-        yield
-        return
-    from meta.tests import test_db_support as _p2_tds
-    seed = request.getfixturevalue('platform_migrated_seed')
-    _p2_tds.bind_session_env(seed, tmp_path_factory.mktemp('seed'))
-    from meta.core.tenant_context import tenant_scope
-    try:
-        with tenant_scope(1):
-            yield
-    finally:
-        _p2_tds.release_session_env()

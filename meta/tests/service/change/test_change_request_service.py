@@ -1,4 +1,5 @@
 # -*- coding: utf-8 -*-
+# ALLOW_SQLITE_SYNTAX: 夹具 DDL 含 AUTOINCREMENT，由 new_compat_conn 在 PG 后端翻译为 IDENTITY（双后端已验）
 """test_change_request_service.py
 
 M3 T6：变更申请提交钩子 + 状态迁移单测（FR-007 / FR-008 / FR-010 / FR-011）
@@ -18,7 +19,7 @@ M3 T6：变更申请提交钩子 + 状态迁移单测（FR-007 / FR-008 / FR-010
   C9 cancelled 合法边写 fail_reason（显式 / 默认两种）；draft → cancelled 非法
 
 设计取舍：
-  - 临时 SQLite（SQLiteAdapter）+ register_table_name，绝不动 meta/architecture.db；
+  - 临时兼容连接（new_compat_conn，SQLite/PG 双后端）+ register_table_name，绝不动 meta/architecture.db；
   - monkeypatch meta.core.models.registry 为 stub，阻断真实元模型扫描；
   - 显式 ensure_task_tables(ds)：change_request_service._ensure_tables 的
     _TABLES_READY 是模块级缓存，跨用例复用会跳过建表，这里自带建表避免顺序依赖。
@@ -39,7 +40,6 @@ from meta.core.models import (
     MetaRevisionPolicy,
     RevisionFieldPolicy,
 )
-from meta.core.sql_adapters import SQLiteAdapter
 from meta.core.table_name_validator import register_table_name
 from meta.services.change_request_service import (
     CRL_TABLE,
@@ -154,40 +154,25 @@ def _prepare_change_request_schema(data_source):
     ensure_task_tables(data_source)
 
 
-@pytest.fixture(scope="module")
-def _change_request_db_template(tmp_path_factory):
-    path = tmp_path_factory.mktemp("change_request_tpl") / 'template.db'
-    data_source = SQLiteAdapter()
-    data_source.connect(path=str(path))
-    try:
-        _prepare_change_request_schema(data_source)
-    finally:
-        data_source.disconnect()
-    return path
-
-
 @pytest.fixture
-def ds(tmp_path, _change_request_db_template):
-    import sqlite3
-
-    dest = tmp_path / 'm3_service.db'
-    src = sqlite3.connect(str(_change_request_db_template))
-    try:
-        dst = sqlite3.connect(str(dest))
-        try:
-            src.backup(dst)
-        finally:
-            dst.close()
-    finally:
-        src.close()
+def ds(tmp_path, monkeypatch):
+    from meta.tests import test_db_support as _tds
+    monkeypatch.setenv('INSTANCE_CODE', 'SZ01')
+    data_source = _tds.new_compat_conn('m3_service.db', tmp_path=tmp_path)
+    _prepare_change_request_schema(data_source)
 
     for name in list(DDL) + ['tasks']:
         register_table_name(name)
 
-    data_source = SQLiteAdapter()
-    data_source.connect(path=str(dest))
     yield data_source
-    data_source.disconnect()
+    data_source.close()
+
+
+@pytest.fixture(autouse=True)
+def _p2_tenant_ctx():
+    from meta.core.tenant_context import tenant_scope
+    with tenant_scope(1):
+        yield
 
 
 @pytest.fixture(autouse=True)
@@ -309,13 +294,19 @@ class TestSubmitCreatesApprovalTask:
         assert task['created_by'] == 'u-sub'
         assert task['title'] == '变更申请审批 #%s' % cr_id
 
-        config = json.loads(task['executor_config'])
+        raw_config = task['executor_config']
+        config = (json.loads(raw_config)
+                  if isinstance(raw_config, (str, bytes, bytearray))
+                  else raw_config)
         assert config['decision_actions'] == {
             'approve': 'change_request.approve',
             'reject': 'change_request.reject',
         }
 
-        inputs = json.loads(task['inputs'])
+        raw_inputs = task['inputs']
+        inputs = (json.loads(raw_inputs)
+                  if isinstance(raw_inputs, (str, bytes, bytearray))
+                  else raw_inputs)
         assert set(inputs) == {
             'change_request_id', 'target_object_type',
             'target_object_id', 'target_revision_no',

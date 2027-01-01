@@ -201,34 +201,38 @@ def migrate(db_path: Path, skip_backup: bool = False) -> bool:
         conn.close()
 
 
+def verify_conn(conn) -> bool:
+    ok = True
+    if not _table_exists(conn, TABLE):
+        print('[v446 verify] FAIL: 缺表 {0}'.format(TABLE))
+        return False
+    columns = set(_columns(conn, TABLE))
+    for column in ('rule_key', 'contract_type_id', 'when_json',
+                   'required_clause_codes_json', 'priority', 'enabled',
+                   'status', 'version', 'effective_from', 'effective_to',
+                   'tenant_id'):
+        if column not in columns:
+            print('[v446 verify] FAIL: {0} 缺列 {1}'.format(TABLE, column))
+            ok = False
+    for index in ('uq_contract_clause_rule_active',
+                  'idx_contract_clause_rule_lookup',
+                  'idx_contract_clause_rules_tenant'):
+        if not conn.execute(
+                "SELECT 1 FROM sqlite_master WHERE type='index' AND name=?",
+                (index,)).fetchone():
+            print('[v446 verify] FAIL: 缺索引 {0}'.format(index))
+            ok = False
+    if ok:
+        print('[v446 verify] OK')
+    return ok
+
+
 def verify(db_path: Path) -> bool:
     if not db_path.exists():
         print('[v446 verify] FAIL: DB 不存在')
         return False
     conn = sqlite3.connect(str(db_path), timeout=10)
     try:
-        ok = True
-        if not _table_exists(conn, TABLE):
-            print('[v446 verify] FAIL: 缺表 {0}'.format(TABLE))
-            return False
-        columns = set(_columns(conn, TABLE))
-        for column in ('rule_key', 'contract_type_id', 'when_json',
-                       'required_clause_codes_json', 'priority', 'enabled',
-                       'status', 'version', 'effective_from', 'effective_to',
-                       'tenant_id'):
-            if column not in columns:
-                print('[v446 verify] FAIL: {0} 缺列 {1}'.format(TABLE, column))
-                ok = False
-        for index in ('uq_contract_clause_rule_active',
-                      'idx_contract_clause_rule_lookup',
-                      'idx_contract_clause_rules_tenant'):
-            if not conn.execute(
-                    "SELECT 1 FROM sqlite_master WHERE type='index' AND name=?",
-                    (index,)).fetchone():
-                print('[v446 verify] FAIL: 缺索引 {0}'.format(index))
-                ok = False
-        if ok:
-            print('[v446 verify] OK')
-        return ok
+        return verify_conn(conn)
     finally:
         conn.close()

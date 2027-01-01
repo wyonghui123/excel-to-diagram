@@ -83,6 +83,15 @@ CREATE TABLE party_relations (
     tenant_id INTEGER NOT NULL DEFAULT 1,
     group_id INTEGER
 );
+CREATE TABLE currency_rates (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    tenant_id INTEGER NOT NULL DEFAULT 1,
+    currency_id INTEGER,
+    to_currency_id INTEGER,
+    rate_type TEXT,
+    valid_from TEXT,
+    rate REAL
+);
 """
 
 RULE_DEFAULTS = {

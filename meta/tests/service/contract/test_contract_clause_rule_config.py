@@ -9,8 +9,9 @@
   5. 草稿 → 发布 → 同键新版本发布后旧版置 inactive；
   6. 种子导入幂等：重复导入不重复插入。
 
-同库隔离：仅使用 tmp_path 临时 SQLite，不读写主库。
+同库隔离：仅使用 tmp_path 临时兼容连接（SQLite/PG 双后端），不读写主库。
 
+ALLOW_SQLITE_SYNTAX: 夹具/迁移 DDL 与 PRAGMA/sqlite_master 查询由 new_compat_conn 在 PG 后端翻译（双后端已验）
 ALLOW_RAW_SQL: 本文件在临时库上执行迁移 DDL 与断言查询，不触达主库，
 故对 raw-SQL 守卫做文件级声明放行。
 """
@@ -27,7 +28,7 @@ _PROJECT_ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.dirname(
     os.path.abspath(__file__))))))
 sys.path.insert(0, _PROJECT_ROOT)
 
-from meta.core.datasource import get_data_source  # noqa: E402
+from meta.tests import test_db_support as _tds  # noqa: E402
 from meta.services.rule_config_publish_service import (  # noqa: E402
     RuleConfigError,
     RuleConfigPublishService,
@@ -59,13 +60,11 @@ def _load_migration():
 def _prepare_db(tmp_path):
     """空库 → 迁移 → 最小合同类型表（供引用校验）。"""
     v446 = _load_migration()
-    db_path = tmp_path / 'contract_clause.db'
-    sqlite3.connect(str(db_path)).close()
-    assert v446.migrate(db_path) is True
-    assert v446.migrate(db_path) is True  # 幂等
-    assert v446.verify(db_path) is True
+    conn = _tds.new_compat_conn('contract_clause.db', tmp_path=tmp_path)
+    assert v446.migrate_conn(conn) is True
+    assert v446.migrate_conn(conn) is True  # 幂等
+    assert v446.verify_conn(conn) is True
 
-    conn = sqlite3.connect(str(db_path))
     conn.executescript(
         "CREATE TABLE contract_types ("
         " id INTEGER PRIMARY KEY AUTOINCREMENT,"
@@ -77,15 +76,20 @@ def _prepare_db(tmp_path):
         " VALUES (1, 'sales', '销售合同', 'active');"
     )
     conn.commit()
-    conn.close()
-    return v446, db_path
+    return v446, conn
 
 
-def _service(db_path, monkeypatch):
-    ds = get_data_source('sqlite', database=str(db_path))
-    service = RuleConfigPublishService(data_source=ds)
+def _service(conn, monkeypatch):
+    service = RuleConfigPublishService(data_source=conn)
     monkeypatch.setattr(service, '_invalidate', lambda: None)
-    return service, ds
+    return service, conn
+
+
+@pytest.fixture(autouse=True)
+def _p2_tenant_ctx():
+    from meta.core.tenant_context import tenant_scope
+    with tenant_scope(1):
+        yield
 
 
 def _rows(ds, sql, params=()):
@@ -93,8 +97,7 @@ def _rows(ds, sql, params=()):
 
 
 def test_migration_creates_table_and_indexes(tmp_path):
-    _v446, db_path = _prepare_db(tmp_path)
-    conn = sqlite3.connect(str(db_path))
+    _v446, conn = _prepare_db(tmp_path)
     try:
         columns = {row[1] for row in conn.execute(
             'PRAGMA table_info(contract_clause_rules)').fetchall()}
@@ -111,8 +114,7 @@ def test_migration_creates_table_and_indexes(tmp_path):
 
 
 def test_partial_unique_and_tenant_isolation(tmp_path):
-    _v446, db_path = _prepare_db(tmp_path)
-    conn = sqlite3.connect(str(db_path))
+    _v446, conn = _prepare_db(tmp_path)
     insert = (
         "INSERT INTO contract_clause_rules "
         "(tenant_id, rule_key, when_json, required_clause_codes_json, status) "
@@ -150,8 +152,8 @@ def test_partial_unique_and_tenant_isolation(tmp_path):
     ({'priority': 100000}, 'priority 必须在'),
 ])
 def test_validate_rejects_bad_rule(tmp_path, monkeypatch, patch, expected):
-    _v446, db_path = _prepare_db(tmp_path)
-    service, _ds = _service(db_path, monkeypatch)
+    _v446, conn = _prepare_db(tmp_path)
+    service, _ds = _service(conn, monkeypatch)
     payload = dict(VALID_RULE, **patch)
     with pytest.raises(RuleConfigError) as exc:
         service.save_draft('contract_clause_rule', payload)
@@ -159,8 +161,8 @@ def test_validate_rejects_bad_rule(tmp_path, monkeypatch, patch, expected):
 
 
 def test_draft_publish_supersede(tmp_path, monkeypatch):
-    _v446, db_path = _prepare_db(tmp_path)
-    service, ds = _service(db_path, monkeypatch)
+    _v446, conn = _prepare_db(tmp_path)
+    service, ds = _service(conn, monkeypatch)
 
     draft = service.save_draft('contract_clause_rule', VALID_RULE)
     assert draft['status'] == 'draft'
@@ -184,7 +186,7 @@ def test_draft_publish_supersede(tmp_path, monkeypatch):
 
 
 def test_seed_import_is_idempotent(tmp_path, monkeypatch):
-    v446, db_path = _prepare_db(tmp_path)
+    v446, conn = _prepare_db(tmp_path)
     seed = tmp_path / 'clause_triggers.yaml'
     seed.write_text(
         'version: 7\n'
@@ -195,7 +197,6 @@ def test_seed_import_is_idempotent(tmp_path, monkeypatch):
         encoding='utf-8')
     monkeypatch.setattr(v446, 'SEED_PATH', seed)
 
-    conn = sqlite3.connect(str(db_path))
     try:
         v446._do_seed(conn)
         conn.commit()

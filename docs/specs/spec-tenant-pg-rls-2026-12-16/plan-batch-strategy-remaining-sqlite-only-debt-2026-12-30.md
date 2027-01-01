@@ -592,3 +592,29 @@
   - `test_omni_task_kind_extension.py`：`v590.migrate_conn` 走 `PRAGMA legacy_alter_table` 表重建并断言 `sqlite_master.sql` 文本
   - `test_asset_lifecycle_service.py` / `test_change_request_service.py`：模块级模板库 + `SQLiteAdapter` 文件模板夹具，需先拆生产服务对 SQLite 文件路径的依赖
   - `test_f1_party_view_facets.py` / `test_freight_order_p2b.py` / `test_mto_fulfillment_entrypoints_p2f.py` / `test_platform_common_app_build.py`：`_snapshot_db(platform_migrated_seed, sqlite)` 复制 SQLite 种子快照夹具
+
+## 24. 批 198 验收证据（2027-01-01，3 文件 / 9 条）
+
+- 登记口径：`pg_debt.py stats` → `SQLITE_ONLY_TESTS total: 548 / files: 178 / whole_file_entries: 95`（较批 197 的 557 / 181 / 97，回收 9 条、3 文件；`pg_debt.py dedupe` + `gen_backend_manifests.py --write`）
+- 覆盖文件（3 测试文件；2 个整文件条目 + 1 文件 4 条用例级条目，实际测试 33 个）：
+  - `meta/migrations/v446__contract_clause_rules.py`：从 `verify(db_path)` 抽出 `verify_conn(conn) -> bool`，`verify` 改为打开连接后调用 `verify_conn`
+  - `meta/tests/service/contract/test_contract_clause_rule_config.py`（整文件）：夹具从 `get_data_source('sqlite')` 改 `new_compat_conn('contract_clause.db', tmp_path=tmp_path)` + `v446.migrate_conn` ×2 + `v446.verify_conn`；补 `_p2_tenant_ctx` autouse（`tenant_scope(1)`）；头加 `ALLOW_SQLITE_SYNTAX` / `ALLOW_RAW_SQL`
+  - `meta/tests/service/change/test_change_request_service.py`（整文件，从批 197 否决名单转可回收）：删模块级 SQLite 文件模板 `_change_request_db_template` 与 `SQLiteAdapter`，`ds` fixture 改 `new_compat_conn('m3_service.db', tmp_path=tmp_path)` + `_prepare_change_request_schema(data_source)`；补 `monkeypatch.setenv('INSTANCE_CODE', 'SZ01')`（基线 SQLite 也缺该 env，2 例 `UidError` 为预先存在的环境依赖）与 `_p2_tenant_ctx`；`test_c5_task_row_contract` 的 JSON 列断言兼容 PG 返回 dict 与 SQLite 返回 str
+  - `meta/tests/service/sales/test_sales_order_exchange_rate_conversion.py`（4 条用例级，整文件转双后端）：`ds` fixture 改 `new_compat_conn('pricing.db', tmp_path=tmp_path)` + `create_pricing_tables(conn)` / seed helpers 传 conn；补 `_p2_tenant_ctx` autouse；移除慢速 `_p2_bind_pg_seed_session`；`_FakeDS` 桩补 PRAGMA `table_info` 探针游标（含 `tenant_id` 列）与租户谓词参数解析；`resolve_rate_detail` 汇率查询参数改为按 `rate_type` 匹配
+  - `meta/tests/factories/_pricing_w1_helpers.py`：`PRICING_DDL` 新增 `currency_rates`（含 `tenant_id` 列），与生产表结构对齐（此前缺失该表在 PG 严格租户守卫下直接 `TenantScopeMisuseError`）
+  - sales 测试头加 `ALLOW_SQLITE_SYNTAX: 假数据源桩需响应租户列探针的 PRAGMA table_info；真实库走 new_compat_conn 双后端翻译`
+- 双后端验证：
+  - SQLite：3 文件 **33 passed / 0 failed**
+  - PG：3 文件 **33 passed / 0 failed**（`P2_SESSION_SEED=0`）
+- lint：`--changed HEAD --fail-on medium --sqlite-patterns` → `high=0 medium=0 low=4`
+- 新踩坑（批 198）：
+  - PG 下兼容连接 `dialect` 正常返回 `postgresql`；纯假数据源（无 `dialect`、`execute` 返回 None）会落到 SQLite PRAGMA 分支并触发 `TenantScopeProbeError`（`'NoneType' object has no attribute 'fetchall'`）——桩数据源要么提供探针游标，要么按先例放宽本文件租户 guard
+  - PG 适配器把 JSON/TEXT 列返回为原生 dict，SQLite 返回 str；JSON 列断言需兼容 `isinstance(raw, (str, bytes, bytearray))`
+  - PG 严格租户守卫下，服务若查询建表 DDL 缺 `tenant_id` 列的业务表（如 `currency_rates`）会直接 `TenantScopeMisuseError`，夹具最小 DDL 必须与生产 schema 的租户列对齐（或按生产 `has_tenant_column` 口径降级，不能只靠 SQLite 兼容模式跳过）
+  - 子代理/Shell 调用 `test_entry.py` 必须显式带 `cwd`（worktree 根），否则默认 cwd 会找不到 `scripts/test_entry.py`
+- 本轮否决（保留 SQLite-only，不改或改动已回滚）：
+  - `test_production_version_schema.py`（4 条）：走 `v188__routing_p4a.migrate/verify/rollback(db_path)`，模块无 `*_conn` 变体（需抽取 `migrate_conn/verify_conn/rollback_conn`，留待迁移专项批）
+  - `test_quality_gate_seed.py` / `test_governance_ops_inspect.py` / `test_gate_readiness.py`：生产工具 `run_seed(db_path)` / CLI 以 SQLite 路径为契约
+  - `test_enrichment_and_search.py` / `test_item_location_alignment.py` / `test_doc_flow_s9_b1_b3.py` / `test_expense_ex08_verification_governance.py` / `test_integration_route_delivery.py`（v283）/ `test_sourcing_permission_retirement.py`（v343）：生产 SQLite 路径 / SQLite EXPLAIN/PRAGMA 语义 / 文件级迁移
+  - `test_masterdata_wms_followup.py` / `test_tm_masterdata_followup.py`：大规模手写 sqlite :memory: + PRAGMA/sqlite_master（TM 文件 2400+ 行、43 连接点）
+  - `test_tenant_cross_tenant_boundary.py`：规模大（B125 类）
