@@ -60,12 +60,32 @@ def _verify_conn(conn) -> bool:
     if not row:
         print("[v680 verify] FAIL: 缺视图 %s" % VIEW)
         return False
-    sql = str(row[0] or "")
-    if ("WHEN NOT (" not in sql or "COALESCE(edge_kind,'normal') IN" not in sql
-            or "'reversal'" not in sql or "ABS(quantity)" not in sql):
+    sql = str(row[0] or "").lower().replace("(", " ").replace(")", " ")
+    norm = " ".join(sql.split())
+    if ("not" not in norm or "coalesce edge_kind" not in norm
+            or "'reversal'" not in norm or "abs quantity" not in norm):
         print("[v680 verify] FAIL: 视图未排除非数量事实边")
         return False
     print("[v680 verify] PASS")
+    return True
+
+
+def migrate_conn(conn) -> bool:
+    """在已打开连接上重建消耗视图（双后端 / 测试复用，本函数负责提交）。"""
+    _apply(conn)
+    conn.commit()
+    print("[v680] 完成: 消耗视图已排除非数量事实边")
+    return True
+
+
+def verify_conn(conn) -> bool:
+    return _verify_conn(conn)
+
+
+def rollback_conn(conn) -> bool:
+    conn.execute("DROP VIEW IF EXISTS %s" % VIEW)
+    conn.execute("CREATE VIEW %s AS %s" % (VIEW, _PREVIOUS_VIEW_SQL))
+    conn.commit()
     return True
 
 

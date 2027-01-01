@@ -78,14 +78,19 @@ def _do_upgrade(conn):
 
 # ------------------------------------------------------------------- migrate
 
+def migrate_conn(conn) -> bool:
+    """在已打开连接上加挂接列与索引（双后端 / 测试复用，本函数负责提交）。"""
+    print('[v439] 开始: 运营合同挂接战略合同')
+    _do_upgrade(conn)
+    conn.commit()
+    return True
+
+
 def migrate(db_path: Path, skip_backup: bool = False) -> bool:
     db_path = Path(db_path)
-    print('[v439] 开始: 运营合同挂接战略合同')
     conn = _connect(db_path)
     try:
-        _do_upgrade(conn)
-        conn.commit()
-        return True
+        return migrate_conn(conn)
     except Exception:
         conn.rollback()
         raise
@@ -95,21 +100,16 @@ def migrate(db_path: Path, skip_backup: bool = False) -> bool:
 
 # -------------------------------------------------------------------- verify
 
-def verify(db_path: Path) -> bool:
-    db_path = Path(db_path)
+def verify_conn(conn) -> bool:
     problems = []
-    conn = _connect(db_path)
-    try:
-        for table, column, index in COLUMNS:
-            if not _table_exists(conn, table):
-                problems.append('缺少表 %s' % table)
-                continue
-            if not _column_exists(conn, table, column):
-                problems.append('缺少列 %s.%s' % (table, column))
-            if not _index_exists(conn, index):
-                problems.append('缺少索引 %s' % index)
-    finally:
-        conn.close()
+    for table, column, index in COLUMNS:
+        if not _table_exists(conn, table):
+            problems.append('缺少表 %s' % table)
+            continue
+        if not _column_exists(conn, table, column):
+            problems.append('缺少列 %s.%s' % (table, column))
+        if not _index_exists(conn, index):
+            problems.append('缺少索引 %s' % index)
 
     if problems:
         for problem in problems:
@@ -119,27 +119,40 @@ def verify(db_path: Path) -> bool:
     return True
 
 
+def verify(db_path: Path) -> bool:
+    db_path = Path(db_path)
+    conn = _connect(db_path)
+    try:
+        return verify_conn(conn)
+    finally:
+        conn.close()
+
+
 # ------------------------------------------------------------------- downgrade
+
+def downgrade_conn(conn) -> bool:
+    print('[v439] 开始回滚: 删索引 / 挂接列')
+    for table, column, index in reversed(COLUMNS):
+        if _index_exists(conn, index):
+            conn.execute('DROP INDEX IF EXISTS %s' % index)
+            print('[v439] DROP: 索引 %s' % index)
+        if _table_exists(conn, table) and _column_exists(conn, table, column):
+            try:
+                conn.execute('ALTER TABLE %s DROP COLUMN %s'
+                             % (table, column))
+                print('[v439] DROP: 列 %s.%s' % (table, column))
+            except sqlite3.OperationalError:
+                print('[v439] WARN: SQLite 不支持 DROP COLUMN，保留空列 %s.%s'
+                      % (table, column))
+    conn.commit()
+    return True
+
 
 def downgrade(db_path: Path, skip_backup: bool = False) -> bool:
     db_path = Path(db_path)
-    print('[v439] 开始回滚: 删索引 / 挂接列')
     conn = _connect(db_path)
     try:
-        for table, column, index in reversed(COLUMNS):
-            if _index_exists(conn, index):
-                conn.execute('DROP INDEX IF EXISTS %s' % index)
-                print('[v439] DROP: 索引 %s' % index)
-            if _table_exists(conn, table) and _column_exists(conn, table, column):
-                try:
-                    conn.execute('ALTER TABLE %s DROP COLUMN %s'
-                                 % (table, column))
-                    print('[v439] DROP: 列 %s.%s' % (table, column))
-                except sqlite3.OperationalError:
-                    print('[v439] WARN: SQLite 不支持 DROP COLUMN，保留空列 %s.%s'
-                          % (table, column))
-        conn.commit()
-        return True
+        return downgrade_conn(conn)
     except Exception:
         conn.rollback()
         raise

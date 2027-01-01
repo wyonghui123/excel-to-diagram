@@ -379,6 +379,23 @@ def rollback(db_path) -> bool:
         conn.close()
 
 
+def migrate_conn(conn) -> bool:
+    """在已打开连接上执行校准权限种子（双后端 / 测试复用，本函数负责提交）。"""
+    _apply(conn)
+    conn.commit()
+    return True
+
+
+def rollback_conn(conn) -> bool:
+    _rollback_conn(conn)
+    conn.commit()
+    return True
+
+
+def verify_conn(conn) -> bool:
+    return _verify_conn(conn)
+
+
 def migrate_pg(data_source) -> bool:
     from meta.migrations._pg_migration_shim import PgMigrationConn
     conn = PgMigrationConn(data_source)

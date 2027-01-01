@@ -391,6 +391,27 @@ def migrate(db_path, skip_backup: bool = False) -> bool:
         conn.close()
 
 
+def migrate_conn(conn) -> bool:
+    """在已打开连接上执行数据对齐（双后端 / 测试复用，本函数负责提交）。"""
+    result = _apply(conn)
+    conn.commit()
+    print('[v632] 完成: 权限集对齐=%s 旧授权清理权限数=%s 菜单=3 议题编号回填=%s'
+          % (sorted(result['set_ids']), result['removed_old_grants'],
+             result['case_sequence_bound']))
+    return True
+
+
+def rollback_conn(conn) -> bool:
+    _rollback_conn(conn)
+    conn.commit()
+    print('[v632 rollback] 完成（保留 v632 前既有 quality_* 授权）')
+    return True
+
+
+def verify_conn(conn) -> bool:
+    return _verify_conn(conn)
+
+
 def _verify_conn(conn) -> bool:
     ok = True
     problems: List[str] = []

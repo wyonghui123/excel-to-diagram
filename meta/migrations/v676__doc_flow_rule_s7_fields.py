@@ -44,14 +44,9 @@ def _table_exists(conn) -> bool:
 
 
 def _existing_columns(conn) -> set:
-    existing = set()
-    for name, _ in COLUMNS:
-        try:
-            conn.execute('SELECT %s FROM %s LIMIT 1' % (name, TABLE))
-            existing.add(name)
-        except Exception:  # noqa: BLE001 - 列缺失
-            continue
-    return existing
+    from meta.migrations import _migration_schema as _ms
+    columns = set(_ms.table_columns(conn, TABLE))
+    return {name for name, _ in COLUMNS if name in columns}
 
 
 def _apply(conn) -> Dict[str, Any]:
@@ -77,6 +72,23 @@ def _verify_conn(conn) -> bool:
         print('[v676 verify] FAIL: 缺列 %s' % missing)
         return False
     print('[v676 verify] PASS')
+    return True
+
+
+def verify_conn(conn) -> bool:
+    """在已打开连接上校验列存在（双后端 / 测试复用）。"""
+    return _verify_conn(conn)
+
+
+def migrate_conn(conn) -> bool:
+    """在已打开连接上执行 additive 列扩展（事务由调用方提交）。"""
+    result = _apply(conn)
+    print('[v676] 完成: 新增列 %s' % (result['added'] or '无（已存在）'))
+    return True
+
+
+def rollback_conn(conn) -> bool:
+    """additive 列保留（旧版本忽略新列），无数据破坏。"""
     return True
 
 

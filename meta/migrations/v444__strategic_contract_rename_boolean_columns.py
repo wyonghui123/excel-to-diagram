@@ -85,15 +85,20 @@ def _do_rename(conn, table, source, target):
 
 # ------------------------------------------------------------------- migrate
 
+def migrate_conn(conn) -> bool:
+    """在已打开连接上重命名布尔列为 is_ 前缀（双后端 / 测试复用，本函数负责提交）。"""
+    print('[v444] 开始: 布尔列统一 is_ 前缀')
+    for table, old_column, new_column in COLUMNS:
+        _do_rename(conn, table, old_column, new_column)
+    conn.commit()
+    return True
+
+
 def migrate(db_path: Path, skip_backup: bool = False) -> bool:
     db_path = Path(db_path)
-    print('[v444] 开始: 布尔列统一 is_ 前缀')
     conn = _connect(db_path)
     try:
-        for table, old_column, new_column in COLUMNS:
-            _do_rename(conn, table, old_column, new_column)
-        conn.commit()
-        return True
+        return migrate_conn(conn)
     except Exception:
         conn.rollback()
         raise
@@ -103,21 +108,16 @@ def migrate(db_path: Path, skip_backup: bool = False) -> bool:
 
 # -------------------------------------------------------------------- verify
 
-def verify(db_path: Path) -> bool:
-    db_path = Path(db_path)
+def verify_conn(conn) -> bool:
     problems = []
-    conn = _connect(db_path)
-    try:
-        for table, old_column, new_column in COLUMNS:
-            if not _table_exists(conn, table):
-                problems.append('缺少表 %s' % table)
-                continue
-            if not _column_exists(conn, table, new_column):
-                problems.append('缺少新列 %s.%s' % (table, new_column))
-            if _column_exists(conn, table, old_column):
-                problems.append('旧列仍存在 %s.%s' % (table, old_column))
-    finally:
-        conn.close()
+    for table, old_column, new_column in COLUMNS:
+        if not _table_exists(conn, table):
+            problems.append('缺少表 %s' % table)
+            continue
+        if not _column_exists(conn, table, new_column):
+            problems.append('缺少新列 %s.%s' % (table, new_column))
+        if _column_exists(conn, table, old_column):
+            problems.append('旧列仍存在 %s.%s' % (table, old_column))
 
     if problems:
         for problem in problems:
@@ -127,17 +127,30 @@ def verify(db_path: Path) -> bool:
     return True
 
 
+def verify(db_path: Path) -> bool:
+    db_path = Path(db_path)
+    conn = _connect(db_path)
+    try:
+        return verify_conn(conn)
+    finally:
+        conn.close()
+
+
 # ------------------------------------------------------------------- downgrade
+
+def downgrade_conn(conn) -> bool:
+    print('[v444] 开始回滚: is_ 列名还原')
+    for table, old_column, new_column in reversed(COLUMNS):
+        _do_rename(conn, table, new_column, old_column)
+    conn.commit()
+    return True
+
 
 def downgrade(db_path: Path, skip_backup: bool = False) -> bool:
     db_path = Path(db_path)
-    print('[v444] 开始回滚: is_ 列名还原')
     conn = _connect(db_path)
     try:
-        for table, old_column, new_column in reversed(COLUMNS):
-            _do_rename(conn, table, new_column, old_column)
-        conn.commit()
-        return True
+        return downgrade_conn(conn)
     except Exception:
         conn.rollback()
         raise

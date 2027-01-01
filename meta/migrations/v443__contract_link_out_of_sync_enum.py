@@ -35,33 +35,38 @@ def _table_exists(conn, table):
         [table]).fetchone() is not None
 
 
+def migrate_conn(conn) -> bool:
+    """在已打开连接上补 out_of_sync 枚举值（双后端 / 测试复用，本函数负责提交）。"""
+    print('[v443] 开始: contract_sync_status 补 out_of_sync')
+    if not (_table_exists(conn, 'enum_types')
+            and _table_exists(conn, 'enum_values')):
+        print('[v443] SKIP: enum_types / enum_values 不存在')
+        return True
+
+    code, name, name_en = VALUE
+    if conn.execute(
+            'SELECT 1 FROM enum_values WHERE enum_type_id=? AND code=?',
+            (ENUM_TYPE_ID, code)).fetchone():
+        print('[v443] SKIP: %s.%s 已存在' % (ENUM_TYPE_ID, code))
+    else:
+        max_sort = conn.execute(
+            'SELECT COALESCE(MAX(sort_order), 0) FROM enum_values '
+            'WHERE enum_type_id=?', (ENUM_TYPE_ID,)).fetchone()[0]
+        conn.execute(
+            "INSERT INTO enum_values (enum_type_id, code, name, name_en, "
+            "sort_order, is_active, is_system, created_at) "
+            "VALUES (?, ?, ?, ?, ?, 1, 0, datetime('now'))",
+            (ENUM_TYPE_ID, code, name, name_en, int(max_sort or 0) + 1))
+        print('[v443] NEW: %s.%s' % (ENUM_TYPE_ID, code))
+    conn.commit()
+    return True
+
+
 def migrate(db_path: Path, skip_backup: bool = False) -> bool:
     db_path = Path(db_path)
-    print('[v443] 开始: contract_sync_status 补 out_of_sync')
     conn = _connect(db_path)
     try:
-        if not (_table_exists(conn, 'enum_types')
-                and _table_exists(conn, 'enum_values')):
-            print('[v443] SKIP: enum_types / enum_values 不存在')
-            return True
-
-        code, name, name_en = VALUE
-        if conn.execute(
-                'SELECT 1 FROM enum_values WHERE enum_type_id=? AND code=?',
-                (ENUM_TYPE_ID, code)).fetchone():
-            print('[v443] SKIP: %s.%s 已存在' % (ENUM_TYPE_ID, code))
-        else:
-            max_sort = conn.execute(
-                'SELECT COALESCE(MAX(sort_order), 0) FROM enum_values '
-                'WHERE enum_type_id=?', (ENUM_TYPE_ID,)).fetchone()[0]
-            conn.execute(
-                "INSERT INTO enum_values (enum_type_id, code, name, name_en, "
-                "sort_order, is_active, is_system, created_at) "
-                "VALUES (?, ?, ?, ?, ?, 1, 0, datetime('now'))",
-                (ENUM_TYPE_ID, code, name, name_en, int(max_sort or 0) + 1))
-            print('[v443] NEW: %s.%s' % (ENUM_TYPE_ID, code))
-        conn.commit()
-        return True
+        return migrate_conn(conn)
     except Exception:
         conn.rollback()
         raise
@@ -69,17 +74,21 @@ def migrate(db_path: Path, skip_backup: bool = False) -> bool:
         conn.close()
 
 
+def verify_conn(conn) -> bool:
+    if not _table_exists(conn, 'enum_values'):
+        return True
+    row = conn.execute(
+        'SELECT 1 FROM enum_values WHERE enum_type_id=? AND code=?',
+        (ENUM_TYPE_ID, VALUE[0])).fetchone()
+    ok = row is not None
+    print('[v443] verify: %s' % ('OK' if ok else 'MISSING out_of_sync'))
+    return ok
+
+
 def verify(db_path: Path) -> bool:
     db_path = Path(db_path)
     conn = _connect(db_path)
     try:
-        if not _table_exists(conn, 'enum_values'):
-            return True
-        row = conn.execute(
-            'SELECT 1 FROM enum_values WHERE enum_type_id=? AND code=?',
-            (ENUM_TYPE_ID, VALUE[0])).fetchone()
-        ok = row is not None
-        print('[v443] verify: %s' % ('OK' if ok else 'MISSING out_of_sync'))
-        return ok
+        return verify_conn(conn)
     finally:
         conn.close()

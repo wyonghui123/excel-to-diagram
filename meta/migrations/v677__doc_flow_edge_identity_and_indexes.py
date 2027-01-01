@@ -125,6 +125,27 @@ def _verify_conn(conn) -> bool:
     return True
 
 
+def migrate_conn(conn) -> bool:
+    """在已打开连接上增列建索引（双后端 / 测试复用，本函数负责提交）。"""
+    result = _apply(conn)
+    conn.commit()
+    print('[v677] 完成: 新增列 %s，索引 %d 个'
+          % (result['added'] or '无（已存在）', len(INDEXES)))
+    return True
+
+
+def verify_conn(conn) -> bool:
+    return _verify_conn(conn)
+
+
+def rollback_conn(conn) -> bool:
+    """仅删除本迁移索引（列保留）。"""
+    for name in INDEXES:
+        conn.execute('DROP INDEX IF EXISTS %s' % name)
+    conn.commit()
+    return True
+
+
 def verify(db_path) -> bool:
     path = Path(db_path)
     if not path.exists():

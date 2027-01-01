@@ -1,5 +1,6 @@
 # -*- coding: utf-8 -*-
 # ALLOW_RAW_SQL: A2 迁移升级用例需在隔离临时库构造旧结构边表并插入存量行验证终态。
+# ALLOW_SQLITE_SYNTAX: 旧结构边表 DDL（AUTOINCREMENT/PRAGMA）经 new_compat_conn 兼容层翻译到 PG 语法
 """[S9 A2/A3] 边表结构化身份迁移 + 追加写入原语验收。
 
 覆盖:
@@ -11,13 +12,10 @@
 """
 from __future__ import annotations
 
-import sqlite3
-
 import pytest
 
-from meta.core.datasource import (
-    _clear_data_source_cache_for_testing, get_data_source,
-)
+from meta.tests import test_db_support as _tds
+from meta.tests.shared.mocks import MemDataSource
 from meta.core.doc_flow_identity import (
     DocFlowIdentityError, decode_biz_ref, encode_doc_line, encode_document,
     normalize_biz_ref, structured_rule_id,
@@ -63,10 +61,42 @@ CREATE TABLE doc_flow_edges (
 """
 
 
+class _DocFlowDS(_tds.CompatSchemaDS):
+    """兼容连接 + MemDataSource 写入/事务 API（建表与追加写入共用同一连接）。"""
+
+    def __init__(self, conn):
+        super().__init__(conn)
+        self._mem = MemDataSource(conn)
+
+    @property
+    def in_transaction(self):
+        return self._mem.in_transaction
+
+    def query(self, sql, params=None):
+        return self._mem.query(sql, params)
+
+    def execute(self, sql, params=None):
+        return self._mem.execute(sql, params)
+
+    def insert(self, table_name, data):
+        return self._mem.insert(table_name, data)
+
+    def transaction(self):
+        return self._mem.transaction()
+
+    def begin_transaction(self):
+        return self._mem.begin_transaction()
+
+    def rollback(self):
+        return self._conn.rollback()
+
+    def disconnect(self):
+        self._conn.close()
+
+
 def _make_ds(tmp_path, name="identity.db"):
-    _clear_data_source_cache_for_testing()
-    data_source = get_data_source(
-        "sqlite", database=str(tmp_path / name))
+    conn = _tds.new_compat_conn(name, tmp_path=tmp_path)
+    data_source = _DocFlowDS(conn)
     ensure_doc_flow_edge_tables(data_source)
     return data_source
 
@@ -76,7 +106,6 @@ def ds(tmp_path):
     data_source = _make_ds(tmp_path)
     yield data_source
     data_source.disconnect()
-    _clear_data_source_cache_for_testing()
 
 
 def _insert_edge(ds, *, edge_id="orig1", quantity=10.0,
@@ -121,21 +150,18 @@ def _count(ds):
 def test_v677_migration_upgrade_idempotent_and_rollback(tmp_path):
     from meta.migrations import v677__doc_flow_edge_identity_and_indexes as v677
 
-    db = tmp_path / "legacy.db"
-    conn = sqlite3.connect(str(db))
+    conn = _tds.new_compat_conn('legacy.db', tmp_path=tmp_path)
     conn.execute(_OLD_COLUMNS)
     conn.execute(
         "INSERT INTO doc_flow_edges (id, source_bo, source_id, target_bo,"
         " target_id, quantity, rule_id) VALUES ('old1','a','1','b','2',3,'r')")
     conn.commit()
-    conn.close()
 
-    assert v677.migrate(str(db)) is True
-    assert v677.verify(str(db)) is True
-    assert v677.migrate(str(db)) is True
-    assert v677.verify(str(db)) is True
+    assert v677.migrate_conn(conn) is True
+    assert v677.verify_conn(conn) is True
+    assert v677.migrate_conn(conn) is True
+    assert v677.verify_conn(conn) is True
 
-    conn = sqlite3.connect(str(db))
     cols = {row[1] for row in conn.execute("PRAGMA table_info(doc_flow_edges)")}
     assert {"biz_ref_type", "biz_ref_id"} <= cols
     idx = {row[1] for row in conn.execute("PRAGMA index_list(doc_flow_edges)")}
@@ -145,18 +171,15 @@ def test_v677_migration_upgrade_idempotent_and_rollback(tmp_path):
         "SELECT biz_ref_type, biz_ref_id, quantity FROM doc_flow_edges"
         " WHERE id='old1'").fetchone()
     assert row == ("", "", 3.0)
-    conn.close()
 
-    assert v677.rollback(str(db)) is True
-    conn = sqlite3.connect(str(db))
+    assert v677.rollback_conn(conn) is True
     idx_after = {row[1] for row in conn.execute("PRAGMA index_list(doc_flow_edges)")}
     cols_after = {row[1] for row in conn.execute("PRAGMA table_info(doc_flow_edges)")}
-    conn.close()
     assert "idx_doc_flow_edges_biz_ref" not in idx_after
     assert {"biz_ref_type", "biz_ref_id"} <= cols_after  # 列保留
-    assert v677.verify(str(db)) is False
-    assert v677.migrate(str(db)) is True
-    assert v677.verify(str(db)) is True
+    assert v677.verify_conn(conn) is False
+    assert v677.migrate_conn(conn) is True
+    assert v677.verify_conn(conn) is True
 
 
 def test_schema_ensure_creates_identity_columns_and_indexes(ds):
@@ -320,9 +343,8 @@ def test_append_counter_guards_and_structured_anchor(ds):
 
 
 def test_append_requires_identity_columns_fail_closed(tmp_path):
-    _clear_data_source_cache_for_testing()
-    data_source = get_data_source(
-        "sqlite", database=str(tmp_path / "legacy_edge.db"))
+    data_source = _DocFlowDS(
+        _tds.new_compat_conn('legacy_edge.db', tmp_path=tmp_path))
     data_source.execute("CREATE TABLE doc_flow_edges (id TEXT PRIMARY KEY)")
     with pytest.raises(DocFlowDeriveError) as exc:
         append_red_ink(
@@ -330,15 +352,13 @@ def test_append_requires_identity_columns_fail_closed(tmp_path):
             biz_ref_id="credit_memo:CM1", quantity=1.0)
     assert exc.value.code == "DOC_FLOW_SINGLE_FACT_IDENTITY_UNSUPPORTED"
     data_source.disconnect()
-    _clear_data_source_cache_for_testing()
 
 
 def test_v679_rebuilds_consumed_view_with_edge_kind_sign(tmp_path):
     from meta.migrations import v677__doc_flow_edge_identity_and_indexes as v677
     from meta.migrations import v679__doc_flow_consumed_view_sign_v2 as v679
 
-    db = tmp_path / "view_sign.db"
-    conn = sqlite3.connect(str(db))
+    conn = _tds.new_compat_conn('view_sign.db', tmp_path=tmp_path)
     conn.execute(_OLD_COLUMNS)
     conn.execute(
         "CREATE VIEW v_doc_flow_consumed_qty AS "
@@ -346,56 +366,39 @@ def test_v679_rebuilds_consumed_view_with_edge_kind_sign(tmp_path):
         "0 AS consumed_qty FROM doc_flow_edges GROUP BY tenant_id, "
         "source_bo, source_id, source_item, pool")
     conn.commit()
-    conn.close()
 
-    assert v677.migrate(str(db)) is True
-    assert v679.migrate(str(db)) is True
-    assert v679.verify(str(db)) is True
-    assert v679.migrate(str(db)) is True
+    assert v677.migrate_conn(conn) is True
+    assert v679.migrate_conn(conn) is True
+    assert v679.verify_conn(conn) is True
+    assert v679.migrate_conn(conn) is True
 
-    conn = sqlite3.connect(str(db))
-    try:
-        for edge_id, kind, sign, qty in (
-            ("n1", "normal", "normal", 10.0),
-            ("c1", "counter", "normal", 2.0),
-            ("r1", "reversal", "normal", 1.0),
-        ):
-            conn.execute(
-                "INSERT INTO doc_flow_edges (id, source_bo, source_id,"
-                " source_item, target_bo, target_id, quantity, quantity_sign,"
-                " rule_id, status, pool, tenant_id, edge_kind)"
-                " VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)",
-                (edge_id, _SRC, "S1", "10", _TGT, "T1", qty, sign,
-                 "r1", "active", "default", 1, kind))
-        conn.commit()
-        consumed = conn.execute(
-            "SELECT consumed_qty FROM v_doc_flow_consumed_qty"
-            " WHERE source_bo=? AND source_id=? AND source_item=? AND pool=?",
-            (_SRC, "S1", "10", "default")).fetchone()[0]
-        assert consumed == pytest.approx(10.0 - 2.0 + 1.0)
-    finally:
-        conn.close()
-    assert v679.rollback(str(db)) is True
-
-# --- P2 PG 兼容（批 73）: 会话级种子克隆 PG 数据源 + 默认租户上下文 ---
-import pytest as _p2_pytest
+    for edge_id, kind, sign, qty in (
+        ("n1", "normal", "normal", 10.0),
+        ("c1", "counter", "normal", 2.0),
+        ("r1", "reversal", "normal", 1.0),
+    ):
+        conn.execute(
+            "INSERT INTO doc_flow_edges (id, source_bo, source_id,"
+            " source_item, target_bo, target_id, quantity, quantity_sign,"
+            " rule_id, status, pool, tenant_id, edge_kind)"
+            " VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)",
+            (edge_id, _SRC, "S1", "10", _TGT, "T1", qty, sign,
+             "r1", "active", "default", 1, kind))
+    conn.commit()
+    consumed = conn.execute(
+        "SELECT consumed_qty FROM v_doc_flow_consumed_qty"
+        " WHERE source_bo=? AND source_id=? AND source_item=? AND pool=?",
+        (_SRC, "S1", "10", "default")).fetchone()[0]
+    assert consumed == pytest.approx(10.0 - 2.0 + 1.0)
+    assert v679.rollback_conn(conn) is True
 
 
-@_p2_pytest.fixture(scope='session', autouse=True)
-def _p2_bind_pg_seed_session(request, tmp_path_factory):
-    from meta.core import db_backends as _p2_db
-    if _p2_db.resolve_test_backend() != _p2_db.BACKEND_PG:
-        yield
-        return
-    from meta.tests import test_db_support as _p2_tds
-    seed = request.getfixturevalue('platform_migrated_seed')
-    _p2_tds.bind_session_env(seed, tmp_path_factory.mktemp('seed'))
+# --- P2 PG 兼容（批 73）: 默认租户上下文 ---
+@pytest.fixture(autouse=True)
+def _p2_tenant_ctx():
     from meta.core.tenant_context import tenant_scope
-    try:
-        with tenant_scope(1):
-            yield
-    finally:
-        _p2_tds.release_session_env()
+    with tenant_scope(1):
+        yield
 
 
 def test_v680_consumed_view_excludes_non_quantity_edges(tmp_path):
@@ -403,8 +406,7 @@ def test_v680_consumed_view_excludes_non_quantity_edges(tmp_path):
     from meta.migrations import v679__doc_flow_consumed_view_sign_v2 as v679
     from meta.migrations import v680__doc_flow_consumed_view_exclude_external as v680
 
-    db = tmp_path / "view_collab.db"
-    conn = sqlite3.connect(str(db))
+    conn = _tds.new_compat_conn('view_collab.db', tmp_path=tmp_path)
     conn.execute(_OLD_COLUMNS)
     conn.execute(
         "CREATE VIEW v_doc_flow_consumed_qty AS "
@@ -412,48 +414,39 @@ def test_v680_consumed_view_excludes_non_quantity_edges(tmp_path):
         "0 AS consumed_qty FROM doc_flow_edges GROUP BY tenant_id, "
         "source_bo, source_id, source_item, pool")
     conn.commit()
-    conn.close()
 
-    assert v677.migrate(str(db)) is True
-    assert v679.migrate(str(db)) is True
-    assert v680.migrate(str(db)) is True
-    assert v680.verify(str(db)) is True
+    assert v677.migrate_conn(conn) is True
+    assert v679.migrate_conn(conn) is True
+    assert v680.migrate_conn(conn) is True
+    assert v680.verify_conn(conn) is True
     # 幂等重跑
-    assert v680.migrate(str(db)) is True
+    assert v680.migrate_conn(conn) is True
 
-    conn = sqlite3.connect(str(db))
-    try:
-        for edge_id, kind, qty in (
-            ("n1", "normal", 10.0),
-            ("c1", "collab", 50.0),
-            ("r1", "red_ink", 4.0),
-        ):
-            sign = "red" if kind == "red_ink" else "normal"
-            conn.execute(
-                "INSERT INTO doc_flow_edges (id, source_bo, source_id,"
-                " source_item, target_bo, target_id, quantity, quantity_sign,"
-                " rule_id, status, pool, tenant_id, edge_kind)"
-                " VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)",
-                (edge_id, _SRC, "S1", "10", _TGT, "T1", qty, sign,
-                 "r1", "active", "default", 1, kind))
-        conn.commit()
-        consumed = conn.execute(
-            "SELECT consumed_qty FROM v_doc_flow_consumed_qty"
-            " WHERE source_bo=? AND source_id=? AND source_item=? AND pool=?",
-            (_SRC, "S1", "10", "default")).fetchone()[0]
-        assert consumed == pytest.approx(10.0 - 4.0)
-    finally:
-        conn.close()
+    for edge_id, kind, qty in (
+        ("n1", "normal", 10.0),
+        ("c1", "collab", 50.0),
+        ("r1", "red_ink", 4.0),
+    ):
+        sign = "red" if kind == "red_ink" else "normal"
+        conn.execute(
+            "INSERT INTO doc_flow_edges (id, source_bo, source_id,"
+            " source_item, target_bo, target_id, quantity, quantity_sign,"
+            " rule_id, status, pool, tenant_id, edge_kind)"
+            " VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)",
+            (edge_id, _SRC, "S1", "10", _TGT, "T1", qty, sign,
+             "r1", "active", "default", 1, kind))
+    conn.commit()
+    consumed = conn.execute(
+        "SELECT consumed_qty FROM v_doc_flow_consumed_qty"
+        " WHERE source_bo=? AND source_id=? AND source_item=? AND pool=?",
+        (_SRC, "S1", "10", "default")).fetchone()[0]
+    assert consumed == pytest.approx(10.0 - 4.0)
 
     # 回滚恢复 v679 视图（collab 按正数计入）且 verify 识别出旧口径
-    assert v680.rollback(str(db)) is True
-    assert v680.verify(str(db)) is False
-    conn = sqlite3.connect(str(db))
-    try:
-        consumed = conn.execute(
-            "SELECT consumed_qty FROM v_doc_flow_consumed_qty"
-            " WHERE source_bo=? AND source_id=? AND source_item=? AND pool=?",
-            (_SRC, "S1", "10", "default")).fetchone()[0]
-        assert consumed == pytest.approx(10.0 - 4.0 + 50.0)
-    finally:
-        conn.close()
+    assert v680.rollback_conn(conn) is True
+    assert v680.verify_conn(conn) is False
+    consumed = conn.execute(
+        "SELECT consumed_qty FROM v_doc_flow_consumed_qty"
+        " WHERE source_bo=? AND source_id=? AND source_item=? AND pool=?",
+        (_SRC, "S1", "10", "default")).fetchone()[0]
+    assert consumed == pytest.approx(10.0 - 4.0 + 50.0)

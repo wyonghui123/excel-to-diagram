@@ -403,16 +403,21 @@ def _do_tables(conn):
 
 # ------------------------------------------------------------------- migrate
 
+def migrate_conn(conn) -> bool:
+    """在已打开连接上建表建索引（双后端 / 测试复用，本函数负责提交）。"""
+    print('[v438] 开始: 战略合同域（11 表 + 56 索引）')
+    conn.execute('PRAGMA foreign_keys = ON')
+    _do_tables(conn)
+    conn.commit()
+    print('[v438] 完成: %s' % ', '.join(TABLES))
+    return True
+
+
 def migrate(db_path: Path, skip_backup: bool = False) -> bool:
     db_path = Path(db_path)
-    print('[v438] 开始: 战略合同域（11 表 + 56 索引）')
     conn = _connect(db_path)
     try:
-        conn.execute('PRAGMA foreign_keys = ON')
-        _do_tables(conn)
-        conn.commit()
-        print('[v438] 完成: %s' % ', '.join(TABLES))
-        return True
+        return migrate_conn(conn)
     except Exception:
         conn.rollback()
         raise
@@ -422,19 +427,14 @@ def migrate(db_path: Path, skip_backup: bool = False) -> bool:
 
 # -------------------------------------------------------------------- verify
 
-def verify(db_path: Path) -> bool:
-    db_path = Path(db_path)
+def verify_conn(conn) -> bool:
     problems = []
-    conn = _connect(db_path)
-    try:
-        for table in TABLES:
-            if not _table_exists(conn, table):
-                problems.append('缺少表 %s' % table)
-        for index in INDEX_NAMES:
-            if not _index_exists(conn, index):
-                problems.append('缺少索引 %s' % index)
-    finally:
-        conn.close()
+    for table in TABLES:
+        if not _table_exists(conn, table):
+            problems.append('缺少表 %s' % table)
+    for index in INDEX_NAMES:
+        if not _index_exists(conn, index):
+            problems.append('缺少索引 %s' % index)
 
     if problems:
         for problem in problems:
@@ -444,23 +444,36 @@ def verify(db_path: Path) -> bool:
     return True
 
 
+def verify(db_path: Path) -> bool:
+    db_path = Path(db_path)
+    conn = _connect(db_path)
+    try:
+        return verify_conn(conn)
+    finally:
+        conn.close()
+
+
 # ------------------------------------------------------------------- downgrade
+
+def downgrade_conn(conn) -> bool:
+    print('[v438] 开始回滚: 删索引 / 11 表')
+    for index in reversed(INDEX_NAMES):
+        if _index_exists(conn, index):
+            conn.execute('DROP INDEX IF EXISTS %s' % index)
+            print('[v438] DROP: 索引 %s' % index)
+    for table in reversed(TABLES):
+        if _table_exists(conn, table):
+            conn.execute('DROP TABLE IF EXISTS %s' % table)
+            print('[v438] DROP: 表 %s' % table)
+    conn.commit()
+    return True
+
 
 def downgrade(db_path: Path, skip_backup: bool = False) -> bool:
     db_path = Path(db_path)
-    print('[v438] 开始回滚: 删索引 / 11 表')
     conn = _connect(db_path)
     try:
-        for index in reversed(INDEX_NAMES):
-            if _index_exists(conn, index):
-                conn.execute('DROP INDEX IF EXISTS %s' % index)
-                print('[v438] DROP: 索引 %s' % index)
-        for table in reversed(TABLES):
-            if _table_exists(conn, table):
-                conn.execute('DROP TABLE IF EXISTS %s' % table)
-                print('[v438] DROP: 表 %s' % table)
-        conn.commit()
-        return True
+        return downgrade_conn(conn)
     except Exception:
         conn.rollback()
         raise

@@ -280,7 +280,19 @@ def _apply(conn) -> Dict[str, Any]:
 
 
 def migrate_conn(conn) -> bool:
+    """在已打开连接上执行 AQL 抽样方案权限/菜单/参数种子（本函数负责提交）。"""
     _apply(conn)
+    conn.commit()
+    return True
+
+
+def verify_conn(conn) -> bool:
+    return _verify_rows(conn)
+
+
+def rollback_conn(conn) -> bool:
+    _rollback(conn)
+    conn.commit()
     return True
 
 

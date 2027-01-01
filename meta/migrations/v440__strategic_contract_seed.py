@@ -211,15 +211,20 @@ def _do_contract_types(conn):
 
 # ------------------------------------------------------------------- migrate
 
+def migrate_conn(conn) -> bool:
+    """在已打开连接上种入枚举字典与合同类型（双后端 / 测试复用，本函数负责提交）。"""
+    print('[v440] 开始: 战略合同枚举字典 + 7 个合同类型种子')
+    _do_enums(conn)
+    _do_contract_types(conn)
+    conn.commit()
+    return True
+
+
 def migrate(db_path: Path, skip_backup: bool = False) -> bool:
     db_path = Path(db_path)
-    print('[v440] 开始: 战略合同枚举字典 + 7 个合同类型种子')
     conn = _connect(db_path)
     try:
-        _do_enums(conn)
-        _do_contract_types(conn)
-        conn.commit()
-        return True
+        return migrate_conn(conn)
     except Exception:
         conn.rollback()
         raise
@@ -229,28 +234,23 @@ def migrate(db_path: Path, skip_backup: bool = False) -> bool:
 
 # -------------------------------------------------------------------- verify
 
-def verify(db_path: Path) -> bool:
-    db_path = Path(db_path)
+def verify_conn(conn) -> bool:
     problems = []
-    conn = _connect(db_path)
-    try:
-        for type_id, _name, _desc, values in ENUM_SEEDS:
-            if not conn.execute('SELECT 1 FROM enum_types WHERE id=?',
-                                (type_id,)).fetchone():
-                problems.append('缺少枚举类型 %s' % type_id)
-                continue
-            for code, _zh, _en in values:
-                if not conn.execute(
-                        'SELECT 1 FROM enum_values WHERE enum_type_id=? AND code=?',
-                        (type_id, code)).fetchone():
-                    problems.append('缺少枚举值 %s.%s' % (type_id, code))
-        for row in CONTRACT_TYPE_SEEDS:
+    for type_id, _name, _desc, values in ENUM_SEEDS:
+        if not conn.execute('SELECT 1 FROM enum_types WHERE id=?',
+                            (type_id,)).fetchone():
+            problems.append('缺少枚举类型 %s' % type_id)
+            continue
+        for code, _zh, _en in values:
             if not conn.execute(
-                    'SELECT 1 FROM contract_types WHERE tenant_id=1 AND code=?',
-                    (row[0],)).fetchone():
-                problems.append('缺少合同类型 %s' % row[0])
-    finally:
-        conn.close()
+                    'SELECT 1 FROM enum_values WHERE enum_type_id=? AND code=?',
+                    (type_id, code)).fetchone():
+                problems.append('缺少枚举值 %s.%s' % (type_id, code))
+    for row in CONTRACT_TYPE_SEEDS:
+        if not conn.execute(
+                'SELECT 1 FROM contract_types WHERE tenant_id=1 AND code=?',
+                (row[0],)).fetchone():
+            problems.append('缺少合同类型 %s' % row[0])
 
     if problems:
         for problem in problems:
@@ -260,25 +260,38 @@ def verify(db_path: Path) -> bool:
     return True
 
 
+def verify(db_path: Path) -> bool:
+    db_path = Path(db_path)
+    conn = _connect(db_path)
+    try:
+        return verify_conn(conn)
+    finally:
+        conn.close()
+
+
 # ------------------------------------------------------------------- downgrade
+
+def downgrade_conn(conn) -> bool:
+    print('[v440] 开始回滚: 删种子合同类型 / 枚举字典')
+    for row in CONTRACT_TYPE_SEEDS:
+        conn.execute(
+            'DELETE FROM contract_types WHERE tenant_id=1 AND code=?',
+            (row[0],))
+        print('[v440] DROP: 合同类型 %s' % row[0])
+    for type_id, _name, _desc, _values in reversed(ENUM_SEEDS):
+        conn.execute('DELETE FROM enum_values WHERE enum_type_id=?',
+                     (type_id,))
+        conn.execute('DELETE FROM enum_types WHERE id=?', (type_id,))
+        print('[v440] DROP: 枚举类型 %s' % type_id)
+    conn.commit()
+    return True
+
 
 def downgrade(db_path: Path, skip_backup: bool = False) -> bool:
     db_path = Path(db_path)
-    print('[v440] 开始回滚: 删种子合同类型 / 枚举字典')
     conn = _connect(db_path)
     try:
-        for row in CONTRACT_TYPE_SEEDS:
-            conn.execute(
-                'DELETE FROM contract_types WHERE tenant_id=1 AND code=?',
-                (row[0],))
-            print('[v440] DROP: 合同类型 %s' % row[0])
-        for type_id, _name, _desc, _values in reversed(ENUM_SEEDS):
-            conn.execute('DELETE FROM enum_values WHERE enum_type_id=?',
-                         (type_id,))
-            conn.execute('DELETE FROM enum_types WHERE id=?', (type_id,))
-            print('[v440] DROP: 枚举类型 %s' % type_id)
-        conn.commit()
-        return True
+        return downgrade_conn(conn)
     except Exception:
         conn.rollback()
         raise

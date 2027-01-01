@@ -213,8 +213,11 @@ def _do_sequences(conn):
         ' on_exhaust, preview, status, description, created_at) '
         "VALUES (?, ?, ?, NULL, ?, ?, ?, NULL, 'active', ?, datetime('now'))",
         (code, name, pattern, date_field, start_value, on_exhaust, desc))
-    ids[code] = int(cur.lastrowid)
-    print('[v441] NEW: 编号序列 %s (id=%s)' % (code, cur.lastrowid))
+    row = conn.execute('SELECT id FROM number_sequences WHERE code=?',
+                       (code,)).fetchone()
+    seq_id = int(row[0]) if row else cur.lastrowid
+    ids[code] = int(seq_id)
+    print('[v441] NEW: 编号序列 %s (id=%s)' % (code, seq_id))
     return ids
 
 
@@ -381,19 +384,24 @@ def _do_menus(conn):
 
 # ------------------------------------------------------------------- migrate
 
+def migrate_conn(conn) -> bool:
+    """在已打开连接上种入编号序列/绑号/权限/菜单（双后端 / 测试复用，本函数负责提交）。"""
+    print('[v441] 开始: 编号 / 类型绑号 / 权限 / 菜单')
+    sequences = _do_sequences(conn)
+    if sequences.get(SEQUENCE[0]):
+        _do_bind(conn, sequences[SEQUENCE[0]])
+    _do_permissions(conn)
+    _do_grants(conn)
+    _do_menus(conn)
+    conn.commit()
+    return True
+
+
 def migrate(db_path: Path, skip_backup: bool = False) -> bool:
     db_path = Path(db_path)
-    print('[v441] 开始: 编号 / 类型绑号 / 权限 / 菜单')
     conn = _connect(db_path)
     try:
-        sequences = _do_sequences(conn)
-        if sequences.get(SEQUENCE[0]):
-            _do_bind(conn, sequences[SEQUENCE[0]])
-        _do_permissions(conn)
-        _do_grants(conn)
-        _do_menus(conn)
-        conn.commit()
-        return True
+        return migrate_conn(conn)
     except Exception:
         conn.rollback()
         raise
@@ -403,56 +411,48 @@ def migrate(db_path: Path, skip_backup: bool = False) -> bool:
 
 # -------------------------------------------------------------------- verify
 
-def verify(db_path: Path) -> bool:
-    db_path = Path(db_path)
-    if not db_path.exists():
-        print('[v441] FAIL: DB 不存在: %s' % db_path)
-        return False
-    conn = _connect(db_path)
+def verify_conn(conn) -> bool:
     problems = []
-    try:
-        if _table_exists(conn, 'number_sequences'):
+    if _table_exists(conn, 'number_sequences'):
+        row = conn.execute(
+            "SELECT id FROM number_sequences WHERE code=? AND status='active'",
+            (SEQUENCE[0],)).fetchone()
+        if not row:
+            problems.append('缺编号序列 %s' % SEQUENCE[0])
+    if _table_exists(conn, 'contract_types'):
+        if not _column_exists(conn, 'contract_types', 'number_sequence_id'):
+            problems.append('缺列 contract_types.number_sequence_id')
+        else:
+            unbound = [code for code in TYPE_CODES
+                       if not conn.execute(
+                           'SELECT 1 FROM contract_types WHERE tenant_id=1 '
+                           'AND code=? AND number_sequence_id IS NOT NULL',
+                           (code,)).fetchone()]
+            if unbound:
+                problems.append('未绑定编号序列: %s' % ','.join(unbound))
+    if _table_exists(conn, 'permissions'):
+        missing = [code for code, *_ in PERMISSIONS
+                   if not conn.execute('SELECT 1 FROM permissions WHERE code=?',
+                                       (code,)).fetchone()]
+        if missing:
+            problems.append('缺权限: %s' % ','.join(missing[:5]))
+    if _table_exists(conn, 'menus'):
+        if not conn.execute('SELECT 1 FROM menus WHERE menu_code=?',
+                            (SCOPE_ROOT,)).fetchone():
+            problems.append('缺父菜单 %s' % SCOPE_ROOT)
+        for menu in MENUS:
             row = conn.execute(
-                "SELECT id FROM number_sequences WHERE code=? AND status='active'",
-                (SEQUENCE[0],)).fetchone()
+                'SELECT page_type, is_active, show_in_sidebar, '
+                'primary_object_type, required_permissions, parent_menu '
+                'FROM menus WHERE menu_code=?',
+                (menu['menu_code'],)).fetchone()
             if not row:
-                problems.append('缺编号序列 %s' % SEQUENCE[0])
-        if _table_exists(conn, 'contract_types'):
-            if not _column_exists(conn, 'contract_types', 'number_sequence_id'):
-                problems.append('缺列 contract_types.number_sequence_id')
-            else:
-                unbound = [code for code in TYPE_CODES
-                           if not conn.execute(
-                               'SELECT 1 FROM contract_types WHERE tenant_id=1 '
-                               'AND code=? AND number_sequence_id IS NOT NULL',
-                               (code,)).fetchone()]
-                if unbound:
-                    problems.append('未绑定编号序列: %s' % ','.join(unbound))
-        if _table_exists(conn, 'permissions'):
-            missing = [code for code, *_ in PERMISSIONS
-                       if not conn.execute('SELECT 1 FROM permissions WHERE code=?',
-                                           (code,)).fetchone()]
-            if missing:
-                problems.append('缺权限: %s' % ','.join(missing[:5]))
-        if _table_exists(conn, 'menus'):
-            if not conn.execute('SELECT 1 FROM menus WHERE menu_code=?',
-                                (SCOPE_ROOT,)).fetchone():
-                problems.append('缺父菜单 %s' % SCOPE_ROOT)
-            for menu in MENUS:
-                row = conn.execute(
-                    'SELECT page_type, is_active, show_in_sidebar, '
-                    'primary_object_type, required_permissions, parent_menu '
-                    'FROM menus WHERE menu_code=?',
-                    (menu['menu_code'],)).fetchone()
-                if not row:
-                    problems.append('缺菜单 %s' % menu['menu_code'])
-                elif (row[0] != 'object_list' or not row[1] or not row[2]
-                      or row[3] != menu['bo_id'] or row[5] != SCOPE_ROOT):
-                    problems.append('菜单属性不符 %s' % menu['menu_code'])
-                elif menu['required_permissions'][0] not in (row[4] or ''):
-                    problems.append('菜单权限门槛缺失 %s' % menu['menu_code'])
-    finally:
-        conn.close()
+                problems.append('缺菜单 %s' % menu['menu_code'])
+            elif (row[0] != 'object_list' or not row[1] or not row[2]
+                  or row[3] != menu['bo_id'] or row[5] != SCOPE_ROOT):
+                problems.append('菜单属性不符 %s' % menu['menu_code'])
+            elif menu['required_permissions'][0] not in (row[4] or ''):
+                problems.append('菜单权限门槛缺失 %s' % menu['menu_code'])
 
     if problems:
         for problem in problems:
@@ -462,43 +462,59 @@ def verify(db_path: Path) -> bool:
     return True
 
 
+def verify(db_path: Path) -> bool:
+    db_path = Path(db_path)
+    if not db_path.exists():
+        print('[v441] FAIL: DB 不存在: %s' % db_path)
+        return False
+    conn = _connect(db_path)
+    try:
+        return verify_conn(conn)
+    finally:
+        conn.close()
+
+
 # ------------------------------------------------------------------- downgrade
+
+def downgrade_conn(conn) -> bool:
+    print('[v441] 开始回滚: 序列 / 绑号 / 菜单 / 授权')
+    if _table_exists(conn, 'number_sequences'):
+        conn.execute("UPDATE number_sequences SET status='inactive' WHERE code=?",
+                     (SEQUENCE[0],))
+    if (_table_exists(conn, 'contract_types')
+            and _column_exists(conn, 'contract_types', 'number_sequence_id')):
+        conn.execute(
+            'UPDATE contract_types SET number_sequence_id=NULL '
+            'WHERE tenant_id=1 AND code IN (%s)'
+            % ','.join('?' * len(TYPE_CODES)), TYPE_CODES)
+    if _table_exists(conn, 'menus'):
+        for menu in MENUS:
+            conn.execute('UPDATE menus SET is_active=0 WHERE menu_code=?',
+                         (menu['menu_code'],))
+        conn.execute('UPDATE menus SET is_active=0 WHERE menu_code=?',
+                     (SCOPE_ROOT,))
+    if _table_exists(conn, 'menu_permissions'):
+        for menu in MENUS:
+            conn.execute('DELETE FROM menu_permissions WHERE menu_code=?',
+                         (menu['menu_code'],))
+    if _table_exists(conn, 'permission_set_permissions'):
+        for code, _name, _rtype, _action in PERMISSIONS:
+            prow = conn.execute('SELECT id FROM permissions WHERE code=?',
+                                (code,)).fetchone()
+            if prow:
+                conn.execute(
+                    'DELETE FROM permission_set_permissions WHERE permission_id=?',
+                    (prow[0],))
+    conn.commit()
+    print('[v441] 回滚完成')
+    return True
+
 
 def downgrade(db_path: Path, skip_backup: bool = False) -> bool:
     db_path = Path(db_path)
-    print('[v441] 开始回滚: 序列 / 绑号 / 菜单 / 授权')
     conn = _connect(db_path)
     try:
-        if _table_exists(conn, 'number_sequences'):
-            conn.execute("UPDATE number_sequences SET status='inactive' WHERE code=?",
-                         (SEQUENCE[0],))
-        if (_table_exists(conn, 'contract_types')
-                and _column_exists(conn, 'contract_types', 'number_sequence_id')):
-            conn.execute(
-                'UPDATE contract_types SET number_sequence_id=NULL '
-                'WHERE tenant_id=1 AND code IN (%s)'
-                % ','.join('?' * len(TYPE_CODES)), TYPE_CODES)
-        if _table_exists(conn, 'menus'):
-            for menu in MENUS:
-                conn.execute('UPDATE menus SET is_active=0 WHERE menu_code=?',
-                             (menu['menu_code'],))
-            conn.execute('UPDATE menus SET is_active=0 WHERE menu_code=?',
-                         (SCOPE_ROOT,))
-        if _table_exists(conn, 'menu_permissions'):
-            for menu in MENUS:
-                conn.execute('DELETE FROM menu_permissions WHERE menu_code=?',
-                             (menu['menu_code'],))
-        if _table_exists(conn, 'permission_set_permissions'):
-            for code, _name, _rtype, _action in PERMISSIONS:
-                prow = conn.execute('SELECT id FROM permissions WHERE code=?',
-                                    (code,)).fetchone()
-                if prow:
-                    conn.execute(
-                        'DELETE FROM permission_set_permissions WHERE permission_id=?',
-                        (prow[0],))
-        conn.commit()
-        print('[v441] 回滚完成')
-        return True
+        return downgrade_conn(conn)
     except Exception:
         conn.rollback()
         raise

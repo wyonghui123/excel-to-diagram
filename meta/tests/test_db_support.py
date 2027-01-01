@@ -2044,6 +2044,41 @@ class TestDatabase:
                     pass
 
 
+class CompatSchemaDS:
+    """把兼容连接包装成 SchemaComparator / guarded_sync_schema 所需的最小 DataSource 面。
+
+    PG 下建表 DDL 由兼容层剔除表级 FK（避免引用未建表），同时保持
+    table_exists / get_table_columns / execute / commit / dialect 契约。
+    """
+
+    def __init__(self, conn):
+        self._conn = conn
+        self.dialect = (
+            'postgresql' if getattr(conn, 'is_pg_shim', False) else 'sqlite')
+
+    def __getattr__(self, name):
+        return getattr(self._conn, name)
+
+    def execute(self, sql, params=None):
+        return self._conn.execute(sql, params)
+
+    def commit(self):
+        self._conn.commit()
+
+    def table_exists(self, table):
+        return self._conn.schema_has_table(table)
+
+    def get_table_columns(self, table):
+        if self.dialect == 'sqlite':
+            rows = self._conn.execute(
+                'PRAGMA table_info("%s")' % table).fetchall()
+            return {r[1]: {'type': r[2] or ''} for r in rows}
+        cols = self._conn._adapter.get_table_columns(table) or {}
+        return {name: (dict(info) if isinstance(info, dict)
+                       else {'type': str(info)})
+                for name, info in cols.items()}
+
+
 def loads_json(value):
     """解析 JSON 列：SQLite 返回文本，PG 原生 jsonb 返回 dict/list（已解析）。"""
     import json as _json

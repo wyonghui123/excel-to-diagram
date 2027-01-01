@@ -322,28 +322,30 @@ def _seed_menus(conn):
         print('  + INSERT menu %s' % code)
 
 
-def migrate(db_path, skip_backup: bool = False) -> bool:
-    db_path = Path(db_path)
-    if not db_path.exists():
-        print('[v344] DB 不存在: %s' % db_path)
+def _apply(conn) -> bool:
+    print('[v344] 开始: 质量检验种子')
+    required = ('enum_types', 'type_definitions', 'number_sequences',
+                'permissions', 'control_parameter_defs')
+    missing = [t for t in required if not _table_exists(conn, t)]
+    if missing:
+        print('[v344] 缺少基础表 %s，跳过' % ','.join(missing))
         return False
-    conn = sqlite3.connect(str(db_path), timeout=30)
+    _seed_enums(conn)
+    sequence_ids = _seed_numbering(conn)
+    _seed_header_types(conn, sequence_ids)
+    _seed_permissions(conn)
+    _seed_control_parameters(conn)
+    if _table_exists(conn, 'case_types'):
+        _seed_case_type(conn)
+    _seed_menus(conn)
+    return True
+
+
+def migrate_conn(conn) -> bool:
+    """在已打开连接上执行种子写入（双后端 / 测试复用，本函数负责提交）。"""
     try:
-        print('[v344] 开始: 质量检验种子')
-        required = ('enum_types', 'type_definitions', 'number_sequences',
-                    'permissions', 'control_parameter_defs')
-        missing = [t for t in required if not _table_exists(conn, t)]
-        if missing:
-            print('[v344] 缺少基础表 %s，跳过' % ','.join(missing))
+        if not _apply(conn):
             return False
-        _seed_enums(conn)
-        sequence_ids = _seed_numbering(conn)
-        _seed_header_types(conn, sequence_ids)
-        _seed_permissions(conn)
-        _seed_control_parameters(conn)
-        if _table_exists(conn, 'case_types'):
-            _seed_case_type(conn)
-        _seed_menus(conn)
         conn.commit()
         print('[v344] 完成')
         return True
@@ -351,6 +353,45 @@ def migrate(db_path, skip_backup: bool = False) -> bool:
         conn.rollback()
         print('[v344] 失败: %s' % error)
         return False
+
+
+def verify_conn(conn) -> bool:
+    required = ('enum_types', 'enum_values', 'type_definitions',
+                'number_sequences', 'permissions', 'control_parameter_defs',
+                'case_types')
+    if any(not _table_exists(conn, t) for t in required):
+        return False
+    checks = (
+        ('SELECT 1 FROM enum_types WHERE id=?', ('quality_inspection_mode',)),
+        ('SELECT 1 FROM enum_types WHERE id=?', ('quality_no_plan_policy',)),
+        ('SELECT 1 FROM number_sequences WHERE code=?', ('QPL',)),
+        ('SELECT 1 FROM number_sequences WHERE code=?', ('QIN',)),
+        ('SELECT 1 FROM type_definitions WHERE scope_bo=? AND code=?',
+         (SCOPE_BO, 'QPL_STD')),
+        ('SELECT 1 FROM type_definitions WHERE scope_bo=? AND code=?',
+         (SCOPE_BO, 'QIN_STD')),
+        ('SELECT 1 FROM control_parameter_defs WHERE code=?',
+         ('quality.inspection.mode',)),
+        ('SELECT 1 FROM control_parameter_defs WHERE code=?',
+         ('quality.inspection.no_plan_policy',)),
+        ('SELECT 1 FROM case_types WHERE code=?', ('QUALITY',)),
+        ('SELECT 1 FROM permissions WHERE code=?',
+         ('quality_inspection:override_release',)),
+    )
+    for sql, params in checks:
+        if not _exists(conn, sql, params):
+            return False
+    return True
+
+
+def migrate(db_path, skip_backup: bool = False) -> bool:
+    db_path = Path(db_path)
+    if not db_path.exists():
+        print('[v344] DB 不存在: %s' % db_path)
+        return False
+    conn = sqlite3.connect(str(db_path), timeout=30)
+    try:
+        return migrate_conn(conn)
     finally:
         conn.close()
 
@@ -358,31 +399,6 @@ def migrate(db_path, skip_backup: bool = False) -> bool:
 def verify(db_path) -> bool:
     conn = sqlite3.connect(str(db_path))
     try:
-        required = ('enum_types', 'enum_values', 'type_definitions',
-                    'number_sequences', 'permissions', 'control_parameter_defs',
-                    'case_types')
-        if any(not _table_exists(conn, t) for t in required):
-            return False
-        checks = (
-            ('SELECT 1 FROM enum_types WHERE id=?', ('quality_inspection_mode',)),
-            ('SELECT 1 FROM enum_types WHERE id=?', ('quality_no_plan_policy',)),
-            ('SELECT 1 FROM number_sequences WHERE code=?', ('QPL',)),
-            ('SELECT 1 FROM number_sequences WHERE code=?', ('QIN',)),
-            ('SELECT 1 FROM type_definitions WHERE scope_bo=? AND code=?',
-             (SCOPE_BO, 'QPL_STD')),
-            ('SELECT 1 FROM type_definitions WHERE scope_bo=? AND code=?',
-             (SCOPE_BO, 'QIN_STD')),
-            ('SELECT 1 FROM control_parameter_defs WHERE code=?',
-             ('quality.inspection.mode',)),
-            ('SELECT 1 FROM control_parameter_defs WHERE code=?',
-             ('quality.inspection.no_plan_policy',)),
-            ('SELECT 1 FROM case_types WHERE code=?', ('QUALITY',)),
-            ('SELECT 1 FROM permissions WHERE code=?',
-             ('quality_inspection:override_release',)),
-        )
-        for sql, params in checks:
-            if not _exists(conn, sql, params):
-                return False
-        return True
+        return verify_conn(conn)
     finally:
         conn.close()

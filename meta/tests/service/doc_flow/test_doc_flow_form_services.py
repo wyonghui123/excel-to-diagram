@@ -1,4 +1,5 @@
 # -*- coding: utf-8 -*-
+# ALLOW_SQLITE_SYNTAX: 最小迁移夹具内联 doc_flow_rule DDL（AUTOINCREMENT）经 new_compat_conn 兼容层翻译到 PG。
 """[L25 S7-01 / S7-05] 规则 additive 字段 + 有序表单服务（set_value/set_expr/round_decimal）。"""
 from __future__ import annotations
 
@@ -148,16 +149,16 @@ def _get_rule(ds, rule_id):
     return get_doc_flow_rule(ds, rule_id)
 
 
-def test_v676_migration_verify_and_idempotent(tmp_path, platform_migrated_seed):
+def test_v676_migration_verify_and_idempotent(tmp_path):
     from meta.migrations import v676__doc_flow_rule_s7_fields as v676
-    from meta.tests.conftest import _snapshot_db
-    path = tmp_path / 'v676.db'
-    _snapshot_db(platform_migrated_seed, path)
-    assert v676.migrate(str(path)) is True
-    assert v676.verify(str(path)) is True
-    assert v676.migrate(str(path)) is True
-    assert v676.verify(str(path)) is True
-    assert v676.rollback(str(path)) is True
+    conn = _tds.new_compat_conn('v676.db', tmp_path=tmp_path)
+    conn.execute('CREATE TABLE doc_flow_rule (id INTEGER PRIMARY KEY AUTOINCREMENT, code TEXT)')
+    conn.commit()
+    assert v676.migrate_conn(conn) is True
+    assert v676.verify_conn(conn) is True
+    assert v676.migrate_conn(conn) is True
+    assert v676.verify_conn(conn) is True
+    assert v676.rollback_conn(conn) is True
 
 
 def test_form_services_ordered_execution_and_simulate(env, monkeypatch):

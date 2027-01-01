@@ -652,3 +652,31 @@
   - `test_hierarchy_bo.py`：`DataSourceFactory.create(SQLITE, path)` + `detect_runtime_config(db_path)` 生产 SQLite 路径契约
   - `test_association_engine.py`：`conftest::db_connection` 手写 SQLite DDL + `PRAGMA` FK 断言
   - `test_task_ledger_migrate_all.py` / `test_wave1_master_data_schema.py` / `test_employee_schema.py` / `test_tenant_isolation.py`：SQLite 模板库 / :memory: 建表 / FK 与 partial index 断言 / 权限缓存 `sqlite3.Connection` 实现细节
+
+## 26. 批 200 验收证据（2027-01-01，6 文件 / 24 条）
+
+- 登记口径：`pg_debt.py stats` → `SQLITE_ONLY_TESTS total: 496 / files: 166 / whole_file_entries: 92`（较批 199 的 520 / 172 / 92，回收 24 条、6 文件；`pg_debt.py dedupe` + `gen_backend_manifests.py --write`）
+- 覆盖文件（6 测试文件；24 条登记条目，实际测试 34 个）：
+  - `meta/tests/test_db_support.py`：新增共享助手 `CompatSchemaDS`（把兼容连接包装为 `SchemaComparator` / `guarded_sync_schema` 所需最小 DataSource 面：`dialect`/`execute`/`commit`/`table_exists`/`get_table_columns` 返回 dict/`__getattr__` 透传）
+  - `meta/tests/unit/test_l18_meta_policy.py`（1 条）：`get_data_source('sqlite', ...)` → `CompatSchemaDS(new_compat_conn('guard.db', tmp_path=tmp_path))`；移除慢速 `_p2_bind_pg_seed_session`，改 `_p2_tenant_ctx` autouse（`tenant_scope(1)`）
+  - `meta/tests/service/schema/test_drift_and_table_naming.py`（1 条）：同款 `CompatSchemaDS` + `SchemaGenerator(dialect=ds.dialect)`；去 `get_data_source` import；补 `_p2_tenant_ctx`
+  - `meta/tests/service/doc_flow/test_doc_flow_form_services.py`（1 条）：`test_v676_migration_verify_and_idempotent` 改 compat conn 建最小 `doc_flow_rule` 表 + `v676.migrate_conn/verify_conn/rollback_conn`（模块补 conn API）；头加 `ALLOW_SQLITE_SYNTAX`
+  - `meta/tests/service/strategic/test_strategic_contract_migrations.py`（6 条）：整文件重写为 compat conn（`_new_conn`/`_scalar`/`_index_names`/`_norm_sql`）；6 例改 `migrate_conn/verify_conn/downgrade_conn`；部分索引断言归一化（PG `pg_indexes.indexdef` 大小写/括号差异）；`sqlite_master` 查询补 `type='index'`；补 `_p2_tenant_ctx`；头加 `ALLOW_SQLITE_SYNTAX`；配套迁移模块 `v438` / `v439` / `v440`（`_do_sequences` 的 `cur.lastrowid` 改插入后 `SELECT id FROM number_sequences WHERE code=?`）/ `v441` / `v443` / `v444` 补 conn API
+  - `meta/tests/service/doc_flow/test_doc_flow_identity_append.py`（8 条）：新增 `_DocFlowDS(CompatSchemaDS)`（内部 `MemDataSource(conn)`，补充 `in_transaction`/`query`/`execute`/`insert`/`transaction`/`begin_transaction`/`rollback`/`disconnect`）；`_make_ds` 改 compat conn + `ensure_doc_flow_edge_tables(ds)`；4 处迁移用例改 `migrate_conn/verify_conn/rollback_conn`；移除慢速 seed 夹具，补 `_p2_tenant_ctx`；头加 `ALLOW_SQLITE_SYNTAX`；配套迁移模块 `v677` / `v679` / `v680` 补 conn API，v679/v680 的 view 定义断言按 PG `pg_get_viewdef` 归一化文本（小写 `abs(quantity)`、`= ANY (ARRAY[...])`、`WHEN (NOT (`）改写
+  - `meta/tests/architecture/test_quality_permission_menu_single_source.py`（7 条）：整文件改 compat conn（`_make_conn` 返回持有连接；每用例单连接，避免 PG 每次 `new_compat_conn` 新 schema 丢数据）；8 例改 `migrate_conn/verify_conn/rollback_conn`；`_seed_legacy` 布尔列写 `True/False` 兼容 PG boolean；移除 `_p2_bind_pg_seed_session`；配套迁移模块 `v344`（抽 `_apply(conn)` + `migrate_conn`/`verify_conn`）/ `v632` / `v635` / `v641` / `v644` 补 `migrate_conn`/`verify_conn`/`rollback_conn`（内部 commit），`v648` 的 `migrate_conn` 补 `conn.commit()` 并补 `verify_conn`/`rollback_conn`
+- 双后端验证：
+  - SQLite：6 文件 **34 passed / 0 failed**
+  - PG：6 文件 **34 passed / 0 failed**（`P2_SESSION_SEED=0`）
+- lint：`--changed HEAD --fail-on medium --sqlite-patterns` → `high=0 medium=0 low=5`
+- 新踩坑（批 200）：
+  - PG provider 的 `make_ds(tmp_path, filename)` 每次调用新建独立 schema：同一用例多次 `new_compat_conn` 会看到不同库（数据丢失）；必须「一个临时库 = 一个连接对象」，在用例内复用/持有连接，不要 close 后重开
+  - PG 布尔列插入字面量 `1/0` 会类型报错：夹具 DML 统一写 `True/False`（SQLite 下等价 1/0），断言侧 `row[1] == 1` 对 True 仍成立
+  - PG `SELECT ... FROM sqlite_master WHERE name=?` 不带 `type=` 默认只查 table（查索引为 None），须显式 `type='index'` / `type='view'`
+  - `SchemaComparator` / `guarded_sync_schema` 需 `get_table_columns` 返回 dict；用 `CompatSchemaDS` 包装兼容连接即可，勿直接用 `MemDataSource`
+  - 含 `AUTOINCREMENT` 内联 DDL 的测试文件须在文件头加 `ALLOW_SQLITE_SYNTAX` 才能过 lint medium
+- 本轮否决（保留 SQLite-only，不改或改动已回滚）：
+  - `meta/tests/service/rule/test_rule_m9a_variant_resolution.py`（7 条）：`_make_service` 从主库 `sqlite_master` 复制 4 表 DDL + `get_data_source('sqlite')` 构服务并串联 `RuleConfigPublishService` / `DecisionRuntime` / `RuleTraceService`，v607 `ALTER TABLE ADD COLUMN` 与 PG 快照列冲突，需整体重构为 `MemDataSource` + 快照建表，成本高
+  - `meta/tests/service/scheduled/test_scheduled_task_handlers.py`（6 条）：调度处理器生产路径依赖 SQLite 文件/路径契约，未细验，倾向否决
+  - `meta/tests/declaration/test_org_relation_alignment.py`（1 条）：sqlite3 连接用于模拟 PRAGMA/information_schema 元数据探针执行器，属 SQLite 探针语义契约
+  - `meta/tests/architecture/test_quality_permission_menu_single_source.py` 已转化（非否决）
+  - 其余侦察中已否决清单见批 199 §25 与本批侦察记录：`test_2026_08_28_backend_dual_track.py`（复制真实 architecture.db）、`test_runtime_resolver_v101.py`（db_path 契约）、`tools/test_transaction_*` / `test_governance_core.py` / `test_masterdata_meta_gate.py` / `test_masterdata_lint.py`（SQLite 路径/replay/health 契约）、`test_db_integrity_check.py`（自测 sqlite3 助手）、`test_permission_cache_perf.py`（断言缓存内部 sqlite3.Connection）、`test_subflow_scenario.py`（模板 store sqlite 路径）、`test_structured_logger_integration.py`（生产 audit_hash 直连 sqlite）、`test_security_improvements.py`（TokenBlacklistService sqlite 文件）、`test_omni_member_pos_member_ref.py`（PG audit object_id INTEGER NOT NULL）、`test_real_data_scenario.py`（get_shared_app 快照 DB）、`test_tenant_config_layering_guards.py` / `test_pii_metadata_guard.py` / `test_demand_trace_graph.py` / `test_pricing_amount_wp3.py`（`_db_path` sqlite 契约）、`test_transport_fulfillment_alignment.py`（PRAGMA/partial index/SQLiteAdapter）、`test_territory_account_assignment.py` / `test_pricing_p2_schemas.py`（表级 FK 行为断言）、`test_quality_master_enablement.py`（scenario11 线程 concurrency 用 sqlite 连接）、`test_p1_custom_domains.py`（ops 端点 + value_help 自建 sqlite 连接）、`test_audit_parent_object_and_extract.py` / `test_bo_audit_log_enrich.py` / `test_app_table_name_collision_probe.py` / `test_request_data_source_binding.py`（SQLite 快照/路由）
