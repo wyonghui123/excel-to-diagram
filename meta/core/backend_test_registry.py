@@ -4905,12 +4905,6 @@ SQLITE_ONLY_TESTS: Tuple[Dict[str, str], ...] = (
     },
     # ---- P2 第一百零三批（2026-12-26）：SQLite 直连套件整文件登记（11 条）----
     {
-        'test': 'meta/tests/api/test_pii_reveal_all.py',
-        'reason': '整文件以 sqlite3.connect 直连 PII 明文揭示库验证揭示审批/解密全链路（测试写法 SQLite 专有）',
-        'removal_phase': 'P2/M3：改走 db fixture / make_ds 后移除',
-        'owner': 'test-infra',
-    },
-    {
         'test': 'meta/tests/api/test_rule_center_api.py',
         'reason': "整文件以 get_data_source('sqlite') / sqlite3.connect 直连副本库验证规则中心 API（SQLite 专有数据源夹具）",
         'removal_phase': 'P2/M3：改用 app_client + 后端无关数据源后移除',
@@ -5043,12 +5037,6 @@ SQLITE_ONLY_TESTS: Tuple[Dict[str, str], ...] = (
 
 
     # ---- P2 第一百一十六批（2026-12-27，待办池复判）：SQLite 基线修复后转绿，整文件 SQLite 专有夹具（3 条）----
-    {
-        'test': 'meta/tests/api/test_pii_export_api.py',
-        'reason': '整文件以 sqlite3.connect(tmp .db) + SQLiteAdapter 自建 pii_export 表验证 L3 导出审批/水印/一次性下载（SQLite 专有夹具；PG 终验 36E：禁止 SQLiteAdapter 回退 + 禁止驱动直连）',
-        'removal_phase': 'P2/M3：夹具改走 db fixture / make_ds 后移除',
-        'owner': 'test-infra',
-    },
     {
         'test': ('meta/tests/omni/test_omni_member_pos_member_ref.py'
                  '::test_strict_mode_rejects_member_ref_before_persisting'),

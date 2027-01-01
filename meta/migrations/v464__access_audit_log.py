@@ -49,7 +49,7 @@ CREATE TABLE IF NOT EXISTS access_audit_logs (
     user_name             TEXT    NOT NULL DEFAULT '',
     action                TEXT    NOT NULL,
     object_type           TEXT    NOT NULL,
-    object_id             INTEGER,
+    object_id             TEXT,
     field_name            TEXT    NOT NULL DEFAULT '',
     purpose_code          TEXT    NOT NULL,
     reason                TEXT    NOT NULL DEFAULT '',
@@ -59,7 +59,7 @@ CREATE TABLE IF NOT EXISTS access_audit_logs (
     user_agent            TEXT    NOT NULL DEFAULT '',
     trace_id              TEXT    NOT NULL DEFAULT '',
     request_id            TEXT    NOT NULL DEFAULT '',
-    approval_instance_id  INTEGER,
+    approval_instance_id  TEXT,
     created_at            TEXT    NOT NULL
 )
 """
@@ -79,10 +79,10 @@ CREATE TABLE IF NOT EXISTS pii_reveal_grants (
     tenant_id             INTEGER NOT NULL,
     user_id               INTEGER NOT NULL,
     object_type           TEXT    NOT NULL,
-    object_id             INTEGER,
+    object_id             TEXT,
     field_name            TEXT    NOT NULL,
     purpose_code          TEXT    NOT NULL,
-    approval_instance_id  INTEGER,
+    approval_instance_id  TEXT,
     token_hash            TEXT    NOT NULL,
     expires_at            TEXT    NOT NULL,
     used_at               TEXT,

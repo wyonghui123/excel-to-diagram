@@ -1,4 +1,5 @@
 # -*- coding: utf-8 -*-
+# ALLOW_RAW_SQL: 迁移兼容 SQLite/PG 连接，sqlite_master 与 AUTOINCREMENT 由兼容层翻译
 """v467 - PII 导出闸门：一次性下载令牌表与导出申请权限（子规格 D-PII-09 / §8）。
 
 依据: docs/specs/spec-hcm-pii-encryption-access-audit-2026-12-07.md §8 / §10
@@ -36,7 +37,7 @@ CREATE TABLE IF NOT EXISTS pii_export_tokens (
     format                TEXT    NOT NULL DEFAULT 'csv',
     payload               TEXT    NOT NULL DEFAULT '{}',
     purpose_code          TEXT    NOT NULL DEFAULT '',
-    approval_instance_id  INTEGER,
+    approval_instance_id  TEXT,
     token_hash            TEXT    NOT NULL,
     expires_at            TEXT    NOT NULL,
     used_at               TEXT,
@@ -69,12 +70,8 @@ def _seed_permissions(conn):
     print('  - [SEED] 新增权限 %d 条' % created)
 
 
-def migrate(db_path, skip_backup=False):
+def migrate_conn(conn):
     print('[v467] PII 导出闸门（一次性下载令牌）')
-    if not os.path.exists(db_path):
-        print('  - [SKIP] 库不存在: %s' % db_path)
-        return False
-    conn = sqlite3.connect(db_path)
     try:
         conn.execute(_TOKEN_DDL)
         conn.execute(_TOKEN_INDEX)
@@ -85,8 +82,37 @@ def migrate(db_path, skip_backup=False):
     except Exception:
         conn.rollback()
         raise
+
+
+def migrate(db_path, skip_backup=False):
+    if not os.path.exists(db_path):
+        print('  - [SKIP] 库不存在: %s' % db_path)
+        return False
+    conn = sqlite3.connect(db_path)
+    try:
+        return migrate_conn(conn)
     finally:
         conn.close()
+
+
+def _verify_checks(conn):
+    checks = {
+        'table.%s' % EXPORT_TOKEN_TABLE: _table_exists(conn, EXPORT_TOKEN_TABLE),
+    }
+    indexes = {row[0] for row in conn.execute(
+        "SELECT name FROM sqlite_master WHERE type='index'")}
+    checks['index.ux_pii_export_token'] = 'ux_pii_export_token' in indexes
+    if _table_exists(conn, 'permissions'):
+        for code, _ in PERMISSIONS:
+            exists = conn.execute(
+                'SELECT 1 FROM permissions WHERE code=?', [code]).fetchone()
+            checks['permission.%s' % code] = bool(exists)
+    return checks
+
+
+def verify_conn(conn):
+    checks = _verify_checks(conn)
+    return all(checks.values())
 
 
 def verify(db_path):
@@ -94,17 +120,7 @@ def verify(db_path):
         return {'ok': False, 'error': 'db not found'}
     conn = sqlite3.connect(db_path)
     try:
-        checks = {
-            'table.%s' % EXPORT_TOKEN_TABLE: _table_exists(conn, EXPORT_TOKEN_TABLE),
-        }
-        indexes = {row[0] for row in conn.execute(
-            "SELECT name FROM sqlite_master WHERE type='index'")}
-        checks['index.ux_pii_export_token'] = 'ux_pii_export_token' in indexes
-        if _table_exists(conn, 'permissions'):
-            for code, _ in PERMISSIONS:
-                exists = conn.execute(
-                    'SELECT 1 FROM permissions WHERE code=?', [code]).fetchone()
-                checks['permission.%s' % code] = bool(exists)
+        checks = _verify_checks(conn)
         return {'ok': all(checks.values()), 'checks': checks}
     finally:
         conn.close()

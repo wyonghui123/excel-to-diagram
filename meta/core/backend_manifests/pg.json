@@ -10717,18 +10717,6 @@
       "removal_phase": "P2/M3：用例夹具改走后端无关数据源或拆入 sqlite-only 套件后移除"
     },
     {
-      "test": "meta/tests/api/test_pii_export_api.py",
-      "reason": "整文件以 sqlite3.connect(tmp .db) + SQLiteAdapter 自建 pii_export 表验证 L3 导出审批/水印/一次性下载（SQLite 专有夹具；PG 终验 36E：禁止 SQLiteAdapter 回退 + 禁止驱动直连）",
-      "owner": "test-infra",
-      "removal_phase": "P2/M3：夹具改走 db fixture / make_ds 后移除"
-    },
-    {
-      "test": "meta/tests/api/test_pii_reveal_all.py",
-      "reason": "整文件以 sqlite3.connect 直连 PII 明文揭示库验证揭示审批/解密全链路（测试写法 SQLite 专有）",
-      "owner": "test-infra",
-      "removal_phase": "P2/M3：改走 db fixture / make_ds 后移除"
-    },
-    {
       "test": "meta/tests/api/test_rule_center_api.py",
       "reason": "整文件以 get_data_source('sqlite') / sqlite3.connect 直连副本库验证规则中心 API（SQLite 专有数据源夹具）",
       "owner": "test-infra",

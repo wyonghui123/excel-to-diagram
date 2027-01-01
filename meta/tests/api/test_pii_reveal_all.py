@@ -1,4 +1,5 @@
 # -*- coding: utf-8 -*-
+# ALLOW_SQLITE_SYNTAX: 夹具 DDL 保留 SQLite 建表语法，兼容连接在 PG 模式自动翻译
 # ALLOW_RAW_SQL: 本文件需要构造人员/任务/文书表 DDL 并直查授权与审计表，属接口级集成夹具
 """PII 揭示 API 合并测试（合并自 test_pii_reveal_api.py 与 test_pii_reveal_request_api.py）。
 
@@ -23,8 +24,6 @@
   5. v465 迁移幂等播种两个权限码。
 """
 import json
-import shutil
-import sqlite3
 from datetime import datetime, timedelta
 
 import pytest
@@ -34,7 +33,6 @@ import meta.services.auth_middleware as auth_mw
 from meta.api import pii_reveal_api
 from meta.api.pii_reveal_api import pii_reveal_bp
 from meta.core import pii_crypto
-from meta.core.sql_adapters import SQLiteAdapter
 
 AUTH = {'Authorization': 'Bearer test-token',
         'Content-Type': 'application/json'}
@@ -209,16 +207,27 @@ def _patch_auth(monkeypatch):
     monkeypatch.setenv('APP_ENV', 'test')
 
 
-@pytest.fixture(scope='module')
-def _db_template(tmp_path_factory):
-    """建库模板（DDL + v464/v465/v470 迁移）模块内只跑一次。
+@pytest.fixture(autouse=True)
+def _p2_relax_tenant_guard(monkeypatch):
+    # 夹具表未必含 tenant_id，PG 模式放开严格租户守卫并注入默认租户上下文
+    monkeypatch.delenv('TENANT_GUARD_STRICT', raising=False)
+    monkeypatch.delenv('TENANT_REQUIRE_CONTEXT', raising=False)
+    from meta.core import db_backends as _p2_db
+    if _p2_db.resolve_test_backend() != _p2_db.BACKEND_PG:
+        yield
+        return
+    from meta.core.tenant_context import tenant_scope
+    with tenant_scope(1):
+        yield
 
-    [TEST-EFF 2026-12-11] 原先每个用例重建一次（约 0.3s/例 × 40+ 例），
-    改为模板 + 文件拷贝，用例间仍是独立库文件。
-    """
-    from meta.migrations.v464__access_audit_log import migrate as migrate_v464
-    from meta.migrations.v465__pii_reveal_request import migrate as migrate_v465
-    from meta.migrations.v470__pii_policy_parameters import migrate as migrate_v470
+
+@pytest.fixture()
+def ds(tmp_path):
+    """临时库 + 人员/任务/文书/策略表（兼容连接，双后端）。"""
+    from meta.tests import test_db_support as _tds
+    from meta.migrations.v464__access_audit_log import migrate_conn as migrate_v464
+    from meta.migrations.v465__pii_reveal_request import migrate_conn as migrate_v465
+    from meta.migrations.v470__pii_policy_parameters import migrate_conn as migrate_v470
     from meta.core.table_name_validator import register_table_name
 
     register_table_name('person_bank_accounts')
@@ -229,39 +238,17 @@ def _db_template(tmp_path_factory):
     register_table_name('approval_policies')
     register_table_name('approval_policy_conditions')
     register_table_name('approval_policy_steps')
-    db_path = tmp_path_factory.mktemp('pii_reveal_tpl') / 'pii_reveal.db'
-    conn = sqlite3.connect(str(db_path))
-    try:
-        conn.execute(BANK_DDL)
-        conn.execute(IDENT_DDL)
-        conn.execute(PERM_DDL)
-        conn.execute(TASKS_DDL)
-        conn.execute(DOCUMENT_DDL)
-        conn.execute(CANDIDATE_DDL)
-        conn.execute(POLICY_DDL)
-        conn.execute(POLICY_CONDITION_DDL)
-        conn.execute(POLICY_STEP_DDL)
-        conn.execute(PARAM_DEF_DDL)
-        conn.execute(PARAM_VALUE_DDL)
-        conn.commit()
-    finally:
-        conn.close()
-    assert migrate_v464(str(db_path)) is True
-    assert migrate_v465(str(db_path)) is True
-    assert migrate_v470(str(db_path)) is True
-    return db_path
-
-
-@pytest.fixture()
-def ds(tmp_path, _db_template):
-    """临时库副本 + 人员/任务/文书/策略表（合并两侧夹具）。"""
-    db_path = tmp_path / 'pii_reveal.db'
-    shutil.copyfile(str(_db_template), str(db_path))
-
-    adapter = SQLiteAdapter()
-    adapter.connect(path=str(db_path))
-    yield adapter
-    adapter.disconnect()
+    conn = _tds.new_compat_conn('pii_reveal.db', tmp_path=tmp_path)
+    for ddl in (BANK_DDL, IDENT_DDL, PERM_DDL, TASKS_DDL, DOCUMENT_DDL,
+                CANDIDATE_DDL, POLICY_DDL, POLICY_CONDITION_DDL,
+                POLICY_STEP_DDL, PARAM_DEF_DDL, PARAM_VALUE_DDL):
+        conn.execute(ddl)
+    conn.commit()
+    assert migrate_v464(conn) is True
+    assert migrate_v465(conn) is True
+    assert migrate_v470(conn) is True
+    yield _tds.CompatSchemaDS(conn)
+    conn.close()
 
 
 @pytest.fixture()
@@ -331,6 +318,7 @@ class TestRevealSuccess:
             record_id=record_id, purpose_code='system_job', reason=''),
             headers=AUTH)
         assert resp.status_code == 200
+        assert resp.get_json()['data']['value'] == '6222021234567890'
 
 
 class TestRevealDenied:
@@ -445,6 +433,7 @@ class TestRevealPolicyParameters:
 
         # 定义默认值仍为 60 → 回退后正常放行（未变成 503 / 429）
         assert resp.status_code == 200
+        assert resp.get_json()['data']['value'] == '6222021234567890'
 
 
 class TestRevealValidation:

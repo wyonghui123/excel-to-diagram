@@ -1,3 +1,4 @@
+# ALLOW_RAW_SQL: 迁移兼容 SQLite/PG 连接，sqlite_master / datetime('now') 由兼容层翻译
 """v470 — PII 揭示策略控制参数（P2-②）
 
 依据:
@@ -50,12 +51,7 @@ def _param_id(conn, code):
     return row[0] if row else None
 
 
-def migrate(db_path, skip_backup: bool = False) -> bool:
-    db_path = Path(db_path)
-    if not db_path.exists():
-        print('[v470] DB 不存在: %s' % db_path)
-        return False
-    conn = sqlite3.connect(str(db_path))
+def migrate_conn(conn) -> bool:
     try:
         print('[v470] 开始: PII 揭示策略控制参数')
         if not _table_exists(conn, 'control_parameter_defs'):
@@ -86,8 +82,27 @@ def migrate(db_path, skip_backup: bool = False) -> bool:
         conn.rollback()
         print('[v470] migrate 失败: %s' % e)
         raise
+
+
+def migrate(db_path, skip_backup: bool = False) -> bool:
+    db_path = Path(db_path)
+    if not db_path.exists():
+        print('[v470] DB 不存在: %s' % db_path)
+        return False
+    conn = sqlite3.connect(str(db_path))
+    try:
+        return migrate_conn(conn)
     finally:
         conn.close()
+
+
+def verify_conn(conn) -> bool:
+    missing = [code for code, *_ in PARAM_DEFS if not _param_id(conn, code)]
+    if missing:
+        print('[v470 verify] FAIL: 定义缺失 %s' % missing)
+        return False
+    print('[v470 verify] OK: 2 条 PII 策略参数定义已就位')
+    return True
 
 
 def verify(db_path) -> bool:
@@ -97,12 +112,7 @@ def verify(db_path) -> bool:
         return False
     conn = sqlite3.connect(str(db_path))
     try:
-        missing = [code for code, *_ in PARAM_DEFS if not _param_id(conn, code)]
-        if missing:
-            print('[v470 verify] FAIL: 定义缺失 %s' % missing)
-            return False
-        print('[v470 verify] OK: 2 条 PII 策略参数定义已就位')
-        return True
+        return verify_conn(conn)
     finally:
         conn.close()
 

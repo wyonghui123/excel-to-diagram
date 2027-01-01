@@ -724,3 +724,25 @@
 - 本轮否决/未转化（保留 SQLite-only）：
   - 无新增尝试失败文件；批 201 否决的 2 文件（`test_vendor_invoice_freight_match_p2e.py`、`test_expense_ex02_approval_flow.py`）本轮已转化成功
   - `test_freight_order_p2b.py` 等仍依赖 `platform_migrated_seed` / SQLite 快照契约，未在批次内触碰
+
+## 29. 批 203 验收证据（2027-01-01，2 文件 / 2 条，PII 导出/揭示 API）
+
+- 登记口径：`pg_debt.py stats` → `SQLITE_ONLY_TESTS total: 483 / files: 156 / whole_file_entries: 86`（较批 202 的 485 / 158 / 88，回收 2 条整文件登记、2 文件）
+- 覆盖文件（2 整文件解除，实际 65 例）：
+  - `meta/tests/api/test_pii_reveal_all.py`（40 例）：删除模块级 `_db_template` + `shutil.copyfile` 夹具，`ds` 改为函数级 `new_compat_conn('pii_reveal.db', tmp_path=tmp_path)` + 逐条执行夹具 DDL + `v464/v465/v470.migrate_conn(conn)`，产出 `CompatSchemaDS(conn)`；补 `_p2_relax_tenant_guard` autouse（PG 下 `tenant_scope(1)`）；头加 `ALLOW_SQLITE_SYNTAX`；两处 status-only 断言补 `data.value` 字段断言满足 lint medium
+  - `meta/tests/api/test_pii_export_api.py`（25 例）：同款改兼容连接 + `v464/v467.migrate_conn(conn)`；补 `_p2_relax_tenant_guard` autouse；头加 `ALLOW_SQLITE_SYNTAX`
+  - 迁移 conn API：`v465` / `v467` / `v470` 新增 `migrate_conn` / `verify_conn`（`verify` 抽出 `_verify_checks`；路径入口保留薄封装）；`v464` 已具备 `migrate_conn`
+  - 平台 schema 类型修复（PG 严格类型暴露）：`v464` 的 `access_audit_logs.object_id`、`access_audit_logs.approval_instance_id`、`pii_reveal_grants.object_id`、`pii_reveal_grants.approval_instance_id` 与 `v467` 的 `pii_export_tokens.approval_instance_id` 由 `INTEGER` 改为 `TEXT`（PII 接口写入的是文书 UUID / 审批任务 UUID；SQLite 动态类型掩盖了该不匹配，PG 直接 `InvalidTextRepresentation: invalid input syntax for type integer`）
+  - 迁移头补 `ALLOW_RAW_SQL`：`v465` / `v467` / `v470`
+- 双后端验证：
+  - SQLite：2 文件 **65 passed / 0 failed**（18.24s）
+  - PG：2 文件 **65 passed / 0 failed**（`P2_SESSION_SEED=0`，117.91s）
+- lint：`--changed HEAD --fail-on medium --sqlite-patterns` → `high=0 medium=0 low=5`
+- 新踩坑（批 203）：
+  - SQLite `INTEGER` 列能存 UUID 文本、PG 严格类型报错；从 SQLite-only 转 PG 前要复核 `object_id` / `approval_instance_id` 这类「引用 ID」列类型而非只看用例本身
+  - 模块级模板库 + `copyfile` 夹具无法直接映射到 PG 隔离 schema，改函数级 `new_compat_conn` 每例独立 schema；65 例 PG 约 2 分钟可接受
+  - PII 迁移中的 `INSERT OR IGNORE`、`datetime('now')`、`sqlite_master` 查询由兼容连接自动翻译，无需改 SQL
+- 本轮否决/未转化（保留 SQLite-only）：
+  - `meta/tests/service/asset/test_asset_lifecycle_service.py`（整文件）与 `meta/tests/service/inventory/test_inventory_issue_service.py`（整文件）：夹具直接 `SQLiteAdapter()` + 真实建表 SQL 快照，属适配器/DDL 契约
+  - `meta/tests/service/seed/test_seed_audit.py`：生产 `seed_generator.audit_capabilities(path)` 走 SQLite 路径自省，非单测夹具可解
+  - `meta/tests/service/pricing/test_pricing_amount_wp3.py` / `meta/tests/service/test_supplier_category_launch_import.py` / `meta/tests/service/test_evaluation_services.py` / `meta/tests/service/test_evaluation_wiring.py`：夹具与 seed 辅助函数均 `SQLiteAdapter`/路径直连，需生产侧 conn API 改造后另批处理

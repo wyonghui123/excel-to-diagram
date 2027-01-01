@@ -1,4 +1,5 @@
 # -*- coding: utf-8 -*-
+# ALLOW_SQLITE_SYNTAX: 夹具 DDL 保留 SQLite 建表语法，兼容连接在 PG 模式自动翻译
 # ALLOW_RAW_SQL: 本文件需要构造人员/任务表 DDL 并直查令牌与审计表，属接口级集成夹具
 """L3 PII 导出闸门接口测试（子规格 D-PII-09 / §8）。
 
@@ -12,7 +13,6 @@
   7. xlsx 元数据 sheet、租户隔离、驳回不签发令牌。
 """
 import io
-import sqlite3
 
 import pytest
 from flask import Flask
@@ -21,7 +21,6 @@ import meta.services.auth_middleware as auth_mw
 from meta.api import pii_export_api
 from meta.api.pii_export_api import pii_export_bp
 from meta.core import pii_crypto
-from meta.core.sql_adapters import SQLiteAdapter
 
 AUTH = {'Authorization': 'Bearer test-token',
         'Content-Type': 'application/json'}
@@ -108,14 +107,29 @@ def _patch_auth(monkeypatch):
     monkeypatch.setenv('APP_ENV', 'test')
 
 
+@pytest.fixture(autouse=True)
+def _p2_relax_tenant_guard(monkeypatch):
+    # 夹具表未必含 tenant_id，PG 模式放开严格租户守卫并注入默认租户上下文
+    monkeypatch.delenv('TENANT_GUARD_STRICT', raising=False)
+    monkeypatch.delenv('TENANT_REQUIRE_CONTEXT', raising=False)
+    from meta.core import db_backends as _p2_db
+    if _p2_db.resolve_test_backend() != _p2_db.BACKEND_PG:
+        yield
+        return
+    from meta.core.tenant_context import tenant_scope
+    with tenant_scope(1):
+        yield
+
+
 @pytest.fixture()
 def ds(tmp_path):
-    """临时库 + v464/v467 迁移 + 人员表。"""
+    """临时库 + v464/v467 迁移 + 人员表（兼容连接，双后端）。"""
     from meta.core.models import registry
     from meta.core.table_name_validator import register_table_name
     from meta.core.yaml_loader import get_yaml_schema_dir, register_from_directory
-    from meta.migrations.v464__access_audit_log import migrate as migrate_v464
-    from meta.migrations.v467__pii_export_gate import migrate as migrate_v467
+    from meta.tests import test_db_support as _tds
+    from meta.migrations.v464__access_audit_log import migrate_conn as migrate_v464
+    from meta.migrations.v467__pii_export_gate import migrate_conn as migrate_v467
 
     if registry.get('person_bank_account') is None:
         register_from_directory(get_yaml_schema_dir())
@@ -124,23 +138,14 @@ def ds(tmp_path):
     register_table_name('person_bank_accounts')
     register_table_name('person_documents')
 
-    db_path = tmp_path / 'pii_export.db'
-    conn = sqlite3.connect(str(db_path))
-    try:
-        conn.execute(PERM_DDL)
-        conn.execute(TASKS_DDL)
-        conn.execute(BANK_DDL)
-        conn.execute(DOCUMENT_DDL)
-        conn.commit()
-    finally:
-        conn.close()
-    assert migrate_v464(str(db_path)) is True
-    assert migrate_v467(str(db_path)) is True
-
-    adapter = SQLiteAdapter()
-    adapter.connect(path=str(db_path))
-    yield adapter
-    adapter.disconnect()
+    conn = _tds.new_compat_conn('pii_export.db', tmp_path=tmp_path)
+    for ddl in (PERM_DDL, TASKS_DDL, BANK_DDL, DOCUMENT_DDL):
+        conn.execute(ddl)
+    conn.commit()
+    assert migrate_v464(conn) is True
+    assert migrate_v467(conn) is True
+    yield _tds.CompatSchemaDS(conn)
+    conn.close()
 
 
 @pytest.fixture()
