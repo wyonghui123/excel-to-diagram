@@ -16,6 +16,8 @@
 import sqlite3
 from pathlib import Path
 
+from meta.migrations._migration_schema import has_table as _ms_has_table
+
 MIGRATION_NAME = 'v525__freight_order_permissions'
 
 PERM_TABLE = 'permissions'
@@ -31,9 +33,7 @@ PERMISSIONS = (
 
 
 def _table_exists(conn: sqlite3.Connection, name: str) -> bool:
-    return conn.execute(
-        "SELECT name FROM sqlite_master WHERE type='table' AND name=?",
-        (name,)).fetchone() is not None
+    return _ms_has_table(conn, name)
 
 
 def _do_permissions(conn: sqlite3.Connection) -> None:
@@ -73,7 +73,29 @@ def migrate(db_path, skip_backup: bool = False) -> bool:  # noqa: ARG001
         conn.close()
 
 
+def migrate_conn(conn) -> bool:
+    """兼容连接入口（SQLite / PG 均可）：幂等补 5 条动作权限码并提交。"""
+    print('[v525] 开始: 运费单动作权限码')
+    _do_permissions(conn)
+    conn.commit()
+    print('[v525] 完成')
+    return True
+
+
 upgrade = migrate
+
+
+def verify_conn(conn) -> bool:
+    if not _table_exists(conn, PERM_TABLE):
+        print('[v525 verify] FAIL: 表 %s 不存在' % PERM_TABLE)
+        return False
+    for code, _, _ in PERMISSIONS:
+        if not conn.execute('SELECT 1 FROM %s WHERE code=?' % PERM_TABLE,
+                            (code,)).fetchone():
+            print('[v525 verify] FAIL: 缺权限码 %s' % code)
+            return False
+    print('[v525 verify] PASS')
+    return True
 
 
 def verify(db_path) -> bool:

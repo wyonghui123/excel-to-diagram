@@ -8,6 +8,7 @@ from meta.core import feature_flags
 from meta.core.datasource import get_data_source
 from meta.core.rule_provider import get_doc_flow_rule
 from meta.migrations import v675__doc_flow_pilot_freight_rule as v675
+from meta.tests import service_invoice_doubles as doubles
 from meta.services.freight_order_service import (
     FreightOrderError,
     FreightOrderService,
@@ -16,20 +17,33 @@ from meta.services.freight_order_service import (
 )
 
 
-@pytest.fixture(scope='module')
-def db_path(tmp_path_factory, platform_migrated_seed):
-    from meta.tests.conftest import _snapshot_db
-
-    path = tmp_path_factory.mktemp('freight_pilot') / 'pilot.db'
-    _snapshot_db(platform_migrated_seed, path)
-    # 幂等确保试点规则就绪（全量迁移若已执行则为 updated）
-    assert v675.migrate(str(path)) is True
-    return path
+@pytest.fixture(autouse=True)
+def _p2_relax_tenant_guard(monkeypatch):
+    monkeypatch.delenv('TENANT_GUARD_STRICT', raising=False)
+    monkeypatch.delenv('TENANT_REQUIRE_CONTEXT', raising=False)
+    from meta.core import db_backends as _p2_db
+    if _p2_db.resolve_test_backend() != _p2_db.BACKEND_PG:
+        yield
+        return
+    from meta.core.tenant_context import tenant_scope
+    with tenant_scope(1):
+        yield
 
 
 @pytest.fixture()
-def ds(db_path):
-    return get_data_source('sqlite', path=str(db_path))
+def db(tmp_path):
+    env = doubles.new_compat_env(tmp_path, 'freight_pilot.db')
+    try:
+        yield env
+    finally:
+        env.conn.close()
+
+
+@pytest.fixture()
+def ds(db):
+    # 幂等确保试点规则就绪（全量迁移若已执行则为 updated）
+    assert v675.migrate_conn(db.conn) is True
+    yield db.ds
 
 
 @pytest.fixture()
@@ -178,16 +192,12 @@ def test_rollback_by_flag_off_restores_legacy(service, ds):
         _normalized(service, legacy, 'DLV-P-ROLLBACK2')
 
 
-def test_pilot_rule_missing_fail_closed(tmp_path, platform_migrated_seed):
-    from meta.tests.conftest import _snapshot_db
+def test_pilot_rule_missing_fail_closed(db):
+    assert v675.migrate_conn(db.conn) is True
+    assert v675.rollback_conn(db.conn) is True
+    assert v675.verify_conn(db.conn) is False
 
-    path = tmp_path / 'missing_rule.db'
-    _snapshot_db(platform_migrated_seed, path)
-    assert v675.migrate(str(path)) is True
-    assert v675.rollback(str(path)) is True
-    assert v675.verify(str(path)) is False
-
-    ds = get_data_source('sqlite', path=str(path))
+    ds = db.ds
     service = FreightOrderService(ds)
     delivery_id = _insert_delivery(ds, delivery_no='DLV-P-NORULE')
     feature_flags.set_flag(PILOT_FLAG, True)
@@ -199,17 +209,12 @@ def test_pilot_rule_missing_fail_closed(tmp_path, platform_migrated_seed):
         feature_flags.set_flag(PILOT_FLAG, False)
 
 
-def test_v675_migration_verify_idempotent_and_rollback(tmp_path,
-                                                       platform_migrated_seed):
-    from meta.tests.conftest import _snapshot_db
-
-    path = tmp_path / 'v675.db'
-    _snapshot_db(platform_migrated_seed, path)
-    assert v675.migrate(str(path)) is True
-    assert v675.verify(str(path)) is True
-    assert v675.migrate(str(path)) is True
-    assert v675.verify(str(path)) is True
-    assert v675.rollback(str(path)) is True
-    assert v675.verify(str(path)) is False
-    assert v675.migrate(str(path)) is True
-    assert v675.verify(str(path)) is True
+def test_v675_migration_verify_idempotent_and_rollback(db):
+    assert v675.migrate_conn(db.conn) is True
+    assert v675.verify_conn(db.conn) is True
+    assert v675.migrate_conn(db.conn) is True
+    assert v675.verify_conn(db.conn) is True
+    assert v675.rollback_conn(db.conn) is True
+    assert v675.verify_conn(db.conn) is False
+    assert v675.migrate_conn(db.conn) is True
+    assert v675.verify_conn(db.conn) is True

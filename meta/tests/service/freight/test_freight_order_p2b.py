@@ -22,21 +22,34 @@ from meta.services.freight_order_service import (
     FreightOrderError,
     FreightOrderService,
 )
+from meta.tests import service_invoice_doubles as doubles
 
 
-@pytest.fixture(scope='module')
-def db_path(tmp_path_factory, platform_migrated_seed):
-    """全量基线库（含 v523/v524 迁移结果）拷贝，避免污染 session 种子。"""
-    from meta.tests.conftest import _snapshot_db
-
-    path = tmp_path_factory.mktemp('freight_order') / 'freight.db'
-    _snapshot_db(platform_migrated_seed, path)
-    return path
+@pytest.fixture(autouse=True)
+def _p2_relax_tenant_guard(monkeypatch):
+    monkeypatch.delenv('TENANT_GUARD_STRICT', raising=False)
+    monkeypatch.delenv('TENANT_REQUIRE_CONTEXT', raising=False)
+    from meta.core import db_backends as _p2_db
+    if _p2_db.resolve_test_backend() != _p2_db.BACKEND_PG:
+        yield
+        return
+    from meta.core.tenant_context import tenant_scope
+    with tenant_scope(1):
+        yield
 
 
 @pytest.fixture()
-def ds(db_path):
-    return get_data_source('sqlite', path=str(db_path))
+def db(tmp_path):
+    env = doubles.new_compat_env(tmp_path, 'freight_order.db')
+    try:
+        yield env
+    finally:
+        env.conn.close()
+
+
+@pytest.fixture()
+def ds(db):
+    yield db.ds
 
 
 @pytest.fixture()
@@ -128,13 +141,13 @@ def test_close_rejected_when_unmatched(service):
     assert exc.value.rule == 'FRT_STATE_INVALID'
 
 
-def test_migrations_v523_v524_verify_and_idempotent(db_path):
-    assert v523.verify(db_path) is True
-    assert v524.verify(db_path) is True
-    assert v523.migrate(db_path) is True
-    assert v524.migrate(db_path) is True
-    assert v523.verify(db_path) is True
-    assert v524.verify(db_path) is True
+def test_migrations_v523_v524_verify_and_idempotent(db):
+    assert v523.verify_conn(db.conn) is True
+    assert v524.verify_conn(db.conn) is True
+    assert v523.migrate_conn(db.conn) is True
+    assert v524.migrate_conn(db.conn) is True
+    assert v523.verify_conn(db.conn) is True
+    assert v524.verify_conn(db.conn) is True
 
 
 # ---------------------------------------------------------------- P2-e：计费来源 + 开票守卫
@@ -205,10 +218,10 @@ def test_invoice_requires_all_lines_matched(service):
     assert service.invoice(created['id'])['already_invoiced'] is True
 
 
-def test_migration_v525_permissions_verify_and_idempotent(db_path):
-    assert v525.verify(db_path) is True
-    assert v525.migrate(db_path) is True
-    assert v525.verify(db_path) is True
+def test_migration_v525_permissions_verify_and_idempotent(db):
+    assert v525.verify_conn(db.conn) is True
+    assert v525.migrate_conn(db.conn) is True
+    assert v525.verify_conn(db.conn) is True
 
 
 # ---------------------------------------------------------------- P2-f：发票红冲释放

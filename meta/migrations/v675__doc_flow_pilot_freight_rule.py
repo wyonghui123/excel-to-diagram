@@ -190,4 +190,24 @@ def migrate_pg(data_source) -> bool:
         return False
 
 
+def migrate_conn(conn) -> bool:
+    result = _apply(conn)
+    conn.commit()
+    print('[v675] 完成: 规则 %s %s' % (RULE_ID, result['action']))
+    return True
+
+
+def verify_conn(conn) -> bool:
+    return _verify_conn(conn)
+
+
+def rollback_conn(conn) -> bool:
+    if _table_exists(conn, TABLE):
+        conn.execute(
+            'DELETE FROM doc_flow_rule WHERE tenant_id=0 AND rule_id=?',
+            (RULE_ID,))
+    conn.commit()
+    return True
+
+
 downgrade = rollback

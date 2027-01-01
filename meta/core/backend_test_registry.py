@@ -4606,31 +4606,7 @@ SQLITE_ONLY_TESTS: Tuple[Dict[str, str], ...] = (
         'owner': 'test-infra',
     },
     {
-        'test': 'meta/tests/service/freight/test_doc_flow_pilot_freight_parity.py',
-        'reason': '模块夹具 _snapshot_db(platform_migrated_seed, sqlite 路径) 并直连 SQLite 库（SQLite 种子文件专有）',
-        'removal_phase': 'P2/M3：夹具改走 make_seed/当前后端克隆后移除',
-        'owner': 'test-infra',
-    },
-    {
-        'test': 'meta/tests/service/service/test_service_invoice_p2c.py',
-        'reason': '模块夹具 _snapshot_db(platform_migrated_seed, sqlite 路径) 并直连 SQLite 库（SQLite 种子文件专有）',
-        'removal_phase': 'P2/M3：夹具改走 make_seed/当前后端克隆后移除',
-        'owner': 'test-infra',
-    },
-    {
         'test': 'meta/tests/integration/test_sales_quotation_flow.py',
-        'reason': '模块夹具 _snapshot_db(platform_migrated_seed, sqlite 路径) 并直连 SQLite 库（SQLite 种子文件专有）',
-        'removal_phase': 'P2/M3：夹具改走 make_seed/当前后端克隆后移除',
-        'owner': 'test-infra',
-    },
-    {
-        'test': 'meta/tests/service/freight/test_freight_order_p2b.py',
-        'reason': '模块夹具 _snapshot_db(platform_migrated_seed, sqlite 路径) 并直连 SQLite 库（SQLite 种子文件专有）',
-        'removal_phase': 'P2/M3：夹具改走 make_seed/当前后端克隆后移除',
-        'owner': 'test-infra',
-    },
-    {
-        'test': 'meta/tests/service/mto/test_mto_fulfillment_entrypoints_p2f.py',
         'reason': '模块夹具 _snapshot_db(platform_migrated_seed, sqlite 路径) 并直连 SQLite 库（SQLite 种子文件专有）',
         'removal_phase': 'P2/M3：夹具改走 make_seed/当前后端克隆后移除',
         'owner': 'test-infra',
@@ -4707,12 +4683,6 @@ SQLITE_ONLY_TESTS: Tuple[Dict[str, str], ...] = (
         'test': 'meta/tests/integration/test_schema_migration_drift.py',
         'reason': "用例对 platform_migrated_seed 做 SQLite 快照并以 get_data_source('sqlite') 直连临时库比对迁移漂移（SQLite 专有写法）",
         'removal_phase': 'P2/M3：改为后端无关 compare_schema 后移除',
-        'owner': 'test-infra',
-    },
-    {
-        'test': 'meta/tests/service/org/test_org_service_all.py',
-        'reason': 'module fixture 以 sqlite3.connect 直连 + copy_sqlite_file 复制 SQLite 模板库',
-        'removal_phase': 'P2/M3：适配后移除',
         'owner': 'test-infra',
     },
     {

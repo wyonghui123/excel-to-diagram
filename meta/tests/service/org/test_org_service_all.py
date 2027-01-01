@@ -12,6 +12,7 @@ pytestmark = pytest.mark.integration
 
 import sys
 import os
+# ALLOW_SQLITE_SYNTAX: 夹具沿用平台表 DDL（AUTOINCREMENT），经兼容连接双后端验证
 import sqlite3
 
 _PROJECT_ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))))
@@ -111,30 +112,22 @@ class _MockDS:
         self._conn.commit()
 
 
-@pytest.fixture(scope="module")
-def _org_db_template(tmp_path_factory):
-    """建一次完整 schema 模板库（参考 meta/schemas/org.yaml），用例复制使用。"""
-    path = tmp_path_factory.mktemp("org_service_tpl") / "template.db"
-    conn = sqlite3.connect(str(path))
-    try:
-        conn.executescript(_SCHEMA_SQL)
-        conn.commit()
-    finally:
-        conn.close()
-    return path
+@pytest.fixture(autouse=True)
+def _p2_relax_tenant_guard(monkeypatch):
+    monkeypatch.delenv('TENANT_GUARD_STRICT', raising=False)
+    monkeypatch.delenv('TENANT_REQUIRE_CONTEXT', raising=False)
+    monkeypatch.delenv('TENANT_ENFORCE_ENABLED', raising=False)
 
 
 @pytest.fixture
-def ds(tmp_path, _org_db_template):
-    from meta.tests.shared.db_schema import copy_sqlite_file
+def ds(tmp_path):
+    from meta.tests.test_db_support import new_compat_conn
 
-    db_path = tmp_path / "org_service.db"
-    copy_sqlite_file(_org_db_template, db_path)
-    conn = sqlite3.connect(str(db_path))
-    try:
-        yield _MockDS(conn)
-    finally:
-        conn.close()
+    conn = new_compat_conn('org_service.db', tmp_path=tmp_path)
+    conn.executescript(_SCHEMA_SQL)
+    conn.commit()
+    yield conn
+    conn.close()
 
 
 @pytest.fixture

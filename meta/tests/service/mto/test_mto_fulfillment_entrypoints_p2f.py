@@ -20,25 +20,36 @@ from meta.services.service_invoice_service import ServiceInvoiceService
 from meta.tests import service_invoice_doubles as doubles
 
 
-@pytest.fixture(scope='module')
-def db_path(tmp_path_factory, platform_migrated_seed):
-    """全量基线库拷贝（含 v532），避免污染 session 种子。"""
-    from meta.tests.conftest import _snapshot_db
-
-    path = tmp_path_factory.mktemp('mto_entrypoints') / 'entrypoints.db'
-    _snapshot_db(platform_migrated_seed, path)
-    return path
+@pytest.fixture(autouse=True)
+def _p2_relax_tenant_guard(monkeypatch):
+    monkeypatch.delenv('TENANT_GUARD_STRICT', raising=False)
+    monkeypatch.delenv('TENANT_REQUIRE_CONTEXT', raising=False)
+    from meta.core import db_backends as _p2_db
+    if _p2_db.resolve_test_backend() != _p2_db.BACKEND_PG:
+        yield
+        return
+    from meta.core.tenant_context import tenant_scope
+    with tenant_scope(1):
+        yield
 
 
 @pytest.fixture()
-def ds(db_path):
-    return get_data_source('sqlite', path=str(db_path))
+def db(tmp_path):
+    env = doubles.new_compat_env(tmp_path, 'mto_entrypoints.db')
+    try:
+        yield env
+    finally:
+        env.conn.close()
 
 
-@pytest.fixture(scope='module')
-def refs(db_path):
-    return doubles.seed_reference(
-        get_data_source('sqlite', path=str(db_path)), suffix='p2f')
+@pytest.fixture()
+def ds(db):
+    yield db.ds
+
+
+@pytest.fixture()
+def refs(ds):
+    return doubles.seed_reference(ds, suffix='p2f')
 
 
 @pytest.fixture()
@@ -101,7 +112,7 @@ def test_invoice_service_action_creates_invoice_and_blocks_duplicate(
 
     first = service_invoice_actions.invoice_service_handler(
         _invoice_payload(refs, work_order_id))
-    assert first['success'] is True
+    assert first['success'] is True, first
     assert first['data']['invoice_no'].startswith('SINV')
     assert first['data']['invoice_id']
 
@@ -175,7 +186,7 @@ def test_completion_receipt_forwards_production_payload(receipt_spy, ds, refs):
 # ---------------------------------------------------------------- 权限种子
 
 
-def test_migration_v532_permissions_verify_and_idempotent(db_path):
-    assert v532.verify(db_path) is True
-    assert v532.migrate(db_path) is True
-    assert v532.verify(db_path) is True
+def test_migration_v532_permissions_verify_and_idempotent(db):
+    assert v532.verify_conn(db.conn) is True
+    assert v532.migrate_conn(db.conn) is True
+    assert v532.verify_conn(db.conn) is True

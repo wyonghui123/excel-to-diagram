@@ -15,6 +15,9 @@
 import sqlite3
 from pathlib import Path
 
+from meta.migrations._migration_schema import has_table as _ms_has_table
+from meta.migrations._migration_schema import table_columns as _ms_table_columns
+
 MIGRATION_NAME = 'v523__delivery_freight_estimate'
 
 DELIVERY_TABLE = 'deliveries'
@@ -27,14 +30,11 @@ COLUMNS = (
 
 
 def _has_table(conn: sqlite3.Connection, name: str) -> bool:
-    return bool(conn.execute(
-        "SELECT 1 FROM sqlite_master WHERE type='table' AND name=?",
-        [name]).fetchone())
+    return _ms_has_table(conn, name)
 
 
 def _has_column(conn: sqlite3.Connection, table: str, column: str) -> bool:
-    return any(row[1] == column
-               for row in conn.execute('PRAGMA table_info(%s)' % table))
+    return column in _ms_table_columns(conn, table)
 
 
 def _add_columns(conn: sqlite3.Connection) -> int:
@@ -75,7 +75,27 @@ def migrate(db_path, skip_backup: bool = False) -> bool:  # noqa: ARG001
         conn.close()
 
 
+def migrate_conn(conn) -> bool:
+    """兼容连接入口（SQLite / PG 均可）：幂等补三列并提交。"""
+    print('[v523] 开始: 发运运费估算三字段')
+    added = _add_columns(conn)
+    print('[v523] %s 新增列: %d' % (DELIVERY_TABLE, added))
+    conn.commit()
+    print('[v523] 完成')
+    return True
+
+
 upgrade = migrate
+
+
+def verify_conn(conn) -> bool:
+    missing = [column for column, _ in COLUMNS
+               if not _has_column(conn, DELIVERY_TABLE, column)]
+    if missing:
+        print('[v523 verify] FAIL: 缺列 %s' % ', '.join(missing))
+        return False
+    print('[v523 verify] OK')
+    return True
 
 
 def verify(db_path) -> bool:

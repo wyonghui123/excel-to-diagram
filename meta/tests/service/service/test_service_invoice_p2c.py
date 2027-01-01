@@ -14,26 +14,36 @@ from meta.services.service_invoice_service import (
 from meta.tests import service_invoice_doubles as doubles
 
 
-@pytest.fixture(scope='module')
-def db_path(tmp_path_factory, platform_migrated_seed):
-    """全量基线库拷贝（含 v523/v524），避免污染 session 种子。"""
-    from meta.tests.conftest import _snapshot_db
-
-    path = tmp_path_factory.mktemp('service_invoice') / 'svc_invoice.db'
-    _snapshot_db(platform_migrated_seed, path)
-    return path
+@pytest.fixture(autouse=True)
+def _p2_relax_tenant_guard(monkeypatch):
+    monkeypatch.delenv('TENANT_GUARD_STRICT', raising=False)
+    monkeypatch.delenv('TENANT_REQUIRE_CONTEXT', raising=False)
+    from meta.core import db_backends as _p2_db
+    if _p2_db.resolve_test_backend() != _p2_db.BACKEND_PG:
+        yield
+        return
+    from meta.core.tenant_context import tenant_scope
+    with tenant_scope(1):
+        yield
 
 
 @pytest.fixture()
-def ds(db_path):
-    return get_data_source('sqlite', path=str(db_path))
+def db(tmp_path):
+    env = doubles.new_compat_env(tmp_path, 'svc_invoice.db')
+    try:
+        yield env
+    finally:
+        env.conn.close()
 
 
-@pytest.fixture(scope='module')
-def refs(db_path):
-    """参考数据每个模块播种一次（数据库本身按模块拷贝）。"""
-    return doubles.seed_reference(
-        get_data_source('sqlite', path=str(db_path)))
+@pytest.fixture()
+def ds(db):
+    yield db.ds
+
+
+@pytest.fixture()
+def refs(ds):
+    return doubles.seed_reference(ds)
 
 
 @pytest.fixture

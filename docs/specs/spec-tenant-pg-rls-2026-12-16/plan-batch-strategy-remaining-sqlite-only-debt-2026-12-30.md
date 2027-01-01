@@ -842,3 +842,21 @@
   - SQLite：draft **11 passed**（9.07s）；core **51 passed, 1 skipped**（9.92s）；pipeline **34 passed**（13.28s）
   - PG：draft **11 passed**（55.30s）；core **51 passed, 1 skipped**（26.80s）；pipeline **34 passed**（115.50s）
 - lint：`--changed HEAD --fail-on medium --sqlite-patterns` → `high=0 medium=0 low=8`（3 个文件头声明 `ALLOW_SQLITE_SYNTAX`：夹具 DDL 沿用平台表定义，双后端已验证）
+
+## 37. 批 211 验收证据（2027-01-01，5 文件 / 5 整文件条目 / 92 例）
+
+- 登记口径：`pg_debt.py stats` → `SQLITE_ONLY_TESTS total: 462 / files: 137 / whole_file_entries: 68`（较批 210 的 467 / 142 / 73，回收 5 条整文件条目、5 文件，覆盖 92 例）
+- 覆盖文件：
+  - `meta/tests/service/freight/test_freight_order_p2b.py`（整文件解除，13 例）：`db` 改 `doubles.new_compat_env`（`new_compat_conn` + `schema_subset` 子集 + `CompatSchemaDS`），迁移测试改 `verify_conn/migrate_conn`，补 PG `tenant_scope(1)` relax
+  - `meta/tests/service/service/test_service_invoice_p2c.py`（整文件解除，9 例）：同上兼容夹具，`refs` 改 function 级；`service_invoice_doubles.seed_reference` 补 `type_definitions` 行类型
+  - `meta/tests/service/mto/test_mto_fulfillment_entrypoints_p2f.py`（整文件解除，6 例）：同上兼容夹具 + v532 迁移 conn API
+  - `meta/tests/service/freight/test_doc_flow_pilot_freight_parity.py`（整文件解除，8 例）：同上兼容夹具 + `doc_flow_rule` 建表（复用 `RULE_TABLE_DDL`），v675 迁移 conn API
+  - `meta/tests/service/org/test_org_service_all.py`（整文件解除，56 例）：`ds` 改 `new_compat_conn` + 平台表 DDL，补 tenant 守卫环境变量清理；文件头声明 `ALLOW_SQLITE_SYNTAX`
+  - 生产/夹具支撑：`meta/tests/service_invoice_doubles.py` 新增 `new_compat_env` 与参考数据最小种子（SINV/FRT 编号序列、SINV 类型绑定、v525/v532 权限码）；`v523`/`v525`/`v532`/`v675` 迁移新增 `migrate_conn`/`verify_conn` 连接级入口
+- 双后端验证：
+  - SQLite：p2f **6 passed**（7.97s）；p2c **9 passed**（10.43s）；p2b **13 passed**（11.47s）；pilot **8 passed**（8.79s）；org **56 passed**（13.56s）——合计 **92 passed**
+  - PG：p2f **6 passed**（15.61s）；p2c **9 passed**（30.64s）；p2b **13 passed**（51.53s）；pilot **8 passed**（33.05s）；org **56 passed**（80.81s）——合计 **92 passed**；全量 `db` 夹具方案已废弃（PG p2b 曾 600s 超时），改用 `new_compat_conn` 子集夹具后单文件 ≤52s
+- lint：`--changed HEAD --fail-on medium --sqlite-patterns` → `high=0 medium=0 low=14`
+- 新踩坑（批 211）：
+  - 兼容子集夹具需同时补齐迁移基线种子：`permissions` 表在生成 schema 中无 `action` 列（需 `ALTER TABLE permissions ADD COLUMN action TEXT`）；`type_definitions` 须带 `document_role='invoice'`、`direction=1`、SINV/FRT 编号序列绑定，否则单据类型/取号校验失败
+  - `doc_flow_rule` 不在 `generated_schema.sql`，必须按 `meta/core/doc_flow_rule_store.RULE_TABLE_DDL` 建全列（含 `direction`、`source_doc_type` 等），否则规则查询报缺列
