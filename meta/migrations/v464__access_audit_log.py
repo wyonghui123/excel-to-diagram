@@ -106,14 +106,15 @@ _IMMUTABLE_TRIGGERS = (
 
 
 def _table_exists(conn, name):
-    return bool(conn.execute(
-        "SELECT name FROM sqlite_master WHERE type='table' AND name=?", [name]
-    ).fetchone())
+    from meta.migrations import _migration_schema as _ms
+    return _ms.has_table(conn, name)
 
 
 def _column_info(conn, table):
-    return {row[1]: row for row in conn.execute(
-        'PRAGMA table_info(%s)' % table).fetchall()}
+    from meta.migrations import _migration_schema as _ms
+    if not _ms.has_table(conn, table):
+        return {}
+    return {name: {} for name in _ms.table_columns(conn, table)}
 
 
 def _do_columns(conn):
@@ -145,12 +146,8 @@ def _do_permissions(conn):
     print('  - [SEED] 新增权限 %d 条' % created)
 
 
-def migrate(db_path, skip_backup=False):
+def migrate_conn(conn):
     print('[v464] PII 访问审计与揭示授权')
-    if not os.path.exists(db_path):
-        print('  - [SKIP] 库不存在: %s' % db_path)
-        return False
-    conn = sqlite3.connect(db_path)
     try:
         conn.execute(_AUDIT_DDL)
         for ddl in _AUDIT_INDEXES:
@@ -167,8 +164,38 @@ def migrate(db_path, skip_backup=False):
     except Exception:
         conn.rollback()
         raise
+
+
+def migrate(db_path, skip_backup=False):
+    if not os.path.exists(db_path):
+        print('  - [SKIP] 库不存在: %s' % db_path)
+        return False
+    conn = sqlite3.connect(db_path)
+    try:
+        return migrate_conn(conn)
     finally:
         conn.close()
+
+
+def verify_conn(conn):
+    from meta.migrations import _migration_schema as _ms
+    checks = {
+        'table.%s' % AUDIT_TABLE: _table_exists(conn, AUDIT_TABLE),
+        'table.%s' % GRANT_TABLE: _table_exists(conn, GRANT_TABLE),
+    }
+    triggers = set(_ms.trigger_names(conn))
+    for name, _ in _IMMUTABLE_TRIGGERS:
+        checks['trigger.%s' % name] = name in triggers
+    for table, columns in LAST4_COLUMNS.items():
+        info = _column_info(conn, table)
+        for name in columns:
+            checks['%s.%s' % (table, name)] = name in info
+    if _table_exists(conn, 'permissions'):
+        for code, _ in PERMISSIONS:
+            exists = conn.execute(
+                'SELECT 1 FROM permissions WHERE code=?', [code]).fetchone()
+            checks['permission.%s' % code] = bool(exists)
+    return {'ok': all(checks.values()), 'checks': checks}
 
 
 def verify(db_path):
@@ -176,31 +203,18 @@ def verify(db_path):
         return {'ok': False, 'error': 'db not found'}
     conn = sqlite3.connect(db_path)
     try:
-        checks = {
-            'table.%s' % AUDIT_TABLE: _table_exists(conn, AUDIT_TABLE),
-            'table.%s' % GRANT_TABLE: _table_exists(conn, GRANT_TABLE),
-        }
-        triggers = {row[0] for row in conn.execute(
-            "SELECT name FROM sqlite_master WHERE type='trigger'")}
-        for name, _ in _IMMUTABLE_TRIGGERS:
-            checks['trigger.%s' % name] = name in triggers
-        for table, columns in LAST4_COLUMNS.items():
-            info = _column_info(conn, table)
-            for name in columns:
-                checks['%s.%s' % (table, name)] = name in info
-        if _table_exists(conn, 'permissions'):
-            for code, _ in PERMISSIONS:
-                exists = conn.execute(
-                    'SELECT 1 FROM permissions WHERE code=?', [code]).fetchone()
-                checks['permission.%s' % code] = bool(exists)
-        return {'ok': all(checks.values()), 'checks': checks}
+        return verify_conn(conn)
     finally:
         conn.close()
 
 
-def rollback(db_path):
+def rollback_conn(conn):
     print('[v464 rollback] 审计表/触发器不删除；末四位列保留（SQLite 删列需重建表）')
     return True
+
+
+def rollback(db_path):
+    return rollback_conn(None)
 
 
 downgrade = rollback

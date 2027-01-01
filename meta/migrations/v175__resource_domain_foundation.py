@@ -371,21 +371,20 @@ MENUS = (
 
 
 def _table_exists(conn: sqlite3.Connection, name: str) -> bool:
-    return conn.execute(
-        "SELECT name FROM sqlite_master WHERE type='table' AND name=?", (name,)
-    ).fetchone() is not None
+    from meta.migrations import _migration_schema as _ms
+    return _ms.has_table(conn, name)
 
 
 def _columns(conn: sqlite3.Connection, table: str) -> set:
     if not _table_exists(conn, table):
         return set()
-    return {row[1] for row in conn.execute(f'PRAGMA table_info({table})').fetchall()}
+    from meta.migrations import _migration_schema as _ms
+    return set(_ms.table_columns(conn, table))
 
 
 def _index_exists(conn: sqlite3.Connection, name: str) -> bool:
-    return conn.execute(
-        "SELECT name FROM sqlite_master WHERE type='index' AND name=?", (name,)
-    ).fetchone() is not None
+    from meta.migrations import _migration_schema as _ms
+    return name in _ms.all_index_names(conn)
 
 
 def _do_tables(conn: sqlite3.Connection) -> None:
@@ -630,12 +629,8 @@ def _do_operations_columns(conn: sqlite3.Connection) -> None:
         print(f'  - [ALTER] 列 {OPERATIONS_TABLE}.teardown_minutes')
 
 
-def migrate(db_path: Path, skip_backup: bool = False) -> bool:
+def migrate_conn(conn: sqlite3.Connection) -> bool:
     """注意签名：migration_runner 以 `migrate(db_path, skip_backup=True)` 调用。"""
-    if not db_path.exists():
-        print(f'[v175] DB 不存在: {db_path}')
-        return False
-    conn = sqlite3.connect(str(db_path), timeout=10)
     try:
         print('[v175] 开始: 统一资源模型地基（P2a）')
         _do_tables(conn)
@@ -652,8 +647,116 @@ def migrate(db_path: Path, skip_backup: bool = False) -> bool:
         conn.rollback()
         print(f'[v175] 失败: {e}')
         raise
+
+
+def migrate(db_path: Path, skip_backup: bool = False) -> bool:
+    if not db_path.exists():
+        print(f'[v175] DB 不存在: {db_path}')
+        return False
+    conn = sqlite3.connect(str(db_path), timeout=10)
+    try:
+        return migrate_conn(conn)
     finally:
         conn.close()
+
+
+def verify_conn(conn: sqlite3.Connection) -> bool:
+    ok = True
+    required_cols = {
+        SKILL_TABLE: ('code', 'name', 'category', 'parent_id',
+                      'requires_certification', 'default_validity_months',
+                      'status', 'description'),
+        RESOURCE_TABLE: ('code', 'name', 'resource_kind', 'resource_role',
+                         'org_id', 'location_id', 'cost_center_id', 'party_id',
+                         'person_ref', 'capacity_uom_id', 'capacity_per_day',
+                         'capacity_units', 'utilization_pct', 'calendar_id',
+                         'timezone', 'is_active', 'valid_from', 'valid_to'),
+        GROUP_TABLE: ('code', 'name', 'group_kind', 'org_id', 'org_unit_id',
+                      'location_id', 'calendar_id', 'cost_center_id',
+                      'capacity_aggregation', 'membership_mode',
+                      'parent_group_id', 'is_bottleneck', 'is_active',
+                      'valid_from', 'valid_to'),
+        MEMBER_TABLE: ('group_id', 'resource_id', 'role', 'priority',
+                       'allocation_pct', 'quantity', 'valid_from', 'valid_to'),
+        CAPABILITY_TABLE: ('resource_id', 'skill_id', 'level', 'valid_from',
+                           'valid_to', 'certification_ref', 'verified_by',
+                           'verified_at'),
+        RATE_TABLE: ('resource_id', 'resource_group_id', 'rate_purpose',
+                     'rate_basis', 'org_id', 'location_id', 'currency_id',
+                     'rate', 'rate_uom_id', 'valid_from', 'valid_to',
+                     'priority', 'rate_source'),
+    }
+    for table, cols in required_cols.items():
+        if not _table_exists(conn, table):
+            print(f'[v175 verify] FAIL: 缺表 {table}')
+            ok = False
+            continue
+        have = _columns(conn, table)
+        for col in cols:
+            if col not in have:
+                print(f'[v175 verify] FAIL: 缺列 {table}.{col}')
+                ok = False
+
+    for name, _table, _sql in INDEXES:
+        if not _index_exists(conn, name):
+            print(f'[v175 verify] FAIL: 缺索引 {name}')
+            ok = False
+
+    if _table_exists(conn, 'enum_types') and _table_exists(conn, 'enum_values'):
+        for type_id, _name, _desc, values in ENUM_SEEDS:
+            if not conn.execute(
+                'SELECT 1 FROM enum_types WHERE id=?', (type_id,)
+            ).fetchone():
+                print(f'[v175 verify] FAIL: 缺枚举类型 {type_id}')
+                ok = False
+            for code, _vname, _en in values:
+                if not conn.execute(
+                    'SELECT 1 FROM enum_values WHERE enum_type_id=? AND code=?',
+                    (type_id, code),
+                ).fetchone():
+                    print(f'[v175 verify] FAIL: 缺枚举值 {type_id}.{code}')
+                    ok = False
+
+    if _table_exists(conn, 'permissions'):
+        for code, _name, _rtype, _action in PERMISSIONS:
+            if not conn.execute(
+                'SELECT 1 FROM permissions WHERE code=?', (code,)
+            ).fetchone():
+                print(f'[v175 verify] FAIL: 缺权限 {code}')
+                ok = False
+
+    if _table_exists(conn, 'menus'):
+        for menu in MENUS:
+            row = conn.execute(
+                'SELECT is_active, parent_menu, primary_object_type '
+                'FROM menus WHERE menu_code=?', (menu['menu_code'],)
+            ).fetchone()
+            if not row:
+                print(f"[v175 verify] FAIL: 缺菜单 {menu['menu_code']}")
+                ok = False
+                continue
+            if row[0] != 1:
+                print(f"[v175 verify] FAIL: 菜单 {menu['menu_code']} 未启用")
+                ok = False
+            if row[2] != menu['primary_object_type']:
+                print(f"[v175 verify] FAIL: 菜单 {menu['menu_code']} primary_object_type")
+                ok = False
+            if _table_exists(conn, 'menus') and \
+                    conn.execute('SELECT 1 FROM menus WHERE menu_code=?',
+                                 (PARENT_MENU,)).fetchone():
+                if row[1] != PARENT_MENU:
+                    print(f"[v175 verify] FAIL: 菜单 {menu['menu_code']} 未挂 {PARENT_MENU}")
+                    ok = False
+
+    if _table_exists(conn, OPERATIONS_TABLE):
+        have = _columns(conn, OPERATIONS_TABLE)
+        for col in ('resource_group_id', 'required_skill_id', 'teardown_minutes'):
+            if col not in have:
+                print(f'[v175 verify] FAIL: 缺列 {OPERATIONS_TABLE}.{col}')
+                ok = False
+
+    print('[v175 verify] %s' % ('PASS' if ok else 'FAIL'))
+    return ok
 
 
 def verify(db_path: Path) -> bool:
@@ -662,111 +765,12 @@ def verify(db_path: Path) -> bool:
         return False
     conn = sqlite3.connect(str(db_path), timeout=10)
     try:
-        ok = True
-        required_cols = {
-            SKILL_TABLE: ('code', 'name', 'category', 'parent_id',
-                          'requires_certification', 'default_validity_months',
-                          'status', 'description'),
-            RESOURCE_TABLE: ('code', 'name', 'resource_kind', 'resource_role',
-                             'org_id', 'location_id', 'cost_center_id', 'party_id',
-                             'person_ref', 'capacity_uom_id', 'capacity_per_day',
-                             'capacity_units', 'utilization_pct', 'calendar_id',
-                             'timezone', 'is_active', 'valid_from', 'valid_to'),
-            GROUP_TABLE: ('code', 'name', 'group_kind', 'org_id', 'org_unit_id',
-                          'location_id', 'calendar_id', 'cost_center_id',
-                          'capacity_aggregation', 'membership_mode',
-                          'parent_group_id', 'is_bottleneck', 'is_active',
-                          'valid_from', 'valid_to'),
-            MEMBER_TABLE: ('group_id', 'resource_id', 'role', 'priority',
-                           'allocation_pct', 'quantity', 'valid_from', 'valid_to'),
-            CAPABILITY_TABLE: ('resource_id', 'skill_id', 'level', 'valid_from',
-                               'valid_to', 'certification_ref', 'verified_by',
-                               'verified_at'),
-            RATE_TABLE: ('resource_id', 'resource_group_id', 'rate_purpose',
-                         'rate_basis', 'org_id', 'location_id', 'currency_id',
-                         'rate', 'rate_uom_id', 'valid_from', 'valid_to',
-                         'priority', 'rate_source'),
-        }
-        for table, cols in required_cols.items():
-            if not _table_exists(conn, table):
-                print(f'[v175 verify] FAIL: 缺表 {table}')
-                ok = False
-                continue
-            have = _columns(conn, table)
-            for col in cols:
-                if col not in have:
-                    print(f'[v175 verify] FAIL: 缺列 {table}.{col}')
-                    ok = False
-
-        for name, _table, _sql in INDEXES:
-            if not _index_exists(conn, name):
-                print(f'[v175 verify] FAIL: 缺索引 {name}')
-                ok = False
-
-        if _table_exists(conn, 'enum_types') and _table_exists(conn, 'enum_values'):
-            for type_id, _name, _desc, values in ENUM_SEEDS:
-                if not conn.execute(
-                    'SELECT 1 FROM enum_types WHERE id=?', (type_id,)
-                ).fetchone():
-                    print(f'[v175 verify] FAIL: 缺枚举类型 {type_id}')
-                    ok = False
-                for code, _vname, _en in values:
-                    if not conn.execute(
-                        'SELECT 1 FROM enum_values WHERE enum_type_id=? AND code=?',
-                        (type_id, code),
-                    ).fetchone():
-                        print(f'[v175 verify] FAIL: 缺枚举值 {type_id}.{code}')
-                        ok = False
-
-        if _table_exists(conn, 'permissions'):
-            for code, _name, _rtype, _action in PERMISSIONS:
-                if not conn.execute(
-                    'SELECT 1 FROM permissions WHERE code=?', (code,)
-                ).fetchone():
-                    print(f'[v175 verify] FAIL: 缺权限 {code}')
-                    ok = False
-
-        if _table_exists(conn, 'menus'):
-            for menu in MENUS:
-                row = conn.execute(
-                    'SELECT is_active, parent_menu, primary_object_type '
-                    'FROM menus WHERE menu_code=?', (menu['menu_code'],)
-                ).fetchone()
-                if not row:
-                    print(f"[v175 verify] FAIL: 缺菜单 {menu['menu_code']}")
-                    ok = False
-                    continue
-                if row[0] != 1:
-                    print(f"[v175 verify] FAIL: 菜单 {menu['menu_code']} 未启用")
-                    ok = False
-                if row[2] != menu['primary_object_type']:
-                    print(f"[v175 verify] FAIL: 菜单 {menu['menu_code']} primary_object_type")
-                    ok = False
-                if _table_exists(conn, 'menus') and \
-                        conn.execute('SELECT 1 FROM menus WHERE menu_code=?',
-                                     (PARENT_MENU,)).fetchone():
-                    if row[1] != PARENT_MENU:
-                        print(f"[v175 verify] FAIL: 菜单 {menu['menu_code']} 未挂 {PARENT_MENU}")
-                        ok = False
-
-        if _table_exists(conn, OPERATIONS_TABLE):
-            have = _columns(conn, OPERATIONS_TABLE)
-            for col in ('resource_group_id', 'required_skill_id', 'teardown_minutes'):
-                if col not in have:
-                    print(f'[v175 verify] FAIL: 缺列 {OPERATIONS_TABLE}.{col}')
-                    ok = False
-
-        print('[v175 verify] %s' % ('PASS' if ok else 'FAIL'))
-        return ok
+        return verify_conn(conn)
     finally:
         conn.close()
 
 
-def rollback(db_path: Path) -> bool:
-    if not db_path.exists():
-        print(f'[v175 rollback] DB 不存在: {db_path}')
-        return False
-    conn = sqlite3.connect(str(db_path), timeout=10)
+def rollback_conn(conn: sqlite3.Connection) -> bool:
     try:
         for menu in MENUS:
             if _table_exists(conn, 'menu_permissions'):
@@ -807,6 +811,15 @@ def rollback(db_path: Path) -> bool:
         conn.rollback()
         print(f'[v175 rollback] 失败: {e}')
         return False
+
+
+def rollback(db_path: Path) -> bool:
+    if not db_path.exists():
+        print(f'[v175 rollback] DB 不存在: {db_path}')
+        return False
+    conn = sqlite3.connect(str(db_path), timeout=10)
+    try:
+        return rollback_conn(conn)
     finally:
         conn.close()
 

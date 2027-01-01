@@ -1,31 +1,34 @@
 # -*- coding: utf-8 -*-
 """message_occurrences：消息历史、去重、确认与收件箱投影（v287）。"""
 
-import importlib.util
 import os
 import sys
-import tempfile
 
 import pytest
 
 _PROJECT_ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))))
 sys.path.insert(0, _PROJECT_ROOT)
 
-from meta.core.sql_adapters import SQLiteAdapter
+from meta.migrations import v287__message_center_messages as v287
 from meta.services.change_event_dispatcher import ChangeEventDispatcher
 from meta.services.message_recorder import MessageRecorder
 from meta.services.notification_inbox_service import NotificationInboxService
+from meta.tests import test_db_support as _tds
 
 pytestmark = pytest.mark.integration
 
+
+@pytest.fixture(autouse=True)
+def _relax_tenant_guard(monkeypatch):
+    monkeypatch.setenv('TENANT_GUARD_STRICT', '0')
+    monkeypatch.delenv('TENANT_REQUIRE_CONTEXT', raising=False)
+
 _MIGRATION_SQL = os.path.join(
     _PROJECT_ROOT, 'meta', 'migrations', 'add_notification_inbox_tables.sql')
-_MIGRATION_V287 = os.path.join(
-    _PROJECT_ROOT, 'meta', 'migrations', 'v287__message_center_messages.py')
 
 _CHANGE_EVENTS_DDL = """
     CREATE TABLE IF NOT EXISTS change_events (
-        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        id INTEGER PRIMARY KEY,
         object_type TEXT NOT NULL,
         object_id INTEGER NOT NULL,
         event_type TEXT NOT NULL,
@@ -56,28 +59,18 @@ def _execute_sql_file(adapter, path):
             adapter.execute(sql)
 
 
-def _run_v287(db_path):
-    spec = importlib.util.spec_from_file_location('v287_message_center', _MIGRATION_V287)
-    module = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(module)
-    assert module.migrate(db_path) is True
-    assert module.verify(db_path) is True
+def _make_ds(tmp_path):
+    ds = _tds.new_compat_conn('message_occurrences.db', tmp_path=tmp_path)
+    ds.execute(_CHANGE_EVENTS_DDL)
+    _execute_sql_file(ds, _MIGRATION_SQL)
+    ds.commit()
+    assert v287.migrate_conn(ds) is True
+    assert v287.verify_conn(ds) is True
+    return ds
 
 
-def _make_ds():
-    db_file = tempfile.NamedTemporaryFile(suffix='.db', delete=False)
-    db_file.close()
-    adapter = SQLiteAdapter()
-    adapter.connect(path=db_file.name)
-    adapter.execute(_CHANGE_EVENTS_DDL)
-    _execute_sql_file(adapter, _MIGRATION_SQL)
-    adapter.commit()
-    _run_v287(db_file.name)
-    return adapter
-
-
-def test_error_message_persisted_and_rendered():
-    ds = _make_ds()
+def test_error_message_persisted_and_rendered(tmp_path):
+    ds = _make_ds(tmp_path)
     recorder = MessageRecorder(ds)
     ids = recorder.record(
         [{'message_code': 'VAL-0001', 'params': {'field_name': '名称'}}],
@@ -92,8 +85,8 @@ def test_error_message_persisted_and_rendered():
     assert row['transaction_id'] == 'tx-e-1'
 
 
-def test_info_message_not_persisted_by_default():
-    ds = _make_ds()
+def test_info_message_not_persisted_by_default(tmp_path):
+    ds = _make_ds(tmp_path)
     recorder = MessageRecorder(ds)
     ids = recorder.record(
         [{'message_code': 'ACT-0001'}],
@@ -102,8 +95,8 @@ def test_info_message_not_persisted_by_default():
     assert ids == []
 
 
-def test_batch_info_persisted_with_short_expiry():
-    ds = _make_ds()
+def test_batch_info_persisted_with_short_expiry(tmp_path):
+    ds = _make_ds(tmp_path)
     recorder = MessageRecorder(ds)
     ids = recorder.record(
         [{'message_code': 'IMP-0201', 'params': {'count': 3}}],
@@ -115,8 +108,8 @@ def test_batch_info_persisted_with_short_expiry():
     assert row['expires_at'] is not None
 
 
-def test_same_transaction_same_message_deduped():
-    ds = _make_ds()
+def test_same_transaction_same_message_deduped(tmp_path):
+    ds = _make_ds(tmp_path)
     recorder = MessageRecorder(ds)
     message = {'message_code': 'VAL-0001', 'params': {'field_name': '名称'}}
     first = recorder.record(
@@ -133,8 +126,8 @@ def test_same_transaction_same_message_deduped():
     assert total == 1
 
 
-def test_acknowledge_is_independent_from_read_at():
-    ds = _make_ds()
+def test_acknowledge_is_independent_from_read_at(tmp_path):
+    ds = _make_ds(tmp_path)
     recorder = MessageRecorder(ds)
     occurrence_id = recorder.record(
         [{'message_code': 'RUL-0101',
@@ -158,8 +151,8 @@ def test_acknowledge_is_independent_from_read_at():
     assert inbox_row['body'] == '售价低于成本价'
 
 
-def test_message_source_delivery_is_idempotent_and_lands_in_inbox():
-    ds = _make_ds()
+def test_message_source_delivery_is_idempotent_and_lands_in_inbox(tmp_path):
+    ds = _make_ds(tmp_path)
     recorder = MessageRecorder(ds)
     occurrence_id = recorder.record(
         [{'message_code': 'RUL-0101',
@@ -188,8 +181,8 @@ def test_message_source_delivery_is_idempotent_and_lands_in_inbox():
     assert inbox[0]['message_occurrence_id'] == occurrence_id
 
 
-def test_event_status_projection_uses_max_delivered_at():
-    ds = _make_ds()
+def test_event_status_projection_uses_max_delivered_at(tmp_path):
+    ds = _make_ds(tmp_path)
     event_id = ds.insert('change_events', {
         'object_type': 'product', 'object_id': 1, 'event_type': 'updated',
         'status': 'pending', 'retry_count': 0,
@@ -211,25 +204,5 @@ def test_event_status_projection_uses_max_delivered_at():
 
     event = ds.find_by_id('change_events', event_id)
     assert event['status'] == 'delivered'
-    assert event['delivered_at'] == '2026-01-01T11:00:00'
+    assert str(event['delivered_at']).replace(' ', 'T') == '2026-01-01T11:00:00'
     assert int(event['retry_count'] or 0) == 0
-
-# --- P2 PG 兼容（批 71）: 会话级种子克隆 PG 数据源 + 默认租户上下文 ---
-import pytest as _p2_pytest
-
-
-@_p2_pytest.fixture(scope='session', autouse=True)
-def _p2_bind_pg_seed_session(request, tmp_path_factory):
-    from meta.core import db_backends as _p2_db
-    if _p2_db.resolve_test_backend() != _p2_db.BACKEND_PG:
-        yield
-        return
-    from meta.tests import test_db_support as _p2_tds
-    seed = request.getfixturevalue('platform_migrated_seed')
-    _p2_tds.bind_session_env(seed, tmp_path_factory.mktemp('seed'))
-    from meta.core.tenant_context import tenant_scope
-    try:
-        with tenant_scope(1):
-            yield
-    finally:
-        _p2_tds.release_session_env()

@@ -53,7 +53,16 @@ def up(db_path: str) -> dict:
     """
     conn = sqlite3.connect(db_path)
     conn.row_factory = sqlite3.Row
-    converter = ConditionConverter()
+    try:
+        return up_conn(conn)
+    finally:
+        conn.close()
+
+
+def up_conn(conn, converter=None) -> dict:
+    """连接级迁移入口（SQLite / PG 兼容连接均可）。"""
+    if converter is None:
+        converter = ConditionConverter()
     stats = {'dimension_scopes': 0, 'permission_rules': 0, 'skipped': 0}
 
     try:
@@ -110,7 +119,11 @@ def up(db_path: str) -> dict:
         # 记录 migration
         try:
             conn.execute(
-                'INSERT OR REPLACE INTO _migrations (version, name) VALUES (?, ?)',
+                'DELETE FROM _migrations WHERE version = ?',
+                [MIGRATION_VERSION],
+            )
+            conn.execute(
+                'INSERT INTO _migrations (version, name) VALUES (?, ?)',
                 [MIGRATION_VERSION, MIGRATION_NAME],
             )
             conn.commit()
@@ -123,8 +136,6 @@ def up(db_path: str) -> dict:
         print(f'[ERROR] {e}')
         conn.rollback()
         raise
-    finally:
-        conn.close()
 
 
 def _convert_dimension_scope(row) -> dict:
@@ -265,18 +276,22 @@ def down(db_path: str) -> None:
     """回滚: 删除所有 migrated 来源的 v2 规则"""
     conn = sqlite3.connect(db_path)
     try:
-        conn.execute(
-            '''DELETE FROM permission_rules_v2
-               WHERE source IN ('migrated_dim_scope', 'migrated_perm_rule')'''
-        )
-        conn.execute(
-            'DELETE FROM _migrations WHERE version = ?',
-            [MIGRATION_VERSION],
-        )
-        conn.commit()
-        print(f'[OK] Migration reverted')
+        down_conn(conn)
     finally:
         conn.close()
+
+
+def down_conn(conn) -> None:
+    conn.execute(
+        '''DELETE FROM permission_rules_v2
+           WHERE source IN ('migrated_dim_scope', 'migrated_perm_rule')'''
+    )
+    conn.execute(
+        'DELETE FROM _migrations WHERE version = ?',
+        [MIGRATION_VERSION],
+    )
+    conn.commit()
+    print(f'[OK] Migration reverted')
 
 
 if __name__ == '__main__':

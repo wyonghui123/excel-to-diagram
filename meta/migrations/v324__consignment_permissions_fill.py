@@ -29,9 +29,8 @@ PERMISSIONS = (
 
 
 def _table_exists(conn: sqlite3.Connection, name: str) -> bool:
-    return conn.execute(
-        "SELECT name FROM sqlite_master WHERE type='table' AND name=?",
-        (name,)).fetchone() is not None
+    from meta.migrations import _migration_schema as _ms
+    return _ms.has_table(conn, name)
 
 
 def _do_permissions(conn: sqlite3.Connection) -> None:
@@ -50,15 +49,9 @@ def _do_permissions(conn: sqlite3.Connection) -> None:
         print('  + [NEW] 权限码 %s' % code)
 
 
-def migrate(db_path, skip_backup: bool = False) -> bool:
-    db_path = Path(db_path)
-    if not db_path.exists():
-        print('[v324] DB 不存在: %s' % db_path)
-        return False
-    conn = sqlite3.connect(str(db_path), timeout=30)
+def migrate_conn(conn) -> bool:
+    print('[v324] 开始: 补齐寄售动作权限码')
     try:
-        print('[v324] 开始: 补齐寄售动作权限码')
-        conn.execute('BEGIN IMMEDIATE')
         _do_permissions(conn)
         conn.commit()
         print('[v324] 完成')
@@ -66,9 +59,35 @@ def migrate(db_path, skip_backup: bool = False) -> bool:
     except Exception as exc:  # noqa: BLE001
         conn.rollback()
         print('[v324] 失败: %s' % exc)
+        raise
+
+
+def migrate(db_path, skip_backup: bool = False) -> bool:
+    db_path = Path(db_path)
+    if not db_path.exists():
+        print('[v324] DB 不存在: %s' % db_path)
         return False
+    conn = sqlite3.connect(str(db_path), timeout=30)
+    try:
+        try:
+            return migrate_conn(conn)
+        except Exception:
+            return False
     finally:
         conn.close()
+
+
+def verify_conn(conn) -> bool:
+    if not _table_exists(conn, PERM_TABLE):
+        print('[v324 verify] FAIL: 表 %s 不存在' % PERM_TABLE)
+        return False
+    for code, _, _ in PERMISSIONS:
+        if not conn.execute('SELECT 1 FROM %s WHERE code=?' % PERM_TABLE,
+                            (code,)).fetchone():
+            print('[v324 verify] FAIL: 缺权限码 %s' % code)
+            return False
+    print('[v324 verify] PASS')
+    return True
 
 
 def verify(db_path) -> bool:
@@ -78,23 +97,12 @@ def verify(db_path) -> bool:
         return False
     conn = sqlite3.connect(str(db_path), timeout=10)
     try:
-        if not _table_exists(conn, PERM_TABLE):
-            print('[v324 verify] FAIL: 表 %s 不存在' % PERM_TABLE)
-            return False
-        for code, _, _ in PERMISSIONS:
-            if not conn.execute('SELECT 1 FROM %s WHERE code=?' % PERM_TABLE,
-                                (code,)).fetchone():
-                print('[v324 verify] FAIL: 缺权限码 %s' % code)
-                return False
-        print('[v324 verify] PASS')
-        return True
+        return verify_conn(conn)
     finally:
         conn.close()
 
 
-def rollback(db_path) -> bool:
-    db_path = Path(db_path)
-    conn = sqlite3.connect(str(db_path), timeout=30)
+def rollback_conn(conn) -> bool:
     try:
         if _table_exists(conn, PERM_TABLE):
             for code, _, _ in PERMISSIONS:
@@ -106,5 +114,12 @@ def rollback(db_path) -> bool:
         conn.rollback()
         print('[v324 rollback] 失败: %s' % exc)
         return False
+
+
+def rollback(db_path) -> bool:
+    db_path = Path(db_path)
+    conn = sqlite3.connect(str(db_path), timeout=30)
+    try:
+        return rollback_conn(conn)
     finally:
         conn.close()

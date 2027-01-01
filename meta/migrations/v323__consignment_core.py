@@ -261,13 +261,15 @@ PERMISSIONS = (
 
 # ── helpers ─────────────────────────────────────────────────────────
 def _table_exists(conn: sqlite3.Connection, name: str) -> bool:
-    return conn.execute(
-        "SELECT name FROM sqlite_master WHERE type='table' AND name=?",
-        (name,)).fetchone() is not None
+    from meta.migrations import _migration_schema as _ms
+    return _ms.has_table(conn, name)
 
 
 def _columns(conn: sqlite3.Connection, table: str) -> set:
-    return {row[1] for row in conn.execute('PRAGMA table_info(%s)' % table)}
+    from meta.migrations import _migration_schema as _ms
+    if not _ms.has_table(conn, table):
+        return set()
+    return set(_ms.table_columns(conn, table))
 
 
 def _type_id(conn, scope_bo, code):
@@ -517,15 +519,9 @@ def _do_permissions(conn: sqlite3.Connection) -> None:
         print('  + [NEW] 权限码 %s' % code)
 
 
-def migrate(db_path, skip_backup: bool = False) -> bool:
-    db_path = Path(db_path)
-    if not db_path.exists():
-        print('[v323] DB 不存在: %s' % db_path)
-        return False
-    conn = sqlite3.connect(str(db_path), timeout=30)
+def migrate_conn(conn) -> bool:
+    print('[v323] 开始: 供应商寄售核心对象与元数据')
     try:
-        print('[v323] 开始: 供应商寄售核心对象与元数据')
-        conn.execute('BEGIN IMMEDIATE')
         _do_tables(conn)
         _do_vendor_invoice_line(conn)
         _do_types(conn)
@@ -542,9 +538,44 @@ def migrate(db_path, skip_backup: bool = False) -> bool:
     except Exception as exc:  # noqa: BLE001
         conn.rollback()
         print('[v323] 失败: %s' % exc)
+        raise
+
+
+def migrate(db_path, skip_backup: bool = False) -> bool:
+    db_path = Path(db_path)
+    if not db_path.exists():
+        print('[v323] DB 不存在: %s' % db_path)
         return False
+    conn = sqlite3.connect(str(db_path), timeout=30)
+    try:
+        try:
+            return migrate_conn(conn)
+        except Exception:
+            return False
     finally:
         conn.close()
+
+
+def verify_conn(conn) -> bool:
+    for name, _ in TABLE_DDL:
+        if not _table_exists(conn, name):
+            print('[v323 verify] FAIL: 缺表 %s' % name)
+            return False
+    if _table_exists(conn, VIL_TABLE) and \
+            'consignment_settlement_line_id' not in _columns(conn, VIL_TABLE):
+        print('[v323 verify] FAIL: vendor_invoice_lines 缺寄售锚点列')
+        return False
+    if _table_exists(conn, TYPES_TABLE):
+        if not _type_id(conn, 'purchase_order', 'PO_CONSIGN'):
+            print('[v323 verify] FAIL: 缺 PO_CONSIGN 类型')
+            return False
+    if _table_exists(conn, SEQ_TABLE):
+        for code in ('PO_CNS', 'CNS', 'CSL'):
+            if not _sequence_id(conn, code):
+                print('[v323 verify] FAIL: 缺序列 %s' % code)
+                return False
+    print('[v323 verify] PASS')
+    return True
 
 
 def verify(db_path) -> bool:
@@ -554,32 +585,12 @@ def verify(db_path) -> bool:
         return False
     conn = sqlite3.connect(str(db_path), timeout=10)
     try:
-        for name, _ in TABLE_DDL:
-            if not _table_exists(conn, name):
-                print('[v323 verify] FAIL: 缺表 %s' % name)
-                return False
-        if _table_exists(conn, VIL_TABLE) and \
-                'consignment_settlement_line_id' not in _columns(conn, VIL_TABLE):
-            print('[v323 verify] FAIL: vendor_invoice_lines 缺寄售锚点列')
-            return False
-        if _table_exists(conn, TYPES_TABLE):
-            if not _type_id(conn, 'purchase_order', 'PO_CONSIGN'):
-                print('[v323 verify] FAIL: 缺 PO_CONSIGN 类型')
-                return False
-        if _table_exists(conn, SEQ_TABLE):
-            for code in ('PO_CNS', 'CNS', 'CSL'):
-                if not _sequence_id(conn, code):
-                    print('[v323 verify] FAIL: 缺序列 %s' % code)
-                    return False
-        print('[v323 verify] PASS')
-        return True
+        return verify_conn(conn)
     finally:
         conn.close()
 
 
-def rollback(db_path) -> bool:
-    db_path = Path(db_path)
-    conn = sqlite3.connect(str(db_path), timeout=30)
+def rollback_conn(conn) -> bool:
     try:
         if _table_exists(conn, VIL_TABLE):
             conn.execute('DROP INDEX IF EXISTS '
@@ -610,5 +621,12 @@ def rollback(db_path) -> bool:
         conn.rollback()
         print('[v323 rollback] 失败: %s' % exc)
         return False
+
+
+def rollback(db_path) -> bool:
+    db_path = Path(db_path)
+    conn = sqlite3.connect(str(db_path), timeout=30)
+    try:
+        return rollback_conn(conn)
     finally:
         conn.close()

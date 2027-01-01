@@ -509,3 +509,22 @@
   - 纯 YAML/契约测试（masterdata）在 PG 测试环境不得触碰默认 SQLite 参数库：autouse 把 `parameter_reader.read_parameter` 打桩回退默认值，避免 `forbidden driver` 断言失败
   - PG profile 禁止 sqlite3 驱动连接，测试内 `sqlite_master` 查询改 `meta.migrations._migration_schema.view_sql(conn, name)`；测试内联 DDL 去掉 `AUTOINCREMENT` 消除 lint medium
   - 生成物漂移与迁移测试相互独立：`check_generated` 断言漂移为零时需先按模块 CLI `python -m meta.core.masterdata_target_contract --emit-graph --emit-report` 重生成再验证
+
+## 20. 批 194 验收证据（2027-01-01，8 文件 / 53 条）
+
+- 登记口径：`pg_debt.py stats` → `SQLITE_ONLY_TESTS total: 594 / files: 200 / whole_file_entries: 100`（较批 193 的 647 / 207 / 100，回收 53 条、7 文件；p44 文件从整文件 19 条收敛为 2 条）
+- 覆盖文件（8 测试文件 / 53 条 + 10 迁移模块）：
+  - 测试：`meta/tests/service/2026/test_2026_08_28_schema_rename_migration.py`（5）、`meta/tests/service/consignment/test_consignment_migration.py`（4）、`meta/tests/service/message/test_message_occurrences.py`（7）、`meta/tests/service/permission/test_permission_migration_p44.py`（19 → 保留 2 条 E2E）、`meta/tests/service/resource/test_resource_availability_migration.py`（5）、`meta/tests/service/resource/test_resource_domain_migration.py`（4）、`meta/tests/service/resource/test_resource_domain_p2b_migration.py`（5）、`meta/tests/unit/test_pii_access_audit_migration.py`（6）
+  - 迁移模块（补 `migrate_conn`/`verify_conn`/`rollback_conn`/`downgrade_conn`/`up_conn`/`down_conn`，Schema 探测改 `_migration_schema` 双后端助手）：`v175`、`v176`、`v180`、`v323`、`v324`、`v464`、`v070`、`v072`、`v073`、`migrate_dimension_scopes_to_v2.py`
+  - 保留 SQLITE_ONLY（2 条）：`test_permission_migration_p44.py::TestMigrationToDerivationE2E::test_migrated_rules_can_be_derived` 与 `::test_migrated_data_scope_correctness`，因 E2E 调用生产 `EffectiveIntentDAO/PermissionDerivationPipeline`，其内部硬编码 sqlite3 文件路径（PG 不可用）；`PG_READY_TEST_FILES` 已含本批 8 文件，重生成 `meta/core/backend_manifests/pg.json`
+- 双后端验证：
+  - SQLite：8 文件 **57 passed / 0 failed**
+  - PG：8 文件 **55 passed / 2 skipped / 0 failed**（2 skipped 即上述保留的 p44 E2E，`P2_SESSION_SEED=0`）
+  - 收尾去 `AUTOINCREMENT` 后单文件复跑：`test_resource_domain_migration.py` SQLite 4 passed / PG 4 passed
+- lint：`--changed HEAD --fail-on medium --sqlite-patterns` → `high=0 medium=0 low=17`
+- 新踩坑（批 194）：
+  - 迁移文件把路径入口改薄包装时，`verify_conn`/`rollback_conn` 原 `try/finally` 结构不能改成无 `try` 的 `except`；`rollback_conn` 用 `try/except` 包住主体
+  - PG `TIMESTAMP` 列不接受 `COALESCE(valid_from, '')` 表达式索引（`invalid input syntax for type timestamp`），改用哨兵值 `'1970-01-01 00:00:00'` 双后端兼容
+  - `_migration_schema.table_info_dict` 在本项目 PG 兼容连接的键格式与预期列名映射不一致，列枚举改用 `_ms.table_columns(conn, table)` 更稳
+  - 直写 `change_events`/`notification_deliveries` 的 `_mark` 用例在 PG strict tenant guard 下需文件级 autouse `_relax_tenant_guard`；PG 时间列返回 `YYYY-MM-DD HH:MM:SS`，断言需归一化空格/T 分隔
+  - p44 整文件去登记后仅保留两条 E2E 节点条目（逐条 dict），`dedupe` 会清空整文件条目，需 dedupe 后手工补回并同步重生成 manifest

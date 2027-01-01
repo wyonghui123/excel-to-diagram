@@ -228,7 +228,8 @@ INDEXES = (
      'ON calendar_shifts(valid_from)'),
     ('uq_calendar_shift', CALENDAR_SHIFT_TABLE,
      "CREATE UNIQUE INDEX IF NOT EXISTS uq_calendar_shift "
-     "ON calendar_shifts(calendar_id, shift_id, seq, IFNULL(valid_from, ''))"),
+     "ON calendar_shifts(calendar_id, shift_id, seq, "
+     "IFNULL(valid_from, '1970-01-01 00:00:00'))"),
 
     ('uq_work_definition_code_revision', DEFINITION_TABLE,
      'CREATE UNIQUE INDEX IF NOT EXISTS uq_work_definition_code_revision '
@@ -424,21 +425,20 @@ MENUS = (
 
 
 def _table_exists(conn: sqlite3.Connection, name: str) -> bool:
-    return conn.execute(
-        "SELECT name FROM sqlite_master WHERE type='table' AND name=?", (name,)
-    ).fetchone() is not None
+    from meta.migrations import _migration_schema as _ms
+    return _ms.has_table(conn, name)
 
 
 def _columns(conn: sqlite3.Connection, table: str) -> set:
     if not _table_exists(conn, table):
         return set()
-    return {row[1] for row in conn.execute(f'PRAGMA table_info({table})').fetchall()}
+    from meta.migrations import _migration_schema as _ms
+    return set(_ms.table_columns(conn, table))
 
 
 def _index_exists(conn: sqlite3.Connection, name: str) -> bool:
-    return conn.execute(
-        "SELECT name FROM sqlite_master WHERE type='index' AND name=?", (name,)
-    ).fetchone() is not None
+    from meta.migrations import _migration_schema as _ms
+    return name in _ms.all_index_names(conn)
 
 
 def _do_tables(conn: sqlite3.Connection) -> None:
@@ -646,12 +646,8 @@ def _do_menus(conn: sqlite3.Connection) -> None:
                 print(f"  - [SKIP] menu_permissions: {menu['menu_code']} 已存在")
 
 
-def migrate(db_path: Path, skip_backup: bool = False) -> bool:
+def migrate_conn(conn: sqlite3.Connection) -> bool:
     """注意签名：migration_runner 以 `migrate(db_path, skip_backup=True)` 调用。"""
-    if not db_path.exists():
-        print(f'[v176] DB 不存在: {db_path}')
-        return False
-    conn = sqlite3.connect(str(db_path), timeout=10)
     try:
         print('[v176] 开始: 统一资源模型 P2b（作业定义 / 班次 / 产能 / 分配）')
         _do_tables(conn)
@@ -667,8 +663,120 @@ def migrate(db_path: Path, skip_backup: bool = False) -> bool:
         conn.rollback()
         print(f'[v176] 失败: {e}')
         raise
+
+
+def migrate(db_path: Path, skip_backup: bool = False) -> bool:
+    if not db_path.exists():
+        print(f'[v176] DB 不存在: {db_path}')
+        return False
+    conn = sqlite3.connect(str(db_path), timeout=10)
+    try:
+        return migrate_conn(conn)
     finally:
         conn.close()
+
+
+def verify_conn(conn: sqlite3.Connection) -> bool:
+    ok = True
+    required_cols = {
+        SHIFT_TABLE: ('code', 'name', 'start_time', 'end_time',
+                      'crosses_midnight', 'break_minutes', 'shift_type',
+                      'org_id', 'is_active', 'valid_from', 'valid_to'),
+        CALENDAR_SHIFT_TABLE: ('calendar_id', 'shift_id', 'day_mask_mon',
+                               'day_mask_tue', 'day_mask_wed', 'day_mask_thu',
+                               'day_mask_fri', 'day_mask_sat', 'day_mask_sun',
+                               'seq', 'capacity_factor', 'valid_from', 'valid_to'),
+        DEFINITION_TABLE: ('code', 'name', 'definition_kind', 'item_id',
+                           'revision', 'status', 'org_id', 'description'),
+        DEFINITION_OP_TABLE: ('definition_id', 'seq', 'operation_name',
+                              'resource_group_id', 'setup_minutes',
+                              'teardown_minutes', 'run_minutes',
+                              'queue_minutes', 'move_minutes',
+                              'travel_minutes', 'qty_per', 'status'),
+        REQUIREMENT_TABLE: ('operation_id', 'resource_group_id', 'resource_id',
+                            'role', 'qty', 'required_skill_id', 'min_level',
+                            'is_primary', 'priority', 'lead_time_days'),
+        CAPACITY_TABLE: ('resource_id', 'resource_group_id', 'capacity_category',
+                         'capacity_uom_id', 'capacity_per_day', 'capacity_units',
+                         'utilization_pct', 'valid_from', 'valid_to'),
+        ASSIGNMENT_TABLE: ('work_order_operation_id', 'resource_id',
+                           'planned_start', 'planned_end', 'planned_qty',
+                           'status', 'source'),
+        TERRITORY_ASSIGNMENT_TABLE: ('resource_id', 'resource_group_id',
+                                     'territory_id', 'coverage_level',
+                                     'effective_from', 'effective_to'),
+    }
+    for table, cols in required_cols.items():
+        if not _table_exists(conn, table):
+            print(f'[v176 verify] FAIL: 缺表 {table}')
+            ok = False
+            continue
+        have = _columns(conn, table)
+        for col in cols:
+            if col not in have:
+                print(f'[v176 verify] FAIL: 缺列 {table}.{col}')
+                ok = False
+
+    for name, _table, _sql in INDEXES:
+        if not _index_exists(conn, name):
+            print(f'[v176 verify] FAIL: 缺索引 {name}')
+            ok = False
+
+    if _table_exists(conn, 'enum_types') and _table_exists(conn, 'enum_values'):
+        for type_id, _name, _desc, values in ENUM_SEEDS:
+            if not conn.execute(
+                'SELECT 1 FROM enum_types WHERE id=?', (type_id,)
+            ).fetchone():
+                print(f'[v176 verify] FAIL: 缺枚举类型 {type_id}')
+                ok = False
+            for code, _vname, _en in values:
+                if not conn.execute(
+                    'SELECT 1 FROM enum_values WHERE enum_type_id=? AND code=?',
+                    (type_id, code),
+                ).fetchone():
+                    print(f'[v176 verify] FAIL: 缺枚举值 {type_id}.{code}')
+                    ok = False
+
+    if _table_exists(conn, 'permissions'):
+        for code, _name, _rtype, _action in PERMISSIONS:
+            if not conn.execute(
+                'SELECT 1 FROM permissions WHERE code=?', (code,)
+            ).fetchone():
+                print(f'[v176 verify] FAIL: 缺权限 {code}')
+                ok = False
+
+    if _table_exists(conn, 'menus'):
+        has_parent = conn.execute(
+            'SELECT 1 FROM menus WHERE menu_code=?', (PARENT_MENU,)
+        ).fetchone()
+        for menu in MENUS:
+            row = conn.execute(
+                'SELECT is_active, parent_menu, primary_object_type, '
+                'show_in_sidebar, sort_order FROM menus WHERE menu_code=?',
+                (menu['menu_code'],)
+            ).fetchone()
+            if not row:
+                print(f"[v176 verify] FAIL: 缺菜单 {menu['menu_code']}")
+                ok = False
+                continue
+            if row[0] != 1:
+                print(f"[v176 verify] FAIL: 菜单 {menu['menu_code']} 未启用")
+                ok = False
+            if row[2] != menu['primary_object_type']:
+                print(f"[v176 verify] FAIL: 菜单 {menu['menu_code']} primary_object_type")
+                ok = False
+            if row[3] != 0:
+                print(f"[v176 verify] FAIL: 菜单 {menu['menu_code']} show_in_sidebar")
+                ok = False
+            if row[4] != menu['sort_order']:
+                print(f"[v176 verify] FAIL: 菜单 {menu['menu_code']} sort_order")
+                ok = False
+            if has_parent and row[1] != PARENT_MENU:
+                print(f"[v176 verify] FAIL: 菜单 {menu['menu_code']} 未挂 {PARENT_MENU}")
+                ok = False
+
+    print('[v176 verify] %s' % ('PASS' if ok else 'FAIL'))
+    return ok
 
 
 def verify(db_path: Path) -> bool:
@@ -677,115 +785,12 @@ def verify(db_path: Path) -> bool:
         return False
     conn = sqlite3.connect(str(db_path), timeout=10)
     try:
-        ok = True
-        required_cols = {
-            SHIFT_TABLE: ('code', 'name', 'start_time', 'end_time',
-                          'crosses_midnight', 'break_minutes', 'shift_type',
-                          'org_id', 'is_active', 'valid_from', 'valid_to'),
-            CALENDAR_SHIFT_TABLE: ('calendar_id', 'shift_id', 'day_mask_mon',
-                                   'day_mask_tue', 'day_mask_wed', 'day_mask_thu',
-                                   'day_mask_fri', 'day_mask_sat', 'day_mask_sun',
-                                   'seq', 'capacity_factor', 'valid_from', 'valid_to'),
-            DEFINITION_TABLE: ('code', 'name', 'definition_kind', 'item_id',
-                               'revision', 'status', 'org_id', 'description'),
-            DEFINITION_OP_TABLE: ('definition_id', 'seq', 'operation_name',
-                                  'resource_group_id', 'setup_minutes',
-                                  'teardown_minutes', 'run_minutes',
-                                  'queue_minutes', 'move_minutes',
-                                  'travel_minutes', 'qty_per', 'status'),
-            REQUIREMENT_TABLE: ('operation_id', 'resource_group_id', 'resource_id',
-                                'role', 'qty', 'required_skill_id', 'min_level',
-                                'is_primary', 'priority', 'lead_time_days'),
-            CAPACITY_TABLE: ('resource_id', 'resource_group_id', 'capacity_category',
-                             'capacity_uom_id', 'capacity_per_day', 'capacity_units',
-                             'utilization_pct', 'valid_from', 'valid_to'),
-            ASSIGNMENT_TABLE: ('work_order_operation_id', 'resource_id',
-                               'planned_start', 'planned_end', 'planned_qty',
-                               'status', 'source'),
-            TERRITORY_ASSIGNMENT_TABLE: ('resource_id', 'resource_group_id',
-                                         'territory_id', 'coverage_level',
-                                         'effective_from', 'effective_to'),
-        }
-        for table, cols in required_cols.items():
-            if not _table_exists(conn, table):
-                print(f'[v176 verify] FAIL: 缺表 {table}')
-                ok = False
-                continue
-            have = _columns(conn, table)
-            for col in cols:
-                if col not in have:
-                    print(f'[v176 verify] FAIL: 缺列 {table}.{col}')
-                    ok = False
-
-        for name, _table, _sql in INDEXES:
-            if not _index_exists(conn, name):
-                print(f'[v176 verify] FAIL: 缺索引 {name}')
-                ok = False
-
-        if _table_exists(conn, 'enum_types') and _table_exists(conn, 'enum_values'):
-            for type_id, _name, _desc, values in ENUM_SEEDS:
-                if not conn.execute(
-                    'SELECT 1 FROM enum_types WHERE id=?', (type_id,)
-                ).fetchone():
-                    print(f'[v176 verify] FAIL: 缺枚举类型 {type_id}')
-                    ok = False
-                for code, _vname, _en in values:
-                    if not conn.execute(
-                        'SELECT 1 FROM enum_values WHERE enum_type_id=? AND code=?',
-                        (type_id, code),
-                    ).fetchone():
-                        print(f'[v176 verify] FAIL: 缺枚举值 {type_id}.{code}')
-                        ok = False
-
-        if _table_exists(conn, 'permissions'):
-            for code, _name, _rtype, _action in PERMISSIONS:
-                if not conn.execute(
-                    'SELECT 1 FROM permissions WHERE code=?', (code,)
-                ).fetchone():
-                    print(f'[v176 verify] FAIL: 缺权限 {code}')
-                    ok = False
-
-        if _table_exists(conn, 'menus'):
-            has_parent = conn.execute(
-                'SELECT 1 FROM menus WHERE menu_code=?', (PARENT_MENU,)
-            ).fetchone()
-            for menu in MENUS:
-                row = conn.execute(
-                    'SELECT is_active, parent_menu, primary_object_type, '
-                    'show_in_sidebar, sort_order FROM menus WHERE menu_code=?',
-                    (menu['menu_code'],)
-                ).fetchone()
-                if not row:
-                    print(f"[v176 verify] FAIL: 缺菜单 {menu['menu_code']}")
-                    ok = False
-                    continue
-                if row[0] != 1:
-                    print(f"[v176 verify] FAIL: 菜单 {menu['menu_code']} 未启用")
-                    ok = False
-                if row[2] != menu['primary_object_type']:
-                    print(f"[v176 verify] FAIL: 菜单 {menu['menu_code']} primary_object_type")
-                    ok = False
-                if row[3] != 0:
-                    print(f"[v176 verify] FAIL: 菜单 {menu['menu_code']} show_in_sidebar")
-                    ok = False
-                if row[4] != menu['sort_order']:
-                    print(f"[v176 verify] FAIL: 菜单 {menu['menu_code']} sort_order")
-                    ok = False
-                if has_parent and row[1] != PARENT_MENU:
-                    print(f"[v176 verify] FAIL: 菜单 {menu['menu_code']} 未挂 {PARENT_MENU}")
-                    ok = False
-
-        print('[v176 verify] %s' % ('PASS' if ok else 'FAIL'))
-        return ok
+        return verify_conn(conn)
     finally:
         conn.close()
 
 
-def rollback(db_path: Path) -> bool:
-    if not db_path.exists():
-        print(f'[v176 rollback] DB 不存在: {db_path}')
-        return False
-    conn = sqlite3.connect(str(db_path), timeout=10)
+def rollback_conn(conn: sqlite3.Connection) -> bool:
     try:
         for menu in MENUS:
             if _table_exists(conn, 'menu_permissions'):
@@ -834,6 +839,15 @@ def rollback(db_path: Path) -> bool:
         conn.rollback()
         print(f'[v176 rollback] 失败: {e}')
         return False
+
+
+def rollback(db_path: Path) -> bool:
+    if not db_path.exists():
+        print(f'[v176 rollback] DB 不存在: {db_path}')
+        return False
+    conn = sqlite3.connect(str(db_path), timeout=10)
+    try:
+        return rollback_conn(conn)
     finally:
         conn.close()
 

@@ -28,11 +28,8 @@ from pathlib import Path
 
 
 def _table_exists(conn: sqlite3.Connection, name: str) -> bool:
-    cur = conn.execute(
-        "SELECT name FROM sqlite_master WHERE type='table' AND name=?",
-        (name,),
-    )
-    return cur.fetchone() is not None
+    from meta.migrations import _migration_schema as _ms
+    return _ms.has_table(conn, name)
 
 
 def prerequisites() -> list:
@@ -99,6 +96,17 @@ def _do_downgrade(conn: sqlite3.Connection) -> None:
 
 # ─── 入口签名 (meta/migrations/README.md §2) ───
 
+def migrate_conn(conn: sqlite3.Connection) -> bool:
+    try:
+        _do_upgrade(conn)
+        conn.commit()
+        return True
+    except Exception as e:
+        conn.rollback()
+        print(f'[v073] migrate 失败: {e}')
+        raise
+
+
 def migrate(db_path: Path, skip_backup: bool = False) -> bool:
     """
     v073: create org_functions table
@@ -115,15 +123,13 @@ def migrate(db_path: Path, skip_backup: bool = False) -> bool:
         return False
     conn = sqlite3.connect(str(db_path))
     try:
-        _do_upgrade(conn)
-        conn.commit()
-        return True
-    except Exception as e:
-        conn.rollback()
-        print(f'[v073] migrate 失败: {e}')
-        raise
+        return migrate_conn(conn)
     finally:
         conn.close()
+
+
+def verify_conn(conn: sqlite3.Connection) -> bool:
+    return _table_exists(conn, 'org_functions')
 
 
 def verify(db_path: Path) -> bool:
@@ -132,9 +138,20 @@ def verify(db_path: Path) -> bool:
         return False
     conn = sqlite3.connect(str(db_path))
     try:
-        return _table_exists(conn, 'org_functions')
+        return verify_conn(conn)
     finally:
         conn.close()
+
+
+def downgrade_conn(conn: sqlite3.Connection) -> bool:
+    try:
+        _do_downgrade(conn)
+        conn.commit()
+        return True
+    except Exception as e:
+        conn.rollback()
+        print(f'[v073] downgrade 失败: {e}')
+        raise
 
 
 def downgrade(db_path: Path, skip_backup: bool = False) -> bool:
@@ -144,12 +161,6 @@ def downgrade(db_path: Path, skip_backup: bool = False) -> bool:
         return False
     conn = sqlite3.connect(str(db_path))
     try:
-        _do_downgrade(conn)
-        conn.commit()
-        return True
-    except Exception as e:
-        conn.rollback()
-        print(f'[v073] downgrade 失败: {e}')
-        raise
+        return downgrade_conn(conn)
     finally:
         conn.close()

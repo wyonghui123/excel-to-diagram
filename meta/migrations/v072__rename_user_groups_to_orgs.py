@@ -31,16 +31,15 @@ RENAME_PAIRS = [
 
 
 def _table_exists(conn: sqlite3.Connection, name: str) -> bool:
-    cur = conn.execute(
-        "SELECT name FROM sqlite_master WHERE type='table' AND name=?",
-        (name,),
-    )
-    return cur.fetchone() is not None
+    from meta.migrations import _migration_schema as _ms
+    return _ms.has_table(conn, name)
 
 
 def _column_exists(conn: sqlite3.Connection, table: str, column: str) -> bool:
-    cur = conn.execute(f"PRAGMA table_info({table})")
-    return any(r[1] == column for r in cur.fetchall())
+    from meta.migrations import _migration_schema as _ms
+    if not _ms.has_table(conn, table):
+        return False
+    return column in _ms.table_columns(conn, table)
 
 
 def _classify_org_type(conn: sqlite3.Connection) -> None:
@@ -132,6 +131,17 @@ def _do_downgrade(conn: sqlite3.Connection) -> None:
 
 # ─── 入口签名 (meta/migrations/README.md §2) ───
 
+def migrate_conn(conn: sqlite3.Connection) -> bool:
+    try:
+        _do_upgrade(conn)
+        conn.commit()
+        return True
+    except Exception as e:
+        conn.rollback()
+        print(f'[v072] migrate 失败: {e}')
+        raise
+
+
 def migrate(db_path: Path, skip_backup: bool = False) -> bool:
     """
     v072: rename user_groups → orgs + add org_type / org_scope
@@ -148,15 +158,21 @@ def migrate(db_path: Path, skip_backup: bool = False) -> bool:
         return False
     conn = sqlite3.connect(str(db_path))
     try:
-        _do_upgrade(conn)
-        conn.commit()
-        return True
-    except Exception as e:
-        conn.rollback()
-        print(f'[v072] migrate 失败: {e}')
-        raise
+        return migrate_conn(conn)
     finally:
         conn.close()
+
+
+def verify_conn(conn: sqlite3.Connection) -> bool:
+    new_tables = [new for _, new in RENAME_PAIRS]
+    for t in new_tables:
+        if not _table_exists(conn, t):
+            return False
+    if not _column_exists(conn, 'orgs', 'org_type'):
+        return False
+    if not _column_exists(conn, 'orgs', 'org_scope'):
+        return False
+    return True
 
 
 def verify(db_path: Path) -> bool:
@@ -165,17 +181,20 @@ def verify(db_path: Path) -> bool:
         return False
     conn = sqlite3.connect(str(db_path))
     try:
-        new_tables = [new for _, new in RENAME_PAIRS]
-        for t in new_tables:
-            if not _table_exists(conn, t):
-                return False
-        if not _column_exists(conn, 'orgs', 'org_type'):
-            return False
-        if not _column_exists(conn, 'orgs', 'org_scope'):
-            return False
-        return True
+        return verify_conn(conn)
     finally:
         conn.close()
+
+
+def downgrade_conn(conn: sqlite3.Connection) -> bool:
+    try:
+        _do_downgrade(conn)
+        conn.commit()
+        return True
+    except Exception as e:
+        conn.rollback()
+        print(f'[v072] downgrade 失败: {e}')
+        raise
 
 
 def downgrade(db_path: Path, skip_backup: bool = False) -> bool:
@@ -185,12 +204,6 @@ def downgrade(db_path: Path, skip_backup: bool = False) -> bool:
         return False
     conn = sqlite3.connect(str(db_path))
     try:
-        _do_downgrade(conn)
-        conn.commit()
-        return True
-    except Exception as e:
-        conn.rollback()
-        print(f'[v072] downgrade 失败: {e}')
-        raise
+        return downgrade_conn(conn)
     finally:
         conn.close()
