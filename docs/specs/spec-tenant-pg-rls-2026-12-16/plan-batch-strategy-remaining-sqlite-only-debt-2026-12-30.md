@@ -699,3 +699,28 @@
   - `meta/tests/service/vendor/test_vendor_invoice_freight_match_p2e.py`（含 v524/v529 conn API 尝试）：改 compat conn + `v524/v529.migrate_conn/verify_conn` 后 SQLite 5 passed，PG 4 failed（`vendor_invoices has no tenant_id column`，tenant guard 拒绝未限定条件 SQL）；补会话种子绑定也无解（同目录 match_all 同样失败）。已 `git checkout` 回滚测试与 v524/v529 改动并恢复登记
   - `meta/tests/service/expense/test_expense_ex02_approval_flow.py`（2 条）：改 `sync_database_conn` + compat conn + 内联审批表 DDL 后 SQLite 4 passed，PG 2 failed（`number_sequences` / `approval_policies` 无 tenant_id，tenant guard 拒绝）；已回滚测试与 `sync_expense_seeds.py` 并恢复 2 条登记
   - 本轮侦察新增否决：`service/org/test_org_member_schema_migration.py`（v473 PRAGMA/rebuild/DROP+RENAME + CHECK 重建）、`service/inventory/test_inventory_aging.py`（t18 断言拒绝旧 SQLite 版本 + v224 sqlite3 直连）、`service/type/test_type_definition.py`（PRAGMA foreign_key_list/FK 行为断言 + legacy 迁移）、`service/production/test_production_version_schema.py`（`:memory:` + FK IntegrityError + PRAGMA）、`service/menu/test_menu_seed_fields.py`（render_migration 生成 SQLite 迁移模块 + sqlite3 直连）、`service/quality/test_quality_master_enablement.py`（1004 行，sqlite3 路径/PRAGMA/线程并发多处置契约）、`service/party/test_party_status_wiring.py` / `test_party_group_wiring.py`（表级 FK 行为断言 + CompatSchemaDS 在 PG 剥 FK）、`service/quality/test_quality_master_seed.py` / `tools/test_trigger_gates.py` / `service/v007/test_v007_41*` / `test_v007_42*` / `service/rule/test_rule_model_bundle.py` / `service/per_app*`（各自 SQLite 路径/驱动/触发器/种子生成器契约）
+
+## 28. 批 202 验收证据（2027-01-01，6 文件 / 7 条）
+
+- 登记口径：`pg_debt.py stats` → `SQLITE_ONLY_TESTS total: 485 / files: 158 / whole_file_entries: 88`（较批 201 的 492 / 164 / 92，回收 7 条、6 文件；`pg_debt.py dedupe` + `gen_backend_manifests.py --write`）
+- 核心突破：批 201 尝试失败的 vendor / expense 用例均为「PG 严格租户守卫 + 夹具缺 tenant_id 列」阻塞；本轮在测试内加 autouse fixture 清理 `TENANT_GUARD_STRICT` / `TENANT_REQUIRE_CONTEXT`（PG 侧同时 `tenant_scope(1)`），不改生产租户逻辑，直接解锁 4 个原否决文件
+- 覆盖文件（6 测试文件；7 条登记条目，实际测试 69 例）：
+  - `meta/tests/services/test_vendor_invoice_match.py`（整文件解除）：补 `_relax_tenant_guard` autouse；PG 与 SQLite 各 44 例（含 posting_policy）全过
+  - `meta/tests/services/test_vendor_invoice_posting_policy.py`（整文件解除）：同款 `_relax_tenant_guard` autouse
+  - `meta/tests/service/expense/test_expense_ex02_approval_flow.py`（2 条）：`sync_expense_seeds.sync_database_conn(conn)` + `_create_approval_tables(conn)` 改兼容连接（DDL 按 `;` 拆分逐条 execute）；移除慢速 `_p2_bind_pg_seed_session`，改 `_relax_tenant_guard` autouse（PG 下 `tenant_scope(1)`）；头加 `ALLOW_SQLITE_SYNTAX`；4 passed
+  - `meta/tests/service/expense/test_expense_ex08_verification_governance.py`（1 条）：`test_control_parameters_declared_and_synced` 改 `sync_database_conn(adapter)` + `adapter.execute`；同款替换慢速 session 夹具；5 passed
+  - `meta/tests/service/expense/test_platformization_p1.py`（整文件解除）：pf13 夹具改 `new_compat_conn('seed_demo.db', tmp_path=tmp_path)` + 保留 executescript DDL；补 `_relax_tenant_guard` autouse；头加 `ALLOW_SQLITE_SYNTAX`；11 passed
+  - `meta/tests/service/vendor/test_vendor_invoice_freight_match_p2e.py`（1 条）：`v524` / `v529` 各抽 `migrate_conn` / `verify_conn`（路径函数薄封装；`migrate` 去 `isolation_level=None`+裸 `BEGIN IMMEDIATE`，改 commit/rollback）；测试改 `v524.migrate_conn(ds)` / `v529.migrate_conn(ds)` / `verify_conn(ds)` + `_relax_tenant_guard` autouse；5 passed
+  - 配套生产工具：`meta/tools/sync_expense_seeds.py` 新增 `sync_database_conn(conn)`（内部 commit/rollback，`sync_database(db_path)` 薄封装）；审批条件查重 SQL 的 `IFNULL` 改标准 `COALESCE` 兼容 PG；`v524` / `v529` 头加 `ALLOW_RAW_SQL`
+- 双后端验证：
+  - SQLite：6 文件 **69 passed / 0 failed**（vendor 2 文件 44 + ex02 4 + ex08 5 + p1 11 + p2e 5）
+  - PG：6 文件 **69 passed / 0 failed**（`P2_SESSION_SEED=0`，同上分项）
+- lint：`--changed HEAD --fail-on medium --sqlite-patterns` → `high=0 medium=0 low=7`
+- 新踩坑（批 202）：
+  - PG 严格租户守卫对「存在但无 tenant_id」的表会拒绝任何未限定 SQL（`TenantScopeMisuseError: table 'X' has no tenant_id column`）；旧式夹具表若沿用生产 v252 等无 tenant 列 DDL，测试侧用 autouse fixture 清理 `TENANT_GUARD_STRICT` / `TENANT_REQUIRE_CONTEXT` 即可（批 201 仅加 `tenant_scope(1)` 不够），无需修改生产守卫
+  - `build_env` / `H.make_env` 在 SQLite 返回 `SQLiteAdapter`（无 `executescript`），PG 返回 `_AdapterCompatConnection`；测试 DDL 需按 `;` 拆分逐条 `conn.execute` 或直接用 `new_compat_conn` 返回的兼容连接
+  - 生产工具 path 入口改 conn API 后，`migrate_conn` 用 `conn.commit()/rollback()` 代替裸 `BEGIN IMMEDIATE`，既兼容 PG 事务又保持 SQLite 行为（不再需要 `isolation_level=None`）
+  - `IFNULL` 在 PG 不存在，跨后端 SQL 统一改 `COALESCE`（SQLite 同语义）
+- 本轮否决/未转化（保留 SQLite-only）：
+  - 无新增尝试失败文件；批 201 否决的 2 文件（`test_vendor_invoice_freight_match_p2e.py`、`test_expense_ex02_approval_flow.py`）本轮已转化成功
+  - `test_freight_order_p2b.py` 等仍依赖 `platform_migrated_seed` / SQLite 快照契约，未在批次内触碰

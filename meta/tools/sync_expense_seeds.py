@@ -164,9 +164,9 @@ def _sync_approvals(conn, decls) -> None:
                 exists = conn.execute(
                     'SELECT 1 FROM approval_policy_conditions WHERE policy_id=? '
                     'AND group_no=? AND field_id=? AND operator=? '
-                    "AND IFNULL(value_text,'')=IFNULL(?,'') "
-                    'AND IFNULL(value_number,-1)=IFNULL(?,-1) '
-                    "AND IFNULL(value_json,'')=IFNULL(?,'')",
+                    "AND COALESCE(value_text,'')=COALESCE(?,'') "
+                    'AND COALESCE(value_number,-1)=COALESCE(?,-1) '
+                    "AND COALESCE(value_json,'')=COALESCE(?,'')",
                     (policy_id, group_no, field_id, operator,
                      value_text, value_number, value_json)).fetchone()
                 if exists:
@@ -218,8 +218,7 @@ def _sync_approvals(conn, decls) -> None:
                         [payload[k] for k in keys])
 
 
-def sync_database(db_path: str) -> bool:
-    conn = sqlite3.connect(str(db_path))
+def sync_database_conn(conn) -> bool:
     try:
         decls = _decls_for_expense()
         _sync_permissions(conn, decls)
@@ -231,6 +230,12 @@ def sync_database(db_path: str) -> bool:
     except Exception:
         conn.rollback()
         raise
+
+
+def sync_database(db_path: str) -> bool:
+    conn = sqlite3.connect(str(db_path))
+    try:
+        return sync_database_conn(conn)
     finally:
         conn.close()
 

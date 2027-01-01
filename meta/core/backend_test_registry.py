@@ -2062,18 +2062,6 @@ SQLITE_ONLY_TESTS: Tuple[Dict[str, str], ...] = (
         'owner': 'test-infra',
     },
     {
-        'test': 'meta/tests/services/test_vendor_invoice_match.py',
-        'reason': '整文件依赖 _vendor_invoice_helpers.make_env（直接构造 SQLiteAdapter，已登记 SQLITE_ONLY_SCAFFOLDS）',
-        'removal_phase': 'P2/M3：_vendor_invoice_helpers 改 db/make_ds 后移除',
-        'owner': 'test-infra',
-    },
-    {
-        'test': 'meta/tests/services/test_vendor_invoice_posting_policy.py',
-        'reason': '整文件依赖 _vendor_invoice_helpers.make_env（直接构造 SQLiteAdapter，已登记 SQLITE_ONLY_SCAFFOLDS）',
-        'removal_phase': 'P2/M3：_vendor_invoice_helpers 改 db/make_ds 后移除',
-        'owner': 'test-infra',
-    },
-    {
         'test': 'meta/tests/services/test_transport_fulfillment_alignment.py',
         'reason': '整文件在内存 sqlite3 自建 v508 视图/写穿透触发器并用 PRAGMA 校验索引（SQLite 触发器方言）',
         'removal_phase': 'P2/M3：v508 视图/触发器 PG 等价实现或改由迁移装载后移除',
@@ -4270,13 +4258,6 @@ SQLITE_ONLY_TESTS: Tuple[Dict[str, str], ...] = (
         'owner': 'test-infra',
     },
     {
-        'test': ('meta/tests/service/expense/test_expense_ex08_verification_governance.py'
-                 '::test_control_parameters_declared_and_synced'),
-        'reason': '用例夹具自建 sqlite3 连接/SQLiteAdapter（setup/teardown 阶段，测试写法 SQLite 专有），PG 模式守卫拒绝',
-        'removal_phase': 'P2/M3：改走 db fixture / make_ds 后移除',
-        'owner': 'test-infra',
-    },
-    {
         'test': 'meta/tests/service/ops/test_ops_server.py::test_audit_failed',
         'reason': '用例夹具自建 sqlite3 连接/SQLiteAdapter（setup/teardown 阶段，测试写法 SQLite 专有），PG 模式守卫拒绝',
         'removal_phase': 'P2/M3：改走 db fixture / make_ds 后移除',
@@ -4961,12 +4942,6 @@ SQLITE_ONLY_TESTS: Tuple[Dict[str, str], ...] = (
         'owner': 'test-infra',
     },
     {
-        'test': 'meta/tests/service/expense/test_platformization_p1.py',
-        'reason': '整文件以 sqlite3.connect 直连临时库验证费用平台化 P1 链路（测试写法 SQLite 专有）',
-        'removal_phase': 'P2/M3：改走 db fixture / make_ds 后移除',
-        'owner': 'test-infra',
-    },
-    {
         'test': 'meta/tests/service/party/test_party_group_wiring.py',
         'reason': "整文件以 get_data_source('sqlite') 副本库验证往来方集团字段接线（SQLite 专有数据源夹具）",
         'removal_phase': 'P2/M3：改用 db fixture 后移除',
@@ -5027,12 +5002,6 @@ SQLITE_ONLY_TESTS: Tuple[Dict[str, str], ...] = (
         'owner': 'test-infra',
     },
     # ---- P2 第一百一十一批（2026-12-27）：SQLite 文件级迁移函数契约（1 条）----
-    {
-        'test': 'meta/tests/service/vendor/test_vendor_invoice_freight_match_p2e.py',
-        'reason': '用例直接调用 SQLite 文件级迁移函数 v524.migrate/v529.migrate/verify(str(db_file))（sqlite3 连接 + sqlite_master/PRAGMA），PG 无文件库路径（PG 终验 5E：v524.migrate 返回 False）',
-        'removal_phase': 'P4：v524/v529 迁移函数改为数据源无关（接受 SQLDataSource）后移除',
-        'owner': 'test-infra',
-    },
     # ---- P2 第一百一十二批（2026-12-27）：MP-T9 积分过期任务整文件登记（1 条）----
     {
         'test': 'meta/tests/omni/test_member_expire_job.py',
@@ -5050,20 +5019,6 @@ SQLITE_ONLY_TESTS: Tuple[Dict[str, str], ...] = (
         'owner': 'test-infra',
     },
     # ---- 批 201 否决回填：expense ex02 审批流（2 条）----
-    {
-        'test': ('meta/tests/service/expense/test_expense_ex02_approval_flow.py'
-                 '::test_configured_policy_uses_resolver_not_manager_fallback'),
-        'reason': '用例夹具自建 sqlite3 连接/SQLiteAdapter（setup/teardown 阶段，测试写法 SQLite 专有），PG 模式守卫拒绝',
-        'removal_phase': 'P2/M3：改走 db fixture / make_ds 后移除',
-        'owner': 'test-infra',
-    },
-    {
-        'test': ('meta/tests/service/expense/test_expense_ex02_approval_flow.py'
-                 '::test_sync_projects_stage_action_routing_sla_and_verify'),
-        'reason': '用例夹具自建 sqlite3 连接/SQLiteAdapter（setup/teardown 阶段，测试写法 SQLite 专有），PG 模式守卫拒绝',
-        'removal_phase': 'P2/M3：改走 db fixture / make_ds 后移除',
-        'owner': 'test-infra',
-    },
     # ---- CRM P0 移植（2026-12-27）：整文件以 sqlite3 :memory: 自建最小表结构验证（4 条）----
 
     # ---- 绩效评估引擎移植（2026-12-27）：整文件 SQLite 临时库（1 条）----

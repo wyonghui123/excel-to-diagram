@@ -1,4 +1,5 @@
 # -*- coding: utf-8 -*-
+# ALLOW_RAW_SQL: 迁移兼容 SQLite/PG 连接，sqlite_master / PRAGMA table_info 由兼容层翻译
 """v529 —— 供应商发票行运费计费行反查键（P2-e）。
 
 依据 docs/specs/research-mto-fulfillment-fusion-2026-12-11.md
@@ -50,31 +51,46 @@ def _add_columns(conn: sqlite3.Connection) -> int:
     return added
 
 
+def migrate_conn(conn) -> bool:
+    """在当前连接（SQLite 或 PG 兼容连接）上执行迁移，内部 commit/rollback。"""
+    try:
+        print('[v529] 开始: 供应商发票行运费计费行反查键')
+        added = _add_columns(conn)
+        print('[v529] %s 新增列: %d' % (LINE_TABLE, added))
+        conn.commit()
+        print('[v529] 完成')
+        return True
+    except Exception:
+        try:
+            conn.rollback()
+        except Exception:  # noqa: BLE001
+            pass
+        raise
+
+
 def migrate(db_path, skip_backup: bool = False) -> bool:  # noqa: ARG001
     path = Path(db_path)
     if not path.exists():
         print('[v529] DB 不存在: %s' % path)
         return False
-    conn = sqlite3.connect(str(path), timeout=60, isolation_level=None)
+    conn = sqlite3.connect(str(path), timeout=60)
     try:
-        print('[v529] 开始: 供应商发票行运费计费行反查键')
-        conn.execute('BEGIN IMMEDIATE')
-        added = _add_columns(conn)
-        print('[v529] %s 新增列: %d' % (LINE_TABLE, added))
-        conn.execute('COMMIT')
-        print('[v529] 完成')
-        return True
-    except Exception:
-        try:
-            conn.execute('ROLLBACK')
-        except Exception:  # noqa: BLE001
-            pass
-        raise
+        return migrate_conn(conn)
     finally:
         conn.close()
 
 
 upgrade = migrate
+
+
+def verify_conn(conn) -> bool:
+    missing = [column for column, _ in COLUMNS
+               if not _has_column(conn, LINE_TABLE, column)]
+    if missing:
+        print('[v529 verify] FAIL: 缺列 %s' % ', '.join(missing))
+        return False
+    print('[v529 verify] OK')
+    return True
 
 
 def verify(db_path) -> bool:
@@ -84,12 +100,6 @@ def verify(db_path) -> bool:
         return False
     conn = sqlite3.connect(str(path), timeout=10)
     try:
-        missing = [column for column, _ in COLUMNS
-                   if not _has_column(conn, LINE_TABLE, column)]
-        if missing:
-            print('[v529 verify] FAIL: 缺列 %s' % ', '.join(missing))
-            return False
-        print('[v529 verify] OK')
-        return True
+        return verify_conn(conn)
     finally:
         conn.close()

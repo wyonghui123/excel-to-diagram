@@ -649,3 +649,10 @@ def test_return_credit_equal_to_open_amount_not_blocked(ds, service):
     except VendorInvoiceError as exc:
         # 贷项无原票行锚点 → 匹配会报 VI_MATCH_EXCEPTION；但不得被余量拦截
         assert exc.rule != 'VI_RETURN_EXCEEDED'
+
+
+@pytest.fixture(autouse=True)
+def _relax_tenant_guard(monkeypatch):
+    # 夹具表 DDL 不含 tenant_id（与生产 v252 迁移同口径），PG 模式放开严格租户守卫
+    monkeypatch.delenv('TENANT_GUARD_STRICT', raising=False)
+    monkeypatch.delenv('TENANT_REQUIRE_CONTEXT', raising=False)

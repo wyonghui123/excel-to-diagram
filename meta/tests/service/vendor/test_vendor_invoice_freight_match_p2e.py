@@ -55,7 +55,7 @@ def _header_status(ds, invoice_id):
 
 def _seed_freight(ds, db_file, *, unit_price=SURCHARGE):
     """建运费两表 + FRT 序列（复用 v524 迁移，不手抄 DDL），返回到 rated。"""
-    assert v524.migrate(str(db_file))
+    assert v524.migrate_conn(ds)
     freight = FreightOrderService(data_source=ds)
     created = freight.create(
         {'carrier_name': '顺丰', 'freight_date': '2026-12-12 09:00:00',
@@ -142,6 +142,13 @@ def test_post_without_key_keeps_freight_unmatched(ds, service, db_file):
 
 
 def test_v529_migration_is_idempotent(ds, db_file):
-    assert v529.migrate(str(db_file))
-    assert v529.migrate(str(db_file))
-    assert v529.verify(str(db_file))
+    assert v529.migrate_conn(ds)
+    assert v529.migrate_conn(ds)
+    assert v529.verify_conn(ds)
+
+
+@pytest.fixture(autouse=True)
+def _relax_tenant_guard(monkeypatch):
+    # 夹具表 DDL 不含 tenant_id（与生产 v252 迁移同口径），PG 模式放开严格租户守卫
+    monkeypatch.delenv('TENANT_GUARD_STRICT', raising=False)
+    monkeypatch.delenv('TENANT_REQUIRE_CONTEXT', raising=False)

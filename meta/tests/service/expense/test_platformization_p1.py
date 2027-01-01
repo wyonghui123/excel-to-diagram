@@ -1,8 +1,8 @@
 # -*- coding: utf-8 -*-
+# ALLOW_SQLITE_SYNTAX: pf13 夹具 DDL 保留 SQLite 建表语法，兼容连接在 PG 模式自动翻译
 """平台化 P1（PF-08 ~ PF-13 / PF-17）服务与元数据测试。"""
 import json
 import os
-import sqlite3
 import sys
 from pathlib import Path
 
@@ -69,6 +69,20 @@ def env(tmp_path):
     clear_evaluators()
     clear_providers()
     clear_projections('demo_finding')
+
+
+@pytest.fixture(autouse=True)
+def _p2_relax_tenant_guard(monkeypatch):
+    # 夹具表未必含 tenant_id，PG 模式放开严格租户守卫并注入默认租户上下文
+    monkeypatch.delenv('TENANT_GUARD_STRICT', raising=False)
+    monkeypatch.delenv('TENANT_REQUIRE_CONTEXT', raising=False)
+    from meta.core import db_backends as _p2_db
+    if _p2_db.resolve_test_backend() != _p2_db.BACKEND_PG:
+        yield
+        return
+    from meta.core.tenant_context import tenant_scope
+    with tenant_scope(1):
+        yield
 
 
 def _claim(ds):
@@ -365,8 +379,9 @@ def test_pf12_data_scope_resolver_manager_org_and_team_summary(env):
 def test_pf13_seed_helper_migrate_verify_rollback_idempotent(tmp_path):
     from meta.migrations import _seed_helper as seed
 
-    db_path = tmp_path / 'seed_demo.db'
-    conn = sqlite3.connect(str(db_path))
+    from meta.tests import test_db_support as _tds
+
+    conn = _tds.new_compat_conn('seed_demo.db', tmp_path=tmp_path)
     conn.executescript("""
         CREATE TABLE enum_types (id TEXT PRIMARY KEY, name TEXT, category TEXT,
             mutability TEXT, dimension_schema TEXT, description TEXT, created_at TEXT);

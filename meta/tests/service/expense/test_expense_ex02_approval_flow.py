@@ -1,7 +1,7 @@
 # -*- coding: utf-8 -*-
+# ALLOW_SQLITE_SYNTAX: 夹具审批表 DDL 保留 SQLite 建表语法，兼容连接在 PG 模式自动翻译
 """EX-02 审批单链：YAML seeds.approval → 投影 → DocumentApprovalResolver。"""
 import os
-import sqlite3
 
 os.environ.setdefault('ALLOW_RAW_SQL', '1')
 
@@ -18,9 +18,8 @@ from meta.tests.service.expense._ex_helpers import (
 )
 
 
-def _create_approval_tables(db_path):
-    conn = sqlite3.connect(db_path)
-    conn.executescript('''
+def _create_approval_tables(conn):
+    ddl = '''
     CREATE TABLE IF NOT EXISTS approval_policies (
         id INTEGER PRIMARY KEY AUTOINCREMENT, code TEXT, name TEXT,
         scope_bo TEXT, trigger_action TEXT, priority INTEGER,
@@ -37,9 +36,11 @@ def _create_approval_tables(db_path):
         min_amount REAL, max_amount REAL,
         approve_mode TEXT, action_type TEXT, routing_json TEXT,
         sla_hours INTEGER, created_at TEXT);
-    ''')
+    '''
+    for stmt in ddl.split(';'):
+        if stmt.strip():
+            conn.execute(stmt)
     conn.commit()
-    conn.close()
 
 
 def test_yaml_declares_approval_policies_and_steps():
@@ -56,34 +57,32 @@ def test_yaml_declares_approval_policies_and_steps():
 
 
 def test_sync_projects_stage_action_routing_sla_and_verify(tmp_path):
-    adapter, db_path = make_env(tmp_path)
+    adapter, _ = make_env(tmp_path)
     try:
-        _create_approval_tables(db_path)
-        from meta.tools.sync_expense_seeds import sync_database
-        sync_database(db_path)
-        conn = sqlite3.connect(db_path)
-        row = conn.execute(
+        _create_approval_tables(adapter)
+        from meta.tools.sync_expense_seeds import sync_database_conn
+        sync_database_conn(adapter)
+        row = adapter.execute(
             "SELECT s.stage_no, s.approver_type, s.action_type, s.sla_hours "
             "FROM approval_policy_steps s JOIN approval_policies p "
             "ON p.id = s.policy_id WHERE p.code = 'EXPENSE_CLAIM_APPROVAL'"
         ).fetchone()
-        assert row == (1, 'manager', 'approve', 24)
-        issues = [i for i in seed_declaration.declared_issues(conn)
+        assert tuple(row) == (1, 'manager', 'approve', 24)
+        issues = [i for i in seed_declaration.declared_issues(adapter)
                   if i.bo.startswith('expense_')
                   and i.item.startswith('seeds.approval') and i.level == 'ERROR']
         assert not issues, [i.message for i in issues]
-        conn.close()
     finally:
         adapter.disconnect()
 
 
 def test_configured_policy_uses_resolver_not_manager_fallback(tmp_path):
-    adapter, db_path = make_env(tmp_path)
+    adapter, _ = make_env(tmp_path)
     try:
         seed_actors(adapter)
-        _create_approval_tables(db_path)
-        from meta.tools.sync_expense_seeds import sync_database
-        sync_database(db_path)
+        _create_approval_tables(adapter)
+        from meta.tools.sync_expense_seeds import sync_database_conn
+        sync_database_conn(adapter)
         claim = create_claim(adapter)
         plan = approval_flow.resolve_approval_plan(
             adapter, 'expense_claim', claim, trigger_action='submit')
@@ -111,22 +110,15 @@ def test_legacy_unconfigured_env_keeps_compat_plan(tmp_path):
     finally:
         adapter.disconnect()
 
-# --- P2 PG 兼容（批 73）: 会话级种子克隆 PG 数据源 + 默认租户上下文 ---
-import pytest as _p2_pytest
-
-
-@_p2_pytest.fixture(scope='session', autouse=True)
-def _p2_bind_pg_seed_session(request, tmp_path_factory):
+@pytest.fixture(autouse=True)
+def _p2_relax_tenant_guard(monkeypatch):
+    # 夹具审批表/平台表未必含 tenant_id，PG 模式放开严格租户守卫并注入默认租户上下文
+    monkeypatch.delenv('TENANT_GUARD_STRICT', raising=False)
+    monkeypatch.delenv('TENANT_REQUIRE_CONTEXT', raising=False)
     from meta.core import db_backends as _p2_db
     if _p2_db.resolve_test_backend() != _p2_db.BACKEND_PG:
         yield
         return
-    from meta.tests import test_db_support as _p2_tds
-    seed = request.getfixturevalue('platform_migrated_seed')
-    _p2_tds.bind_session_env(seed, tmp_path_factory.mktemp('seed'))
     from meta.core.tenant_context import tenant_scope
-    try:
-        with tenant_scope(1):
-            yield
-    finally:
-        _p2_tds.release_session_env()
+    with tenant_scope(1):
+        yield

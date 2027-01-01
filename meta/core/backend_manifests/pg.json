@@ -11773,30 +11773,6 @@
       "removal_phase": "P2/M3：改用 db fixture 后移除"
     },
     {
-      "test": "meta/tests/service/expense/test_expense_ex02_approval_flow.py::test_configured_policy_uses_resolver_not_manager_fallback",
-      "reason": "用例夹具自建 sqlite3 连接/SQLiteAdapter（setup/teardown 阶段，测试写法 SQLite 专有），PG 模式守卫拒绝",
-      "owner": "test-infra",
-      "removal_phase": "P2/M3：改走 db fixture / make_ds 后移除"
-    },
-    {
-      "test": "meta/tests/service/expense/test_expense_ex02_approval_flow.py::test_sync_projects_stage_action_routing_sla_and_verify",
-      "reason": "用例夹具自建 sqlite3 连接/SQLiteAdapter（setup/teardown 阶段，测试写法 SQLite 专有），PG 模式守卫拒绝",
-      "owner": "test-infra",
-      "removal_phase": "P2/M3：改走 db fixture / make_ds 后移除"
-    },
-    {
-      "test": "meta/tests/service/expense/test_expense_ex08_verification_governance.py::test_control_parameters_declared_and_synced",
-      "reason": "用例夹具自建 sqlite3 连接/SQLiteAdapter（setup/teardown 阶段，测试写法 SQLite 专有），PG 模式守卫拒绝",
-      "owner": "test-infra",
-      "removal_phase": "P2/M3：改走 db fixture / make_ds 后移除"
-    },
-    {
-      "test": "meta/tests/service/expense/test_platformization_p1.py",
-      "reason": "整文件以 sqlite3.connect 直连临时库验证费用平台化 P1 链路（测试写法 SQLite 专有）",
-      "owner": "test-infra",
-      "removal_phase": "P2/M3：改走 db fixture / make_ds 后移除"
-    },
-    {
       "test": "meta/tests/service/extraction/test_extraction_core_all.py",
       "reason": "模块模板库以 sqlite3.connect 直连建库 + copy_sqlite_file 复制，fixture 返回 get_data_source('sqlite') 直连数据源",
       "owner": "test-infra",
@@ -13363,12 +13339,6 @@
       "removal_phase": "P2/M3：改走 db fixture / make_ds 后移除"
     },
     {
-      "test": "meta/tests/service/vendor/test_vendor_invoice_freight_match_p2e.py",
-      "reason": "用例直接调用 SQLite 文件级迁移函数 v524.migrate/v529.migrate/verify(str(db_file))（sqlite3 连接 + sqlite_master/PRAGMA），PG 无文件库路径（PG 终验 5E：v524.migrate 返回 False）",
-      "owner": "test-infra",
-      "removal_phase": "P4：v524/v529 迁移函数改为数据源无关（接受 SQLDataSource）后移除"
-    },
-    {
       "test": "meta/tests/service/wave1/test_wave1_master_data_schema.py::test_dangling_fk_rejected[customer_sales_orgs-payload0]",
       "reason": "用例夹具自建 sqlite3 连接/SQLiteAdapter（setup/teardown 阶段，测试写法 SQLite 专有），PG 模式守卫拒绝",
       "owner": "test-infra",
@@ -13439,18 +13409,6 @@
       "reason": "整文件在内存 sqlite3 自建 v508 视图/写穿透触发器并用 PRAGMA 校验索引（SQLite 触发器方言）",
       "owner": "test-infra",
       "removal_phase": "P2/M3：v508 视图/触发器 PG 等价实现或改由迁移装载后移除"
-    },
-    {
-      "test": "meta/tests/services/test_vendor_invoice_match.py",
-      "reason": "整文件依赖 _vendor_invoice_helpers.make_env（直接构造 SQLiteAdapter，已登记 SQLITE_ONLY_SCAFFOLDS）",
-      "owner": "test-infra",
-      "removal_phase": "P2/M3：_vendor_invoice_helpers 改 db/make_ds 后移除"
-    },
-    {
-      "test": "meta/tests/services/test_vendor_invoice_posting_policy.py",
-      "reason": "整文件依赖 _vendor_invoice_helpers.make_env（直接构造 SQLiteAdapter，已登记 SQLITE_ONLY_SCAFFOLDS）",
-      "owner": "test-infra",
-      "removal_phase": "P2/M3：_vendor_invoice_helpers 改 db/make_ds 后移除"
     },
     {
       "test": "meta/tests/test_employee_schema.py::TestTable::test_dangling_person_profile_rejected",

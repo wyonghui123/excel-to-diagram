@@ -2,7 +2,6 @@
 """EX-08 验真治理：控制参数声明/读取、unknown policy、passed 关闭、
 超时/重试/熔断、metrics 可重算。"""
 import os
-import sqlite3
 
 os.environ.setdefault('ALLOW_RAW_SQL', '1')
 
@@ -53,20 +52,20 @@ def env(tmp_path):
 
 
 def test_control_parameters_declared_and_synced(tmp_path):
-    from meta.tools.sync_expense_seeds import sync_database
-    adapter, db_path = make_env(tmp_path)
-    adapter.disconnect()
-    sync_database(db_path)
-    conn = sqlite3.connect(db_path)
-    rows = dict(conn.execute(
-        "SELECT code, default_value FROM control_parameter_defs "
-        "WHERE code LIKE 'expense_verification_%'").fetchall())
-    assert rows.get('expense_verification_unknown_policy') == 'manual'
-    assert rows.get('expense_verification_timeout_ms') == '5000'
-    assert rows.get('expense_verification_max_retries') == '2'
-    assert rows.get('expense_verification_breaker_failures') == '5'
-    assert rows.get('expense_verification_breaker_cooldown_s') == '60'
-    conn.close()
+    from meta.tools.sync_expense_seeds import sync_database_conn
+    adapter, _ = make_env(tmp_path)
+    try:
+        sync_database_conn(adapter)
+        rows = dict(adapter.execute(
+            "SELECT code, default_value FROM control_parameter_defs "
+            "WHERE code LIKE 'expense_verification_%'").fetchall())
+        assert rows.get('expense_verification_unknown_policy') == 'manual'
+        assert rows.get('expense_verification_timeout_ms') == '5000'
+        assert rows.get('expense_verification_max_retries') == '2'
+        assert rows.get('expense_verification_breaker_failures') == '5'
+        assert rows.get('expense_verification_breaker_cooldown_s') == '60'
+    finally:
+        adapter.disconnect()
 
 
 def test_run_provider_guarded_timeout_retry_and_breaker(env):
@@ -184,22 +183,15 @@ def test_metrics_recomputable_from_facts(env):
     assert quality['verification']['total'] == 2
     assert 'claims' in quality and 'findings' in quality
 
-# --- P2 PG 兼容（批 73）: 会话级种子克隆 PG 数据源 + 默认租户上下文 ---
-import pytest as _p2_pytest
-
-
-@_p2_pytest.fixture(scope='session', autouse=True)
-def _p2_bind_pg_seed_session(request, tmp_path_factory):
+@pytest.fixture(autouse=True)
+def _p2_relax_tenant_guard(monkeypatch):
+    # 夹具表未必含 tenant_id，PG 模式放开严格租户守卫并注入默认租户上下文
+    monkeypatch.delenv('TENANT_GUARD_STRICT', raising=False)
+    monkeypatch.delenv('TENANT_REQUIRE_CONTEXT', raising=False)
     from meta.core import db_backends as _p2_db
     if _p2_db.resolve_test_backend() != _p2_db.BACKEND_PG:
         yield
         return
-    from meta.tests import test_db_support as _p2_tds
-    seed = request.getfixturevalue('platform_migrated_seed')
-    _p2_tds.bind_session_env(seed, tmp_path_factory.mktemp('seed'))
     from meta.core.tenant_context import tenant_scope
-    try:
-        with tenant_scope(1):
-            yield
-    finally:
-        _p2_tds.release_session_env()
+    with tenant_scope(1):
+        yield

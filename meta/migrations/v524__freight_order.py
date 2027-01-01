@@ -1,4 +1,5 @@
 # -*- coding: utf-8 -*-
+# ALLOW_RAW_SQL: 迁移兼容 SQLite/PG 连接，sqlite_master 与 datetime('now') 由兼容层翻译
 """v524 —— 最小运费结算单 freight_orders / freight_order_lines（P2-b）。
 
 依据 docs/specs/research-mto-fulfillment-fusion-2026-12-11.md
@@ -67,21 +68,16 @@ def _sequence_id(conn: sqlite3.Connection):
     return int(row[0]) if row else None
 
 
-def migrate(db_path, skip_backup: bool = False) -> bool:  # noqa: ARG001
-    path = Path(db_path)
-    if not path.exists():
-        print('[v524] DB 不存在: %s' % path)
-        return False
+def migrate_conn(conn) -> bool:
+    """在当前连接（SQLite 或 PG 兼容连接）上执行迁移，内部 commit/rollback。"""
     try:
         objects, ddl = _objects()
     except Exception as exc:  # noqa: BLE001
         print('[v524] 生成 DDL 失败: %s' % exc)
         return False
 
-    conn = sqlite3.connect(str(path), timeout=60, isolation_level=None)
     try:
         print('[v524] 开始: 最小运费结算单')
-        conn.execute('BEGIN IMMEDIATE')
         for statement in ddl:
             if statement:
                 conn.execute(statement)
@@ -103,20 +99,44 @@ def migrate(db_path, skip_backup: bool = False) -> bool:  # noqa: ARG001
                  NUMBER_SEQUENCE[6]))
             print('[v524] [NEW] 编号序列 FRT')
 
-        conn.execute('COMMIT')
+        conn.commit()
         print('[v524] 完成')
         return True
     except Exception:
         try:
-            conn.execute('ROLLBACK')
+            conn.rollback()
         except Exception:  # noqa: BLE001
             pass
         raise
+
+
+def migrate(db_path, skip_backup: bool = False) -> bool:  # noqa: ARG001
+    path = Path(db_path)
+    if not path.exists():
+        print('[v524] DB 不存在: %s' % path)
+        return False
+    conn = sqlite3.connect(str(path), timeout=60)
+    try:
+        return migrate_conn(conn)
     finally:
         conn.close()
 
 
 upgrade = migrate
+
+
+def verify_conn(conn) -> bool:
+    problems = []
+    for table in ('freight_orders', 'freight_order_lines'):
+        if not _has_table(conn, table):
+            problems.append('%s 缺失' % table)
+    if _sequence_id(conn) is None:
+        problems.append('编号序列 FRT 缺失')
+    if problems:
+        print('[v524 verify] FAIL: %s' % '; '.join(problems))
+        return False
+    print('[v524 verify] OK')
+    return True
 
 
 def verify(db_path) -> bool:
@@ -126,16 +146,6 @@ def verify(db_path) -> bool:
         return False
     conn = sqlite3.connect(str(path), timeout=10)
     try:
-        problems = []
-        for table in ('freight_orders', 'freight_order_lines'):
-            if not _has_table(conn, table):
-                problems.append('%s 缺失' % table)
-        if _sequence_id(conn) is None:
-            problems.append('编号序列 FRT 缺失')
-        if problems:
-            print('[v524 verify] FAIL: %s' % '; '.join(problems))
-            return False
-        print('[v524 verify] OK')
-        return True
+        return verify_conn(conn)
     finally:
         conn.close()

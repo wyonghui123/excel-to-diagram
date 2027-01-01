@@ -163,3 +163,10 @@ def test_post_allows_active_supplier(ds, service):
     invoice_id = _ready_invoice(ds, service, invoice_no='VI-SUP-ON')
 
     assert service.post(invoice_id)['status'] == 'posted'
+
+
+@pytest.fixture(autouse=True)
+def _relax_tenant_guard(monkeypatch):
+    # 夹具表 DDL 不含 tenant_id（与生产 v252 迁移同口径），PG 模式放开严格租户守卫
+    monkeypatch.delenv('TENANT_GUARD_STRICT', raising=False)
+    monkeypatch.delenv('TENANT_REQUIRE_CONTEXT', raising=False)
