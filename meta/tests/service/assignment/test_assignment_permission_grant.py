@@ -10,10 +10,15 @@
 """
 
 import pathlib
-import sqlite3
 from datetime import datetime, timedelta
 
 import pytest
+
+
+@pytest.fixture(autouse=True)
+def _relax_tenant_guard(monkeypatch):
+    monkeypatch.setenv('TENANT_GUARD_STRICT', '0')
+    monkeypatch.delenv('TENANT_REQUIRE_CONTEXT', raising=False)
 
 pytestmark = pytest.mark.unit
 
@@ -31,14 +36,14 @@ TABLE = 'assignment_permission_grant'
 
 BASE_SCHEMA = """
 CREATE TABLE permissions (
-    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    id INTEGER PRIMARY KEY,
     code TEXT UNIQUE,
     name TEXT,
     resource_type TEXT,
     action TEXT
 );
 CREATE TABLE permission_set_permissions (
-    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    id INTEGER PRIMARY KEY,
     permission_set_id INTEGER,
     permission_code TEXT,
     permission_id INTEGER,
@@ -123,23 +128,23 @@ def test_generated_indexes_present():
 
 
 # ---------------------------------------------------------------- v479 迁移
-def _build_migration_db(tmp_path):
-    db = tmp_path / 'meta.db'
-    conn = sqlite3.connect(str(db))
+def _build_migration_conn(tmp_path):
+    from meta.tests import test_db_support as _tds
+    conn = _tds.new_compat_conn('meta.db', tmp_path=tmp_path)
     conn.executescript(BASE_SCHEMA)
     conn.commit()
-    conn.close()
-    return db
+    return conn
 
 
 def test_migration_seeds_permission_codes(tmp_path):
-    db = _build_migration_db(tmp_path)
-    assert v479.migrate(db) is True
-    assert v479.migrate(db) is True  # 幂等
-    assert v479.verify(db) is True
-
-    conn = sqlite3.connect(str(db))
+    conn = _build_migration_conn(tmp_path)
     try:
+        assert v479.migrate_conn(conn) is True
+        conn.commit()
+        assert v479.migrate_conn(conn) is True  # 幂等
+        conn.commit()
+        assert v479.verify_conn(conn) is True
+
         codes = {row[0] for row in conn.execute(
             'SELECT code FROM permissions WHERE resource_type = ?',
             (v479.SCOPE_BO,)).fetchall()}
@@ -151,12 +156,13 @@ def test_migration_seeds_permission_codes(tmp_path):
 
 
 def test_migration_rollback_removes_codes(tmp_path):
-    db = _build_migration_db(tmp_path)
-    assert v479.migrate(db) is True
-    assert v479.rollback(db) is True
-
-    conn = sqlite3.connect(str(db))
+    conn = _build_migration_conn(tmp_path)
     try:
+        assert v479.migrate_conn(conn) is True
+        conn.commit()
+        assert v479.rollback_conn(conn) is True
+        conn.commit()
+
         count = conn.execute(
             'SELECT COUNT(*) FROM permissions WHERE resource_type = ?',
             (v479.SCOPE_BO,)).fetchone()[0]
@@ -281,23 +287,3 @@ def test_permission_gate_denies_without_code():
     manager = {'user_id': 1, 'permissions': [grant_code, revoke_code]}
     assert evaluate(manager, TABLE, 'crud_create').allowed is True
     assert evaluate(manager, TABLE, 'crud_delete').allowed is True
-
-# --- P2 PG 兼容（批 64）: 会话级种子克隆 PG 数据源 + 默认租户上下文 ---
-import pytest as _p2_pytest
-
-
-@_p2_pytest.fixture(scope='session', autouse=True)
-def _p2_bind_pg_seed_session(request, tmp_path_factory):
-    from meta.core import db_backends as _p2_db
-    if _p2_db.resolve_test_backend() != _p2_db.BACKEND_PG:
-        yield
-        return
-    seed = request.getfixturevalue('platform_migrated_seed')
-    from meta.tests import test_db_support as _p2_tds
-    _p2_tds.bind_session_env(seed, tmp_path_factory.mktemp('seed'))
-    from meta.core.tenant_context import tenant_scope
-    try:
-        with tenant_scope(1):
-            yield
-    finally:
-        _p2_tds.release_session_env()

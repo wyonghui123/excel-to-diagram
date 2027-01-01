@@ -32,6 +32,8 @@ import json
 import sqlite3
 from pathlib import Path
 
+from meta.migrations._migration_schema import has_table as _ms_has_table
+
 
 PARENT_MENU = 'master-data'
 
@@ -125,9 +127,7 @@ MENUS = (
 
 
 def _table_exists(conn: sqlite3.Connection, name: str) -> bool:
-    return conn.execute(
-        "SELECT name FROM sqlite_master WHERE type='table' AND name=?", (name,)
-    ).fetchone() is not None
+    return _ms_has_table(conn, name)
 
 
 def _do_permissions(conn: sqlite3.Connection) -> None:
@@ -225,18 +225,22 @@ def _do_menu_permissions(conn: sqlite3.Connection) -> None:
             print(f"  - [SKIP] menu_permissions: {menu['menu_code']} 已存在")
 
 
+def migrate_conn(conn: sqlite3.Connection) -> bool:
+    print('[v107] 开始: 供应来源规则 / 供应方式策略 菜单与权限')
+    _do_permissions(conn)
+    _do_menus(conn)
+    _do_menu_permissions(conn)
+    conn.commit()
+    return True
+
+
 def migrate(db_path: Path, skip_backup: bool = False) -> bool:
     if not db_path.exists():
         print(f'[v107] DB 不存在: {db_path}')
         return False
     conn = sqlite3.connect(str(db_path))
     try:
-        print('[v107] 开始: 供应来源规则 / 供应方式策略 菜单与权限')
-        _do_permissions(conn)
-        _do_menus(conn)
-        _do_menu_permissions(conn)
-        conn.commit()
-        return True
+        return migrate_conn(conn)
     except Exception as e:
         conn.rollback()
         print(f'[v107] migrate 失败: {e}')
@@ -245,71 +249,94 @@ def migrate(db_path: Path, skip_backup: bool = False) -> bool:
         conn.close()
 
 
+def verify_conn(conn: sqlite3.Connection) -> bool:
+    if not _table_exists(conn, 'menus'):
+        print('[v107 verify] FAIL: menus 表不存在')
+        return False
+    if not _table_exists(conn, 'permissions'):
+        print('[v107 verify] FAIL: permissions 表不存在')
+        return False
+
+    for menu in MENUS:
+        row = conn.execute(
+            "SELECT page_type, is_active, menu_path, primary_object_type, "
+            "required_permissions FROM menus WHERE menu_code = ?",
+            (menu['menu_code'],),
+        ).fetchone()
+        if not row:
+            print(f"[v107 verify] FAIL: 菜单 {menu['menu_code']} 不存在")
+            return False
+
+        page_type, is_active, menu_path, pot, req = row
+        if page_type != menu['page_type']:
+            print(f"[v107 verify] FAIL: {menu['menu_code']} page_type={page_type}, "
+                  f"期望 {menu['page_type']}")
+            return False
+        if is_active != 1:
+            print(f"[v107 verify] FAIL: {menu['menu_code']} is_active={is_active}, "
+                  f"期望 1")
+            return False
+        if menu_path != menu['menu_path']:
+            print(f"[v107 verify] FAIL: {menu['menu_code']} menu_path={menu_path}, "
+                  f"期望 {menu['menu_path']}")
+            return False
+        if pot != menu['primary_object_type']:
+            print(f"[v107 verify] FAIL: {menu['menu_code']} "
+                  f"primary_object_type={pot}, 期望 {menu['primary_object_type']}")
+            return False
+
+        try:
+            codes = json.loads(req or '[]')
+        except Exception:
+            codes = []
+        missing = []
+        for code in codes:
+            if not conn.execute(
+                    "SELECT 1 FROM permissions WHERE code = ?", (code,)
+            ).fetchone():
+                missing.append(code)
+        if missing:
+            print(f"[v107 verify] FAIL: {menu['menu_code']} required_permissions "
+                  f"含不存在的权限码 {missing}")
+            return False
+        if not codes:
+            print(f"[v107 verify] FAIL: {menu['menu_code']} required_permissions 为空")
+            return False
+
+    print('[v107 verify] OK: 两条菜单均为 object_list 且启用, 10 条权限码全部有效 '
+          '(sourcing-rule-management /sourcing-rules, '
+          'sourcing-mode-policy-management /sourcing-mode-policies)')
+    return True
+
+
 def verify(db_path: Path) -> bool:
     """两条菜单形态正确，且 required_permissions 全部能在 permissions 表查到。"""
     if not db_path.exists():
         return False
     conn = sqlite3.connect(str(db_path))
     try:
-        if not _table_exists(conn, 'menus'):
-            print('[v107 verify] FAIL: menus 表不存在')
-            return False
-        if not _table_exists(conn, 'permissions'):
-            print('[v107 verify] FAIL: permissions 表不存在')
-            return False
-
-        for menu in MENUS:
-            row = conn.execute(
-                "SELECT page_type, is_active, menu_path, primary_object_type, "
-                "required_permissions FROM menus WHERE menu_code = ?",
-                (menu['menu_code'],),
-            ).fetchone()
-            if not row:
-                print(f"[v107 verify] FAIL: 菜单 {menu['menu_code']} 不存在")
-                return False
-
-            page_type, is_active, menu_path, pot, req = row
-            if page_type != menu['page_type']:
-                print(f"[v107 verify] FAIL: {menu['menu_code']} page_type={page_type}, "
-                      f"期望 {menu['page_type']}")
-                return False
-            if is_active != 1:
-                print(f"[v107 verify] FAIL: {menu['menu_code']} is_active={is_active}, "
-                      f"期望 1")
-                return False
-            if menu_path != menu['menu_path']:
-                print(f"[v107 verify] FAIL: {menu['menu_code']} menu_path={menu_path}, "
-                      f"期望 {menu['menu_path']}")
-                return False
-            if pot != menu['primary_object_type']:
-                print(f"[v107 verify] FAIL: {menu['menu_code']} "
-                      f"primary_object_type={pot}, 期望 {menu['primary_object_type']}")
-                return False
-
-            try:
-                codes = json.loads(req or '[]')
-            except Exception:
-                codes = []
-            missing = []
-            for code in codes:
-                if not conn.execute(
-                        "SELECT 1 FROM permissions WHERE code = ?", (code,)
-                ).fetchone():
-                    missing.append(code)
-            if missing:
-                print(f"[v107 verify] FAIL: {menu['menu_code']} required_permissions "
-                      f"含不存在的权限码 {missing}")
-                return False
-            if not codes:
-                print(f"[v107 verify] FAIL: {menu['menu_code']} required_permissions 为空")
-                return False
-
-        print('[v107 verify] OK: 两条菜单均为 object_list 且启用, 10 条权限码全部有效 '
-              '(sourcing-rule-management /sourcing-rules, '
-              'sourcing-mode-policy-management /sourcing-mode-policies)')
-        return True
+        return verify_conn(conn)
     finally:
         conn.close()
+
+
+def downgrade_conn(conn: sqlite3.Connection) -> bool:
+    codes = tuple(menu['menu_code'] for menu in MENUS)
+    placeholders = ', '.join('?' * len(codes))
+    if _table_exists(conn, 'menus'):
+        cur = conn.execute(
+            f'DELETE FROM menus WHERE menu_code IN ({placeholders})', codes
+        )
+        print(f'  - [DROP] menus: {cur.rowcount} 条')
+    if _table_exists(conn, 'menu_permissions'):
+        cur = conn.execute(
+            f'DELETE FROM menu_permissions WHERE menu_code IN ({placeholders})',
+            codes,
+        )
+        print(f'  - [DROP] menu_permissions: {cur.rowcount} 条')
+    print('  - [KEEP] permissions 行保留 (可能已被角色授予)')
+    conn.commit()
+    return True
 
 
 def downgrade(db_path: Path, skip_backup: bool = False) -> bool:
@@ -319,22 +346,7 @@ def downgrade(db_path: Path, skip_backup: bool = False) -> bool:
         return False
     conn = sqlite3.connect(str(db_path))
     try:
-        codes = tuple(menu['menu_code'] for menu in MENUS)
-        placeholders = ', '.join('?' * len(codes))
-        if _table_exists(conn, 'menus'):
-            cur = conn.execute(
-                f'DELETE FROM menus WHERE menu_code IN ({placeholders})', codes
-            )
-            print(f'  - [DROP] menus: {cur.rowcount} 条')
-        if _table_exists(conn, 'menu_permissions'):
-            cur = conn.execute(
-                f'DELETE FROM menu_permissions WHERE menu_code IN ({placeholders})',
-                codes,
-            )
-            print(f'  - [DROP] menu_permissions: {cur.rowcount} 条')
-        print('  - [KEEP] permissions 行保留 (可能已被角色授予)')
-        conn.commit()
-        return True
+        return downgrade_conn(conn)
     except Exception as e:
         conn.rollback()
         print(f'[v107] downgrade 失败: {e}')

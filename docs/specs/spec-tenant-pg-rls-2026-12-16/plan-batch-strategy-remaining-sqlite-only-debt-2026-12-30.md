@@ -489,3 +489,23 @@
   - PG 视图 `COALESCE(cost_finalized_at, CURRENT_TIMESTAMP)`：测试 DDL 对应列须用 `TIMESTAMPTZ`（SQLite `TEXT` 在 PG 侧会报 DatatypeMismatch）
   - v608 rollback 重建 `tenant_id` 唯一索引在旧库缺列时：按列探测跳过并兼容两端异常
   - `PRAGMA table_info` 主键断言保留（compat 层会翻译为 PG information_schema），文件头加 `# ALLOW_SQLITE_SYNTAX:` 豁免 lint medium；`location` 测试因夹具直连 raw DML 加 `# ALLOW_RAW_SQL:` 豁免 high
+
+## 19. 批 193 验收证据（2027-01-01，11 文件 / 18 条，加大批量）
+
+- 登记口径：`pg_debt.py stats` → `SQLITE_ONLY_TESTS total: 647 / files: 207 / whole_file_entries: 100`（较批 192 的 665 / 218 / 102，回收 18 条、11 文件、2 个整文件登记）
+- 覆盖文件（11 测试文件 / 18 条 + 12 迁移模块 + 测试底座）：
+  - 测试：`meta/tests/service/assignment/test_assignment_permission_grant.py`、`meta/tests/service/delivery/test_delivery_discrepancy_config.py`、`meta/tests/service/sourcing/test_sourcing_permission_normalization.py`、`meta/tests/service/sourcing/test_sourcing_rule_seeds.py`、`meta/tests/service/hu/test_hu_events_all.py`、`meta/tests/service/stocking/test_stocking_type_policy_p1a.py`、`meta/tests/service/work_order/test_work_order_coverage_p1c.py`、`meta/tests/declaration/test_masterdata_target_contract.py`、`meta/tests/service/test_crm_p0_migrations.py`（整文件解禁）、`meta/tests/service/test_supplier_lifecycle_backfill.py`（整文件解禁）、`meta/tests/service/bo/test_bo_message_recording.py`
+  - 迁移模块（补 `migrate_conn`/`verify_conn`/`rollback_conn`/`downgrade_conn`，Schema 探测改 `_migration_schema` 双后端助手）：`v107`、`v287`、`v317`（去 `BEGIN IMMEDIATE`）、`v340`、`v341`、`v342`、`v421`、`v479`、`v519`、`v522`（视图 `datetime('now')` → `CURRENT_TIMESTAMP`）、`v682`（抽 `write_migration_map(conn, directory)`）、`v704`、`v707`
+  - 测试底座：`meta/tests/coverage_doubles.py`（`legacy_migration_db` → `legacy_migration_conn`）、`meta/tests/inventory_test_doubles.py`（`stocking_migration_db` → `stocking_migration_conn`）、`meta/tests/shared/masterdata_target_fixtures.py` 改 compat conn
+  - 登记：`PG_READY_TEST_FILES` 新增 `test_crm_p0_migrations.py`、`test_supplier_lifecycle_backfill.py`；`gen_backend_manifests.py --write` 重生成 `meta/core/backend_manifests/pg.json`
+  - 生成物：重生成 `meta/generated/masterdata_target_graph.json` / `masterdata_target_report.json`（消除既有 schema 新增 activity 关系导致的漂移，日期更新为 2027-01-01）
+- 双后端验证：
+  - SQLite：11 文件 **105 passed / 0 failed**
+  - PG：11 文件 **105 passed / 0 failed**（`P2_SESSION_SEED=0`，`meta/tests/service/test_crm_p0_migrations.py` + `test_supplier_lifecycle_backfill.py` 已入 ready 清单）
+- lint：`--changed HEAD --fail-on medium --sqlite-patterns` → `high=0 medium=0 low=7`
+- 新踩坑（批 193）：
+  - 整文件解禁文件必须同时加入 `PG_READY_TEST_FILES`，否则 `test_entry` 报 `[PG-UNSUPPORTED]`；改完 registry 要重跑 `gen_backend_manifests.py --write`
+  - PG strict tenant guard 对旧兼容连接测试库的处理分两类：手建 schema 且未走业务租户链路的用例加 autouse `_relax_tenant_guard`（`TENANT_GUARD_STRICT=0` + `delenv TENANT_REQUIRE_CONTEXT`）；`permission_sets` 归 platform 表而服务用 `tenant_exists` 的场景放宽后仍保留存在性校验语义
+  - 纯 YAML/契约测试（masterdata）在 PG 测试环境不得触碰默认 SQLite 参数库：autouse 把 `parameter_reader.read_parameter` 打桩回退默认值，避免 `forbidden driver` 断言失败
+  - PG profile 禁止 sqlite3 驱动连接，测试内 `sqlite_master` 查询改 `meta.migrations._migration_schema.view_sql(conn, name)`；测试内联 DDL 去掉 `AUTOINCREMENT` 消除 lint medium
+  - 生成物漂移与迁移测试相互独立：`check_generated` 断言漂移为零时需先按模块 CLI `python -m meta.core.masterdata_target_contract --emit-graph --emit-report` 重生成再验证

@@ -5,18 +5,19 @@
 """
 import importlib.util
 import json
-import sqlite3
 from pathlib import Path
 
 import pytest
 
 pytestmark = pytest.mark.unit
 
+from meta.tests import test_db_support as _tds
+
 MIGRATIONS_DIR = Path(__file__).resolve().parents[3] / 'migrations'
 
 DDL = """
 CREATE TABLE permissions (
-    id INTEGER PRIMARY KEY AUTOINCREMENT, code TEXT UNIQUE, name TEXT,
+    id INTEGER PRIMARY KEY, code TEXT UNIQUE, name TEXT,
     resource_type TEXT, action TEXT);
 CREATE TABLE menus (
     menu_code TEXT PRIMARY KEY, menu_name TEXT, menu_path TEXT, page_type TEXT,
@@ -66,26 +67,18 @@ LEGACY_CODES = (
 )
 
 
-def _prepare_db(tmp_path):
-    db_path = tmp_path / 'sourcing.db'
-    conn = sqlite3.connect(str(db_path))
-    try:
-        conn.executescript(DDL)
-        conn.commit()
-    finally:
-        conn.close()
-    assert v107.migrate(db_path) is True
-    return db_path
+def _prepare_conn(tmp_path):
+    conn = _tds.new_compat_conn('sourcing.db', tmp_path=tmp_path)
+    conn.executescript(DDL)
+    conn.commit()
+    assert v107.migrate_conn(conn) is True
+    return conn
 
 
-def _menu_json(db_path, table, menu_code):
-    conn = sqlite3.connect(str(db_path))
-    try:
-        raw = conn.execute(
-            'SELECT required_permissions FROM {0} WHERE menu_code=?'.format(table),
-            (menu_code,)).fetchone()[0]
-    finally:
-        conn.close()
+def _menu_json(conn, table, menu_code):
+    raw = conn.execute(
+        'SELECT required_permissions FROM {0} WHERE menu_code=?'.format(table),
+        (menu_code,)).fetchone()[0]
     return json.loads(raw)
 
 
@@ -115,17 +108,15 @@ def test_normalize_permissions_dedupes_list_alias():
 
 
 def test_migrate_normalizes_menus_and_keeps_double_segment(tmp_path):
-    db_path = _prepare_db(tmp_path)
-
-    assert v342.migrate(db_path) is True
-    assert v342.migrate(db_path) is True  # 双跑幂等
-
-    for table in ('menus', 'menu_permissions'):
-        for menu_code in MENU_CODES:
-            assert _menu_json(db_path, table, menu_code) == EXPECTED[menu_code]
-
-    conn = sqlite3.connect(str(db_path))
+    conn = _prepare_conn(tmp_path)
     try:
+        assert v342.migrate_conn(conn) is True
+        assert v342.migrate_conn(conn) is True  # 双跑幂等
+
+        for table in ('menus', 'menu_permissions'):
+            for menu_code in MENU_CODES:
+                assert _menu_json(conn, table, menu_code) == EXPECTED[menu_code]
+
         single = conn.execute(
             "SELECT code FROM permissions WHERE code IN (?,?,?,?,?,?,?,?)",
             tuple(code for codes in EXPECTED.values() for code in codes)
@@ -141,28 +132,10 @@ def test_migrate_normalizes_menus_and_keeps_double_segment(tmp_path):
 
 
 def test_verify_fails_before_normalization(tmp_path):
-    db_path = _prepare_db(tmp_path)
-    assert v342.verify(db_path) is False
-    assert v342.migrate(db_path) is True
-    assert v342.verify(db_path) is True
-
-
-# --- P2 PG 兼容（批 63）: 会话级种子克隆 PG 数据源 + 默认租户上下文 ---
-import pytest as _p2_pytest
-
-
-@_p2_pytest.fixture(scope='session', autouse=True)
-def _p2_bind_pg_seed_session(request, tmp_path_factory):
-    from meta.core import db_backends as _p2_db
-    if _p2_db.resolve_test_backend() != _p2_db.BACKEND_PG:
-        yield
-        return
-    seed = request.getfixturevalue('platform_migrated_seed')
-    from meta.tests import test_db_support as _p2_tds
-    _p2_tds.bind_session_env(seed, tmp_path_factory.mktemp('seed'))
-    from meta.core.tenant_context import tenant_scope
+    conn = _prepare_conn(tmp_path)
     try:
-        with tenant_scope(1):
-            yield
+        assert v342.verify_conn(conn) is False
+        assert v342.migrate_conn(conn) is True
+        assert v342.verify_conn(conn) is True
     finally:
-        _p2_tds.release_session_env()
+        conn.close()

@@ -13,10 +13,23 @@ from __future__ import annotations
 import json
 from pathlib import Path
 
+import pytest
+
 from meta.core import masterdata_target_contract as mtd
 from meta.core import yaml_compat
 from meta.migrations import v682__qualification_category_seed as v682
 from meta.tests.shared import masterdata_target_fixtures as fixtures
+
+
+@pytest.fixture(autouse=True)
+def _relax_tenant_guard(monkeypatch):
+    monkeypatch.setenv('TENANT_GUARD_STRICT', '0')
+    monkeypatch.delenv('TENANT_REQUIRE_CONTEXT', raising=False)
+    # 纯 YAML/契约测试，不访问数据库：参数开关一律回退默认值
+    from meta.core import parameter_reader
+    monkeypatch.setattr(
+        parameter_reader, 'read_parameter',
+        lambda data_source, code, default=None, **kw: default)
 
 ROOT = Path(__file__).resolve().parents[3]
 
@@ -195,33 +208,38 @@ def test_supplier_qualification_category_site_closed():
 
 # ── v682 迁移映射 ────────────────────────────────────────────────────
 def test_v682_migration_maps_and_writes_migration_map(tmp_path):
-    db_path = tmp_path / 'legacy.db'
-    fixtures.make_legacy_qualification_db(db_path)
+    conn = fixtures.make_legacy_qualification_conn(tmp_path)
+    try:
+        assert v682.migrate_conn(conn) is True
+        conn.commit()
+        assert v682.verify_conn(conn) is True
 
-    assert v682.migrate(db_path) is True
-    assert v682.verify(db_path) is True
+        rows = fixtures.read_categories(conn)
+        # scope_map groups（1, 2）∪ supplier_qualification 合法 id（2, 3）
+        for cid in (1, 2, 3):
+            assert cid in rows
+            assert rows[cid][0] == 'QC-%s' % cid
+            assert rows[cid][1] == '资质品类 %s' % cid
+            assert rows[cid][2] == 'active'
+        # 非正整数 id 建 LEGACY 并进入 parity 清单
+        legacy_codes = {code for code, _, _ in rows.values()
+                        if code.startswith('LEGACY-')}
+        assert 'LEGACY-0' in legacy_codes
 
-    rows = fixtures.read_categories(db_path)
-    # scope_map groups（1, 2）∪ supplier_qualification 合法 id（2, 3）
-    for cid in (1, 2, 3):
-        assert cid in rows
-        assert rows[cid][0] == 'QC-%s' % cid
-        assert rows[cid][1] == '资质品类 %s' % cid
-        assert rows[cid][2] == 'active'
-    # 非正整数 id 建 LEGACY 并进入 parity 清单
-    legacy_codes = {code for code, _, _ in rows.values() if code.startswith('LEGACY-')}
-    assert 'LEGACY-0' in legacy_codes
+        v682.write_migration_map(conn, tmp_path)
+        payload = json.loads(
+            (tmp_path / v682.MIGRATION_MAP_FILENAME).read_text(encoding='utf-8'))
+        assert payload['object'] == 'qualification_category'
+        assert {item['old_id'] for item in payload['mapping']} == {1, 2, 3}
+        assert any(item['code'] == 'LEGACY-0'
+                   for item in payload['legacy_parity_pending_cleanup'])
 
-    payload = json.loads(
-        (tmp_path / v682.MIGRATION_MAP_FILENAME).read_text(encoding='utf-8'))
-    assert payload['object'] == 'qualification_category'
-    assert {item['old_id'] for item in payload['mapping']} == {1, 2, 3}
-    assert any(item['code'] == 'LEGACY-0'
-               for item in payload['legacy_parity_pending_cleanup'])
+        # 幂等重跑
+        assert v682.migrate_conn(conn) is True
+        conn.commit()
+        assert fixtures.count_categories(conn) == 4
 
-    # 幂等重跑
-    assert v682.migrate(db_path) is True
-    assert fixtures.count_categories(db_path) == 4
-
-    assert v682.rollback(db_path) is True
-    assert fixtures.has_category_table(db_path) is False
+        assert v682.rollback_conn(conn) is True
+        assert fixtures.has_category_table(conn) is False
+    finally:
+        conn.close()

@@ -204,6 +204,33 @@ def _write_migration_map(db_path: Path, payload) -> Path:
     return target
 
 
+def _map_payload(conn) -> dict:
+    mapped_ids, legacy_ids = build_mapping(conn)
+    return {
+        'version': 1,
+        'object': 'qualification_category',
+        'source_table': QUALIFICATION_TABLE,
+        'mapping': [{
+            'old_id': old_id,
+            'id': old_id,
+            'code': 'QC-%s' % old_id,
+            'name': '资质品类 %s' % old_id,
+            'status': 'mapped',
+        } for old_id in mapped_ids],
+        'legacy_parity_pending_cleanup': [{
+            'old_id': raw_id,
+            'code': 'LEGACY-%s' % raw_id,
+            'name': '待清理资质品类 %s' % raw_id,
+            'status': 'parity_pending_cleanup',
+        } for raw_id in legacy_ids],
+    }
+
+
+def write_migration_map(conn, directory: Path) -> Path:
+    return _write_migration_map(
+        Path(directory) / MIGRATION_MAP_FILENAME, _map_payload(conn))
+
+
 def requires_tables() -> list:
     return []
 
@@ -222,25 +249,7 @@ def migrate(db_path, skip_backup: bool = False) -> bool:  # noqa: ARG001
         print('[v682] 开始: 资质品类参考主数据')
         conn.execute('BEGIN IMMEDIATE')
         migrate_conn(conn)
-        mapped_ids, legacy_ids = build_mapping(conn)
-        payload = {
-            'version': 1,
-            'object': 'qualification_category',
-            'source_table': QUALIFICATION_TABLE,
-            'mapping': [{
-                'old_id': old_id,
-                'id': old_id,
-                'code': 'QC-%s' % old_id,
-                'name': '资质品类 %s' % old_id,
-                'status': 'mapped',
-            } for old_id in mapped_ids],
-            'legacy_parity_pending_cleanup': [{
-                'old_id': raw_id,
-                'code': 'LEGACY-%s' % raw_id,
-                'name': '待清理资质品类 %s' % raw_id,
-                'status': 'parity_pending_cleanup',
-            } for raw_id in legacy_ids],
-        }
+        payload = _map_payload(conn)
         conn.commit()
         _write_migration_map(path, payload)
         print('[v682] 迁移提交完成，映射表: %s' % MIGRATION_MAP_FILENAME)
@@ -255,34 +264,47 @@ def migrate(db_path, skip_backup: bool = False) -> bool:  # noqa: ARG001
 upgrade = migrate
 
 
+def verify_conn(conn) -> bool:
+    problems = []
+    if not has_table(conn, CATEGORY_TABLE):
+        problems.append('缺表 %s' % CATEGORY_TABLE)
+    else:
+        existing_indexes = set(index_names(conn, CATEGORY_TABLE))
+        if 'uq_qualification_category_code' not in existing_indexes:
+            problems.append('缺索引 uq_qualification_category_code')
+        if has_table(conn, QUALIFICATION_TABLE):
+            dangling = conn.execute(
+                'SELECT COUNT(*) FROM %s q WHERE q.category_id IS NOT NULL '
+                'AND NOT EXISTS (SELECT 1 FROM %s c WHERE c.id = q.category_id)'
+                % (QUALIFICATION_TABLE, CATEGORY_TABLE)).fetchone()[0]
+            if dangling:
+                problems.append('存在 %s 条 category_id 未命中 qualification_categories'
+                                % dangling)
+    if problems:
+        print('[v682 verify] FAIL: ' + '；'.join(problems))
+        return False
+    print('[v682 verify] OK: qualification_categories 与 category_id 映射一致')
+    return True
+
+
 def verify(db_path) -> bool:
     path = Path(db_path)
     if not path.exists():
         return False
     conn = sqlite3.connect(str(path), timeout=10)
     try:
-        problems = []
-        if not has_table(conn, CATEGORY_TABLE):
-            problems.append('缺表 %s' % CATEGORY_TABLE)
-        else:
-            existing_indexes = set(index_names(conn, CATEGORY_TABLE))
-            if 'uq_qualification_category_code' not in existing_indexes:
-                problems.append('缺索引 uq_qualification_category_code')
-            if has_table(conn, QUALIFICATION_TABLE):
-                dangling = conn.execute(
-                    'SELECT COUNT(*) FROM %s q WHERE q.category_id IS NOT NULL '
-                    'AND NOT EXISTS (SELECT 1 FROM %s c WHERE c.id = q.category_id)'
-                    % (QUALIFICATION_TABLE, CATEGORY_TABLE)).fetchone()[0]
-                if dangling:
-                    problems.append('存在 %s 条 category_id 未命中 qualification_categories'
-                                    % dangling)
-        if problems:
-            print('[v682 verify] FAIL: ' + '；'.join(problems))
-            return False
-        print('[v682 verify] OK: qualification_categories 与 category_id 映射一致')
-        return True
+        return verify_conn(conn)
     finally:
         conn.close()
+
+
+def rollback_conn(conn) -> bool:
+    if has_table(conn, CATEGORY_TABLE):
+        conn.execute('DROP TABLE IF EXISTS %s' % CATEGORY_TABLE)
+        print('  - [DROP] %s' % CATEGORY_TABLE)
+    conn.commit()
+    print('[v682 rollback] 完成')
+    return True
 
 
 def rollback(db_path) -> bool:
@@ -293,12 +315,7 @@ def rollback(db_path) -> bool:
     conn = sqlite3.connect(str(path), timeout=60)
     try:
         conn.execute('BEGIN IMMEDIATE')
-        if has_table(conn, CATEGORY_TABLE):
-            conn.execute('DROP TABLE IF EXISTS %s' % CATEGORY_TABLE)
-            print('  - [DROP] %s' % CATEGORY_TABLE)
-        conn.commit()
-        print('[v682 rollback] 完成')
-        return True
+        return rollback_conn(conn)
     except Exception:
         conn.rollback()
         raise

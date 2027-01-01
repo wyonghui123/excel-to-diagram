@@ -25,6 +25,11 @@ import sqlite3
 import sys
 from pathlib import Path
 
+from meta.migrations._migration_schema import (
+    has_table as _ms_has_table,
+    table_columns as _ms_table_columns,
+)
+
 PERMISSION_TABLE = 'permissions'
 PERMISSION_SET_PERMISSION_TABLE = 'permission_set_permissions'
 SCOPE_BO = 'assignment_permission_grant'
@@ -37,15 +42,33 @@ PERMISSIONS = (
 
 
 def _table_exists(conn: sqlite3.Connection, name: str) -> bool:
-    return conn.execute(
-        "SELECT name FROM sqlite_master WHERE type='table' AND name=?", (name,)
-    ).fetchone() is not None
+    return _ms_has_table(conn, name)
 
 
 def _columns(conn: sqlite3.Connection, table: str) -> set:
     if not _table_exists(conn, table):
         return set()
-    return {row[1] for row in conn.execute(f'PRAGMA table_info({table})').fetchall()}
+    return set(_ms_table_columns(conn, table))
+
+
+def migrate_conn(conn: sqlite3.Connection) -> bool:
+    print('[v479] 开始: 任职临时授权权限码（Q13 M3-2b）')
+    if not _table_exists(conn, PERMISSION_TABLE):
+        print(f'  - [SKIP] 表 {PERMISSION_TABLE} 不存在')
+        return True
+    created = 0
+    for code, name, resource_type, action in PERMISSIONS:
+        cur = conn.execute(
+            'INSERT OR IGNORE INTO permissions (code, name, resource_type, action) '
+            'VALUES (?, ?, ?, ?)',
+            (code, name, resource_type, action))
+        if cur.rowcount:
+            created += 1
+            print(f'  - [CREATE] 权限 {code} ({name})')
+        else:
+            print(f'  - [SKIP] 权限 {code} 已存在')
+    print(f'[v479] 迁移完成: +{created} 权限码')
+    return True
 
 
 def migrate(db_path: Path, skip_backup: bool = False) -> bool:
@@ -55,24 +78,8 @@ def migrate(db_path: Path, skip_backup: bool = False) -> bool:
         return False
     conn = sqlite3.connect(str(db_path), timeout=10)
     try:
-        print('[v479] 开始: 任职临时授权权限码（Q13 M3-2b）')
-        if not _table_exists(conn, PERMISSION_TABLE):
-            print(f'  - [SKIP] 表 {PERMISSION_TABLE} 不存在')
-            conn.commit()
-            return True
-        created = 0
-        for code, name, resource_type, action in PERMISSIONS:
-            cur = conn.execute(
-                'INSERT OR IGNORE INTO permissions (code, name, resource_type, action) '
-                'VALUES (?, ?, ?, ?)',
-                (code, name, resource_type, action))
-            if cur.rowcount:
-                created += 1
-                print(f'  - [CREATE] 权限 {code} ({name})')
-            else:
-                print(f'  - [SKIP] 权限 {code} 已存在')
+        migrate_conn(conn)
         conn.commit()
-        print(f'[v479] 迁移完成: +{created} 权限码')
         return True
     except Exception as e:
         conn.rollback()
@@ -82,26 +89,55 @@ def migrate(db_path: Path, skip_backup: bool = False) -> bool:
         conn.close()
 
 
+def verify_conn(conn: sqlite3.Connection) -> bool:
+    if not _table_exists(conn, PERMISSION_TABLE):
+        print(f'[v479 verify] SKIP: 表 {PERMISSION_TABLE} 不存在')
+        return True
+    missing = [code for code, _n, _r, _a in PERMISSIONS
+               if not conn.execute(
+                   'SELECT 1 FROM permissions WHERE code=?', (code,)
+               ).fetchone()]
+    if missing:
+        print(f'[v479 verify] FAIL: 缺权限 {missing}')
+        return False
+    print('[v479 verify] PASS')
+    return True
+
+
 def verify(db_path: Path) -> bool:
     if not db_path.exists():
         print('[v479 verify] FAIL: DB 不存在')
         return False
     conn = sqlite3.connect(str(db_path), timeout=10)
     try:
-        if not _table_exists(conn, PERMISSION_TABLE):
-            print(f'[v479 verify] SKIP: 表 {PERMISSION_TABLE} 不存在')
-            return True
-        missing = [code for code, _n, _r, _a in PERMISSIONS
-                   if not conn.execute(
-                       'SELECT 1 FROM permissions WHERE code=?', (code,)
-                   ).fetchone()]
-        if missing:
-            print(f'[v479 verify] FAIL: 缺权限 {missing}')
-            return False
-        print('[v479 verify] PASS')
-        return True
+        return verify_conn(conn)
     finally:
         conn.close()
+
+
+def rollback_conn(conn: sqlite3.Connection) -> bool:
+    if _table_exists(conn, PERMISSION_SET_PERMISSION_TABLE):
+        cols = _columns(conn, PERMISSION_SET_PERMISSION_TABLE)
+        for code, _name, _rtype, _action in PERMISSIONS:
+            if 'permission_code' in cols:
+                conn.execute(
+                    'DELETE FROM permission_set_permissions WHERE permission_code=?',
+                    (code,))
+            else:
+                row = conn.execute(
+                    'SELECT id FROM permissions WHERE code=?', (code,)
+                ).fetchone() if _table_exists(conn, PERMISSION_TABLE) else None
+                if row:
+                    conn.execute(
+                        'DELETE FROM permission_set_permissions WHERE permission_id=?',
+                        (row[0],))
+    if _table_exists(conn, PERMISSION_TABLE):
+        for code, _name, _rtype, _action in PERMISSIONS:
+            cur = conn.execute('DELETE FROM permissions WHERE code=?', (code,))
+            if cur.rowcount:
+                print(f'  - [DROP] 权限 {code}')
+    print('[v479 rollback] 完成')
+    return True
 
 
 def rollback(db_path: Path) -> bool:
@@ -110,28 +146,8 @@ def rollback(db_path: Path) -> bool:
         return False
     conn = sqlite3.connect(str(db_path), timeout=10)
     try:
-        if _table_exists(conn, PERMISSION_SET_PERMISSION_TABLE):
-            cols = _columns(conn, PERMISSION_SET_PERMISSION_TABLE)
-            for code, _name, _rtype, _action in PERMISSIONS:
-                if 'permission_code' in cols:
-                    conn.execute(
-                        'DELETE FROM permission_set_permissions WHERE permission_code=?',
-                        (code,))
-                else:
-                    row = conn.execute(
-                        'SELECT id FROM permissions WHERE code=?', (code,)
-                    ).fetchone() if _table_exists(conn, PERMISSION_TABLE) else None
-                    if row:
-                        conn.execute(
-                            'DELETE FROM permission_set_permissions WHERE permission_id=?',
-                            (row[0],))
-        if _table_exists(conn, PERMISSION_TABLE):
-            for code, _name, _rtype, _action in PERMISSIONS:
-                cur = conn.execute('DELETE FROM permissions WHERE code=?', (code,))
-                if cur.rowcount:
-                    print(f'  - [DROP] 权限 {code}')
+        rollback_conn(conn)
         conn.commit()
-        print('[v479 rollback] 完成')
         return True
     except Exception as e:
         conn.rollback()

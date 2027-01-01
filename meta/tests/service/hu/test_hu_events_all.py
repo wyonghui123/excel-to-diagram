@@ -159,7 +159,7 @@ def test_scan_detects_serial_location_mismatch():
 def test_scan_detects_orphan_link():
     conn = build_db()
     conn.execute(
-        'CREATE TABLE document_hu_links (id INTEGER PRIMARY KEY AUTOINCREMENT, '
+        'CREATE TABLE document_hu_links (id INTEGER PRIMARY KEY, '
         'doc_type TEXT, doc_id INTEGER, line_id INTEGER, hu_id INTEGER, '
         'direction TEXT, link_type TEXT, org_id INTEGER)')
     conn.execute(
@@ -315,25 +315,17 @@ def test_migration_is_idempotent_and_backfills_duplicates(tmp_path):
     _insert_txn(conn, hu_id)
     _insert_txn(conn, hu_id)  # 历史重复事件
 
-    db_path = str(tmp_path / 'arch.db')
-    target = sqlite3.connect(db_path)
-    conn.backup(target)
-    target.close()
+    assert _V421.migrate_conn(conn) is True
+    assert _V421.migrate_conn(conn) is True
+    assert _V421.verify_conn(conn)['ok'] is True
 
-    assert _V421.migrate(db_path, skip_backup=True) is True
-    assert _V421.migrate(db_path, skip_backup=True) is True
-    assert _V421.verify(db_path)['ok'] is True
-
-    check = sqlite3.connect(db_path)
-    try:
-        filled = check.execute(
-            'SELECT COUNT(*) FROM hu_transactions '
-            'WHERE event_key IS NOT NULL').fetchone()[0]
-        exceptions = check.execute(
-            "SELECT COUNT(*) FROM hu_exceptions "
-            "WHERE error_code = 'DUPLICATE_EVENT'").fetchone()[0]
-    finally:
-        check.close()
+    filled = conn.execute(
+        'SELECT COUNT(*) FROM hu_transactions '
+        'WHERE event_key IS NOT NULL').fetchone()[0]
+    exceptions = conn.execute(
+        "SELECT COUNT(*) FROM hu_exceptions "
+        "WHERE error_code = 'DUPLICATE_EVENT'").fetchone()[0]
+    conn.close()
     assert filled == 1
     assert exceptions == 1
 

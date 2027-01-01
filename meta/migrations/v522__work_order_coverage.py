@@ -22,6 +22,11 @@ import sqlite3
 import sys
 from pathlib import Path
 
+from meta.migrations._migration_schema import (
+    has_table as _ms_has_table,
+    table_columns as _ms_table_columns,
+)
+
 MIGRATION_NAME = 'v522__work_order_coverage'
 
 VIEW_OBJECT_ID = 'work_order_cost'
@@ -51,7 +56,8 @@ def _view_sql() -> str:
     from meta.tools.sync_schema import get_all_meta_objects
     for obj in get_all_meta_objects():
         if getattr(obj, 'id', None) == VIEW_OBJECT_ID:
-            return SchemaGenerator('sqlite').generate_create_table(obj)
+            return SchemaGenerator('sqlite').generate_create_table(obj).replace(
+                "datetime('now')", 'CURRENT_TIMESTAMP')
     raise RuntimeError('声明缺对象: %s' % VIEW_OBJECT_ID)
 
 
@@ -60,14 +66,11 @@ def _normalize(sql: str) -> str:
 
 
 def _has_table(conn: sqlite3.Connection, name: str) -> bool:
-    return bool(conn.execute(
-        "SELECT 1 FROM sqlite_master WHERE type='table' AND name=?",
-        [name]).fetchone())
+    return _ms_has_table(conn, name)
 
 
 def _has_column(conn: sqlite3.Connection, table: str, column: str) -> bool:
-    return any(row[1] == column
-               for row in conn.execute('PRAGMA table_info(%s)' % table))
+    return column in set(_ms_table_columns(conn, table))
 
 
 def _current_view_sql(conn: sqlite3.Connection) -> str:
@@ -116,6 +119,23 @@ def _replace_view(conn: sqlite3.Connection, create_sql: str) -> bool:
     return True
 
 
+def migrate_conn(conn: sqlite3.Connection) -> bool:
+    print('[v522] 开始: 快照保修覆盖列 + 视图责任方口径')
+    create_sql = _view_sql()
+    added = _add_columns(conn)
+    print('  - %s 新增列: %d' % (SNAPSHOT_TABLE, added))
+    backfilled = _backfill(conn)
+    print('  - 存量快照回填: %d 行' % backfilled)
+
+    if _replace_view(conn, create_sql):
+        print('  - [REBUILD] 视图 %s' % VIEW_NAME)
+    else:
+        print('  - [SKIP] 视图 %s 已是最新' % VIEW_NAME)
+    conn.commit()
+    print('[v522] 完成')
+    return True
+
+
 def migrate(db_path, skip_backup: bool = False) -> bool:  # noqa: ARG001
     """执行迁移；返回是否成功。skip_backup 保留签名兼容 MigrationRunner。"""
     path = Path(db_path)
@@ -123,29 +143,14 @@ def migrate(db_path, skip_backup: bool = False) -> bool:  # noqa: ARG001
         print('[v522] DB 不存在: %s' % path)
         return False
     try:
-        create_sql = _view_sql()
+        _view_sql()
     except Exception as exc:  # noqa: BLE001
         print('[v522] 生成视图 SQL 失败: %s' % exc)
         return False
 
     conn = sqlite3.connect(str(path), timeout=60)
     try:
-        print('[v522] 开始: 快照保修覆盖列 + 视图责任方口径')
-        conn.execute('BEGIN IMMEDIATE')
-
-        added = _add_columns(conn)
-        print('  - %s 新增列: %d' % (SNAPSHOT_TABLE, added))
-        backfilled = _backfill(conn)
-        print('  - 存量快照回填: %d 行' % backfilled)
-
-        if _replace_view(conn, create_sql):
-            print('  - [REBUILD] 视图 %s' % VIEW_NAME)
-        else:
-            print('  - [SKIP] 视图 %s 已是最新' % VIEW_NAME)
-
-        conn.commit()
-        print('[v522] 完成')
-        return True
+        return migrate_conn(conn)
     except Exception:
         conn.rollback()
         raise
@@ -156,6 +161,21 @@ def migrate(db_path, skip_backup: bool = False) -> bool:  # noqa: ARG001
 upgrade = migrate
 
 
+def verify_conn(conn: sqlite3.Connection) -> bool:
+    problems = []
+    for column, _ddl_type in COVERAGE_COLUMNS:
+        if not _has_column(conn, SNAPSHOT_TABLE, column):
+            problems.append('%s.%s 缺失' % (SNAPSHOT_TABLE, column))
+    view_sql = _current_view_sql(conn)
+    if 'finalized_billable_amount' not in view_sql:
+        problems.append('work_order_cost 视图未暴露可计费金额')
+    if problems:
+        print('[v522 verify] FAIL: %s' % '; '.join(problems))
+        return False
+    print('[v522 verify] OK')
+    return True
+
+
 def verify(db_path) -> bool:
     path = Path(db_path)
     if not path.exists():
@@ -163,17 +183,6 @@ def verify(db_path) -> bool:
         return False
     conn = sqlite3.connect(str(path), timeout=10)
     try:
-        problems = []
-        for column, _ddl_type in COVERAGE_COLUMNS:
-            if not _has_column(conn, SNAPSHOT_TABLE, column):
-                problems.append('%s.%s 缺失' % (SNAPSHOT_TABLE, column))
-        view_sql = _current_view_sql(conn)
-        if 'finalized_billable_amount' not in view_sql:
-            problems.append('work_order_cost 视图未暴露可计费金额')
-        if problems:
-            print('[v522 verify] FAIL: %s' % '; '.join(problems))
-            return False
-        print('[v522 verify] OK')
-        return True
+        return verify_conn(conn)
     finally:
         conn.close()

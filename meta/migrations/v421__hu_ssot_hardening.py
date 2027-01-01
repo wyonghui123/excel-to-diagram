@@ -254,43 +254,51 @@ def enqueue_duplicate_reversals(conn):
 # ----------------------------------------------------------------------
 # 迁移入口
 # ----------------------------------------------------------------------
+def migrate_conn(conn):
+    apply_schema(conn)
+    backfill = backfill_event_keys(conn)
+    dual_parent = enqueue_dual_parent(conn)
+    dup_reversal = enqueue_duplicate_reversals(conn)
+    conn.commit()
+    print('[%s] event_key filled=%d duplicates=%d, dual_parent=%d, '
+          'dup_reversal=%d'
+          % (MIGRATION_NAME, backfill['filled'], backfill['duplicates'],
+             dual_parent, dup_reversal))
+    return True
+
+
 def migrate(db_path, skip_backup=False):
     conn = sqlite3.connect(db_path)
     conn.row_factory = sqlite3.Row
     try:
-        apply_schema(conn)
-        backfill = backfill_event_keys(conn)
-        dual_parent = enqueue_dual_parent(conn)
-        dup_reversal = enqueue_duplicate_reversals(conn)
-        conn.commit()
-        print('[%s] event_key filled=%d duplicates=%d, dual_parent=%d, '
-              'dup_reversal=%d'
-              % (MIGRATION_NAME, backfill['filled'], backfill['duplicates'],
-                 dual_parent, dup_reversal))
-        return True
+        return migrate_conn(conn)
     finally:
         conn.close()
+
+
+def verify_conn(conn):
+    checks = {
+        'tx_event_key': _column_exists(conn, TX_TABLE, 'event_key'),
+        'hu_last_event_id': _column_exists(conn, HU_TABLE, 'last_event_id'),
+        'location_is_virtual': _column_exists(conn, LOCATION_TABLE,
+                                              'is_virtual'),
+        'hu_exceptions': _table_exists(conn, EXC_TABLE),
+    }
+    dup = 0
+    if checks['tx_event_key']:
+        dup = conn.execute(
+            'SELECT COUNT(*) FROM (SELECT event_key FROM hu_transactions '
+            'WHERE event_key IS NOT NULL GROUP BY event_key '
+            'HAVING COUNT(*) > 1)').fetchone()[0]
+    checks['event_key_unique'] = dup == 0
+    return {'ok': all(checks.values()), 'checks': checks,
+            'duplicate_event_keys': dup}
 
 
 def verify(db_path):
     conn = sqlite3.connect(db_path)
     try:
-        checks = {
-            'tx_event_key': _column_exists(conn, TX_TABLE, 'event_key'),
-            'hu_last_event_id': _column_exists(conn, HU_TABLE, 'last_event_id'),
-            'location_is_virtual': _column_exists(conn, LOCATION_TABLE,
-                                                  'is_virtual'),
-            'hu_exceptions': _table_exists(conn, EXC_TABLE),
-        }
-        dup = 0
-        if checks['tx_event_key']:
-            dup = conn.execute(
-                'SELECT COUNT(*) FROM (SELECT event_key FROM hu_transactions '
-                'WHERE event_key IS NOT NULL GROUP BY event_key '
-                'HAVING COUNT(*) > 1)').fetchone()[0]
-        checks['event_key_unique'] = dup == 0
-        return {'ok': all(checks.values()), 'checks': checks,
-                'duplicate_event_keys': dup}
+        return verify_conn(conn)
     finally:
         conn.close()
 

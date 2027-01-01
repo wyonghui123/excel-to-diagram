@@ -133,10 +133,18 @@ def snapshot_row(ds, work_order_id):
         [work_order_id])[0]
 
 
-def legacy_migration_db(path):
-    """v522 前的文件库：只有旧形状快照 + 一行历史终算（总成本 1200）。"""
-    conn = sqlite3.connect(str(path))
+def legacy_migration_conn(tmp_path):
+    """v522 前的库：旧形状快照 + 一行历史终算（总成本 1200）+ 视图依赖表。"""
+    from meta.tests import test_db_support as _tds
+    conn = _tds.new_compat_conn('legacy_work_order.db', tmp_path=tmp_path)
     conn.execute(_LEGACY_SNAPSHOT_DDL[0])
+    for ddl in _SCHEMA:
+        if ddl not in _SNAPSHOT_DDL:
+            conn.execute(ddl)
+    conn.execute(
+        'CREATE TABLE work_orders (id INTEGER PRIMARY KEY, '
+        'work_order_no TEXT, order_type TEXT, status TEXT, '
+        'equipment_id INTEGER, cost_finalized_at TIMESTAMP, tenant_id INTEGER)')
     _insert(conn, 'work_order_cost_snapshot', {
         'work_order_id': 88, 'material_actual_amount': 1200,
         'labor_actual_amount': 0, 'outsourced_actual_amount': 0,
@@ -145,5 +153,4 @@ def legacy_migration_db(path):
         'finalized_by': 'tester', 'tenant_id': 1,
         'created_at': '2026-12-01 08:00:00'})
     conn.commit()
-    conn.close()
-    return path
+    return conn

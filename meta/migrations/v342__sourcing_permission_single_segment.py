@@ -19,6 +19,8 @@ import re
 import sqlite3
 from pathlib import Path
 
+from meta.migrations._migration_schema import has_table as _ms_has_table
+
 # 单段权限声明: (code, name, resource_type, action)
 SINGLE_PERMISSIONS = (
     ('sourcing_rule:create', '新建供应来源规则', 'sourcing_rule', 'create'),
@@ -42,9 +44,7 @@ _DOUBLE_SEGMENT = re.compile(r'^([a-z0-9_]+):\1_(.+)$')
 
 
 def _table_exists(conn: sqlite3.Connection, name: str) -> bool:
-    return conn.execute(
-        "SELECT name FROM sqlite_master WHERE type='table' AND name=?", (name,)
-    ).fetchone() is not None
+    return _ms_has_table(conn, name)
 
 
 def normalize_code(code: str) -> str:
@@ -109,6 +109,19 @@ def _normalize_menu_table(conn: sqlite3.Connection, table: str) -> int:
     return changed
 
 
+def migrate_conn(conn: sqlite3.Connection) -> bool:
+    print('[v342] 开始: 寻源菜单权限单段归一')
+    if _table_exists(conn, 'permissions'):
+        _do_permissions(conn)
+    for table in ('menus', 'menu_permissions'):
+        if not _table_exists(conn, table):
+            print('  - {0} 表不存在, 跳过'.format(table))
+            continue
+        _normalize_menu_table(conn, table)
+    conn.commit()
+    return True
+
+
 def migrate(db_path, skip_backup: bool = False) -> bool:
     db_path = Path(db_path)
     if not db_path.exists():
@@ -116,22 +129,39 @@ def migrate(db_path, skip_backup: bool = False) -> bool:
         return False
     conn = sqlite3.connect(str(db_path))
     try:
-        print('[v342] 开始: 寻源菜单权限单段归一')
-        if _table_exists(conn, 'permissions'):
-            _do_permissions(conn)
-        for table in ('menus', 'menu_permissions'):
-            if not _table_exists(conn, table):
-                print('  - {0} 表不存在, 跳过'.format(table))
-                continue
-            _normalize_menu_table(conn, table)
-        conn.commit()
-        return True
+        return migrate_conn(conn)
     except Exception as exc:
         conn.rollback()
         print('[v342] migrate 失败: {0}'.format(exc))
         raise
     finally:
         conn.close()
+
+
+def verify_conn(conn: sqlite3.Connection) -> bool:
+    for table in ('menus', 'menu_permissions'):
+        if not _table_exists(conn, table):
+            continue
+        placeholders = ', '.join('?' * len(MENU_CODES))
+        rows = conn.execute(
+            'SELECT menu_code, required_permissions FROM {0} '
+            'WHERE menu_code IN ({1})'.format(table, placeholders),
+            MENU_CODES).fetchall()
+        for menu_code, raw in rows:
+            codes = json.loads(raw or '[]')
+            bad = [code for code in codes if _DOUBLE_SEGMENT.match(str(code))]
+            if bad:
+                print('[v342 verify] FAIL: {0}.{1} 仍含双段码 {2}'.format(
+                    table, menu_code, bad))
+                return False
+    missing = [code for code, _n, _r, _a in SINGLE_PERMISSIONS
+               if not conn.execute('SELECT 1 FROM permissions WHERE code=?',
+                                   (code,)).fetchone()]
+    if missing:
+        print('[v342 verify] FAIL: 缺失单段权限 {0}'.format(missing))
+        return False
+    print('[v342 verify] OK: 8 条单段权限存在，菜单权限无重复双段码')
+    return True
 
 
 def verify(db_path) -> bool:
@@ -141,28 +171,6 @@ def verify(db_path) -> bool:
         return False
     conn = sqlite3.connect(str(db_path))
     try:
-        for table in ('menus', 'menu_permissions'):
-            if not _table_exists(conn, table):
-                continue
-            placeholders = ', '.join('?' * len(MENU_CODES))
-            rows = conn.execute(
-                'SELECT menu_code, required_permissions FROM {0} '
-                'WHERE menu_code IN ({1})'.format(table, placeholders),
-                MENU_CODES).fetchall()
-            for menu_code, raw in rows:
-                codes = json.loads(raw or '[]')
-                bad = [code for code in codes if _DOUBLE_SEGMENT.match(str(code))]
-                if bad:
-                    print('[v342 verify] FAIL: {0}.{1} 仍含双段码 {2}'.format(
-                        table, menu_code, bad))
-                    return False
-        missing = [code for code, _n, _r, _a in SINGLE_PERMISSIONS
-                   if not conn.execute('SELECT 1 FROM permissions WHERE code=?',
-                                       (code,)).fetchone()]
-        if missing:
-            print('[v342 verify] FAIL: 缺失单段权限 {0}'.format(missing))
-            return False
-        print('[v342 verify] OK: 8 条单段权限存在，菜单权限无重复双段码')
-        return True
+        return verify_conn(conn)
     finally:
         conn.close()

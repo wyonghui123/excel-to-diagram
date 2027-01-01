@@ -258,6 +258,20 @@ def _migrate_events(conn: sqlite3.Connection) -> bool:
     return True
 
 
+def migrate_conn(conn: sqlite3.Connection) -> bool:
+    print('[v287] 开始: 消息类型与单一事实约束')
+    conn.execute(MESSAGE_OCCURRENCES_DDL)
+    for sql in MESSAGE_OCCURRENCE_INDEXES:
+        conn.execute(sql)
+    deliveries_migrated = _migrate_deliveries(conn)
+    inbox_migrated = _migrate_inbox(conn)
+    events_migrated = _migrate_events(conn)
+    conn.commit()
+    print('[v287] 完成 (deliveries=%s inbox=%s events=%s)'
+          % (deliveries_migrated, inbox_migrated, events_migrated))
+    return True
+
+
 def migrate(db_path, skip_backup=True) -> bool:
     """migration_runner 以 `migrate(db_path, skip_backup=True)` 调用。"""
     path = Path(db_path)
@@ -267,18 +281,7 @@ def migrate(db_path, skip_backup=True) -> bool:
 
     conn = sqlite3.connect(str(path), timeout=10)
     try:
-        print('[v287] 开始: 消息类型与单一事实约束')
-        conn.execute('BEGIN')
-        conn.execute(MESSAGE_OCCURRENCES_DDL)
-        for sql in MESSAGE_OCCURRENCE_INDEXES:
-            conn.execute(sql)
-        deliveries_migrated = _migrate_deliveries(conn)
-        inbox_migrated = _migrate_inbox(conn)
-        events_migrated = _migrate_events(conn)
-        conn.commit()
-        print('[v287] 完成 (deliveries=%s inbox=%s events=%s)'
-              % (deliveries_migrated, inbox_migrated, events_migrated))
-        return True
+        return migrate_conn(conn)
     except Exception:
         conn.rollback()
         raise
@@ -289,6 +292,26 @@ def migrate(db_path, skip_backup=True) -> bool:
 upgrade = migrate
 
 
+def verify_conn(conn: sqlite3.Connection) -> bool:
+    ok = _table_exists(conn, OCCURRENCES)
+    if not ok:
+        print('[v287 verify] FAIL: 缺少 message_occurrences')
+        return False
+    for table, required in (
+        (DELIVERIES, {'source_type', 'source_id', 'message_occurrence_id'}),
+        (INBOX, {'message_occurrence_id', 'message_type'}),
+        (EVENTS, {'dispatch_claimed_at', 'dispatch_claim_token'}),
+    ):
+        if not _table_exists(conn, table):
+            continue
+        missing = required - _columns(conn, table)
+        if missing:
+            print('[v287 verify] FAIL: %s 缺少 %s' % (table, ', '.join(sorted(missing))))
+            ok = False
+    print('[v287 verify] %s' % ('OK' if ok else 'FAIL'))
+    return ok
+
+
 def verify(db_path) -> bool:
     path = Path(db_path)
     if not path.exists():
@@ -296,22 +319,6 @@ def verify(db_path) -> bool:
         return False
     conn = sqlite3.connect(str(path), timeout=10)
     try:
-        ok = _table_exists(conn, OCCURRENCES)
-        if not ok:
-            print('[v287 verify] FAIL: 缺少 message_occurrences')
-            return False
-        for table, required in (
-            (DELIVERIES, {'source_type', 'source_id', 'message_occurrence_id'}),
-            (INBOX, {'message_occurrence_id', 'message_type'}),
-            (EVENTS, {'dispatch_claimed_at', 'dispatch_claim_token'}),
-        ):
-            if not _table_exists(conn, table):
-                continue
-            missing = required - _columns(conn, table)
-            if missing:
-                print('[v287 verify] FAIL: %s 缺少 %s' % (table, ', '.join(sorted(missing))))
-                ok = False
-        print('[v287 verify] %s' % ('OK' if ok else 'FAIL'))
-        return ok
+        return verify_conn(conn)
     finally:
         conn.close()

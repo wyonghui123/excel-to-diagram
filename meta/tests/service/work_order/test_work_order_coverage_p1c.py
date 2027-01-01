@@ -7,8 +7,6 @@
   · 覆盖上限 coverage_limit_amount 不在单工单终算截断（跨工单额度属 P2）；
   · 旧库 / 缺覆盖列 / 覆盖组失效不阻断关单。
 """
-import sqlite3
-
 import pytest
 
 
@@ -85,18 +83,16 @@ def test_finalize_is_idempotent(ds):
 
 def test_migration_v522_adds_columns_backfills_and_verifies(tmp_path):
     """存量快照回填：覆盖 0、可计费 = 合计；迁移幂等 + verify OK。"""
-    db_path = doubles.legacy_migration_db(str(tmp_path / 'legacy.db'))
-    assert v522.migrate(db_path)
-    assert v522.migrate(db_path)  # 幂等：第二次全 SKIP
-    assert v522.verify(db_path)
-
-    conn = sqlite3.connect(db_path)
+    conn = doubles.legacy_migration_conn(tmp_path)
     try:
-        view_sql = conn.execute(
-            "SELECT sql FROM sqlite_master WHERE type='view' "
-            "AND name='work_order_cost'").fetchone()[0]
-        assert 'finalized_covered_amount' in view_sql
-        assert 'finalized_billable_amount' in view_sql
+        assert v522.migrate_conn(conn)
+        assert v522.migrate_conn(conn)  # 幂等：第二次全 SKIP
+        assert v522.verify_conn(conn)
+
+        from meta.migrations._migration_schema import view_sql as _view_sql
+        view_ddl = _view_sql(conn, 'work_order_cost')
+        assert 'finalized_covered_amount' in view_ddl
+        assert 'finalized_billable_amount' in view_ddl
         row = conn.execute(
             'SELECT covered_labor_amount, covered_parts_amount, '
             'covered_actual_amount, billable_actual_amount, coverage_id '

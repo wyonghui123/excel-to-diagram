@@ -136,49 +136,57 @@ def migrate_pg(data_source):
     return run_pg_migration_conn(data_source, migrate_conn)
 
 
+def verify_conn(conn) -> bool:
+    if has_table(conn, 'party_relations') \
+            and _column_exists(conn, 'party_relations', 'lifecycle_stage'):
+        pending = conn.execute(
+            'SELECT COUNT(*) FROM party_relations '
+            " WHERE role = 'vendor' AND lifecycle_stage IS NULL").fetchone()[0]
+        if pending:
+            print('[v707] 校验失败：仍有 %d 条 vendor 关系无生命周期阶段' % pending)
+            return False
+    if has_table(conn, 'control_parameter_defs'):
+        row = conn.execute(
+            'SELECT 1 FROM control_parameter_defs WHERE code = ?',
+            (PARAM_CODE,)).fetchone()
+        if not row:
+            print('[v707] 校验失败：缺少参数 %s' % PARAM_CODE)
+            return False
+    return True
+
+
 def verify(db_path: Path) -> bool:
     if not db_path.exists():
         print('[v707 verify] FAIL: DB 不存在')
         return False
     conn = sqlite3.connect(str(db_path))
     try:
-        if has_table(conn, 'party_relations') \
-                and _column_exists(conn, 'party_relations', 'lifecycle_stage'):
-            pending = conn.execute(
-                'SELECT COUNT(*) FROM party_relations '
-                " WHERE role = 'vendor' AND lifecycle_stage IS NULL").fetchone()[0]
-            if pending:
-                print('[v707] 校验失败：仍有 %d 条 vendor 关系无生命周期阶段' % pending)
-                return False
-        if has_table(conn, 'control_parameter_defs'):
-            row = conn.execute(
-                'SELECT 1 FROM control_parameter_defs WHERE code = ?',
-                (PARAM_CODE,)).fetchone()
-            if not row:
-                print('[v707] 校验失败：缺少参数 %s' % PARAM_CODE)
-                return False
-        return True
+        return verify_conn(conn)
     finally:
         conn.close()
+
+
+def rollback_conn(conn) -> bool:
+    print('[v707] 回滚: 停用供应商生命周期灰度参数')
+    if has_table(conn, 'control_parameter_defs'):
+        conn.execute(
+            "UPDATE control_parameter_defs SET status = 'inactive' "
+            ' WHERE code = ?', (PARAM_CODE,))
+        print('  - [ROLLBACK] 参数 %s 已停用；阶段回填保留'
+              '（无法区分人工维护，需人工处理）' % PARAM_CODE)
+    conn.commit()
+    return True
 
 
 def rollback(db_path: Path) -> bool:
     if not db_path.exists():
         print('[v707 rollback] FAIL: DB 不存在')
         return False
-    print('[v707] 回滚: 停用供应商生命周期灰度参数')
     conn = sqlite3.connect(str(db_path))
     try:
-        if has_table(conn, 'control_parameter_defs'):
-            conn.execute(
-                "UPDATE control_parameter_defs SET status = 'inactive' "
-                ' WHERE code = ?', (PARAM_CODE,))
-            print('  - [ROLLBACK] 参数 %s 已停用；阶段回填保留'
-                  '（无法区分人工维护，需人工处理）' % PARAM_CODE)
-        conn.commit()
+        return rollback_conn(conn)
     finally:
         conn.close()
-    return True
 
 
 if __name__ == '__main__':

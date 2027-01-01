@@ -160,6 +160,28 @@ def _backfill_transit(conn: sqlite3.Connection) -> int:
     return cursor.rowcount or 0
 
 
+def migrate_conn(conn: sqlite3.Connection) -> bool:
+    print('[v519] 开始: 库位用途枚举 + 段×用途矩阵')
+    _add_column(
+        conn, LOCATION_TABLE, 'stocking_type',
+        "VARCHAR(20) NOT NULL DEFAULT 'standard' CHECK (stocking_type IN (%s))"
+        % _enum_sql(STOCKING_CHECK))
+    _add_column(
+        conn, COUNT_TABLE, 'stocking_type',
+        'VARCHAR(20) CHECK (stocking_type IN (%s))'
+        % _enum_sql(STOCKING_CHECK))
+    _backfill_transit(conn)
+    _create_policy_table(conn)
+    _seed_policy(conn)
+    if _has_column(conn, LOCATION_TABLE, 'stocking_type'):
+        conn.execute(
+            'CREATE INDEX IF NOT EXISTS idx_location_stocking_type '
+            'ON %s(stocking_type)' % LOCATION_TABLE)
+    conn.commit()
+    print('[v519] 完成')
+    return True
+
+
 def migrate(db_path, skip_backup: bool = False) -> bool:
     # skip_backup: MigrationRunner 已统一备份，迁移内部不再重复整库备份
     path = Path(db_path)
@@ -168,26 +190,7 @@ def migrate(db_path, skip_backup: bool = False) -> bool:
         return False
     conn = sqlite3.connect(str(path), timeout=60, isolation_level=None)
     try:
-        print('[v519] 开始: 库位用途枚举 + 段×用途矩阵')
-        conn.execute('BEGIN IMMEDIATE')
-        _add_column(
-            conn, LOCATION_TABLE, 'stocking_type',
-            "VARCHAR(20) NOT NULL DEFAULT 'standard' CHECK (stocking_type IN (%s))"
-            % _enum_sql(STOCKING_CHECK))
-        _add_column(
-            conn, COUNT_TABLE, 'stocking_type',
-            'VARCHAR(20) CHECK (stocking_type IN (%s))'
-            % _enum_sql(STOCKING_CHECK))
-        _backfill_transit(conn)
-        _create_policy_table(conn)
-        _seed_policy(conn)
-        if _has_column(conn, LOCATION_TABLE, 'stocking_type'):
-            conn.execute(
-                'CREATE INDEX IF NOT EXISTS idx_location_stocking_type '
-                'ON %s(stocking_type)' % LOCATION_TABLE)
-        conn.commit()
-        print('[v519] 完成')
-        return True
+        return migrate_conn(conn)
     except Exception:
         conn.rollback()
         raise
@@ -198,6 +201,33 @@ def migrate(db_path, skip_backup: bool = False) -> bool:
 upgrade = migrate
 
 
+def verify_conn(conn: sqlite3.Connection) -> bool:
+    problems = []
+    if not _has_column(conn, LOCATION_TABLE, 'stocking_type'):
+        problems.append('locations.stocking_type 缺失')
+    if not _has_column(conn, COUNT_TABLE, 'stocking_type'):
+        problems.append('inventory_counts.stocking_type 缺失')
+    if not _has_table(conn, POLICY_TABLE):
+        problems.append('%s 未建' % POLICY_TABLE)
+    else:
+        row = conn.execute(
+            'SELECT COUNT(*) FROM %s' % POLICY_TABLE).fetchone()
+        expected = len(STOCKING_TYPES) * len(SEGMENT_TYPES)
+        if (row[0] if row else 0) < expected:
+            problems.append('矩阵种子不足: %s < %s'
+                            % (row[0] if row else 0, expected))
+        row = conn.execute(
+            'SELECT COUNT(*) FROM %s WHERE stocking_type=?' % POLICY_TABLE,
+            ['transit']).fetchone()
+        if (row[0] if row else 0) != len(SEGMENT_TYPES):
+            problems.append('transit 用途策略行不完整')
+    if problems:
+        print('[v519 verify] FAIL: %s' % '; '.join(problems))
+        return False
+    print('[v519 verify] OK')
+    return True
+
+
 def verify(db_path) -> bool:
     path = Path(db_path)
     if not path.exists():
@@ -205,29 +235,6 @@ def verify(db_path) -> bool:
         return False
     conn = sqlite3.connect(str(path), timeout=10)
     try:
-        problems = []
-        if not _has_column(conn, LOCATION_TABLE, 'stocking_type'):
-            problems.append('locations.stocking_type 缺失')
-        if not _has_column(conn, COUNT_TABLE, 'stocking_type'):
-            problems.append('inventory_counts.stocking_type 缺失')
-        if not _has_table(conn, POLICY_TABLE):
-            problems.append('%s 未建' % POLICY_TABLE)
-        else:
-            row = conn.execute(
-                'SELECT COUNT(*) FROM %s' % POLICY_TABLE).fetchone()
-            expected = len(STOCKING_TYPES) * len(SEGMENT_TYPES)
-            if (row[0] if row else 0) < expected:
-                problems.append('矩阵种子不足: %s < %s'
-                                % (row[0] if row else 0, expected))
-            row = conn.execute(
-                'SELECT COUNT(*) FROM %s WHERE stocking_type=?' % POLICY_TABLE,
-                ['transit']).fetchone()
-            if (row[0] if row else 0) != len(SEGMENT_TYPES):
-                problems.append('transit 用途策略行不完整')
-        if problems:
-            print('[v519 verify] FAIL: %s' % '; '.join(problems))
-            return False
-        print('[v519 verify] OK')
-        return True
+        return verify_conn(conn)
     finally:
         conn.close()

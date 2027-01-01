@@ -12,7 +12,6 @@
 建库与写数据统一走 meta.tests.inventory_test_doubles（测试文件禁 raw SQL）。
 """
 import io
-import sqlite3
 from contextlib import redirect_stdout
 
 import pytest
@@ -24,6 +23,12 @@ def _tenant_ctx():
     with tenant_scope(1):
         yield
 
+
+@pytest.fixture(autouse=True)
+def _relax_tenant_guard(monkeypatch):
+    monkeypatch.setenv('TENANT_GUARD_STRICT', '0')
+    monkeypatch.delenv('TENANT_REQUIRE_CONTEXT', raising=False)
+
 from meta.core import stocking_type_policy as stp
 from meta.migrations import v519__stocking_type_policy as v519
 from meta.services.inventory_guard_service import InventoryError
@@ -34,7 +39,7 @@ from meta.services.stock_segment_service import (
 from meta.tests.inventory_test_doubles import (
     ITEM_ID, LOCATION_ID, install_stocking_types, seed,
     set_location_stocking_type, stocking_availability_db,
-    stocking_migration_db,
+    stocking_migration_conn,
 )
 from meta.tests.shared.mocks import MemDataSource as MemDS
 
@@ -121,15 +126,13 @@ def test_available_qty_unchanged_without_stocking_column():
 # 迁移 v519
 # ----------------------------------------------------------------------
 def test_migration_v519_idempotent_and_backfills_transit(tmp_path):
-    db = tmp_path / 'stocking.db'
-    stocking_migration_db(db)
+    conn = stocking_migration_conn(tmp_path)
 
     with redirect_stdout(io.StringIO()):
-        assert v519.migrate(str(db)) is True
-        assert v519.migrate(str(db)) is True     # 幂等：第二次全部 [SKIP]
-        assert v519.verify(str(db)) is True
+        assert v519.migrate_conn(conn) is True
+        assert v519.migrate_conn(conn) is True     # 幂等：第二次全部 [SKIP]
+        assert v519.verify_conn(conn) is True
 
-    conn = sqlite3.connect(str(db))
     try:
         stocking = dict(conn.execute(
             'SELECT id, stocking_type FROM locations'))

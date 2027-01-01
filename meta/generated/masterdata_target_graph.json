@@ -225,6 +225,76 @@
       "enforcement": "database",
       "evidence_snapshot": false,
       "reference_kind": "",
+      "relation": "activity_to_account",
+      "source": "activity",
+      "target": "customer_account",
+      "window": ""
+    },
+    {
+      "cardinality": "N:1",
+      "enforcement": "database",
+      "evidence_snapshot": false,
+      "reference_kind": "",
+      "relation": "activity_to_case",
+      "source": "activity",
+      "target": "case",
+      "window": ""
+    },
+    {
+      "cardinality": "N:1",
+      "enforcement": "database",
+      "evidence_snapshot": false,
+      "reference_kind": "",
+      "relation": "activity_to_contact",
+      "source": "activity",
+      "target": "contact",
+      "window": ""
+    },
+    {
+      "cardinality": "N:1",
+      "enforcement": "database",
+      "evidence_snapshot": false,
+      "reference_kind": "",
+      "relation": "activity_to_lead",
+      "source": "activity",
+      "target": "crm_lead",
+      "window": ""
+    },
+    {
+      "cardinality": "N:1",
+      "enforcement": "database",
+      "evidence_snapshot": false,
+      "reference_kind": "",
+      "relation": "activity_to_opportunity",
+      "source": "activity",
+      "target": "crm_opportunity",
+      "window": ""
+    },
+    {
+      "cardinality": "N:1",
+      "enforcement": "database",
+      "evidence_snapshot": false,
+      "reference_kind": "",
+      "relation": "activity_to_org",
+      "source": "activity",
+      "target": "org",
+      "window": ""
+    },
+    {
+      "cardinality": "N:1",
+      "enforcement": "database",
+      "evidence_snapshot": false,
+      "reference_kind": "",
+      "relation": "activity_to_owner",
+      "source": "activity",
+      "target": "employee",
+      "window": ""
+    },
+    {
+      "cardinality": "N:1",
+      "enforcement": "database",
+      "evidence_snapshot": false,
+      "reference_kind": "",
       "relation": "address_to_city_region",
       "source": "address",
       "target": "region",
@@ -2125,6 +2195,46 @@
       "enforcement": "database",
       "evidence_snapshot": false,
       "reference_kind": "",
+      "relation": "contact_to_org",
+      "source": "contact",
+      "target": "org",
+      "window": ""
+    },
+    {
+      "cardinality": "N:1",
+      "enforcement": "database",
+      "evidence_snapshot": false,
+      "reference_kind": "",
+      "relation": "contact_to_owner",
+      "source": "contact",
+      "target": "employee",
+      "window": ""
+    },
+    {
+      "cardinality": "N:1",
+      "enforcement": "database",
+      "evidence_snapshot": false,
+      "reference_kind": "",
+      "relation": "contact_to_party",
+      "source": "contact",
+      "target": "party",
+      "window": ""
+    },
+    {
+      "cardinality": "N:1",
+      "enforcement": "database",
+      "evidence_snapshot": false,
+      "reference_kind": "",
+      "relation": "contact_to_party_relation",
+      "source": "contact",
+      "target": "party_relation",
+      "window": ""
+    },
+    {
+      "cardinality": "N:1",
+      "enforcement": "database",
+      "evidence_snapshot": false,
+      "reference_kind": "",
       "relation": "contract_to_currency",
       "source": "contract",
       "target": "currency",
@@ -2398,6 +2508,126 @@
       "relation": "control_parameter_value_to_org",
       "source": "control_parameter_value",
       "target": "org",
+      "window": ""
+    },
+    {
+      "cardinality": "N:1",
+      "enforcement": "database",
+      "evidence_snapshot": false,
+      "reference_kind": "",
+      "relation": "crm_lead_to_account",
+      "source": "crm_lead",
+      "target": "customer_account",
+      "window": ""
+    },
+    {
+      "cardinality": "N:1",
+      "enforcement": "database",
+      "evidence_snapshot": false,
+      "reference_kind": "",
+      "relation": "crm_lead_to_contact",
+      "source": "crm_lead",
+      "target": "contact",
+      "window": ""
+    },
+    {
+      "cardinality": "N:1",
+      "enforcement": "database",
+      "evidence_snapshot": false,
+      "reference_kind": "",
+      "relation": "crm_lead_to_opportunity",
+      "source": "crm_lead",
+      "target": "crm_opportunity",
+      "window": ""
+    },
+    {
+      "cardinality": "N:1",
+      "enforcement": "database",
+      "evidence_snapshot": false,
+      "reference_kind": "",
+      "relation": "crm_lead_to_org",
+      "source": "crm_lead",
+      "target": "org",
+      "window": ""
+    },
+    {
+      "cardinality": "N:1",
+      "enforcement": "database",
+      "evidence_snapshot": false,
+      "reference_kind": "",
+      "relation": "crm_lead_to_owner",
+      "source": "crm_lead",
+      "target": "employee",
+      "window": ""
+    },
+    {
+      "cardinality": "N:1",
+      "enforcement": "database",
+      "evidence_snapshot": false,
+      "reference_kind": "",
+      "relation": "crm_opportunity_to_account",
+      "source": "crm_opportunity",
+      "target": "customer_account",
+      "window": ""
+    },
+    {
+      "cardinality": "N:1",
+      "enforcement": "database",
+      "evidence_snapshot": false,
+      "reference_kind": "",
+      "relation": "crm_opportunity_to_contact",
+      "source": "crm_opportunity",
+      "target": "contact",
+      "window": ""
+    },
+    {
+      "cardinality": "N:1",
+      "enforcement": "database",
+      "evidence_snapshot": false,
+      "reference_kind": "",
+      "relation": "crm_opportunity_to_lead",
+      "source": "crm_opportunity",
+      "target": "crm_lead",
+      "window": ""
+    },
+    {
+      "cardinality": "N:1",
+      "enforcement": "database",
+      "evidence_snapshot": false,
+      "reference_kind": "",
+      "relation": "crm_opportunity_to_org",
+      "source": "crm_opportunity",
+      "target": "org",
+      "window": ""
+    },
+    {
+      "cardinality": "N:1",
+      "enforcement": "database",
+      "evidence_snapshot": false,
+      "reference_kind": "",
+      "relation": "crm_opportunity_to_owner",
+      "source": "crm_opportunity",
+      "target": "employee",
+      "window": ""
+    },
+    {
+      "cardinality": "N:1",
+      "enforcement": "database",
+      "evidence_snapshot": false,
+      "reference_kind": "",
+      "relation": "crm_opportunity_to_salesperson",
+      "source": "crm_opportunity",
+      "target": "salesperson",
+      "window": ""
+    },
+    {
+      "cardinality": "N:1",
+      "enforcement": "database",
+      "evidence_snapshot": false,
+      "reference_kind": "",
+      "relation": "crm_opportunity_line_to_opportunity",
+      "source": "crm_opportunity_line",
+      "target": "crm_opportunity",
       "window": ""
     },
     {
@@ -5405,6 +5635,16 @@
       "enforcement": "database",
       "evidence_snapshot": false,
       "reference_kind": "",
+      "relation": "item_structure_line_effectivity_to_line",
+      "source": "item_structure_line_effectivity",
+      "target": "item_structure_line",
+      "window": ""
+    },
+    {
+      "cardinality": "N:1",
+      "enforcement": "database",
+      "evidence_snapshot": false,
+      "reference_kind": "",
       "relation": "item_uom_conversion_to_item",
       "source": "item_uom_conversion",
       "target": "item",
@@ -7278,6 +7518,16 @@
       "relation": "purchase_contract_to_supplier",
       "source": "purchase_contract",
       "target": "party",
+      "window": ""
+    },
+    {
+      "cardinality": "N:1",
+      "enforcement": "database",
+      "evidence_snapshot": false,
+      "reference_kind": "",
+      "relation": "purchase_contract_to_supplier_account",
+      "source": "purchase_contract",
+      "target": "vendor_account",
       "window": ""
     },
     {
@@ -10425,6 +10675,56 @@
       "enforcement": "database",
       "evidence_snapshot": false,
       "reference_kind": "",
+      "relation": "supplier_blacklist_to_le_org",
+      "source": "supplier_blacklist",
+      "target": "org",
+      "window": ""
+    },
+    {
+      "cardinality": "N:1",
+      "enforcement": "database",
+      "evidence_snapshot": false,
+      "reference_kind": "",
+      "relation": "supplier_blacklist_to_party",
+      "source": "supplier_blacklist",
+      "target": "party",
+      "window": ""
+    },
+    {
+      "cardinality": "N:1",
+      "enforcement": "database",
+      "evidence_snapshot": false,
+      "reference_kind": "",
+      "relation": "supplier_category_to_parent",
+      "source": "supplier_category",
+      "target": "supplier_category",
+      "window": ""
+    },
+    {
+      "cardinality": "N:1",
+      "enforcement": "database",
+      "evidence_snapshot": false,
+      "reference_kind": "",
+      "relation": "supplier_qualification_to_relation",
+      "source": "supplier_certificate",
+      "target": "party_relation",
+      "window": ""
+    },
+    {
+      "cardinality": "N:1",
+      "enforcement": "database",
+      "evidence_snapshot": false,
+      "reference_kind": "",
+      "relation": "supplier_qualification_to_type",
+      "source": "supplier_certificate",
+      "target": "supplier_qualification_type",
+      "window": ""
+    },
+    {
+      "cardinality": "N:1",
+      "enforcement": "database",
+      "evidence_snapshot": false,
+      "reference_kind": "",
       "relation": "supplier_form_answer_to_attachment",
       "source": "supplier_form_answer",
       "target": "attachment",
@@ -10598,6 +10898,26 @@
       "relation": "supplier_negotiation_supplier_to_vendor_account",
       "source": "supplier_negotiation_supplier",
       "target": "vendor_account",
+      "window": ""
+    },
+    {
+      "cardinality": "N:1",
+      "enforcement": "database",
+      "evidence_snapshot": false,
+      "reference_kind": "",
+      "relation": "supplier_onboarding_to_party",
+      "source": "supplier_onboarding",
+      "target": "party",
+      "window": ""
+    },
+    {
+      "cardinality": "N:1",
+      "enforcement": "database",
+      "evidence_snapshot": false,
+      "reference_kind": "",
+      "relation": "supplier_onboarding_to_relation",
+      "source": "supplier_onboarding",
+      "target": "party_relation",
       "window": ""
     },
     {
@@ -11415,6 +11735,26 @@
       "enforcement": "database",
       "evidence_snapshot": false,
       "reference_kind": "",
+      "relation": "vendor_category_to_relation",
+      "source": "vendor_category",
+      "target": "party_relation",
+      "window": ""
+    },
+    {
+      "cardinality": "N:1",
+      "enforcement": "database",
+      "evidence_snapshot": false,
+      "reference_kind": "",
+      "relation": "vendor_category_to_supplier_category",
+      "source": "vendor_category",
+      "target": "supplier_category",
+      "window": ""
+    },
+    {
+      "cardinality": "N:1",
+      "enforcement": "database",
+      "evidence_snapshot": false,
+      "reference_kind": "",
       "relation": "vendor_invoice_to_adjustment",
       "source": "vendor_invoice",
       "target": "vendor_invoice",
@@ -11578,6 +11918,26 @@
       "relation": "vendor_invoice_schedule_to_term_line",
       "source": "vendor_invoice_schedule",
       "target": "payment_term_line",
+      "window": ""
+    },
+    {
+      "cardinality": "N:1",
+      "enforcement": "database",
+      "evidence_snapshot": false,
+      "reference_kind": "",
+      "relation": "vendor_site_to_location",
+      "source": "vendor_site",
+      "target": "location",
+      "window": ""
+    },
+    {
+      "cardinality": "N:1",
+      "enforcement": "database",
+      "evidence_snapshot": false,
+      "reference_kind": "",
+      "relation": "vendor_site_to_party_relation",
+      "source": "vendor_site",
+      "target": "party_relation",
       "window": ""
     },
     {
@@ -12119,6 +12479,15 @@
       "category": "core_entity",
       "classification": "unclassified",
       "object": "absence_type",
+      "owner": "",
+      "readonly": false,
+      "role": "",
+      "write_owner": ""
+    },
+    {
+      "category": "business_activity",
+      "classification": "unclassified",
+      "object": "activity",
       "owner": "",
       "readonly": false,
       "role": "",
@@ -12962,6 +13331,15 @@
       "write_owner": ""
     },
     {
+      "category": "business_config",
+      "classification": "unclassified",
+      "object": "classification_scheme",
+      "owner": "",
+      "readonly": false,
+      "role": "",
+      "write_owner": ""
+    },
+    {
       "category": "auxiliary",
       "classification": "unclassified",
       "object": "collab_identity_alias",
@@ -13082,6 +13460,15 @@
       "category": "business_document_line",
       "classification": "unclassified",
       "object": "consignment_settlement_line",
+      "owner": "",
+      "readonly": false,
+      "role": "",
+      "write_owner": ""
+    },
+    {
+      "category": "master_data",
+      "classification": "unclassified",
+      "object": "contact",
       "owner": "",
       "readonly": false,
       "role": "",
@@ -13226,6 +13613,33 @@
       "category": "core_entity",
       "classification": "unclassified",
       "object": "cost_allocation",
+      "owner": "",
+      "readonly": false,
+      "role": "",
+      "write_owner": ""
+    },
+    {
+      "category": "crm",
+      "classification": "unclassified",
+      "object": "crm_lead",
+      "owner": "",
+      "readonly": false,
+      "role": "",
+      "write_owner": ""
+    },
+    {
+      "category": "crm",
+      "classification": "unclassified",
+      "object": "crm_opportunity",
+      "owner": "",
+      "readonly": false,
+      "role": "",
+      "write_owner": ""
+    },
+    {
+      "category": "business_document_line",
+      "classification": "unclassified",
+      "object": "crm_opportunity_line",
       "owner": "",
       "readonly": false,
       "role": "",
@@ -13775,6 +14189,78 @@
       "category": "business_document",
       "classification": "unclassified",
       "object": "equipment_installation",
+      "owner": "",
+      "readonly": false,
+      "role": "",
+      "write_owner": ""
+    },
+    {
+      "category": "business_object",
+      "classification": "unclassified",
+      "object": "evaluation_action",
+      "owner": "",
+      "readonly": false,
+      "role": "",
+      "write_owner": ""
+    },
+    {
+      "category": "business_object",
+      "classification": "unclassified",
+      "object": "evaluation_adjustment",
+      "owner": "",
+      "readonly": false,
+      "role": "",
+      "write_owner": ""
+    },
+    {
+      "category": "business_config",
+      "classification": "unclassified",
+      "object": "evaluation_indicator",
+      "owner": "",
+      "readonly": false,
+      "role": "",
+      "write_owner": ""
+    },
+    {
+      "category": "business_object",
+      "classification": "unclassified",
+      "object": "evaluation_plan",
+      "owner": "",
+      "readonly": false,
+      "role": "",
+      "write_owner": ""
+    },
+    {
+      "category": "business_object",
+      "classification": "unclassified",
+      "object": "evaluation_plan_subject",
+      "owner": "",
+      "readonly": false,
+      "role": "",
+      "write_owner": ""
+    },
+    {
+      "category": "business_object",
+      "classification": "unclassified",
+      "object": "evaluation_result",
+      "owner": "",
+      "readonly": false,
+      "role": "",
+      "write_owner": ""
+    },
+    {
+      "category": "business_object",
+      "classification": "unclassified",
+      "object": "evaluation_score",
+      "owner": "",
+      "readonly": false,
+      "role": "",
+      "write_owner": ""
+    },
+    {
+      "category": "business_config",
+      "classification": "unclassified",
+      "object": "evaluation_template",
       "owner": "",
       "readonly": false,
       "role": "",
@@ -14540,6 +15026,15 @@
       "category": "core_entity",
       "classification": "unclassified",
       "object": "item_structure_line",
+      "owner": "",
+      "readonly": false,
+      "role": "",
+      "write_owner": ""
+    },
+    {
+      "category": "core_entity",
+      "classification": "unclassified",
+      "object": "item_structure_line_effectivity",
       "owner": "",
       "readonly": false,
       "role": "",
@@ -16940,6 +17435,33 @@
       "write_owner": ""
     },
     {
+      "category": "auxiliary",
+      "classification": "unclassified",
+      "object": "supplier_blacklist",
+      "owner": "",
+      "readonly": false,
+      "role": "",
+      "write_owner": ""
+    },
+    {
+      "category": "master_data",
+      "classification": "unclassified",
+      "object": "supplier_category",
+      "owner": "",
+      "readonly": false,
+      "role": "",
+      "write_owner": ""
+    },
+    {
+      "category": "auxiliary",
+      "classification": "unclassified",
+      "object": "supplier_certificate",
+      "owner": "",
+      "readonly": false,
+      "role": "",
+      "write_owner": ""
+    },
+    {
       "category": "business_object",
       "classification": "unclassified",
       "object": "supplier_form_answer",
@@ -17023,6 +17545,15 @@
     {
       "category": "business_object",
       "classification": "unclassified",
+      "object": "supplier_onboarding",
+      "owner": "",
+      "readonly": false,
+      "role": "",
+      "write_owner": ""
+    },
+    {
+      "category": "business_object",
+      "classification": "unclassified",
       "object": "supplier_process_participant",
       "owner": "",
       "readonly": false,
@@ -17034,6 +17565,15 @@
       "classification": "master_data",
       "object": "supplier_qualification",
       "owner": "masterdata.party",
+      "readonly": false,
+      "role": "",
+      "write_owner": ""
+    },
+    {
+      "category": "master_data",
+      "classification": "unclassified",
+      "object": "supplier_qualification_type",
+      "owner": "",
       "readonly": false,
       "role": "",
       "write_owner": ""
@@ -17426,6 +17966,24 @@
       "write_owner": ""
     },
     {
+      "category": "relationship",
+      "classification": "unclassified",
+      "object": "vendor_category",
+      "owner": "",
+      "readonly": false,
+      "role": "",
+      "write_owner": ""
+    },
+    {
+      "category": "auxiliary",
+      "classification": "unclassified",
+      "object": "vendor_category_authorization_event",
+      "owner": "",
+      "readonly": false,
+      "role": "",
+      "write_owner": ""
+    },
+    {
       "category": "business_document",
       "classification": "unclassified",
       "object": "vendor_invoice",
@@ -17447,6 +18005,15 @@
       "category": "business_document_line",
       "classification": "unclassified",
       "object": "vendor_invoice_schedule",
+      "owner": "",
+      "readonly": false,
+      "role": "",
+      "write_owner": ""
+    },
+    {
+      "category": "auxiliary",
+      "classification": "unclassified",
+      "object": "vendor_site",
       "owner": "",
       "readonly": false,
       "role": "",

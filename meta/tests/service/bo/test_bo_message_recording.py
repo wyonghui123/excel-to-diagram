@@ -4,7 +4,6 @@
 import importlib.util
 import os
 import sys
-import tempfile
 import types
 
 import pytest
@@ -14,7 +13,7 @@ sys.path.insert(0, _PROJECT_ROOT)
 
 from meta.core.action_context import ActionResult
 from meta.core.bo_framework import _error_to_message, bo_framework
-from meta.core.sql_adapters import SQLiteAdapter
+from meta.tests import test_db_support as _tds
 
 pytestmark = pytest.mark.integration
 
@@ -34,22 +33,19 @@ def _execute_sql_file(adapter, path):
             adapter.execute(sql)
 
 
-def _run_v287(db_path):
+def _load_v287():
     spec = importlib.util.spec_from_file_location('v287_message_center', _MIGRATION_V287)
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
-    assert module.migrate(db_path) is True
+    return module
 
 
-def _make_ds():
-    db_file = tempfile.NamedTemporaryFile(suffix='.db', delete=False)
-    db_file.close()
-    adapter = SQLiteAdapter()
-    adapter.connect(path=db_file.name)
-    _execute_sql_file(adapter, _MIGRATION_SQL)
-    adapter.commit()
-    _run_v287(db_file.name)
-    return adapter
+def _make_ds(tmp_path):
+    conn = _tds.new_compat_conn('bo_messages.db', tmp_path=tmp_path)
+    _execute_sql_file(conn, _MIGRATION_SQL)
+    conn.commit()
+    assert _load_v287().migrate_conn(conn) is True
+    return conn
 
 
 def _context(ds, transaction_id='tx-bo-1'):
@@ -89,8 +85,8 @@ def test_unmappable_error_is_skipped():
     assert _error_to_message({'message': '无规则无消息号'}) is None
 
 
-def test_record_result_messages_writes_occurrence():
-    ds = _make_ds()
+def test_record_result_messages_writes_occurrence(tmp_path):
+    ds = _make_ds(tmp_path)
     result = ActionResult(success=False, message='校验失败', errors=[{
         'field_id': 'name', 'field_name': '名称', 'rule': 'required',
         'message': '名称 为必填项',
@@ -110,8 +106,8 @@ def test_record_result_messages_writes_occurrence():
     assert row['text'] == '名称 为必填项'
 
 
-def test_same_transaction_is_deduped():
-    ds = _make_ds()
+def test_same_transaction_is_deduped(tmp_path):
+    ds = _make_ds(tmp_path)
     result = ActionResult(success=False, errors=[{
         'field_id': 'name', 'field_name': '名称', 'rule': 'required', 'message': '必填',
     }])
@@ -124,8 +120,8 @@ def test_same_transaction_is_deduped():
     assert len(rows) == 1
 
 
-def test_record_failure_is_fail_open(monkeypatch):
-    ds = _make_ds()
+def test_record_failure_is_fail_open(monkeypatch, tmp_path):
+    ds = _make_ds(tmp_path)
     result = ActionResult(success=False, errors=[{
         'field_id': 'name', 'rule': 'required', 'message': '必填',
     }])
@@ -142,30 +138,9 @@ def test_record_failure_is_fail_open(monkeypatch):
     assert ds.find('message_occurrences') == []
 
 
-def test_success_result_is_not_recorded():
-    ds = _make_ds()
+def test_success_result_is_not_recorded(tmp_path):
+    ds = _make_ds(tmp_path)
     bo_framework._record_result_messages(
         types.SimpleNamespace(id='product'), 'crud_create', {},
         _context(ds), ActionResult(success=True))
     assert ds.find('message_occurrences') == []
-
-
-# --- P2 PG 兼容（批 63）: 会话级种子克隆 PG 数据源 + 默认租户上下文 ---
-import pytest as _p2_pytest
-
-
-@_p2_pytest.fixture(scope='session', autouse=True)
-def _p2_bind_pg_seed_session(request, tmp_path_factory):
-    from meta.core import db_backends as _p2_db
-    if _p2_db.resolve_test_backend() != _p2_db.BACKEND_PG:
-        yield
-        return
-    seed = request.getfixturevalue('platform_migrated_seed')
-    from meta.tests import test_db_support as _p2_tds
-    _p2_tds.bind_session_env(seed, tmp_path_factory.mktemp('seed'))
-    from meta.core.tenant_context import tenant_scope
-    try:
-        with tenant_scope(1):
-            yield
-    finally:
-        _p2_tds.release_session_env()

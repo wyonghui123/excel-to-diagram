@@ -525,9 +525,10 @@ def stocking_availability_db(with_stocking=True):
     return conn
 
 
-def stocking_migration_db(path):
-    """迁移 v519 专用文件库：locations（含 transit 库位）+ inventory_counts。"""
-    conn = sqlite3.connect(str(path))
+def stocking_migration_conn(tmp_path):
+    """迁移 v519 专用库：locations（含 transit 库位）+ inventory_counts。"""
+    from meta.tests import test_db_support as _tds
+    conn = _tds.new_compat_conn('stocking.db', tmp_path=tmp_path)
     conn.executescript(
         'CREATE TABLE locations (id INTEGER PRIMARY KEY, code TEXT, '
         '  location_type TEXT);'
@@ -535,5 +536,4 @@ def stocking_migration_db(path):
         "INSERT INTO locations (id, code, location_type) VALUES "
         "  (1, 'TR1', 'transit'), (2, 'WH1', 'warehouse');")
     conn.commit()
-    conn.close()
-    return str(path)
+    return conn

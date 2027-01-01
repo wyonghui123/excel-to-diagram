@@ -117,42 +117,51 @@ def migrate_pg(data_source):
     return run_pg_migration_conn(data_source, migrate_conn)
 
 
+def verify_conn(conn) -> bool:
+    backfilled = conn.execute(
+        "SELECT COUNT(*) FROM contacts WHERE contact_no LIKE ?",
+        (MIGRATION_PREFIX + '%',)).fetchone()[0]
+    # 所有有联系方式且有可用关系的档案都必须已有联系人
+    missing = conn.execute(
+        "SELECT COUNT(*) FROM person_profiles pp "
+        " JOIN parties p ON p.id = pp.party_id "
+        " WHERE (COALESCE(pp.mobile, '') <> '' OR COALESCE(pp.email, '') <> '') "
+        "   AND EXISTS (SELECT 1 FROM party_relations pr "
+        "                WHERE pr.status = 'active' "
+        "                  AND (pr.party2_id = pp.party_id "
+        "                       OR pr.party1_id = pp.party_id)) "
+        "   AND NOT EXISTS (SELECT 1 FROM contacts c "
+        "                    WHERE c.party_id = pp.party_id)").fetchone()[0]
+    if missing:
+        print('[v704] FAIL: %d 条人员档案未回填联系人' % missing)
+        return False
+    print('[v704] PASS: 回填联系人 %d 条，无遗漏' % backfilled)
+    return True
+
+
 def verify(db_path: Path) -> bool:
     conn = _connect(db_path)
     try:
-        backfilled = conn.execute(
-            "SELECT COUNT(*) FROM contacts WHERE contact_no LIKE ?",
-            (MIGRATION_PREFIX + '%',)).fetchone()[0]
-        # 所有有联系方式且有可用关系的档案都必须已有联系人
-        missing = conn.execute(
-            "SELECT COUNT(*) FROM person_profiles pp "
-            " JOIN parties p ON p.id = pp.party_id "
-            " WHERE (COALESCE(pp.mobile, '') <> '' OR COALESCE(pp.email, '') <> '') "
-            "   AND EXISTS (SELECT 1 FROM party_relations pr "
-            "                WHERE pr.status = 'active' "
-            "                  AND (pr.party2_id = pp.party_id "
-            "                       OR pr.party1_id = pp.party_id)) "
-            "   AND NOT EXISTS (SELECT 1 FROM contacts c "
-            "                    WHERE c.party_id = pp.party_id)").fetchone()[0]
-        if missing:
-            print('[v704] FAIL: %d 条人员档案未回填联系人' % missing)
-            return False
-        print('[v704] PASS: 回填联系人 %d 条，无遗漏' % backfilled)
-        return True
+        return verify_conn(conn)
     finally:
         conn.close()
+
+
+def rollback_conn(conn) -> bool:
+    print('[v704] 开始回滚: 删除回填联系人')
+    cursor = conn.execute(
+        "DELETE FROM contacts WHERE contact_no LIKE ?",
+        (MIGRATION_PREFIX + '%',))
+    conn.commit()
+    print('[v704] 回滚完成: 删除 %d 条' % cursor.rowcount)
+    return True
 
 
 def rollback(db_path: Path) -> bool:
     print('[v704] 开始回滚: 删除回填联系人')
     conn = _connect(db_path)
     try:
-        cursor = conn.execute(
-            "DELETE FROM contacts WHERE contact_no LIKE ?",
-            (MIGRATION_PREFIX + '%',))
-        conn.commit()
-        print('[v704] 回滚完成: 删除 %d 条' % cursor.rowcount)
-        return True
+        return rollback_conn(conn)
     except Exception as exc:  # noqa: BLE001
         conn.rollback()
         print('[v704] 回滚失败: %s' % exc)

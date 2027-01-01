@@ -27,6 +27,11 @@ import sqlite3
 import sys
 from pathlib import Path
 
+from meta.migrations._migration_schema import (
+    has_table as _ms_has_table,
+    table_columns as _ms_table_columns,
+)
+
 MIGRATION_NAME = 'v317__delivery_discrepancy_config'
 
 TYPE_TABLE = 'type_definitions'
@@ -45,13 +50,29 @@ VARIANCE_REASON_COLUMN = 'variance_reason'
 
 
 def _table_exists(conn: sqlite3.Connection, name: str) -> bool:
-    row = conn.execute(
-        "SELECT type FROM sqlite_master WHERE name = ?", (name,)).fetchone()
-    return bool(row) and row[0] == 'table'
+    return _ms_has_table(conn, name)
 
 
 def _columns(conn: sqlite3.Connection, table: str):
-    return {row[1] for row in conn.execute('PRAGMA table_info(%s)' % table)}
+    return set(_ms_table_columns(conn, table))
+
+
+def migrate_conn(conn: sqlite3.Connection) -> bool:
+    print('[v317] 开始: 交付差异配置字段')
+    if not _table_exists(conn, TYPE_TABLE):
+        print('  - %s 不存在, 跳过' % TYPE_TABLE)
+        print('[v317] 完成（无表可改）')
+        return True
+    existing = _columns(conn, TYPE_TABLE)
+    for column, ddl in COLUMNS:
+        if column in existing:
+            print('  - [SKIP] %s.%s 已存在' % (TYPE_TABLE, column))
+            continue
+        conn.execute(
+            'ALTER TABLE %s ADD COLUMN %s %s' % (TYPE_TABLE, column, ddl))
+        print('  - [NEW] %s.%s %s' % (TYPE_TABLE, column, ddl))
+    print('[v317] 完成')
+    return True
 
 
 def migrate(db_path, skip_backup: bool = False) -> bool:
@@ -61,23 +82,8 @@ def migrate(db_path, skip_backup: bool = False) -> bool:
         return False
     conn = sqlite3.connect(str(db_path), timeout=30)
     try:
-        print('[v317] 开始: 交付差异配置字段')
-        conn.execute('BEGIN IMMEDIATE')
-        if not _table_exists(conn, TYPE_TABLE):
-            print('  - %s 不存在, 跳过' % TYPE_TABLE)
-            conn.commit()
-            print('[v317] 完成（无表可改）')
-            return True
-        existing = _columns(conn, TYPE_TABLE)
-        for column, ddl in COLUMNS:
-            if column in existing:
-                print('  - [SKIP] %s.%s 已存在' % (TYPE_TABLE, column))
-                continue
-            conn.execute(
-                'ALTER TABLE %s ADD COLUMN %s %s' % (TYPE_TABLE, column, ddl))
-            print('  - [NEW] %s.%s %s' % (TYPE_TABLE, column, ddl))
+        migrate_conn(conn)
         conn.commit()
-        print('[v317] 完成')
         return True
     except Exception as exc:  # noqa: BLE001
         conn.rollback()
@@ -87,39 +93,48 @@ def migrate(db_path, skip_backup: bool = False) -> bool:
         conn.close()
 
 
+def verify_conn(conn: sqlite3.Connection) -> bool:
+    ok = True
+    if not _table_exists(conn, TYPE_TABLE):
+        print('[v317 verify] FAIL: 缺表 %s' % TYPE_TABLE)
+        return False
+    columns = _columns(conn, TYPE_TABLE)
+    for column, _ddl in COLUMNS:
+        if column in columns:
+            print('  - [OK] %s.%s' % (TYPE_TABLE, column))
+        else:
+            print('  - [MISS] %s.%s' % (TYPE_TABLE, column))
+            ok = False
+
+    if not _table_exists(conn, LINE_TABLE):
+        print('  - [MISS] 缺表 %s' % LINE_TABLE)
+        ok = False
+    elif VARIANCE_REASON_COLUMN in _columns(conn, LINE_TABLE):
+        print('  - [OK] %s.%s（v303 提供）' % (LINE_TABLE, VARIANCE_REASON_COLUMN))
+    else:
+        print('  - [MISS] %s.%s（应由 v303 提供）'
+              % (LINE_TABLE, VARIANCE_REASON_COLUMN))
+        ok = False
+
+    print('[v317 verify]', 'PASS' if ok else 'FAIL')
+    return ok
+
+
 def verify(db_path) -> bool:
     db_path = Path(db_path)
     if not db_path.exists():
         print('[v317 verify] FAIL: DB 不存在')
         return False
     conn = sqlite3.connect(str(db_path), timeout=10)
-    ok = True
     try:
-        if not _table_exists(conn, TYPE_TABLE):
-            print('[v317 verify] FAIL: 缺表 %s' % TYPE_TABLE)
-            return False
-        columns = _columns(conn, TYPE_TABLE)
-        for column, _ddl in COLUMNS:
-            if column in columns:
-                print('  - [OK] %s.%s' % (TYPE_TABLE, column))
-            else:
-                print('  - [MISS] %s.%s' % (TYPE_TABLE, column))
-                ok = False
-
-        if not _table_exists(conn, LINE_TABLE):
-            print('  - [MISS] 缺表 %s' % LINE_TABLE)
-            ok = False
-        elif VARIANCE_REASON_COLUMN in _columns(conn, LINE_TABLE):
-            print('  - [OK] %s.%s（v303 提供）' % (LINE_TABLE, VARIANCE_REASON_COLUMN))
-        else:
-            print('  - [MISS] %s.%s（应由 v303 提供）'
-                  % (LINE_TABLE, VARIANCE_REASON_COLUMN))
-            ok = False
-
-        print('[v317 verify]', 'PASS' if ok else 'FAIL')
-        return ok
+        return verify_conn(conn)
     finally:
         conn.close()
+
+
+def rollback_conn(conn: sqlite3.Connection) -> bool:
+    print('[v317 rollback] v317 为增量列迁移，回滚不删列')
+    return True
 
 
 def rollback(db_path) -> bool:
