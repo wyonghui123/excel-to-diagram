@@ -10,6 +10,7 @@
 
 import os
 
+# ALLOW_SQLITE_SYNTAX: BASE_TABLES 的 AUTOINCREMENT 由 new_compat_conn 翻译为 PG IDENTITY，双后端已验证。
 os.environ.setdefault('ALLOW_RAW_SQL', '1')
 
 import pathlib
@@ -172,40 +173,36 @@ def test_header_has_child_section(transfer_doc):
 # ---------------------------------------------------------------------------
 # v190 迁移
 # ---------------------------------------------------------------------------
-def _base_db(path):
-    conn = sqlite3.connect(str(path))
-    conn.executescript(BASE_TABLES)
-    conn.commit()
-    conn.close()
-
-
 @pytest.fixture()
 def migrated_db(tmp_path):
     from meta.migrations import v190__transfer_order_object as v190
-    db_path = tmp_path / 'meta.db'
-    _base_db(db_path)
-    assert v190.migrate(db_path) is True
-    assert v190.verify(db_path) is True
-    return db_path
+    from meta.tests import test_db_support as _tds
+
+    conn = _tds.new_compat_conn('meta.db', tmp_path=tmp_path)
+    try:
+        conn.executescript(BASE_TABLES)
+        conn.commit()
+        assert v190.migrate_conn(conn) is True
+        assert v190.verify_conn(conn) is True
+        yield conn
+    finally:
+        conn.close()
 
 
 def test_migration_seeds_header_and_line_types(migrated_db):
-    conn = sqlite3.connect(str(migrated_db))
-    try:
-        header = conn.execute(
-            "SELECT id, scope_bo, level, document_category, number_sequence_id, "
-            "default_type_id, status FROM type_definitions WHERE code = 'TRF_STD'"
-        ).fetchone()
-        goods = conn.execute(
-            "SELECT id, scope_bo, level, line_category, delivery_relevant, "
-            "status FROM type_definitions WHERE code = 'TRF_GOODS'"
-        ).fetchone()
-        sequence = conn.execute(
-            'SELECT id, pattern, date_field, on_exhaust, status '
-            "FROM number_sequences WHERE code = 'TRF'"
-        ).fetchone()
-    finally:
-        conn.close()
+    conn = migrated_db
+    header = conn.execute(
+        "SELECT id, scope_bo, level, document_category, number_sequence_id, "
+        "default_type_id, status FROM type_definitions WHERE code = 'TRF_STD'"
+    ).fetchone()
+    goods = conn.execute(
+        "SELECT id, scope_bo, level, line_category, delivery_relevant, "
+        "status FROM type_definitions WHERE code = 'TRF_GOODS'"
+    ).fetchone()
+    sequence = conn.execute(
+        'SELECT id, pattern, date_field, on_exhaust, status '
+        "FROM number_sequences WHERE code = 'TRF'"
+    ).fetchone()
 
     assert header is not None
     assert header[1] == 'transfer_order'
@@ -229,45 +226,26 @@ def test_migration_seeds_header_and_line_types(migrated_db):
 
 
 def test_migration_line_unique_constraint(migrated_db):
-    conn = sqlite3.connect(str(migrated_db))
-    try:
-        conn.execute(
-            "INSERT INTO transfer_orders (transfer_order_no, transfer_date, "
-            "status, from_org_id, to_org_id, legal_entity_id) "
-            "VALUES ('TRF-202611-000001', '2026-11-01', 'draft', 2, 3, 1)")
-        order_id = conn.execute('SELECT last_insert_rowid()').fetchone()[0]
-        goods_id = conn.execute(
-            "SELECT id FROM type_definitions WHERE code = 'TRF_GOODS'"
-        ).fetchone()[0]
+    conn = migrated_db
+    conn.execute(
+        "INSERT INTO transfer_orders (transfer_order_no, transfer_date, "
+        "status, from_org_id, to_org_id, legal_entity_id) "
+        "VALUES ('TRF-202611-000001', '2026-11-01', 'draft', 2, 3, 1)")
+    order_id = conn.execute(
+        "SELECT id FROM transfer_orders WHERE transfer_order_no = "
+        "'TRF-202611-000001'").fetchone()[0]
+    goods_id = conn.execute(
+        "SELECT id FROM type_definitions WHERE code = 'TRF_GOODS'"
+    ).fetchone()[0]
+    conn.execute(
+        'INSERT INTO transfer_order_lines (transfer_order_id, line_no, '
+        'line_type_id, item_id, uom_id, qty) VALUES (?, 10, ?, 900, 3, 100)',
+        [order_id, goods_id])
+    with pytest.raises(sqlite3.IntegrityError):
         conn.execute(
             'INSERT INTO transfer_order_lines (transfer_order_id, line_no, '
-            'line_type_id, item_id, uom_id, qty) VALUES (?, 10, ?, 900, 3, 100)',
+            'line_type_id, item_id, uom_id, qty) '
+            'VALUES (?, 10, ?, 900, 3, 50)',
             [order_id, goods_id])
-        with pytest.raises(sqlite3.IntegrityError):
-            conn.execute(
-                'INSERT INTO transfer_order_lines (transfer_order_id, line_no, '
-                'line_type_id, item_id, uom_id, qty) '
-                'VALUES (?, 10, ?, 900, 3, 50)',
-                [order_id, goods_id])
-    finally:
-        conn.close()
 
-# --- P2 PG 兼容（批 69）: 会话级种子克隆 PG 数据源 + 默认租户上下文 ---
-import pytest as _p2_pytest
-
-
-@_p2_pytest.fixture(scope='session', autouse=True)
-def _p2_bind_pg_seed_session(request, tmp_path_factory):
-    from meta.core import db_backends as _p2_db
-    if _p2_db.resolve_test_backend() != _p2_db.BACKEND_PG:
-        yield
-        return
-    from meta.tests import test_db_support as _p2_tds
-    seed = request.getfixturevalue('platform_migrated_seed')
-    _p2_tds.bind_session_env(seed, tmp_path_factory.mktemp('seed'))
-    from meta.core.tenant_context import tenant_scope
-    try:
-        with tenant_scope(1):
-            yield
-    finally:
-        _p2_tds.release_session_env()
+# --- P2 PG 兼容（批 195）: 夹具改兼容连接，无需会话级种子克隆 ---

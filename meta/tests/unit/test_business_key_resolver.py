@@ -12,7 +12,6 @@
 """
 
 import os
-import sqlite3
 import sys
 
 import pytest
@@ -364,59 +363,63 @@ class TestMigrationV318:
         module = importlib.import_module("meta.migrations.v318__business_key_unique_indexes")
         return module
 
-    def _setup_db(self, tmp_path, rows):
-        db_path = str(tmp_path / "v318.db")
-        conn = sqlite3.connect(db_path)
+    def _setup_conn(self, tmp_path, rows):
+        from meta.tests import test_db_support as _tds
+        conn = _tds.new_compat_conn("v318.db", tmp_path=tmp_path)
         conn.execute(SchemaGenerator().generate_create_table(_version_like()))
         insert(conn, "versions", rows=rows)
         conn.commit()
-        return conn, db_path
+        return conn
 
     def test_duplicates_abort_without_index(self, tmp_path, mod, monkeypatch):
+        from meta.migrations import _migration_schema as _ms
         monkeypatch.setattr(mod, "_load_objects", lambda: [_version_like()])
-        conn, db_path = self._setup_db(tmp_path, [{"product_id": 1, "name": "A"},
-                                                  {"product_id": 1, "name": "A"}])
-        conn.close()
-        assert mod.migrate(db_path) is False
-        conn = sqlite3.connect(db_path)
-        names = [row[1] for row in conn.execute("PRAGMA index_list(versions)").fetchall()]
-        conn.close()
-        assert "uidx_versions_product_id_name" not in names
-        assert mod.verify(db_path) is False
+        conn = self._setup_conn(tmp_path, [{"product_id": 1, "name": "A"},
+                                           {"product_id": 1, "name": "A"}])
+        try:
+            assert mod.migrate_conn(conn) is False
+            names = list(_ms.index_names(conn, "versions"))
+            assert "uidx_versions_product_id_name" not in names
+            assert mod.verify_conn(conn) is False
+        finally:
+            conn.close()
 
     def test_clean_db_creates_index_and_is_idempotent(self, tmp_path, mod, monkeypatch):
+        from meta.migrations import _migration_schema as _ms
         monkeypatch.setattr(mod, "_load_objects", lambda: [_version_like()])
-        conn, db_path = self._setup_db(tmp_path, [{"product_id": 1, "name": "A"},
-                                                  {"product_id": 2, "name": "A"}])
-        conn.close()
-        assert mod.migrate(db_path) is True
-        assert mod.verify(db_path) is True
-        assert mod.migrate(db_path) is True
-        conn = sqlite3.connect(db_path)
-        names = [row[1] for row in conn.execute("PRAGMA index_list(versions)").fetchall()]
-        conn.close()
-        assert names.count("uidx_versions_product_id_name") == 1
+        conn = self._setup_conn(tmp_path, [{"product_id": 1, "name": "A"},
+                                           {"product_id": 2, "name": "A"}])
+        try:
+            assert mod.migrate_conn(conn) is True
+            assert mod.verify_conn(conn) is True
+            assert mod.migrate_conn(conn) is True
+            names = list(_ms.index_names(conn, "versions"))
+            assert names.count("uidx_versions_product_id_name") == 1
+        finally:
+            conn.close()
 
     def test_check_is_read_only_and_detects_duplicates(self, tmp_path, mod, monkeypatch):
+        from meta.migrations import _migration_schema as _ms
         monkeypatch.setattr(mod, "_load_objects", lambda: [_version_like()])
-        conn, db_path = self._setup_db(tmp_path, [{"product_id": 1, "name": "A"},
-                                                  {"product_id": 1, "name": "A"}])
-        conn.close()
-        assert mod.check(db_path) is False
-        conn = sqlite3.connect(db_path)
-        names = [row[1] for row in conn.execute("PRAGMA index_list(versions)").fetchall()]
-        conn.close()
-        assert names == []
+        conn = self._setup_conn(tmp_path, [{"product_id": 1, "name": "A"},
+                                           {"product_id": 1, "name": "A"}])
+        try:
+            assert mod.check_conn(conn) is False
+            names = list(_ms.index_names(conn, "versions"))
+            assert "uidx_versions_product_id_name" not in names
+        finally:
+            conn.close()
 
     def test_check_passes_on_clean_db(self, tmp_path, mod, monkeypatch):
+        from meta.migrations import _migration_schema as _ms
         monkeypatch.setattr(mod, "_load_objects", lambda: [_version_like()])
-        conn, db_path = self._setup_db(tmp_path, [{"product_id": 1, "name": "A"}])
-        conn.close()
-        assert mod.check(db_path) is True
-        conn = sqlite3.connect(db_path)
-        names = [row[1] for row in conn.execute("PRAGMA index_list(versions)").fetchall()]
-        conn.close()
-        assert "uidx_versions_product_id_name" not in names
+        conn = self._setup_conn(tmp_path, [{"product_id": 1, "name": "A"}])
+        try:
+            assert mod.check_conn(conn) is True
+            names = list(_ms.index_names(conn, "versions"))
+            assert "uidx_versions_product_id_name" not in names
+        finally:
+            conn.close()
 
 
 class TestLintBusinessKeys:
@@ -449,22 +452,4 @@ class TestLintBusinessKeys:
         })])
         assert violations == []
 
-# --- P2 PG 兼容（批 69）: 会话级种子克隆 PG 数据源 + 默认租户上下文 ---
-import pytest as _p2_pytest
-
-
-@_p2_pytest.fixture(scope='session', autouse=True)
-def _p2_bind_pg_seed_session(request, tmp_path_factory):
-    from meta.core import db_backends as _p2_db
-    if _p2_db.resolve_test_backend() != _p2_db.BACKEND_PG:
-        yield
-        return
-    from meta.tests import test_db_support as _p2_tds
-    seed = request.getfixturevalue('platform_migrated_seed')
-    _p2_tds.bind_session_env(seed, tmp_path_factory.mktemp('seed'))
-    from meta.core.tenant_context import tenant_scope
-    try:
-        with tenant_scope(1):
-            yield
-    finally:
-        _p2_tds.release_session_env()
+# --- P2 PG 兼容（批 195）: 纯解析器 + 兼容连接用例，无需会话级种子克隆 ---

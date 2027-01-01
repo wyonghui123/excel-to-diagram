@@ -230,13 +230,20 @@ def get_updated_at(
             return fallback
         try:
             row = ds.execute(
-                "SELECT MAX(created_at) FROM v_audit_all "
+                "SELECT MAX(created_at) AS max_created_at FROM v_audit_all "
                 "WHERE object_type = ? AND object_id = ? AND action = 'UPDATE'",
                 (object_type, str(object_id)),
             ).fetchone()
             # 注意: MAX() 聚合即使无匹配行也返回一行 (None,)，必须判空再 fallback
+            # 显式别名 max_created_at：PG 默认聚合列名为 max，与 SQLite 的
+            # MAX(created_at) 不同，按列名取值时不能用旧名。
             if row:
-                value = row[0] if isinstance(row, tuple) else row.get("MAX(created_at)")
+                if isinstance(row, tuple):
+                    value = row[0]
+                else:
+                    value = row.get("max_created_at")
+                    if value is None:
+                        value = row.get("MAX(created_at)") or row.get("max")
                 return value or fallback
             return fallback
         except Exception as e:

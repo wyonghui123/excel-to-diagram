@@ -11,10 +11,10 @@
 
 import os
 
+# ALLOW_SQLITE_SYNTAX: BASE_SCHEMA 的 AUTOINCREMENT 由兼容连接翻译为 PG IDENTITY，双后端已验证。
 os.environ.setdefault('ALLOW_RAW_SQL', '1')
 
 import pathlib
-import sqlite3
 from datetime import datetime, timedelta
 
 import pytest
@@ -77,13 +77,18 @@ class _AuditSpy:
 def ds():
     conn = _hcm_helpers.connect()
     _hcm_helpers.create_security_exception_schema(conn, with_tenant=True)
+    # 生产 schema 中 orgs 是租户表（tenant_tables_generated）；服务 grant 用
+    # tenant_exists('orgs', tenant_id=...) 校验组织归属，夹具补齐 tenant_id 列
+    conn.execute(
+        'ALTER TABLE orgs ADD COLUMN tenant_id INTEGER NOT NULL DEFAULT 1')
     _hcm_helpers.seed(conn, 'users', [
         {'id': 101, 'username': 'u101', 'status': 'active', 'tenant_id': 1},
         {'id': 102, 'username': 'u102', 'status': 'active', 'tenant_id': 2},
     ])
     _hcm_helpers.seed(conn, 'orgs', [
-        {'id': 10, 'code': 'ORG10', 'name': '组织10'},
-        {'id': 11, 'code': 'ORG11', 'name': '组织11'},
+        {'id': 10, 'code': 'ORG10', 'name': '组织10', 'tenant_id': 1},
+        {'id': 11, 'code': 'ORG11', 'name': '组织11', 'tenant_id': 1},
+        {'id': 12, 'code': 'ORG12', 'name': '组织12', 'tenant_id': 2},
     ])
     conn.commit()
     yield conn
@@ -125,23 +130,22 @@ def test_tenant_table_registered():
 
 
 # ---------------------------------------------------------------- v472 迁移
-def _build_migration_db(tmp_path):
-    db = tmp_path / 'meta.db'
-    conn = sqlite3.connect(str(db))
+def _build_migration_conn(tmp_path):
+    from meta.tests import test_db_support as _tds
+
+    conn = _tds.new_compat_conn('meta.db', tmp_path=tmp_path)
     conn.executescript(BASE_SCHEMA)
     conn.commit()
-    conn.close()
-    return db
+    return conn
 
 
 def test_migration_seeds_permission_codes(tmp_path):
-    db = _build_migration_db(tmp_path)
-    assert v472.migrate(db) is True
-    assert v472.migrate(db) is True  # 幂等
-    assert v472.verify(db) is True
-
-    conn = sqlite3.connect(str(db))
+    conn = _build_migration_conn(tmp_path)
     try:
+        assert v472.migrate_conn(conn) is True
+        assert v472.migrate_conn(conn) is True  # 幂等
+        assert v472.verify_conn(conn) is True
+
         codes = {row[0] for row in conn.execute(
             'SELECT code FROM permissions WHERE resource_type = ?',
             (v472.SCOPE_BO,)).fetchall()}
@@ -151,12 +155,11 @@ def test_migration_seeds_permission_codes(tmp_path):
 
 
 def test_migration_rollback_removes_codes(tmp_path):
-    db = _build_migration_db(tmp_path)
-    assert v472.migrate(db) is True
-    assert v472.rollback(db) is True
-
-    conn = sqlite3.connect(str(db))
+    conn = _build_migration_conn(tmp_path)
     try:
+        assert v472.migrate_conn(conn) is True
+        assert v472.rollback_conn(conn) is True
+
         count = conn.execute(
             'SELECT COUNT(*) FROM permissions WHERE resource_type = ?',
             (v472.SCOPE_BO,)).fetchone()[0]
@@ -235,7 +238,12 @@ def test_tenant_isolation(ds):
         service.grant(102, 10, '跨租户', expires, tenant_id=1)
     assert exc.value.code == 'user_not_found'
 
-    row = service.grant(102, 10, '租户2例外', expires, tenant_id=2)
+    # 组织 12 归属租户 2，租户 1 的用户不可引用
+    with pytest.raises(SecurityMemberExceptionError) as org_exc:
+        service.grant(101, 12, '跨租户组织', expires, tenant_id=1)
+    assert org_exc.value.code == 'org_not_found'
+
+    row = service.grant(102, 12, '租户2例外', expires, tenant_id=2)
     assert service.list_active(102, as_of=datetime.now(), tenant_id=1) == []
     assert len(service.list_active(102, as_of=datetime.now(), tenant_id=2)) == 1
     assert service.revoke(row['id'], tenant_id=1) is False

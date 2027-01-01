@@ -2,8 +2,6 @@
 """P9 元数据驱动报表页（report 段 + 菜单）后端配置测试。"""
 
 import os
-import sqlite3
-import tempfile
 
 import pytest
 import yaml
@@ -103,33 +101,33 @@ class TestReportApi:
         assert data['report']['table']['page_size'] == 20
 
 
+def _new_menu_conn(tmp_path):
+    from meta.tests import test_db_support as _tds
+
+    conn = _tds.new_compat_conn('menus.db', tmp_path=tmp_path)
+    conn.execute(
+        'CREATE TABLE menus (menu_code TEXT PRIMARY KEY, menu_name TEXT, '
+        'menu_path TEXT, page_type TEXT, object_types TEXT, '
+        'primary_object_type TEXT, bo_bindings TEXT, '
+        'required_permissions TEXT, parent_menu TEXT, icon TEXT, '
+        'color TEXT, description TEXT, sort_order INTEGER, '
+        'is_active INTEGER, show_in_sidebar INTEGER, auto_generated INTEGER)')
+    conn.execute(
+        'CREATE TABLE menu_permissions (menu_code TEXT PRIMARY KEY, '
+        'menu_name TEXT, menu_path TEXT, required_permissions TEXT, '
+        'required_any_permission TEXT, parent_menu TEXT, icon TEXT, '
+        'sort_order INTEGER, is_active INTEGER, data_permission_hint TEXT)')
+    conn.commit()
+    return conn
+
+
 class TestReportMenuMigration:
-    def _make_db(self, path):
-        conn = sqlite3.connect(path)
-        conn.execute(
-            'CREATE TABLE menus (menu_code TEXT PRIMARY KEY, menu_name TEXT, '
-            'menu_path TEXT, page_type TEXT, object_types TEXT, '
-            'primary_object_type TEXT, bo_bindings TEXT, '
-            'required_permissions TEXT, parent_menu TEXT, icon TEXT, '
-            'color TEXT, description TEXT, sort_order INTEGER, '
-            'is_active INTEGER, show_in_sidebar INTEGER, auto_generated INTEGER)')
-        conn.execute(
-            'CREATE TABLE menu_permissions (menu_code TEXT PRIMARY KEY, '
-            'menu_name TEXT, menu_path TEXT, required_permissions TEXT, '
-            'required_any_permission TEXT, parent_menu TEXT, icon TEXT, '
-            'sort_order INTEGER, is_active INTEGER, data_permission_hint TEXT)')
-        conn.commit()
-        conn.close()
+    def test_migrate_idempotent(self, tmp_path):
+        conn = _new_menu_conn(tmp_path)
+        try:
+            assert v225.migrate_conn(conn) is True
+            assert v225.migrate_conn(conn) is True
 
-    def test_migrate_idempotent(self):
-        with tempfile.TemporaryDirectory() as tmp:
-            db_path = os.path.join(tmp, 'menus.db')
-            self._make_db(db_path)
-
-            assert v225.migrate(db_path) is True
-            assert v225.migrate(db_path) is True
-
-            conn = sqlite3.connect(db_path)
             rows = conn.execute(
                 'SELECT page_type, primary_object_type, required_permissions '
                 'FROM menus WHERE menu_code=?', ('inventory-aging-report',)
@@ -142,8 +140,9 @@ class TestReportMenuMigration:
                 'SELECT COUNT(*) FROM menu_permissions WHERE menu_code=?',
                 ('inventory-aging-report',)).fetchone()[0]
             assert perms == 1
+            assert v225.verify_conn(conn) is True
+        finally:
             conn.close()
-            assert v225.verify(db_path) is True
 
     def test_menu_whitelisted_in_init_script(self):
         """init_menu_permissions 步骤 7.6 会物理删除未声明的 auto_generated=0
@@ -179,40 +178,21 @@ class TestRebateReportConfig:
 
 
 class TestRebateReportMenuMigration:
-    def _make_db(self, path):
-        conn = sqlite3.connect(path)
-        conn.execute(
-            'CREATE TABLE menus (menu_code TEXT PRIMARY KEY, menu_name TEXT, '
-            'menu_path TEXT, page_type TEXT, object_types TEXT, '
-            'primary_object_type TEXT, bo_bindings TEXT, '
-            'required_permissions TEXT, parent_menu TEXT, icon TEXT, '
-            'color TEXT, description TEXT, sort_order INTEGER, '
-            'is_active INTEGER, show_in_sidebar INTEGER, auto_generated INTEGER)')
-        conn.execute(
-            'CREATE TABLE menu_permissions (menu_code TEXT PRIMARY KEY, '
-            'menu_name TEXT, menu_path TEXT, required_permissions TEXT, '
-            'required_any_permission TEXT, parent_menu TEXT, icon TEXT, '
-            'sort_order INTEGER, is_active INTEGER, data_permission_hint TEXT)')
-        conn.commit()
-        conn.close()
+    def test_migrate_idempotent_and_verify(self, tmp_path):
+        conn = _new_menu_conn(tmp_path)
+        try:
+            assert v433.migrate_conn(conn) is True
+            assert v433.migrate_conn(conn) is True
+            assert v433.verify_conn(conn) is True
 
-    def test_migrate_idempotent_and_verify(self):
-        with tempfile.TemporaryDirectory() as tmp:
-            db_path = os.path.join(tmp, 'menus.db')
-            self._make_db(db_path)
-
-            assert v433.migrate(db_path) is True
-            assert v433.migrate(db_path) is True
-            assert v433.verify(db_path) is True
-
-            conn = sqlite3.connect(db_path)
             rows = conn.execute(
                 "SELECT menu_code, page_type, primary_object_type, parent_menu, "
                 "show_in_sidebar FROM menus ORDER BY sort_order").fetchall()
-            conn.close()
             assert [row[0] for row in rows] == [
                 'rebate-volume-report', 'rebate-accrual-report',
                 'rebate-settlement-report']
             assert all(row[1] == 'report' and row[3] == 'rebate' and row[4] == 1
                        for row in rows)
+        finally:
+            conn.close()
 

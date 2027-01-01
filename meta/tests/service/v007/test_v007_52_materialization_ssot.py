@@ -11,7 +11,6 @@
 7. virtual_sort 从 SSOT 判断物化列
 """
 import os
-import sqlite3
 import sys
 from pathlib import Path
 
@@ -129,10 +128,10 @@ class TestV00752MaterializationSSOT:
     def test_get_updated_at_materialized(self, tmp_path):
         """场景 7a：get_updated_at - 物化列路径"""
         from meta.core.materialization_registry import get_updated_at
+        from meta.tests import test_db_support as _tds
 
         # 创建临时 DB
-        db = str(tmp_path / "test.db")
-        conn = sqlite3.connect(db)
+        conn = _tds.new_compat_conn('test.db', tmp_path=tmp_path)
         conn.execute("""
             CREATE TABLE enum_types (
                 id INTEGER PRIMARY KEY, name TEXT, updated_at TEXT
@@ -145,16 +144,18 @@ class TestV00752MaterializationSSOT:
             def execute(self, sql, params):
                 return conn.execute(sql, params)
 
-        result = get_updated_at(MockDS(), "enum_types", 1, object_type="enum_type")
-        assert result == "2026-07-14T12:00:00"
-        conn.close()
+        try:
+            result = get_updated_at(MockDS(), "enum_types", 1, object_type="enum_type")
+            assert result == "2026-07-14T12:00:00"
+        finally:
+            conn.close()
 
     def test_get_updated_at_materialized_null(self, tmp_path):
         """场景 7b：物化列路径返回 NULL（无数据）"""
         from meta.core.materialization_registry import get_updated_at
+        from meta.tests import test_db_support as _tds
 
-        db = str(tmp_path / "test.db")
-        conn = sqlite3.connect(db)
+        conn = _tds.new_compat_conn('test.db', tmp_path=tmp_path)
         conn.execute("""
             CREATE TABLE enum_types (
                 id INTEGER PRIMARY KEY, name TEXT, updated_at TEXT
@@ -166,16 +167,18 @@ class TestV00752MaterializationSSOT:
             def execute(self, sql, params):
                 return conn.execute(sql, params)
 
-        result = get_updated_at(MockDS(), "enum_types", 999, fallback="FALLBACK_VAL")
-        assert result == "FALLBACK_VAL"
-        conn.close()
+        try:
+            result = get_updated_at(MockDS(), "enum_types", 999, fallback="FALLBACK_VAL")
+            assert result == "FALLBACK_VAL"
+        finally:
+            conn.close()
 
     def test_get_updated_at_audit_derived(self, tmp_path):
         """场景 7c：audit_derived 路径（products）"""
         from meta.core.materialization_registry import get_updated_at
+        from meta.tests import test_db_support as _tds
 
-        db = str(tmp_path / "test.db")
-        conn = sqlite3.connect(db)
+        conn = _tds.new_compat_conn('test.db', tmp_path=tmp_path)
         conn.execute("""
             CREATE TABLE v_audit_all AS
             SELECT 'product' AS object_type, '1' AS object_id, 'UPDATE' AS action, '2026-07-14T10:00:00' AS created_at
@@ -186,9 +189,11 @@ class TestV00752MaterializationSSOT:
             def execute(self, sql, params):
                 return conn.execute(sql, params)
 
-        result = get_updated_at(MockDS(), "products", 1, object_type="product")
-        assert result == "2026-07-14T10:00:00"
-        conn.close()
+        try:
+            result = get_updated_at(MockDS(), "products", 1, object_type="product")
+            assert result == "2026-07-14T10:00:00"
+        finally:
+            conn.close()
 
     def test_get_updated_at_none_strategy(self):
         """场景 7d：none 策略（中间表）→ 直接返回 fallback
@@ -327,22 +332,4 @@ audit_materialization:
         # 所有线程应返回同一个实例
         assert all(r is results[0] for r in results), "单例不一致"
 
-# --- P2 PG 兼容（批 69）: 会话级种子克隆 PG 数据源 + 默认租户上下文 ---
-import pytest as _p2_pytest
-
-
-@_p2_pytest.fixture(scope='session', autouse=True)
-def _p2_bind_pg_seed_session(request, tmp_path_factory):
-    from meta.core import db_backends as _p2_db
-    if _p2_db.resolve_test_backend() != _p2_db.BACKEND_PG:
-        yield
-        return
-    from meta.tests import test_db_support as _p2_tds
-    seed = request.getfixturevalue('platform_migrated_seed')
-    _p2_tds.bind_session_env(seed, tmp_path_factory.mktemp('seed'))
-    from meta.core.tenant_context import tenant_scope
-    try:
-        with tenant_scope(1):
-            yield
-    finally:
-        _p2_tds.release_session_env()
+# --- P2 PG 兼容（批 195）: 仅注册表 + 兼容连接，无需会话级种子克隆 ---

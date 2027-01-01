@@ -237,21 +237,20 @@ _ORPHAN_MENU_CODES = (
 
 
 def _table_exists(conn: sqlite3.Connection, name: str) -> bool:
-    return conn.execute(
-        "SELECT name FROM sqlite_master WHERE type='table' AND name=?", (name,)
-    ).fetchone() is not None
+    from meta.migrations import _migration_schema as _ms
+    return _ms.has_table(conn, name)
 
 
 def _columns(conn: sqlite3.Connection, table: str) -> set:
     if not _table_exists(conn, table):
         return set()
-    return {row[1] for row in conn.execute(f'PRAGMA table_info({table})').fetchall()}
+    from meta.migrations import _migration_schema as _ms
+    return set(_ms.table_columns(conn, table))
 
 
 def _index_exists(conn: sqlite3.Connection, name: str) -> bool:
-    return conn.execute(
-        "SELECT name FROM sqlite_master WHERE type='index' AND name=?", (name,)
-    ).fetchone() is not None
+    from meta.migrations import _migration_schema as _ms
+    return name in set(_ms.all_index_names(conn))
 
 
 def _do_tables(conn: sqlite3.Connection) -> None:
@@ -528,14 +527,9 @@ def _do_cleanup_auto_menu(conn: sqlite3.Connection) -> None:
                 print(f'  - [DROP] menu_permissions: {code}')
 
 
-def migrate(db_path: Path, skip_backup: bool = False) -> bool:
-    """注意签名：migration_runner 以 `migrate(db_path, skip_backup=True)` 调用。"""
-    if not db_path.exists():
-        print(f'[v190] DB 不存在: {db_path}')
-        return False
-    conn = sqlite3.connect(str(db_path), timeout=10)
+def migrate_conn(conn, skip_backup: bool = False) -> bool:
+    print('[v190] 开始: 调拨单对象模型（M4 内部供应）')
     try:
-        print('[v190] 开始: 调拨单对象模型（M4 内部供应）')
         _do_tables(conn)
         _do_indexes(conn)
         type_ids = _do_types(conn)
@@ -552,8 +546,174 @@ def migrate(db_path: Path, skip_backup: bool = False) -> bool:
         conn.rollback()
         print(f'[v190] 失败: {e}')
         raise
+
+
+def migrate(db_path: Path, skip_backup: bool = False) -> bool:
+    """注意签名：migration_runner 以 `migrate(db_path, skip_backup=True)` 调用。"""
+    if not db_path.exists():
+        print(f'[v190] DB 不存在: {db_path}')
+        return False
+    conn = sqlite3.connect(str(db_path), timeout=10)
+    try:
+        return migrate_conn(conn, skip_backup=skip_backup)
     finally:
         conn.close()
+
+
+def verify_conn(conn) -> bool:
+    ok = True
+    required_cols = {
+        TO_TABLE: ('transfer_order_no', 'document_type_id', 'transfer_date',
+                   'status', 'fulfillment_status', 'from_org_id', 'to_org_id',
+                   'legal_entity_id', 'from_location_id', 'to_location_id',
+                   'project_id', 'actual_ship_date', 'carrier_name',
+                   'waybill_no', 'remark'),
+        TOL_TABLE: ('transfer_order_id', 'line_no', 'line_type_id', 'item_id',
+                    'uom_id', 'qty', 'qty_shipped', 'qty_received', 'status',
+                    'fulfillment_status', 'remark'),
+    }
+    for table, cols in required_cols.items():
+        if not _table_exists(conn, table):
+            print(f'[v190 verify] FAIL: 缺表 {table}')
+            ok = False
+            continue
+        have = _columns(conn, table)
+        for col in cols:
+            if col not in have:
+                print(f'[v190 verify] FAIL: 缺列 {table}.{col}')
+                ok = False
+
+    for name, _table, _sql in INDEXES:
+        if not _index_exists(conn, name):
+            print(f'[v190 verify] FAIL: 缺索引 {name}')
+            ok = False
+
+    if _table_exists(conn, 'type_definitions'):
+        header_id = _type_id(conn, HEADER_TYPE[0], 'header')
+        if not header_id:
+            print(f'[v190 verify] FAIL: 缺头类型 {HEADER_TYPE[0]}')
+            ok = False
+        else:
+            row = conn.execute(
+                'SELECT number_sequence_id, default_type_id, document_category, '
+                'status FROM type_definitions WHERE id=?', (header_id,)).fetchone()
+            if not row[0]:
+                print('[v190 verify] FAIL: 头类型未绑定编号序列')
+                ok = False
+            if not row[1]:
+                print('[v190 verify] FAIL: 头类型未绑定默认行类型')
+                ok = False
+            if (row[2] or '') != HEADER_TYPE[2]:
+                print('[v190 verify] FAIL: 头类型 document_category 不符')
+                ok = False
+            if (row[3] or '') != 'active':
+                print('[v190 verify] FAIL: 头类型未启用')
+                ok = False
+
+        line_code = LINE_TYPE[0]
+        line_id = _type_id(conn, line_code, 'line')
+        if not line_id:
+            print(f'[v190 verify] FAIL: 缺行类型 {line_code}')
+            ok = False
+        else:
+            row = conn.execute(
+                'SELECT line_category, delivery_relevant, status '
+                'FROM type_definitions WHERE id=?', (line_id,)).fetchone()
+            if (row[0] or '') != LINE_TYPE[2]:
+                print(f'[v190 verify] FAIL: 行类型 {line_code} line_category 不符')
+                ok = False
+            if int(row[1] or 0) != LINE_TYPE[3]:
+                print(
+                    f'[v190 verify] FAIL: 行类型 {line_code} delivery_relevant 不符')
+                ok = False
+            if (row[2] or '') != 'active':
+                print(f'[v190 verify] FAIL: 行类型 {line_code} 未启用')
+                ok = False
+
+    if _table_exists(conn, 'number_sequences'):
+        row = conn.execute(
+            'SELECT pattern, date_field, on_exhaust, status '
+            'FROM number_sequences WHERE code=?', (NUMBER_SEQUENCE[0],)
+        ).fetchone()
+        if not row:
+            print(f'[v190 verify] FAIL: 缺编号序列 {NUMBER_SEQUENCE[0]}')
+            ok = False
+        else:
+            if (row[0] or '') != NUMBER_SEQUENCE[2]:
+                print('[v190 verify] FAIL: 编号序列 pattern 不符')
+                ok = False
+            if (row[1] or '') != NUMBER_SEQUENCE[3]:
+                print('[v190 verify] FAIL: 编号序列 date_field 不符')
+                ok = False
+            if (row[2] or '') != NUMBER_SEQUENCE[5]:
+                print('[v190 verify] FAIL: 编号序列 on_exhaust 不符')
+                ok = False
+            if (row[3] or '') != 'active':
+                print('[v190 verify] FAIL: 编号序列未启用')
+                ok = False
+
+    if _table_exists(conn, 'permissions'):
+        for code, _name, _rtype, _action in PERMISSIONS:
+            if not conn.execute(
+                'SELECT 1 FROM permissions WHERE code=?', (code,)
+            ).fetchone():
+                print(f'[v190 verify] FAIL: 缺权限 {code}')
+                ok = False
+
+    if _table_exists(conn, 'menus'):
+        root = conn.execute(
+            'SELECT is_active FROM menus WHERE menu_code=?', (ROOT_MENU_CODE,)
+        ).fetchone()
+        if not root or root[0] != 1:
+            print(f'[v190 verify] FAIL: 顶层菜单 {ROOT_MENU_CODE} 缺失或未启用')
+            ok = False
+        for menu in MENUS:
+            row = conn.execute(
+                'SELECT is_active, parent_menu, primary_object_type, page_type, '
+                'sort_order, bo_bindings FROM menus WHERE menu_code=?',
+                (menu['menu_code'],)
+            ).fetchone()
+            if not row:
+                print(f"[v190 verify] FAIL: 缺菜单 {menu['menu_code']}")
+                ok = False
+                continue
+            if row[0] != 1:
+                print(f"[v190 verify] FAIL: 菜单 {menu['menu_code']} 未启用")
+                ok = False
+            if (row[1] or '') != menu['parent_menu']:
+                print(f"[v190 verify] FAIL: 菜单 {menu['menu_code']} 父菜单不符")
+                ok = False
+            if (row[2] or '') != menu['primary_object_type']:
+                print(f"[v190 verify] FAIL: 菜单 {menu['menu_code']} primary_object_type")
+                ok = False
+            if (row[3] or '') != menu['page_type']:
+                print(f"[v190 verify] FAIL: 菜单 {menu['menu_code']} page_type")
+                ok = False
+            if int(row[4] or 0) != menu['sort_order']:
+                print(f"[v190 verify] FAIL: 菜单 {menu['menu_code']} sort_order")
+                ok = False
+            try:
+                bindings = json.loads(row[5] or '[]')
+            except (TypeError, ValueError):
+                bindings = []
+            actions = set()
+            for binding in bindings:
+                if binding.get('bo_id') == 'transfer_order':
+                    actions = set(binding.get('include_actions') or [])
+            if set(ACTIONS) - actions:
+                print(f"[v190 verify] FAIL: 菜单 {menu['menu_code']} bo_bindings 缺 CRUD")
+                ok = False
+        if _table_exists(conn, 'menu_permissions'):
+            for menu in MENUS:
+                if not conn.execute(
+                    'SELECT 1 FROM menu_permissions WHERE menu_code=?',
+                    (menu['menu_code'],)
+                ).fetchone():
+                    print(f"[v190 verify] FAIL: 缺 menu_permissions {menu['menu_code']}")
+                    ok = False
+
+    print('[v190 verify] %s' % ('PASS' if ok else 'FAIL'))
+    return ok
 
 
 def verify(db_path: Path) -> bool:
@@ -562,168 +722,12 @@ def verify(db_path: Path) -> bool:
         return False
     conn = sqlite3.connect(str(db_path), timeout=10)
     try:
-        ok = True
-        required_cols = {
-            TO_TABLE: ('transfer_order_no', 'document_type_id', 'transfer_date',
-                       'status', 'fulfillment_status', 'from_org_id', 'to_org_id',
-                       'legal_entity_id', 'from_location_id', 'to_location_id',
-                       'project_id', 'actual_ship_date', 'carrier_name',
-                       'waybill_no', 'remark'),
-            TOL_TABLE: ('transfer_order_id', 'line_no', 'line_type_id', 'item_id',
-                        'uom_id', 'qty', 'qty_shipped', 'qty_received', 'status',
-                        'fulfillment_status', 'remark'),
-        }
-        for table, cols in required_cols.items():
-            if not _table_exists(conn, table):
-                print(f'[v190 verify] FAIL: 缺表 {table}')
-                ok = False
-                continue
-            have = _columns(conn, table)
-            for col in cols:
-                if col not in have:
-                    print(f'[v190 verify] FAIL: 缺列 {table}.{col}')
-                    ok = False
-
-        for name, _table, _sql in INDEXES:
-            if not _index_exists(conn, name):
-                print(f'[v190 verify] FAIL: 缺索引 {name}')
-                ok = False
-
-        if _table_exists(conn, 'type_definitions'):
-            header_id = _type_id(conn, HEADER_TYPE[0], 'header')
-            if not header_id:
-                print(f'[v190 verify] FAIL: 缺头类型 {HEADER_TYPE[0]}')
-                ok = False
-            else:
-                row = conn.execute(
-                    'SELECT number_sequence_id, default_type_id, document_category, '
-                    'status FROM type_definitions WHERE id=?', (header_id,)).fetchone()
-                if not row[0]:
-                    print('[v190 verify] FAIL: 头类型未绑定编号序列')
-                    ok = False
-                if not row[1]:
-                    print('[v190 verify] FAIL: 头类型未绑定默认行类型')
-                    ok = False
-                if (row[2] or '') != HEADER_TYPE[2]:
-                    print('[v190 verify] FAIL: 头类型 document_category 不符')
-                    ok = False
-                if (row[3] or '') != 'active':
-                    print('[v190 verify] FAIL: 头类型未启用')
-                    ok = False
-
-            line_code = LINE_TYPE[0]
-            line_id = _type_id(conn, line_code, 'line')
-            if not line_id:
-                print(f'[v190 verify] FAIL: 缺行类型 {line_code}')
-                ok = False
-            else:
-                row = conn.execute(
-                    'SELECT line_category, delivery_relevant, status '
-                    'FROM type_definitions WHERE id=?', (line_id,)).fetchone()
-                if (row[0] or '') != LINE_TYPE[2]:
-                    print(f'[v190 verify] FAIL: 行类型 {line_code} line_category 不符')
-                    ok = False
-                if int(row[1] or 0) != LINE_TYPE[3]:
-                    print(
-                        f'[v190 verify] FAIL: 行类型 {line_code} delivery_relevant 不符')
-                    ok = False
-                if (row[2] or '') != 'active':
-                    print(f'[v190 verify] FAIL: 行类型 {line_code} 未启用')
-                    ok = False
-
-        if _table_exists(conn, 'number_sequences'):
-            row = conn.execute(
-                'SELECT pattern, date_field, on_exhaust, status '
-                'FROM number_sequences WHERE code=?', (NUMBER_SEQUENCE[0],)
-            ).fetchone()
-            if not row:
-                print(f'[v190 verify] FAIL: 缺编号序列 {NUMBER_SEQUENCE[0]}')
-                ok = False
-            else:
-                if (row[0] or '') != NUMBER_SEQUENCE[2]:
-                    print('[v190 verify] FAIL: 编号序列 pattern 不符')
-                    ok = False
-                if (row[1] or '') != NUMBER_SEQUENCE[3]:
-                    print('[v190 verify] FAIL: 编号序列 date_field 不符')
-                    ok = False
-                if (row[2] or '') != NUMBER_SEQUENCE[5]:
-                    print('[v190 verify] FAIL: 编号序列 on_exhaust 不符')
-                    ok = False
-                if (row[3] or '') != 'active':
-                    print('[v190 verify] FAIL: 编号序列未启用')
-                    ok = False
-
-        if _table_exists(conn, 'permissions'):
-            for code, _name, _rtype, _action in PERMISSIONS:
-                if not conn.execute(
-                    'SELECT 1 FROM permissions WHERE code=?', (code,)
-                ).fetchone():
-                    print(f'[v190 verify] FAIL: 缺权限 {code}')
-                    ok = False
-
-        if _table_exists(conn, 'menus'):
-            root = conn.execute(
-                'SELECT is_active FROM menus WHERE menu_code=?', (ROOT_MENU_CODE,)
-            ).fetchone()
-            if not root or root[0] != 1:
-                print(f'[v190 verify] FAIL: 顶层菜单 {ROOT_MENU_CODE} 缺失或未启用')
-                ok = False
-            for menu in MENUS:
-                row = conn.execute(
-                    'SELECT is_active, parent_menu, primary_object_type, page_type, '
-                    'sort_order, bo_bindings FROM menus WHERE menu_code=?',
-                    (menu['menu_code'],)
-                ).fetchone()
-                if not row:
-                    print(f"[v190 verify] FAIL: 缺菜单 {menu['menu_code']}")
-                    ok = False
-                    continue
-                if row[0] != 1:
-                    print(f"[v190 verify] FAIL: 菜单 {menu['menu_code']} 未启用")
-                    ok = False
-                if (row[1] or '') != menu['parent_menu']:
-                    print(f"[v190 verify] FAIL: 菜单 {menu['menu_code']} 父菜单不符")
-                    ok = False
-                if (row[2] or '') != menu['primary_object_type']:
-                    print(f"[v190 verify] FAIL: 菜单 {menu['menu_code']} primary_object_type")
-                    ok = False
-                if (row[3] or '') != menu['page_type']:
-                    print(f"[v190 verify] FAIL: 菜单 {menu['menu_code']} page_type")
-                    ok = False
-                if int(row[4] or 0) != menu['sort_order']:
-                    print(f"[v190 verify] FAIL: 菜单 {menu['menu_code']} sort_order")
-                    ok = False
-                try:
-                    bindings = json.loads(row[5] or '[]')
-                except (TypeError, ValueError):
-                    bindings = []
-                actions = set()
-                for binding in bindings:
-                    if binding.get('bo_id') == 'transfer_order':
-                        actions = set(binding.get('include_actions') or [])
-                if set(ACTIONS) - actions:
-                    print(f"[v190 verify] FAIL: 菜单 {menu['menu_code']} bo_bindings 缺 CRUD")
-                    ok = False
-            if _table_exists(conn, 'menu_permissions'):
-                for menu in MENUS:
-                    if not conn.execute(
-                        'SELECT 1 FROM menu_permissions WHERE menu_code=?',
-                        (menu['menu_code'],)
-                    ).fetchone():
-                        print(f"[v190 verify] FAIL: 缺 menu_permissions {menu['menu_code']}")
-                        ok = False
-
-        print('[v190 verify] %s' % ('PASS' if ok else 'FAIL'))
-        return ok
+        return verify_conn(conn)
     finally:
         conn.close()
 
 
-def rollback(db_path: Path) -> bool:
-    if not db_path.exists():
-        print(f'[v190 rollback] DB 不存在: {db_path}')
-        return False
-    conn = sqlite3.connect(str(db_path), timeout=10)
+def rollback_conn(conn) -> bool:
     try:
         for menu in MENUS:
             if _table_exists(conn, 'menu_permissions'):
@@ -763,6 +767,15 @@ def rollback(db_path: Path) -> bool:
         conn.rollback()
         print(f'[v190 rollback] 失败: {e}')
         return False
+
+
+def rollback(db_path: Path) -> bool:
+    if not db_path.exists():
+        print(f'[v190 rollback] DB 不存在: {db_path}')
+        return False
+    conn = sqlite3.connect(str(db_path), timeout=10)
+    try:
+        return rollback_conn(conn)
     finally:
         conn.close()
 

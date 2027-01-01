@@ -52,9 +52,8 @@ MENU = {
 
 
 def _table_exists(conn, name):
-    return bool(conn.execute(
-        "SELECT 1 FROM sqlite_master WHERE type='table' AND name=?",
-        (name,)).fetchone())
+    from meta.migrations import _migration_schema as _ms
+    return _ms.has_table(conn, name)
 
 
 def _insert_menu(conn):
@@ -110,12 +109,8 @@ def _do_upgrade(conn):
     return True
 
 
-def migrate(db_path, skip_backup=False):
+def migrate_conn(conn, skip_backup=False):
     print('[v225] 库存库龄报表菜单')
-    if not os.path.exists(db_path):
-        print('  - [SKIP] 库不存在: %s' % db_path)
-        return False
-    conn = sqlite3.connect(db_path)
     try:
         _do_upgrade(conn)
         conn.commit()
@@ -123,8 +118,32 @@ def migrate(db_path, skip_backup=False):
     except Exception:
         conn.rollback()
         raise
+
+
+def migrate(db_path, skip_backup=False):
+    if not os.path.exists(db_path):
+        print('[v225] 库不存在: %s' % db_path)
+        return False
+    conn = sqlite3.connect(db_path)
+    try:
+        return migrate_conn(conn, skip_backup=skip_backup)
     finally:
         conn.close()
+
+
+def verify_conn(conn):
+    row = conn.execute(
+        'SELECT page_type, primary_object_type FROM menus '
+        'WHERE menu_code=?', (MENU['menu_code'],)).fetchone()
+    if not row:
+        print('  - [FAIL] 菜单缺失')
+        return False
+    if row[0] != 'report' or row[1] != 'inventory_balance':
+        print('  - [FAIL] 菜单属性不符: %s' % (row,))
+        return False
+    print('  - [OK] menu=%s page_type=%s primary=%s'
+          % (MENU['menu_code'], row[0], row[1]))
+    return True
 
 
 def verify(db_path):
@@ -133,17 +152,6 @@ def verify(db_path):
         return False
     conn = sqlite3.connect(db_path)
     try:
-        row = conn.execute(
-            'SELECT page_type, primary_object_type FROM menus '
-            'WHERE menu_code=?', (MENU['menu_code'],)).fetchone()
-        if not row:
-            print('  - [FAIL] 菜单缺失')
-            return False
-        if row[0] != 'report' or row[1] != 'inventory_balance':
-            print('  - [FAIL] 菜单属性不符: %s' % (row,))
-            return False
-        print('  - [OK] menu=%s page_type=%s primary=%s'
-              % (MENU['menu_code'], row[0], row[1]))
-        return True
+        return verify_conn(conn)
     finally:
         conn.close()

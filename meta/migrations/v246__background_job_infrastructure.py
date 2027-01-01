@@ -138,15 +138,13 @@ JOB_SEEDS = (
 
 
 def _table_exists(conn: sqlite3.Connection, name: str) -> bool:
-    return conn.execute(
-        "SELECT 1 FROM sqlite_master WHERE type='table' AND name=?",
-        [name]).fetchone() is not None
+    from meta.migrations import _migration_schema as _ms
+    return _ms.has_table(conn, name)
 
 
 def _index_exists(conn: sqlite3.Connection, name: str) -> bool:
-    return conn.execute(
-        "SELECT 1 FROM sqlite_master WHERE type='index' AND name=?",
-        [name]).fetchone() is not None
+    from meta.migrations import _migration_schema as _ms
+    return name in set(_ms.all_index_names(conn))
 
 
 def _do_tables(conn: sqlite3.Connection) -> None:
@@ -209,16 +207,9 @@ def _do_triggers(conn: sqlite3.Connection) -> None:
         print('  - [NEW] 触发器 %s (enabled=0)' % code)
 
 
-def migrate(db_path, skip_backup=True) -> bool:
-    """migration_runner 以 `migrate(db_path, skip_backup=True)` 调用。"""
-    path = Path(db_path)
-    if not path.exists():
-        print('[v246] SKIP: database not found: %s' % path)
-        return False
-
-    conn = sqlite3.connect(str(path), timeout=10)
+def migrate_conn(conn) -> bool:
+    print('[v246] 开始: 后台任务基础设施')
     try:
-        print('[v246] 开始: 后台任务基础设施')
         _do_tables(conn)
         _do_indexes(conn)
         _do_job_definitions(conn)
@@ -229,12 +220,43 @@ def migrate(db_path, skip_backup=True) -> bool:
     except Exception:
         conn.rollback()
         raise
+
+
+def migrate(db_path, skip_backup=True) -> bool:
+    """migration_runner 以 `migrate(db_path, skip_backup=True)` 调用。"""
+    path = Path(db_path)
+    if not path.exists():
+        print('[v246] SKIP: database not found: %s' % path)
+        return False
+
+    conn = sqlite3.connect(str(path), timeout=10)
+    try:
+        return migrate_conn(conn)
     finally:
         conn.close()
 
 
 #: 部分历史迁移以 `upgrade()` 命名；保留别名便于手工调用。
 upgrade = migrate
+
+
+def verify_conn(conn) -> bool:
+    ok = True
+    for table, _sql in TABLES:
+        if not _table_exists(conn, table):
+            print('[v246 verify] FAIL: 缺表 %s' % table)
+            ok = False
+    for name, _sql in INDEXES:
+        if not _index_exists(conn, name):
+            print('[v246 verify] FAIL: 缺索引 %s' % name)
+            ok = False
+    count = conn.execute(
+        'SELECT COUNT(*) FROM %s' % JOB_TABLE).fetchone()[0]
+    if count < len(JOB_SEEDS):
+        print('[v246 verify] FAIL: 作业定义仅 %d 条（期望 >= %d）'
+              % (count, len(JOB_SEEDS)))
+        ok = False
+    return ok
 
 
 def verify(db_path) -> bool:
@@ -244,21 +266,6 @@ def verify(db_path) -> bool:
         return False
     conn = sqlite3.connect(str(path), timeout=10)
     try:
-        ok = True
-        for table, _sql in TABLES:
-            if not _table_exists(conn, table):
-                print('[v246 verify] FAIL: 缺表 %s' % table)
-                ok = False
-        for name, _sql in INDEXES:
-            if not _index_exists(conn, name):
-                print('[v246 verify] FAIL: 缺索引 %s' % name)
-                ok = False
-        count = conn.execute(
-            'SELECT COUNT(*) FROM %s' % JOB_TABLE).fetchone()[0]
-        if count < len(JOB_SEEDS):
-            print('[v246 verify] FAIL: 作业定义仅 %d 条（期望 >= %d）'
-                  % (count, len(JOB_SEEDS)))
-            ok = False
-        return ok
+        return verify_conn(conn)
     finally:
         conn.close()

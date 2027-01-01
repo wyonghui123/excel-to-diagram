@@ -40,25 +40,20 @@ PERMISSIONS = (
 
 
 def _table_exists(conn: sqlite3.Connection, name: str) -> bool:
-    return conn.execute(
-        "SELECT name FROM sqlite_master WHERE type='table' AND name=?", (name,)
-    ).fetchone() is not None
+    from meta.migrations import _migration_schema as _ms
+    return _ms.has_table(conn, name)
 
 
 def _columns(conn: sqlite3.Connection, table: str) -> set:
     if not _table_exists(conn, table):
         return set()
-    return {row[1] for row in conn.execute(f'PRAGMA table_info({table})').fetchall()}
+    from meta.migrations import _migration_schema as _ms
+    return set(_ms.table_columns(conn, table))
 
 
-def migrate(db_path: Path, skip_backup: bool = False) -> bool:
-    """注意签名：migration_runner 以 `migrate(db_path, skip_backup=True)` 调用。"""
-    if not db_path.exists():
-        print(f'[v472] DB 不存在: {db_path}')
-        return False
-    conn = sqlite3.connect(str(db_path), timeout=10)
+def migrate_conn(conn, skip_backup: bool = False) -> bool:
+    print('[v472] 开始: 安全成员例外权限码（Q11 M1-2a）')
     try:
-        print('[v472] 开始: 安全成员例外权限码（Q11 M1-2a）')
         if not _table_exists(conn, PERMISSION_TABLE):
             print(f'  - [SKIP] 表 {PERMISSION_TABLE} 不存在')
             conn.commit()
@@ -81,8 +76,33 @@ def migrate(db_path: Path, skip_backup: bool = False) -> bool:
         conn.rollback()
         print(f'[v472] 失败: {e}')
         raise
+
+
+def migrate(db_path: Path, skip_backup: bool = False) -> bool:
+    """注意签名：migration_runner 以 `migrate(db_path, skip_backup=True)` 调用。"""
+    if not db_path.exists():
+        print(f'[v472] DB 不存在: {db_path}')
+        return False
+    conn = sqlite3.connect(str(db_path), timeout=10)
+    try:
+        return migrate_conn(conn, skip_backup=skip_backup)
     finally:
         conn.close()
+
+
+def verify_conn(conn) -> bool:
+    if not _table_exists(conn, PERMISSION_TABLE):
+        print(f'[v472 verify] SKIP: 表 {PERMISSION_TABLE} 不存在')
+        return True
+    missing = [code for code, _n, _r, _a in PERMISSIONS
+               if not conn.execute(
+                   'SELECT 1 FROM permissions WHERE code=?', (code,)
+               ).fetchone()]
+    if missing:
+        print(f'[v472 verify] FAIL: 缺权限 {missing}')
+        return False
+    print('[v472 verify] PASS')
+    return True
 
 
 def verify(db_path: Path) -> bool:
@@ -91,27 +111,12 @@ def verify(db_path: Path) -> bool:
         return False
     conn = sqlite3.connect(str(db_path), timeout=10)
     try:
-        if not _table_exists(conn, PERMISSION_TABLE):
-            print(f'[v472 verify] SKIP: 表 {PERMISSION_TABLE} 不存在')
-            return True
-        missing = [code for code, _n, _r, _a in PERMISSIONS
-                   if not conn.execute(
-                       'SELECT 1 FROM permissions WHERE code=?', (code,)
-                   ).fetchone()]
-        if missing:
-            print(f'[v472 verify] FAIL: 缺权限 {missing}')
-            return False
-        print('[v472 verify] PASS')
-        return True
+        return verify_conn(conn)
     finally:
         conn.close()
 
 
-def rollback(db_path: Path) -> bool:
-    if not db_path.exists():
-        print(f'[v472 rollback] DB 不存在: {db_path}')
-        return False
-    conn = sqlite3.connect(str(db_path), timeout=10)
+def rollback_conn(conn) -> bool:
     try:
         if _table_exists(conn, PERMISSION_SET_PERMISSION_TABLE):
             cols = _columns(conn, PERMISSION_SET_PERMISSION_TABLE)
@@ -140,6 +145,15 @@ def rollback(db_path: Path) -> bool:
         conn.rollback()
         print(f'[v472 rollback] 失败: {e}')
         return False
+
+
+def rollback(db_path: Path) -> bool:
+    if not db_path.exists():
+        print(f'[v472 rollback] DB 不存在: {db_path}')
+        return False
+    conn = sqlite3.connect(str(db_path), timeout=10)
+    try:
+        return rollback_conn(conn)
     finally:
         conn.close()
 

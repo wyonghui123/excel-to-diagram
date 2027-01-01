@@ -220,26 +220,21 @@ PARAM_TARGET_BO = 'inventory_balance'
 
 
 def _table_exists(conn: sqlite3.Connection, name: str) -> bool:
-    return conn.execute(
-        "SELECT name FROM sqlite_master WHERE type='table' AND name=?",
-        (name,),
-    ).fetchone() is not None
+    from meta.migrations import _migration_schema as _ms
+    return _ms.has_table(conn, name)
 
 
 def _columns(conn: sqlite3.Connection, table: str) -> set:
     try:
-        return {row[1] for row in conn.execute(
-            'PRAGMA table_info(%s)' % table).fetchall()}
-    except sqlite3.Error:
+        from meta.migrations import _migration_schema as _ms
+        return set(_ms.table_columns(conn, table))
+    except Exception:
         return set()
 
 
 def _index_exists(conn: sqlite3.Connection, name: str) -> bool:
-    row = conn.execute(
-        "SELECT name FROM sqlite_master WHERE type='index' AND name=?",
-        (name,),
-    ).fetchone()
-    return row is not None
+    from meta.migrations import _migration_schema as _ms
+    return name in set(_ms.all_index_names(conn))
 
 
 def _do_tables(conn: sqlite3.Connection) -> None:
@@ -473,14 +468,9 @@ def _do_org_column(conn: sqlite3.Connection) -> None:
     print('  - [NEW] orgs.default_inventory_location_id')
 
 
-def migrate(db_path: Path, skip_backup: bool = False) -> bool:
-    """注意签名：migration_runner 以 `migrate(db_path, skip_backup=True)` 调用。"""
-    if not db_path.exists():
-        print(f'[v201] DB 不存在: {db_path}')
-        return False
-    conn = sqlite3.connect(str(db_path), timeout=10)
+def migrate_conn(conn, skip_backup: bool = False) -> bool:
+    print('[v201] 开始: 库存模型基础（INV-1）')
     try:
-        print('[v201] 开始: 库存模型基础（INV-1）')
         _do_tables(conn)
         _do_indexes(conn)
         _do_types(conn)
@@ -498,8 +488,118 @@ def migrate(db_path: Path, skip_backup: bool = False) -> bool:
         conn.rollback()
         print(f'[v201] 失败: {e}')
         raise
+
+
+def migrate(db_path: Path, skip_backup: bool = False) -> bool:
+    """注意签名：migration_runner 以 `migrate(db_path, skip_backup=True)` 调用。"""
+    if not db_path.exists():
+        print(f'[v201] DB 不存在: {db_path}')
+        return False
+    conn = sqlite3.connect(str(db_path), timeout=10)
+    try:
+        return migrate_conn(conn, skip_backup=skip_backup)
     finally:
         conn.close()
+
+
+def verify_conn(conn) -> bool:
+    ok = True
+    for table, _sql in TABLES:
+        if not _table_exists(conn, table):
+            print(f'[v201 verify] FAIL: 缺表 {table}')
+            ok = False
+
+    required_cols = {
+        TX_TABLE: {'transaction_no', 'transaction_type_id', 'transaction_date',
+                   'org_id', 'location_id', 'item_id', 'uom_id', 'qty',
+                   'base_qty', 'direction', 'batch_id', 'stock_status',
+                   'source_doc_type', 'source_doc_id', 'source_line_id',
+                   'source_event_key', 'transfer_group_id',
+                   'reversal_of_transaction_id'},
+        BAL_TABLE: {'org_id', 'location_id', 'item_id', 'batch_id',
+                    'stock_status', 'qty_on_hand', 'qty_reserved'},
+    }
+    for table, cols in required_cols.items():
+        if not _table_exists(conn, table):
+            continue
+        missing = cols - _columns(conn, table)
+        if missing:
+            print(f'[v201 verify] FAIL: {table} 缺列 {sorted(missing)}')
+            ok = False
+
+    for name, _table, _sql in INDEXES:
+        if not _index_exists(conn, name):
+            print(f'[v201 verify] FAIL: 缺索引 {name}')
+            ok = False
+
+    if _table_exists(conn, TYPES_TABLE):
+        codes = {
+            row[0] for row in conn.execute(
+                'SELECT code FROM inventory_transaction_types').fetchall()
+        }
+        missing = [t[0] for t in TRANSACTION_TYPES if t[0] not in codes]
+        if missing:
+            print(f'[v201 verify] FAIL: 缺移动类型 {missing}')
+            ok = False
+
+    if _table_exists(conn, 'number_sequences'):
+        row = conn.execute(
+            'SELECT pattern, date_field, on_exhaust, status '
+            'FROM number_sequences WHERE code=?', (NUMBER_SEQUENCE[0],)
+        ).fetchone()
+        if not row:
+            print('[v201 verify] FAIL: 缺编号序列 INV')
+            ok = False
+        else:
+            if (row[0] or '') != NUMBER_SEQUENCE[2]:
+                print('[v201 verify] FAIL: INV pattern 不符')
+                ok = False
+            if (row[1] or '') != NUMBER_SEQUENCE[3]:
+                print('[v201 verify] FAIL: INV date_field 不符')
+                ok = False
+    else:
+        print('[v201 verify] FAIL: 缺 number_sequences 表')
+        ok = False
+
+    if _table_exists(conn, 'permissions'):
+        for code, *_ in PERMISSIONS:
+            if not conn.execute(
+                    'SELECT 1 FROM permissions WHERE code=?', (code,)).fetchone():
+                print(f'[v201 verify] FAIL: 缺权限 {code}')
+                ok = False
+    else:
+        print('[v201 verify] FAIL: 缺 permissions 表')
+        ok = False
+
+    if _table_exists(conn, 'menus'):
+        if not conn.execute(
+                'SELECT 1 FROM menus WHERE menu_code=?',
+                (INVENTORY_MENU_CODE,)).fetchone():
+            print('[v201 verify] FAIL: 缺菜单 inventory-balance-management')
+            ok = False
+    else:
+        print('[v201 verify] FAIL: 缺 menus 表')
+        ok = False
+
+    if _table_exists(conn, 'control_parameter_defs'):
+        for code, *_ in PARAM_DEFS:
+            if not conn.execute(
+                    'SELECT 1 FROM control_parameter_defs WHERE code=?',
+                    (code,)).fetchone():
+                print(f'[v201 verify] FAIL: 缺参数定义 {code}')
+                ok = False
+    else:
+        print('[v201 verify] FAIL: 缺 control_parameter_defs 表')
+        ok = False
+
+    if _table_exists(conn, 'orgs'):
+        if 'default_inventory_location_id' not in _columns(conn, 'orgs'):
+            print('[v201 verify] FAIL: orgs 缺默认库位列')
+            ok = False
+
+    if ok:
+        print('[v201 verify] PASS')
+    return ok
 
 
 def verify(db_path: Path) -> bool:
@@ -508,114 +608,14 @@ def verify(db_path: Path) -> bool:
         return False
     conn = sqlite3.connect(str(db_path), timeout=10)
     try:
-        ok = True
-        for table, _sql in TABLES:
-            if not _table_exists(conn, table):
-                print(f'[v201 verify] FAIL: 缺表 {table}')
-                ok = False
-
-        required_cols = {
-            TX_TABLE: {'transaction_no', 'transaction_type_id', 'transaction_date',
-                       'org_id', 'location_id', 'item_id', 'uom_id', 'qty',
-                       'base_qty', 'direction', 'batch_id', 'stock_status',
-                       'source_doc_type', 'source_doc_id', 'source_line_id',
-                       'source_event_key', 'transfer_group_id',
-                       'reversal_of_transaction_id'},
-            BAL_TABLE: {'org_id', 'location_id', 'item_id', 'batch_id',
-                        'stock_status', 'qty_on_hand', 'qty_reserved'},
-        }
-        for table, cols in required_cols.items():
-            if not _table_exists(conn, table):
-                continue
-            missing = cols - _columns(conn, table)
-            if missing:
-                print(f'[v201 verify] FAIL: {table} 缺列 {sorted(missing)}')
-                ok = False
-
-        for name, _table, _sql in INDEXES:
-            if not _index_exists(conn, name):
-                print(f'[v201 verify] FAIL: 缺索引 {name}')
-                ok = False
-
-        if _table_exists(conn, TYPES_TABLE):
-            codes = {
-                row[0] for row in conn.execute(
-                    'SELECT code FROM inventory_transaction_types').fetchall()
-            }
-            missing = [t[0] for t in TRANSACTION_TYPES if t[0] not in codes]
-            if missing:
-                print(f'[v201 verify] FAIL: 缺移动类型 {missing}')
-                ok = False
-
-        if _table_exists(conn, 'number_sequences'):
-            row = conn.execute(
-                'SELECT pattern, date_field, on_exhaust, status '
-                'FROM number_sequences WHERE code=?', (NUMBER_SEQUENCE[0],)
-            ).fetchone()
-            if not row:
-                print('[v201 verify] FAIL: 缺编号序列 INV')
-                ok = False
-            else:
-                if (row[0] or '') != NUMBER_SEQUENCE[2]:
-                    print('[v201 verify] FAIL: INV pattern 不符')
-                    ok = False
-                if (row[1] or '') != NUMBER_SEQUENCE[3]:
-                    print('[v201 verify] FAIL: INV date_field 不符')
-                    ok = False
-        else:
-            print('[v201 verify] FAIL: 缺 number_sequences 表')
-            ok = False
-
-        if _table_exists(conn, 'permissions'):
-            for code, *_ in PERMISSIONS:
-                if not conn.execute(
-                        'SELECT 1 FROM permissions WHERE code=?', (code,)).fetchone():
-                    print(f'[v201 verify] FAIL: 缺权限 {code}')
-                    ok = False
-        else:
-            print('[v201 verify] FAIL: 缺 permissions 表')
-            ok = False
-
-        if _table_exists(conn, 'menus'):
-            if not conn.execute(
-                    'SELECT 1 FROM menus WHERE menu_code=?',
-                    (INVENTORY_MENU_CODE,)).fetchone():
-                print('[v201 verify] FAIL: 缺菜单 inventory-balance-management')
-                ok = False
-        else:
-            print('[v201 verify] FAIL: 缺 menus 表')
-            ok = False
-
-        if _table_exists(conn, 'control_parameter_defs'):
-            for code, *_ in PARAM_DEFS:
-                if not conn.execute(
-                        'SELECT 1 FROM control_parameter_defs WHERE code=?',
-                        (code,)).fetchone():
-                    print(f'[v201 verify] FAIL: 缺参数定义 {code}')
-                    ok = False
-        else:
-            print('[v201 verify] FAIL: 缺 control_parameter_defs 表')
-            ok = False
-
-        if _table_exists(conn, 'orgs'):
-            if 'default_inventory_location_id' not in _columns(conn, 'orgs'):
-                print('[v201 verify] FAIL: orgs 缺默认库位列')
-                ok = False
-
-        if ok:
-            print('[v201 verify] PASS')
-        return ok
+        return verify_conn(conn)
     finally:
         conn.close()
 
 
-def rollback(db_path: Path) -> bool:
-    if not db_path.exists():
-        print(f'[v201] DB 不存在: {db_path}')
-        return False
-    conn = sqlite3.connect(str(db_path), timeout=10)
+def rollback_conn(conn) -> bool:
+    print('[v201] 回滚: 库存模型基础')
     try:
-        print('[v201] 回滚: 库存模型基础')
         if _table_exists(conn, 'menu_permissions'):
             conn.execute('DELETE FROM menu_permissions WHERE menu_code=?',
                          (INVENTORY_MENU_CODE,))
@@ -673,5 +673,14 @@ def rollback(db_path: Path) -> bool:
         conn.rollback()
         print(f'[v201] 回滚失败: {e}')
         raise
+
+
+def rollback(db_path: Path) -> bool:
+    if not db_path.exists():
+        print(f'[v201] DB 不存在: {db_path}')
+        return False
+    conn = sqlite3.connect(str(db_path), timeout=10)
+    try:
+        return rollback_conn(conn)
     finally:
         conn.close()

@@ -100,9 +100,8 @@ MENUS = (
 
 
 def _table_exists(conn, name):
-    return bool(conn.execute(
-        "SELECT 1 FROM sqlite_master WHERE type='table' AND name=?",
-        (name,)).fetchone())
+    from meta.migrations import _migration_schema as _ms
+    return _ms.has_table(conn, name)
 
 
 def _insert_menu(conn, menu):
@@ -158,12 +157,8 @@ def _do_upgrade(conn):
     return True
 
 
-def migrate(db_path, skip_backup=False):
+def migrate_conn(conn, skip_backup=False):
     print('[v433] 返利三张报表菜单')
-    if not os.path.exists(db_path):
-        print('  - [SKIP] 库不存在: %s' % db_path)
-        return False
-    conn = sqlite3.connect(db_path)
     try:
         _do_upgrade(conn)
         conn.commit()
@@ -171,8 +166,38 @@ def migrate(db_path, skip_backup=False):
     except Exception:
         conn.rollback()
         raise
+
+
+def migrate(db_path, skip_backup=False):
+    if not os.path.exists(db_path):
+        print('[v433] 库不存在: %s' % db_path)
+        return False
+    conn = sqlite3.connect(db_path)
+    try:
+        return migrate_conn(conn, skip_backup=skip_backup)
     finally:
         conn.close()
+
+
+def verify_conn(conn):
+    ok = True
+    for menu in MENUS:
+        row = conn.execute(
+            'SELECT page_type, primary_object_type, parent_menu, show_in_sidebar '
+            'FROM menus WHERE menu_code=?', (menu['menu_code'],)).fetchone()
+        if not row:
+            print('  - [FAIL] 菜单缺失: %s' % menu['menu_code'])
+            ok = False
+            continue
+        if (row[0] != 'report' or row[1] != menu['primary_object_type']
+                or row[2] != PARENT_MENU_CODE or row[3] != 1):
+            print('  - [FAIL] 菜单属性不符: %s -> %s'
+                  % (menu['menu_code'], row))
+            ok = False
+            continue
+        print('  - [OK] menu=%s page_type=%s primary=%s'
+              % (menu['menu_code'], row[0], row[1]))
+    return ok
 
 
 def verify(db_path):
@@ -181,23 +206,6 @@ def verify(db_path):
         return False
     conn = sqlite3.connect(db_path)
     try:
-        ok = True
-        for menu in MENUS:
-            row = conn.execute(
-                'SELECT page_type, primary_object_type, parent_menu, show_in_sidebar '
-                'FROM menus WHERE menu_code=?', (menu['menu_code'],)).fetchone()
-            if not row:
-                print('  - [FAIL] 菜单缺失: %s' % menu['menu_code'])
-                ok = False
-                continue
-            if (row[0] != 'report' or row[1] != menu['primary_object_type']
-                    or row[2] != PARENT_MENU_CODE or row[3] != 1):
-                print('  - [FAIL] 菜单属性不符: %s -> %s'
-                      % (menu['menu_code'], row))
-                ok = False
-                continue
-            print('  - [OK] menu=%s page_type=%s primary=%s'
-                  % (menu['menu_code'], row[0], row[1]))
-        return ok
+        return verify_conn(conn)
     finally:
         conn.close()

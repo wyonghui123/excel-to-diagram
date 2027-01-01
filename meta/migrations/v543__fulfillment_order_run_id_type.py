@@ -32,6 +32,15 @@ LEGACY_TYPE = 'INTEGER'
 
 
 def _column_type(conn, table, column):
+    from meta.migrations import _migration_schema as _ms
+    if _ms._is_pg(conn):
+        for row in conn.execute(
+                'SELECT column_name, data_type FROM information_schema.columns '
+                'WHERE table_name=%s AND table_schema=current_schema()',
+                (table,)):
+            if str(row[0]).lower() == column.lower():
+                return row[1] or ''
+        return ''
     for row in conn.execute('PRAGMA table_info("%s")' % table):
         if row[1] == column:
             return row[2] or ''
@@ -40,12 +49,21 @@ def _column_type(conn, table, column):
 
 def migrate_conn(conn):
     """在 autocommit 连接（isolation_level=None）上重建；事务由 rebuild 自管。"""
+    from meta.migrations import _migration_schema as _ms
     current = _column_type(conn, TABLE, COLUMN)
     if not current:
         print('  - [SKIP] %s.%s 不存在' % (TABLE, COLUMN))
         return True
     if sqlite_type_affinity(current) == sqlite_type_affinity(TARGET_TYPE):
         print('  - [SKIP] %s.%s 已是 %s' % (TABLE, COLUMN, current))
+        return True
+    if _ms._is_pg(conn):
+        conn.execute(
+            'ALTER TABLE %s ALTER COLUMN %s TYPE %s USING CAST(%s AS TEXT)'
+            % (TABLE, COLUMN, TARGET_TYPE, COLUMN))
+        conn.commit()
+        print('  + ALTER %s: %s.%s %s → %s'
+              % (TABLE, TABLE, COLUMN, current, TARGET_TYPE))
         return True
     rebuilt = rebuild_table_with_checks(
         '', TABLE, {}, types={COLUMN: TARGET_TYPE}, conn=conn)
@@ -71,6 +89,18 @@ def migrate(db_path, skip_backup=False):
         conn.close()
 
 
+def verify_conn(conn):
+    current = _column_type(conn, TABLE, COLUMN)
+    if not current:
+        print('[v543 verify] [SKIP] 表 / 列不存在（新库走 v164 建表）')
+        return True
+    if sqlite_type_affinity(current) != sqlite_type_affinity(TARGET_TYPE):
+        print('[v543 verify] FAIL: %s.%s 仍为 %s' % (TABLE, COLUMN, current))
+        return False
+    print('[v543 verify] OK（%s.%s=%s）' % (TABLE, COLUMN, current))
+    return True
+
+
 def verify(db_path):
     path = Path(db_path)
     if not path.exists():
@@ -78,17 +108,24 @@ def verify(db_path):
         return False
     conn = sqlite3.connect(str(path), timeout=60)
     try:
-        current = _column_type(conn, TABLE, COLUMN)
-        if not current:
-            print('[v543 verify] [SKIP] 表 / 列不存在（新库走 v164 建表）')
-            return True
-        if sqlite_type_affinity(current) != sqlite_type_affinity(TARGET_TYPE):
-            print('[v543 verify] FAIL: %s.%s 仍为 %s' % (TABLE, COLUMN, current))
-            return False
-        print('[v543 verify] OK（%s.%s=%s）' % (TABLE, COLUMN, current))
-        return True
+        return verify_conn(conn)
     finally:
         conn.close()
+
+
+def rollback_conn(conn):
+    from meta.migrations import _migration_schema as _ms
+    current = _column_type(conn, TABLE, COLUMN)
+    if not current or sqlite_type_affinity(current) == sqlite_type_affinity(LEGACY_TYPE):
+        return True
+    if _ms._is_pg(conn):
+        conn.execute(
+            'ALTER TABLE %s ALTER COLUMN %s TYPE %s USING %s::integer'
+            % (TABLE, COLUMN, LEGACY_TYPE, COLUMN))
+        conn.commit()
+        return True
+    rebuild_table_with_checks('', TABLE, {}, types={COLUMN: LEGACY_TYPE}, conn=conn)
+    return True
 
 
 def rollback(db_path, skip_backup=False):
@@ -99,11 +136,7 @@ def rollback(db_path, skip_backup=False):
     conn = sqlite3.connect(str(path), timeout=60)
     conn.isolation_level = None
     try:
-        current = _column_type(conn, TABLE, COLUMN)
-        if not current or sqlite_type_affinity(current) == sqlite_type_affinity(LEGACY_TYPE):
-            return True
-        rebuild_table_with_checks('', TABLE, {}, types={COLUMN: LEGACY_TYPE}, conn=conn)
-        return True
+        return rollback_conn(conn)
     finally:
         conn.close()
 

@@ -65,27 +65,17 @@ TEMPLATE_SEEDS = (
 
 
 def _table_exists(conn, name):
-    row = conn.execute(
-        "SELECT 1 FROM sqlite_master WHERE type='table' AND name=?", (name,)
-    ).fetchone()
-    return row is not None
+    from meta.migrations import _migration_schema as _ms
+    return _ms.has_table(conn, name)
 
 
 def _columns(conn, table):
-    return {r[1] for r in conn.execute('PRAGMA table_info(%s)' % table).fetchall()}
+    from meta.migrations import _migration_schema as _ms
+    return set(_ms.table_columns(conn, table))
 
 
-def migrate(db_path, skip_backup=False):
+def migrate_conn(conn, skip_backup=False):
     print('[v230] 平台通用件 M2（outbox 可靠性 / 通知模板）')
-    if hasattr(db_path, 'exists') and callable(getattr(db_path, 'exists')):
-        exists = db_path.exists()
-    else:
-        exists = os.path.exists(str(db_path))
-    if not exists:
-        print('  - [SKIP] 库不存在: %s' % db_path)
-        return False
-
-    conn = sqlite3.connect(str(db_path))
     try:
         # 1. outbox 新列与索引（只有发布过事件的环境才有该表）
         if _table_exists(conn, OUTBOX):
@@ -142,33 +132,54 @@ def migrate(db_path, skip_backup=False):
         conn.rollback()
         print('[v230] 失败，已回滚')
         raise
+
+
+def migrate(db_path, skip_backup=False):
+    if hasattr(db_path, 'exists') and callable(getattr(db_path, 'exists')):
+        exists = db_path.exists()
+    else:
+        exists = os.path.exists(str(db_path))
+    if not exists:
+        print('[v230] 库不存在: %s' % db_path)
+        return False
+    conn = sqlite3.connect(str(db_path))
+    try:
+        return migrate_conn(conn, skip_backup=skip_backup)
     finally:
         conn.close()
+
+
+def verify_conn(conn):
+    if not _table_exists(conn, TEMPLATES):
+        return {'ok': False, 'error': 'missing table %s' % TEMPLATES}
+    count = conn.execute(
+        'SELECT COUNT(*) FROM %s' % TEMPLATES).fetchone()[0]
+    if count < len(TEMPLATE_SEEDS):
+        return {'ok': False,
+                'error': 'notification_templates 种子不足: %d' % count}
+    return {'ok': True, 'templates': count}
 
 
 def verify(db_path):
     conn = sqlite3.connect(str(db_path))
     try:
-        if not _table_exists(conn, TEMPLATES):
-            return {'ok': False, 'error': 'missing table %s' % TEMPLATES}
-        count = conn.execute(
-            'SELECT COUNT(*) FROM %s' % TEMPLATES).fetchone()[0]
-        if count < len(TEMPLATE_SEEDS):
-            return {'ok': False,
-                    'error': 'notification_templates 种子不足: %d' % count}
-        return {'ok': True, 'templates': count}
+        return verify_conn(conn)
     finally:
         conn.close()
 
 
-def rollback(db_path):
+def rollback_conn(conn):
     """回滚：删除模板表；outbox 新列保留（避免破坏已写入的幂等键）。"""
+    conn.execute('DROP TABLE IF EXISTS %s' % TEMPLATES)
+    conn.execute('DROP INDEX IF EXISTS ux_outbox_dedupe')
+    conn.execute('DROP INDEX IF EXISTS ix_outbox_pending')
+    conn.commit()
+    print('[v230] 回滚完成（outbox 新列保留）')
+
+
+def rollback(db_path):
     conn = sqlite3.connect(str(db_path))
     try:
-        conn.execute('DROP TABLE IF EXISTS %s' % TEMPLATES)
-        conn.execute('DROP INDEX IF EXISTS ux_outbox_dedupe')
-        conn.execute('DROP INDEX IF EXISTS ix_outbox_pending')
-        conn.commit()
-        print('[v230] 回滚完成（outbox 新列保留）')
+        rollback_conn(conn)
     finally:
         conn.close()

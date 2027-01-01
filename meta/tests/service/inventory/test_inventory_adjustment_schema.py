@@ -12,10 +12,10 @@
 
 import os
 
+# ALLOW_SQLITE_SYNTAX: BASE_SCHEMA 的 AUTOINCREMENT 由 new_compat_conn 翻译为 PG IDENTITY，双后端已验证。
 os.environ.setdefault('ALLOW_RAW_SQL', '1')
 
 import pathlib
-import sqlite3
 
 import pytest
 import yaml
@@ -124,9 +124,10 @@ def _load(name):
     return load_yaml_file(str(SCHEMA_DIR / name))
 
 
-def _build_db(tmp_path):
-    db = tmp_path / 'meta.db'
-    conn = sqlite3.connect(str(db))
+def _build_conn(tmp_path):
+    from meta.tests import test_db_support as _tds
+
+    conn = _tds.new_compat_conn('meta.db', tmp_path=tmp_path)
     conn.executescript(BASE_SCHEMA)
     conn.execute("INSERT INTO orgs (id, code, name) VALUES (1, 'ORG1', '组织1')")
     conn.execute(
@@ -143,13 +144,7 @@ def _build_db(tmp_path):
         "INSERT INTO permission_sets (id, code, is_active) "
         "VALUES (2, 'default', 1)")
     conn.commit()
-    conn.close()
-    return db
-
-
-def _table_names(conn):
-    return {row[0] for row in conn.execute(
-        "SELECT name FROM sqlite_master WHERE type='table'")}
+    return conn
 
 
 # ---------------- YAML 声明 ----------------
@@ -239,11 +234,11 @@ def test_state_transition_rules_match_spec():
 
     count = _load('inventory_count.yaml')
     count_rules = {rule.id: rule for rule in count.get_state_transitions()}
-    assert len(count_rules) == 5
+    assert len(count_rules) == 6
     assert set(count_rules) == {
         'start_inventory_count', 'submit_inventory_count',
-        'approve_inventory_count', 'post_inventory_count',
-        'cancel_inventory_count'}
+        'approve_inventory_count', 'auto_approve_inventory_count',
+        'post_inventory_count', 'cancel_inventory_count'}
     assert set(count_rules['start_inventory_count'].from_states) == {'draft'}
     assert count_rules['start_inventory_count'].to_state == 'counting'
     assert set(count_rules['submit_inventory_count'].from_states) == \
@@ -252,6 +247,9 @@ def test_state_transition_rules_match_spec():
     assert set(count_rules['approve_inventory_count'].from_states) == \
         {'submitted'}
     assert count_rules['approve_inventory_count'].to_state == 'approved'
+    assert set(count_rules['auto_approve_inventory_count'].from_states) == \
+        {'counting'}
+    assert count_rules['auto_approve_inventory_count'].to_state == 'approved'
     assert set(count_rules['post_inventory_count'].from_states) == {'approved'}
     assert count_rules['post_inventory_count'].to_state == 'posted'
     assert set(count_rules['cancel_inventory_count'].from_states) == {
@@ -264,16 +262,16 @@ def test_state_transition_rules_match_spec():
 # ---------------- 真实迁移 ----------------
 
 def test_v203_migrate_verify_idempotent_and_rollback(tmp_path):
-    db = _build_db(tmp_path)
-    assert v201.migrate(db, skip_backup=True) is True
-    assert v203.migrate(db, skip_backup=True) is True
-    assert v203.verify(db) is True
+    from meta.migrations import _migration_schema as _ms
 
-    conn = sqlite3.connect(str(db))
+    conn = _build_conn(tmp_path)
     try:
-        tables = _table_names(conn)
+        assert v201.migrate_conn(conn, skip_backup=True) is True
+        assert v203.migrate_conn(conn, skip_backup=True) is True
+        assert v203.verify_conn(conn) is True
+
         for table, _sql in v203.TABLES:
-            assert table in tables
+            assert _ms.has_table(conn, table)
 
         type_codes = [code for code, *_rest in v203.TRANSACTION_TYPES]
         found = {row[0] for row in conn.execute(
@@ -329,13 +327,9 @@ def test_v203_migrate_verify_idempotent_and_rollback(tmp_path):
             'params': conn.execute(
                 'SELECT COUNT(*) FROM control_parameter_defs').fetchone()[0],
         }
-    finally:
-        conn.close()
 
-    # 幂等：再次执行不新增权限 / 类型 / 参数
-    assert v203.migrate(db, skip_backup=True) is True
-    conn = sqlite3.connect(str(db))
-    try:
+        # 幂等：再次执行不新增权限 / 类型 / 参数
+        assert v203.migrate_conn(conn, skip_backup=True) is True
         after = {
             'permissions': conn.execute(
                 'SELECT COUNT(*) FROM permissions').fetchone()[0],
@@ -345,18 +339,13 @@ def test_v203_migrate_verify_idempotent_and_rollback(tmp_path):
             'params': conn.execute(
                 'SELECT COUNT(*) FROM control_parameter_defs').fetchone()[0],
         }
-    finally:
-        conn.close()
-    assert after == before
+        assert after == before
 
-    assert v203.rollback(db) is True
-    conn = sqlite3.connect(str(db))
-    try:
-        remaining = _table_names(conn)
+        assert v203.rollback_conn(conn) is True
+        for table, _sql in v203.TABLES:
+            assert not _ms.has_table(conn, table)
     finally:
         conn.close()
-    for table, _sql in v203.TABLES:
-        assert table not in remaining
 
 # --- P2 PG 兼容（批 69）: 会话级种子克隆 PG 数据源 + 默认租户上下文 ---
 import pytest as _p2_pytest

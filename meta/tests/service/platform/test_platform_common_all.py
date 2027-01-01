@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-# ALLOW_SQLITE_SYNTAX: 夹具经 new_compat_conn 翻译到 PG；v230 迁移用例仍登记 SQLite-only，双后端已验证。
+# ALLOW_SQLITE_SYNTAX: 夹具经 new_compat_conn 翻译到 PG，双后端已验证。
 """平台通用能力单测合并版（无 pytestmark）。
 
 覆盖:
@@ -15,7 +15,6 @@
 """
 import json
 import logging
-import sqlite3
 import sys
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
@@ -305,29 +304,31 @@ def test_audit_retention_defaults_and_yaml_override():
 # ─────────────────────────────────────────────────────────────────────────────
 
 def test_migration_v230_is_idempotent(tmp_path):
-    from meta.migrations.v230__platform_common_capabilities import migrate, verify
+    from meta.migrations import _migration_schema as _ms
+    from meta.migrations.v230__platform_common_capabilities import (
+        migrate_conn, verify_conn,
+    )
 
-    db = tmp_path / 'demo.db'
-    conn = sqlite3.connect(db)
-    conn.execute('CREATE TABLE event_outbox (id INTEGER PRIMARY KEY, '
-                 'event_name TEXT NOT NULL, status TEXT NOT NULL DEFAULT '
-                 "'pending', created_at TEXT NOT NULL DEFAULT '')")
-    conn.execute('CREATE TABLE notification_deliveries (id INTEGER PRIMARY KEY)')
-    conn.commit()
-    conn.close()
+    conn = _tds.new_compat_conn('demo.db', tmp_path=tmp_path)
+    try:
+        conn.execute('CREATE TABLE event_outbox (id INTEGER PRIMARY KEY, '
+                     'event_name TEXT NOT NULL, status TEXT NOT NULL DEFAULT '
+                     "'pending', created_at TEXT NOT NULL DEFAULT '')")
+        conn.execute(
+            'CREATE TABLE notification_deliveries (id INTEGER PRIMARY KEY)')
+        conn.commit()
 
-    assert migrate(db) is True
-    assert migrate(db) is True  # 第二次全部走 SKIP 分支
-    assert verify(db)['ok'] is True
+        assert migrate_conn(conn) is True
+        assert migrate_conn(conn) is True  # 第二次全部走 SKIP 分支
+        assert verify_conn(conn)['ok'] is True
 
-    conn = sqlite3.connect(db)
-    outbox_columns = {r[1] for r in conn.execute(
-        'PRAGMA table_info(event_outbox)').fetchall()}
-    delivery_columns = {r[1] for r in conn.execute(
-        'PRAGMA table_info(notification_deliveries)').fetchall()}
-    conn.close()
-    assert {'dedupe_key', 'next_retry_at', 'dead_at'} <= outbox_columns
-    assert 'template_id' in delivery_columns
+        outbox_columns = set(_ms.table_columns(conn, 'event_outbox'))
+        delivery_columns = set(
+            _ms.table_columns(conn, 'notification_deliveries'))
+        assert {'dedupe_key', 'next_retry_at', 'dead_at'} <= outbox_columns
+        assert 'template_id' in delivery_columns
+    finally:
+        conn.close()
 
 
 # ── 来源 test_platform_modules_20261013.py：平台模块启用开关 ──

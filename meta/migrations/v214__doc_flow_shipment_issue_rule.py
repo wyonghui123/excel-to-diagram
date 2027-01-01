@@ -119,24 +119,18 @@ RULE = {
 
 
 def _table_exists(conn, name):
-    row = conn.execute(
-        "SELECT name FROM sqlite_master WHERE type='table' AND name=?", [name]
-    ).fetchone()
-    return bool(row)
+    from meta.migrations import _migration_schema as _ms
+    return _ms.has_table(conn, name)
 
 
 def _view_exists(conn, name):
-    row = conn.execute(
-        "SELECT name FROM sqlite_master WHERE type='view' AND name=?", [name]
-    ).fetchone()
-    return bool(row)
+    from meta.migrations import _migration_schema as _ms
+    return _ms.has_view(conn, name)
 
 
 def _index_exists(conn, name):
-    row = conn.execute(
-        "SELECT name FROM sqlite_master WHERE type='index' AND name=?", [name]
-    ).fetchone()
-    return bool(row)
+    from meta.migrations import _migration_schema as _ms
+    return name in set(_ms.all_index_names(conn))
 
 
 def _do_upgrade(conn):
@@ -198,20 +192,42 @@ def _do_upgrade(conn):
     print('  - [OK] upsert 规则 %s' % RULE_ID)
 
 
-def migrate(db_path, skip_backup=False):
+def migrate_conn(conn, skip_backup=False):
     print('[v214] 启用 DOC_FLOW 与发运出库规则')
-    if not os.path.exists(db_path):
-        print('  - [SKIP] 库不存在: %s' % db_path)
-        return
-    conn = sqlite3.connect(db_path)
     try:
         _do_upgrade(conn)
         conn.commit()
     except Exception:
         conn.rollback()
         raise
+
+
+def migrate(db_path, skip_backup=False):
+    if not os.path.exists(db_path):
+        print('[v214] 库不存在: %s' % db_path)
+        return
+    conn = sqlite3.connect(db_path)
+    try:
+        migrate_conn(conn, skip_backup=skip_backup)
     finally:
         conn.close()
+
+
+def verify_conn(conn):
+    checks = {
+        'rule_table': _table_exists(conn, 'doc_flow_rule'),
+        'edge_table': _table_exists(conn, 'doc_flow_edges'),
+        'idem_index': _index_exists(conn, 'uq_doc_flow_idem'),
+        'source_index': _index_exists(conn, 'idx_doc_flow_source'),
+        'consumed_view': _view_exists(conn, 'v_doc_flow_consumed_qty'),
+    }
+    row = conn.execute(
+        'SELECT status FROM doc_flow_rule WHERE rule_id=?', [RULE_ID]
+    ).fetchone()
+    checks['rule_registered'] = bool(row)
+    checks['rule_active'] = bool(row) and row[0] == 'active'
+    ok = all(checks.values())
+    return {'ok': ok, 'checks': checks}
 
 
 def verify(db_path):
@@ -219,35 +235,26 @@ def verify(db_path):
         return {'ok': False, 'error': 'db not found'}
     conn = sqlite3.connect(db_path)
     try:
-        checks = {
-            'rule_table': _table_exists(conn, 'doc_flow_rule'),
-            'edge_table': _table_exists(conn, 'doc_flow_edges'),
-            'idem_index': _index_exists(conn, 'uq_doc_flow_idem'),
-            'source_index': _index_exists(conn, 'idx_doc_flow_source'),
-            'consumed_view': _view_exists(conn, 'v_doc_flow_consumed_qty'),
-        }
-        row = conn.execute(
-            'SELECT status FROM doc_flow_rule WHERE rule_id=?', [RULE_ID]
-        ).fetchone()
-        checks['rule_registered'] = bool(row)
-        checks['rule_active'] = bool(row) and row[0] == 'active'
-        ok = all(checks.values())
-        return {'ok': ok, 'checks': checks}
+        return verify_conn(conn)
     finally:
         conn.close()
+
+
+def rollback_conn(conn):
+    conn.execute('DELETE FROM doc_flow_rule WHERE rule_id=?', [RULE_ID])
+    conn.execute('DROP VIEW IF EXISTS v_doc_flow_consumed_qty')
+    conn.commit()
+    print('  - [OK] 已删除规则 %s 与消耗视图（边表保留）' % RULE_ID)
 
 
 def rollback(db_path, skip_backup=False):
     """回滚只撤销规则与视图；边表保留（事实流水不可删）。"""
     if not os.path.exists(db_path):
-        print('  - [SKIP] 库不存在: %s' % db_path)
+        print('[v214] 库不存在: %s' % db_path)
         return
     conn = sqlite3.connect(db_path)
     try:
-        conn.execute('DELETE FROM doc_flow_rule WHERE rule_id=?', [RULE_ID])
-        conn.execute('DROP VIEW IF EXISTS v_doc_flow_consumed_qty')
-        conn.commit()
-        print('  - [OK] 已删除规则 %s 与消耗视图（边表保留）' % RULE_ID)
+        rollback_conn(conn)
     except Exception:
         conn.rollback()
         raise

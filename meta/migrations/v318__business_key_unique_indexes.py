@@ -42,22 +42,35 @@ def _quote(identifier: str) -> str:
     return '"' + str(identifier).replace('"', '""') + '"'
 
 
-def _table_columns(cursor: sqlite3.Cursor, table: str):
-    cursor.execute('PRAGMA table_info(%s)' % _quote(table))
-    rows = cursor.fetchall()
-    return [row[1] for row in rows] if rows else []
+def _table_columns(conn, table: str):
+    from meta.migrations import _migration_schema as _ms
+    return list(_ms.table_columns(conn, table))
 
 
-def _unique_index_columns(cursor: sqlite3.Cursor, table: str):
+def _unique_index_columns(conn, table: str):
     """返回该表所有唯一索引的列集合列表（用于「已有等价索引」判定）。"""
-    cursor.execute('PRAGMA index_list(%s)' % _quote(table))
+    from meta.migrations import _migration_schema as _ms
+    if _ms._is_pg(conn):
+        rows = conn.execute(
+            'SELECT i.relname, a.attname '
+            'FROM pg_index ix '
+            'JOIN pg_class t ON t.oid = ix.indrelid '
+            'JOIN pg_class i ON i.oid = ix.indexrelid '
+            'JOIN pg_attribute a ON a.attrelid = t.oid AND a.attnum = ANY(ix.indkey) '
+            'WHERE t.relname = ? '
+            "AND t.relnamespace = current_schema()::regnamespace "
+            'AND ix.indisunique AND NOT ix.indisprimary', (table,)).fetchall()
+        grouped = {}
+        for name, col in rows:
+            grouped.setdefault(name, []).append(col)
+        return [cols for cols in grouped.values() if cols]
     result = []
-    for row in cursor.fetchall():
+    for row in conn.execute('PRAGMA index_list(%s)' % _quote(table)).fetchall():
         name, is_unique = row[1], row[2]
         if not is_unique:
             continue
-        cursor.execute('PRAGMA index_info(%s)' % _quote(name))
-        columns = [info[2] for info in cursor.fetchall()]
+        columns = [info[2] for info in conn.execute(
+            'PRAGMA index_info(%s)' % _quote(name)).fetchall()]
         # 表达式索引的列名为 None，无法与普通列比较，直接跳过避免误判/崩溃
         if columns and all(col is not None for col in columns):
             result.append(columns)
@@ -89,7 +102,7 @@ def _key_entries(objects):
     return entries
 
 
-def _scan_entries(cursor, entries):
+def _scan_entries(conn, entries):
     """只读扫描：返回 (planned, duplicates)，不创建任何索引。
 
     planned: [(table, key_columns, target_columns)]
@@ -99,7 +112,7 @@ def _scan_entries(cursor, entries):
     duplicates = []
 
     for table, group, key_columns in entries:
-        existing_columns = _table_columns(cursor, table)
+        existing_columns = _table_columns(conn, table)
         if not existing_columns:
             print('[v318][SKIP] 表不存在: %s (%s)' % (table, group.key_id))
             continue
@@ -113,7 +126,7 @@ def _scan_entries(cursor, entries):
         covered = any(
             sorted(cols) == sorted(target)
             or sorted([c for c in cols if c != 'tenant_id']) == sorted(key_columns)
-            for cols in _unique_index_columns(cursor, table)
+            for cols in _unique_index_columns(conn, table)
         )
         if covered:
             print('[v318][SKIP] 已有等价唯一索引: %s (%s)' % (table, group.key_id))
@@ -121,11 +134,10 @@ def _scan_entries(cursor, entries):
 
         where = ' AND '.join('%s IS NOT NULL' % _quote(c) for c in key_columns)
         group_by = ', '.join(_quote(c) for c in target)
-        cursor.execute(
+        rows = conn.execute(
             'SELECT %s, COUNT(*) FROM %s WHERE %s GROUP BY %s HAVING COUNT(*) > 1 LIMIT %d'
             % (group_by, _quote(table), where, group_by, DUPLICATE_LIMIT)
-        )
-        rows = cursor.fetchall()
+        ).fetchall()
         if rows:
             duplicates.extend(
                 (table, group.key_id, tuple(row[:-1]), row[-1]) for row in rows
@@ -142,8 +154,7 @@ def _print_duplicates(duplicates) -> None:
         print('  - %s %s=%s 共 %d 行' % (table, key_id, values, count))
 
 
-def check(db_path) -> bool:
-    """只读预检：有重复键返回 False（不创建索引、不写库）。"""
+def check_conn(conn) -> bool:
     try:
         objects = _load_objects()
         entries = _key_entries(objects)
@@ -151,11 +162,7 @@ def check(db_path) -> bool:
         print('[v318][check] 加载 schema 失败: %s' % exc)
         return False
 
-    conn = sqlite3.connect(db_path)
-    try:
-        _planned, duplicates = _scan_entries(conn.cursor(), entries)
-    finally:
-        conn.close()
+    _planned, duplicates = _scan_entries(conn, entries)
 
     if duplicates:
         _print_duplicates(duplicates)
@@ -164,18 +171,20 @@ def check(db_path) -> bool:
     return True
 
 
-def migrate(db_path, skip_backup: bool = False) -> bool:
+def check(db_path) -> bool:
+    """只读预检：有重复键返回 False（不创建索引、不写库）。"""
+    conn = sqlite3.connect(db_path)
+    try:
+        return check_conn(conn)
+    finally:
+        conn.close()
+
+
+def migrate_conn(conn, skip_backup: bool = False) -> bool:
     try:
         objects = _load_objects()
         entries = _key_entries(objects)
-    except Exception as exc:  # 加载失败必须显式失败，不能静默跳过
-        print('[v318] 加载 schema 失败: %s' % exc)
-        return False
-
-    conn = sqlite3.connect(db_path)
-    try:
-        cursor = conn.cursor()
-        planned, duplicates = _scan_entries(cursor, entries)
+        planned, duplicates = _scan_entries(conn, entries)
 
         if duplicates:
             _print_duplicates(duplicates)
@@ -185,7 +194,7 @@ def migrate(db_path, skip_backup: bool = False) -> bool:
 
         for table, key_columns, target in planned:
             name = unique_index_name(table, key_columns)
-            cursor.execute(
+            conn.execute(
                 'CREATE UNIQUE INDEX IF NOT EXISTS %s ON %s(%s)'
                 % (_quote(name), _quote(table), ', '.join(_quote(c) for c in target))
             )
@@ -198,12 +207,23 @@ def migrate(db_path, skip_backup: bool = False) -> bool:
         conn.rollback()
         print('[v318] 失败: %s' % exc)
         return False
+
+
+def migrate(db_path, skip_backup: bool = False) -> bool:
+    try:
+        _key_entries(_load_objects())
+    except Exception as exc:  # 加载失败必须显式失败，不能静默跳过
+        print('[v318] 加载 schema 失败: %s' % exc)
+        return False
+
+    conn = sqlite3.connect(db_path)
+    try:
+        return migrate_conn(conn, skip_backup=skip_backup)
     finally:
         conn.close()
 
 
-def verify(db_path) -> bool:
-    """应有索引全部存在（或已有等价唯一索引）才算通过。"""
+def verify_conn(conn) -> bool:
     try:
         from meta.core.business_key_resolver import unique_index_name
 
@@ -213,29 +233,33 @@ def verify(db_path) -> bool:
         print('[v318][verify] 加载 schema 失败: %s' % exc)
         return False
 
+    ok = True
+    for table, _group, key_columns in entries:
+        existing_columns = _table_columns(conn, table)
+        if not existing_columns:
+            continue
+        missing = [c for c in key_columns if c not in existing_columns]
+        if missing:
+            continue
+        has_tenant = 'tenant_id' in existing_columns
+        target = (['tenant_id'] if has_tenant else []) + list(key_columns)
+        expected_name = unique_index_name(table, key_columns)
+        covered = any(
+            sorted(cols) == sorted(target)
+            or sorted([c for c in cols if c != 'tenant_id']) == sorted(key_columns)
+            for cols in _unique_index_columns(conn, table)
+        )
+        if not covered:
+            print('[v318][verify] 缺少唯一索引: %s (%s)' % (table, expected_name))
+            ok = False
+    return ok
+
+
+def verify(db_path) -> bool:
+    """应有索引全部存在（或已有等价唯一索引）才算通过。"""
     conn = sqlite3.connect(db_path)
     try:
-        cursor = conn.cursor()
-        ok = True
-        for table, _group, key_columns in entries:
-            existing_columns = _table_columns(cursor, table)
-            if not existing_columns:
-                continue
-            missing = [c for c in key_columns if c not in existing_columns]
-            if missing:
-                continue
-            has_tenant = 'tenant_id' in existing_columns
-            target = (['tenant_id'] if has_tenant else []) + list(key_columns)
-            expected_name = unique_index_name(table, key_columns)
-            covered = any(
-                sorted(cols) == sorted(target)
-                or sorted([c for c in cols if c != 'tenant_id']) == sorted(key_columns)
-                for cols in _unique_index_columns(cursor, table)
-            )
-            if not covered:
-                print('[v318][verify] 缺少唯一索引: %s (%s)' % (table, expected_name))
-                ok = False
-        return ok
+        return verify_conn(conn)
     finally:
         conn.close()
 

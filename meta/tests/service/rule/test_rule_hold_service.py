@@ -60,17 +60,15 @@ def _set_counted(conn, line_id, qty, reason=None):
 # ---------------- 表 / 索引 ----------------
 
 def test_v231_installs_table_and_partial_indexes():
+    from meta.migrations import _migration_schema as _ms
+    from meta.tests.shared.db_introspection import index_sql
+
     conn = adj.build_adjustment_db()
-    tables = {row['name'] for row in _ds(conn).query(
-        "SELECT name FROM sqlite_master WHERE type='table'")}
-    assert 'holds' in tables
-    indexes = {row['name']: row['sql'] for row in _ds(conn).query(
-        "SELECT name, sql FROM sqlite_master WHERE type='index' "
-        "AND name IN ('idx_holds_active', 'uq_holds_active')")}
-    assert 'idx_holds_active' in indexes
-    assert 'uq_holds_active' in indexes
-    for sql in indexes.values():
-        assert 'released_at IS NULL' in sql
+    assert _ms.has_table(conn, 'holds')
+    names = set(_ms.index_names(conn, 'holds'))
+    assert {'idx_holds_active', 'uq_holds_active'} <= names
+    for name in ('idx_holds_active', 'uq_holds_active'):
+        assert 'released_at IS NULL' in (index_sql(conn, name) or '')
 
 
 def test_yaml_declares_both_partial_indexes():

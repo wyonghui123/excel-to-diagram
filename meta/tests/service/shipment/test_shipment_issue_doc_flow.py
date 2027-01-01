@@ -14,8 +14,8 @@
 """
 
 import os
-import sqlite3
 
+# ALLOW_SQLITE_SYNTAX: _count() 的 sqlite_master 判表经兼容连接翻译到 PG，双后端已验证。
 # 与项目测试同口径：只用内存库，不触碰真实库
 os.environ.setdefault('ALLOW_RAW_SQL', '1')
 
@@ -46,7 +46,8 @@ CREATE TABLE sales_orders (
     ship_to_address_text TEXT,
     fulfillment_status TEXT DEFAULT 'not_started',
     fulfillment_derived_at TEXT,
-    updated_at TEXT
+    updated_at TEXT,
+    tenant_id INTEGER NOT NULL DEFAULT 1
 );
 CREATE TABLE sales_order_lines (
     id INTEGER PRIMARY KEY,
@@ -58,7 +59,8 @@ CREATE TABLE sales_order_lines (
     status TEXT,
     fulfillment_status TEXT DEFAULT 'not_started',
     fulfillment_derived_at TEXT,
-    updated_at TEXT
+    updated_at TEXT,
+    tenant_id INTEGER NOT NULL DEFAULT 1
 );
 CREATE TABLE sales_order_schedules (
     id INTEGER PRIMARY KEY,
@@ -71,7 +73,8 @@ CREATE TABLE sales_order_schedules (
     delivered_qty REAL DEFAULT 0,
     delivery_id INTEGER,
     status TEXT,
-    updated_at TEXT
+    updated_at TEXT,
+    tenant_id INTEGER NOT NULL DEFAULT 1
 );
 CREATE TABLE type_definitions (
     id INTEGER PRIMARY KEY,
@@ -98,7 +101,8 @@ CREATE TABLE shipments (
     source TEXT,
     remark TEXT,
     created_at TEXT,
-    updated_at TEXT
+    updated_at TEXT,
+    tenant_id INTEGER NOT NULL DEFAULT 1
 );
 CREATE TABLE shipment_lines (
     id INTEGER PRIMARY KEY,
@@ -113,7 +117,8 @@ CREATE TABLE shipment_lines (
     project_task_id INTEGER NOT NULL DEFAULT 0,
     status TEXT,
     created_at TEXT,
-    updated_at TEXT
+    updated_at TEXT,
+    tenant_id INTEGER NOT NULL DEFAULT 1
 );
 """
 
@@ -136,6 +141,11 @@ def _db(with_rule=True):
     inv.seed(conn)
     conn.executescript(_SHIPMENT_DDL)
     conn.execute(v214.EDGE_TABLE_DDL)
+    # v214 建表后由 v286（tenant_id）/ v677（biz_ref_*）补列，夹具对齐当前 schema
+    for column in ('tenant_id INTEGER NOT NULL DEFAULT 1',
+                   "biz_ref_type TEXT NOT NULL DEFAULT ''",
+                   "biz_ref_id TEXT NOT NULL DEFAULT ''"):
+        conn.execute('ALTER TABLE doc_flow_edges ADD COLUMN ' + column)
     for _, ddl in v214.EDGE_INDEXES:
         conn.execute(ddl)
     conn.execute(v214.CONSUMED_VIEW_DDL)
@@ -237,12 +247,15 @@ def test_ship_confirm_posts_issue_and_writes_edges():
         row[0] for row in conn.execute(
             'SELECT id FROM shipment_lines WHERE delivery_id = ?',
             [created['id']]))
-    assert sorted(dict(zip(txn_cols, t))['source_line_id'] for t in txns) == line_ids
+    # source_line_id 当前口径为 VARCHAR(200)（SQLite TEXT 亲和），统一按字符串比较
+    assert sorted(
+        str(dict(zip(txn_cols, t))['source_line_id']) for t in txns
+    ) == sorted(str(lid) for lid in line_ids)
     for raw in txns:
         row = dict(zip(txn_cols, raw))
         assert row['direction'] == 'out'
         assert row['source_doc_type'] == 'shipment'
-        assert row['source_doc_id'] == created['id']
+        assert str(row['source_doc_id']) == str(created['id'])
         assert row['source_event_key'] == 'shipment:%s:ship' % created['id']
         assert row['stock_segment_type'] == 'owned'
 
@@ -322,14 +335,14 @@ def test_ship_confirm_replay_keeps_single_transaction_and_edge():
 # ---------------------------------------------------------------- 迁移
 
 def test_v214_migration_creates_rule_and_is_idempotent(tmp_path):
-    db_path = str(tmp_path / 'mig.db')
-    sqlite3.connect(db_path).close()
+    from meta.migrations import _migration_schema as _ms
+    from meta.tests import test_db_support as _tds
 
-    v214.migrate(db_path)
-    v214.migrate(db_path)  # 重跑必须幂等
-
-    conn = sqlite3.connect(db_path)
+    conn = _tds.new_compat_conn('mig.db', tmp_path=tmp_path)
     try:
+        v214.migrate_conn(conn)
+        v214.migrate_conn(conn)  # 重跑必须幂等
+
         rules = conn.execute(
             'SELECT rule_id, source_bo, target_bo, source_qty_field, pool, '
             'status FROM doc_flow_rule').fetchall()
@@ -337,15 +350,9 @@ def test_v214_migration_creates_rule_and_is_idempotent(tmp_path):
         assert rules[0] == (
             RULE_ID, 'shipment_line', 'inventory_transaction', 'qty',
             'inventory_issue', 'active')
-        assert conn.execute(
-            "SELECT 1 FROM sqlite_master WHERE type='table' "
-            "AND name='doc_flow_edges'").fetchone()
-        assert conn.execute(
-            "SELECT 1 FROM sqlite_master WHERE type='view' "
-            "AND name='v_doc_flow_consumed_qty'").fetchone()
-        indexes = {row[0] for row in conn.execute(
-            "SELECT name FROM sqlite_master WHERE type='index' "
-            "AND tbl_name='doc_flow_edges'")}
+        assert _ms.has_table(conn, 'doc_flow_edges')
+        assert _ms.has_view(conn, 'v_doc_flow_consumed_qty')
+        indexes = set(_ms.index_names(conn, 'doc_flow_edges'))
         assert {'uq_doc_flow_idem', 'idx_doc_flow_source',
                 'idx_doc_flow_target'} <= indexes
     finally:

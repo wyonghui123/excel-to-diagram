@@ -330,13 +330,16 @@ def test_list_runs_filters_and_validates(conn):
 
 def test_v246_migrate_and_verify_on_file_db(tmp_path):
     """migration_runner 的真实入口：文件库上 migrate + verify，且可重复执行。"""
-    db = tmp_path / 'job.db'
-    db.touch()
+    from meta.tests.test_db_support import new_compat_conn
 
-    assert v246.migrate(str(db)) is True
-    assert v246.verify(str(db)) is True
-    assert v246.migrate(str(db)) is True      # 幂等
-    assert v246.verify(str(db)) is True
+    conn = new_compat_conn('job.db', tmp_path=tmp_path)
+    try:
+        assert v246.migrate_conn(conn) is True
+        assert v246.verify_conn(conn) is True
+        assert v246.migrate_conn(conn) is True      # 幂等
+        assert v246.verify_conn(conn) is True
+    finally:
+        conn.close()
 
 
 def test_v246_migrate_skips_missing_db(tmp_path):

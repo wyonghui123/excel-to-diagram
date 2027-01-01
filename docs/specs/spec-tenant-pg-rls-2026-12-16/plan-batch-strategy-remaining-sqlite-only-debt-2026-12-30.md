@@ -528,3 +528,24 @@
   - `_migration_schema.table_info_dict` 在本项目 PG 兼容连接的键格式与预期列名映射不一致，列枚举改用 `_ms.table_columns(conn, table)` 更稳
   - 直写 `change_events`/`notification_deliveries` 的 `_mark` 用例在 PG strict tenant guard 下需文件级 autouse `_relax_tenant_guard`；PG 时间列返回 `YYYY-MM-DD HH:MM:SS`，断言需归一化空格/T 分隔
   - p44 整文件去登记后仅保留两条 E2E 节点条目（逐条 dict），`dedupe` 会清空整文件条目，需 dedupe 后手工补回并同步重生成 manifest
+
+## 21. 批 195 验收证据（2027-01-01，11 文件 / 19 条）
+
+- 登记口径：`pg_debt.py stats` → `SQLITE_ONLY_TESTS total: 575 / files: 189 / whole_file_entries: 100`（较批 194 的 594 / 200 / 100，回收 19 条、11 文件）
+- 覆盖文件（11 测试文件 / 19 条 + 11 迁移模块 + 1 核心模块）：
+  - 测试：`meta/tests/service/platform/test_platform_common_all.py`、`meta/tests/service/job/test_job_ledger_all.py`、`meta/tests/service/rule/test_rule_hold_service.py`、`meta/tests/service/security/test_security_member_exception.py`、`meta/tests/service/report/test_report_view_config.py`、`meta/tests/service/v007/test_v007_52_materialization_ssot.py`、`meta/tests/service/shipment/test_shipment_issue_doc_flow.py`、`meta/tests/service/fulfillment/test_fulfillment_orchestration_wiring.py`、`meta/tests/service/inventory/test_inventory_adjustment_schema.py`、`meta/tests/unit/test_business_key_resolver.py`、`meta/tests/service/transfer/test_transfer_order_schema.py`
+  - 迁移模块（补 `migrate_conn`/`verify_conn`/`rollback_conn`/`check_conn` 薄包装，Schema 探测改 `_migration_schema` 双后端助手；`v543`/`v318` 加 PG 分支）：`v230`、`v246`、`v472`、`v225`、`v433`、`v214`、`v543`、`v201`、`v203`、`v318`、`v190`
+  - 核心模块：`meta/core/materialization_registry.py` 的 `get_updated_at`（`audit_derived` 分支）改 `SELECT MAX(created_at) AS max_created_at` 显式别名，修复 PG 聚合列名为 `max` 时按 `MAX(created_at)` 取值恒 None 的问题
+  - 夹具对齐当前 schema：`test_shipment_issue_doc_flow.py` 的 `_SHIPMENT_DDL` 补 `tenant_id`，`doc_flow_edges` 在 v214 建表后补 `tenant_id`/`biz_ref_type`/`biz_ref_id`（v286/v677 演进）；`test_security_member_exception.py` 夹具 `orgs` 补 `tenant_id` 并新增租户 2 的组织 12（原 SQLite 缺列宽容下 org 10 被跨租户复用）
+  - 测试腐烂修正：`test_state_transition_rules_match_spec` 期望含 `auto_approve_inventory_count`（YAML 已 6 条）；`source_line_id`/`source_doc_id` 按 `VARCHAR(200)` 字符串口径断言；`PRAGMA table_info` 的 `workflow_run_id` 类型兼容 `CHARACTER VARYING`
+  - `PG_READY_TEST_FILES` 已含本批 11 文件；`gen_backend_manifests.py --write` 重生成 `meta/core/backend_manifests/pg.json`
+- 双后端验证：
+  - SQLite：11 文件 **212 passed / 0 failed**
+  - PG：11 文件 **212 passed / 0 failed**（`P2_SESSION_SEED=0`）
+- lint：`--changed HEAD --fail-on medium --sqlite-patterns` → `high=0 medium=0 low=11`
+- 新踩坑（批 195）：
+  - 迁移模块 `migrate/verify/rollback` 拆 `*_conn(conn)` 薄包装后，测试改用 `new_compat_conn` 单连接串联「迁移→查询→回滚」，避免 PG profile 下临时 SQLite 文件直连
+  - PG 下 `MAX(x)` 聚合列名是 `max`，SQLite 是 `MAX(x)`；按列名取值必须显式 `AS` 别名，否则 PG 恒返回 fallback
+  - 夹具表缺 `tenant_id` 在 SQLite 下仅告警，在 PG strict tenant guard 下直接报错（`refusing unscoped condition` / `has no column named tenant_id`）；夹具需按生产 schema 补列
+  - `VARCHAR(200)` 列在 SQLite 有 TEXT 亲和（写入 int 读回 str），断言统一按字符串比较
+  - 登录型「RED 测试」：`test_state_transition_rules_match_spec` 与 shipment 两用例在 HEAD 即失败（YAML 第 6 条转换、v214 DDL 落后 v286/v677），随本批一并修正

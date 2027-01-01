@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-# ALLOW_SQLITE_SYNTAX: v543 迁移文件库用例为 sqlite-only 保留，其余用例已后端中性
+# ALLOW_SQLITE_SYNTAX: v543 迁移用例的 PRAGMA table_info 经兼容连接翻译到 PG，其余用例已后端中性
 """履约编排 M1 接线测试（spec §9.2 / §13-M1）。
 
 覆盖：
@@ -588,38 +588,37 @@ def test_api_routes_registered():
 def test_v543_migration_aligns_anchor_column_type(tmp_path):
     from meta.migrations import v543__fulfillment_order_run_id_type as migration
 
-    db_path = tmp_path / 'legacy.db'
-    conn = sqlite3.connect(str(db_path))
-    conn.execute(
-        'CREATE TABLE fulfillment_orders ('
-        'id INTEGER PRIMARY KEY AUTOINCREMENT, '
-        'fulfillment_no VARCHAR(32) NOT NULL, '
-        "status VARCHAR(20) CHECK (status IN ('draft', 'planned')), "
-        'workflow_run_id INTEGER)')
-    insert(conn, 'fulfillment_orders', fulfillment_no='FO-LEGACY',
-           status='planned')
-    conn.commit()
-    conn.close()
-
-    assert migration.migrate(str(db_path)) is True
-    conn = sqlite3.connect(str(db_path))
+    conn = new_compat_conn('legacy.db', tmp_path=tmp_path)
     try:
+        conn.execute(
+            'CREATE TABLE fulfillment_orders ('
+            'id INTEGER PRIMARY KEY, '
+            'fulfillment_no VARCHAR(32) NOT NULL, '
+            "status VARCHAR(20) CHECK (status IN ('draft', 'planned')), "
+            'workflow_run_id INTEGER)')
+        insert(conn, 'fulfillment_orders', fulfillment_no='FO-LEGACY',
+               status='planned')
+        conn.commit()
+
+        assert migration.migrate_conn(conn) is True
         columns = {row[1]: row[2] for row in conn.execute(
             'PRAGMA table_info(fulfillment_orders)')}
-        assert columns['workflow_run_id'].upper() == 'VARCHAR(200)'
+        # SQLite 报 VARCHAR(200)，PG 报 CHARACTER VARYING（不带长度）
+        assert columns['workflow_run_id'].upper() in (
+            'VARCHAR(200)', 'CHARACTER VARYING')
         # 既有 CHECK 不被重建剥离
         with pytest.raises(sqlite3.IntegrityError):
             update(conn, 'fulfillment_orders', {'id': 1}, status='bogus')
         # 存量行保留
         assert conn.execute(
             'SELECT COUNT(*) FROM fulfillment_orders').fetchone()[0] == 1
+        assert migration.verify_conn(conn) is True
+
+        # 幂等：第二次迁移不改变终态
+        assert migration.migrate_conn(conn) is True
+        assert migration.verify_conn(conn) is True
     finally:
         conn.close()
-    assert migration.verify(str(db_path)) is True
-
-    # 幂等：第二次迁移不改变终态
-    assert migration.migrate(str(db_path)) is True
-    assert migration.verify(str(db_path)) is True
 
 # --- P2 PG 兼容（批 73）: 会话级种子克隆 PG 数据源 + 默认租户上下文 ---
 import pytest as _p2_pytest
