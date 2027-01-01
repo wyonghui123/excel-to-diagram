@@ -169,13 +169,15 @@ class OrgHierarchyMetadataTest(unittest.TestCase):
 
     def test_migration_v629_seeds_action_permissions(self):
         from meta.migrations import v664__org_domain_actions_permissions as v629
-        import sqlite3
-        conn = sqlite3.connect(':memory:')
+        from meta.tests.test_db_support import new_compat_conn
+        conn = new_compat_conn('v664.db')
         try:
             conn.execute(
-                'CREATE TABLE permissions (id INTEGER PRIMARY KEY AUTOINCREMENT, '
+                'CREATE TABLE permissions (id INTEGER PRIMARY KEY, '
                 'code TEXT UNIQUE, name TEXT)')
+            conn.commit()
             v629.migrate_conn(conn)
+            conn.commit()
             codes = {row[0] for row in conn.execute('SELECT code FROM permissions')}
             self.assertTrue({
                 'org_hierarchy:read', 'org_hierarchy:create',
@@ -188,8 +190,10 @@ class OrgHierarchyMetadataTest(unittest.TestCase):
             } <= codes)
             self.assertTrue(v629.verify_conn(conn))
             v629.migrate_conn(conn)  # 幂等
+            conn.commit()
             self.assertTrue(v629.verify_conn(conn))
             self.assertTrue(v629.rollback_conn(conn))
+            conn.commit()
             self.assertFalse(v629.verify_conn(conn))
         finally:
             conn.close()
@@ -198,22 +202,11 @@ class OrgHierarchyMetadataTest(unittest.TestCase):
 if __name__ == '__main__':
     unittest.main()
 
-# --- P2 PG 兼容（批 69）: 会话级种子克隆 PG 数据源 + 默认租户上下文 ---
-import pytest as _p2_pytest
+# --- P2 PG 兼容：双后端 compat conn + 默认租户上下文 ---
+import pytest
 
 
-@_p2_pytest.fixture(scope='session', autouse=True)
-def _p2_bind_pg_seed_session(request, tmp_path_factory):
-    from meta.core import db_backends as _p2_db
-    if _p2_db.resolve_test_backend() != _p2_db.BACKEND_PG:
-        yield
-        return
-    from meta.tests import test_db_support as _p2_tds
-    seed = request.getfixturevalue('platform_migrated_seed')
-    _p2_tds.bind_session_env(seed, tmp_path_factory.mktemp('seed'))
-    from meta.core.tenant_context import tenant_scope
-    try:
-        with tenant_scope(1):
-            yield
-    finally:
-        _p2_tds.release_session_env()
+@pytest.fixture(autouse=True)
+def _relax_tenant_guard(monkeypatch):
+    monkeypatch.setenv('TENANT_GUARD_STRICT', '0')
+    monkeypatch.delenv('TENANT_REQUIRE_CONTEXT', raising=False)

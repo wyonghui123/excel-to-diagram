@@ -426,3 +426,19 @@
   - v593 `rollback_conn` 在 PG 下跳过 `DROP TRIGGER IF EXISTS <name>`（PG 语法需 `ON <table>`，且 `DROP TABLE` 自动级联删除触发器）
   - `PRAGMA table_info` 断言方言中性化：PG 默认值为 `'unsupported'::character varying`，改用 `startswith("'unsupported'")`；`test_skill_metadata_contract._migration_tables` 改用 `conn.schema_table_columns()` 以消除 lint `sqlite-only-pattern` medium
   - `v610` 幂等/回滚断言改走 `verify_conn` / `rollback_conn` + `schema_table_sql` / `schema_has_table`，不再用 `sqlite_master` 直查
+
+## 16. 批 190 验收证据（2027-01-01，3 文件 / 3 条）
+
+- 登记口径：`pg_debt.py stats` → `SQLITE_ONLY_TESTS total: 687 / files: 237 / whole_file_entries: 105`（较批 189 的 690 / 240，回收 3 条、3 文件）
+- 覆盖文件（3 测试文件 + 1 迁移模块）：
+  1. `meta/tests/test_org_domain_hierarchy_metadata.py`（1 条；unittest → `new_compat_conn('v664.db')`，v664 已有 conn 入口无模块改动；移除 `_p2_bind_pg_seed_session`，加 `_relax_tenant_guard`）
+  2. `meta/tests/omni/test_omni_member_m1_metadata_contract.py`（1 条；v595 抽 `rollback_conn`；`trigger_exists` 用批189 的 PG 支持；触发器/唯一索引断言改 `conn.rollback()` 隔离；DDL 去 AUTOINCREMENT）
+  3. `meta/tests/service/attachment/test_attachment_metadata_ssot.py`（1 条；修掉对已删除 `test_attachment.db_path` 夹具的失效导入，改为复用 `ENUM_DDL` + `new_compat_conn` + `v269.migrate_conn`；此前该模块 import 即失败）
+- 双后端验证（3 文件合并运行 20 个测试）：
+  - SQLite：**36 passed**（含后续回退的 followup 文件；本批 3 文件全绿）
+  - PG：**20 passed**
+- lint：`--changed HEAD --fail-on medium --sqlite-patterns` → `high=0 medium=0 low=1`
+- 候选剔除与教训（重要）：
+  - `meta/tests/test_masterdata_wms_followup.py` 原计划同批回收，PG 首跑暴露**整文件级 SQLite 依赖**：同文件其它 8 个测试用 `sqlite3.connect(':memory:')` 自建库（PG profile 守卫报「被禁止驱动连接调用」），且 `hu_test_doubles.build_db` / `inventory_test_doubles` / `work_execution_fixtures.build_putaway_db` 等共享夹具均为 SQLite 直连；另有 JSON 序列化格式差异断言（`"location_id": 8` 带空格 vs PG 紧凑 `"location_id":8`）；本批转换的 `v613` 用例 PG 下 `verify_conn` 断言失败（未深挖）。已整文件回退（含 v613 `rollback_conn` 抽取），登记恢复；后续需作为「共享夹具先双后端化」的前置专项处理，不能按单条回收
+  - **筛选修正**：仅看「单条登记 + 迁移模块已有 conn 入口」不够，还须 `Grep` 整文件是否残留裸 `sqlite3.connect` / `sqlite_master` / `PRAGMA` 及是否依赖 sqlite-only 共享夹具，否则 PG 下文件内其它用例会触发驱动守卫
+  - 回退方式（可复用）：`git checkout -- <测试文件> <迁移模块> meta/core/backend_test_registry.py meta/core/backend_manifests/*.json` 后 `pg_debt.py dedupe <余下文件>` + `gen_backend_manifests.py --write`

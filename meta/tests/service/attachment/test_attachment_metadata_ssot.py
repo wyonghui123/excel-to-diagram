@@ -8,9 +8,9 @@
 行为回归（T-SSOT-8：目标删除不物理删除链接行）位于 test_attachment.py 的 TC-AT-21。
 """
 
-import sqlite3
 from pathlib import Path
 
+import pytest
 import yaml
 
 from meta.core.models import AttachmentCategory
@@ -18,7 +18,14 @@ from meta.migrations import v269__platform_attachment as v269
 from meta.scripts import migrate_enums
 from meta.services import attachment_service
 from meta.services.resource_inheritance_engine import RESOURCE_METADATA_MAP
-from meta.tests.service.attachment.test_attachment import db_path  # noqa: F401  复用最小码表骨架 + v269 迁移
+from meta.tests.service.attachment.test_attachment import ENUM_DDL  # 复用最小码表骨架
+from meta.tests.test_db_support import new_compat_conn
+
+
+@pytest.fixture(autouse=True)
+def _relax_tenant_guard(monkeypatch):
+    monkeypatch.setenv('TENANT_GUARD_STRICT', '0')
+    monkeypatch.delenv('TENANT_REQUIRE_CONTEXT', raising=False)
 
 PROJECT_ROOT = Path(__file__).resolve().parents[4]
 SCHEMA_DIR = PROJECT_ROOT / 'meta' / 'schemas'
@@ -61,10 +68,14 @@ def test_t_ssot_1_attachment_category_registered_as_enum():
 
 # ---------------------------------------------------------------- T-SSOT-2
 
-def test_t_ssot_2_migrated_db_matches_enum(db_path):
+def test_t_ssot_2_migrated_db_matches_enum(tmp_path):
     """v269 落库的码值 / 中文名与 Enum + ENUM_VALUE_NAME_MAP 完全一致。"""
-    conn = sqlite3.connect(str(db_path))
+    conn = new_compat_conn('attachment_ssot.db', tmp_path=tmp_path)
     try:
+        conn.executescript(ENUM_DDL)
+        conn.commit()
+        assert v269.migrate_conn(conn) is True
+        conn.commit()
         rows = conn.execute(
             'SELECT code, name FROM enum_values WHERE enum_type_id = ?',
             [ENUM_TYPE_ID],
@@ -150,24 +161,3 @@ def test_t_ssot_8_task_declares_attachment_target():
     attachment = spec.get('attachment') or {}
     assert attachment.get('enabled') is True
     assert attachment.get('max_size_mb') == 20
-
-
-# --- P2 PG 兼容（批 63）: 会话级种子克隆 PG 数据源 + 默认租户上下文 ---
-import pytest as _p2_pytest
-
-
-@_p2_pytest.fixture(scope='session', autouse=True)
-def _p2_bind_pg_seed_session(request, tmp_path_factory):
-    from meta.core import db_backends as _p2_db
-    if _p2_db.resolve_test_backend() != _p2_db.BACKEND_PG:
-        yield
-        return
-    seed = request.getfixturevalue('platform_migrated_seed')
-    from meta.tests import test_db_support as _p2_tds
-    _p2_tds.bind_session_env(seed, tmp_path_factory.mktemp('seed'))
-    from meta.core.tenant_context import tenant_scope
-    try:
-        with tenant_scope(1):
-            yield
-    finally:
-        _p2_tds.release_session_env()

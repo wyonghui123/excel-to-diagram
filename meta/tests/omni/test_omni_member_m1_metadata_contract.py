@@ -24,8 +24,16 @@ from meta.core.guard_registry import GUARDS
 from meta.core.schema_generator import SchemaGenerator
 from meta.core.yaml_loader import get_yaml_schema_dir, register_from_directory
 from meta.migrations import v595__omni_member_attribution as v595
+from meta.migrations._migration_schema import trigger_exists
+from meta.tests.test_db_support import new_compat_conn
 
 pytestmark = pytest.mark.unit
+
+
+@pytest.fixture(autouse=True)
+def _relax_tenant_guard(monkeypatch):
+    monkeypatch.setenv('TENANT_GUARD_STRICT', '0')
+    monkeypatch.delenv('TENANT_REQUIRE_CONTEXT', raising=False)
 
 REPO_ROOT = Path(__file__).resolve().parents[3]
 SCHEMA_DIR = REPO_ROOT / 'meta' / 'schemas'
@@ -161,84 +169,80 @@ CREATE TABLE permissions (
     action TEXT
 );
 CREATE TABLE member_accounts (
-    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    id INTEGER PRIMARY KEY,
     member_no TEXT
 );
 CREATE TABLE locations (
-    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    id INTEGER PRIMARY KEY,
     name TEXT
 );
 """
 
 
-def _prepare_db(tmp_path: Path) -> Path:
-    db_file = tmp_path / 'omni_v595.db'
-    conn = sqlite3.connect(str(db_file))
+def _prepare_db(tmp_path: Path):
+    conn = new_compat_conn('omni_v595.db', tmp_path=tmp_path)
     conn.executescript(BASE_DDL)
     conn.commit()
-    conn.close()
-    return db_file
+    return conn
 
 
 def test_migration_idempotent_verify_trigger_and_unique_index(tmp_path):
-    db_file = _prepare_db(tmp_path)
-    assert v595.migrate(str(db_file)) is True
-    assert v595.verify(str(db_file)) is True
+    conn = _prepare_db(tmp_path)
+    try:
+        assert v595.migrate_conn(conn) is True
+        conn.commit()
+        assert v595.verify_conn(conn) is True
 
-    conn = sqlite3.connect(str(db_file))
-    conn.execute('BEGIN IMMEDIATE')
-    v595.migrate_conn(conn)
-    conn.commit()
-    assert v595.verify_conn(conn) is True
+        # 幂等重跑
+        assert v595.migrate_conn(conn) is True
+        conn.commit()
+        assert v595.verify_conn(conn) is True
 
-    for table in v595.TABLES:
-        assert conn.execute(
-            "SELECT 1 FROM sqlite_master WHERE type='table' AND name=?",
-            (table,)).fetchone(), table
-    assert conn.execute('SELECT COUNT(*) FROM permissions').fetchone()[0] \
-        == len(v595.PERMISSION_SEED)
-    assert conn.execute('SELECT COUNT(*) FROM enum_values').fetchone()[0] \
-        == len(sum((item[3] for item in v595.NEW_ENUMS), ()))
-    for name in v595.TRIGGER_NAMES:
-        assert conn.execute(
-            "SELECT 1 FROM sqlite_master WHERE type='trigger' AND name=?",
-            (name,)).fetchone(), name
+        for table in v595.TABLES:
+            assert conn.schema_has_table(table), table
+        assert conn.execute('SELECT COUNT(*) FROM permissions').fetchone()[0] \
+            == len(v595.PERMISSION_SEED)
+        assert conn.execute('SELECT COUNT(*) FROM enum_values').fetchone()[0] \
+            == len(sum((item[3] for item in v595.NEW_ENUMS), ()))
+        for name in v595.TRIGGER_NAMES:
+            assert trigger_exists(conn, name), name
 
-    # 插入基线数据
-    conn.execute("INSERT INTO locations (id, name) VALUES (1, '总店')")
-    conn.execute(
-        "INSERT INTO member_accounts (id, member_no) VALUES (1, 'M0001')")
-    conn.execute(
-        "INSERT INTO member_attributions (member_id, action, shop_id, channel, "
-        "source_doc_type, biz_key, occurred_at, created_at, tenant_id) VALUES "
-        "(1, 'bind', 1, 'pos', 'member_register', 'attr:bind:register:1', "
-        "'2026-12-16 10:00:00', '2026-12-16 10:00:00', 1)")
-    conn.commit()
-
-    # biz_key 租户内唯一
-    with pytest.raises(sqlite3.IntegrityError):
+        # 插入基线数据
+        conn.execute("INSERT INTO locations (id, name) VALUES (1, '总店')")
         conn.execute(
-            "INSERT INTO member_attributions (member_id, action, shop_id, "
-            "channel, source_doc_type, biz_key, occurred_at, created_at, "
-            "tenant_id) VALUES (1, 'bind', 1, 'pos', 'member_register', "
-            "'attr:bind:register:1', '2026-12-16 10:00:00', "
-            "'2026-12-16 10:00:00', 1)")
-    conn.rollback()
+            "INSERT INTO member_accounts (id, member_no) VALUES (1, 'M0001')")
+        conn.execute(
+            "INSERT INTO member_attributions (member_id, action, shop_id, channel, "
+            "source_doc_type, biz_key, occurred_at, created_at, tenant_id) VALUES "
+            "(1, 'bind', 1, 'pos', 'member_register', 'attr:bind:register:1', "
+            "'2026-12-16 10:00:00', '2026-12-16 10:00:00', 1)")
+        conn.commit()
 
-    # append-only：拒绝 UPDATE / DELETE
-    with pytest.raises(sqlite3.IntegrityError):
-        conn.execute("UPDATE member_attributions SET reason='x' WHERE id=1")
-    conn.rollback()
-    with pytest.raises(sqlite3.IntegrityError):
-        conn.execute("DELETE FROM member_attributions WHERE id=1")
-    conn.rollback()
-    conn.close()
+        # biz_key 租户内唯一
+        with pytest.raises(sqlite3.IntegrityError):
+            conn.execute(
+                "INSERT INTO member_attributions (member_id, action, shop_id, "
+                "channel, source_doc_type, biz_key, occurred_at, created_at, "
+                "tenant_id) VALUES (1, 'bind', 1, 'pos', 'member_register', "
+                "'attr:bind:register:1', '2026-12-16 10:00:00', "
+                "'2026-12-16 10:00:00', 1)")
+        conn.rollback()
 
-    assert v595.rollback(str(db_file)) is True
-    conn = sqlite3.connect(str(db_file))
-    assert not conn.execute(
-        "SELECT 1 FROM sqlite_master WHERE type='table' AND name=?",
-        (TABLE,)).fetchone()
-    assert conn.execute('SELECT COUNT(*) FROM permissions').fetchone()[0] == 0
-    assert conn.execute('SELECT COUNT(*) FROM enum_types').fetchone()[0] == 0
-    conn.close()
+        # append-only：拒绝 UPDATE / DELETE
+        with pytest.raises(sqlite3.DatabaseError, match='append-only'):
+            conn.execute(
+                "UPDATE member_attributions SET reason='x' WHERE id=1")
+        conn.rollback()
+        with pytest.raises(sqlite3.DatabaseError, match='append-only'):
+            conn.execute("DELETE FROM member_attributions WHERE id=1")
+        conn.rollback()
+
+        assert v595.rollback_conn(conn) is True
+        conn.commit()
+        assert not conn.schema_has_table(TABLE)
+        assert conn.execute(
+            'SELECT COUNT(*) FROM permissions').fetchone()[0] == 0
+        assert conn.execute(
+            'SELECT COUNT(*) FROM enum_types').fetchone()[0] == 0
+    finally:
+        conn.close()
