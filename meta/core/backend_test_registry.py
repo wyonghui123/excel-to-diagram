@@ -2005,27 +2005,6 @@ SQLITE_ONLY_TESTS: Tuple[Dict[str, str], ...] = (
         'owner': 'test-infra',
     },
     {
-        'test': ('meta/tests/service/tenant/test_tenant_cross_tenant_boundary.py'
-                 '::test_job_run_store_cross_tenant_isolated'),
-        'reason': '用例自建 sqlite3 :memory: 表验证 JobRunStore（测试写法 SQLite 专有）',
-        'removal_phase': 'P2/M3：改走 db fixture / make_ds 后移除',
-        'owner': 'test-infra',
-    },
-    {
-        'test': ('meta/tests/service/tenant/test_tenant_cross_tenant_boundary.py'
-                 '::test_fulfillment_qty_materializer_cross_tenant_isolated'),
-        'reason': '用例自建临时 .db 文件验证 FulfillmentQtyMaterializer（测试写法 SQLite 专有）',
-        'removal_phase': 'P2/M3：改走 db fixture / make_ds 后移除',
-        'owner': 'test-infra',
-    },
-    {
-        'test': ('meta/tests/service/tenant/test_tenant_cross_tenant_boundary.py'
-                 '::test_status_projection_cross_tenant_isolated'),
-        'reason': '用例自建临时 .db 文件验证 status_projection（测试写法 SQLite 专有）',
-        'removal_phase': 'P2/M3：改走 db fixture / make_ds 后移除',
-        'owner': 'test-infra',
-    },
-    {
         'test': 'meta/tests/service/tenant/test_tenant_paths_all.py',
         'reason': '整文件验证 SQLiteAdapter / 原生 sqlite3 连接与 PRAGMA 探针的租户查询路径（含缓存键按库路径语义）',
         'removal_phase': 'P2/M3：按 make_ds/当前后端适配器重写查询路径与缓存探针后移除',

@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-# ALLOW_SQLITE_SYNTAX: 跨租户边界用例含 SQLite 专有写法（其中 3 条已登记 sqlite-only）
+# ALLOW_SQLITE_SYNTAX: 跨租户边界用例的夹具 DDL 保留 SQLite 建表语法，兼容连接在 PG 模式自动翻译
 """跨租户负向回归（2026-12-15 P0）。
 
 OWASP Cross-Tenant Boundary Test 的服务层落地：用真实 SQLite 数据源 + `tenant_scope`
@@ -2527,16 +2527,15 @@ def test_attachment_cross_tenant_isolated(tmp_path):
 # B27 job_run_store（作业 run / 触发器租户隔离 + 调度器平台路径）
 # ---------------------------------------------------------------------------
 
-def test_job_run_store_cross_tenant_isolated():
-    import sqlite3
-
+def test_job_run_store_cross_tenant_isolated(tmp_path):
     from meta.core.job_run_store import JobRunStore
     from meta.core.tenant_context import system_scope
     from meta.core.tenant_sql_guard import reset_tenant_column_cache
     from meta.tests import inventory_test_doubles as inv
+    from meta.tests import test_db_support as _tds
 
     reset_tenant_column_cache()
-    conn = sqlite3.connect(':memory:', isolation_level=None)
+    conn = _tds.new_compat_conn('job_run_tenant.db', tmp_path=tmp_path)
     conn.executescript(
         'CREATE TABLE job_definitions ('
         'id INTEGER PRIMARY KEY, code TEXT UNIQUE, name TEXT, '
@@ -6454,11 +6453,10 @@ def test_work_order_execution_cross_tenant_isolated(tmp_path):
 # ---------------------------------------------------------------------------
 
 def test_fulfillment_qty_materializer_cross_tenant_isolated(tmp_path, monkeypatch):
-    import sqlite3
-
     from meta.core import fulfillment_qty_materializer as fqm
+    from meta.tests import test_db_support as _tds
 
-    conn = sqlite3.connect(str(tmp_path / 'fqm_tenant.db'))
+    conn = _tds.new_compat_conn('fqm_tenant.db', tmp_path=tmp_path)
     conn.executescript(
         'CREATE TABLE fulfillment_orders (id INTEGER PRIMARY KEY, '
         'fulfillment_type TEXT, execution_channel TEXT, '
@@ -6589,16 +6587,15 @@ def test_derived_rollup_cross_tenant_isolated(tmp_path):
 # ---------------------------------------------------------------------------
 
 def test_status_projection_cross_tenant_isolated(tmp_path):
-    import sqlite3
-
     from meta.core.status_projection import recompute, register_reducer
+    from meta.tests import test_db_support as _tds
 
     @register_reducer('b79_blocked_reducer')
     def _reduce(statuses):
         return 'blocked' if 'blocked' in statuses else 'clear'
 
-    conn = sqlite3.connect(str(tmp_path / 'status_projection_tenant.db'),
-                           isolation_level=None)
+    conn = _tds.new_compat_conn(
+        'status_projection_tenant.db', tmp_path=tmp_path)
     conn.executescript(
         'CREATE TABLE work_order_operations (id INTEGER PRIMARY KEY, '
         'status TEXT, updated_at TEXT, tenant_id INTEGER NOT NULL DEFAULT 1);'

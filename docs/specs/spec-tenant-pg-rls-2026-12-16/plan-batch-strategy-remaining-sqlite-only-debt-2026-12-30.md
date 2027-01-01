@@ -746,3 +746,20 @@
   - `meta/tests/service/asset/test_asset_lifecycle_service.py`（整文件）与 `meta/tests/service/inventory/test_inventory_issue_service.py`（整文件）：夹具直接 `SQLiteAdapter()` + 真实建表 SQL 快照，属适配器/DDL 契约
   - `meta/tests/service/seed/test_seed_audit.py`：生产 `seed_generator.audit_capabilities(path)` 走 SQLite 路径自省，非单测夹具可解
   - `meta/tests/service/pricing/test_pricing_amount_wp3.py` / `meta/tests/service/test_supplier_category_launch_import.py` / `meta/tests/service/test_evaluation_services.py` / `meta/tests/service/test_evaluation_wiring.py`：夹具与 seed 辅助函数均 `SQLiteAdapter`/路径直连，需生产侧 conn API 改造后另批处理
+
+## 30. 批 204 验收证据（2027-01-01，1 文件 / 3 条，租户边界残余）
+
+- 登记口径：`pg_debt.py stats` → `SQLITE_ONLY_TESTS total: 480 / files: 155 / whole_file_entries: 86`（较批 203 的 483 / 156 / 86，回收 3 条、1 文件；`pg_debt.py dedupe` + `gen_backend_manifests.py --write`）
+- 覆盖文件：
+  - `meta/tests/service/tenant/test_tenant_cross_tenant_boundary.py`（3 条残余 sqlite-only；文件其余 123 例本已双后端可跑）：`test_job_run_store_cross_tenant_isolated` / `test_fulfillment_qty_materializer_cross_tenant_isolated` / `test_status_projection_cross_tenant_isolated` 由 `sqlite3.connect(':memory:' / tmp_path)` 改 `new_compat_conn(...)`（兼容连接自动翻译 `?`/`sqlite_master`/`executescript` 等 SQLite 语法），`job_run_store` 用例补 `tmp_path` 参数；文件头 `ALLOW_SQLITE_SYNTAX` 理由更新为兼容连接说明
+- 双后端验证：
+  - SQLite：目标 3 例 **3 passed / 0 failed**（`--single` 逐条）；整文件 **124 passed / 2 failed**，2 例为分支既有无关漂移：`test_work_order_cross_tenant_isolated`（当前日期 2027-01 与写死年月断言 `-0010` 不符）、`test_asset_task_service_cross_tenant_isolated`（夹具缺 `task_events.workflow_run_id` 列）
+  - PG：目标 3 例 **3 passed / 0 failed**（`P2_SESSION_SEED=0`，`--single` 逐条；未重跑整文件以控制耗时）
+- lint：`--changed HEAD --fail-on medium --sqlite-patterns` → `high=0 medium=0 low=1`
+- 新踩坑（批 204）：
+  - 兼容连接可直接替换 `sqlite3.connect` 驱动 `JobRunStore` / `fulfillment_qty_materializer.recompute_line` / `status_projection.recompute`，`executescript` 与 `executemany` 均可用，租户隔离断言无需 `relax` fixture（表含 `tenant_id` 列）
+  - 整文件跑 126 例前先确认日期/夹具漂移：分支在 2027-01 后存在硬编码 `-0010` 年月断言等既有失败，勿误归因本批改动
+- 本轮否决/未转化（保留 SQLite-only）：
+  - `meta/tests/service/tenant/test_tenant_isolation.py::test_permission_cache_manager_isolates_tenants`：尝试移除登记后 PG 报 `pg profile 禁止驱动连接调用 sqlite3::memory:`（`PermissionCacheManager` 生产代码以 sqlite3 :memory: 实现 L3 缓存），已恢复该登记条目
+  - `meta/tests/declaration/test_item_location_alignment.py::test_audit_executor_is_readonly_parameterized_and_rejects_non_select`：生产 `execute_audit` 以 SQLite 只读文件 + `db.read_bytes()` 不可变断言，属 SQLite 只读契约
+  - `meta/tests/service/test_vendor_default_site_guard.py`（整文件）：依赖 `crm_p0_support.new_connection()` / `SqliteDS` 与 `schema_subset` 手写 SQLite 夹具（且行对象按名访问），非本轮可低风险改造

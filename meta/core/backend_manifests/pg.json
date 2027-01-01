@@ -12829,24 +12829,6 @@
       "removal_phase": "P2/M3：适配后移除"
     },
     {
-      "test": "meta/tests/service/tenant/test_tenant_cross_tenant_boundary.py::test_fulfillment_qty_materializer_cross_tenant_isolated",
-      "reason": "用例自建临时 .db 文件验证 FulfillmentQtyMaterializer（测试写法 SQLite 专有）",
-      "owner": "test-infra",
-      "removal_phase": "P2/M3：改走 db fixture / make_ds 后移除"
-    },
-    {
-      "test": "meta/tests/service/tenant/test_tenant_cross_tenant_boundary.py::test_job_run_store_cross_tenant_isolated",
-      "reason": "用例自建 sqlite3 :memory: 表验证 JobRunStore（测试写法 SQLite 专有）",
-      "owner": "test-infra",
-      "removal_phase": "P2/M3：改走 db fixture / make_ds 后移除"
-    },
-    {
-      "test": "meta/tests/service/tenant/test_tenant_cross_tenant_boundary.py::test_status_projection_cross_tenant_isolated",
-      "reason": "用例自建临时 .db 文件验证 status_projection（测试写法 SQLite 专有）",
-      "owner": "test-infra",
-      "removal_phase": "P2/M3：改走 db fixture / make_ds 后移除"
-    },
-    {
       "test": "meta/tests/service/tenant/test_tenant_isolation.py::test_permission_cache_manager_isolates_tenants",
       "reason": "PermissionCacheManager 内部用 sqlite3 :memory: 实现缓存（生产代码 SQLite 依赖）",
       "owner": "test-infra",
