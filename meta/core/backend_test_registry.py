@@ -2713,30 +2713,6 @@ SQLITE_ONLY_TESTS: Tuple[Dict[str, str], ...] = (
         'owner': 'test-infra',
     },
     {
-        'test': 'meta/tests/service/org/test_org_domain_permission_regression.py::OrgDomainPermissionRegressionTest::test_security_cutover_permission_scope_snapshot_zero_diff',
-        'reason': '用例夹具自建 sqlite3 连接/SQLiteAdapter（teardown 阶段，测试写法 SQLite 专有），PG 模式守卫拒绝',
-        'removal_phase': 'P2/M3：改走 db fixture / make_ds 后移除',
-        'owner': 'test-infra',
-    },
-    {
-        'test': 'meta/tests/test_org_domain_permissions.py::OrgDomainPermissionBoundaryTest::test_only_security_purpose_can_grant',
-        'reason': '用例夹具自建 sqlite3 连接/SQLiteAdapter（teardown 阶段，测试写法 SQLite 专有），PG 模式守卫拒绝',
-        'removal_phase': 'P2/M3：改走 db fixture / make_ds 后移除',
-        'owner': 'test-infra',
-    },
-    {
-        'test': 'meta/tests/test_org_domain_permissions.py::OrgDomainPermissionBoundaryTest::test_scope_delegates_to_new_hierarchy_when_security_new',
-        'reason': '用例夹具自建 sqlite3 连接/SQLiteAdapter（teardown 阶段，测试写法 SQLite 专有），PG 模式守卫拒绝',
-        'removal_phase': 'P2/M3：改走 db fixture / make_ds 后移除',
-        'owner': 'test-infra',
-    },
-    {
-        'test': 'meta/tests/test_org_domain_permissions.py::OrgDomainPermissionBoundaryTest::test_security_switch_fail_closed_when_hierarchy_missing',
-        'reason': '用例夹具自建 sqlite3 连接/SQLiteAdapter（teardown 阶段，测试写法 SQLite 专有），PG 模式守卫拒绝',
-        'removal_phase': 'P2/M3：改走 db fixture / make_ds 后移除',
-        'owner': 'test-infra',
-    },
-    {
         'test': 'meta/tests/tools/test_governance_ops_inspect.py::test_cli_healthy_and_alert_exit_codes',
         'reason': '用例自建 sqlite3 连接/SQLiteAdapter 夹具（测试写法 SQLite 专有），PG 模式守卫拒绝',
         'removal_phase': 'P2/M3：改走 db fixture / make_ds 后移除',
@@ -3440,18 +3416,6 @@ SQLITE_ONLY_TESTS: Tuple[Dict[str, str], ...] = (
     },
     {
         'test': 'meta/tests/service/pricing/test_pricing_chain_contracts.py::test_manual_override_no_row_returns_none',
-        'reason': '用例夹具自建 sqlite3 连接/SQLiteAdapter（teardown 阶段，测试写法 SQLite 专有），PG 模式守卫拒绝',
-        'removal_phase': 'P2/M3：改走 db fixture / make_ds 后移除',
-        'owner': 'test-infra',
-    },
-    {
-        'test': 'meta/tests/test_org_domain_config.py::OrgDomainEnumSeedTest::test_datasource_enum_provider_matches_seed',
-        'reason': '用例夹具自建 sqlite3 连接/SQLiteAdapter（teardown 阶段，测试写法 SQLite 专有），PG 模式守卫拒绝',
-        'removal_phase': 'P2/M3：改走 db fixture / make_ds 后移除',
-        'owner': 'test-infra',
-    },
-    {
-        'test': 'meta/tests/test_org_domain_config.py::OrgDomainEnumSeedTest::test_migrate_idempotent_verify_and_rollback',
         'reason': '用例夹具自建 sqlite3 连接/SQLiteAdapter（teardown 阶段，测试写法 SQLite 专有），PG 模式守卫拒绝',
         'removal_phase': 'P2/M3：改走 db fixture / make_ds 后移除',
         'owner': 'test-infra',
@@ -5066,76 +5030,6 @@ SQLITE_ONLY_TESTS: Tuple[Dict[str, str], ...] = (
     {
         'test': ('meta/tests/bo/test_hierarchy_bo.py'
                  '::TestSetCurrentAction::test_set_current_action_execution'),
-        'reason': '用例夹具自建 sqlite3 连接/SQLiteAdapter（setup/teardown 阶段，测试写法 SQLite 专有），PG 模式守卫拒绝',
-        'removal_phase': 'P2/M3：改走 db fixture / make_ds 后移除',
-        'owner': 'test-infra',
-    },
-    {
-        'test': ('meta/tests/service/org/test_org_hierarchy_service.py'
-                 '::HierarchyMigrationTest::test_migrate_backfill_parity_idempotent_rollback'),
-        'reason': '用例夹具自建 sqlite3 连接/SQLiteAdapter（setup/teardown 阶段，测试写法 SQLite 专有），PG 模式守卫拒绝',
-        'removal_phase': 'P2/M3：改走 db fixture / make_ds 后移除',
-        'owner': 'test-infra',
-    },
-    {
-        'test': ('meta/tests/service/org/test_org_hierarchy_service.py'
-                 '::HierarchyMigrationTest::test_verify_detects_closure_drift_and_overlap'),
-        'reason': '用例夹具自建 sqlite3 连接/SQLiteAdapter（setup/teardown 阶段，测试写法 SQLite 专有），PG 模式守卫拒绝',
-        'removal_phase': 'P2/M3：改走 db fixture / make_ds 后移除',
-        'owner': 'test-infra',
-    },
-    {
-        'test': ('meta/tests/service/org/test_org_hierarchy_service.py'
-                 '::HierarchyServiceWriteTest::test_default_hierarchy_unique_and_grantable_guard'),
-        'reason': '用例夹具自建 sqlite3 连接/SQLiteAdapter（setup/teardown 阶段，测试写法 SQLite 专有），PG 模式守卫拒绝',
-        'removal_phase': 'P2/M3：改走 db fixture / make_ds 后移除',
-        'owner': 'test-infra',
-    },
-    {
-        'test': ('meta/tests/service/org/test_org_hierarchy_service.py'
-                 '::HierarchyServiceWriteTest::test_draft_validation_errors'),
-        'reason': '用例夹具自建 sqlite3 连接/SQLiteAdapter（setup/teardown 阶段，测试写法 SQLite 专有），PG 模式守卫拒绝',
-        'removal_phase': 'P2/M3：改走 db fixture / make_ds 后移除',
-        'owner': 'test-infra',
-    },
-    {
-        'test': ('meta/tests/service/org/test_org_hierarchy_service.py'
-                 '::HierarchyServiceWriteTest::test_future_version_does_not_project_legacy_parent_early'),
-        'reason': '用例夹具自建 sqlite3 连接/SQLiteAdapter（setup/teardown 阶段，测试写法 SQLite 专有），PG 模式守卫拒绝',
-        'removal_phase': 'P2/M3：改走 db fixture / make_ds 后移除',
-        'owner': 'test-infra',
-    },
-    {
-        'test': ('meta/tests/service/org/test_org_hierarchy_service.py'
-                 '::HierarchyServiceWriteTest::test_management_and_security_cutover_projection'),
-        'reason': '用例夹具自建 sqlite3 连接/SQLiteAdapter（setup/teardown 阶段，测试写法 SQLite 专有），PG 模式守卫拒绝',
-        'removal_phase': 'P2/M3：改走 db fixture / make_ds 后移除',
-        'owner': 'test-infra',
-    },
-    {
-        'test': ('meta/tests/service/org/test_org_hierarchy_service.py'
-                 '::HierarchyServiceWriteTest::test_parity_report_detects_parent_drift'),
-        'reason': '用例夹具自建 sqlite3 连接/SQLiteAdapter（setup/teardown 阶段，测试写法 SQLite 专有），PG 模式守卫拒绝',
-        'removal_phase': 'P2/M3：改走 db fixture / make_ds 后移除',
-        'owner': 'test-infra',
-    },
-    {
-        'test': ('meta/tests/service/org/test_org_hierarchy_service.py'
-                 '::HierarchyServiceWriteTest::test_publish_order_and_overlap_rejected'),
-        'reason': '用例夹具自建 sqlite3 连接/SQLiteAdapter（setup/teardown 阶段，测试写法 SQLite 专有），PG 模式守卫拒绝',
-        'removal_phase': 'P2/M3：改走 db fixture / make_ds 后移除',
-        'owner': 'test-infra',
-    },
-    {
-        'test': ('meta/tests/service/org/test_org_hierarchy_service.py'
-                 '::HierarchyServiceWriteTest::test_publish_switches_version_and_rebuilds_closure'),
-        'reason': '用例夹具自建 sqlite3 连接/SQLiteAdapter（setup/teardown 阶段，测试写法 SQLite 专有），PG 模式守卫拒绝',
-        'removal_phase': 'P2/M3：改走 db fixture / make_ds 后移除',
-        'owner': 'test-infra',
-    },
-    {
-        'test': ('meta/tests/service/org/test_org_hierarchy_service.py'
-                 '::HierarchyServiceWriteTest::test_readonly_write_rejected'),
         'reason': '用例夹具自建 sqlite3 连接/SQLiteAdapter（setup/teardown 阶段，测试写法 SQLite 专有），PG 模式守卫拒绝',
         'removal_phase': 'P2/M3：改走 db fixture / make_ds 后移除',
         'owner': 'test-infra',

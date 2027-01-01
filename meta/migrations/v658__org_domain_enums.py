@@ -105,11 +105,7 @@ def migrate(db_path: Path, skip_backup: bool = False) -> bool:
         conn.close()
 
 
-def rollback(db_path: Path, skip_backup: bool = False) -> bool:
-    if not db_path.exists():
-        print('[v623 rollback] DB 不存在: {0}'.format(db_path))
-        return False
-    conn = sqlite3.connect(str(db_path), timeout=10)
+def rollback_conn(conn) -> bool:
     try:
         print('[v623 rollback] 开始: 回收组织域枚举')
         _do_remove_enums(conn)
@@ -120,6 +116,15 @@ def rollback(db_path: Path, skip_backup: bool = False) -> bool:
         conn.rollback()
         print('[v623 rollback] 失败: {0}'.format(e))
         raise
+
+
+def rollback(db_path: Path, skip_backup: bool = False) -> bool:
+    if not db_path.exists():
+        print('[v623 rollback] DB 不存在: {0}'.format(db_path))
+        return False
+    conn = sqlite3.connect(str(db_path), timeout=10)
+    try:
+        return rollback_conn(conn)
     finally:
         conn.close()
 
@@ -132,31 +137,35 @@ def migrate_pg(data_source):
     return run_pg_migration_conn(data_source, migrate_conn)
 
 
+def verify_conn(conn) -> bool:
+    if not _table_exists(conn, 'enum_types') or not _table_exists(conn, 'enum_values'):
+        print('[v623 verify] FAIL: 缺 enum_types / enum_values')
+        return False
+    for enum_type_id, _, values in ENUMS:
+        if not conn.execute(
+                'SELECT 1 FROM enum_types WHERE id=?',
+                (enum_type_id,)).fetchone():
+            print('[v623 verify] FAIL: 缺枚举类型 {0}'.format(enum_type_id))
+            return False
+        rows = conn.execute(
+            'SELECT code FROM enum_values WHERE enum_type_id=? AND is_active=1',
+            (enum_type_id,)).fetchall()
+        have = {row[0] for row in rows}
+        want = {code for code, _, _ in values}
+        if not want.issubset(have):
+            print('[v623 verify] FAIL: 枚举 {0} 缺值 {1}'.format(
+                enum_type_id, sorted(want - have)))
+            return False
+    print('[v623 verify] PASS')
+    return True
+
+
 def verify(db_path: Path) -> bool:
     if not db_path.exists():
         print('[v623 verify] FAIL: DB 不存在')
         return False
     conn = sqlite3.connect(str(db_path), timeout=10)
     try:
-        if not _table_exists(conn, 'enum_types') or not _table_exists(conn, 'enum_values'):
-            print('[v623 verify] FAIL: 缺 enum_types / enum_values')
-            return False
-        for enum_type_id, _, values in ENUMS:
-            if not conn.execute(
-                    'SELECT 1 FROM enum_types WHERE id=?',
-                    (enum_type_id,)).fetchone():
-                print('[v623 verify] FAIL: 缺枚举类型 {0}'.format(enum_type_id))
-                return False
-            rows = conn.execute(
-                'SELECT code FROM enum_values WHERE enum_type_id=? AND is_active=1',
-                (enum_type_id,)).fetchall()
-            have = {row[0] for row in rows}
-            want = {code for code, _, _ in values}
-            if not want.issubset(have):
-                print('[v623 verify] FAIL: 枚举 {0} 缺值 {1}'.format(
-                    enum_type_id, sorted(want - have)))
-                return False
-        print('[v623 verify] PASS')
-        return True
+        return verify_conn(conn)
     finally:
         conn.close()

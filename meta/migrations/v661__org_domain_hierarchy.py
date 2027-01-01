@@ -589,11 +589,7 @@ def verify(db_path: Path) -> bool:
         conn.close()
 
 
-def rollback(db_path: Path, skip_backup: bool = False) -> bool:
-    if not db_path.exists():
-        print('[v626 rollback] DB 不存在: {0}'.format(db_path))
-        return False
-    conn = sqlite3.connect(str(db_path), timeout=10)
+def rollback_conn(conn) -> bool:
     try:
         for table in ('org_hierarchy_closures', 'org_hierarchy_nodes',
                       'org_hierarchy_versions', 'org_hierarchy_defs',
@@ -622,6 +618,15 @@ def rollback(db_path: Path, skip_backup: bool = False) -> bool:
         conn.rollback()
         print('[v626 rollback] 失败: {0}'.format(exc))
         return False
+
+
+def rollback(db_path: Path, skip_backup: bool = False) -> bool:
+    if not db_path.exists():
+        print('[v626 rollback] DB 不存在: {0}'.format(db_path))
+        return False
+    conn = sqlite3.connect(str(db_path), timeout=10)
+    try:
+        return rollback_conn(conn)
     finally:
         conn.close()
 

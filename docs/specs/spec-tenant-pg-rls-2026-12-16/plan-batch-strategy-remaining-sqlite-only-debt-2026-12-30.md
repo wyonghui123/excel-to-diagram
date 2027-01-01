@@ -385,3 +385,22 @@
   - `test_type_definition_tenant` 的 `full_db` 改为 `new_compat_conn` + `MemDataSource`（由 SchemaMigrator 走 PG dialect 建表），v620 单测复用同一兼容连接并显式 `commit/rollback`，唯一冲突断言收窄为 `pytest.raises(sqlite3.IntegrityError)`；部分索引断言改方言中性 `is_default = 1`（PG indexdef 带括号）
   - `test_migration_runtime_all` 的 `_ds()/env` 夹具改 `new_compat_conn(tmp_path=...)` 并移除会话种子夹具；`sqlite_master` 表存在断言替换为 `conn.schema_has_table(...)`；DDL 去除 `AUTOINCREMENT`（compat 将 `INTEGER PRIMARY KEY` 翻译为 PG identity）
   - `test_seeds_consignment`：v330/perm_seed 生成式迁移内部仍用 `sqlite3.connect(db_path)`，测试通过**仅替换迁移模块内 `sqlite3` 引用**连接到兼容连接代理（`close()` 置空以复用共享连接）；禁止 patch 全局 `sqlite3.connect`——会打断 SQLite 连接池的 `_create_connection` 导致读池重入死锁（批 187 实测卡死 90s 证据）
+
+## 14. 批 188 验收证据（2027-01-01，4 文件 / 16 条）
+
+- 登记口径：`pg_debt.py stats` → `SQLITE_ONLY_TESTS total: 700 / files: 244 / whole_file_entries: 105`（较批 187 的 716 / 248，回收 16 条、4 文件）
+- 批次主题：提效分析（2027-01-01 只读五轮扫描 → 716 条按 SQLite 用法精确分桶）落地的首批「迁移零边际成本窗口」——所选文件的迁移模块均已具备 `migrate_conn`，本批不再新抽整套 conn 入口，只补缺口（v661 `rollback_conn`、v658 `verify_conn/rollback_conn`）
+- 覆盖文件（4 个测试文件 + 2 个迁移模块）：
+  1. `meta/tests/service/org/test_org_hierarchy_service.py`（10 条；v661 抽 `rollback_conn`）
+  2. `meta/tests/test_org_domain_permissions.py`（3 条）
+  3. `meta/tests/test_org_domain_config.py`（2 条；v658 抽 `verify_conn/rollback_conn`）
+  4. `meta/tests/service/org/test_org_domain_permission_regression.py`（1 条）
+- 双后端验证（4 文件合并一次运行，共 43 个测试）：
+  - SQLite：**43 passed**
+  - PG：**43 passed**
+- lint：`--changed HEAD --fail-on medium --sqlite-patterns` → `high=0 medium=0 low=3`
+- 关键兼容处理与踩坑：
+  - 4 个文件原为 `unittest.TestCase` + `tempfile.TemporaryDirectory()` + 路径式 `v*.migrate/verify/rollback(db)`，统一改为 `new_compat_conn('xxx.db')`（不传 `tmp_path`，沿用既有 `test_project_*` 等已转文件的单参写法）+ `migrate_conn/verify_conn/rollback_conn` + 显式 `conn.commit()`；4 文件均加 autouse `_relax_tenant_guard` 并移除 `_p2_bind_pg_seed_session` 会话种子夹具
+  - DDL 去 `AUTOINCREMENT`（`id INTEGER PRIMARY KEY`），`sqlite3.Row` 行工厂不再需要（compat cursor 统一返回 `_CompatRow` 支持 `r['col']` 与 `dict(r)`）
+  - **Windows 坑**：unittest 内 `with tempfile.TemporaryDirectory()` 包 `new_compat_conn(tmp_path=tmp)` 会因 SQLite 数据源连接仍打开导致目录清理 `PermissionError [WinError 32]`（16 条全部失败）；改为不传 `tmp_path`（`mkdtemp` 由兼容连接自管目录）后全绿
+  - **时间炸弹**：`test_future_version_does_not_project_legacy_parent_early` 原用 `effective_from='2027-01-01'` 假设「未来」；运行当天为 2027-01-01，投影按当天生效导致断言 `2 != 3`（SQLite/PG 同错），改为 `'2099-01-01'` 消除对墙上时钟的依赖

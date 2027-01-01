@@ -3,15 +3,22 @@
 # -*- coding: utf-8 -*-
 """OD-P0 组织域配置/枚举/策略门禁测试。"""
 import copy
-import sqlite3
-import tempfile
 import unittest
 from pathlib import Path
+
+import pytest
 
 from meta.core import org_domain, org_function
 from meta.core.domain_error import DomainError
 from meta.core.org_domain_enums import ENUMS, enum_codes
 from meta.migrations import v658__org_domain_enums as v623
+from meta.tests.test_db_support import new_compat_conn
+
+
+@pytest.fixture(autouse=True)
+def _relax_tenant_guard(monkeypatch):
+    monkeypatch.setenv('TENANT_GUARD_STRICT', '0')
+    monkeypatch.delenv('TENANT_REQUIRE_CONTEXT', raising=False)
 
 
 class OrgDomainConfigTest(unittest.TestCase):
@@ -188,105 +195,70 @@ class OrgDomainConfigTest(unittest.TestCase):
 
 
 class OrgDomainEnumSeedTest(unittest.TestCase):
-    def _build_db(self, tmpdir):
-        db = Path(tmpdir) / 'meta.db'
-        conn = sqlite3.connect(str(db))
-        try:
-            conn.execute(
-                'CREATE TABLE enum_types ('
-                'created_by VARCHAR(200), updated_by VARCHAR(200), '
-                'id VARCHAR(200) PRIMARY KEY, name VARCHAR(200) NOT NULL, '
-                'category VARCHAR(200) NOT NULL, mutability VARCHAR(200) NOT NULL, '
-                'dimension_schema TEXT, description TEXT, created_at DATETIME, '
-                'updated_at DATETIME, dimension_count INTEGER, value_count INTEGER)')
-            conn.execute(
-                'CREATE TABLE enum_values ('
-                'created_by VARCHAR(200), updated_by VARCHAR(200), '
-                'id INTEGER PRIMARY KEY AUTOINCREMENT, '
-                'enum_type_id VARCHAR(200) NOT NULL, code VARCHAR(200) NOT NULL, '
-                'name VARCHAR(200) NOT NULL, name_en VARCHAR(200), dimensions TEXT, '
-                'sort_order INTEGER DEFAULT 0, is_active INTEGER DEFAULT 1, '
-                'is_system INTEGER DEFAULT 0, parent_code VARCHAR(200), '
-                'metadata TEXT, created_at DATETIME, updated_at DATETIME, '
-                'enum_type_name VARCHAR(200))')
-            conn.execute(
-                "INSERT INTO enum_types (id, name, category, mutability) "
-                "VALUES ('legacy_type', '存量字典', 'business', 'extensible')")
-            conn.commit()
-        finally:
-            conn.close()
-        return db
+    def _build_db(self):
+        conn = new_compat_conn('meta.db')
+        conn.execute(
+            'CREATE TABLE enum_types ('
+            'created_by VARCHAR(200), updated_by VARCHAR(200), '
+            'id VARCHAR(200) PRIMARY KEY, name VARCHAR(200) NOT NULL, '
+            'category VARCHAR(200) NOT NULL, mutability VARCHAR(200) NOT NULL, '
+            'dimension_schema TEXT, description TEXT, created_at DATETIME, '
+            'updated_at DATETIME, dimension_count INTEGER, value_count INTEGER)')
+        conn.execute(
+            'CREATE TABLE enum_values ('
+            'created_by VARCHAR(200), updated_by VARCHAR(200), '
+            'id INTEGER PRIMARY KEY, '
+            'enum_type_id VARCHAR(200) NOT NULL, code VARCHAR(200) NOT NULL, '
+            'name VARCHAR(200) NOT NULL, name_en VARCHAR(200), dimensions TEXT, '
+            'sort_order INTEGER DEFAULT 0, is_active INTEGER DEFAULT 1, '
+            'is_system INTEGER DEFAULT 0, parent_code VARCHAR(200), '
+            'metadata TEXT, created_at DATETIME, updated_at DATETIME, '
+            'enum_type_name VARCHAR(200))')
+        conn.execute(
+            "INSERT INTO enum_types (id, name, category, mutability) "
+            "VALUES ('legacy_type', '存量字典', 'business', 'extensible')")
+        conn.commit()
+        return conn
 
     def test_migrate_idempotent_verify_and_rollback(self):
-        with tempfile.TemporaryDirectory() as tmp:
-            db = self._build_db(tmp)
-            self.assertTrue(v623.migrate(db))
-            self.assertTrue(v623.migrate(db))
-            self.assertTrue(v623.verify(db))
-            conn = sqlite3.connect(str(db))
-            try:
-                for enum_type_id, _, values in ENUMS:
-                    rows = conn.execute(
-                        'SELECT code FROM enum_values WHERE enum_type_id=? '
-                        'ORDER BY sort_order', (enum_type_id,)).fetchall()
-                    self.assertEqual([r[0] for r in rows], [v[0] for v in values])
-                meta = conn.execute(
-                    "SELECT metadata FROM enum_values WHERE enum_type_id='position_hierarchy_type' "
-                    "AND code='reports_to'").fetchone()[0]
-                self.assertIn('is_primary', meta or '')
-            finally:
-                conn.close()
-            self.assertTrue(v623.rollback(db))
-            conn = sqlite3.connect(str(db))
-            try:
-                self.assertEqual(conn.execute(
-                    "SELECT COUNT(*) FROM enum_types WHERE id='legacy_type'").fetchone()[0], 1)
-                for enum_type_id in v623.ENUM_TYPE_IDS:
-                    self.assertEqual(conn.execute(
-                        'SELECT COUNT(*) FROM enum_types WHERE id=?',
-                        (enum_type_id,)).fetchone()[0], 0)
-            finally:
-                conn.close()
-            self.assertFalse(v623.verify(db))
+        conn = self._build_db()
+        self.assertTrue(v623.migrate_conn(conn))
+        conn.commit()
+        self.assertTrue(v623.migrate_conn(conn))
+        conn.commit()
+        self.assertTrue(v623.verify_conn(conn))
+        for enum_type_id, _, values in ENUMS:
+            rows = conn.execute(
+                'SELECT code FROM enum_values WHERE enum_type_id=? '
+                'ORDER BY sort_order', (enum_type_id,)).fetchall()
+            self.assertEqual([r[0] for r in rows], [v[0] for v in values])
+        meta = conn.execute(
+            "SELECT metadata FROM enum_values WHERE enum_type_id='position_hierarchy_type' "
+            "AND code='reports_to'").fetchone()[0]
+        self.assertIn('is_primary', meta or '')
+        self.assertTrue(v623.rollback_conn(conn))
+        self.assertEqual(conn.execute(
+            "SELECT COUNT(*) FROM enum_types WHERE id='legacy_type'").fetchone()[0], 1)
+        for enum_type_id in v623.ENUM_TYPE_IDS:
+            self.assertEqual(conn.execute(
+                'SELECT COUNT(*) FROM enum_types WHERE id=?',
+                (enum_type_id,)).fetchone()[0], 0)
+        self.assertFalse(v623.verify_conn(conn))
 
     def test_datasource_enum_provider_matches_seed(self):
-        with tempfile.TemporaryDirectory() as tmp:
-            db = self._build_db(tmp)
-            v623.migrate(db)
-            conn = sqlite3.connect(str(db))
-            try:
-                provider = {}
-                for enum_type_id, _, _ in ENUMS:
-                    rows = conn.execute(
-                        'SELECT code FROM enum_values WHERE enum_type_id=? '
-                        'AND is_active=1 ORDER BY sort_order', (enum_type_id,)).fetchall()
-                    provider[enum_type_id] = tuple(r[0] for r in rows)
-            finally:
-                conn.close()
-            self.assertEqual(provider, enum_codes())
-            org_domain.validate_config(
-                org_domain.get_config(), enum_map=provider)
+        conn = self._build_db()
+        v623.migrate_conn(conn)
+        conn.commit()
+        provider = {}
+        for enum_type_id, _, _ in ENUMS:
+            rows = conn.execute(
+                'SELECT code FROM enum_values WHERE enum_type_id=? '
+                'AND is_active=1 ORDER BY sort_order', (enum_type_id,)).fetchall()
+            provider[enum_type_id] = tuple(r[0] for r in rows)
+        self.assertEqual(provider, enum_codes())
+        org_domain.validate_config(
+            org_domain.get_config(), enum_map=provider)
 
 
 if __name__ == '__main__':
     unittest.main()
-
-# --- P2 PG 兼容（批 69）: 会话级种子克隆 PG 数据源 + 默认租户上下文 ---
-import pytest as _p2_pytest
-
-
-@_p2_pytest.fixture(scope='session', autouse=True)
-def _p2_bind_pg_seed_session(request, tmp_path_factory):
-    from meta.core import db_backends as _p2_db
-    if _p2_db.resolve_test_backend() != _p2_db.BACKEND_PG:
-        yield
-        return
-    from meta.tests import test_db_support as _p2_tds
-    seed = request.getfixturevalue('platform_migrated_seed')
-    _p2_tds.bind_session_env(seed, tmp_path_factory.mktemp('seed'))
-    from meta.core.tenant_context import tenant_scope
-    try:
-        with tenant_scope(1):
-            yield
-    finally:
-        _p2_tds.release_session_env()

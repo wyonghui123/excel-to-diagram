@@ -3,62 +3,65 @@
 # -*- coding: utf-8 -*-
 """OD-P2 多用途组织层级：迁移回填/parity/服务写契约/切换投影测试。"""
 import os
-import sqlite3
-import tempfile
 import unittest
 from unittest.mock import patch
+
+import pytest
 
 from meta.core import org_domain, org_hierarchy_scope, org_scope
 from meta.core.domain_error import DomainError
 from meta.migrations import v661__org_domain_hierarchy as v626
 from meta.services.org_hierarchy_service import OrgHierarchyService
 from meta.services.org_scope_service import OrgScopeService
+from meta.tests.test_db_support import new_compat_conn
 
 
-def _build_db(path, with_team=False):
-    conn = sqlite3.connect(str(path))
-    try:
+@pytest.fixture(autouse=True)
+def _relax_tenant_guard(monkeypatch):
+    monkeypatch.setenv('TENANT_GUARD_STRICT', '0')
+    monkeypatch.delenv('TENANT_REQUIRE_CONTEXT', raising=False)
+
+
+def _build_db(conn, with_team=False):
+    conn.execute(
+        'CREATE TABLE orgs (id INTEGER PRIMARY KEY, '
+        'code TEXT, name TEXT, org_kind TEXT, org_subtype TEXT, '
+        "org_type TEXT, parent_id INTEGER, status TEXT DEFAULT 'active', "
+        'tenant_id INTEGER DEFAULT 1)')
+    conn.execute(
+        'CREATE TABLE org_functions (id INTEGER PRIMARY KEY, '
+        'org_id INTEGER, function_type TEXT, is_primary INTEGER DEFAULT 0)')
+    conn.execute(
+        'CREATE TABLE org_unit (id INTEGER PRIMARY KEY, '
+        'code TEXT, name TEXT, org_type TEXT, parent_id INTEGER, '
+        'legal_entity_id INTEGER, security_org_id INTEGER, '
+        'status TEXT DEFAULT \'active\', tenant_id INTEGER DEFAULT 1)')
+    conn.execute(
+        'CREATE TABLE org_hierarchy (id INTEGER PRIMARY KEY, '
+        'ancestor_id INTEGER, descendant_id INTEGER, depth INTEGER, '
+        'effective_start_date TEXT, effective_end_date TEXT, '
+        'effective_sequence INTEGER DEFAULT 1, tenant_id INTEGER DEFAULT 1)')
+    conn.executemany(
+        'INSERT INTO orgs (id, code, name, org_kind, org_subtype, org_type, '
+        'parent_id) VALUES (?, ?, ?, ?, ?, ?, ?)', [
+            (1, 'le', '法人', 'legal_entity', 'company', 'company', None),
+            (2, 'div', '事业部', 'operating_unit', 'division', 'division', 1),
+            (3, 'dept', '部门', 'operating_unit', 'department', 'department', 2),
+            (4, 'dept2', '子部门', 'operating_unit', 'department', 'department', 3),
+        ])
+    if with_team:
         conn.execute(
-            'CREATE TABLE orgs (id INTEGER PRIMARY KEY AUTOINCREMENT, '
-            'code TEXT, name TEXT, org_kind TEXT, org_subtype TEXT, '
-            "org_type TEXT, parent_id INTEGER, status TEXT DEFAULT 'active', "
-            'tenant_id INTEGER DEFAULT 1)')
-        conn.execute(
-            'CREATE TABLE org_functions (id INTEGER PRIMARY KEY AUTOINCREMENT, '
-            'org_id INTEGER, function_type TEXT, is_primary INTEGER DEFAULT 0)')
-        conn.execute(
-            'CREATE TABLE org_unit (id INTEGER PRIMARY KEY AUTOINCREMENT, '
-            'code TEXT, name TEXT, org_type TEXT, parent_id INTEGER, '
-            'legal_entity_id INTEGER, security_org_id INTEGER, '
-            'status TEXT DEFAULT \'active\', tenant_id INTEGER DEFAULT 1)')
-        conn.execute(
-            'CREATE TABLE org_hierarchy (id INTEGER PRIMARY KEY AUTOINCREMENT, '
-            'ancestor_id INTEGER, descendant_id INTEGER, depth INTEGER, '
-            'effective_start_date TEXT, effective_end_date TEXT, '
-            'effective_sequence INTEGER DEFAULT 1, tenant_id INTEGER DEFAULT 1)')
-        conn.executemany(
             'INSERT INTO orgs (id, code, name, org_kind, org_subtype, org_type, '
-            'parent_id) VALUES (?, ?, ?, ?, ?, ?, ?)', [
-                (1, 'le', '法人', 'legal_entity', 'company', 'company', None),
-                (2, 'div', '事业部', 'operating_unit', 'division', 'division', 1),
-                (3, 'dept', '部门', 'operating_unit', 'department', 'department', 2),
-                (4, 'dept2', '子部门', 'operating_unit', 'department', 'department', 3),
-            ])
-        if with_team:
-            conn.execute(
-                'INSERT INTO orgs (id, code, name, org_kind, org_subtype, org_type, '
-                "parent_id) VALUES (5, 'team', '团队', 'team', 'team', 'team', 3)")
-        conn.executemany(
-            'INSERT INTO org_unit (id, code, name, org_type, parent_id, '
-            'legal_entity_id, security_org_id) VALUES (?, ?, ?, ?, ?, ?, ?)', [
-                (10, 'u_company', '公司', 'company', None, 1, 1),
-                (20, 'u_bu', '业务单元', 'business_unit', 10, 1, 1),
-                (30, 'u_dept', '部门', 'department', 20, 1, 1),
-                (40, 'u_team', '团队', 'team', 30, 1, 1),
-            ])
-        conn.commit()
-    finally:
-        conn.close()
+            "parent_id) VALUES (5, 'team', '团队', 'team', 'team', 'team', 3)")
+    conn.executemany(
+        'INSERT INTO org_unit (id, code, name, org_type, parent_id, '
+        'legal_entity_id, security_org_id) VALUES (?, ?, ?, ?, ?, ?, ?)', [
+            (10, 'u_company', '公司', 'company', None, 1, 1),
+            (20, 'u_bu', '业务单元', 'business_unit', 10, 1, 1),
+            (30, 'u_dept', '部门', 'department', 20, 1, 1),
+            (40, 'u_team', '团队', 'team', 30, 1, 1),
+        ])
+    conn.commit()
 
 
 def _env(**kwargs):
@@ -74,105 +77,80 @@ def _env(**kwargs):
 
 class HierarchyMigrationTest(unittest.TestCase):
     def test_migrate_backfill_parity_idempotent_rollback(self):
-        with tempfile.TemporaryDirectory() as tmp:
-            db = Path_(tmp) / 'org.db'
-            _build_db(db, with_team=True)
-            self.assertTrue(v626.migrate(db))
-            self.assertTrue(v626.verify(db))
+        conn = new_compat_conn('org.db')
+        _build_db(conn, with_team=True)
+        self.assertTrue(v626.migrate_conn(conn))
+        conn.commit()
+        self.assertTrue(v626.verify_conn(conn))
 
-            conn = sqlite3.connect(str(db))
-            conn.row_factory = sqlite3.Row
-            try:
-                defs = {r['code']: dict(r) for r in conn.execute(
-                    'SELECT * FROM org_hierarchy_defs')}
-                self.assertEqual(set(defs), {'security_default', 'hcm_management'})
-                self.assertEqual(defs['security_default']['purpose'], 'security')
-                self.assertEqual(defs['security_default']['scope_entity'], 'org')
-                self.assertEqual(defs['hcm_management']['purpose'], 'management')
-                self.assertEqual(defs['hcm_management']['scope_entity'], 'org_unit')
+        defs = {r['code']: dict(r) for r in conn.execute(
+            'SELECT * FROM org_hierarchy_defs')}
+        self.assertEqual(set(defs), {'security_default', 'hcm_management'})
+        self.assertEqual(defs['security_default']['purpose'], 'security')
+        self.assertEqual(defs['security_default']['scope_entity'], 'org')
+        self.assertEqual(defs['hcm_management']['purpose'], 'management')
+        self.assertEqual(defs['hcm_management']['scope_entity'], 'org_unit')
 
-                sec_id = defs['security_default']['id']
-                sec_nodes = {
-                    r['org_id']: r['parent_org_id'] for r in conn.execute(
-                        'SELECT org_id, parent_org_id FROM org_hierarchy_nodes '
-                        'WHERE hierarchy_id = ?', (sec_id,))
-                }
-                # team(5) 不参与 security 层级（org_kind_policy.team.in_hierarchy=false）
-                self.assertEqual(sec_nodes, {1: None, 2: 1, 3: 2, 4: 3})
+        sec_id = defs['security_default']['id']
+        sec_nodes = {
+            r['org_id']: r['parent_org_id'] for r in conn.execute(
+                'SELECT org_id, parent_org_id FROM org_hierarchy_nodes '
+                'WHERE hierarchy_id = ?', (sec_id,))
+        }
+        # team(5) 不参与 security 层级（org_kind_policy.team.in_hierarchy=false）
+        self.assertEqual(sec_nodes, {1: None, 2: 1, 3: 2, 4: 3})
 
-                mgt_id = defs['hcm_management']['id']
-                mgt_nodes = {
-                    r['org_id']: r['parent_org_id'] for r in conn.execute(
-                        'SELECT org_id, parent_org_id FROM org_hierarchy_nodes '
-                        'WHERE hierarchy_id = ?', (mgt_id,))
-                }
-                self.assertEqual(mgt_nodes, {10: None, 20: 10, 30: 20, 40: 30})
+        mgt_id = defs['hcm_management']['id']
+        mgt_nodes = {
+            r['org_id']: r['parent_org_id'] for r in conn.execute(
+                'SELECT org_id, parent_org_id FROM org_hierarchy_nodes '
+                'WHERE hierarchy_id = ?', (mgt_id,))
+        }
+        self.assertEqual(mgt_nodes, {10: None, 20: 10, 30: 20, 40: 30})
 
-                service = OrgHierarchyService(conn)
-                self.assertTrue(service.parity_report()['ok'])
-                sec_tree = service.as_of_tree('security_default')
-                self.assertEqual(sec_tree[0]['org_id'], 1)
-                self.assertEqual(sec_tree[0]['children'][0]['org_id'], 2)
-                self.assertNotIn(5, service.descendants('security_default', 1))
-            finally:
-                conn.close()
+        service = OrgHierarchyService(conn)
+        self.assertTrue(service.parity_report()['ok'])
+        sec_tree = service.as_of_tree('security_default')
+        self.assertEqual(sec_tree[0]['org_id'], 1)
+        self.assertEqual(sec_tree[0]['children'][0]['org_id'], 2)
+        self.assertNotIn(5, service.descendants('security_default', 1))
 
-            # 幂等：重复 migrate 不重复建定义/版本/节点
-            self.assertTrue(v626.migrate(db))
-            conn = sqlite3.connect(str(db))
-            try:
-                self.assertEqual(conn.execute(
-                    'SELECT COUNT(*) FROM org_hierarchy_defs').fetchone()[0], 2)
-                self.assertEqual(conn.execute(
-                    'SELECT COUNT(*) FROM org_hierarchy_versions').fetchone()[0], 2)
-                self.assertEqual(conn.execute(
-                    'SELECT COUNT(*) FROM org_hierarchy_nodes').fetchone()[0], 8)
-            finally:
-                conn.close()
-            self.assertTrue(v626.verify(db))
+        # 幂等：重复 migrate 不重复建定义/版本/节点
+        self.assertTrue(v626.migrate_conn(conn))
+        conn.commit()
+        self.assertEqual(conn.execute(
+            'SELECT COUNT(*) FROM org_hierarchy_defs').fetchone()[0], 2)
+        self.assertEqual(conn.execute(
+            'SELECT COUNT(*) FROM org_hierarchy_versions').fetchone()[0], 2)
+        self.assertEqual(conn.execute(
+            'SELECT COUNT(*) FROM org_hierarchy_nodes').fetchone()[0], 8)
+        self.assertTrue(v626.verify_conn(conn))
 
-            self.assertTrue(v626.rollback(db))
-            conn = sqlite3.connect(str(db))
-            try:
-                for table in ('org_hierarchy_defs', 'org_hierarchy_versions',
-                              'org_hierarchy_nodes', 'org_hierarchy_closures'):
-                    self.assertFalse(v626._table_exists(conn, table), table)
-                # 旧表与旧数据不因回滚被改写
-                self.assertEqual(conn.execute(
-                    'SELECT parent_id FROM orgs WHERE id=4').fetchone()[0], 3)
-            finally:
-                conn.close()
+        self.assertTrue(v626.rollback_conn(conn))
+        for table in ('org_hierarchy_defs', 'org_hierarchy_versions',
+                      'org_hierarchy_nodes', 'org_hierarchy_closures'):
+            self.assertFalse(v626._table_exists(conn, table), table)
+        # 旧表与旧数据不因回滚被改写
+        self.assertEqual(conn.execute(
+            'SELECT parent_id FROM orgs WHERE id=4').fetchone()[0], 3)
 
     def test_verify_detects_closure_drift_and_overlap(self):
-        with tempfile.TemporaryDirectory() as tmp:
-            db = Path_(tmp) / 'org.db'
-            _build_db(db)
-            v626.migrate(db)
-            conn = sqlite3.connect(str(db))
-            try:
-                conn.execute(
-                    'DELETE FROM org_hierarchy_closures WHERE depth = 0 AND ancestor_id = 4')
-                conn.commit()
-            finally:
-                conn.close()
-            self.assertFalse(v626.verify(db))
-
-
-def Path_(tmp):
-    from pathlib import Path
-    return Path(tmp)
+        conn = new_compat_conn('org.db')
+        _build_db(conn)
+        v626.migrate_conn(conn)
+        conn.commit()
+        conn.execute(
+            'DELETE FROM org_hierarchy_closures WHERE depth = 0 AND ancestor_id = 4')
+        conn.commit()
+        self.assertFalse(v626.verify_conn(conn))
 
 
 class HierarchyServiceWriteTest(unittest.TestCase):
     def setUp(self):
-        self._tmp = tempfile.TemporaryDirectory()
-        self.addCleanup(self._tmp.cleanup)
-        from pathlib import Path
-        self.db = Path(self._tmp.name) / 'org.db'
-        _build_db(self.db)
-        v626.migrate(self.db)
-        self.conn = sqlite3.connect(str(self.db))
-        self.conn.row_factory = sqlite3.Row
+        self.conn = new_compat_conn('org.db')
+        _build_db(self.conn)
+        v626.migrate_conn(self.conn)
+        self.conn.commit()
         self.addCleanup(self.conn.close)
         self.svc = OrgHierarchyService(self.conn)
 
@@ -359,10 +337,10 @@ class HierarchyServiceWriteTest(unittest.TestCase):
                   ORG_HIERARCHY_SOURCE_SECURITY='new'):
             sv1 = self._active_version('security_default')
             sd = self.svc.create_draft_version(
-                defn['id'], '2027-01-01', copy_from_version=sv1['id'])
+                defn['id'], '2099-01-01', copy_from_version=sv1['id'])
             self.svc.replace_draft_nodes(sd['id'], [
                 (1, None), (2, 1), (3, 2), (4, 2)])
-            self.svc.publish_version(sd['id'], effective_from='2027-01-01')
+            self.svc.publish_version(sd['id'], effective_from='2099-01-01')
             # 生效前的旧 parent 投影保持旧树
             self.assertEqual(self.conn.execute(
                 'SELECT parent_id FROM orgs WHERE id=4').fetchone()[0], 3)
@@ -377,24 +355,3 @@ class HierarchyServiceWriteTest(unittest.TestCase):
 
 if __name__ == '__main__':
     unittest.main()
-
-
-# --- P2 PG 兼容（批 72）: 会话级种子克隆 PG 数据源 + 默认租户上下文 ---
-import pytest as _p2_pytest
-
-
-@_p2_pytest.fixture(scope='session', autouse=True)
-def _p2_bind_pg_seed_session(request, tmp_path_factory):
-    from meta.core import db_backends as _p2_db
-    if _p2_db.resolve_test_backend() != _p2_db.BACKEND_PG:
-        yield
-        return
-    from meta.tests import test_db_support as _p2_tds
-    seed = request.getfixturevalue('platform_migrated_seed')
-    _p2_tds.bind_session_env(seed, tmp_path_factory.mktemp('seed'))
-    from meta.core.tenant_context import tenant_scope
-    try:
-        with tenant_scope(1):
-            yield
-    finally:
-        _p2_tds.release_session_env()
