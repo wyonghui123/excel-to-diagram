@@ -1,13 +1,14 @@
 # -*- coding: utf-8 -*-
-"""M4/M5 决策表与命名决策的配置发布闭环（临时 SQLite，不碰主库）。"""
-import sqlite3
-
+# ALLOW_SQLITE_SYNTAX: 迁移 DDL 保留 SQLite 建表语法，兼容连接在 PG 模式自动翻译
+# ALLOW_RAW_SQL: 本用例构造隔离库表结构并执行迁移 DDL
+"""M4/M5 决策表与命名决策的配置发布闭环（用例级隔离库，不碰主库）。"""
 import pytest
 
-from meta.core.datasource import get_data_source
-from meta.core.db_path import get_meta_db_path
 from meta.core.decision_runtime import DecisionRuntime
-from meta.services.decision_table_service import DecisionTableService
+from meta.services.decision_table_service import (
+    DecisionTableNotFound,
+    DecisionTableService,
+)
 from meta.services.rule_config_publish_service import (
     RuleConfigError,
     RuleConfigPublishService,
@@ -23,33 +24,44 @@ pytestmark = pytest.mark.integration
 _MAIN_TABLES = ('audit_logs', 'orgs', 'enum_types', 'number_sequences')
 
 
+@pytest.fixture(autouse=True)
+def _p2_relax_tenant_guard(monkeypatch):
+    monkeypatch.delenv('TENANT_GUARD_STRICT', raising=False)
+    monkeypatch.delenv('TENANT_REQUIRE_CONTEXT', raising=False)
+    from meta.core import db_backends as _p2_db
+    if _p2_db.resolve_test_backend() != _p2_db.BACKEND_PG:
+        yield
+        return
+    from meta.core.tenant_context import tenant_scope
+    with tenant_scope(1):
+        yield
+
+
 def _make_service(tmp_path):
-    db_path = tmp_path / 'decision_config.db'
-    main = sqlite3.connect(str(get_meta_db_path()))
-    conn = sqlite3.connect(str(db_path))
-    try:
-        for name in _MAIN_TABLES:
-            row = main.execute(
-                "SELECT sql FROM sqlite_master WHERE type='table' AND name=?",
-                (name,)).fetchone()
-            assert row, f'主库缺少表 {name}'
-            conn.execute(row[0])
-        for ddl in v605.TABLE_DDL.values():
-            conn.execute(ddl)
-        for sql in v605.INDEX_SQLS:
-            conn.execute(sql)
-        for ddl in v606.TABLE_DDL.values():
-            conn.execute(ddl)
-        for sql in v606.INDEX_SQLS:
-            conn.execute(sql)
-        for table in v607.TABLES:
-            conn.execute('ALTER TABLE %s ADD COLUMN %s %s' % (
-                table, v607.COLUMN_NAME, v607.COLUMN_DDL))
-        conn.commit()
-    finally:
-        conn.close()
-        main.close()
-    ds = get_data_source('sqlite', database=str(db_path))
+    from meta.tests import test_db_support as _tds
+    from meta.tests.shared.db_schema import create_audit_logs
+    from meta.tests.shared.schema_subset import create_tables
+
+    conn = _tds.new_compat_conn('decision_config.db', tmp_path=tmp_path)
+    create_tables(conn, [n for n in _MAIN_TABLES if n != 'audit_logs'])
+    create_audit_logs(conn)
+    from meta.core import db_backends as _p2_db
+    if _p2_db.resolve_test_backend() == _p2_db.BACKEND_PG:
+        conn.execute(
+            'ALTER TABLE audit_logs ALTER COLUMN object_id TYPE TEXT')
+    for ddl in v605.TABLE_DDL.values():
+        conn.execute(ddl)
+    for sql in v605.INDEX_SQLS:
+        conn.execute(sql)
+    for ddl in v606.TABLE_DDL.values():
+        conn.execute(ddl)
+    for sql in v606.INDEX_SQLS:
+        conn.execute(sql)
+    for table in v607.TABLES:
+        conn.execute('ALTER TABLE %s ADD COLUMN %s %s' % (
+            table, v607.COLUMN_NAME, v607.COLUMN_DDL))
+    conn.commit()
+    ds = _tds.CompatSchemaDS(conn)
     return ds, RuleConfigPublishService(data_source=ds)
 
 
@@ -135,7 +147,7 @@ def test_decision_table_draft_publish_simulate_rollback(tmp_path):
 
     discarded = service.discard_draft('decision_table:expense_limit_table')
     assert discarded['status'] == 'discarded'
-    with pytest.raises(Exception):
+    with pytest.raises(DecisionTableNotFound, match='没有草稿'):
         table_service.simulate(
             'expense_limit_table', record={'amount': 150},
             config_mode='draft')

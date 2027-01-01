@@ -777,3 +777,17 @@
 - 新踩坑（批 205）：
   - 全文件在 `TEST_READY_FILES[BACKEND_PG]` 缺失时必须同步补登记并 `gen_backend_manifests.py --write`，否则 `--db pg` 闸门报 `[PG-UNSUPPORTED]`（仅从 `SQLITE_ONLY_TESTS` 移除不够）
   - 新增 PG 整型列与空串字面量比较（`integer_col <> ''`）会报 `InvalidTextRepresentation`，测试侧转换需用 `CAST(... AS TEXT)` 保持双后端语义等价
+
+## 32. 批 206 验收证据（2027-01-01，2 文件 / 2 整文件条目）
+
+- 登记口径：`pg_debt.py stats` → `SQLITE_ONLY_TESTS total: 476 / files: 151 / whole_file_entries: 82`（较批 205 的 478 / 153 / 84，回收 2 条整文件条目、2 文件，覆盖 10 例）
+- 覆盖文件：
+  - `meta/tests/api/test_rule_center_crud.py`（整文件解除，6 例）：`_build_publish_service` 由 `sqlite3` 复制主库 DDL 改 `new_compat_conn` + `schema_subset.create_tables` + `CompatSchemaDS`；补 `_p2_relax_tenant_guard`；端点用例移除 `get_shared_app()`，改本地 Flask app 注册 `rule_center_bp` + `_FakeTokenService`/`_AuthClient` 注入 Bearer 头；PG 模式下 stub `package_delivery` 避免 health 端点探针直连 sqlite 被驱动守卫拦截
+  - `meta/tests/service/rule/test_decision_config_publish.py`（整文件解除，4 例）：`_make_service` 由 `sqlite3` 复制主库 DDL 改 `new_compat_conn` + `schema_subset.create_tables` + `create_audit_logs(conn)` 建完整 40 列审计表 + `CompatSchemaDS`；补 `_p2_relax_tenant_guard`；PG 模式对兼容库 `audit_logs.object_id` 执行 `ALTER ... TYPE TEXT`（服务以 `decision_table:<code>` 字符串写入审计）；`pytest.raises(Exception)` 收窄为 `DecisionTableNotFound, match='没有草稿'`
+- 双后端验证：
+  - SQLite：rule center crud **6 passed**；decision config publish **4 passed**
+  - PG：rule center crud **6 passed**（25.88s）；decision config publish **4 passed**（32.42s）
+- lint：`--changed HEAD --fail-on medium --sqlite-patterns` → `high=0 medium=0 low=1`（medium 的 `raises-broad` 已收窄消除）
+- 新踩坑（批 206）：
+  - PG 测试中 `get_shared_app()` 会触发应用数据源 SQLite 契约校验（要求用例内 `make_ds()` 绑定），API 用例改本地 Flask app + 认证 stub 更可控；health 端点内 `package_delivery` 探针会直连 sqlite 读池，PG 模式需 stub 掉
+  - `schema_subset.create_tables` 的 PG `audit_logs` 定义列不全（缺 `outcome`/表非完整 40 列），涉及 `AuditService` 时需改用 `meta.tests.shared.db_schema.create_audit_logs(conn)` 再按需调整列类型

@@ -4690,12 +4690,6 @@ SQLITE_ONLY_TESTS: Tuple[Dict[str, str], ...] = (
         'owner': 'test-infra',
     },
     {
-        'test': 'meta/tests/api/test_rule_center_crud.py',
-        'reason': "用例以 sqlite3 直连临时库复制主库 DDL 并 get_data_source('sqlite') 构造发布服务（SQLite 文件专有）",
-        'removal_phase': 'P2/M3：改用 db fixture / 后端无关数据源后移除',
-        'owner': 'test-infra',
-    },
-    {
         'test': 'meta/tests/service/asset/test_asset_lifecycle_service.py',
         'reason': '用例夹具以 sqlite3 直连临时库执行 SQLite DDL 模板构造资产服务（SQLite 文件专有）',
         'removal_phase': 'P2/M3：夹具改走后端无关 db fixture 后移除',
@@ -4789,12 +4783,6 @@ SQLITE_ONLY_TESTS: Tuple[Dict[str, str], ...] = (
         'test': 'meta/tests/api/test_self_service_api.py',
         'reason': 'module 模板库 sqlite3 直连建表种数据 + 每用例 copyfile + SQLiteAdapter/PRAGMA 直连',
         'removal_phase': 'P2/M3：模板改走 make_ds/后端无关 DDL 后移除',
-        'owner': 'test-infra',
-    },
-    {
-        'test': 'meta/tests/service/rule/test_decision_config_publish.py',
-        'reason': '整文件以临时 SQLite 文件 + PRAGMA 建库验证决策配置草稿/发布流程',
-        'removal_phase': 'P2/M3：改走 db fixture / make_ds 后移除',
         'owner': 'test-infra',
     },
     {
