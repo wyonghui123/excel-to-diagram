@@ -31,6 +31,7 @@ import sqlite3
 from pathlib import Path
 
 from meta.migrations._migration_schema import (
+    extend_check_constraint as _ms_extend_check,
     has_table as _ms_has_table,
     table_columns as _ms_table_columns,
     table_sql as _ms_table_sql,
@@ -253,6 +254,19 @@ def _rebuild_checks(db_path) -> dict:
     return result
 
 
+def _extend_checks_conn(conn) -> dict:
+    """conn 级 CHECK 扩展（SQLite 整表重建 / PG 重建约束），供 migrate_conn 复用。"""
+    result = {}
+    for table, column, values in (
+            (CASE_TYPE_TABLE, 'domain', list(DOMAIN_VALUES)),
+            (CASE_LINK_TABLE, 'relation', list(RELATION_VALUES)),
+            (CASE_TABLE, 'close_code', list(CLOSE_CODES)),
+            (KB_TABLE, 'category_code', list(KB_CATEGORIES))):
+        if _has_table(conn, table):
+            result[table] = _ms_extend_check(conn, table, column, values)
+    return result
+
+
 def _seed_enum_values(conn) -> dict:
     if not (_has_table(conn, ENUM_TYPE_TABLE)
             and _has_table(conn, ENUM_VALUE_TABLE)):
@@ -378,6 +392,7 @@ def _update_omni_after_sale(conn) -> int:
 
 
 def migrate_conn(conn):
+    checks = _extend_checks_conn(conn)
     enums = _seed_enum_values(conn)
     case_types = _seed_cs_case_types(conn)
     omni_updated = _update_omni_after_sale(conn)
@@ -385,6 +400,7 @@ def migrate_conn(conn):
         'case_types': case_types, 'omni_after_sale_updated': omni_updated,
         'enum_types': enums['enum_types'],
         'enum_values': enums['enum_values'],
+        'checks': checks,
     }
 
 
@@ -496,6 +512,43 @@ def verify(db_path):
         conn.close()
 
 
+def rollback_conn(conn):
+    if _has_table(conn, CASE_TYPE_TABLE):
+        conn.execute(
+            'DELETE FROM %s WHERE tenant_id=? AND code IN (%s)'
+            % (CASE_TYPE_TABLE,
+               ','.join('?' for _ in CS_CASE_TYPE_CODES)),
+            [TENANT_ID] + list(CS_CASE_TYPE_CODES))
+        found = conn.execute(
+            'SELECT id, config FROM %s WHERE tenant_id=? AND code=?'
+            % CASE_TYPE_TABLE,
+            (TENANT_ID, OMNI_AFTER_SALE_CODE)).fetchone()
+        if found:
+            try:
+                config = json.loads(found[1] or '{}')
+            except (TypeError, ValueError):
+                config = {}
+            if isinstance(config, dict):
+                for key in OMNI_AFTER_SALE_PATCH['config_patch']:
+                    config.pop(key, None)
+            conn.execute(
+                'UPDATE %s SET domain=?, config=? '
+                'WHERE tenant_id=? AND code=?' % CASE_TYPE_TABLE,
+                ('service', _dumps(config), TENANT_ID,
+                 OMNI_AFTER_SALE_CODE))
+    if _has_table(conn, ENUM_VALUE_TABLE):
+        for enum_type_id in ENUM_TYPE_IDS:
+            conn.execute(
+                'DELETE FROM %s WHERE enum_type_id=?' % ENUM_VALUE_TABLE,
+                (enum_type_id,))
+    if _has_table(conn, ENUM_TYPE_TABLE):
+        for enum_type_id in ENUM_TYPE_IDS:
+            conn.execute(
+                'DELETE FROM %s WHERE id=?' % ENUM_TYPE_TABLE,
+                (enum_type_id,))
+    return True
+
+
 def rollback(db_path):
     path = Path(db_path)
     if not path.exists():
@@ -504,39 +557,7 @@ def rollback(db_path):
     conn = sqlite3.connect(str(path), timeout=60)
     try:
         conn.execute('BEGIN IMMEDIATE')
-        if _has_table(conn, CASE_TYPE_TABLE):
-            conn.execute(
-                'DELETE FROM %s WHERE tenant_id=? AND code IN (%s)'
-                % (CASE_TYPE_TABLE,
-                   ','.join('?' for _ in CS_CASE_TYPE_CODES)),
-                [TENANT_ID] + list(CS_CASE_TYPE_CODES))
-            found = conn.execute(
-                'SELECT id, config FROM %s WHERE tenant_id=? AND code=?'
-                % CASE_TYPE_TABLE,
-                (TENANT_ID, OMNI_AFTER_SALE_CODE)).fetchone()
-            if found:
-                try:
-                    config = json.loads(found[1] or '{}')
-                except (TypeError, ValueError):
-                    config = {}
-                if isinstance(config, dict):
-                    for key in OMNI_AFTER_SALE_PATCH['config_patch']:
-                        config.pop(key, None)
-                conn.execute(
-                    'UPDATE %s SET domain=?, config=? '
-                    'WHERE tenant_id=? AND code=?' % CASE_TYPE_TABLE,
-                    ('service', _dumps(config), TENANT_ID,
-                     OMNI_AFTER_SALE_CODE))
-        if _has_table(conn, ENUM_VALUE_TABLE):
-            for enum_type_id in ENUM_TYPE_IDS:
-                conn.execute(
-                    'DELETE FROM %s WHERE enum_type_id=?' % ENUM_VALUE_TABLE,
-                    (enum_type_id,))
-        if _has_table(conn, ENUM_TYPE_TABLE):
-            for enum_type_id in ENUM_TYPE_IDS:
-                conn.execute(
-                    'DELETE FROM %s WHERE id=?' % ENUM_TYPE_TABLE,
-                    (enum_type_id,))
+        rollback_conn(conn)
         conn.commit()
         print('[v610 rollback] 已撤销 cs_* / case_close_code（CHECK 扩展保留）')
         return True

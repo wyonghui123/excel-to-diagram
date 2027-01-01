@@ -841,6 +841,35 @@ def verify(db_path):
         conn.close()
 
 
+def rollback_conn(conn):
+    if not getattr(conn, 'is_pg_shim', False):
+        for name in TRIGGER_NAMES:
+            conn.execute('DROP TRIGGER IF EXISTS %s' % name)
+    for table in reversed(TABLES):
+        conn.execute('DROP TABLE IF EXISTS %s' % table)
+    if _has_table(conn, 'menus'):
+        conn.execute('DELETE FROM menus WHERE menu_code=?',
+                     (MENU_SEED['menu_code'],))
+    if _has_table(conn, 'order_processing_rules'):
+        for rule_key, _, _, _, _ in MEMBER_EARN_RULES:
+            conn.execute(
+                'DELETE FROM order_processing_rules WHERE tenant_id=? '
+                'AND rule_key=?', (TENANT_ID, rule_key))
+    if _has_table(conn, PERMISSION_TABLE):
+        for code, _, _ in PERMISSION_SEED:
+            conn.execute('DELETE FROM %s WHERE code=?' % PERMISSION_TABLE,
+                         (code,))
+    if _has_table(conn, ENUM_VALUE_TABLE):
+        for enum_type_id, _, _, _ in NEW_ENUMS:
+            conn.execute('DELETE FROM %s WHERE enum_type_id=?'
+                         % ENUM_VALUE_TABLE, (enum_type_id,))
+    if _has_table(conn, ENUM_TYPE_TABLE):
+        for enum_type_id, _, _, _ in NEW_ENUMS:
+            conn.execute('DELETE FROM %s WHERE id=?' % ENUM_TYPE_TABLE,
+                         (enum_type_id,))
+    return True
+
+
 def rollback(db_path):
     path = Path(db_path)
     if not path.exists():
@@ -849,30 +878,7 @@ def rollback(db_path):
     conn = sqlite3.connect(str(path), timeout=60)
     try:
         conn.execute('BEGIN IMMEDIATE')
-        for name in TRIGGER_NAMES:
-            conn.execute('DROP TRIGGER IF EXISTS %s' % name)
-        for table in reversed(TABLES):
-            conn.execute('DROP TABLE IF EXISTS %s' % table)
-        if _has_table(conn, 'menus'):
-            conn.execute('DELETE FROM menus WHERE menu_code=?',
-                         (MENU_SEED['menu_code'],))
-        if _has_table(conn, 'order_processing_rules'):
-            for rule_key, _, _, _, _ in MEMBER_EARN_RULES:
-                conn.execute(
-                    'DELETE FROM order_processing_rules WHERE tenant_id=? '
-                    'AND rule_key=?', (TENANT_ID, rule_key))
-        if _has_table(conn, PERMISSION_TABLE):
-            for code, _, _ in PERMISSION_SEED:
-                conn.execute('DELETE FROM %s WHERE code=?' % PERMISSION_TABLE,
-                             (code,))
-        if _has_table(conn, ENUM_VALUE_TABLE):
-            for enum_type_id, _, _, _ in NEW_ENUMS:
-                conn.execute('DELETE FROM %s WHERE enum_type_id=?'
-                             % ENUM_VALUE_TABLE, (enum_type_id,))
-        if _has_table(conn, ENUM_TYPE_TABLE):
-            for enum_type_id, _, _, _ in NEW_ENUMS:
-                conn.execute('DELETE FROM %s WHERE id=?' % ENUM_TYPE_TABLE,
-                             (enum_type_id,))
+        rollback_conn(conn)
         conn.commit()
         print('[v593 rollback] 已回滚 7 张表 / 触发器 / 枚举 / 权限码 / 种子')
         return True

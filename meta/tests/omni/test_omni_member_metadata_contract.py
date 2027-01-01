@@ -1,3 +1,4 @@
+# ALLOW_SQLITE_SYNTAX: PRAGMA table_info 经 compat conn 翻译为 PG information_schema，默认值断言保持方言中性
 # ALLOW_RAW_SQL: O4 会员元数据契约测试在独立临时库直查 DDL/枚举/触发器/部分唯一索引（v593）
 # -*- coding: utf-8 -*-
 """全渠道 O4 会员元数据/迁移契约测试（O4-T1）。
@@ -27,8 +28,15 @@ from meta.core.schema_generator import SchemaGenerator
 from meta.core.yaml_loader import get_yaml_schema_dir, register_from_directory
 from meta.migrations import v593__omni_member_metadata as v593
 from meta.migrations import v595__omni_member_attribution as v595
+from meta.tests.test_db_support import new_compat_conn
 
 pytestmark = pytest.mark.unit
+
+
+@pytest.fixture(autouse=True)
+def _relax_tenant_guard(monkeypatch):
+    monkeypatch.setenv('TENANT_GUARD_STRICT', '0')
+    monkeypatch.delenv('TENANT_REQUIRE_CONTEXT', raising=False)
 
 REPO_ROOT = Path(__file__).resolve().parents[3]
 SCHEMA_DIR = REPO_ROOT / 'meta' / 'schemas'
@@ -207,7 +215,7 @@ CREATE TABLE permissions (
     action TEXT
 );
 CREATE TABLE menus (
-    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    id INTEGER PRIMARY KEY,
     menu_code TEXT UNIQUE NOT NULL,
     menu_name TEXT NOT NULL,
     menu_path TEXT,
@@ -224,7 +232,7 @@ CREATE TABLE menus (
     auto_generated INTEGER DEFAULT 0
 );
 CREATE TABLE order_processing_rules (
-    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    id INTEGER PRIMARY KEY,
     rule_key TEXT NOT NULL,
     name TEXT NOT NULL,
     rule_type TEXT NOT NULL,
@@ -246,138 +254,141 @@ CREATE TABLE order_processing_rules (
 """
 
 
-def _prepare_db(tmp_path: Path) -> Path:
-    db_file = tmp_path / 'omni_v593.db'
-    conn = sqlite3.connect(str(db_file))
+def _prepare_db(tmp_path: Path):
+    conn = new_compat_conn('omni_v593.db', tmp_path=tmp_path)
     conn.executescript(BASE_DDL)
     conn.commit()
-    conn.close()
-    return db_file
+    return conn
 
 
 def test_migration_idempotent_verify_trigger_partial_index_and_seeds(tmp_path):
-    db_file = _prepare_db(tmp_path)
-    assert v593.migrate(str(db_file)) is True
-    assert v593.verify(str(db_file)) is True
+    conn = _prepare_db(tmp_path)
+    try:
+        assert v593.migrate_conn(conn) is True
+        conn.commit()
+        assert v593.verify_conn(conn) is True
 
-    # 幂等重跑
-    conn = sqlite3.connect(str(db_file))
-    conn.execute('BEGIN IMMEDIATE')
-    v593.migrate_conn(conn)
-    conn.commit()
-    assert v593.verify_conn(conn) is True
+        # 幂等重跑
+        assert v593.migrate_conn(conn) is True
+        conn.commit()
+        assert v593.verify_conn(conn) is True
 
-    # 7 表 / 触发器 / 枚举 / 权限 / 种子计数
-    for table in v593.TABLES:
+        # 7 表 / 触发器 / 枚举 / 权限 / 种子计数
+        for table in v593.TABLES:
+            assert conn.schema_has_table(table), table
+        assert conn.execute('SELECT COUNT(*) FROM permissions')\
+            .fetchone()[0] == len(v593.PERMISSION_SEED)
+        enum_count = conn.execute(
+            'SELECT COUNT(*) FROM enum_values').fetchone()[0]
+        assert enum_count == len(sum((item[3] for item in v593.NEW_ENUMS), ()))
         assert conn.execute(
-            "SELECT 1 FROM sqlite_master WHERE type='table' AND name=?",
-            (table,)).fetchone(), table
-    assert conn.execute('SELECT COUNT(*) FROM permissions')\
-        .fetchone()[0] == len(v593.PERMISSION_SEED)
-    enum_count = conn.execute(
-        'SELECT COUNT(*) FROM enum_values').fetchone()[0]
-    assert enum_count == len(sum((item[3] for item in v593.NEW_ENUMS), ()))
-    assert conn.execute(
-        'SELECT COUNT(*) FROM member_tiers WHERE tenant_id=1')\
-        .fetchone()[0] == len(v593.TIER_SEED)
-    tiers = {row[0]: (row[1], row[2]) for row in conn.execute(
-        'SELECT tier_code, rank, min_growth FROM member_tiers').fetchall()}
-    assert tiers == {'normal': (1, 0.0), 'silver': (2, 1000.0),
-                     'gold': (3, 5000.0)}
-    assert conn.execute(
-        'SELECT COUNT(*) FROM member_channel_capabilities')\
-        .fetchone()[0] == len(v593.CAPABILITY_SEED)
-    assert conn.execute(
-        "SELECT COUNT(*) FROM order_processing_rules "
-        "WHERE rule_type='member_earn'")\
-        .fetchone()[0] == len(v593.MEMBER_EARN_RULES)
-    assert conn.execute(
-        "SELECT COUNT(*) FROM menus WHERE menu_code='omni_member_center'")\
-        .fetchone()[0] == 1
+            'SELECT COUNT(*) FROM member_tiers WHERE tenant_id=1')\
+            .fetchone()[0] == len(v593.TIER_SEED)
+        tiers = {row[0]: (row[1], row[2]) for row in conn.execute(
+            'SELECT tier_code, rank, min_growth FROM member_tiers').fetchall()}
+        assert tiers == {'normal': (1, 0.0), 'silver': (2, 1000.0),
+                         'gold': (3, 5000.0)}
+        assert conn.execute(
+            'SELECT COUNT(*) FROM member_channel_capabilities')\
+            .fetchone()[0] == len(v593.CAPABILITY_SEED)
+        assert conn.execute(
+            "SELECT COUNT(*) FROM order_processing_rules "
+            "WHERE rule_type='member_earn'")\
+            .fetchone()[0] == len(v593.MEMBER_EARN_RULES)
+        assert conn.execute(
+            "SELECT COUNT(*) FROM menus WHERE menu_code='omni_member_center'")\
+            .fetchone()[0] == 1
 
-    # 只追加触发器：ledger / merge_log INSERT 可，UPDATE/DELETE 被拒
-    conn.execute(
-        "INSERT INTO member_growth_ledgers (member_id, change_type, "
-        "points_delta, growth_delta, biz_key, source_doc_type, occurred_at, "
-        "created_at, tenant_id) VALUES (1, 'earn', 10, 10, 'order:1:earn', "
-        "'sales_order', '2026-12-15 10:00:00', '2026-12-15 10:00:00', 1)")
-    with pytest.raises(sqlite3.DatabaseError, match='append-only'):
-        conn.execute('UPDATE member_growth_ledgers SET points_delta = 99')
-    with pytest.raises(sqlite3.DatabaseError, match='append-only'):
-        conn.execute('DELETE FROM member_growth_ledgers')
-    conn.execute(
-        "INSERT INTO member_merge_logs (action, survivor_member_id, "
-        "merged_member_id, reason, occurred_at, created_at, tenant_id) "
-        "VALUES ('merge', 1, 2, 'same phone', '2026-12-15 10:00:00', "
-        "'2026-12-15 10:00:00', 1)")
-    with pytest.raises(sqlite3.DatabaseError, match='append-only'):
-        conn.execute("UPDATE member_merge_logs SET reason = 'x'")
-    with pytest.raises(sqlite3.DatabaseError, match='append-only'):
-        conn.execute('DELETE FROM member_merge_logs')
-    conn.rollback()
+        # 只追加触发器：ledger / merge_log INSERT 可，UPDATE/DELETE 被拒
+        conn.execute(
+            "INSERT INTO member_growth_ledgers (member_id, change_type, "
+            "points_delta, growth_delta, biz_key, source_doc_type, occurred_at, "
+            "created_at, tenant_id) VALUES (1, 'earn', 10, 10, 'order:1:earn', "
+            "'sales_order', '2026-12-15 10:00:00', '2026-12-15 10:00:00', 1)")
+        conn.commit()
+        with pytest.raises(sqlite3.DatabaseError, match='append-only'):
+            conn.execute('UPDATE member_growth_ledgers SET points_delta = 99')
+        conn.rollback()
+        with pytest.raises(sqlite3.DatabaseError, match='append-only'):
+            conn.execute('DELETE FROM member_growth_ledgers')
+        conn.rollback()
+        conn.execute(
+            "INSERT INTO member_merge_logs (action, survivor_member_id, "
+            "merged_member_id, reason, occurred_at, created_at, tenant_id) "
+            "VALUES ('merge', 1, 2, 'same phone', '2026-12-15 10:00:00', "
+            "'2026-12-15 10:00:00', 1)")
+        conn.commit()
+        with pytest.raises(sqlite3.DatabaseError, match='append-only'):
+            conn.execute("UPDATE member_merge_logs SET reason = 'x'")
+        conn.rollback()
+        with pytest.raises(sqlite3.DatabaseError, match='append-only'):
+            conn.execute('DELETE FROM member_merge_logs')
+        conn.rollback()
 
-    # 部分唯一索引：active 同元组重复被拒；unbound 可重复
-    conn.execute(
-        "INSERT INTO member_identities (member_id, identity_type, "
-        "identity_value_hash, identity_value_mask, channel, status, "
-        "created_at, tenant_id) VALUES (1, 'phone', 'h1', '138****0000', "
-        "'global', 'active', '2026-12-15 10:00:00', 1)")
-    with pytest.raises(sqlite3.IntegrityError):
+        # 部分唯一索引：active 同元组重复被拒；unbound 可重复
+        conn.execute(
+            "INSERT INTO member_identities (member_id, identity_type, "
+            "identity_value_hash, identity_value_mask, channel, status, "
+            "created_at, tenant_id) VALUES (1, 'phone', 'h1', '138****0000', "
+            "'global', 'active', '2026-12-15 10:00:00', 1)")
+        conn.commit()
+        with pytest.raises(sqlite3.IntegrityError):
+            conn.execute(
+                "INSERT INTO member_identities (member_id, identity_type, "
+                "identity_value_hash, identity_value_mask, channel, status, "
+                "created_at, tenant_id) VALUES (2, 'phone', 'h1', '138****0000', "
+                "'global', 'active', '2026-12-15 10:00:00', 1)")
+        conn.rollback()
+        conn.execute(
+            "INSERT INTO member_identities (member_id, identity_type, "
+            "identity_value_hash, identity_value_mask, channel, status, "
+            "created_at, tenant_id) VALUES (1, 'phone', 'h1', '138****0000', "
+            "'global', 'unbound', '2026-12-15 10:00:00', 1)")
         conn.execute(
             "INSERT INTO member_identities (member_id, identity_type, "
             "identity_value_hash, identity_value_mask, channel, status, "
             "created_at, tenant_id) VALUES (2, 'phone', 'h1', '138****0000', "
-            "'global', 'active', '2026-12-15 10:00:00', 1)")
-    conn.execute(
-        "INSERT INTO member_identities (member_id, identity_type, "
-        "identity_value_hash, identity_value_mask, channel, status, "
-        "created_at, tenant_id) VALUES (1, 'phone', 'h1', '138****0000', "
-        "'global', 'unbound', '2026-12-15 10:00:00', 1)")
-    conn.execute(
-        "INSERT INTO member_identities (member_id, identity_type, "
-        "identity_value_hash, identity_value_mask, channel, status, "
-        "created_at, tenant_id) VALUES (2, 'phone', 'h1', '138****0000', "
-        "'global', 'unbound', '2026-12-15 10:00:00', 1)")
-    conn.commit()
-    conn.close()
+            "'global', 'unbound', '2026-12-15 10:00:00', 1)")
+        conn.commit()
 
-    assert v593.rollback(str(db_file)) is True
-    conn = sqlite3.connect(str(db_file))
-    for table in v593.TABLES:
-        assert not conn.execute(
-            "SELECT 1 FROM sqlite_master WHERE type='table' AND name=?",
-            (table,)).fetchone(), table
-    assert conn.execute('SELECT COUNT(*) FROM permissions').fetchone()[0] == 0
-    assert conn.execute(
-        "SELECT COUNT(*) FROM order_processing_rules WHERE "
-        "rule_type='member_earn'").fetchone()[0] == 0
-    conn.close()
-    assert v593.verify(str(db_file)) is False
+        assert v593.rollback_conn(conn) is True
+        conn.commit()
+        for table in v593.TABLES:
+            assert not conn.schema_has_table(table), table
+        assert conn.execute('SELECT COUNT(*) FROM permissions').fetchone()[0] == 0
+        assert conn.execute(
+            "SELECT COUNT(*) FROM order_processing_rules WHERE "
+            "rule_type='member_earn'").fetchone()[0] == 0
+        assert v593.verify_conn(conn) is False
+    finally:
+        conn.close()
 
 
 def test_capability_matrix_defaults_unsupported(tmp_path):
-    db_file = _prepare_db(tmp_path)
-    assert v593.migrate(str(db_file)) is True
-    conn = sqlite3.connect(str(db_file))
-    platform_channels = [row[0] for row in conn.execute(
-        "SELECT DISTINCT channel_code FROM member_channel_capabilities "
-        "WHERE channel_code NOT IN ('global', 'pos', 'web', 'miniprogram')"
-    ).fetchall()]
-    assert platform_channels
-    for channel in platform_channels:
-        bad = conn.execute(
-            "SELECT capability, support_status FROM "
-            "member_channel_capabilities WHERE channel_code=? AND "
-            "support_status != 'unsupported'", (channel,)).fetchall()
-        assert bad == [], (channel, bad)
-        notes = conn.execute(
-            "SELECT COUNT(*) FROM member_channel_capabilities WHERE "
-            "channel_code=? AND (limitation_note IS NULL OR "
-            "limitation_note = '')", (channel,)).fetchone()[0]
-        assert notes == 0, channel
-    # 表默认值即 unsupported
-    row = conn.execute(
-        "PRAGMA table_info('member_channel_capabilities')").fetchall()
-    status_col = [item for item in row if item[1] == 'support_status'][0]
-    assert status_col[4] == "'unsupported'", status_col
-    conn.close()
+    conn = _prepare_db(tmp_path)
+    try:
+        assert v593.migrate_conn(conn) is True
+        conn.commit()
+        platform_channels = [row[0] for row in conn.execute(
+            "SELECT DISTINCT channel_code FROM member_channel_capabilities "
+            "WHERE channel_code NOT IN ('global', 'pos', 'web', 'miniprogram')"
+        ).fetchall()]
+        assert platform_channels
+        for channel in platform_channels:
+            bad = conn.execute(
+                "SELECT capability, support_status FROM "
+                "member_channel_capabilities WHERE channel_code=? AND "
+                "support_status != 'unsupported'", (channel,)).fetchall()
+            assert bad == [], (channel, bad)
+            notes = conn.execute(
+                "SELECT COUNT(*) FROM member_channel_capabilities WHERE "
+                "channel_code=? AND (limitation_note IS NULL OR "
+                "limitation_note = '')", (channel,)).fetchone()[0]
+            assert notes == 0, channel
+        # 表默认值即 unsupported（PG 为 'unsupported'::character varying）
+        row = conn.execute(
+            "PRAGMA table_info('member_channel_capabilities')").fetchall()
+        status_col = [item for item in row if item[1] == 'support_status'][0]
+        assert str(status_col[4] or '').startswith("'unsupported'"), status_col
+    finally:
+        conn.close()

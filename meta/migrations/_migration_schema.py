@@ -249,7 +249,18 @@ def trigger_names(conn):
 
 def trigger_exists(conn, name: str) -> bool:
     if _is_pg(conn):
-        return False
+        sql = ("SELECT 1 FROM pg_trigger t "
+               "JOIN pg_class c ON c.oid = t.tgrelid "
+               "JOIN pg_namespace n ON n.oid = c.relnamespace "
+               "WHERE n.nspname = current_schema() AND t.tgname = %s "
+               "AND NOT t.tgisinternal")
+        try:
+            adapter = getattr(conn, '_adapter', None)
+            if adapter is not None:
+                return adapter.execute(sql, (name,)).fetchone() is not None
+            return bool(conn.ds.query(sql, (name,)))
+        except Exception:  # noqa: BLE001
+            return False
     return bool(conn.execute(
         "SELECT 1 FROM sqlite_master WHERE type='trigger' AND name=?",
         (name,)).fetchone())

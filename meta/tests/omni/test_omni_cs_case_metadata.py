@@ -5,7 +5,6 @@ from __future__ import annotations
 
 import json
 import os
-import sqlite3
 
 import pytest
 
@@ -22,6 +21,13 @@ from meta.services.helpdesk import (
 )
 from meta.tests.shared.mocks import MemDataSource
 from meta.tests.shared.schema_subset import create_tables
+from meta.tests.test_db_support import new_compat_conn
+
+
+@pytest.fixture(autouse=True)
+def _relax_tenant_guard(monkeypatch):
+    monkeypatch.setenv('TENANT_GUARD_STRICT', '0')
+    monkeypatch.delenv('TENANT_REQUIRE_CONTEXT', raising=False)
 
 _SCHEMA_DIR = os.path.join(
     os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))),
@@ -141,12 +147,12 @@ def test_cs_case_type_seeds_match_spec_table():
 
 _OLD_SCHEMA_SQL = """
 CREATE TABLE cases (
-    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    id INTEGER PRIMARY KEY,
     case_no TEXT,
     close_code VARCHAR(40) CHECK (close_code IN ('resolved_no_action', 'accepted', 'repaired', 'scrapped', 'returned', 'other'))
 );
 CREATE TABLE case_types (
-    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    id INTEGER PRIMARY KEY,
     code TEXT NOT NULL,
     name TEXT,
     domain VARCHAR(30) NOT NULL DEFAULT 'generic' CHECK (domain IN ('quality', 'delivery', 'service', 'audit', 'compliance', 'maintenance', 'hr', 'generic')),
@@ -168,14 +174,14 @@ CREATE TABLE case_types (
     tenant_id INTEGER DEFAULT 1
 );
 CREATE TABLE case_links (
-    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    id INTEGER PRIMARY KEY,
     case_id INTEGER,
     relation VARCHAR(30) NOT NULL CHECK (relation IN ('counterparty_document', 'finance_document', 'claim', 'inventory_txn', 'service_request', 'work_order', 'knowledge_article', 'other')),
     object_type TEXT,
     object_id TEXT
 );
 CREATE TABLE kb_articles (
-    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    id INTEGER PRIMARY KEY,
     article_no TEXT,
     category_code VARCHAR(40) CHECK (category_code IN ('POLICY', 'BENEFITS', 'PAYROLL', 'ATTENDANCE', 'TRAINING', 'OTHER'))
 );
@@ -188,7 +194,7 @@ CREATE TABLE enum_types (
     created_at DATETIME
 );
 CREATE TABLE enum_values (
-    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    id INTEGER PRIMARY KEY,
     enum_type_id VARCHAR(200),
     code VARCHAR(200),
     name VARCHAR(200),
@@ -202,8 +208,7 @@ CREATE TABLE enum_values (
 
 
 def _old_db(tmp_path):
-    db_path = tmp_path / 'v610.db'
-    conn = sqlite3.connect(str(db_path))
+    conn = new_compat_conn('v610.db', tmp_path=tmp_path)
     conn.executescript(_OLD_SCHEMA_SQL)
     conn.execute(
         "INSERT INTO enum_types (id, name, category, mutability) VALUES "
@@ -219,84 +224,82 @@ def _old_db(tmp_path):
         "'none', 7, '{\"refund_modes\": [\"original\", \"offline\", \"manual\"]}', "
         "'active', 10, 1)")
     conn.commit()
-    return db_path, conn
+    return conn
 
 
 def test_migration_rebuilds_checks_and_seeds_idempotently(tmp_path):
-    db_path, conn = _old_db(tmp_path)
-    conn.close()
+    conn = _old_db(tmp_path)
+    try:
+        assert v610.migrate_conn(conn)
+        conn.commit()
+        assert v610.verify_conn(conn) is True
 
-    assert v610.migrate(str(db_path)) is True
-    assert v610.verify(str(db_path)) is True
+        sql = {name: str(conn.schema_table_sql(name) or '')
+               for name in ('case_types', 'case_links', 'cases', 'kb_articles')}
+        for value in ('ecommerce', 'omni'):
+            assert "'%s'" % value in sql['case_types']
+        for value in ('sales_order', 'channel_after_sale', 'refund_record'):
+            assert "'%s'" % value in sql['case_links']
+        for value in ('answered', 'completed', 'arbitrated'):
+            assert "'%s'" % value in sql['cases']
+        for value in ('AFTER_SALE', 'CUSTOMER_SERVICE'):
+            assert "'%s'" % value in sql['kb_articles']
 
-    conn = sqlite3.connect(str(db_path))
-    sql = {row[0]: str(row[1] or '') for row in conn.execute(
-        "SELECT name, sql FROM sqlite_master WHERE type='table'")}
-    for value in ('ecommerce', 'omni'):
-        assert "'%s'" % value in sql['case_types']
-    for value in ('sales_order', 'channel_after_sale', 'refund_record'):
-        assert "'%s'" % value in sql['case_links']
-    for value in ('answered', 'completed', 'arbitrated'):
-        assert "'%s'" % value in sql['cases']
-    for value in ('AFTER_SALE', 'CUSTOMER_SERVICE'):
-        assert "'%s'" % value in sql['kb_articles']
+        # 新值可写入（CHECK 已放行）
+        conn.execute(
+            "INSERT INTO cases (case_no, close_code) VALUES ('AS-1', 'completed')")
+        conn.execute(
+            "INSERT INTO case_links (case_id, relation, object_type, object_id) "
+            "VALUES (1, 'sales_order', 'sales_order', '100')")
+        conn.execute(
+            "INSERT INTO kb_articles (article_no, category_code) "
+            "VALUES ('KB-1', 'AFTER_SALE')")
 
-    # 新值可写入（CHECK 已放行）
-    conn.execute(
-        "INSERT INTO cases (case_no, close_code) VALUES ('AS-1', 'completed')")
-    conn.execute(
-        "INSERT INTO case_links (case_id, relation, object_type, object_id) "
-        "VALUES (1, 'sales_order', 'sales_order', '100')")
-    conn.execute(
-        "INSERT INTO kb_articles (article_no, category_code) "
-        "VALUES ('KB-1', 'AFTER_SALE')")
+        # omni_after_sale 更新且保留既有 refund_modes
+        row = conn.execute(
+            "SELECT domain, config FROM case_types WHERE code='omni_after_sale'"
+        ).fetchone()
+        assert row[0] == 'omni'
+        config = json.loads(row[1])
+        assert config['refund_modes'] == ['original', 'offline', 'manual']
+        assert config['kb_category'] == 'AFTER_SALE'
+        assert set(config['close_codes']) == {
+            'completed', 'cancelled', 'arbitrated'}
+        assert config['csat_enabled'] is True
 
-    # omni_after_sale 更新且保留既有 refund_modes
-    row = conn.execute(
-        "SELECT domain, config FROM case_types WHERE code='omni_after_sale'"
-    ).fetchone()
-    assert row[0] == 'omni'
-    config = json.loads(row[1])
-    assert config['refund_modes'] == ['original', 'offline', 'manual']
-    assert config['kb_category'] == 'AFTER_SALE'
-    assert set(config['close_codes']) == {
-        'completed', 'cancelled', 'arbitrated'}
-    assert config['csat_enabled'] is True
+        # 4 个 cs_* 种子
+        rows = conn.execute(
+            "SELECT code, domain, config FROM case_types "
+            "WHERE code LIKE 'cs_%' ORDER BY code").fetchall()
+        assert {row[0] for row in rows} == {
+            'cs_inquiry', 'cs_logistics', 'cs_complaint', 'cs_after_sale_help'}
+        assert all(row[1] == 'ecommerce' for row in rows)
 
-    # 4 个 cs_* 种子
-    rows = conn.execute(
-        "SELECT code, domain, config FROM case_types "
-        "WHERE code LIKE 'cs_%' ORDER BY code").fetchall()
-    assert {row[0] for row in rows} == {
-        'cs_inquiry', 'cs_logistics', 'cs_complaint', 'cs_after_sale_help'}
-    assert all(row[1] == 'ecommerce' for row in rows)
+        # 幂等
+        conn.commit()
+        assert v610.migrate_conn(conn)
+        conn.commit()
+        assert v610.verify_conn(conn) is True
+        assert conn.execute(
+            "SELECT COUNT(*) FROM case_types WHERE code='cs_inquiry'"
+        ).fetchone()[0] == 1
 
-    # 幂等（先提交并释放读连接，避免重建表时锁库）
-    conn.commit()
-    conn.close()
-    assert v610.migrate(str(db_path)) is True
-    assert v610.verify(str(db_path)) is True
-    conn = sqlite3.connect(str(db_path))
-    assert conn.execute(
-        "SELECT COUNT(*) FROM case_types WHERE code='cs_inquiry'"
-    ).fetchone()[0] == 1
-    conn.close()
-
-    # 回滚：撤销 cs_* 与字典，还原 omni_after_sale
-    assert v610.rollback(str(db_path)) is True
-    conn = sqlite3.connect(str(db_path))
-    assert conn.execute(
-        "SELECT COUNT(*) FROM case_types WHERE code LIKE 'cs_%'"
-    ).fetchone()[0] == 0
-    assert conn.execute(
-        "SELECT COUNT(*) FROM enum_types WHERE id='case_close_code'"
-    ).fetchone()[0] == 0
-    restored = conn.execute(
-        "SELECT domain, config FROM case_types WHERE code='omni_after_sale'"
-    ).fetchone()
-    assert restored[0] == 'service'
-    assert 'kb_category' not in json.loads(restored[1])
-    conn.close()
+        # 回滚：撤销 cs_* 与字典，还原 omni_after_sale
+        assert v610.rollback_conn(conn) is True
+        conn.commit()
+        assert conn.execute(
+            "SELECT COUNT(*) FROM case_types WHERE code LIKE 'cs_%'"
+        ).fetchone()[0] == 0
+        assert conn.execute(
+            "SELECT COUNT(*) FROM enum_types WHERE id='case_close_code'"
+        ).fetchone()[0] == 0
+        restored = conn.execute(
+            "SELECT domain, config FROM case_types WHERE code='omni_after_sale'"
+        ).fetchone()
+        assert restored[0] == 'service'
+        assert 'kb_category' not in json.loads(restored[1])
+    finally:
+        conn.close()
 
 
 # ─────────────────────────────────────────────────────────────────────────────
@@ -305,8 +308,7 @@ def test_migration_rebuilds_checks_and_seeds_idempotently(tmp_path):
 
 @pytest.fixture()
 def helpdesk_env(tmp_path):
-    db_path = tmp_path / 'cs.db'
-    conn = sqlite3.connect(str(db_path), isolation_level=None)
+    conn = new_compat_conn('cs.db', tmp_path=tmp_path)
     create_tables(conn, TABLES, with_indexes=True)
     v591.migrate_conn(conn)
     v610.migrate_conn(conn)
@@ -315,8 +317,10 @@ def helpdesk_env(tmp_path):
         "date_field, start_value, on_exhaust, status) VALUES "
         "(1, 'CASE_NO', '案例编号', 'CASE-{DATE:yyyymmdd}-{SEQ:4}', "
         "'detected_date', 1, 'error', 'active')")
+    conn.commit()
     ds = MemDataSource(conn)
     ensure_outbox_table(ds)
+    conn.commit()
     return {'conn': conn, 'ds': ds, 'service': HelpdeskService(ds)}
 
 
@@ -441,55 +445,39 @@ def test_omni_after_sale_case_resolve_with_new_close_code(tmp_path):
     """新 close_code（completed）可经 CaseService 解决 / 关闭 omni_after_sale。"""
     from meta.services.case_service import CaseService
 
-    db_path = tmp_path / 'omni.db'
-    conn = sqlite3.connect(str(db_path), isolation_level=None)
-    create_tables(conn, TABLES, with_indexes=True)
-    v591.migrate_conn(conn)
-    v610.migrate_conn(conn)
-    conn.execute(
-        "INSERT INTO number_sequences (tenant_id, code, name, pattern, "
-        "date_field, start_value, on_exhaust, status) VALUES "
-        "(1, 'CASE_NO', '案例编号', 'CASE-{DATE:yyyymmdd}-{SEQ:4}', "
-        "'detected_date', 1, 'error', 'active')")
-    ds = MemDataSource(conn)
-    ensure_outbox_table(ds)
-    service = CaseService(ds)
-    case = service.open_case({
-        'case_type_code': 'omni_after_sale',
-        'source_object_type': 'sales_order',
-        'source_object_id': '100',
-        'title': '售后申请 SO-100',
-        'channel': 'API',
-        'lines': [{'source_line_type': 'sales_order_line',
-                   'source_line_id': '1001', 'qty_affected': 1,
-                   'amount': 100}],
-    }, actor='system:omni')
-    assert case['status'] == 'open'
-    service.begin_processing(case['id'], actor='system:omni')
-    resolved = service.resolve_case(
-        case['id'], close_code='completed', note='退款与平台同步完成',
-        actor='system:omni')
-    assert resolved['status'] == 'resolved'
-    assert resolved['close_code'] == 'completed'
-    closed = service.close_case(case['id'], actor='system:omni')
-    assert closed['status'] == 'closed'
-
-# --- P2 PG 兼容（批 70）: 会话级种子克隆 PG 数据源 + 默认租户上下文 ---
-import pytest as _p2_pytest
-
-
-@_p2_pytest.fixture(scope='session', autouse=True)
-def _p2_bind_pg_seed_session(request, tmp_path_factory):
-    from meta.core import db_backends as _p2_db
-    if _p2_db.resolve_test_backend() != _p2_db.BACKEND_PG:
-        yield
-        return
-    from meta.tests import test_db_support as _p2_tds
-    seed = request.getfixturevalue('platform_migrated_seed')
-    _p2_tds.bind_session_env(seed, tmp_path_factory.mktemp('seed'))
-    from meta.core.tenant_context import tenant_scope
+    conn = new_compat_conn('omni.db', tmp_path=tmp_path)
     try:
-        with tenant_scope(1):
-            yield
+        create_tables(conn, TABLES, with_indexes=True)
+        v591.migrate_conn(conn)
+        v610.migrate_conn(conn)
+        conn.execute(
+            "INSERT INTO number_sequences (tenant_id, code, name, pattern, "
+            "date_field, start_value, on_exhaust, status) VALUES "
+            "(1, 'CASE_NO', '案例编号', 'CASE-{DATE:yyyymmdd}-{SEQ:4}', "
+            "'detected_date', 1, 'error', 'active')")
+        conn.commit()
+        ds = MemDataSource(conn)
+        ensure_outbox_table(ds)
+        conn.commit()
+        service = CaseService(ds)
+        case = service.open_case({
+            'case_type_code': 'omni_after_sale',
+            'source_object_type': 'sales_order',
+            'source_object_id': '100',
+            'title': '售后申请 SO-100',
+            'channel': 'API',
+            'lines': [{'source_line_type': 'sales_order_line',
+                       'source_line_id': '1001', 'qty_affected': 1,
+                       'amount': 100}],
+        }, actor='system:omni')
+        assert case['status'] == 'open'
+        service.begin_processing(case['id'], actor='system:omni')
+        resolved = service.resolve_case(
+            case['id'], close_code='completed', note='退款与平台同步完成',
+            actor='system:omni')
+        assert resolved['status'] == 'resolved'
+        assert resolved['close_code'] == 'completed'
+        closed = service.close_case(case['id'], actor='system:omni')
+        assert closed['status'] == 'closed'
     finally:
-        _p2_tds.release_session_env()
+        conn.close()

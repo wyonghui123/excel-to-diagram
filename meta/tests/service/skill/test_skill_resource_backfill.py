@@ -6,7 +6,6 @@
       幂等、源行保留、对账 verify 与回滚。
 """
 import os
-import sqlite3
 
 os.environ.setdefault('ALLOW_RAW_SQL', '1')
 
@@ -15,6 +14,13 @@ import pytest
 pytestmark = pytest.mark.unit
 
 from meta.migrations import v600__hcm_skills_resource_capability_backfill as v600
+from meta.tests.test_db_support import new_compat_conn
+
+
+@pytest.fixture(autouse=True)
+def _relax_tenant_guard(monkeypatch):
+    monkeypatch.setenv('TENANT_GUARD_STRICT', '0')
+    monkeypatch.delenv('TENANT_REQUIRE_CONTEXT', raising=False)
 
 _SCHEMA = """
 CREATE TABLE parties (
@@ -34,7 +40,7 @@ CREATE TABLE resource_capabilities (
     verified_at TEXT, verified_by INTEGER, tenant_id INTEGER DEFAULT 1);
 CREATE TABLE person_skills (
     created_by TEXT, updated_by TEXT,
-    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    id INTEGER PRIMARY KEY,
     holder_party_id INTEGER NOT NULL,
     holder_ref_id INTEGER,
     skill_id INTEGER NOT NULL,
@@ -57,7 +63,7 @@ CREATE TABLE person_skills (
 );
 CREATE TABLE person_skill_evidences (
     created_by TEXT, updated_by TEXT,
-    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    id INTEGER PRIMARY KEY,
     person_skill_id INTEGER NOT NULL,
     holder_party_id INTEGER NOT NULL,
     evidence_type TEXT NOT NULL,
@@ -77,7 +83,7 @@ CREATE TABLE person_skill_evidences (
     tenant_id INTEGER NOT NULL DEFAULT 1, uid TEXT
 );
 CREATE TABLE audit_logs (
-    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    id INTEGER PRIMARY KEY,
     log_category TEXT, log_level TEXT,
     object_type TEXT, object_id INTEGER, action TEXT,
     old_value TEXT, new_value TEXT, user_id INTEGER,
@@ -86,8 +92,7 @@ CREATE TABLE audit_logs (
 
 
 def _db(tmp_path):
-    path = tmp_path / 'skills_backfill.db'
-    conn = sqlite3.connect(str(path))
+    conn = new_compat_conn('skills_backfill.db', tmp_path=tmp_path)
     conn.executescript(_SCHEMA)
     conn.executescript("""
         INSERT INTO parties (id, party_type) VALUES (100, 'person');
@@ -142,17 +147,14 @@ def _db(tmp_path):
         VALUES (106, 6, 6, 2, '2026-01-01');
     """)
     conn.commit()
-    cn = sqlite3.connect(str(path))
-    cn.close()
-    conn.close()
-    return str(path)
+    return conn
 
 
 def test_backfill_mapping_idempotency_and_verify(tmp_path):
-    path = _db(tmp_path)
-    assert v600.migrate(path) is True
-    conn = sqlite3.connect(path)
+    conn = _db(tmp_path)
     try:
+        assert v600.migrate_conn(conn) is not None
+        conn.commit()
         report = conn.execute(
             "SELECT new_value FROM audit_logs WHERE action='skill.backfill' "
             'ORDER BY id DESC LIMIT 1').fetchone()
@@ -178,7 +180,7 @@ def test_backfill_mapping_idempotency_and_verify(tmp_path):
             'evidence_level, weight, status, source_system, source_ref '
             'FROM person_skill_evidences').fetchall()
         assert len(evidence) == 1
-        assert evidence[0][2:] == (
+        assert tuple(evidence[0])[2:] == (
             'certificate', 'CERT-001', 4, 1.0, 'accepted', 'migration',
             'resource_capability:101')
         # 冲突合并保留高等级
@@ -189,15 +191,11 @@ def test_backfill_mapping_idempotency_and_verify(tmp_path):
         # 源行保留未删除
         assert conn.execute(
             'SELECT COUNT(*) FROM resource_capabilities').fetchone()[0] == 6
-    finally:
-        conn.close()
-    assert v600.verify(path) is True
+        assert v600.verify_conn(conn) is True
 
-    # 重复执行幂等
-    assert v600.migrate(path) is True
-    conn = sqlite3.connect(path)
-    try:
-        import json
+        # 重复执行幂等
+        assert v600.migrate_conn(conn) is not None
+        conn.commit()
         stats = json.loads(conn.execute(
             "SELECT new_value FROM audit_logs WHERE action='skill.backfill' "
             'ORDER BY id DESC LIMIT 1').fetchone()[0])
@@ -212,11 +210,12 @@ def test_backfill_mapping_idempotency_and_verify(tmp_path):
 
 
 def test_backfill_rollback_keeps_source(tmp_path):
-    path = _db(tmp_path)
-    assert v600.migrate(path) is True
-    assert v600.rollback(path) is True
-    conn = sqlite3.connect(path)
+    conn = _db(tmp_path)
     try:
+        assert v600.migrate_conn(conn) is not None
+        conn.commit()
+        assert v600.rollback_conn(conn) is True
+        conn.commit()
         assert conn.execute(
             "SELECT COUNT(*) FROM person_skills WHERE source='migration'"
         ).fetchone()[0] == 0
@@ -235,23 +234,3 @@ def test_backfill_rollback_keeps_source(tmp_path):
             'AND skill_id=2').fetchone()[0] == 5
     finally:
         conn.close()
-
-# --- P2 PG 兼容（批 69）: 会话级种子克隆 PG 数据源 + 默认租户上下文 ---
-import pytest as _p2_pytest
-
-
-@_p2_pytest.fixture(scope='session', autouse=True)
-def _p2_bind_pg_seed_session(request, tmp_path_factory):
-    from meta.core import db_backends as _p2_db
-    if _p2_db.resolve_test_backend() != _p2_db.BACKEND_PG:
-        yield
-        return
-    from meta.tests import test_db_support as _p2_tds
-    seed = request.getfixturevalue('platform_migrated_seed')
-    _p2_tds.bind_session_env(seed, tmp_path_factory.mktemp('seed'))
-    from meta.core.tenant_context import tenant_scope
-    try:
-        with tenant_scope(1):
-            yield
-    finally:
-        _p2_tds.release_session_env()

@@ -10795,18 +10795,6 @@
       "removal_phase": "P2/M3：模板改走 make_ds/后端无关 DDL 后移除"
     },
     {
-      "test": "meta/tests/api/test_skill_metadata_contract.py::test_new_tables_aligned_across_yaml_migration_and_generated",
-      "reason": "用例自建 SQLite 文件/连接（sqlite3 直连或 SQLiteAdapter）验证迁移/夹具，PG profile 驱动守卫拦截；SQLite 下正常执行",
-      "owner": "test-infra",
-      "removal_phase": "P2/M3：用例夹具改走后端无关数据源或拆入 sqlite-only 套件后移除"
-    },
-    {
-      "test": "meta/tests/api/test_skill_metadata_contract.py::test_v599_verify_on_temporary_db",
-      "reason": "用例自建 SQLite 文件/连接（sqlite3 直连或 SQLiteAdapter）验证迁移/夹具，PG profile 驱动守卫拦截；SQLite 下正常执行",
-      "owner": "test-infra",
-      "removal_phase": "P2/M3：用例夹具改走后端无关数据源或拆入 sqlite-only 套件后移除"
-    },
-    {
       "test": "meta/tests/api/test_supplier_compare_api.py::test_blind_mode_masks_supplier_name_after_due",
       "reason": "用例夹具自建 sqlite3 连接/SQLiteAdapter（setup 阶段，测试写法 SQLite 专有），PG 模式守卫拒绝",
       "owner": "test-infra",
@@ -11047,44 +11035,8 @@
       "removal_phase": "v669 触发器 PG 等价迁移落地后移除"
     },
     {
-      "test": "meta/tests/omni/test_omni_cs_case_metadata.py::test_close_code_dictionary_extensible_without_code_change",
-      "reason": "用例夹具自建 sqlite3 连接/SQLiteAdapter（setup/teardown 阶段，测试写法 SQLite 专有），PG 模式守卫拒绝",
-      "owner": "test-infra",
-      "removal_phase": "P2/M3：改走 db fixture / make_ds 后移除"
-    },
-    {
-      "test": "meta/tests/omni/test_omni_cs_case_metadata.py::test_cs_type_open_reply_resolve_close_csat",
-      "reason": "用例夹具自建 sqlite3 连接/SQLiteAdapter（setup/teardown 阶段，测试写法 SQLite 专有），PG 模式守卫拒绝",
-      "owner": "test-infra",
-      "removal_phase": "P2/M3：改走 db fixture / make_ds 后移除"
-    },
-    {
-      "test": "meta/tests/omni/test_omni_cs_case_metadata.py::test_migration_rebuilds_checks_and_seeds_idempotently",
-      "reason": "用例夹具自建 sqlite3 连接/SQLiteAdapter（setup/teardown 阶段，测试写法 SQLite 专有），PG 模式守卫拒绝",
-      "owner": "test-infra",
-      "removal_phase": "P2/M3：改走 db fixture / make_ds 后移除"
-    },
-    {
-      "test": "meta/tests/omni/test_omni_cs_case_metadata.py::test_omni_after_sale_case_resolve_with_new_close_code",
-      "reason": "用例夹具自建 sqlite3 连接/SQLiteAdapter（setup/teardown 阶段，测试写法 SQLite 专有），PG 模式守卫拒绝",
-      "owner": "test-infra",
-      "removal_phase": "P2/M3：改走 db fixture / make_ds 后移除"
-    },
-    {
       "test": "meta/tests/omni/test_omni_member_m1_metadata_contract.py::test_migration_idempotent_verify_trigger_and_unique_index",
       "reason": "用例自建 SQLite 文件并调用 v595.migrate/verify(db_path)（SQLite 专有迁移入口）",
-      "owner": "test-infra",
-      "removal_phase": "P2/M3：迁移入口支持当前后端适配器后移除"
-    },
-    {
-      "test": "meta/tests/omni/test_omni_member_metadata_contract.py::test_capability_matrix_defaults_unsupported",
-      "reason": "用例自建 SQLite 文件并调用 v593.migrate(db_path)（SQLite 专有迁移入口）",
-      "owner": "test-infra",
-      "removal_phase": "P2/M3：迁移入口支持当前后端适配器后移除"
-    },
-    {
-      "test": "meta/tests/omni/test_omni_member_metadata_contract.py::test_migration_idempotent_verify_trigger_partial_index_and_seeds",
-      "reason": "用例自建 SQLite 文件并调用 v593.migrate/verify(db_path)（SQLite 专有迁移入口）",
       "owner": "test-infra",
       "removal_phase": "P2/M3：迁移入口支持当前后端适配器后移除"
     },
@@ -13706,18 +13658,6 @@
     },
     {
       "test": "meta/tests/service/shipment/test_shipment_issue_doc_flow.py::test_v214_migration_creates_rule_and_is_idempotent",
-      "reason": "用例夹具自建 sqlite3 连接/SQLiteAdapter（teardown 阶段，测试写法 SQLite 专有），PG 模式守卫拒绝",
-      "owner": "test-infra",
-      "removal_phase": "P2/M3：改走 db fixture / make_ds 后移除"
-    },
-    {
-      "test": "meta/tests/service/skill/test_skill_resource_backfill.py::test_backfill_mapping_idempotency_and_verify",
-      "reason": "用例夹具自建 sqlite3 连接/SQLiteAdapter（teardown 阶段，测试写法 SQLite 专有），PG 模式守卫拒绝",
-      "owner": "test-infra",
-      "removal_phase": "P2/M3：改走 db fixture / make_ds 后移除"
-    },
-    {
-      "test": "meta/tests/service/skill/test_skill_resource_backfill.py::test_backfill_rollback_keeps_source",
       "reason": "用例夹具自建 sqlite3 连接/SQLiteAdapter（teardown 阶段，测试写法 SQLite 专有），PG 模式守卫拒绝",
       "owner": "test-infra",
       "removal_phase": "P2/M3：改走 db fixture / make_ds 后移除"

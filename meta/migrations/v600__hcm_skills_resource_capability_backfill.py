@@ -300,51 +300,64 @@ def migrate(db_path, skip_backup=False) -> bool:
     return True
 
 
+def verify_conn(conn) -> bool:
+    problems: List[str] = []
+    if not (_has_table(conn, 'resource_capabilities')
+            and _has_table(conn, 'resources')
+            and _has_table(conn, PERSON_SKILL_TABLE)):
+        print('[v600 verify] 跳过（缺基础表）')
+        return True
+    rows = conn.execute(
+        'SELECT cap.id, cap.tenant_id, cap.resource_id, cap.skill_id, '
+        'cap.level, cap.valid_from, r.resource_kind, r.person_ref, r.party_id '
+        'FROM resource_capabilities cap JOIN resources r ON r.id = cap.resource_id '
+        "WHERE r.resource_kind IN ('person', 'external')").fetchall()
+    for row in rows:
+        cap = dict(zip(['id', 'tenant_id', 'resource_id', 'skill_id', 'level',
+                        'valid_from', 'resource_kind', 'person_ref',
+                        'party_id'], row))
+        holder = _resolve_holder(conn, cap)
+        if holder is None:
+            continue  # unresolved 行在回填报告列出，verify 不阻断
+        valid_from = str(cap.get('valid_from') or '')[:10]
+        found = conn.execute(
+            'SELECT 1 FROM person_skills WHERE holder_party_id = ? '
+            'AND skill_id = ? AND acquired_date = ?',
+            (holder, int(cap['skill_id']), valid_from)).fetchone()
+        if not found:
+            problems.append('cap#%s 未映射到 person_skills（holder=%s skill=%s）'
+                            % (cap['id'], holder, cap['skill_id']))
+    if problems:
+        print('[v600 verify] 失败:')
+        for item in problems:
+            print('  ! %s' % item)
+        return False
+    print('[v600 verify] 通过')
+    return True
+
+
 def verify(db_path) -> bool:
     path = Path(db_path)
     if not path.exists():
         return False
     conn = sqlite3.connect(str(path), timeout=60)
     try:
-        problems: List[str] = []
-        if not (_has_table(conn, 'resource_capabilities')
-                and _has_table(conn, 'resources')
-                and _has_table(conn, PERSON_SKILL_TABLE)):
-            print('[v600 verify] 跳过（缺基础表）')
-            return True
-        rows = conn.execute(
-            'SELECT cap.id, cap.tenant_id, cap.resource_id, cap.skill_id, '
-            'cap.level, cap.valid_from, r.resource_kind, r.person_ref, r.party_id '
-            'FROM resource_capabilities cap JOIN resources r ON r.id = cap.resource_id '
-            "WHERE r.resource_kind IN ('person', 'external')").fetchall()
-        for row in rows:
-            cap = dict(zip(['id', 'tenant_id', 'resource_id', 'skill_id', 'level',
-                            'valid_from', 'resource_kind', 'person_ref',
-                            'party_id'], row))
-            holder = _resolve_holder(conn, cap)
-            if holder is None:
-                continue  # unresolved 行在回填报告列出，verify 不阻断
-            valid_from = str(cap.get('valid_from') or '')[:10]
-            found = conn.execute(
-                'SELECT 1 FROM person_skills WHERE holder_party_id = ? '
-                'AND skill_id = ? AND acquired_date = ?',
-                (holder, int(cap['skill_id']), valid_from)).fetchone()
-            if not found:
-                problems.append('cap#%s 未映射到 person_skills（holder=%s skill=%s）'
-                                % (cap['id'], holder, cap['skill_id']))
-        if problems:
-            print('[v600 verify] 失败:')
-            for item in problems:
-                print('  ! %s' % item)
-            return False
-        print('[v600 verify] 通过')
-        return True
+        return verify_conn(conn)
     finally:
         conn.close()
 
 
-def rollback(db_path) -> bool:
+def rollback_conn(conn) -> bool:
     """仅删除本次回填写入的迁移持有与迁移证据；源 resource_capabilities 行不动。"""
+    if _has_table(conn, EVIDENCE_TABLE):
+        conn.execute(
+            "DELETE FROM person_skill_evidences WHERE source_system = 'migration'")
+    if _has_table(conn, PERSON_SKILL_TABLE):
+        conn.execute("DELETE FROM person_skills WHERE source = 'migration'")
+    return True
+
+
+def rollback(db_path) -> bool:
     path = Path(db_path)
     if not path.exists():
         print('[v600 rollback] DB 不存在: %s' % path)
@@ -352,11 +365,7 @@ def rollback(db_path) -> bool:
     conn = sqlite3.connect(str(path), timeout=60)
     try:
         conn.execute('BEGIN IMMEDIATE')
-        if _has_table(conn, EVIDENCE_TABLE):
-            conn.execute(
-                "DELETE FROM person_skill_evidences WHERE source_system = 'migration'")
-        if _has_table(conn, PERSON_SKILL_TABLE):
-            conn.execute("DELETE FROM person_skills WHERE source = 'migration'")
+        rollback_conn(conn)
         conn.commit()
         print('[v600 rollback] 已回滚迁移写入（源 resource_capabilities 保留）')
         return True

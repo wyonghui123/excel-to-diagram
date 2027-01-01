@@ -11,13 +11,20 @@
   6. resource_capability 语义更新（指向 person_skills）。
 """
 import re
-import sqlite3
 from pathlib import Path
 
 import pytest
 import yaml
 
 from meta.migrations import v599__hcm_skills_metadata as v599
+from meta.tests.test_db_support import new_compat_conn
+
+
+@pytest.fixture(autouse=True)
+def _relax_tenant_guard(monkeypatch):
+    monkeypatch.setenv('TENANT_GUARD_STRICT', '0')
+    monkeypatch.delenv('TENANT_REQUIRE_CONTEXT', raising=False)
+
 
 SCHEMA_DIR = Path(__file__).resolve().parents[2] / 'schemas'
 GENERATED_SQL = SCHEMA_DIR / 'generated_schema.sql'
@@ -69,12 +76,12 @@ def _generated_tables():
 
 
 def _migration_tables():
-    conn = sqlite3.connect(':memory:')
+    conn = new_compat_conn('skill_metadata_tables.db')
     try:
         for table in v599.TABLE_NAMES:
             conn.execute(v599.TABLE_DDL[table])
-        return {table: {row[1] for row in conn.execute(
-            'PRAGMA table_info(%s)' % table)} for table in v599.TABLE_NAMES}
+        return {table: set(conn.schema_table_columns(table))
+                for table in v599.TABLE_NAMES}
     finally:
         conn.close()
 
@@ -171,50 +178,29 @@ def test_resource_capability_semantics_point_to_person_skills():
     assert 'resource_capability_guard' in text
 
 
-def test_v599_verify_on_temporary_db(tmp_path):
+def test_v599_verify_on_temporary_db():
     """v599 verify + 幂等重放（不依赖全量种子库，避免冷启动 10 分钟）。"""
-    import sqlite3 as _sqlite
-    path = tmp_path / 'skill_contract.db'
-    conn = _sqlite.connect(str(path))
+    conn = new_compat_conn('skill_contract.db')
     try:
         conn.executescript("""
             CREATE TABLE skills (
-                id INTEGER PRIMARY KEY AUTOINCREMENT, code TEXT, name TEXT,
+                id INTEGER PRIMARY KEY, code TEXT, name TEXT,
                 status TEXT DEFAULT 'active', tenant_id INTEGER DEFAULT 1);
             CREATE TABLE person_skills (
-                id INTEGER PRIMARY KEY AUTOINCREMENT, holder_party_id INTEGER,
+                id INTEGER PRIMARY KEY, holder_party_id INTEGER,
                 skill_id INTEGER, acquired_date TEXT,
                 tenant_id INTEGER DEFAULT 1);
             CREATE TABLE skill_requirements (
-                id INTEGER PRIMARY KEY AUTOINCREMENT, skill_id INTEGER,
+                id INTEGER PRIMARY KEY, skill_id INTEGER,
                 scope_type TEXT, scope_id INTEGER, effective_start_date TEXT,
                 tenant_id INTEGER DEFAULT 1);
         """)
         conn.commit()
+        assert v599.migrate_conn(conn) is True
+        conn.commit()
+        assert v599.verify_conn(conn) is True
+        assert v599.migrate_conn(conn) is True
+        conn.commit()
+        assert v599.verify_conn(conn) is True
     finally:
         conn.close()
-    assert v599.migrate(str(path)) is True
-    assert v599.verify(str(path)) is True
-    assert v599.migrate(str(path)) is True
-    assert v599.verify(str(path)) is True
-
-
-# --- P2 PG 兼容（批 63）: 会话级种子克隆 PG 数据源 + 默认租户上下文 ---
-import pytest as _p2_pytest
-
-
-@_p2_pytest.fixture(scope='session', autouse=True)
-def _p2_bind_pg_seed_session(request, tmp_path_factory):
-    from meta.core import db_backends as _p2_db
-    if _p2_db.resolve_test_backend() != _p2_db.BACKEND_PG:
-        yield
-        return
-    seed = request.getfixturevalue('platform_migrated_seed')
-    from meta.tests import test_db_support as _p2_tds
-    _p2_tds.bind_session_env(seed, tmp_path_factory.mktemp('seed'))
-    from meta.core.tenant_context import tenant_scope
-    try:
-        with tenant_scope(1):
-            yield
-    finally:
-        _p2_tds.release_session_env()

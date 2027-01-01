@@ -404,3 +404,25 @@
   - DDL 去 `AUTOINCREMENT`（`id INTEGER PRIMARY KEY`），`sqlite3.Row` 行工厂不再需要（compat cursor 统一返回 `_CompatRow` 支持 `r['col']` 与 `dict(r)`）
   - **Windows 坑**：unittest 内 `with tempfile.TemporaryDirectory()` 包 `new_compat_conn(tmp_path=tmp)` 会因 SQLite 数据源连接仍打开导致目录清理 `PermissionError [WinError 32]`（16 条全部失败）；改为不传 `tmp_path`（`mkdtemp` 由兼容连接自管目录）后全绿
   - **时间炸弹**：`test_future_version_does_not_project_legacy_parent_early` 原用 `effective_from='2027-01-01'` 假设「未来」；运行当天为 2027-01-01，投影按当天生效导致断言 `2 != 3`（SQLite/PG 同错），改为 `'2099-01-01'` 消除对墙上时钟的依赖
+
+## 15. 批 189 验收证据（2027-01-01，4 文件 / 10 条）
+
+- 登记口径：`pg_debt.py stats` → `SQLITE_ONLY_TESTS total: 690 / files: 240 / whole_file_entries: 105`（较批 188 的 700 / 244，回收 10 条、4 文件）
+- 批次主题：延续批 188 的「迁移零边际成本窗口」；4 个文件均为元数据契约/回填迁移测试，迁移模块已有 `migrate_conn`，本批补缺口（v610 抽 `rollback_conn` + conn 级 CHECK 扩展；v600 抽 `verify_conn/rollback_conn`；v593 抽 `rollback_conn`；`_migration_schema.trigger_exists` 增加 PG `pg_trigger` 分支）
+- 覆盖文件（4 个测试文件 + 4 个迁移/公共模块）：
+  1. `meta/tests/omni/test_omni_cs_case_metadata.py`（4 条；v610 抽 `rollback_conn`，`migrate_conn` 复用 `_extend_checks_conn`）
+  2. `meta/tests/service/skill/test_skill_resource_backfill.py`（2 条；v600 抽 `verify_conn/rollback_conn`）
+  3. `meta/tests/omni/test_omni_member_metadata_contract.py`（2 条；v593 抽 `rollback_conn`，`_migration_schema.trigger_exists` PG 支持）
+  4. `meta/tests/api/test_skill_metadata_contract.py`（2 条；v599 已有 conn 入口，无迁移模块改动）
+- 双后端验证（4 文件合并一次运行，共 25 个测试；改 `_migration_tables` 后受影响单文件重跑 7 条）：
+  - SQLite：**25 passed**（单文件重跑 7 passed）
+  - PG：**25 passed**（单文件重跑 7 passed）
+- lint：`--changed HEAD --fail-on medium --sqlite-patterns` → `high=0 medium=0 low=2`
+- 关键兼容处理与踩坑：
+  - 4 文件统一 `new_compat_conn('xxx.db', tmp_path=tmp_path)` + `conn` 级迁移入口 + 显式 `conn.commit()`；加 autouse `_relax_tenant_guard`（`TENANT_GUARD_STRICT=0` + `delenv TENANT_REQUIRE_CONTEXT`），3 个含 `_p2_bind_pg_seed_session` 的文件移除会话种子夹具；DDL 去 `AUTOINCREMENT`
+  - v610 `migrate_conn` 增加 conn 级 CHECK 扩展 `_extend_checks_conn`（复用 `_migration_schema.extend_check_constraint`：SQLite 整表重建 / PG 重建约束），`migrate()` 旧的 file-path `_rebuild_checks` 保留（幂等：值集已齐时无操作）
+  - PG 触发器：compat conn 将 `RAISE(ABORT, '... append-only')` 翻译为 PG 函数+触发器；`_migration_schema.trigger_exists` 原先 PG 恒返回 `False`（导致 `verify_conn` 必败），现改为查 `pg_trigger`（含 `NOT tgisinternal`）
+  - **PG 事务中止坑**：PG 语句报错后整个事务进入 aborted 状态，后续语句报 `current transaction is aborted` 而非原错误；测试把只追加触发器的 INSERT 显式 `commit()`，每个 `pytest.raises` 后紧跟 `conn.rollback()`；部分唯一索引重复插入前先 `commit()` 首条 active 行，失败后 `rollback()` 再插 unbound 行
+  - v593 `rollback_conn` 在 PG 下跳过 `DROP TRIGGER IF EXISTS <name>`（PG 语法需 `ON <table>`，且 `DROP TABLE` 自动级联删除触发器）
+  - `PRAGMA table_info` 断言方言中性化：PG 默认值为 `'unsupported'::character varying`，改用 `startswith("'unsupported'")`；`test_skill_metadata_contract._migration_tables` 改用 `conn.schema_table_columns()` 以消除 lint `sqlite-only-pattern` medium
+  - `v610` 幂等/回滚断言改走 `verify_conn` / `rollback_conn` + `schema_table_sql` / `schema_has_table`，不再用 `sqlite_master` 直查
