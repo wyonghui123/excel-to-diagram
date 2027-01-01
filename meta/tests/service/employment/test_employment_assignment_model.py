@@ -7,14 +7,18 @@
   - 主职 / 兼岗共存（is_primary 由服务保证唯一，表级只约束枚举）；
   - probation 挂 assignment，延期产生新版本（生效日唯一历史）。
 """
-import sqlite3
-
+# ALLOW_BROAD_RAISES: 约束违约双后端异常类型不同（sqlite3.IntegrityError / psycopg2），按消息判定。
 import pytest
 
 from meta.tests.factories import _hcm_helpers as h
 from meta.tests.shared.schema_subset import create_tables
 
 _TABLES = ['employees', 'employment', 'assignment', 'probation']
+
+
+def _assert_constraint_violation(exc_info):
+    msg = str(exc_info.value).lower()
+    assert any(k in msg for k in ('unique', 'duplicate', 'check', 'constraint')), msg
 
 
 def _prepare_schema(conn):
@@ -46,11 +50,12 @@ def test_employment_employee_unique_but_person_can_have_multiple():
     assert conn.execute(
         'SELECT COUNT(*) FROM employment WHERE person_id = 100').fetchone()[0] == 2
 
-    with pytest.raises(sqlite3.IntegrityError):
+    with pytest.raises(Exception) as exc_info:
         h.seed(conn, 'employment', [
             {'id': 3, 'person_id': 101, 'employee_id': 11, 'legal_entity_id': 1,
              'employment_type': 'full_time', 'service_start_date': '2026-05-01',
              'status': 'planned'}])
+    _assert_constraint_violation(exc_info)
 
 
 def test_assignment_unique_effective_start_and_defaults():
@@ -65,10 +70,11 @@ def test_assignment_unique_effective_start_and_defaults():
         'FROM assignment WHERE id = 1').fetchone()
     assert row == (1.0, 'primary', 0, 'planned', 'none', 'hire')
 
-    with pytest.raises(sqlite3.IntegrityError):
+    with pytest.raises(Exception) as exc_info:
         h.seed(conn, 'assignment', [
             {'id': 2, 'employment_id': 1, 'org_unit_id': 10,
              'effective_start_date': '2026-01-01'}])
+    _assert_constraint_violation(exc_info)
 
 
 def test_assignment_type_enum_and_secondary_coexistence():
@@ -87,11 +93,12 @@ def test_assignment_type_enum_and_secondary_coexistence():
     ).fetchone()[0]
     assert primary_count == 1
 
-    with pytest.raises(sqlite3.IntegrityError):
+    with pytest.raises(Exception) as exc_info:
         h.seed(conn, 'assignment', [
             {'id': 3, 'employment_id': 2, 'org_unit_id': 12,
              'assignment_type': 'acting', 'status': 'active',
              'effective_start_date': '2026-04-01'}])
+    _assert_constraint_violation(exc_info)
 
 
 def test_probation_extension_creates_new_effective_version():
@@ -121,17 +128,19 @@ def test_probation_extension_creates_new_effective_version():
         'AND effective_end_date IS NULL').fetchall()
     assert [row[0] for row in current] == ['pending']
 
-    with pytest.raises(sqlite3.IntegrityError):
+    with pytest.raises(Exception) as exc_info:
         h.seed(conn, 'probation', [
             {'id': 3, 'assignment_id': 1, 'start_date': '2026-04-01',
              'review_date': '2026-07-01', 'outcome': 'pending',
              'effective_start_date': '2026-04-01'}])
+    _assert_constraint_violation(exc_info)
 
-    with pytest.raises(sqlite3.IntegrityError):
+    with pytest.raises(Exception) as exc_info:
         h.seed(conn, 'probation', [
             {'id': 4, 'assignment_id': 1, 'start_date': '2026-10-01',
              'review_date': '2027-01-01', 'outcome': 'cancelled',
              'effective_start_date': '2026-10-01'}])
+    _assert_constraint_violation(exc_info)
 
 
 # --- P2 PG 兼容（批 65）: 会话级种子克隆 PG 数据源 + 默认租户上下文 ---

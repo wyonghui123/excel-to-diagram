@@ -1,6 +1,7 @@
 # -*- coding: utf-8 -*-
 # ALLOW_RAW_SQL: WP5 隔离矩阵在临时 SQLite 库自建表/查询验证双租户隔离（不触碰共享库）
 # ALLOW_SQLITE_SYNTAX: WP5 隔离矩阵在临时 SQLite 库自建表/种子验证双租户行为
+# ALLOW_BROAD_RAISES: 唯一约束违约双后端异常类型不同（sqlite3.IntegrityError / psycopg2 UniqueViolation）。
 """WP5 双租户 + 故障注入隔离矩阵（spec-tenant-defense-hardening-2026-12-23）。
 
 覆盖 B1 漏洞入口：合并 / 查重 / 外部身份与业务键唯一 / 税率解析 / 汇率与计量守卫 /
@@ -8,8 +9,6 @@
 """
 
 from __future__ import annotations
-
-import sqlite3
 
 import pytest
 
@@ -139,12 +138,14 @@ def test_external_identity_business_key_unique_per_tenant(tenant_pair):
             'SELECT id FROM sales_orders WHERE code = ? AND ' + clause,
             ['A-1'] + params)
         assert len(rows) == 1
-    # 同租户内重复业务键仍被唯一约束拒绝
+    # 同租户内重复业务键仍被唯一约束拒绝（异常类型因后端而异，按消息判定）
     with tenant_scope(A):
-        with pytest.raises(sqlite3.IntegrityError):
+        with pytest.raises(Exception) as exc_info:
             ds.execute(
                 'INSERT INTO sales_orders (code, status, tenant_id) VALUES (?, ?, ?)',
                 ['A-1', 'open', A])
+        msg = str(exc_info.value).lower()
+        assert 'unique' in msg or 'duplicate' in msg, msg
     # 无上下文严格模式下租户守卫不返回默认租户数据
     with tenant_scope(None):
         with pytest.raises(TenantContextMissingError):

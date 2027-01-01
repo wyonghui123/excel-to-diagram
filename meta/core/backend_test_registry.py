@@ -1977,6 +1977,8 @@ TEST_READY_FILES: Mapping[str, Tuple[str, ...]] = MappingProxyType({
         # [P2 批 193] crm_p0 / supplier_lifecycle 整文件改 new_compat_conn，PG 验证。
         'meta/tests/service/test_crm_p0_migrations.py',
         'meta/tests/service/test_supplier_lifecycle_backfill.py',
+        # [P2 批 196] crm_p0_metadata 唯一索引用例改 new_compat_conn，PG 验证。
+        'meta/tests/service/test_crm_p0_metadata.py',
     ),
 
     BACKEND_SQLITE: (),
@@ -2428,18 +2430,6 @@ SQLITE_ONLY_TESTS: Tuple[Dict[str, str], ...] = (
                  '::TestRealDataScenario::test_all_domains_including_leaves'),
         'reason': '用例自建 SQLite 文件/连接（sqlite3 直连或 SQLiteAdapter）验证迁移/夹具，PG profile 驱动守卫拦截；SQLite 下正常执行',
         'removal_phase': 'P2/M3：用例夹具改走后端无关数据源或拆入 sqlite-only 套件后移除',
-        'owner': 'test-infra',
-    },
-    {
-        'test': 'meta/tests/service/employment/test_employment_assignment_model.py::test_assignment_type_enum_and_secondary_coexistence',
-        'reason': '用例断言 sqlite3.IntegrityError 异常语义（PG 抛 psycopg2 异常类型，测试写法 SQLite 专有）',
-        'removal_phase': 'P2/M3：异常断言改为后端无关（捕获适配器异常基类）后移除',
-        'owner': 'test-infra',
-    },
-    {
-        'test': 'meta/tests/service/employment/test_employment_assignment_model.py::test_probation_extension_creates_new_effective_version',
-        'reason': '用例断言 sqlite3.IntegrityError 异常语义（PG 抛 psycopg2 异常类型，测试写法 SQLite 专有）',
-        'removal_phase': 'P2/M3：异常断言改为后端无关（捕获适配器异常基类）后移除',
         'owner': 'test-infra',
     },
     {
@@ -5021,12 +5011,6 @@ SQLITE_ONLY_TESTS: Tuple[Dict[str, str], ...] = (
         'owner': 'test-infra',
     },
     {
-        'test': 'meta/tests/service/tenant/test_tenant_isolation_matrix.py::test_external_identity_business_key_unique_per_tenant',
-        'reason': '用例断言 sqlite3.IntegrityError 异常语义（PG 抛 psycopg2.errors.UniqueViolation，测试写法 SQLite 专有）',
-        'removal_phase': 'P2/M3：异常断言改为后端无关约定后移除',
-        'owner': 'test-infra',
-    },
-    {
         'test': 'meta/tests/service/quality/test_quality_master_enablement.py::test_scenario4_receipt_trigger_mode_resolution',
         'reason': '用例以临时 .db 文件直连 sqlite3 并调用遗留迁移/种子（SQLite 文件路径契约），SQLite 专有场景',
         'removal_phase': 'P2/M3：遗留迁移/工具提供后端无关入口后移除',
@@ -5580,12 +5564,6 @@ SQLITE_ONLY_TESTS: Tuple[Dict[str, str], ...] = (
     },
     # ---- CRM P0 移植（2026-12-27）：整文件以 sqlite3 :memory: 自建最小表结构验证（4 条）----
 
-    {
-        'test': 'meta/tests/service/test_crm_p0_metadata.py',
-        'reason': '整文件以 sqlite3.connect(":memory:") 自建 contacts 表验证唯一索引/外键约束（SQLite 专有夹具）',
-        'removal_phase': 'P2/M3：改走 db fixture / make_ds 后移除',
-        'owner': 'test-infra',
-    },
     {
         'test': 'meta/tests/service/test_crm_chain_guards.py',
         'reason': '整文件经 crm_p0_support 以 sqlite3.connect(":memory:") 自建表验证 CRM 上下游与金额链守卫（SQLite 专有夹具）',

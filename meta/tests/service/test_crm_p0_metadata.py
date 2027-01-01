@@ -5,7 +5,7 @@
 
 运行: python d:\\filework\\test.py --file meta/tests/service/test_crm_p0_metadata.py
 """
-# ALLOW_SQLITE_SYNTAX: 元数据契约用内存 sqlite3 校验唯一索引/外键约束（已登记 SQLITE_ONLY_TESTS）
+# ALLOW_SQLITE_SYNTAX: CONTACT_DDL / PRAGMA 经兼容连接（new_compat_conn）翻译到 PG，双后端已验证。
 import os
 
 os.environ.setdefault('ALLOW_RAW_SQL', '1')
@@ -121,7 +121,8 @@ def test_p0_06_activity_state_machine():
 # ------------------------------------------- P0-02 联系人唯一索引与联系方式
 
 def test_p0_02_contact_unique_index_and_columns():
-    conn = sqlite3.connect(':memory:')
+    from meta.tests import test_db_support as _tds
+    conn = _tds.new_compat_conn('crm_contacts.db')
     try:
         for statement in CONTACT_DDL:
             conn.execute(statement)

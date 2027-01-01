@@ -549,3 +549,20 @@
   - 夹具表缺 `tenant_id` 在 SQLite 下仅告警，在 PG strict tenant guard 下直接报错（`refusing unscoped condition` / `has no column named tenant_id`）；夹具需按生产 schema 补列
   - `VARCHAR(200)` 列在 SQLite 有 TEXT 亲和（写入 int 读回 str），断言统一按字符串比较
   - 登录型「RED 测试」：`test_state_transition_rules_match_spec` 与 shipment 两用例在 HEAD 即失败（YAML 第 6 条转换、v214 DDL 落后 v286/v677），随本批一并修正
+
+## 22. 批 196 验收证据（2027-01-01，3 文件 / 4 条）
+
+- 登记口径：`pg_debt.py stats` → `SQLITE_ONLY_TESTS total: 571 / files: 186 / whole_file_entries: 99`（较批 195 的 575 / 189 / 100，回收 4 条、3 文件）
+- 覆盖文件：
+  - `meta/tests/service/employment/test_employment_assignment_model.py`（2 条）：约束违约断言从 `sqlite3.IntegrityError` 改为 `pytest.raises(Exception)` + `_assert_constraint_violation`（唯一/CHECK 按消息判定），文件头 `ALLOW_BROAD_RAISES`，移除 `import sqlite3`
+  - `meta/tests/service/tenant/test_tenant_isolation_matrix.py`（1 条）：同租户重复业务键唯一约束断言改后端无关（`ds` 为真实 SQLDataSource，PG 抛 psycopg2 UniqueViolation），文件头加 `ALLOW_BROAD_RAISES`，移除 `import sqlite3`
+  - `meta/tests/service/test_crm_p0_metadata.py`（1 条，整文件条目）：`test_p0_02_contact_unique_index_and_columns` 改 `_tds.new_compat_conn('crm_contacts.db')`，CONTACT_DDL/PRAGMA 经兼容连接翻译；补入 `TEST_READY_FILES[BACKEND_PG]`
+- 双后端验证：
+  - SQLite：3 文件 **27 passed / 0 failed**
+  - PG：3 文件 **27 passed / 0 failed**（`P2_SESSION_SEED=0`）
+- lint：`--changed HEAD --fail-on medium --sqlite-patterns` → `high=0 medium=0 low=1`
+- 本轮否决（保留 SQLite-only，改动已回滚不入库）：
+  - `test_work_definition_sequence_schema.py` / `test_employee_schema.py` / `test_resource_availability_schema.py`：compat 连接在 SQLite 分支 `_strip_fk_clauses` 剔除 FOREIGN KEY 子句，且 SQLite 兼容连接继承 SQLDataSource 的 FK 强校验，FK 契约断言无法双后端成立 → 属 C-SQLiteAdapter 遗留
+  - `test_user_create_must_change_password_regression.py`：文件级 `bo_framework` fixture 直连 `meta/architecture.db`（PG profile 驱动守卫拦截），非单用例可修
+  - `test_menu_seed_fields.py` / `test_doc_flow_rule_seed.py` / `test_rule_model_bundle.py`：`seed_generator.render_migration` 产出 sqlite3 代码；`test_v007_41_l0_write_in_tx` / `test_v007_42_heartbeat`：`safe_connect` / `DBHeartbeat` 为 SQLite 专有实现；`test_merge_manual_intents` / `test_expense_ex02_approval_flow`：生产 `EffectiveIntentDAO` / `sync_expense_seeds` 以 SQLite 路径为真源
+  - `test_inventory_aging.py`（3 条）/ `test_migration_v295_fulfillment_closed.py`（2 条）：SQLite 表重建迁移（PRAGMA + sqlite_master CREATE 正则），需迁移模块补 PG 分支，留待迁移专项批
