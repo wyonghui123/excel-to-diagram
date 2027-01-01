@@ -618,3 +618,37 @@
   - `test_enrichment_and_search.py` / `test_item_location_alignment.py` / `test_doc_flow_s9_b1_b3.py` / `test_expense_ex08_verification_governance.py` / `test_integration_route_delivery.py`（v283）/ `test_sourcing_permission_retirement.py`（v343）：生产 SQLite 路径 / SQLite EXPLAIN/PRAGMA 语义 / 文件级迁移
   - `test_masterdata_wms_followup.py` / `test_tm_masterdata_followup.py`：大规模手写 sqlite :memory: + PRAGMA/sqlite_master（TM 文件 2400+ 行、43 连接点）
   - `test_tenant_cross_tenant_boundary.py`：规模大（B125 类）
+
+## 25. 批 199 验收证据（2027-01-01，6 文件 / 28 条）
+
+- 登记口径：`pg_debt.py stats` → `SQLITE_ONLY_TESTS total: 520 / files: 172 / whole_file_entries: 92`（较批 198 的 548 / 178 / 95，回收 28 条、6 文件；`pg_debt.py dedupe` + `gen_backend_manifests.py --write`）
+- 覆盖文件（6 测试文件；28 条登记条目，实际测试 46 个）：
+  - `meta/tests/service/pricing/test_pricing_chain_contracts.py`（9 条）：外部价源段 `_MemDS` + `sqlite3.connect(':memory:')` 改 `new_compat_conn('pricing_chain_mem.db', tmp_path=tmp_path)` + `MemDataSource(conn)`；`_SCHEMA` 的 `external_rate_sources` 补 `tenant_id` 列；阶梯段 `_build_schema(conn)` 按 `conn.dialect` 选 SchemaGenerator 方言，`db_path/SQLiteAdapter` 改 `conn` + `MemDataSource`；conn 夹具内 DROP+CREATE 带 `tenant_id` 的 `currencies/cumulative_usages/usage_groups` 空表遮蔽 PG 模板旧表；补 `_p2_tenant_ctx` autouse
+  - `meta/tests/api/test_audit_api.py`（9 条）：`audit_ds` 夹具与 `TestAuditCompensation` 全组改 `new_compat_conn` + `create_audit_logs(conn)` + `MemDataSource`，`_insert_test_records(conn)` 参数化时间戳替换 `datetime('now')`，列字段检查用例改 `audit_ds.conn.execute(...).description` 列断言（不再直读 `meta/architecture.db`）；移除慢速 `_p2_bind_pg_seed_session`，补 `_p2_tenant_ctx`
+  - `meta/tests/service/annotation/test_annotation_import.py`（7 条）：两处 `tempfile + sqlite3.connect` + `SQLiteAdapter` 改 `new_compat_conn` + `MemDataSource`；集成类 `self.conn` 改兼容连接、`lastrowid` 改按 category/ORDER BY 查询取 id；移除慢速 seed 夹具，补 `_p2_tenant_ctx`，头加 `ALLOW_SQLITE_SYNTAX`
+  - `meta/tests/api/test_crm_lead_convert_api.py`（1 条）：`crm_p0_support.new_connection()` 已走兼容连接，仅补 `_p2_tenant_ctx` autouse 解决 `TenantContextMissingError`
+  - `meta/tests/service/test_crm_chain_guards.py`（1 条）：同上补 `_p2_tenant_ctx`；`TEST_READY_FILES[pg]` 补登记该文件
+  - `meta/tests/services/test_return_disposition_guard.py`（1 条）：仅补 `_p2_tenant_ctx` autouse（4 例原失败均为 `TenantContextMissingError`）
+- 双后端验证：
+  - SQLite：6 文件 **46 passed / 0 failed**
+  - PG：6 文件 **46 passed / 0 failed**（`P2_SESSION_SEED=0`）
+- lint：`--changed HEAD --fail-on medium --sqlite-patterns` → `high=0 medium=0 low=8`
+- 新踩坑（批 199）：
+  - PG 隔离 schema 会继承旧模板平台表（`currencies`/`cumulative_usages`/`usage_groups`）且这些旧表无 `tenant_id`，严格租户守卫直接 `TenantScopeMisuseError`；测试需在兼容连接内 DROP+CREATE 带 `tenant_id` 的同形最小表遮蔽。注意 `DROP TABLE IF EXISTS` 不会清掉模板在其他 schema 的表，必须再建本 schema 同形表
+  - PG 下 `SchemaGenerator` 必须按 `conn.dialect` 选方言；`sqlite` 方言生成的部分索引 `COALESCE(valid_from,'')` 在 PG timestamp 列上报 `InvalidDatetimeFormat`
+  - 夹具内联 DDL 含 `AUTOINCREMENT` 时文件头需 `ALLOW_SQLITE_SYNTAX: <理由>` 才能过 lint medium
+  - 分支落后 main 39 commits 时 `test_ssot_lint.py` 有 5 例 pack drift 失败（`org`/`item_location`/`relation_contract`），SQLite 自身也失败，与后端改造无关；须先同步 main 再回收
+  - 被 PG 驱动守卫记「禁用驱动连接调用」的测试即使用例全绿，`test_entry` 仍判 `Success: False`（`Trusted: NO`）；如 `test_document_primitives::test_seal_provider_defaults_to_none`
+- 本轮否决（保留 SQLite-only，不改或改动已回滚）：
+  - `test_ssot_lint.py`：分支落后 main，declaration packs drift 致 SQLite 自身 5 例失败，待同步后回收
+  - `test_document_primitives.py::test_seal_provider_defaults_to_none`：`get_seal_provider(None)` 触发 `ControlParameterResolver` 懒连 SQLite 平台库（PG 驱动守卫记 1 次禁用调用）
+  - `test_edge_offline_queue.py` / `test_runtime_services_contracts.py`：生产实现 `OfflineQueue` / `TokenBlacklistService` 直连 sqlite3 文件
+  - `test_datasource_cache.py` / `test_multi_db_isolation.py` / `test_app_db_routing.py`：直接 `get_data_source('sqlite')` / `SQLiteAdapter` 缓存与路由断言
+  - `test_confirmation_token.py` / `test_doc_flow_rule_admin_service.py` / `test_v007_50_audit_union_view.py` / `test_billing_due_list.py` / `test_org_member_schema_migration.py` / `test_per_app_migration_runner_probe.py`：生产迁移或脚本以 `migrate(db_path)` 文件级迁移为契约 / CLI 以 SQLite 路径为契约
+  - `test_archive_change_events.py` / `test_archive_audit_logs.py` / `test_ops_server.py` / `test_trigger_gates.py` / `test_quality_master_seed.py` / `test_pricing_seed.py` / `test_doc_flow_rule_seed.py`：归档脚本 / `run_seed(db_path)` / CLI 以 SQLite 路径为契约
+  - `test_interceptor_phase2_hook.py`：生产 `_get_db_path` 路径被 `sqlite3.connect` 直连
+  - `test_supplier_compare_api.py`：复用 `test_supplier_sourcing_all` 的 SQLite 模板库 + `migrate_quietly(path)` 夹具
+  - `test_vendor_invoice_match.py` / `test_vendor_invoice_posting_policy.py`：共享夹具 `_vendor_invoice_helpers` 用 `SQLiteAdapter` + 自建表缺 `tenant_id`（37 例失败），需先改共享夹具
+  - `test_hierarchy_bo.py`：`DataSourceFactory.create(SQLITE, path)` + `detect_runtime_config(db_path)` 生产 SQLite 路径契约
+  - `test_association_engine.py`：`conftest::db_connection` 手写 SQLite DDL + `PRAGMA` FK 断言
+  - `test_task_ledger_migrate_all.py` / `test_wave1_master_data_schema.py` / `test_employee_schema.py` / `test_tenant_isolation.py`：SQLite 模板库 / :memory: 建表 / FK 与 partial index 断言 / 权限缓存 `sqlite3.Connection` 实现细节

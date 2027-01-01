@@ -172,3 +172,10 @@ def test_find_orphan_quotes():
     _insert_quote(conn, opportunity_id=opportunity_id)
     orphan = _insert_quote(conn, opportunity_id=9999)
     assert find_orphan_quotes(ds) == [orphan]
+
+
+@pytest.fixture(autouse=True)
+def _p2_tenant_ctx():
+    from meta.core.tenant_context import tenant_scope
+    with tenant_scope(1):
+        yield

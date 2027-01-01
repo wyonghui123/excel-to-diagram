@@ -86,3 +86,10 @@ def test_convert_missing_lead_404(api):
     resp = client.post('/api/v1/crm/leads/99999/convert', json={}, headers=AUTH)
     assert resp.status_code == 404
     assert resp.get_json()['code'] == 'CRM_LEAD_NOT_FOUND'
+
+
+@pytest.fixture(autouse=True)
+def _p2_tenant_ctx():
+    from meta.core.tenant_context import tenant_scope
+    with tenant_scope(1):
+        yield

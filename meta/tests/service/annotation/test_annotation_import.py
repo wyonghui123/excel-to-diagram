@@ -1,4 +1,5 @@
 # ALLOW_RAW_SQL: 本文件含裸 SQL 构造注解批量导入测试数据/DDL，守卫豁免（2026-11-09 恢复覆盖）
+# ALLOW_SQLITE_SYNTAX: 夹具内联 SQLite DDL（AUTOINCREMENT 等）经 new_compat_conn 兼容层翻译到 PG 语法
 import pytest
 
 pytestmark = pytest.mark.integration
@@ -43,33 +44,25 @@ class TestAnnotationImportMeta:
 
     def test_annotation_lookup_key_is_id(self):
         """annotation 不声明业务键，导入/删除以 ID 列为定位键"""
-        from meta.core.sql_adapters import SQLiteAdapter
+        from meta.tests import test_db_support as _tds
+        from meta.tests.shared.mocks import MemDataSource
         from meta.services.import_export_service import ImportExportService
 
-        fd, db_file = tempfile.mkstemp(suffix='.db')
-        os.close(fd)
-        conn = sqlite3.connect(db_file)
+        conn = _tds.new_compat_conn('annotation_import_lookup.db')
         conn.execute('CREATE TABLE annotations (id INTEGER PRIMARY KEY, target_type TEXT, target_id INTEGER, category TEXT)')
         conn.execute(
             "INSERT INTO annotations (id, target_type, target_id, category) "
             "VALUES (1, 'service_module', 1, 'important')"
         )
         conn.commit()
-        conn.close()
-
-        ds = SQLiteAdapter()
-        ds.connect(path=db_file)
+        ds = MemDataSource(conn)
         try:
             service = ImportExportService(ds)
             assert service._get_business_key_fields('annotation') == []
             found = service._find_existing_record('annotation', {'id': 1})
             assert found is not None and found['id'] == 1
         finally:
-            ds.disconnect()
-            try:
-                os.unlink(db_file)
-            except OSError:
-                pass
+            conn.close()
 
     def test_target_id_has_dynamic_resolve(self):
         """target_id 字段必须有动态外键解析声明"""
@@ -122,11 +115,10 @@ class TestAnnotationBusinessKeyMatching:
         register_from_directory(get_yaml_schema_dir(), _registry._objects)
 
     def _make_service(self):
-        from meta.core.sql_adapters import SQLiteAdapter
+        from meta.tests import test_db_support as _tds
+        from meta.tests.shared.mocks import MemDataSource
         from meta.services.import_export_service import ImportExportService
-        fd, db_file = tempfile.mkstemp(suffix='.db')
-        os.close(fd)
-        conn = sqlite3.connect(db_file)
+        conn = _tds.new_compat_conn('annotation_import_bk.db')
         conn.executescript('''
             CREATE TABLE annotations (
                 id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -138,37 +130,28 @@ class TestAnnotationBusinessKeyMatching:
             );
         ''')
         conn.commit()
-        conn.close()
-        ds = SQLiteAdapter()
-        ds.connect(path=db_file)
-        svc = ImportExportService(ds)
-        return svc, db_file
+        svc = ImportExportService(MemDataSource(conn))
+        return svc, conn
 
     def test_find_without_id_returns_none(self):
         """记录无 ID 时查找返回 None（annotation 无业务键）"""
-        svc, db_file = self._make_service()
+        svc, conn = self._make_service()
         try:
             record = {'target_type': None, 'target_id': None, 'category': None}
             result = svc._find_existing_record('annotation', record)
             assert result is None, "无 ID 时应返回 None"
         finally:
-            try:
-                os.unlink(db_file)
-            except OSError:
-                pass
+            conn.close()
 
     def test_find_with_partial_fields_returns_none(self):
         """缺少 ID、仅有部分字段时查找返回 None"""
-        svc, db_file = self._make_service()
+        svc, conn = self._make_service()
         try:
             record = {'target_type': 'service_module', 'target_id': None, 'category': 'important'}
             result = svc._find_existing_record('annotation', record)
-            assert result is None, "缺少 ID 时应返回 None"
+            assert result is None, "无 ID 时应返回 None"
         finally:
-            try:
-                os.unlink(db_file)
-            except OSError:
-                pass
+            conn.close()
 
 
 class TestDynamicForeignKeyResolution:
@@ -226,10 +209,8 @@ class TestAnnotationImportIntegration:
         from meta.core.models import registry as _registry
         register_from_directory(get_yaml_schema_dir(), _registry._objects)
 
-        fd, self.db_file = tempfile.mkstemp(suffix='.db')
-        os.close(fd)
-        self.conn = sqlite3.connect(self.db_file)
-        self.conn.row_factory = sqlite3.Row
+        from meta.tests import test_db_support as _tds
+        self.conn = _tds.new_compat_conn('annotation_import_int.db')
         cursor = self.conn.cursor()
 
         cursor.executescript('''
@@ -293,10 +274,6 @@ class TestAnnotationImportIntegration:
     def teardown_method(self):
         """清理测试数据库"""
         self.conn.close()
-        try:
-            os.unlink(self.db_file)
-        except:
-            pass
 
     def _make_services(self):
         from meta.core.models import registry
@@ -304,12 +281,11 @@ class TestAnnotationImportIntegration:
         if not registry._objects or registry.get('annotation') is None:
             _dir_registry_cache.clear()
             register_from_directory(get_yaml_schema_dir())
-        from meta.core.sql_adapters import SQLiteAdapter
+        from meta.tests.shared.mocks import MemDataSource
         from meta.services.import_export_service import ImportExportService
         from meta.services.manage_service import ManageService
 
-        ds = SQLiteAdapter()
-        ds.connect(path=self.db_file)
+        ds = MemDataSource(self.conn)
         manage_svc = ManageService(ds)
         svc = ImportExportService(ds, manage_svc)
         return svc, ds
@@ -335,13 +311,13 @@ class TestAnnotationImportIntegration:
             "VALUES ('service_module', 1, 'important', '需要优化性能', 'test_user', 1)"
         )
         self.conn.commit()
-        row_id = cursor.lastrowid
+        row_id = self.conn.execute(
+            "SELECT id FROM annotations WHERE category='important'"
+        ).fetchone()[0]
 
         existing_after = svc._find_existing_record('annotation', {'id': row_id}, version_id=1)
         assert existing_after is not None
         assert existing_after['content'] == '需要优化性能'
-
-        ds.disconnect()
 
     def test_upsert_update_existing_annotation(self):
         """更新路径：按 ID 命中已存在备注并更新内容"""
@@ -353,7 +329,9 @@ class TestAnnotationImportIntegration:
             "VALUES ('service_module', 1, 'important', '原始内容', 'admin', 1)"
         )
         self.conn.commit()
-        row_id = cursor.lastrowid
+        row_id = self.conn.execute(
+            "SELECT id FROM annotations ORDER BY id DESC LIMIT 1"
+        ).fetchone()[0]
 
         record = {
             'id': row_id,
@@ -376,8 +354,6 @@ class TestAnnotationImportIntegration:
         assert updated is not None
         assert updated['content'] == '更新后的内容'
 
-        ds.disconnect()
-
     def test_different_category_is_different_record(self):
         """不同分类的备注是独立记录，按各自 ID 查回互不覆盖"""
         svc, ds = self._make_services()
@@ -387,12 +363,16 @@ class TestAnnotationImportIntegration:
             "INSERT INTO annotations (target_type, target_id, category, content, created_by, version_id) "
             "VALUES ('service_module', 1, 'important', '重要备注', 'admin', 1)"
         )
-        important_id = cursor.lastrowid
+        important_id = self.conn.execute(
+            "SELECT id FROM annotations WHERE category='important'"
+        ).fetchone()[0]
         cursor.execute(
             "INSERT INTO annotations (target_type, target_id, category, content, created_by, version_id) "
             "VALUES ('service_module', 1, 'warning', '警告内容', 'admin', 1)"
         )
-        warning_id = cursor.lastrowid
+        warning_id = self.conn.execute(
+            "SELECT id FROM annotations WHERE category='warning'"
+        ).fetchone()[0]
         self.conn.commit()
 
         important = svc._find_existing_record('annotation', {'id': important_id}, version_id=1)
@@ -404,8 +384,6 @@ class TestAnnotationImportIntegration:
         cursor.execute("SELECT COUNT(*) FROM annotations WHERE target_type='service_module' AND target_id=1")
         assert cursor.fetchone()[0] == 2
 
-        ds.disconnect()
-
     def test_delete_annotation_by_id(self):
         """删除路径：按 ID 定位并删除备注"""
         svc, ds = self._make_services()
@@ -416,7 +394,9 @@ class TestAnnotationImportIntegration:
             "VALUES ('service_module', 1, 'info', '信息备注', 'admin', 1)"
         )
         self.conn.commit()
-        row_id = cursor.lastrowid
+        row_id = self.conn.execute(
+            "SELECT id FROM annotations WHERE category='info'"
+        ).fetchone()[0]
 
         record = {'id': row_id, 'version_id': 1}
 
@@ -430,24 +410,9 @@ class TestAnnotationImportIntegration:
 
         assert svc._find_existing_record('annotation', record, version_id=1) is None
 
-        ds.disconnect()
 
-# --- P2 PG 兼容（批 73）: 会话级种子克隆 PG 数据源 + 默认租户上下文 ---
-import pytest as _p2_pytest
-
-
-@_p2_pytest.fixture(scope='session', autouse=True)
-def _p2_bind_pg_seed_session(request, tmp_path_factory):
-    from meta.core import db_backends as _p2_db
-    if _p2_db.resolve_test_backend() != _p2_db.BACKEND_PG:
-        yield
-        return
-    from meta.tests import test_db_support as _p2_tds
-    seed = request.getfixturevalue('platform_migrated_seed')
-    _p2_tds.bind_session_env(seed, tmp_path_factory.mktemp('seed'))
+@pytest.fixture(autouse=True)
+def _p2_tenant_ctx():
     from meta.core.tenant_context import tenant_scope
-    try:
-        with tenant_scope(1):
-            yield
-    finally:
-        _p2_tds.release_session_env()
+    with tenant_scope(1):
+        yield

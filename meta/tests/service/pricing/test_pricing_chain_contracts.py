@@ -1,4 +1,5 @@
 # -*- coding: utf-8 -*-
+# ALLOW_SQLITE_SYNTAX: 夹具 DDL（AUTOINCREMENT/SCHEMA 生成器 sqlite 方言）经 new_compat_conn 兼容层翻译到 PG 语法
 """定价链契约测试（阶梯价闭环 / 外部价源桩）。
 
 [TEST-EFF P2-1] 由两个同域（SO Wave3 定价，纯 tmp/in-memory SQLite）的 <=5 用例
@@ -10,7 +11,6 @@
 import json
 import logging
 import os
-import sqlite3
 import sys
 
 import pytest
@@ -20,7 +20,8 @@ sys.path.insert(0, ROOT)
 
 from meta.core.models import registry  # noqa: E402
 from meta.core.schema_generator import SchemaGenerator  # noqa: E402
-from meta.core.sql_adapters import SQLiteAdapter  # noqa: E402
+from meta.tests import test_db_support as _tds  # noqa: E402
+from meta.tests.shared.mocks import MemDataSource  # noqa: E402
 from meta.services.external_rate_source_stub import (  # noqa: E402
     ADAPTERS,
     EXTERNAL_SOURCE_UNSUPPORTED,
@@ -55,6 +56,7 @@ _TABLE = 'external_rate_sources'
 _SCHEMA = """
 CREATE TABLE external_rate_sources (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
+    tenant_id INTEGER NOT NULL DEFAULT 1,
     code TEXT,
     name TEXT,
     source TEXT,
@@ -69,23 +71,8 @@ CREATE TABLE external_rate_sources (
 """
 
 
-class _MemDS:
-    """sqlite3 连接 → DataSource 形状（桩只用到 query）。"""
-
-    def __init__(self, conn):
-        self.conn = conn
-
-    def query(self, sql, params=None):
-        cur = self.conn.execute(sql, list(params or []))
-        cols = [d[0] for d in cur.description]
-        return [dict(zip(cols, row)) for row in cur.fetchall()]
-
-    def execute(self, sql, params=None):
-        return self.conn.execute(sql, list(params or []))
-
-
-def _db():
-    conn = sqlite3.connect(':memory:')
+def _db(tmp_path):
+    conn = _tds.new_compat_conn('pricing_chain_mem.db', tmp_path=tmp_path)
     conn.executescript(_SCHEMA)
     return conn
 
@@ -99,11 +86,11 @@ def _add_source(conn, code='LME_COPPER', rate=None, valid_from=None,
 
 
 def _adapter(conn, source_code=None):
-    return ManualOverrideAdapter(_MemDS(conn), source_code=source_code)
+    return ManualOverrideAdapter(MemDataSource(conn), source_code=source_code)
 
 
-def test_manual_override_hit():
-    conn = _db()
+def test_manual_override_hit(tmp_path):
+    conn = _db(tmp_path)
     _add_source(conn, rate=88.5, valid_from='2026-10-01',
                 valid_to='2026-11-30', reason='占位期人工取价')
     quote = _adapter(conn).fetch_quote('LME_COPPER', 10, 'USD', '2026-10-30')
@@ -114,15 +101,15 @@ def test_manual_override_hit():
     assert quote['source'] == 'LME_COPPER'
 
 
-def test_manual_override_missing_returns_none():
-    conn = _db()
+def test_manual_override_missing_returns_none(tmp_path):
+    conn = _db(tmp_path)
     _add_source(conn, rate=None, valid_from='2026-10-01',
                 valid_to='2026-11-30')
     assert _adapter(conn).fetch_quote('LME_COPPER', 10, 'USD', '2026-10-30') is None
 
 
-def test_manual_override_out_of_window_returns_none():
-    conn = _db()
+def test_manual_override_out_of_window_returns_none(tmp_path):
+    conn = _db(tmp_path)
     _add_source(conn, rate=88.5, valid_from='2026-10-01',
                 valid_to='2026-11-30')
     adapter = _adapter(conn)
@@ -135,8 +122,8 @@ def test_manual_override_out_of_window_returns_none():
     assert adapter.fetch_quote('LME_COPPER', 10, 'USD', '2026-11-30') is not None
 
 
-def test_manual_override_no_row_returns_none():
-    conn = _db()
+def test_manual_override_no_row_returns_none(tmp_path):
+    conn = _db(tmp_path)
     _add_source(conn, code='LME_COPPER', rate=88.5)
     assert _adapter(conn).fetch_quote('PLATTS_ALUMINA', 10, 'USD', '2026-10-30') is None
 
@@ -171,55 +158,51 @@ TIERS = [{"from": 0, "to": 10, "rate": 100.0},
 NOW = "2026-10-06 00:00:00"
 
 
-def _build_schema(path):
-    """按 yaml 声明在文件库建真表（SQLiteAdapter 不支持 :memory:）。"""
+def _build_schema(conn):
+    """按 yaml 声明在兼容连接建真表（SQLite DDL 由兼容层翻译为 PG 语法）。"""
     prev = logging.root.manager.disable
     logging.disable(logging.CRITICAL)
     try:
         registry.reload(os.path.join(ROOT, "meta", "schemas"))
     finally:
         logging.disable(prev)
-    gen = SchemaGenerator("sqlite")
-    conn = sqlite3.connect(str(path))
-    try:
-        for name in TABLES:
-            mo = registry.get(name)
-            assert mo is not None, f"{name} 未注册"
-            conn.execute(gen.generate_create_table(mo))
-            for idx in gen.generate_create_index(mo):
-                conn.execute(idx)
-        conn.commit()
-    finally:
-        conn.close()
+    gen = SchemaGenerator(getattr(conn, "dialect", None) or "sqlite")
+    for name in TABLES:
+        mo = registry.get(name)
+        assert mo is not None, f"{name} 未注册"
+        conn.execute(gen.generate_create_table(mo))
+        for idx in gen.generate_create_index(mo):
+            conn.execute(idx)
+    conn.commit()
 
 
-def _seed_chain(path, tiers=None, semantic=None):
+def _seed_chain(conn, tiers=None, semantic=None):
     """种入一份最小可算的阶梯取价配置（物料键 + 单槽序列 + 过程 + 一条费率）。
 
     `tiers` 为空 = 不分档（回归：仍按普通费率命中）。
     """
-    seed_row(path, "key_schemas", id=1, code="KEY_ITEM", name="物料键",
+    seed_row(conn, "key_schemas", id=1, code="KEY_ITEM", name="物料键",
              key_fields='["item_id"]')
-    seed_row(path, "lookup_sequences", id=1, code="SEQ_ITEM", name="物料查找序列",
+    seed_row(conn, "lookup_sequences", id=1, code="SEQ_ITEM", name="物料查找序列",
              steps='[{"seq":1,"key_schema_id":1}]')
-    seed_row(path, "rate_types", id=1, code="PRICE_BASE", name="基本价格",
+    seed_row(conn, "rate_types", id=1, code="PRICE_BASE", name="基本价格",
              rate_class="price", calc_type="percent", rate_source="rate_record",
              sign="+", rounding=None, exclusion_group_id=None,
              manual_allowed=0, mandatory=0, statistical=0,
              lookup_sequence_id=1, created_at=NOW, updated_at=NOW)
-    seed_rate_table(path, code="PL_STD", name="标准价目表")
-    seed_row(path, "calc_procedures", id=1, code="PROC_STD", name="标准过程",
+    seed_rate_table(conn, code="PL_STD", name="标准价目表")
+    seed_row(conn, "calc_procedures", id=1, code="PROC_STD", name="标准过程",
              procedure_type="pricing", result_semantic="price", currency="CNY",
              subtotal_keys='["s1"]', created_at=NOW, updated_at=NOW)
     # 步骤：先按「每单位费率 × 数量」出金额，再取整（取整不累加）
-    seed_row(path, "calc_procedure_steps", calc_procedure_id=1, seq=1,
+    seed_row(conn, "calc_procedure_steps", calc_procedure_id=1, seq=1,
              element_type="formula", params='{"expr":"lookup_amount * base"}',
              subtotal_key="s1", created_at=NOW, updated_at=NOW)
-    seed_row(path, "calc_procedure_steps", calc_procedure_id=1, seq=2,
+    seed_row(conn, "calc_procedure_steps", calc_procedure_id=1, seq=2,
              element_type="round", params='{"mode":"round","digits":2}',
              created_at=NOW, updated_at=NOW)
-    seed_rule(path, code="PD_STD")
-    seed_row(path, "rate_records", id=1, code="RC_ITEM", rate_table_id=1,
+    seed_rule(conn, code="PD_STD")
+    seed_row(conn, "rate_records", id=1, code="RC_ITEM", rate_table_id=1,
              key_schema_id=1, keys='{"item_id":1}', rate_type_id=1,
              rate=100.0, hit_policy="exclusive", priority=1, status="active",
              rate_qty=1, scale=(json.dumps(tiers) if tiers else None),
@@ -236,18 +219,35 @@ def _manual_tier(tiers, qty):
 
 
 @pytest.fixture()
-def db_path(tmp_path):
-    path = tmp_path / "pricing_scale.db"
-    _build_schema(path)
-    return path
+def conn(tmp_path):
+    c = _tds.new_compat_conn('pricing_scale.db', tmp_path=tmp_path)
+    # PG 隔离 schema 自带的旧模板表缺 tenant_id 会触发严格守卫：
+    # currencies 重建为最小租户表；cumulative_usages/usage_groups 建同形空表（带 tenant_id）遮蔽旧表，语义等同「无用量上限」
+    c.execute("DROP TABLE IF EXISTS cumulative_usages")
+    c.execute("DROP TABLE IF EXISTS usage_groups")
+    c.execute(
+        "CREATE TABLE cumulative_usages (id INTEGER PRIMARY KEY AUTOINCREMENT, "
+        "tenant_id INTEGER NOT NULL DEFAULT 1, rate_record_id INTEGER, "
+        "usage_group_id INTEGER, used_amount REAL, used_quantity REAL, used_documents INTEGER)"
+    )
+    c.execute(
+        "CREATE TABLE usage_groups (id INTEGER PRIMARY KEY AUTOINCREMENT, "
+        "tenant_id INTEGER NOT NULL DEFAULT 1, max_amount REAL, max_quantity REAL, max_documents INTEGER)"
+    )
+    c.execute("DROP TABLE IF EXISTS currencies")
+    c.execute(
+        "CREATE TABLE currencies (id INTEGER PRIMARY KEY AUTOINCREMENT, "
+        "tenant_id INTEGER NOT NULL DEFAULT 1, code TEXT, "
+        "decimal_places INTEGER NOT NULL DEFAULT 2)"
+    )
+    seed_row(c, "currencies", id=1, code="CNY", decimal_places=2)
+    _build_schema(c)
+    yield c
 
 
 @pytest.fixture()
-def ds(db_path):
-    adapter = SQLiteAdapter()
-    assert adapter.connect(path=str(db_path))
-    yield adapter
-    adapter.disconnect()
+def ds(conn):
+    yield MemDataSource(conn)
 
 
 def _determine(ds, qty):
@@ -257,9 +257,9 @@ def _determine(ds, qty):
 
 class TestScaleChain:
 
-    def test_small_qty_hits_first_tier(self, db_path, ds):
+    def test_small_qty_hits_first_tier(self, conn, ds):
         """qty=5 → 命中首档 100 → 单价 100.0，trace.scales 透出档位"""
-        _seed_chain(db_path, TIERS, "total")
+        _seed_chain(conn, TIERS, "total")
 
         out = _determine(ds, 5)
 
@@ -275,9 +275,9 @@ class TestScaleChain:
         assert scale["rate"] == 100.0
         assert scale["tier"] == {"from": 0.0, "to": 10.0, "rate": 100.0}
 
-    def test_large_qty_hits_second_tier(self, db_path, ds):
+    def test_large_qty_hits_second_tier(self, conn, ds):
         """qty=50 → 命中次档 90 → 单价 90.0，档位与手工计算一致"""
-        _seed_chain(db_path, TIERS, "total")
+        _seed_chain(conn, TIERS, "total")
 
         out = _determine(ds, 50)
 
@@ -286,9 +286,9 @@ class TestScaleChain:
         scale = out["trace"]["scales"][0]
         assert scale["tier"] == {"from": 10.0, "to": 100.0, "rate": 90.0}
 
-    def test_boundary_qty_belongs_to_upper_tier(self, db_path, ds):
+    def test_boundary_qty_belongs_to_upper_tier(self, conn, ds):
         """边界 qty=10（含下不含上）→ 命中第二档 90，与手工口径一致"""
-        _seed_chain(db_path, TIERS, "total")
+        _seed_chain(conn, TIERS, "total")
 
         out = _determine(ds, 10)
         lo, hi, rate = _manual_tier(TIERS, 10)
@@ -300,9 +300,9 @@ class TestScaleChain:
         assert out["trace"]["scales"][0]["tier"] == {
             "from": lo, "to": hi, "rate": rate}
 
-    def test_no_scale_still_prices_and_scales_empty(self, db_path, ds):
+    def test_no_scale_still_prices_and_scales_empty(self, conn, ds):
         """无阶梯记录回归：仍按普通费率命中，trace.scales 为空"""
-        _seed_chain(db_path)
+        _seed_chain(conn)
 
         out = _determine(ds, 5)
 
@@ -311,9 +311,9 @@ class TestScaleChain:
         assert out["amount"] == 500.0
         assert out["trace"]["scales"] == []
 
-    def test_failed_path_exposes_empty_scales(self, db_path, ds):
+    def test_failed_path_exposes_empty_scales(self, conn, ds):
         """失败路径同样保留 scales 键（与成功路径同形状，便于回放）"""
-        _seed_chain(db_path, TIERS, "total")
+        _seed_chain(conn, TIERS, "total")
 
         out = _determine(ds, 0)
 
@@ -321,22 +321,9 @@ class TestScaleChain:
         assert out["reason"] == REASON_ZERO_QTY
         assert out["trace"]["scales"] == []
 
-# --- P2 PG 兼容（批 71）: 会话级种子克隆 PG 数据源 + 默认租户上下文 ---
-import pytest as _p2_pytest
 
-
-@_p2_pytest.fixture(scope='session', autouse=True)
-def _p2_bind_pg_seed_session(request, tmp_path_factory):
-    from meta.core import db_backends as _p2_db
-    if _p2_db.resolve_test_backend() != _p2_db.BACKEND_PG:
-        yield
-        return
-    from meta.tests import test_db_support as _p2_tds
-    seed = request.getfixturevalue('platform_migrated_seed')
-    _p2_tds.bind_session_env(seed, tmp_path_factory.mktemp('seed'))
+@pytest.fixture(autouse=True)
+def _p2_tenant_ctx():
     from meta.core.tenant_context import tenant_scope
-    try:
-        with tenant_scope(1):
-            yield
-    finally:
-        _p2_tds.release_session_env()
+    with tenant_scope(1):
+        yield

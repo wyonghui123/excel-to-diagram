@@ -130,3 +130,10 @@ def test_cancel_audit_failure_enqueues_exception(conn, monkeypatch):
     assert captured.get('doc_type') == 'sales_order'
     assert captured.get('doc_id') == ORDER_ID
     assert captured.get('line_id') == OPEN_LINE_ID
+
+
+@pytest.fixture(autouse=True)
+def _p2_tenant_ctx():
+    from meta.core.tenant_context import tenant_scope
+    with tenant_scope(1):
+        yield

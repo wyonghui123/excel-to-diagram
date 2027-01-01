@@ -40,25 +40,16 @@ if not os.environ.get('JWT_SECRET_KEY'):
 from meta.tests.shared.db_schema import create_audit_logs
 
 @pytest.fixture
-def audit_ds():
-    """[FIXTURE] 独立 audit_logs 临时库，避免依赖/写入开发库 architecture.db"""
-    from meta.core.sql_adapters import SQLiteAdapter
-    from meta.tests.shared.db_schema import create_audit_logs
+def audit_ds(tmp_path):
+    """[FIXTURE] 独立 audit_logs 兼容连接（SQLite 临时库 / PG 用例级隔离），避免写入开发库 architecture.db"""
+    from meta.tests import test_db_support as _tds
+    from meta.tests.shared.mocks import MemDataSource
 
-    fd, db_path = tempfile.mkstemp(suffix='.db')
-    os.close(fd)
-    ds = SQLiteAdapter()
-    ds.connect(path=db_path)
-    create_audit_logs(ds)
-    ds.commit()
-    try:
-        yield ds
-    finally:
-        ds.disconnect()
-        try:
-            os.unlink(db_path)
-        except OSError:
-            pass
+    conn = _tds.new_compat_conn('audit_api.db', tmp_path=tmp_path)
+    create_audit_logs(conn)
+    conn.commit()
+    yield MemDataSource(conn)
+    conn.close()
 
 
 class TestAuditCompensation:
@@ -68,42 +59,40 @@ class TestAuditCompensation:
     """
 
     def _create_test_db(self):
-        from meta.core.sql_adapters import SQLiteAdapter
-        db_file = tempfile.NamedTemporaryFile(suffix='.db', delete=False)
-        db_path = db_file.name
-        db_file.close()
+        from meta.tests import test_db_support as _tds
+        from meta.tests.shared.mocks import MemDataSource
+        conn = _tds.new_compat_conn('audit_comp.db')
+        create_audit_logs(conn)
+        return MemDataSource(conn), conn
 
-        adapter = SQLiteAdapter()
-        adapter.connect(path=db_path)
-        create_audit_logs(adapter)
-        return adapter, db_path
-
-    def _insert_test_records(self, db_path):
-        conn = sqlite3.connect(db_path)
-        conn.execute("""
-            INSERT INTO audit_logs (object_type, object_id, action, status, error_message, retry_count, created_at)
-            VALUES ('domain', 1, 'CREATE', 'failed', 'DB busy', 3, datetime('now'))
-        """)
-        conn.execute("""
-            INSERT INTO audit_logs (object_type, object_id, action, status, error_message, retry_count, created_at)
-            VALUES ('domain', 2, 'UPDATE', 'failed', 'Connection lost', 3, datetime('now'))
-        """)
-        conn.execute("""
-            INSERT INTO audit_logs (object_type, object_id, action, status, created_at)
-            VALUES ('domain', 3, 'CREATE', 'written', datetime('now'))
-        """)
+    def _insert_test_records(self, conn):
+        import datetime as _dt
+        now = _dt.datetime.now().strftime('%Y-%m-%d %H:%M:%S')
+        conn.execute(
+            "INSERT INTO audit_logs (object_type, object_id, action, status, error_message, retry_count, created_at) "
+            "VALUES ('domain', 1, 'CREATE', 'failed', 'DB busy', 3, ?)",
+            [now],
+        )
+        conn.execute(
+            "INSERT INTO audit_logs (object_type, object_id, action, status, error_message, retry_count, created_at) "
+            "VALUES ('domain', 2, 'UPDATE', 'failed', 'Connection lost', 3, ?)",
+            [now],
+        )
+        conn.execute(
+            "INSERT INTO audit_logs (object_type, object_id, action, status, created_at) "
+            "VALUES ('domain', 3, 'CREATE', 'written', ?)",
+            [now],
+        )
         conn.commit()
-        conn.close()
 
     def test_get_failed_audit_logs(self):
         """[TEST] 查询失败审计日志
         [EXPECTED] 只返回 status='failed' 的记录"""
         from meta.services.audit_service import AuditService
-        from meta.core.sql_adapters import SQLiteAdapter
 
-        adapter, db_path = self._create_test_db()
+        adapter, conn = self._create_test_db()
         try:
-            self._insert_test_records(db_path)
+            self._insert_test_records(conn)
 
             service = AuditService(adapter)
             if hasattr(service, 'get_failed_audit_logs'):
@@ -112,18 +101,16 @@ class TestAuditCompensation:
                     for record in (result.get('data', []) or result.get('items', []) or []):
                         assert record.get('status') == 'failed'
         finally:
-            adapter.disconnect()
-            os.unlink(db_path)
+            conn.close()
 
     def test_retry_failed_record(self):
         """[TEST] 重试失败记录
         [EXPECTED] retry_count 递增"""
         from meta.services.audit_service import AuditService
-        from meta.core.sql_adapters import SQLiteAdapter
 
-        adapter, db_path = self._create_test_db()
+        adapter, conn = self._create_test_db()
         try:
-            self._insert_test_records(db_path)
+            self._insert_test_records(conn)
 
             service = AuditService(adapter)
             if hasattr(service, 'retry_failed_record'):
@@ -140,18 +127,16 @@ class TestAuditCompensation:
                 after_count = after[0] if after else initial_count
                 assert after_count >= initial_count
         finally:
-            adapter.disconnect()
-            os.unlink(db_path)
+            conn.close()
 
     def test_non_failed_not_retryable(self):
         """[TEST] 非失败记录不可重试
         [EXPECTED] status='written' 的记录不参与重试"""
         from meta.services.audit_service import AuditService
-        from meta.core.sql_adapters import SQLiteAdapter
 
-        adapter, db_path = self._create_test_db()
+        adapter, conn = self._create_test_db()
         try:
-            self._insert_test_records(db_path)
+            self._insert_test_records(conn)
 
             service = AuditService(adapter)
             if hasattr(service, 'retry_failed_record'):
@@ -165,47 +150,40 @@ class TestAuditCompensation:
                 ).fetchone()
                 assert status is None or status[0] == 'written'
         finally:
-            adapter.disconnect()
-            os.unlink(db_path)
+            conn.close()
 
     def test_failed_logs_have_error_message(self):
         """[TEST] 失败日志包含错误信息
         [EXPECTED] error_message 字段不为空"""
-        adapter, db_path = self._create_test_db()
+        adapter, conn = self._create_test_db()
         try:
-            self._insert_test_records(db_path)
+            self._insert_test_records(conn)
 
-            conn = sqlite3.connect(db_path)
             failed = conn.execute(
                 "SELECT error_message FROM audit_logs WHERE status='failed'"
             ).fetchall()
-            conn.close()
 
             assert len(failed) >= 2
             for row in failed:
                 assert row[0] is not None and len(row[0]) > 0
         finally:
-            adapter.disconnect()
-            os.unlink(db_path)
+            conn.close()
 
     def test_retry_count_initial_value(self):
         """[TEST] 重试计数初始值
         [EXPECTED] 失败记录的 retry_count >= 0"""
-        adapter, db_path = self._create_test_db()
+        adapter, conn = self._create_test_db()
         try:
-            self._insert_test_records(db_path)
+            self._insert_test_records(conn)
 
-            conn = sqlite3.connect(db_path)
             counts = conn.execute(
                 "SELECT retry_count FROM audit_logs WHERE status='failed'"
             ).fetchall()
-            conn.close()
 
             for row in counts:
                 assert row[0] >= 0
         finally:
-            adapter.disconnect()
-            os.unlink(db_path)
+            conn.close()
 
 class TestAuditLogV2:
     """
@@ -213,26 +191,11 @@ class TestAuditLogV2:
     [DESCRIPTION] 测试 V2 版本新增字段 (trace_id, transaction_id, agent_*)
     """
 
-    def test_audit_log_v2_fields_present(self):
+    def test_audit_log_v2_fields_present(self, audit_ds):
         """[TEST] audit_logs 表包含 V2 新字段
         [EXPECTED] 表结构包含 trace_id/transaction_id/agent_id 等字段"""
-        from meta.core.datasource import get_data_source
-
-        db_path = os.path.join(
-            os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))),
-            'architecture.db'
-        )
-        if not os.path.exists(db_path):
-            pytest.skip("数据库文件不存在")
-
-        ds = get_data_source("sqlite", database=db_path)
-        try:
-            cursor = ds.execute("PRAGMA table_info(audit_logs)")
-            columns = [row[1] for row in cursor.fetchall()]
-        finally:
-            close = getattr(ds, 'close', None)
-            if callable(close):
-                close()
+        cursor = audit_ds.conn.execute("SELECT * FROM audit_logs LIMIT 0")
+        columns = [d[0] for d in (cursor.description or [])]
 
         assert columns, "audit_logs 表没有任何列（表可能不存在）"
         expected = ['trace_id', 'transaction_id', 'agent_id', 'agent_session_id']
@@ -436,22 +399,8 @@ AUDIT_EXPORT_TEST_CASES = [
 
 
 
-# --- P2 PG 兼容（批 72）: 会话级种子克隆 PG 数据源 + 默认租户上下文 ---
-import pytest as _p2_pytest
-
-
-@_p2_pytest.fixture(scope='session', autouse=True)
-def _p2_bind_pg_seed_session(request, tmp_path_factory):
-    from meta.core import db_backends as _p2_db
-    if _p2_db.resolve_test_backend() != _p2_db.BACKEND_PG:
-        yield
-        return
-    from meta.tests import test_db_support as _p2_tds
-    seed = request.getfixturevalue('platform_migrated_seed')
-    _p2_tds.bind_session_env(seed, tmp_path_factory.mktemp('seed'))
+@pytest.fixture(autouse=True)
+def _p2_tenant_ctx():
     from meta.core.tenant_context import tenant_scope
-    try:
-        with tenant_scope(1):
-            yield
-    finally:
-        _p2_tds.release_session_env()
+    with tenant_scope(1):
+        yield
