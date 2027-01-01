@@ -186,6 +186,33 @@ def migrate(db_path, skip_backup: bool = False) -> bool:
         conn.close()
 
 
+def verify_conn(conn) -> bool:
+    if not has_table(conn, TABLE):
+        print('[v673 verify] FAIL: 表不存在')
+        return False
+    columns = set(table_columns(conn, TABLE))
+    missing_cols = [col for col in COLUMNS if col not in columns]
+    if missing_cols:
+        print('[v673 verify] FAIL: 缺列 %s' % missing_cols)
+        return False
+    indexes = set(index_names(conn, TABLE))
+    missing_idx = [idx for idx in EXPECTED_INDEXES if idx not in indexes]
+    if missing_idx:
+        print('[v673 verify] FAIL: 缺索引 %s' % missing_idx)
+        return False
+    if has_table(conn, RULE_TABLE):
+        missing = conn.execute(
+            "SELECT COUNT(*) FROM %s r WHERE NOT EXISTS ("
+            " SELECT 1 FROM %s rev WHERE rev.tenant_id = r.tenant_id"
+            " AND rev.rule_id = r.rule_id AND rev.version_no = 1)" % (
+                RULE_TABLE, TABLE)
+        ).fetchone()[0]
+        if missing:
+            print('[v673 verify] FAIL: %d 条规则缺 v1 基线版本' % missing)
+            return False
+    return True
+
+
 def verify(db_path) -> bool:
     path = Path(db_path)
     if not path.exists():
@@ -193,39 +220,12 @@ def verify(db_path) -> bool:
         return False
     conn = _connect(path)
     try:
-        if not has_table(conn, TABLE):
-            print('[v673 verify] FAIL: 表不存在')
-            return False
-        columns = set(table_columns(conn, TABLE))
-        missing_cols = [col for col in COLUMNS if col not in columns]
-        if missing_cols:
-            print('[v673 verify] FAIL: 缺列 %s' % missing_cols)
-            return False
-        indexes = set(index_names(conn, TABLE))
-        missing_idx = [idx for idx in EXPECTED_INDEXES if idx not in indexes]
-        if missing_idx:
-            print('[v673 verify] FAIL: 缺索引 %s' % missing_idx)
-            return False
-        if has_table(conn, RULE_TABLE):
-            missing = conn.execute(
-                "SELECT COUNT(*) FROM %s r WHERE NOT EXISTS ("
-                " SELECT 1 FROM %s rev WHERE rev.tenant_id = r.tenant_id"
-                " AND rev.rule_id = r.rule_id AND rev.version_no = 1)" % (
-                    RULE_TABLE, TABLE)
-            ).fetchone()[0]
-            if missing:
-                print('[v673 verify] FAIL: %d 条规则缺 v1 基线版本' % missing)
-                return False
-        return True
+        return verify_conn(conn)
     finally:
         conn.close()
 
 
-def rollback(db_path) -> bool:
-    path = Path(db_path)
-    if not path.exists():
-        return False
-    conn = _connect(path)
+def rollback_conn(conn) -> bool:
     try:
         conn.execute("DROP INDEX IF EXISTS idx_doc_flow_rule_revision_status")
         conn.execute("DROP INDEX IF EXISTS uq_doc_flow_rule_revision_version")
@@ -235,6 +235,15 @@ def rollback(db_path) -> bool:
     except Exception:
         conn.rollback()
         raise
+
+
+def rollback(db_path) -> bool:
+    path = Path(db_path)
+    if not path.exists():
+        return False
+    conn = _connect(path)
+    try:
+        return rollback_conn(conn)
     finally:
         conn.close()
 

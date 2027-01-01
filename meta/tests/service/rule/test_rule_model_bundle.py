@@ -1,12 +1,9 @@
 # -*- coding: utf-8 -*-
-"""M7b 规则模型 bundle 导出/校验/导入契约测试（临时 SQLite）。"""
+"""M7b 规则模型 bundle 导出/校验/导入契约测试。"""
 import json
-import sqlite3
 
 import pytest
 
-from meta.core.datasource import get_data_source
-from meta.core.db_path import get_meta_db_path
 from meta.core.rule_model_bundle import (
     bundle_hash,
     canonical_serialize,
@@ -26,33 +23,44 @@ pytestmark = pytest.mark.integration
 _MAIN_TABLES = ('audit_logs', 'orgs', 'enum_types', 'number_sequences')
 
 
+@pytest.fixture(autouse=True)
+def _p2_relax_tenant_guard(monkeypatch):
+    monkeypatch.delenv('TENANT_GUARD_STRICT', raising=False)
+    monkeypatch.delenv('TENANT_REQUIRE_CONTEXT', raising=False)
+    from meta.core import db_backends as _p2_db
+    if _p2_db.resolve_test_backend() != _p2_db.BACKEND_PG:
+        yield
+        return
+    from meta.core.tenant_context import tenant_scope
+    with tenant_scope(1):
+        yield
+
+
 def _make_service(tmp_path, name='bundle.db'):
-    db_path = tmp_path / name
-    main = sqlite3.connect(str(get_meta_db_path()))
-    conn = sqlite3.connect(str(db_path))
-    try:
-        for table in _MAIN_TABLES:
-            row = main.execute(
-                "SELECT sql FROM sqlite_master WHERE type='table' AND name=?",
-                (table,)).fetchone()
-            assert row, f'主库缺少表 {table}'
-            conn.execute(row[0])
-        for ddl in v605.TABLE_DDL.values():
-            conn.execute(ddl)
-        for sql in v605.INDEX_SQLS:
-            conn.execute(sql)
-        for ddl in v606.TABLE_DDL.values():
-            conn.execute(ddl)
-        for sql in v606.INDEX_SQLS:
-            conn.execute(sql)
-        for table in v607.TABLES:
-            conn.execute('ALTER TABLE %s ADD COLUMN %s %s' % (
-                table, v607.COLUMN_NAME, v607.COLUMN_DDL))
-        conn.commit()
-    finally:
-        conn.close()
-        main.close()
-    ds = get_data_source('sqlite', database=str(db_path))
+    from meta.core import db_backends as _p2_db
+    from meta.tests import test_db_support as _tds
+    from meta.tests.shared.db_schema import create_audit_logs
+    from meta.tests.shared.schema_subset import create_tables
+
+    conn = _tds.new_compat_conn(name, tmp_path=tmp_path)
+    create_tables(conn, [t for t in _MAIN_TABLES if t != 'audit_logs'])
+    create_audit_logs(conn)
+    if _p2_db.resolve_test_backend() == _p2_db.BACKEND_PG:
+        conn.execute(
+            'ALTER TABLE audit_logs ALTER COLUMN object_id TYPE TEXT')
+    for ddl in v605.TABLE_DDL.values():
+        conn.execute(ddl)
+    for sql in v605.INDEX_SQLS:
+        conn.execute(sql)
+    for ddl in v606.TABLE_DDL.values():
+        conn.execute(ddl)
+    for sql in v606.INDEX_SQLS:
+        conn.execute(sql)
+    for table in v607.TABLES:
+        conn.execute('ALTER TABLE %s ADD COLUMN %s %s' % (
+            table, v607.COLUMN_NAME, v607.COLUMN_DDL))
+    conn.commit()
+    ds = _tds.CompatSchemaDS(conn)
     return ds, RuleConfigPublishService(data_source=ds)
 
 
@@ -171,18 +179,28 @@ def test_bundle_structure_uses_stable_error_codes():
     assert '[RULE_MODEL_BUNDLE_INVALID]' in joined
 
 
-def test_bundle_cli_export_validate_and_import_dry_run(tmp_path):
+def test_bundle_cli_export_validate_and_import_dry_run(tmp_path, monkeypatch):
+    from meta.core import db_backends as _p2_db
+    from meta.tools import rule_model_bundle as cli
     from meta.tools.rule_model_bundle import main
 
     ds1, svc1 = _make_service(tmp_path, 'cli_src.db')
     svc1.save_draft('decision_table', _table_payload())
     out = tmp_path / 'bundle.json'
+    ds2, svc2 = _make_service(tmp_path, 'cli_dst.db')
+    if _p2_db.resolve_test_backend() == _p2_db.BACKEND_PG:
+        # PG 无文件路径真源：按 --ds 路径映射回用例级 PG 数据源
+        import os
+        mapping = {os.path.normpath(str(tmp_path / 'cli_src.db')): ds1,
+                   os.path.normpath(str(tmp_path / 'cli_dst.db')): ds2}
+        monkeypatch.setattr(
+            cli, '_data_source',
+            lambda ds_path=None: mapping[os.path.normpath(str(ds_path))])
     assert main(['export', '--ds', str(tmp_path / 'cli_src.db'),
                  '--out', str(out)]) == 0
     assert out.exists()
     assert main(['validate', '--bundle', str(out)]) == 0
 
-    ds2, svc2 = _make_service(tmp_path, 'cli_dst.db')
     assert main(['import', '--bundle', str(out),
                  '--ds', str(tmp_path / 'cli_dst.db')]) == 0
     assert not svc2._find_draft(

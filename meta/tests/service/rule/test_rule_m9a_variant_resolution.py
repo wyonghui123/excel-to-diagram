@@ -1,15 +1,10 @@
 # -*- coding: utf-8 -*-
 # ALLOW_RAW_SQL: 临时 SQLite 夹具直插/停用目标以验证 fail-closed 与解析隔离。
 """M9a-3：决策变体解析 / 路由 / explain / dry-run / 缓存与租户隔离测试。"""
-import sqlite3
-from pathlib import Path
-
 import pytest
 
 from meta.core import rule_customization as rc
 from meta.core import rule_dry_run
-from meta.core.datasource import get_data_source
-from meta.core.db_path import get_meta_db_path
 from meta.core.decision_runtime import DecisionService, DecisionRuntime
 from meta.core.decision_table_compiler import evaluate_table
 from meta.core.rule_explainer import explain
@@ -32,37 +27,48 @@ pytestmark = pytest.mark.integration
 _MAIN_TABLES = ('audit_logs', 'orgs', 'enum_types', 'number_sequences')
 
 
+@pytest.fixture(autouse=True)
+def _p2_relax_tenant_guard(monkeypatch):
+    monkeypatch.delenv('TENANT_GUARD_STRICT', raising=False)
+    monkeypatch.delenv('TENANT_REQUIRE_CONTEXT', raising=False)
+    from meta.core import db_backends as _p2_db
+    if _p2_db.resolve_test_backend() != _p2_db.BACKEND_PG:
+        yield
+        return
+    from meta.core.tenant_context import tenant_scope
+    with tenant_scope(1):
+        yield
+
+
 def _make_service(tmp_path, name='variant_res.db'):
-    db_path = tmp_path / name
-    main = sqlite3.connect(str(get_meta_db_path()))
-    conn = sqlite3.connect(str(db_path))
-    try:
-        for table in _MAIN_TABLES:
-            row = main.execute(
-                "SELECT sql FROM sqlite_master WHERE type='table' AND name=?",
-                (table,)).fetchone()
-            assert row, f'主库缺少表 {table}'
-            conn.execute(row[0])
-        for ddl in v605.TABLE_DDL.values():
-            conn.execute(ddl)
-        for sql in v605.INDEX_SQLS:
-            conn.execute(sql)
-        for ddl in v606.TABLE_DDL.values():
-            conn.execute(ddl)
-        for sql in v606.INDEX_SQLS:
-            conn.execute(sql)
-        for table in v607.TABLES:
-            conn.execute('ALTER TABLE %s ADD COLUMN %s %s' % (
-                table, v607.COLUMN_NAME, v607.COLUMN_DDL))
-        for ddl in v618.TABLE_DDL.values():
-            conn.execute(ddl)
-        for sql in v618.INDEX_SQLS:
-            conn.execute(sql)
-        conn.commit()
-    finally:
-        conn.close()
-        main.close()
-    ds = get_data_source('sqlite', database=str(db_path))
+    from meta.core import db_backends as _p2_db
+    from meta.tests import test_db_support as _tds
+    from meta.tests.shared.db_schema import create_audit_logs
+    from meta.tests.shared.schema_subset import create_tables
+
+    conn = _tds.new_compat_conn(name, tmp_path=tmp_path)
+    create_tables(conn, [t for t in _MAIN_TABLES if t != 'audit_logs'])
+    create_audit_logs(conn)
+    if _p2_db.resolve_test_backend() == _p2_db.BACKEND_PG:
+        conn.execute(
+            'ALTER TABLE audit_logs ALTER COLUMN object_id TYPE TEXT')
+    for ddl in v605.TABLE_DDL.values():
+        conn.execute(ddl)
+    for sql in v605.INDEX_SQLS:
+        conn.execute(sql)
+    for ddl in v606.TABLE_DDL.values():
+        conn.execute(ddl)
+    for sql in v606.INDEX_SQLS:
+        conn.execute(sql)
+    for table in v607.TABLES:
+        conn.execute('ALTER TABLE %s ADD COLUMN %s %s' % (
+            table, v607.COLUMN_NAME, v607.COLUMN_DDL))
+    for ddl in v618.TABLE_DDL.values():
+        conn.execute(ddl)
+    for sql in v618.INDEX_SQLS:
+        conn.execute(sql)
+    conn.commit()
+    ds = _tds.CompatSchemaDS(conn)
     return ds, RuleConfigPublishService(data_source=ds)
 
 

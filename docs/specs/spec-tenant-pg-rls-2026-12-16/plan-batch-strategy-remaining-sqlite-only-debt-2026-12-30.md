@@ -860,3 +860,21 @@
 - 新踩坑（批 211）：
   - 兼容子集夹具需同时补齐迁移基线种子：`permissions` 表在生成 schema 中无 `action` 列（需 `ALTER TABLE permissions ADD COLUMN action TEXT`）；`type_definitions` 须带 `document_role='invoice'`、`direction=1`、SINV/FRT 编号序列绑定，否则单据类型/取号校验失败
   - `doc_flow_rule` 不在 `generated_schema.sql`，必须按 `meta/core/doc_flow_rule_store.RULE_TABLE_DDL` 建全列（含 `direction`、`source_doc_type` 等），否则规则查询报缺列
+
+## 38. 批 212 验收证据（2027-01-02，3 文件 / 3 整文件条目 / 22 例）
+
+- 登记口径：`pg_debt.py stats` → `SQLITE_ONLY_TESTS total: 441 / files: 134 / whole_file_entries: 68`（较批 211 的 462 / 137 / 68，回收 21 条、3 文件，覆盖 22 例）
+- 覆盖文件：
+  - `meta/tests/service/rule/test_rule_m9a_variant_resolution.py`（整文件解除，7 例）：`_make_service` 改 `new_compat_conn` + `schema_subset.create_tables`（排除 audit_logs）+ `create_audit_logs(conn)` + v605/v606/v607/v618 DDL + `CompatSchemaDS`；补 `_p2_relax_tenant_guard`
+  - `meta/tests/service/rule/test_rule_model_bundle.py`（整文件解除，5 例，其中 4 例登记 SQLITE_ONLY）：同款兼容夹具；CLI 用例在 PG 下 monkeypatch `rule_model_bundle._data_source` 按 `--ds` 路径映射回用例级 PG 数据源（PG 无文件路径真源）
+  - `meta/tests/service/doc_flow/test_doc_flow_rule_admin_service.py`（整文件解除，10 例）：`conn` 改 `new_compat_conn` + `ensure_doc_flow_rule_table` + `create_audit_logs`，PG 模式 `audit_logs.object_id/parent_object_id/user_id` 改 TEXT；本地会话夹具改为不绑定租户上下文（对齐 SQLite 平台默认 tenant_id=0）并补 relax 租户守卫；`_audit_rows` 兼容 PG 返回 dict 形态 extra；v673/v674 迁移用例改 conn API；`sqlite_master` 查询改 `_migration_schema.has_table`
+  - 迁移支撑：`v673__doc_flow_rule_revision.py` 新增 `verify_conn`/`rollback_conn`，`v674__doc_flow_permissions.py` 新增 `migrate_conn`/`verify_conn`/`rollback_conn`，路径函数委托
+- 双后端验证：
+  - SQLite：variant_resolution **7 passed**（30.72s）；model_bundle **5 passed**（72.53s）；rule_admin **10 passed**（44.79s）——合计 **22 passed**
+  - PG：variant_resolution **7 passed**（68.92s）；model_bundle **5 passed**（279.69s）；rule_admin **10 passed**（102.17s）——合计 **22 passed**
+- lint：`--changed HEAD --fail-on medium --sqlite-patterns` → `high=0 medium=0 low=2`
+- 新踩坑（批 212）：
+  - PG 不可并行跑多个 test_entry：并发进程抢迁移 advisory lock，前两者 setup 报 `QueryCanceled: statement timeout`，必须串行
+  - `audit_logs.user_id` 在 PG 为 INTEGER，而 DocFlow 管理服务写 actor 字符串 → 夹具需 `ALTER COLUMN user_id TYPE TEXT`（连同 `object_id`/`parent_object_id`）
+  - 断言平台默认租户 0 的测试，PG 会话不应 `tenant_scope(1)`：`explicit_tenant_id()` 会返回 1 导致默认租户偏移；改为不绑上下文（`explicit_tenant_id() -> None`，`current_tenant_id()` 兜底 1，与 SQLite 口径一致）
+  - PG 返回 jsonb/TEXT JSON 可能是 dict，断言前需 `isinstance(..., dict)` 归一化

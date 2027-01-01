@@ -162,6 +162,10 @@ def _verify_conn(conn) -> bool:
     return True
 
 
+def verify_conn(conn) -> bool:
+    return _verify_conn(conn)
+
+
 def verify(db_path) -> bool:
     path = Path(db_path)
     if not path.exists():
@@ -172,6 +176,14 @@ def verify(db_path) -> bool:
         return _verify_conn(conn)
     finally:
         conn.close()
+
+
+def migrate_conn(conn) -> bool:
+    result = _apply(conn)
+    conn.commit()
+    print('[v674] 完成: 权限=%d 权限集=%s'
+          % (len(PERMISSIONS), sorted(result['set_ids'])))
+    return True
 
 
 def migrate(db_path, skip_backup: bool = False) -> bool:
@@ -194,11 +206,7 @@ def migrate(db_path, skip_backup: bool = False) -> bool:
         conn.close()
 
 
-def rollback(db_path) -> bool:
-    path = Path(db_path)
-    if not path.exists():
-        return False
-    conn = sqlite3.connect(str(path), timeout=30)
+def rollback_conn(conn) -> bool:
     try:
         for code, _name in PERMISSIONS:
             row = _one(conn, 'SELECT id FROM permissions WHERE code=?', (code,))
@@ -215,6 +223,15 @@ def rollback(db_path) -> bool:
         conn.rollback()
         print('[v674 rollback] 失败: %s' % error)
         return False
+
+
+def rollback(db_path) -> bool:
+    path = Path(db_path)
+    if not path.exists():
+        return False
+    conn = sqlite3.connect(str(path), timeout=30)
+    try:
+        return rollback_conn(conn)
     finally:
         conn.close()
 

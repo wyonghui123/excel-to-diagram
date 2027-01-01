@@ -4,7 +4,6 @@
 from __future__ import annotations
 
 import json
-import sqlite3
 
 import pytest
 
@@ -23,6 +22,13 @@ from meta.tests.shared.db_schema import create_audit_logs
 pytestmark = pytest.mark.unit
 
 
+@pytest.fixture(autouse=True)
+def _p2_relax_tenant_guard(monkeypatch):
+    monkeypatch.delenv('TENANT_GUARD_STRICT', raising=False)
+    monkeypatch.delenv('TENANT_REQUIRE_CONTEXT', raising=False)
+    yield
+
+
 def _rule(rule_id='test_rule', **overrides):
     rule = {
         'rule_id': rule_id,
@@ -38,14 +44,19 @@ def _rule(rule_id='test_rule', **overrides):
 
 @pytest.fixture()
 def conn(tmp_path):
-    db = tmp_path / 'admin.db'
-    c = sqlite3.connect(str(db))
+    from meta.core import db_backends as _p2_db
+    from meta.tests import test_db_support as _tds
+
+    c = _tds.new_compat_conn('admin.db', tmp_path=tmp_path)
     ensure_doc_flow_rule_table(c)
     create_audit_logs(c)
+    if _p2_db.resolve_test_backend() == _p2_db.BACKEND_PG:
+        for col in ('object_id', 'parent_object_id', 'user_id'):
+            c.execute(
+                'ALTER TABLE audit_logs ALTER COLUMN %s TYPE TEXT' % col)
     c.commit()
     yield c
     c.close()
-    return str(db)
 
 
 def _audit_rows(conn):
@@ -54,9 +65,15 @@ def _audit_rows(conn):
         "ORDER BY id").fetchall()
     result = []
     for object_type, object_id, action, extra in rows:
+        if isinstance(extra, dict):
+            parsed = extra
+        elif extra:
+            parsed = json.loads(extra)
+        else:
+            parsed = {}
         result.append({
             'object_type': object_type, 'object_id': str(object_id),
-            'action': action, 'extra': json.loads(extra) if extra else {},
+            'action': action, 'extra': parsed,
         })
     return result
 
@@ -246,76 +263,74 @@ def test_service_permission_denied_with_user_context(conn, monkeypatch):
 
 
 def test_v673_migration_backfills_baseline_and_idempotent(tmp_path):
-    db = tmp_path / 'mig673.db'
-    c = sqlite3.connect(str(db))
-    ensure_doc_flow_rule_table(c)
-    upsert_rules(c, [_rule('legacy_rule')])
-    c.commit()
-    c.close()
+    from meta.tests import test_db_support as _tds
 
-    assert v673.migrate(str(db)) is True
-    assert v673.verify(str(db)) is True
-    c = sqlite3.connect(str(db))
-    rows = c.execute(
-        "SELECT tenant_id, rule_id, version_no, status, snapshot_json "
-        "FROM doc_flow_rule_revision").fetchall()
-    assert len(rows) == 1
-    assert rows[0][:4] == (0, 'legacy_rule', 1, 'published')
-    snap = json.loads(rows[0][4])
-    assert snap['rule_id'] == 'legacy_rule'
-    assert snap['pool'] == 'inventory_issue'
-    c.close()
-    # 重复执行幂等
-    assert v673.migrate(str(db)) is True
-    c = sqlite3.connect(str(db))
-    assert c.execute(
-        "SELECT COUNT(*) FROM doc_flow_rule_revision").fetchone()[0] == 1
-    c.close()
-    # 回滚删除版本表但保留规则
-    assert v673.rollback(str(db)) is True
-    c = sqlite3.connect(str(db))
-    tables = {r[0] for r in c.execute(
-        "SELECT name FROM sqlite_master WHERE type='table'")}
-    assert 'doc_flow_rule_revision' not in tables
-    assert 'doc_flow_rule' in tables
-    c.close()
+    c = _tds.new_compat_conn('mig673.db', tmp_path=tmp_path)
+    try:
+        ensure_doc_flow_rule_table(c)
+        upsert_rules(c, [_rule('legacy_rule')])
+        c.commit()
+
+        assert v673.migrate_conn(c) is True
+        assert v673.verify_conn(c) is True
+        rows = c.execute(
+            "SELECT tenant_id, rule_id, version_no, status, snapshot_json "
+            "FROM doc_flow_rule_revision").fetchall()
+        assert len(rows) == 1
+        assert rows[0][:4] == (0, 'legacy_rule', 1, 'published')
+        raw_snap = rows[0][4]
+        snap = raw_snap if isinstance(raw_snap, dict) else json.loads(raw_snap)
+        assert snap['rule_id'] == 'legacy_rule'
+        assert snap['pool'] == 'inventory_issue'
+        # 重复执行幂等
+        assert v673.migrate_conn(c) is True
+        assert c.execute(
+            "SELECT COUNT(*) FROM doc_flow_rule_revision").fetchone()[0] == 1
+        # 回滚删除版本表但保留规则
+        from meta.migrations._migration_schema import has_table
+        assert v673.rollback_conn(c) is True
+        assert has_table(c, 'doc_flow_rule_revision') is False
+        assert has_table(c, 'doc_flow_rule') is True
+    finally:
+        c.close()
 
 
 def test_v674_permission_seed_and_verify(tmp_path):
-    db = tmp_path / 'perm674.db'
-    c = sqlite3.connect(str(db))
-    c.executescript(
-        "CREATE TABLE permissions (id INTEGER PRIMARY KEY AUTOINCREMENT, "
-        "code TEXT UNIQUE NOT NULL, name TEXT NOT NULL, resource_type TEXT, "
-        "action TEXT, description TEXT);"
-        "CREATE TABLE permission_sets (id INTEGER PRIMARY KEY AUTOINCREMENT, "
-        "code TEXT UNIQUE NOT NULL, name TEXT NOT NULL, description TEXT, "
-        "is_active INTEGER DEFAULT 1, is_system BOOLEAN DEFAULT 0, "
-        "created_at TIMESTAMP);"
-        "CREATE TABLE permission_set_permissions (id INTEGER PRIMARY KEY AUTOINCREMENT, "
-        "permission_set_id INTEGER NOT NULL, permission_id INTEGER NOT NULL, "
-        "granted INTEGER DEFAULT 1, created_at TIMESTAMP, "
-        "UNIQUE(permission_set_id, permission_id));"
-        "INSERT INTO permission_sets (code, name) VALUES ('viewer', '查看者');"
-        "INSERT INTO permission_sets (code, name) VALUES ('editor', '编辑者');")
-    c.commit()
-    c.close()
+    from meta.tests import test_db_support as _tds
 
-    assert v674.migrate(str(db)) is True
-    assert v674.verify(str(db)) is True
-    c = sqlite3.connect(str(db))
-    codes = {r[0] for r in c.execute("SELECT code FROM permissions")}
-    assert {'doc_flow_rule:manage', 'doc_flow_lookup:manage'} <= codes
-    granted = {
-        r[0]: {x[0] for x in c.execute(
-            "SELECT p.code FROM permission_set_permissions psp "
-            "JOIN permissions p ON p.id=psp.permission_id "
-            "WHERE psp.permission_set_id=? AND psp.granted=1", (r[1],))}
-        for r in c.execute("SELECT name, id FROM permission_sets")}
-    assert 'doc_flow_rule:manage' not in granted['查看者']
-    assert 'doc_flow_rule:manage' in granted['编辑者']
-    c.close()
-    assert v674.rollback(str(db)) is True
+    c = _tds.new_compat_conn('perm674.db', tmp_path=tmp_path)
+    try:
+        c.executescript(
+            "CREATE TABLE permissions (id INTEGER PRIMARY KEY, "
+            "code TEXT UNIQUE NOT NULL, name TEXT NOT NULL, resource_type TEXT, "
+            "action TEXT, description TEXT);"
+            "CREATE TABLE permission_sets (id INTEGER PRIMARY KEY, "
+            "code TEXT UNIQUE NOT NULL, name TEXT NOT NULL, description TEXT, "
+            "is_active INTEGER DEFAULT 1, is_system INTEGER DEFAULT 0, "
+            "created_at TIMESTAMP);"
+            "CREATE TABLE permission_set_permissions (id INTEGER PRIMARY KEY, "
+            "permission_set_id INTEGER NOT NULL, permission_id INTEGER NOT NULL, "
+            "granted INTEGER DEFAULT 1, created_at TIMESTAMP, "
+            "UNIQUE(permission_set_id, permission_id));"
+            "INSERT INTO permission_sets (code, name) VALUES ('viewer', '查看者');"
+            "INSERT INTO permission_sets (code, name) VALUES ('editor', '编辑者');")
+        c.commit()
+
+        assert v674.migrate_conn(c) is True
+        assert v674.verify_conn(c) is True
+        codes = {r[0] for r in c.execute("SELECT code FROM permissions")}
+        assert {'doc_flow_rule:manage', 'doc_flow_lookup:manage'} <= codes
+        granted = {
+            r[0]: {x[0] for x in c.execute(
+                "SELECT p.code FROM permission_set_permissions psp "
+                "JOIN permissions p ON p.id=psp.permission_id "
+                "WHERE psp.permission_set_id=? AND psp.granted=1", (r[1],))}
+            for r in c.execute("SELECT name, id FROM permission_sets")}
+        assert 'doc_flow_rule:manage' not in granted['查看者']
+        assert 'doc_flow_rule:manage' in granted['编辑者']
+        assert v674.rollback_conn(c) is True
+    finally:
+        c.close()
 
 
 def _parse_xml_value(el):
@@ -427,9 +442,8 @@ def _p2_bind_pg_seed_session(request, tmp_path_factory):
     from meta.tests import test_db_support as _p2_tds
     seed = request.getfixturevalue('platform_migrated_seed')
     _p2_tds.bind_session_env(seed, tmp_path_factory.mktemp('seed'))
-    from meta.core.tenant_context import tenant_scope
     try:
-        with tenant_scope(1):
-            yield
+        # 不绑定租户上下文：与 SQLite 口径一致（管理服务默认平台 tenant_id=0）
+        yield
     finally:
         _p2_tds.release_session_env()
