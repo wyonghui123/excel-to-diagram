@@ -10807,36 +10807,6 @@
       "removal_phase": "P2/M3：改走 make_ds/db fixture 后移除"
     },
     {
-      "test": "meta/tests/bo/test_hierarchy_bo.py::TestHierarchyService::test_build_tree_empty_data",
-      "reason": "用例夹具自建 sqlite3 连接/SQLiteAdapter（teardown 阶段，测试写法 SQLite 专有），PG 模式守卫拒绝",
-      "owner": "test-infra",
-      "removal_phase": "P2/M3：改走 db fixture / make_ds 后移除"
-    },
-    {
-      "test": "meta/tests/bo/test_hierarchy_bo.py::TestHierarchyService::test_build_tree_full",
-      "reason": "用例夹具自建 sqlite3 连接/SQLiteAdapter（teardown 阶段，测试写法 SQLite 专有），PG 模式守卫拒绝",
-      "owner": "test-infra",
-      "removal_phase": "P2/M3：改走 db fixture / make_ds 后移除"
-    },
-    {
-      "test": "meta/tests/bo/test_hierarchy_bo.py::TestHierarchyService::test_build_tree_subtree",
-      "reason": "用例夹具自建 sqlite3 连接/SQLiteAdapter（teardown 阶段，测试写法 SQLite 专有），PG 模式守卫拒绝",
-      "owner": "test-infra",
-      "removal_phase": "P2/M3：改走 db fixture / make_ds 后移除"
-    },
-    {
-      "test": "meta/tests/bo/test_hierarchy_bo.py::TestHierarchyService::test_build_tree_with_version",
-      "reason": "用例夹具自建 sqlite3 连接/SQLiteAdapter（teardown 阶段，测试写法 SQLite 专有），PG 模式守卫拒绝",
-      "owner": "test-infra",
-      "removal_phase": "P2/M3：改走 db fixture / make_ds 后移除"
-    },
-    {
-      "test": "meta/tests/bo/test_hierarchy_bo.py::TestSetCurrentAction::test_set_current_action_execution",
-      "reason": "用例夹具自建 sqlite3 连接/SQLiteAdapter（setup/teardown 阶段，测试写法 SQLite 专有），PG 模式守卫拒绝",
-      "owner": "test-infra",
-      "removal_phase": "P2/M3：改走 db fixture / make_ds 后移除"
-    },
-    {
       "test": "meta/tests/declaration/test_item_location_alignment.py::test_audit_executor_is_readonly_parameterized_and_rejects_non_select",
       "reason": "用例自建 sqlite3 文件驱动 ilc.execute_audit/_query 验证只读语义（PG 模式禁止 sqlite3 连接）",
       "owner": "test-infra",
@@ -12325,12 +12295,6 @@
       "removal_phase": "P2/M3：改用 db fixture 后移除"
     },
     {
-      "test": "meta/tests/service/resource/test_resource_availability_schema.py::TestTable::test_dangling_resource_rejected",
-      "reason": "用例夹具自建 sqlite3 连接/SQLiteAdapter（teardown 阶段，测试写法 SQLite 专有），PG 模式守卫拒绝",
-      "owner": "test-infra",
-      "removal_phase": "P2/M3：改走 db fixture / make_ds 后移除"
-    },
-    {
       "test": "meta/tests/service/routing/test_routing_p4b.py",
       "reason": "多处 sqlite3.connect(:memory:)/临时迁移文件直连并手写 SQLite 迁移验证",
       "owner": "test-infra",
@@ -13135,18 +13099,6 @@
       "removal_phase": "P2/M3：改用 make_ds + 后端无关 DDL 子集后移除"
     },
     {
-      "test": "meta/tests/service/work/test_work_definition_sequence_schema.py::TestTable::test_dangling_definition_rejected",
-      "reason": "用例自建 SQLite 文件/连接（sqlite3 直连或 SQLiteAdapter）验证迁移/夹具，PG profile 驱动守卫拦截；SQLite 下正常执行",
-      "owner": "test-infra",
-      "removal_phase": "P2/M3：用例夹具改走后端无关数据源或拆入 sqlite-only 套件后移除"
-    },
-    {
-      "test": "meta/tests/service/work/test_work_definition_sequence_schema.py::TestTable::test_operation_without_sequence_allowed",
-      "reason": "用例自建 SQLite 文件/连接（sqlite3 直连或 SQLiteAdapter）验证迁移/夹具，PG profile 驱动守卫拦截；SQLite 下正常执行",
-      "owner": "test-infra",
-      "removal_phase": "P2/M3：用例夹具改走后端无关数据源或拆入 sqlite-only 套件后移除"
-    },
-    {
       "test": "meta/tests/services/test_reversal_unique_indexes.py",
       "reason": "整文件调用 v505.migrate/verify(db_path)（迁移实现直连 sqlite3 + PRAGMA index_list/index_info/table_info）",
       "owner": "test-infra",
@@ -13157,18 +13109,6 @@
       "reason": "整文件在内存 sqlite3 自建 v508 视图/写穿透触发器并用 PRAGMA 校验索引（SQLite 触发器方言）",
       "owner": "test-infra",
       "removal_phase": "P2/M3：v508 视图/触发器 PG 等价实现或改由迁移装载后移除"
-    },
-    {
-      "test": "meta/tests/test_employee_schema.py::TestTable::test_dangling_person_profile_rejected",
-      "reason": "用例夹具自建 sqlite3 连接/SQLiteAdapter（teardown 阶段，测试写法 SQLite 专有），PG 模式守卫拒绝",
-      "owner": "test-infra",
-      "removal_phase": "P2/M3：改走 db fixture / make_ds 后移除"
-    },
-    {
-      "test": "meta/tests/test_employee_schema.py::TestTable::test_dangling_shift_rejected",
-      "reason": "用例夹具自建 sqlite3 连接/SQLiteAdapter（teardown 阶段，测试写法 SQLite 专有），PG 模式守卫拒绝",
-      "owner": "test-infra",
-      "removal_phase": "P2/M3：改走 db fixture / make_ds 后移除"
     },
     {
       "test": "meta/tests/test_masterdata_wms_followup.py",

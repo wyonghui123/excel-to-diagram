@@ -1,4 +1,5 @@
 # -*- coding: utf-8 -*-
+# ALLOW_SQLITE_SYNTAX: 双后端夹具：PG 走 new_compat_conn 隔离 schema，SQLite 分支保留 :memory: + PRAGMA foreign_keys 校验
 """统一资源模型 P4a（作业定义序列 + 工序 sequence_id）：YAML 声明 / 真建表 / 真外键
 
 依据: docs/specs/spec-unified-resource-model-2026-11-01-v1.0.md §TBD-15
@@ -90,8 +91,24 @@ def conn():
 
 
 @pytest.fixture()
-def fk_conn():
+def fk_conn(tmp_path):
     _reload_quietly()
+    from meta.core import db_backends as _db
+    if _db.resolve_test_backend() == _db.BACKEND_PG:
+        # PG 下用用例级隔离 schema，外键约束天然生效
+        from meta.tests.test_db_support import new_compat_conn
+        c = new_compat_conn('work_def_seq_fk.db', tmp_path=tmp_path)
+        create_tables(c, TABLES)
+        # compat DDL 翻译会剔除表级 FK 子句，这里显式补真外键约束
+        for _ti, (_table, _fks) in enumerate(sorted(EXPECTED_FKS.items())):
+            for _fi, (_field, _ref_t, _ref_c) in enumerate(sorted(_fks)):
+                c.execute(
+                    "ALTER TABLE {0} ADD CONSTRAINT fk_wds_{1}_{2} "
+                    "FOREIGN KEY ({3}) REFERENCES {4}({5})".format(
+                        _table, _ti, _fi, _field, _ref_t, _ref_c))
+        yield c
+        c.close()
+        return
     c = sqlite3.connect(":memory:")
     c.execute("PRAGMA foreign_keys = ON")
     assert c.execute("PRAGMA foreign_keys").fetchone()[0] == 1

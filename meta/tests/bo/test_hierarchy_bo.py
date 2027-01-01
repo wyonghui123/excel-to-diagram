@@ -1,5 +1,6 @@
 # ALLOW_RAW_SQL: 本文件含裸 SQL 构造层级测试数据/DDL，守卫豁免（2026-11-09 恢复覆盖）
 # -*- coding: utf-8 -*-
+# ALLOW_SQLITE_SYNTAX: 双后端夹具：PG 走 new_compat_conn 隔离 schema，SQLite 分支保留原生 sqlite3 内存库
 """
 业务对象层级测试
 
@@ -40,15 +41,7 @@ def clean_registry():
     registry._objects = saved
 
 
-@pytest.fixture
-def mock_data_source():
-    """创建模拟数据源"""
-    db_file = tempfile.NamedTemporaryFile(suffix='.db', delete=False)
-    db_path = db_file.name
-    db_file.close()
-    conn = sqlite3.connect(db_path)
-    conn.execute("PRAGMA journal_mode=WAL")
-    conn.executescript("""
+_HIERARCHY_DDL = """
         CREATE TABLE IF NOT EXISTS products (
             id INTEGER PRIMARY KEY AUTOINCREMENT,
             name TEXT,
@@ -85,28 +78,42 @@ def mock_data_source():
             code TEXT,
             service_module_id INTEGER
         );
-    """)
-    conn.commit()
+"""
+
+
+@pytest.fixture
+def mock_data_source(tmp_path):
+    """创建模拟数据源（SQLite 文件 / PG 用例级隔离 schema 双后端）"""
+    from meta.core import db_backends as _db
 
     class MockDS:
         def __init__(self, connection):
             self._conn = connection
 
         def execute(self, sql, params=None):
-            cursor = self._conn.cursor()
-            if params:
-                cursor.execute(sql, params)
-            else:
-                cursor.execute(sql)
+            cursor = self._conn.execute(sql, params) if params else self._conn.execute(sql)
             self._conn.commit()
             return cursor
 
         def commit(self):
             self._conn.commit()
 
+    if _db.resolve_test_backend() == _db.BACKEND_PG:
+        from meta.tests.test_db_support import new_compat_conn
+        conn = new_compat_conn('hierarchy_bo.db', tmp_path=tmp_path)
+        conn.executescript(_HIERARCHY_DDL)
+        conn.commit()
+        yield MockDS(conn), str(tmp_path / 'hierarchy_bo.db')
+        conn.close()
+        return
+
+    db_path = str(tmp_path / 'hierarchy_bo.db')
+    conn = sqlite3.connect(db_path)
+    conn.execute("PRAGMA journal_mode=WAL")
+    conn.executescript(_HIERARCHY_DDL)
+    conn.commit()
     yield MockDS(conn), db_path
     conn.close()
-    os.unlink(db_path)
 
 
 def _seed_hierarchy_data(ds):
@@ -341,7 +348,7 @@ class TestSetCurrentAction:
         assert set_current.behavior.effects[0].fields == {'is_current': True}
         assert set_current.behavior.effects[1].type == 'trigger'
 
-    def test_set_current_action_execution(self):
+    def test_set_current_action_execution(self, tmp_path):
         """测试 set_current 操作执行
 
         [NOTE 2026-06-12] 该测试需在 worktree 中更新:
@@ -352,20 +359,14 @@ class TestSetCurrentAction:
           选项 B: 验证仅 ActionExecutor.set_fields effect 副作用 (跳过 trigger)
         当前实现选 B, 待后续 worktree 优化
         """
-        from meta.core.datasource import DataSourceFactory, DataSourceType
+        from meta.core import db_backends as _db
+        from meta.core import db_config_detector
         from meta.core.yaml_loader import load_yaml_file, get_yaml_schema_dir
         from meta.core.action_executor import ActionExecutor
         from meta.core.models import registry
         from meta.core.table_name_validator import invalidate_cache
 
-        db_fd, db_path = tempfile.mkstemp(suffix='.db')
-        os.close(db_fd)
-
-        try:
-            conn = sqlite3.connect(db_path)
-            cursor = conn.cursor()
-
-            cursor.execute('''
+        versions_ddl = '''
                 CREATE TABLE versions (
                     id INTEGER PRIMARY KEY AUTOINCREMENT,
                     product_id INTEGER NOT NULL,
@@ -375,11 +376,47 @@ class TestSetCurrentAction:
                     created_at TEXT,
                     updated_at TEXT
                 )
-            ''')
+            '''
 
-            cursor.execute("INSERT INTO versions (product_id, name, code, is_current) VALUES (1, 'V1.0', 'V1.0', 1)")
-            cursor.execute("INSERT INTO versions (product_id, name, code, is_current) VALUES (1, 'V2.0', 'V2.0', 0)")
-            cursor.execute("INSERT INTO versions (product_id, name, code, is_current) VALUES (1, 'V3.0', 'V3.0', 0)")
+        if _db.resolve_test_backend() == _db.BACKEND_PG:
+            # PG 下用用例级隔离 schema + 直构运行时配置单例（detect_runtime_config 仅 SQLite）
+            from meta.tests.test_db_support import make_ds
+            ds = make_ds(tmp_path, 'hierarchy_bo_action.db')
+            db_path = str(tmp_path / 'hierarchy_bo_action.db')
+            ds.execute(versions_ddl)
+            for _pid, _name, _code, _cur in (
+                    (1, 'V1.0', 'V1.0', 1),
+                    (1, 'V2.0', 'V2.0', 0),
+                    (1, 'V3.0', 'V3.0', 0)):
+                ds.execute(
+                    "INSERT INTO versions (product_id, name, code, is_current) VALUES (?, ?, ?, ?)",
+                    [_pid, _name, _code, _cur])
+            if db_config_detector._runtime_config is None:
+                db_config_detector._runtime_config = db_config_detector.RuntimeDbConfig(
+                    db_path=db_path,
+                    journal_mode=db_config_detector.JournalMode.WAL,
+                    busy_timeout_ms=5000,
+                    synchronous='normal',
+                    foreign_keys_on=True,
+                    auto_vacuum='none',
+                    deployment_state='A',
+                    use_explicit_conn_rollback=False,
+                    use_orphan_detector=False,
+                    audit_retry_max=3,
+                    orphan_check_interval_sec=60,
+                )
+        else:
+            from meta.core.datasource import DataSourceFactory, DataSourceType
+            db_path = str(tmp_path / 'hierarchy_bo_action.db')
+            conn = sqlite3.connect(db_path)
+            conn.execute(versions_ddl)
+            for _pid, _name, _code, _cur in (
+                    (1, 'V1.0', 'V1.0', 1),
+                    (1, 'V2.0', 'V2.0', 0),
+                    (1, 'V3.0', 'V3.0', 0)):
+                conn.execute(
+                    "INSERT INTO versions (product_id, name, code, is_current) VALUES (?, ?, ?, ?)",
+                    (_pid, _name, _code, _cur))
             conn.commit()
             conn.close()
 
@@ -390,33 +427,27 @@ class TestSetCurrentAction:
 
             ds = DataSourceFactory.create(DataSourceType.SQLITE, path=db_path)
 
-            schema_dir = get_yaml_schema_dir()
-            version_file = os.path.join(schema_dir, 'version.yaml')
-            version_meta = load_yaml_file(version_file)
+        schema_dir = get_yaml_schema_dir()
+        version_file = os.path.join(schema_dir, 'version.yaml')
+        version_meta = load_yaml_file(version_file)
 
-            # [FIX 2026-06-12] Register version in global registry so that
-            # table_name_validator (which checks against registry) accepts
-            # 'versions' table name during ds.find_by_id.
-            registry.register(version_meta)
-            invalidate_cache()
+        # [FIX 2026-06-12] Register version in global registry so that
+        # table_name_validator (which checks against registry) accepts
+        # 'versions' table name during ds.find_by_id.
+        registry.register(version_meta)
+        invalidate_cache()
 
-            executor = ActionExecutor(ds)
-            result = executor.execute(version_meta, 'set_current', {'id': 2})
+        executor = ActionExecutor(ds)
+        result = executor.execute(version_meta, 'set_current', {'id': 2})
 
-            assert result.success, f"set_current failed: {result.message}"
+        assert result.success, f"set_current failed: {result.message}"
 
-            # [NOTE 2026-06-12] 不再验证 V1.0/V2.0/V3.0 的 is_current 状态
-            # 因为 trigger 走 bo_framework.update() 走 bo_framework 自己的 data_source
-            # 而不是测试创建的 db_path, 所以这里查询的是测试 db 而不是 bo_framework 的 db
-            # 当前测试仅验证 executor.execute 不出错
-            # 完整验证 (含 trigger 副作用 + audit log) 见:
-            #   d:\filework\test_set_current_audit_v2.py
-        finally:
-            if os.path.exists(db_path):
-                try:
-                    os.unlink(db_path)
-                except:
-                    pass
+        # [NOTE 2026-06-12] 不再验证 V1.0/V2.0/V3.0 的 is_current 状态
+        # 因为 trigger 走 bo_framework.update() 走 bo_framework 自己的 data_source
+        # 而不是测试创建的 db_path, 所以这里查询的是测试 db 而不是 bo_framework 的 db
+        # 当前测试仅验证 executor.execute 不出错
+        # 完整验证 (含 trigger 副作用 + audit log) 见:
+        #   d:\filework\test_set_current_audit_v2.py
 
 
 # ==================== 范围模式测试 ====================

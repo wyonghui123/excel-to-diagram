@@ -878,3 +878,23 @@
   - `audit_logs.user_id` 在 PG 为 INTEGER，而 DocFlow 管理服务写 actor 字符串 → 夹具需 `ALTER COLUMN user_id TYPE TEXT`（连同 `object_id`/`parent_object_id`）
   - 断言平台默认租户 0 的测试，PG 会话不应 `tenant_scope(1)`：`explicit_tenant_id()` 会返回 1 导致默认租户偏移；改为不绑上下文（`explicit_tenant_id() -> None`，`current_tenant_id()` 兜底 1，与 SQLite 口径一致）
   - PG 返回 jsonb/TEXT JSON 可能是 dict，断言前需 `isinstance(..., dict)` 归一化
+
+## 39. 批 213 验收证据（2027-01-02，4 文件 / 10 条用例级登记 / 72 例）
+
+- 登记口径：`pg_debt.py stats` → `SQLITE_ONLY_TESTS total: 431 / files: 130 / whole_file_entries: 68`（较批 212 的 441 / 134 / 68，回收 10 条、4 文件，覆盖 72 例）
+- 覆盖文件（全部双后端可跑，整文件 14 + 58 例）：
+  - `meta/tests/bo/test_hierarchy_bo.py`（解除 5 条：`TestHierarchyService::test_build_tree_full/subtree/with_version/empty_data` + `TestSetCurrentAction::test_set_current_action_execution`）：`mock_data_source` 改双后端（PG `new_compat_conn` + `_HIERARCHY_DDL`；SQLite 保留 tmp_path 文件库），`MockDS.execute` 改用 `conn.execute`；`set_current` 用例 PG 分支走 `make_ds(tmp_path, ...)` + 直构 `RuntimeDbConfig` 单例（绕开硬编码 sqlite3 的 `detect_runtime_config`）
+  - `meta/tests/test_employee_schema.py`（解除 2 条：`TestTable::test_dangling_person_profile_rejected` / `test_dangling_shift_rejected`）：`fk_conn` 双后端（PG `new_compat_conn` + `create_tables` + 按 `EXPECTED_FKS` 显式 `ALTER TABLE ... ADD CONSTRAINT ... FOREIGN KEY`）
+  - `meta/tests/service/work/test_work_definition_sequence_schema.py`（解除 2 条：`test_dangling_definition_rejected` / `test_operation_without_sequence_allowed`）：同款 `fk_conn` 双后端 + 显式 FK 补建
+  - `meta/tests/service/resource/test_resource_availability_schema.py`（解除 1 条：`test_dangling_resource_rejected`）：同款 `fk_conn` 双后端
+  - 4 个文件头新增 `ALLOW_SQLITE_SYNTAX`（说明：PG 走 compat 隔离 schema，SQLite 分支保留原生 sqlite3/:memory:/PRAGMA 校验）
+- 双后端验证（4 文件合并单进程 `--file f1,f2,f3,f4`，PG 必须串行）：
+  - SQLite：**71 passed, 1 skipped**（in-test 10.17s，总耗时 25.81s）
+  - PG：首轮 **67 passed, 4 failed**（139.77s，4 条 dangling FK 未抛错）→ 补显式 FK 后 3 个 schema 文件 **58 passed**（in-test 81.21s，总 93.03s）；含首轮 hierarchy 13 passed + 1 skipped → 合计 **71 passed, 1 skipped**
+- lint：`--changed HEAD --fail-on medium --sqlite-patterns` → `high=0 medium=0 low=8`
+- 新踩坑（批 213）：
+  - **提速**：`scripts/test_entry.py --file f1,f2,f3,f4` 支持逗号多文件单进程，PG 4 文件总耗时 139.77s（单文件方式约 4×100s），后续批次优先使用
+  - `meta.tests.test_db_support` 的 compat DDL 翻译会**主动剔除表级 FOREIGN KEY 子句**（`_strip_foreign_keys`，供引用未建父表的夹具用）⇒ PG 分支验证悬空引用必须按 `EXPECTED_FKS` 显式 `ALTER TABLE ... ADD CONSTRAINT ... FOREIGN KEY (...)` 补真约束
+  - `detect_runtime_config()` 硬编码 `sqlite3.connect` ⇒ PG 分支直接构造 `RuntimeDbConfig` 单例（12 字段，JournalMode 枚举）
+  - compat 连接无 `.cursor()`，MockDS 统一改 `conn.execute(...)`
+  - 双后端文件仍保留 sqlite3/PRAGMA/AUTOINCREMENT 分支时 lint 报 medium `sqlite-only-pattern`，需文件头 `ALLOW_SQLITE_SYNTAX: <理由>`；docstring 仍在注释行之后（模块 docstring 不受影响）
