@@ -829,3 +829,16 @@
   - 全量 snapshot 建表在 PG 逐用例过慢（eval services 因 300s 超时被截断），应按服务实际表集合裁剪 `_EVAL_TABLES`/`_ASSET_TABLES` 子集，并先补 `create_audit_logs` 再调整 PG 列类型
   - PG 下 `evaluation_actions.rollback_ref` 为 `VARCHAR(100)` 而服务写整段 JSON，测试夹具需 `ALTER COLUMN rollback_ref TYPE TEXT`（与 SQLite 行为对齐）
   - 涉及 PostgreSQL 日期列读回为 `datetime`，断言需统一格式化（`_d`/`_dt`）以兼容双后端
+
+## 36. 批 210 验收证据（2027-01-01，3 文件 / 3 整文件条目 / 97 例）
+
+- 登记口径：`pg_debt.py stats` → `SQLITE_ONLY_TESTS total: 467 / files: 142 / whole_file_entries: 73`（较批 209 的 470 / 145 / 76，回收 3 条整文件条目、3 文件，覆盖 97 例）
+- 覆盖文件：
+  - `meta/tests/service/extraction/test_extraction_draft.py`（整文件解除，11 例）：`ds` 改 `new_compat_conn` + 原 `ENUM_DDL/MASTER_DDL/HEADER_DDL/LINE_DDL` + `v269.migrate_conn`/`v430.migrate_conn` + `CompatSchemaDS`；补 `_p2_relax_tenant_guard`
+  - `meta/tests/service/extraction/test_extraction_core_all.py`（整文件解除，52 例，1 例 OCR 引擎未安装 skip）：`ds` 改 `new_compat_conn` + `ENUM_DDL` + `v269.migrate_conn`/`v430.migrate_conn` + `CompatSchemaDS`；补 relax 租户守卫
+  - `meta/tests/service/extraction/test_extraction_pipeline_all.py`（整文件解除，34 例）：`ds` 与 API `env` 均改 `new_compat_conn` + 迁移 conn API + `CompatSchemaDS`；补 relax 租户守卫
+  - 生产代码兼容修复：`meta/services/document_extraction/queue.py`（3 处 `tenant_id IS ?`）与 `api_service.py`（1 处）改 `COALESCE(tenant_id, -1) = COALESCE(?, -1)`，SQLite/PG 等价 null-safe 比较，修复 PG 语法错误 `syntax error at or near "'1'"`
+- 双后端验证：
+  - SQLite：draft **11 passed**（9.07s）；core **51 passed, 1 skipped**（9.92s）；pipeline **34 passed**（13.28s）
+  - PG：draft **11 passed**（55.30s）；core **51 passed, 1 skipped**（26.80s）；pipeline **34 passed**（115.50s）
+- lint：`--changed HEAD --fail-on medium --sqlite-patterns` → `high=0 medium=0 low=8`（3 个文件头声明 `ALLOW_SQLITE_SYNTAX`：夹具 DDL 沿用平台表定义，双后端已验证）

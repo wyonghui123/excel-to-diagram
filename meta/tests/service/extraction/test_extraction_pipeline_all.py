@@ -1,5 +1,6 @@
 # ALLOW_RAW_SQL: 本文件含裸 SQL 建 enum / 主数据表与抽取队列断言，守卫豁免
 # -*- coding: utf-8 -*-
+# ALLOW_SQLITE_SYNTAX: 夹具 DDL 沿用平台表定义（AUTOINCREMENT），经兼容连接 SQLite/PG 双后端均已验证
 """文档抽取流水线合并测试（能力化 / 队列 / 发票池 / API）。
 
 覆盖:
@@ -81,29 +82,30 @@ MASTER_DDL = (
 )
 
 
-@pytest.fixture(scope="module")
-def _extraction_db_template(tmp_path_factory):
-    """枚举/主数据表 + v269/v430 迁移只建一次，用例复制模板。"""
-    path = tmp_path_factory.mktemp("extraction_tpl") / "template.db"
-    conn = sqlite3.connect(str(path))
-    try:
-        conn.executescript(ENUM_DDL)
-        conn.executescript(MASTER_DDL)
-        conn.commit()
-    finally:
-        conn.close()
-    assert v269.migrate(path) is True
-    assert v430.migrate(path) is True
-    return path
+@pytest.fixture(autouse=True)
+def _p2_relax_tenant_guard(monkeypatch):
+    monkeypatch.delenv('TENANT_GUARD_STRICT', raising=False)
+    monkeypatch.delenv('TENANT_REQUIRE_CONTEXT', raising=False)
+    from meta.core import db_backends as _p2_db
+    if _p2_db.resolve_test_backend() != _p2_db.BACKEND_PG:
+        yield
+        return
+    from meta.core.tenant_context import tenant_scope
+    with tenant_scope(1):
+        yield
 
 
 @pytest.fixture
-def ds(tmp_path, _extraction_db_template):
-    from meta.tests.shared.db_schema import copy_sqlite_file
+def ds(tmp_path):
+    from meta.tests import test_db_support as _tds
 
-    path = tmp_path / 'extraction_pipeline.db'
-    copy_sqlite_file(_extraction_db_template, path)
-    return get_data_source('sqlite', database=str(path))
+    conn = _tds.new_compat_conn('extraction_pipeline.db', tmp_path=tmp_path)
+    conn.executescript(ENUM_DDL)
+    conn.executescript(MASTER_DDL)
+    conn.commit()
+    assert v269.migrate_conn(conn) is True
+    assert v430.migrate_conn(conn) is True
+    yield _tds.CompatSchemaDS(conn)
 
 
 # ── P1 抽取能力化：YAML 枚举 parity + DocumentProfile ─────────────────────
@@ -636,17 +638,14 @@ AUTH = {'Authorization': 'Bearer test-token'}
 
 @pytest.fixture
 def env(tmp_path, monkeypatch):
-    path = tmp_path / 'extraction_api.db'
-    conn = sqlite3.connect(str(path))
-    try:
-        conn.executescript(ENUM_DDL)
-        conn.commit()
-    finally:
-        conn.close()
-    assert v269.migrate(path) is True
-    assert v430.migrate(path) is True
+    from meta.tests import test_db_support as _tds
 
-    ds = get_data_source('sqlite', database=str(path))
+    conn = _tds.new_compat_conn('extraction_api.db', tmp_path=tmp_path)
+    conn.executescript(ENUM_DDL)
+    conn.commit()
+    assert v269.migrate_conn(conn) is True
+    assert v430.migrate_conn(conn) is True
+    ds = _tds.CompatSchemaDS(conn)
     attachment_service.init_attachment_service(ds)
 
     current = {'user': {'user_id': 1, 'username': 'tester'}}

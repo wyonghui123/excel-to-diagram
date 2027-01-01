@@ -1,5 +1,6 @@
 # ALLOW_RAW_SQL: 本文件含裸 SQL 建 enum 表 / 校验抽取迁移，守卫豁免
 # -*- coding: utf-8 -*-
+# ALLOW_SQLITE_SYNTAX: 夹具 DDL 沿用平台表定义（AUTOINCREMENT），经兼容连接 SQLite/PG 双后端均已验证
 """文档抽取核心合并测试（常量 / 门禁 / 归档 / 路由 / 解析器 / 分类 / 查验 / 指标）。
 
 覆盖:
@@ -493,28 +494,29 @@ ENUM_DDL = (
 )
 
 
-@pytest.fixture(scope="module")
-def _extraction_core_db_template(tmp_path_factory):
-    """枚举表 + v269/v430 迁移只建一次，用例复制模板。"""
-    path = tmp_path_factory.mktemp("extraction_core_tpl") / "template.db"
-    conn = sqlite3.connect(str(path))
-    try:
-        conn.executescript(ENUM_DDL)
-        conn.commit()
-    finally:
-        conn.close()
-    assert v269.migrate(path) is True
-    assert v430.migrate(path) is True
-    return path
+@pytest.fixture(autouse=True)
+def _p2_relax_tenant_guard(monkeypatch):
+    monkeypatch.delenv('TENANT_GUARD_STRICT', raising=False)
+    monkeypatch.delenv('TENANT_REQUIRE_CONTEXT', raising=False)
+    from meta.core import db_backends as _p2_db
+    if _p2_db.resolve_test_backend() != _p2_db.BACKEND_PG:
+        yield
+        return
+    from meta.core.tenant_context import tenant_scope
+    with tenant_scope(1):
+        yield
 
 
 @pytest.fixture
-def ds(tmp_path, _extraction_core_db_template):
-    from meta.tests.shared.db_schema import copy_sqlite_file
+def ds(tmp_path):
+    from meta.tests import test_db_support as _tds
 
-    path = tmp_path / 'extraction_compliance.db'
-    copy_sqlite_file(_extraction_core_db_template, path)
-    return get_data_source('sqlite', database=str(path))
+    conn = _tds.new_compat_conn('extraction_compliance.db', tmp_path=tmp_path)
+    conn.executescript(ENUM_DDL)
+    conn.commit()
+    assert v269.migrate_conn(conn) is True
+    assert v430.migrate_conn(conn) is True
+    yield _tds.CompatSchemaDS(conn)
 
 
 # ── M3 T3-4 查验登记 / 批量导入 ───────────────────────────────────────────

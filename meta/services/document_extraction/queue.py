@@ -88,7 +88,8 @@ def find_reusable(ds, *, attachment_sha256: str, doc_type: str, engine: str,
                   engine_version: str,
                   tenant_id: Optional[int]) -> Optional[Dict[str, Any]]:
     placeholders = ','.join('?' * len(C.ACTIVE_STATUSES))
-    sql = ('SELECT * FROM %s WHERE tenant_id IS ? AND attachment_sha256 = ? '
+    sql = ('SELECT * FROM %s WHERE COALESCE(tenant_id, -1) = COALESCE(?, -1) '
+           'AND attachment_sha256 = ? '
            'AND doc_type = ? AND engine = ? AND engine_version = ? '
            'AND status IN (%s) ORDER BY id DESC LIMIT 1'
            % (TABLE, placeholders))
@@ -115,7 +116,8 @@ def get(ds, extraction_id: int,
 
 def list_for_attachment(ds, attachment_id: int,
                         tenant_id: Optional[int] = None) -> list:
-    sql = ('SELECT * FROM %s WHERE attachment_id = ? AND tenant_id IS ? '
+    sql = ('SELECT * FROM %s WHERE attachment_id = ? '
+           'AND COALESCE(tenant_id, -1) = COALESCE(?, -1) '
            'ORDER BY created_at DESC, id DESC' % TABLE)
     return _rows(ds.execute(sql, (attachment_id, tenant_id)))
 
@@ -145,7 +147,8 @@ def enqueue(ds, *, attachment_id: int, attachment_sha256: str, file_name: str,
                     'engine_version': existing.get('engine_version')}
         # 重新识别（force + 同 engine_version）：重置原行，清空旧字段结果
         ds.execute(
-            'DELETE FROM %s WHERE extraction_id = ? AND tenant_id IS ?'
+            'DELETE FROM %s WHERE extraction_id = ? '
+            'AND COALESCE(tenant_id, -1) = COALESCE(?, -1)'
             % FIELD_TABLE, (existing['id'], tenant_id))
         ds.update(TABLE, existing['id'], {
             'status': C.STATUS_QUEUED,

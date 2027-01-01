@@ -1,4 +1,5 @@
 # -*- coding: utf-8 -*-
+# ALLOW_SQLITE_SYNTAX: 夹具 DDL 沿用平台表定义（AUTOINCREMENT），经兼容连接 SQLite/PG 双后端均已验证
 """建草稿（M4 T4-1 / T4-2 / T4-3 / T4-4）。"""
 
 import json
@@ -73,46 +74,41 @@ TYPE_ID = 9001
 SEQUENCE_ID = 9101
 
 
-def _build_template_db(path):
-    """模板库：DDL + 两次迁移 + 固定主数据（模块内只建一次）。"""
-    conn = sqlite3.connect(str(path))
-    try:
-        conn.executescript(ENUM_DDL)
-        conn.executescript(MASTER_DDL)
-        conn.executescript(HEADER_DDL)
-        conn.executescript(LINE_DDL)
-        conn.commit()
-    finally:
-        conn.close()
-    assert v269.migrate(path) is True
-    assert v430.migrate(path) is True
-    source = get_data_source('sqlite', database=str(path))
-    try:
-        source.insert('type_definitions', {
-            'id': TYPE_ID, 'code': 'VENDOR_INVOICE', 'scope_bo': 'vendor_invoice',
-            'level': 'header', 'number_sequence_id': SEQUENCE_ID,
-            'status': 'active'})
-        source.insert('number_sequences', {
-            'id': SEQUENCE_ID, 'code': 'VI', 'pattern': 'VI-{DATE:yyyymm}-{SEQ:4}',
-            'scope_fields': '[]', 'date_field': 'invoice_date',
-            'start_value': 1, 'on_exhaust': 'error'})
-    finally:
-        source.disconnect()
-
-
-@pytest.fixture(scope='module')
-def _db_template(tmp_path_factory):
-    path = tmp_path_factory.mktemp('extraction_draft_tpl') / 'template.db'
-    _build_template_db(path)
-    return path
+@pytest.fixture(autouse=True)
+def _p2_relax_tenant_guard(monkeypatch):
+    monkeypatch.delenv('TENANT_GUARD_STRICT', raising=False)
+    monkeypatch.delenv('TENANT_REQUIRE_CONTEXT', raising=False)
+    from meta.core import db_backends as _p2_db
+    if _p2_db.resolve_test_backend() != _p2_db.BACKEND_PG:
+        yield
+        return
+    from meta.core.tenant_context import tenant_scope
+    with tenant_scope(1):
+        yield
 
 
 @pytest.fixture
-def ds(tmp_path, _db_template):
-    """复制模板库；建表与迁移不再逐例重跑。"""
-    from meta.tests.shared.db_schema import copy_sqlite_template
+def ds(tmp_path):
+    from meta.tests import test_db_support as _tds
 
-    return copy_sqlite_template(_db_template, tmp_path / 'extraction_draft.db')
+    conn = _tds.new_compat_conn('extraction_draft.db', tmp_path=tmp_path)
+    conn.executescript(ENUM_DDL)
+    conn.executescript(MASTER_DDL)
+    conn.executescript(HEADER_DDL)
+    conn.executescript(LINE_DDL)
+    conn.commit()
+    assert v269.migrate_conn(conn) is True
+    assert v430.migrate_conn(conn) is True
+    source = _tds.CompatSchemaDS(conn)
+    source.insert('type_definitions', {
+        'id': TYPE_ID, 'code': 'VENDOR_INVOICE', 'scope_bo': 'vendor_invoice',
+        'level': 'header', 'number_sequence_id': SEQUENCE_ID,
+        'status': 'active'})
+    source.insert('number_sequences', {
+        'id': SEQUENCE_ID, 'code': 'VI', 'pattern': 'VI-{DATE:yyyymm}-{SEQ:4}',
+        'scope_fields': '[]', 'date_field': 'invoice_date',
+        'start_value': 1, 'on_exhaust': 'error'})
+    yield source
 
 
 def _seed_master(ds):

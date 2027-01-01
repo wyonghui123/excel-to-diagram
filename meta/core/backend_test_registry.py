@@ -4710,24 +4710,6 @@ SQLITE_ONLY_TESTS: Tuple[Dict[str, str], ...] = (
         'owner': 'test-infra',
     },
     {
-        'test': 'meta/tests/service/extraction/test_extraction_draft.py',
-        'reason': "模块 fixture 以 sqlite3 直连 + executescript 建模板库并跑 v269/v430 SQLite 迁移，copy_sqlite_template 复制后用 get_data_source('sqlite') 直连",
-        'removal_phase': 'P2/M3：模板改走 make_ds/后端无关 DDL 后移除',
-        'owner': 'test-infra',
-    },
-    {
-        'test': 'meta/tests/service/extraction/test_extraction_core_all.py',
-        'reason': "模块模板库以 sqlite3.connect 直连建库 + copy_sqlite_file 复制，fixture 返回 get_data_source('sqlite') 直连数据源",
-        'removal_phase': 'P2/M3：模板改走 make_ds/后端无关 DDL 后移除',
-        'owner': 'test-infra',
-    },
-    {
-        'test': 'meta/tests/service/extraction/test_extraction_pipeline_all.py',
-        'reason': "fixture 以 sqlite3 直连建模板库 + copy_sqlite_file 复制，并用 get_data_source('sqlite') 直连数据源",
-        'removal_phase': 'P2/M3：模板改走 make_ds/后端无关 DDL 后移除',
-        'owner': 'test-infra',
-    },
-    {
         'test': 'meta/tests/service/org/test_org_service_all.py',
         'reason': 'module fixture 以 sqlite3.connect 直连 + copy_sqlite_file 复制 SQLite 模板库',
         'removal_phase': 'P2/M3：适配后移除',

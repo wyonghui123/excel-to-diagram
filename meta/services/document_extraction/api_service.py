@@ -131,7 +131,8 @@ def list_fields(extraction_id: int, *, user: Optional[Dict[str, Any]] = None,
     attachment_service.assert_attachment_access(
         row['attachment_id'], 'read', user=user, tenant_id=tenant)
     return _rows(_ds().execute(
-        'SELECT * FROM %s WHERE extraction_id = ? AND tenant_id IS ? '
+        'SELECT * FROM %s WHERE extraction_id = ? '
+        'AND COALESCE(tenant_id, -1) = COALESCE(?, -1) '
         'ORDER BY line_no, id' % FIELD_TABLE, (extraction_id, tenant)))
 
 
