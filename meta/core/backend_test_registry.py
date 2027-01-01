@@ -1934,6 +1934,7 @@ TEST_READY_FILES: Mapping[str, Tuple[str, ...]] = MappingProxyType({
         'meta/tests/api/test_crm_permissions.py',
         # [P2 批 141] 供应商/品类关系测试复用 crm_p0_support 兼容连接，双后端验证。
         'meta/tests/service/test_supplier_category.py',
+        'meta/tests/service/test_supplier_category_launch_import.py',
         'meta/tests/service/test_supplier_category_jobs.py',
         'meta/tests/service/test_supplier_exit.py',
         'meta/tests/service/test_supplier_gate.py',
@@ -5004,12 +5005,6 @@ SQLITE_ONLY_TESTS: Tuple[Dict[str, str], ...] = (
     # ---- 供应商品类授权移植（2026-12-27）：整文件 SQLite 临时库（16 条）----
 
 
-    {
-        'test': 'meta/tests/service/test_supplier_category_launch_import.py',
-        'reason': '整文件以 sqlite3.connect 临时库验证品类上线导入脚本（SQLite 专有夹具）',
-        'removal_phase': 'P2/M3：改走 db fixture / make_ds 后移除',
-        'owner': 'test-infra',
-    },
 
 
 
@@ -5084,12 +5079,6 @@ SQLITE_ONLY_TESTS: Tuple[Dict[str, str], ...] = (
     },
 
 
-    {
-        'test': 'meta/tests/service/test_vendor_default_site_guard.py',
-        'reason': '整文件以 crm_p0_support.new_connection / subcontract_fixtures（sqlite3 :memory: + shared.schema_subset）验证默认地点守卫、v711 视图边界与委外读路径（SQLite 专有夹具）；PG 快照缺 vendor_sites 表且 v711 视图 date 与 text 比较报错',
-        'removal_phase': 'P2/M3：PG 快照补齐 + 视图类型兼容后移除',
-        'owner': 'test-infra',
-    },
     {
         'test': 'meta/tests/service/test_evaluation_wiring.py',
         'reason': '整文件复制 SQLite schema 快照并以 sqlite3.connect 直连 + SQLiteAdapter 验证评估菜单/action_runtime/通用动作路径/非法 object_type/绩效消费（SQLite 专有夹具）',

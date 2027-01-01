@@ -1,11 +1,10 @@
 # -*- coding: utf-8 -*-
 """供应商品类上线导入脚本（T4-2）：幂等、dry-run、回滚。"""
-# ALLOW_SQLITE_SYNTAX: 导入脚本以 sqlite3 临时库验证（已登记 SQLITE_ONLY_TESTS）
+# ALLOW_SQLITE_SYNTAX: 夹具 DDL 保留 SQLite 建表语法，兼容连接在 PG 模式自动翻译
 # ALLOW_RAW_SQL: 直接断言导入脚本的落库副作用（品类/物料组最小列桩）。
 
 import csv
 import json
-import sqlite3
 
 import pytest
 
@@ -27,6 +26,20 @@ CATEGORY_HEADERS = ['code', 'name', 'parent_code', 'category_type',
                     'is_contract_required', 'is_temporary_vendor_allowed',
                     'description']
 ITEM_HEADERS = ['item_group_code', 'supplier_category_code']
+
+
+@pytest.fixture(autouse=True)
+def _p2_relax_tenant_guard(monkeypatch):
+    # 夹具表无 tenant_id，PG 模式放开严格租户守卫并注入默认租户上下文
+    monkeypatch.delenv('TENANT_GUARD_STRICT', raising=False)
+    monkeypatch.delenv('TENANT_REQUIRE_CONTEXT', raising=False)
+    from meta.core import db_backends as _p2_db
+    if _p2_db.resolve_test_backend() != _p2_db.BACKEND_PG:
+        yield
+        return
+    from meta.core.tenant_context import tenant_scope
+    with tenant_scope(1):
+        yield
 
 
 @pytest.fixture()
@@ -175,12 +188,28 @@ def test_asl_template_header(tmp_path):
     assert rows == [list(ASL_TEMPLATE_HEADERS)]
 
 
-def test_cli_end_to_end_import_and_rollback(tmp_path):
+def test_cli_end_to_end_import_and_rollback(tmp_path, monkeypatch):
+    from meta.scripts import import_supplier_category_launch as launch_mod
+    from meta.tests import test_db_support as _tds
+
     db_path = tmp_path / 'launch.db'
-    conn = sqlite3.connect(str(db_path))
-    create_tables(conn, ['supplier_categories', 'item_groups'])
-    conn.commit()
-    conn.close()
+    raw_conn = _tds.new_compat_conn('launch.db', tmp_path=tmp_path)
+    create_tables(raw_conn, ['supplier_categories', 'item_groups'])
+    raw_conn.commit()
+
+    class _NoCloseConn:
+        def __init__(self, inner):
+            self._inner = inner
+
+        def __getattr__(self, name):
+            return getattr(self._inner, name)
+
+        def close(self):
+            pass
+
+    monkeypatch.setattr(
+        launch_mod, '_open_ds',
+        lambda _path: (_NoCloseConn(raw_conn), SqliteDS(raw_conn)))
 
     csv_path = tmp_path / 'categories.csv'
     with open(csv_path, 'w', encoding='utf-8-sig', newline='') as handle:
@@ -196,9 +225,9 @@ def test_cli_end_to_end_import_and_rollback(tmp_path):
 
     assert main(['--db', str(db_path), 'rollback',
                  '--manifest', str(manifest_path)]) == 0
-    conn = sqlite3.connect(str(db_path))
-    count = conn.execute('SELECT COUNT(*) FROM supplier_categories').fetchone()[0]
-    conn.close()
+    count = raw_conn.execute(
+        'SELECT COUNT(*) FROM supplier_categories').fetchone()[0]
+    raw_conn.close()
     assert count == 0
 
 

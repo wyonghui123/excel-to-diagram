@@ -9131,6 +9131,12 @@
       "removal_phase": "Phase 5（SQLite 退役后清单随后端收敛）"
     },
     {
+      "path": "meta/tests/service/test_supplier_category_launch_import.py",
+      "reason": "PG 就绪测试文件（可在 PG/SQLite 双后端运行）",
+      "owner": "test-infra",
+      "removal_phase": "Phase 5（SQLite 退役后清单随后端收敛）"
+    },
+    {
       "path": "meta/tests/service/test_supplier_exit.py",
       "reason": "PG 就绪测试文件（可在 PG/SQLite 双后端运行）",
       "owner": "test-infra",
@@ -12893,18 +12899,6 @@
       "reason": "整文件复制 SQLite schema 快照并以 sqlite3.connect 直连 + SQLiteAdapter 验证评估菜单/action_runtime/通用动作路径/非法 object_type/绩效消费（SQLite 专有夹具）",
       "owner": "test-infra",
       "removal_phase": "P2/M3：改走 db fixture / PG 适配后移除"
-    },
-    {
-      "test": "meta/tests/service/test_supplier_category_launch_import.py",
-      "reason": "整文件以 sqlite3.connect 临时库验证品类上线导入脚本（SQLite 专有夹具）",
-      "owner": "test-infra",
-      "removal_phase": "P2/M3：改走 db fixture / make_ds 后移除"
-    },
-    {
-      "test": "meta/tests/service/test_vendor_default_site_guard.py",
-      "reason": "整文件以 crm_p0_support.new_connection / subcontract_fixtures（sqlite3 :memory: + shared.schema_subset）验证默认地点守卫、v711 视图边界与委外读路径（SQLite 专有夹具）；PG 快照缺 vendor_sites 表且 v711 视图 date 与 text 比较报错",
-      "owner": "test-infra",
-      "removal_phase": "P2/M3：PG 快照补齐 + 视图类型兼容后移除"
     },
     {
       "test": "meta/tests/service/transaction/test_transaction_advanced.py::TestAllOrNone::test_all_or_none_false_partial_success",

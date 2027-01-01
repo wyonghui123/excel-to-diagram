@@ -763,3 +763,17 @@
   - `meta/tests/service/tenant/test_tenant_isolation.py::test_permission_cache_manager_isolates_tenants`：尝试移除登记后 PG 报 `pg profile 禁止驱动连接调用 sqlite3::memory:`（`PermissionCacheManager` 生产代码以 sqlite3 :memory: 实现 L3 缓存），已恢复该登记条目
   - `meta/tests/declaration/test_item_location_alignment.py::test_audit_executor_is_readonly_parameterized_and_rejects_non_select`：生产 `execute_audit` 以 SQLite 只读文件 + `db.read_bytes()` 不可变断言，属 SQLite 只读契约
   - `meta/tests/service/test_vendor_default_site_guard.py`（整文件）：依赖 `crm_p0_support.new_connection()` / `SqliteDS` 与 `schema_subset` 手写 SQLite 夹具（且行对象按名访问），非本轮可低风险改造
+
+## 31. 批 205 验收证据（2027-01-01，2 文件 / 2 整文件条目）
+
+- 登记口径：`pg_debt.py stats` → `SQLITE_ONLY_TESTS total: 478 / files: 153 / whole_file_entries: 84`（较批 204 的 480 / 155 / 86，回收 2 条整文件条目、2 文件，覆盖 20 例）
+- 覆盖文件：
+  - `meta/tests/service/test_supplier_category_launch_import.py`（整文件解除，9 例）：保留 `crm_p0_support.new_connection()` 兼容连接；补 `_p2_relax_tenant_guard` autouse；CLI E2E 用例弃用 `sqlite3.connect` 临时文件，改 `new_compat_conn` + monkeypatch `_open_ds` 返回 `_NoCloseConn`/SqliteDS（同一兼容连接跨 `main(categories)` 与 `main(rollback)` 调用）；文件加入 `TEST_READY_FILES[BACKEND_PG]` 白名单
+  - `meta/tests/service/test_vendor_default_site_guard.py`（整文件解除，11 例）：补 `_p2_relax_tenant_guard` autouse；生产 `meta/services/vendor_site_service.py::find_invalid_default_sites` 查询 `default_outsourcing_location_id <> ''` 在 PG 整型列报 `InvalidTextRepresentation: invalid input syntax for type integer: ""`，改为 `CAST(va.default_outsourcing_location_id AS TEXT) <> ''`（SQLite/PG 等价）
+- 双后端验证：
+  - SQLite：supplier launch import **9 passed**；vendor default site guard **11 passed**
+  - PG：supplier launch import **9 passed**（41.53s）；vendor default site guard **11 passed**（30.64s）
+- lint：`--changed HEAD --fail-on medium --sqlite-patterns` → `high=0 medium=0 low=2`（低风险 raw-insert 提示已声明 ALLOW_RAW_SQL 放行）
+- 新踩坑（批 205）：
+  - 全文件在 `TEST_READY_FILES[BACKEND_PG]` 缺失时必须同步补登记并 `gen_backend_manifests.py --write`，否则 `--db pg` 闸门报 `[PG-UNSUPPORTED]`（仅从 `SQLITE_ONLY_TESTS` 移除不够）
+  - 新增 PG 整型列与空串字面量比较（`integer_col <> ''`）会报 `InvalidTextRepresentation`，测试侧转换需用 `CAST(... AS TEXT)` 保持双后端语义等价

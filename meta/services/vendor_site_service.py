@@ -207,7 +207,7 @@ class VendorSiteService:
                 'FROM vendor_accounts va '
                 'LEFT JOIN party_relations pr ON pr.id = va.relation_id '
                 'WHERE va.default_outsourcing_location_id IS NOT NULL '
-                "AND va.default_outsourcing_location_id <> '' "
+                "AND CAST(va.default_outsourcing_location_id AS TEXT) <> '' "
                 'ORDER BY va.id') or [])
         except Exception as error:  # noqa: BLE001 - 精简夹具/旧库无表
             logger.debug('[vendor_site] 默认地点巡检读取失败: %s', error)
