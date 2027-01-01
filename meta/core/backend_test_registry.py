@@ -2529,24 +2529,6 @@ SQLITE_ONLY_TESTS: Tuple[Dict[str, str], ...] = (
         'owner': 'test-infra',
     },
     {
-        'test': 'meta/tests/service/sourcing/test_sourcing_permission_retirement.py::test_retire_removes_legacy_and_keeps_single',
-        'reason': '用例夹具自建 sqlite3 连接/SQLiteAdapter（teardown 阶段，测试写法 SQLite 专有），PG 模式守卫拒绝',
-        'removal_phase': 'P2/M3：改走 db fixture / make_ds 后移除',
-        'owner': 'test-infra',
-    },
-    {
-        'test': 'meta/tests/service/sourcing/test_sourcing_permission_retirement.py::test_retire_remaps_role_grant',
-        'reason': '用例夹具自建 sqlite3 连接/SQLiteAdapter（teardown 阶段，测试写法 SQLite 专有），PG 模式守卫拒绝',
-        'removal_phase': 'P2/M3：改走 db fixture / make_ds 后移除',
-        'owner': 'test-infra',
-    },
-    {
-        'test': 'meta/tests/service/sourcing/test_sourcing_permission_retirement.py::test_retire_rewrites_permission_bundle_text',
-        'reason': '用例夹具自建 sqlite3 连接/SQLiteAdapter（teardown 阶段，测试写法 SQLite 专有），PG 模式守卫拒绝',
-        'removal_phase': 'P2/M3：改走 db fixture / make_ds 后移除',
-        'owner': 'test-infra',
-    },
-    {
         'test': 'meta/tests/service/edge/test_edge_offline_queue.py::test_enqueue_dedupes_by_task_and_token',
         'reason': '用例夹具自建 sqlite3 连接/SQLiteAdapter（teardown 阶段，测试写法 SQLite 专有），PG 模式守卫拒绝',
         'removal_phase': 'P2/M3：改走 db fixture / make_ds 后移除',
@@ -4288,27 +4270,6 @@ SQLITE_ONLY_TESTS: Tuple[Dict[str, str], ...] = (
         'owner': 'test-infra',
     },
     {
-        'test': ('meta/tests/service/doc_flow/test_doc_flow_s9_b1_b3.py'
-                 '::test_explain_plans_hit_metric_and_identity_indexes'),
-        'reason': '用例夹具自建 sqlite3 连接/SQLiteAdapter（setup/teardown 阶段，测试写法 SQLite 专有），PG 模式守卫拒绝',
-        'removal_phase': 'P2/M3：改走 db fixture / make_ds 后移除',
-        'owner': 'test-infra',
-    },
-    {
-        'test': ('meta/tests/service/expense/test_expense_ex02_approval_flow.py'
-                 '::test_configured_policy_uses_resolver_not_manager_fallback'),
-        'reason': '用例夹具自建 sqlite3 连接/SQLiteAdapter（setup/teardown 阶段，测试写法 SQLite 专有），PG 模式守卫拒绝',
-        'removal_phase': 'P2/M3：改走 db fixture / make_ds 后移除',
-        'owner': 'test-infra',
-    },
-    {
-        'test': ('meta/tests/service/expense/test_expense_ex02_approval_flow.py'
-                 '::test_sync_projects_stage_action_routing_sla_and_verify'),
-        'reason': '用例夹具自建 sqlite3 连接/SQLiteAdapter（setup/teardown 阶段，测试写法 SQLite 专有），PG 模式守卫拒绝',
-        'removal_phase': 'P2/M3：改走 db fixture / make_ds 后移除',
-        'owner': 'test-infra',
-    },
-    {
         'test': ('meta/tests/service/expense/test_expense_ex08_verification_governance.py'
                  '::test_control_parameters_declared_and_synced'),
         'reason': '用例夹具自建 sqlite3 连接/SQLiteAdapter（setup/teardown 阶段，测试写法 SQLite 专有），PG 模式守卫拒绝',
@@ -5086,6 +5047,21 @@ SQLITE_ONLY_TESTS: Tuple[Dict[str, str], ...] = (
         'test': 'meta/tests/service/menu/test_menu_reachability.py',
         'reason': '整文件以 sqlite3.connect(get_meta_db_path()) 直连 SQLite meta/architecture.db 读取 menus 表校验菜单分层/可达性（SQLite 专有库文件；PG 终验 3F：读到的本地库为陈旧快照，与当前 schema/菜单声明不一致）',
         'removal_phase': 'P2/M3：菜单守卫改为经 db fixture / 数据源读取 menus 后移除',
+        'owner': 'test-infra',
+    },
+    # ---- 批 201 否决回填：expense ex02 审批流（2 条）----
+    {
+        'test': ('meta/tests/service/expense/test_expense_ex02_approval_flow.py'
+                 '::test_configured_policy_uses_resolver_not_manager_fallback'),
+        'reason': '用例夹具自建 sqlite3 连接/SQLiteAdapter（setup/teardown 阶段，测试写法 SQLite 专有），PG 模式守卫拒绝',
+        'removal_phase': 'P2/M3：改走 db fixture / make_ds 后移除',
+        'owner': 'test-infra',
+    },
+    {
+        'test': ('meta/tests/service/expense/test_expense_ex02_approval_flow.py'
+                 '::test_sync_projects_stage_action_routing_sla_and_verify'),
+        'reason': '用例夹具自建 sqlite3 连接/SQLiteAdapter（setup/teardown 阶段，测试写法 SQLite 专有），PG 模式守卫拒绝',
+        'removal_phase': 'P2/M3：改走 db fixture / make_ds 后移除',
         'owner': 'test-infra',
     },
     # ---- CRM P0 移植（2026-12-27）：整文件以 sqlite3 :memory: 自建最小表结构验证（4 条）----

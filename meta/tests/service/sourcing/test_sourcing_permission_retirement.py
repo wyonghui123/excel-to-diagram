@@ -1,11 +1,13 @@
 # -*- coding: utf-8 -*-
+# ALLOW_SQLITE_SYNTAX: 最小权限/菜单夹具 DDL（AUTOINCREMENT）经 new_compat_conn 兼容层翻译到 PG。
 """[TP-33 2026-11-21] 双段权限码退役（v343）回归。"""
 import importlib.util
 import json
-import sqlite3
 from pathlib import Path
 
 import pytest
+
+from meta.tests import test_db_support as _tds
 
 pytestmark = pytest.mark.unit
 
@@ -64,108 +66,82 @@ v107 = _load('v107__sourcing_rule_menu.py', 'v107_retire')
 v343 = _load('v343__sourcing_permission_retirement.py', 'v343_retire')
 
 
+def _exec_ddl(conn):
+    for statement in DDL.split(';'):
+        sql = statement.strip()
+        if sql:
+            conn.execute(sql)
+    conn.commit()
+
+
 def _prepare_db(tmp_path):
-    db_path = tmp_path / 'retire.db'
-    conn = sqlite3.connect(str(db_path))
-    try:
-        conn.executescript(DDL)
-        conn.commit()
-    finally:
-        conn.close()
-    assert v107.migrate(db_path) is True
-    return db_path
+    conn = _tds.new_compat_conn('retire.db', tmp_path=tmp_path)
+    _exec_ddl(conn)
+    assert v107.migrate_conn(conn) is True
+    return conn
 
 
-def _scalar(db_path, sql, params=()):
-    conn = sqlite3.connect(str(db_path))
-    try:
-        return conn.execute(sql, params).fetchone()[0]
-    finally:
-        conn.close()
+def _scalar(conn, sql, params=()):
+    return conn.execute(sql, params).fetchone()[0]
 
 
-def _menu_codes(db_path, table, menu_code):
-    conn = sqlite3.connect(str(db_path))
-    try:
-        raw = conn.execute(
-            'SELECT required_permissions FROM {0} WHERE menu_code=?'.format(table),
-            (menu_code,)).fetchone()[0]
-    finally:
-        conn.close()
+def _menu_codes(conn, table, menu_code):
+    raw = conn.execute(
+        'SELECT required_permissions FROM {0} WHERE menu_code=?'.format(table),
+        (menu_code,)).fetchone()[0]
     return json.loads(raw)
 
 
 def test_retire_removes_legacy_and_keeps_single(tmp_path):
-    db_path = _prepare_db(tmp_path)
-    assert v343.verify(db_path) is False
+    conn = _prepare_db(tmp_path)
+    assert v343.verify_conn(conn) is False
 
-    assert v343.migrate(db_path) is True
-    assert v343.migrate(db_path) is True  # 双跑幂等
-    assert v343.verify(db_path) is True
+    assert v343.migrate_conn(conn) is True
+    assert v343.migrate_conn(conn) is True  # 双跑幂等
+    assert v343.verify_conn(conn) is True
 
-    assert _scalar(db_path, 'SELECT COUNT(*) FROM permissions') == 8
+    assert _scalar(conn, 'SELECT COUNT(*) FROM permissions') == 8
     for table in ('menus', 'menu_permissions'):
         for menu_code, expected in EXPECTED.items():
-            assert _menu_codes(db_path, table, menu_code) == expected
+            assert _menu_codes(conn, table, menu_code) == expected
 
 
 def test_retire_remaps_role_grant(tmp_path):
-    db_path = _prepare_db(tmp_path)
-    conn = sqlite3.connect(str(db_path))
-    try:
-        legacy_id = conn.execute(
-            "SELECT id FROM permissions WHERE code='sourcing_rule:sourcing_rule_create'"
-        ).fetchone()[0]
-        conn.execute(
-            'INSERT INTO role_permissions (role_id, permission_id, granted) '
-            'VALUES (?, ?, 1)', (99, legacy_id))
-        conn.commit()
-    finally:
-        conn.close()
+    conn = _prepare_db(tmp_path)
+    legacy_id = conn.execute(
+        "SELECT id FROM permissions WHERE code='sourcing_rule:sourcing_rule_create'"
+    ).fetchone()[0]
+    conn.execute(
+        'INSERT INTO role_permissions (role_id, permission_id, granted) '
+        'VALUES (?, ?, 1)', (99, legacy_id))
+    conn.commit()
 
-    assert v343.migrate(db_path) is True
+    assert v343.migrate_conn(conn) is True
 
-    rows = sqlite3.connect(str(db_path)).execute(
+    rows = conn.execute(
         'SELECT p.code, rp.granted FROM role_permissions rp '
         'JOIN permissions p ON p.id = rp.permission_id').fetchall()
     assert ('sourcing_rule:create', 1) in rows
-    assert _scalar(db_path, 'SELECT COUNT(*) FROM permissions') == 8
+    assert _scalar(conn, 'SELECT COUNT(*) FROM permissions') == 8
 
 
 def test_retire_rewrites_permission_bundle_text(tmp_path):
-    db_path = _prepare_db(tmp_path)
-    conn = sqlite3.connect(str(db_path))
-    try:
-        conn.execute(
-            "INSERT INTO permission_bundles (bundle_code, bundle_name, "
-            "function_permissions) VALUES (?, ?, ?)",
-            ('sourcing_bundle', '寻源权限包',
-             '["sourcing_rule:sourcing_rule_create","sourcing_rule:sourcing_rule_list"]'))
-        conn.commit()
-    finally:
-        conn.close()
+    conn = _prepare_db(tmp_path)
+    conn.execute(
+        "INSERT INTO permission_bundles (bundle_code, bundle_name, "
+        "function_permissions) VALUES (?, ?, ?)",
+        ('sourcing_bundle', '寻源权限包',
+         '["sourcing_rule:sourcing_rule_create","sourcing_rule:sourcing_rule_list"]'))
+    conn.commit()
 
-    assert v343.migrate(db_path) is True
-    text = _scalar(db_path, 'SELECT function_permissions FROM permission_bundles')
+    assert v343.migrate_conn(conn) is True
+    text = _scalar(conn, 'SELECT function_permissions FROM permission_bundles')
     assert 'sourcing_rule:create' in text
     assert 'sourcing_rule:sourcing_rule_' not in text
 
-# --- P2 PG 兼容（批 69）: 会话级种子克隆 PG 数据源 + 默认租户上下文 ---
-import pytest as _p2_pytest
 
-
-@_p2_pytest.fixture(scope='session', autouse=True)
-def _p2_bind_pg_seed_session(request, tmp_path_factory):
-    from meta.core import db_backends as _p2_db
-    if _p2_db.resolve_test_backend() != _p2_db.BACKEND_PG:
-        yield
-        return
-    from meta.tests import test_db_support as _p2_tds
-    seed = request.getfixturevalue('platform_migrated_seed')
-    _p2_tds.bind_session_env(seed, tmp_path_factory.mktemp('seed'))
+@pytest.fixture(autouse=True)
+def _p2_tenant_ctx():
     from meta.core.tenant_context import tenant_scope
-    try:
-        with tenant_scope(1):
-            yield
-    finally:
-        _p2_tds.release_session_env()
+    with tenant_scope(1):
+        yield

@@ -94,6 +94,70 @@ def _purge_dangling_grants(conn):
             print('  - [PURGE] {0} 清理 {1} 条悬空授权'.format(table, cur.rowcount))
 
 
+def _apply_conn(conn) -> bool:
+    print('[v343] 开始: 双段权限码退役')
+    if not _table_exists(conn, 'permissions'):
+        print('  - permissions 表不存在, 跳过')
+        return True
+    _ensure_single_permissions(conn)
+    for table in ('menus', 'menu_permissions'):
+        if _table_exists(conn, table):
+            _normalize_menu_table(conn, table)
+    _remap_bundles(conn)
+    for legacy, single in LEGACY_PAIRS:
+        legacy_id = _id_of(conn, legacy)
+        new_id = _id_of(conn, single)
+        if legacy_id is None:
+            continue
+        if new_id is None:
+            raise ValueError('单段权限缺失: {0}'.format(single))
+        _remap_grants(conn, legacy_id, new_id)
+        conn.execute('DELETE FROM permissions WHERE id=?', (legacy_id,))
+        print('  - [RETIRED] {0} -> {1}'.format(legacy, single))
+    _purge_dangling_grants(conn)
+    return True
+
+
+def migrate_conn(conn) -> bool:
+    """在已打开连接上执行双段权限码退役（双后端 / 测试复用，本函数负责提交）。"""
+    try:
+        result = _apply_conn(conn)
+        conn.commit()
+        return result
+    except Exception as exc:
+        conn.rollback()
+        print('[v343] migrate 失败: {0}'.format(exc))
+        raise
+
+
+def verify_conn(conn) -> bool:
+    placeholders = ', '.join('?' * len(LEGACY_CODES))
+    left = conn.execute(
+        'SELECT code FROM permissions WHERE code IN ({0})'.format(placeholders),
+        LEGACY_CODES).fetchall()
+    if left:
+        print('[v343 verify] FAIL: 双段码仍存在 {0}'.format([row[0] for row in left]))
+        return False
+    missing = [code for code, _n, _r, _a in SINGLE_PERMISSIONS
+               if _id_of(conn, code) is None]
+    if missing:
+        print('[v343 verify] FAIL: 缺失单段权限 {0}'.format(missing))
+        return False
+    for table, owner in (('role_permissions', 'role_id'),
+                         ('permission_set_permissions', 'permission_set_id')):
+        if not _table_exists(conn, table):
+            continue
+        dangling = conn.execute(
+            'SELECT COUNT(*) FROM {0} x LEFT JOIN permissions p '
+            'ON p.id = x.permission_id WHERE p.id IS NULL'.format(table)
+        ).fetchone()[0]
+        if dangling:
+            print('[v343 verify] FAIL: {0} 有 {1} 条悬空授权'.format(table, dangling))
+            return False
+    print('[v343 verify] OK: 双段码已清零, 8 条单段权限存在, 无悬空授权')
+    return True
+
+
 def migrate(db_path, skip_backup=False):
     db_path = Path(db_path)
     if not db_path.exists():
@@ -101,32 +165,7 @@ def migrate(db_path, skip_backup=False):
         return False
     conn = sqlite3.connect(str(db_path))
     try:
-        print('[v343] 开始: 双段权限码退役')
-        if not _table_exists(conn, 'permissions'):
-            print('  - permissions 表不存在, 跳过')
-            return True
-        _ensure_single_permissions(conn)
-        for table in ('menus', 'menu_permissions'):
-            if _table_exists(conn, table):
-                _normalize_menu_table(conn, table)
-        _remap_bundles(conn)
-        for legacy, single in LEGACY_PAIRS:
-            legacy_id = _id_of(conn, legacy)
-            new_id = _id_of(conn, single)
-            if legacy_id is None:
-                continue
-            if new_id is None:
-                raise ValueError('单段权限缺失: {0}'.format(single))
-            _remap_grants(conn, legacy_id, new_id)
-            conn.execute('DELETE FROM permissions WHERE id=?', (legacy_id,))
-            print('  - [RETIRED] {0} -> {1}'.format(legacy, single))
-        _purge_dangling_grants(conn)
-        conn.commit()
-        return True
-    except Exception as exc:
-        conn.rollback()
-        print('[v343] migrate 失败: {0}'.format(exc))
-        raise
+        return migrate_conn(conn)
     finally:
         conn.close()
 
@@ -137,30 +176,6 @@ def verify(db_path):
         return False
     conn = sqlite3.connect(str(db_path))
     try:
-        placeholders = ', '.join('?' * len(LEGACY_CODES))
-        left = conn.execute(
-            'SELECT code FROM permissions WHERE code IN ({0})'.format(placeholders),
-            LEGACY_CODES).fetchall()
-        if left:
-            print('[v343 verify] FAIL: 双段码仍存在 {0}'.format([row[0] for row in left]))
-            return False
-        missing = [code for code, _n, _r, _a in SINGLE_PERMISSIONS
-                   if _id_of(conn, code) is None]
-        if missing:
-            print('[v343 verify] FAIL: 缺失单段权限 {0}'.format(missing))
-            return False
-        for table, owner in (('role_permissions', 'role_id'),
-                             ('permission_set_permissions', 'permission_set_id')):
-            if not _table_exists(conn, table):
-                continue
-            dangling = conn.execute(
-                'SELECT COUNT(*) FROM {0} x LEFT JOIN permissions p '
-                'ON p.id = x.permission_id WHERE p.id IS NULL'.format(table)
-            ).fetchone()[0]
-            if dangling:
-                print('[v343 verify] FAIL: {0} 有 {1} 条悬空授权'.format(table, dangling))
-                return False
-        print('[v343 verify] OK: 双段码已清零, 8 条单段权限存在, 无悬空授权')
-        return True
+        return verify_conn(conn)
     finally:
         conn.close()
