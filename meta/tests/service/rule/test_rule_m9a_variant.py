@@ -1,7 +1,6 @@
 # -*- coding: utf-8 -*-
 # ALLOW_RAW_SQL: 临时 SQLite 夹具直插冲突/缺失行以验证迁移往返与审计发现。
 """M9a-2：决策变体 schema/迁移/发布回滚/bundle v2/审计契约测试。"""
-import sqlite3
 from pathlib import Path
 
 import pytest
@@ -9,8 +8,6 @@ import pytest
 from meta.core import migration_policy as policy
 from meta.core import rule_customization as rc
 from meta.core import schema_metadata as sm
-from meta.core.datasource import get_data_source
-from meta.core.db_path import get_meta_db_path
 from meta.core.rule_model_bundle import (
     bundle_section_item_fields,
     export_bundle,
@@ -36,37 +33,48 @@ _MIGRATIONS_DIR = Path(__file__).resolve().parents[3] / 'migrations'
 _MAIN_TABLES = ('audit_logs', 'orgs', 'enum_types', 'number_sequences')
 
 
+@pytest.fixture(autouse=True)
+def _p2_relax_tenant_guard(monkeypatch):
+    monkeypatch.delenv('TENANT_GUARD_STRICT', raising=False)
+    monkeypatch.delenv('TENANT_REQUIRE_CONTEXT', raising=False)
+    from meta.core import db_backends as _p2_db
+    if _p2_db.resolve_test_backend() != _p2_db.BACKEND_PG:
+        yield
+        return
+    from meta.core.tenant_context import tenant_scope
+    with tenant_scope(1):
+        yield
+
+
 def _make_service(tmp_path, name='variant.db'):
-    db_path = tmp_path / name
-    main = sqlite3.connect(str(get_meta_db_path()))
-    conn = sqlite3.connect(str(db_path))
-    try:
-        for table in _MAIN_TABLES:
-            row = main.execute(
-                "SELECT sql FROM sqlite_master WHERE type='table' AND name=?",
-                (table,)).fetchone()
-            assert row, f'主库缺少表 {table}'
-            conn.execute(row[0])
-        for ddl in v605.TABLE_DDL.values():
-            conn.execute(ddl)
-        for sql in v605.INDEX_SQLS:
-            conn.execute(sql)
-        for ddl in v606.TABLE_DDL.values():
-            conn.execute(ddl)
-        for sql in v606.INDEX_SQLS:
-            conn.execute(sql)
-        for table in v607.TABLES:
-            conn.execute('ALTER TABLE %s ADD COLUMN %s %s' % (
-                table, v607.COLUMN_NAME, v607.COLUMN_DDL))
-        for ddl in v618.TABLE_DDL.values():
-            conn.execute(ddl)
-        for sql in v618.INDEX_SQLS:
-            conn.execute(sql)
-        conn.commit()
-    finally:
-        conn.close()
-        main.close()
-    ds = get_data_source('sqlite', database=str(db_path))
+    from meta.tests import test_db_support as _tds
+    from meta.tests.shared.db_schema import create_audit_logs
+    from meta.tests.shared.schema_subset import create_tables
+
+    conn = _tds.new_compat_conn(name, tmp_path=tmp_path)
+    create_tables(conn, [t for t in _MAIN_TABLES if t != 'audit_logs'])
+    create_audit_logs(conn)
+    from meta.core import db_backends as _p2_db
+    if _p2_db.resolve_test_backend() == _p2_db.BACKEND_PG:
+        conn.execute(
+            'ALTER TABLE audit_logs ALTER COLUMN object_id TYPE TEXT')
+    for ddl in v605.TABLE_DDL.values():
+        conn.execute(ddl)
+    for sql in v605.INDEX_SQLS:
+        conn.execute(sql)
+    for ddl in v606.TABLE_DDL.values():
+        conn.execute(ddl)
+    for sql in v606.INDEX_SQLS:
+        conn.execute(sql)
+    for table in v607.TABLES:
+        conn.execute('ALTER TABLE %s ADD COLUMN %s %s' % (
+            table, v607.COLUMN_NAME, v607.COLUMN_DDL))
+    for ddl in v618.TABLE_DDL.values():
+        conn.execute(ddl)
+    for sql in v618.INDEX_SQLS:
+        conn.execute(sql)
+    conn.commit()
+    ds = _tds.CompatSchemaDS(conn)
     return ds, RuleConfigPublishService(data_source=ds)
 
 
@@ -204,35 +212,28 @@ def test_v618_migration_contract_and_roundtrip(tmp_path):
     from meta.core.migration_runner import check_pg_migration_compatibility
     assert check_pg_migration_compatibility(str(migration_path)) == []
 
-    db_path = tmp_path / 'variant_migration.db'
-    sqlite3.connect(str(db_path)).close()
+    from meta.tests import test_db_support as _tds
+
+    conn = _tds.new_compat_conn('variant_migration.db', tmp_path=tmp_path)
     assert v618.prerequisites() == []
     assert v618.requires_tables() == []
-    assert v618.migrate(db_path) is True
-    assert v618.migrate(db_path) is True
-    assert v618.verify(db_path) is True
+    assert v618.migrate_conn(conn) is True
+    assert v618.migrate_conn(conn) is True
+    assert v618.verify_conn(conn) is True
 
-    conn = sqlite3.connect(str(db_path))
-    try:
-        conn.execute(
-            "INSERT INTO decision_variants (code, name, target_type, "
-            "base_key, variant_key, priority, status) VALUES "
-            "('v1', 'V1', 'decision_table', 'base', 'alt', 0, 'active')")
-        conn.commit()
-    finally:
-        conn.close()
-    assert v618.rollback(db_path) is False
+    conn.execute(
+        "INSERT INTO decision_variants (code, name, target_type, "
+        "base_key, variant_key, priority, status) VALUES "
+        "('v1', 'V1', 'decision_table', 'base', 'alt', 0, 'active')")
+    conn.commit()
+    assert v618.rollback_conn(conn) is False
 
-    conn = sqlite3.connect(str(db_path))
-    try:
-        conn.execute('DELETE FROM decision_variants')
-        conn.commit()
-    finally:
-        conn.close()
-    assert v618.rollback(db_path) is True
-    assert v618.verify(db_path) is False
-    assert v618.migrate(db_path) is True
-    assert v618.verify(db_path) is True
+    conn.execute('DELETE FROM decision_variants')
+    conn.commit()
+    assert v618.rollback_conn(conn) is True
+    assert v618.verify_conn(conn) is False
+    assert v618.migrate_conn(conn) is True
+    assert v618.verify_conn(conn) is True
 
 
 # ── 发布 / 回滚 / 审计 / 校验 ─────────────────────────────────────────

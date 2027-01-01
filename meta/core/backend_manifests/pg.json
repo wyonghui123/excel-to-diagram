@@ -12445,12 +12445,6 @@
       "removal_phase": "P2/M3：适配后移除"
     },
     {
-      "test": "meta/tests/service/rule/test_rule_m9a_variant.py",
-      "reason": "用例以 sqlite3 直连临时 .db + get_data_source('sqlite') 构造变体服务（SQLite 文件专有）",
-      "owner": "test-infra",
-      "removal_phase": "P2/M3：改用 db fixture / 后端无关数据源后移除"
-    },
-    {
       "test": "meta/tests/service/rule/test_rule_m9a_variant_resolution.py::test_ambiguous_tie_flag_and_invalid_type",
       "reason": "用例夹具自建 sqlite3 连接/SQLiteAdapter（setup/teardown 阶段，测试写法 SQLite 专有），PG 模式守卫拒绝",
       "owner": "test-infra",

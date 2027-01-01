@@ -4678,12 +4678,6 @@ SQLITE_ONLY_TESTS: Tuple[Dict[str, str], ...] = (
     },
     # P2 第九十七批：SQLite 文件/直连夹具专有（PG 下由 conftest 显式 skip）
     {
-        'test': 'meta/tests/service/rule/test_rule_m9a_variant.py',
-        'reason': "用例以 sqlite3 直连临时 .db + get_data_source('sqlite') 构造变体服务（SQLite 文件专有）",
-        'removal_phase': 'P2/M3：改用 db fixture / 后端无关数据源后移除',
-        'owner': 'test-infra',
-    },
-    {
         'test': 'meta/tests/service/asset/test_asset_lifecycle_service.py',
         'reason': '用例夹具以 sqlite3 直连临时库执行 SQLite DDL 模板构造资产服务（SQLite 文件专有）',
         'removal_phase': 'P2/M3：夹具改走后端无关 db fixture 后移除',

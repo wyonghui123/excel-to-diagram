@@ -118,12 +118,7 @@ def _connect(db_path):
     return sqlite3.connect(str(db_path), timeout=30)
 
 
-def migrate(db_path, skip_backup: bool = False) -> bool:
-    db_path = Path(db_path)
-    if not db_path.exists():
-        print('[v618] DB 不存在: {0}'.format(db_path))
-        return False
-    conn = _connect(db_path)
+def migrate_conn(conn) -> bool:
     try:
         for table in TABLES:
             conn.execute(TABLE_DDL[table])
@@ -135,8 +130,39 @@ def migrate(db_path, skip_backup: bool = False) -> bool:
     except Exception:
         conn.rollback()
         raise
+
+
+def migrate(db_path, skip_backup: bool = False) -> bool:
+    db_path = Path(db_path)
+    if not db_path.exists():
+        print('[v618] DB 不存在: {0}'.format(db_path))
+        return False
+    conn = _connect(db_path)
+    try:
+        return migrate_conn(conn)
     finally:
         conn.close()
+
+
+def verify_conn(conn) -> bool:
+    for table in TABLES:
+        if not _ms_has_table(conn, table):
+            print('[v618 verify] FAIL: 缺表 {0}'.format(table))
+            return False
+        columns = set(_ms_table_columns(conn, table))
+        missing = [col for col in EXPECTED_COLUMNS if col not in columns]
+        if missing:
+            print('[v618 verify] FAIL: {0} 缺列 {1}'.format(
+                table, ', '.join(missing)))
+            return False
+        indexes = set(_ms_index_names(conn, table))
+        missing_idx = [idx for idx in EXPECTED_INDEXES if idx not in indexes]
+        if missing_idx:
+            print('[v618 verify] FAIL: {0} 缺索引 {1}'.format(
+                table, ', '.join(missing_idx)))
+            return False
+    print('[v618 verify] PASS')
+    return True
 
 
 def verify(db_path) -> bool:
@@ -146,26 +172,26 @@ def verify(db_path) -> bool:
         return False
     conn = _connect(db_path)
     try:
-        for table in TABLES:
-            if not _ms_has_table(conn, table):
-                print('[v618 verify] FAIL: 缺表 {0}'.format(table))
-                return False
-            columns = set(_ms_table_columns(conn, table))
-            missing = [col for col in EXPECTED_COLUMNS if col not in columns]
-            if missing:
-                print('[v618 verify] FAIL: {0} 缺列 {1}'.format(
-                    table, ', '.join(missing)))
-                return False
-            indexes = set(_ms_index_names(conn, table))
-            missing_idx = [idx for idx in EXPECTED_INDEXES if idx not in indexes]
-            if missing_idx:
-                print('[v618 verify] FAIL: {0} 缺索引 {1}'.format(
-                    table, ', '.join(missing_idx)))
-                return False
-        print('[v618 verify] PASS')
-        return True
+        return verify_conn(conn)
     finally:
         conn.close()
+
+
+def rollback_conn(conn) -> bool:
+    if not _ms_has_table(conn, 'decision_variants'):
+        print('[v618 rollback] 表不存在，跳过')
+        return True
+    row = conn.execute(
+        'SELECT COUNT(*) FROM decision_variants').fetchone()
+    if row and int(row[0] or 0) > 0:
+        print('[v618 rollback] SKIP: decision_variants 非空')
+        return False
+    for idx in EXPECTED_INDEXES:
+        conn.execute('DROP INDEX IF EXISTS "{0}"'.format(idx))
+    conn.execute('DROP TABLE IF EXISTS decision_variants')
+    conn.commit()
+    print('[v618 rollback] 完成')
+    return True
 
 
 def rollback(db_path) -> bool:
@@ -174,20 +200,7 @@ def rollback(db_path) -> bool:
         return False
     conn = _connect(db_path)
     try:
-        if not _ms_has_table(conn, 'decision_variants'):
-            print('[v618 rollback] 表不存在，跳过')
-            return True
-        row = conn.execute(
-            'SELECT COUNT(*) FROM decision_variants').fetchone()
-        if row and int(row[0] or 0) > 0:
-            print('[v618 rollback] SKIP: decision_variants 非空')
-            return False
-        for idx in EXPECTED_INDEXES:
-            conn.execute('DROP INDEX IF EXISTS "{0}"'.format(idx))
-        conn.execute('DROP TABLE IF EXISTS decision_variants')
-        conn.commit()
-        print('[v618 rollback] 完成')
-        return True
+        return rollback_conn(conn)
     finally:
         conn.close()
 

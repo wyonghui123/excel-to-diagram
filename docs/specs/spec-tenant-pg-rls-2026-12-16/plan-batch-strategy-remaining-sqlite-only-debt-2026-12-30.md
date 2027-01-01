@@ -802,3 +802,14 @@
   - SQLite：**7 passed**（10.97s）
   - PG：**7 passed**（28.79s）
 - lint：`--changed HEAD --fail-on medium --sqlite-patterns` → `high=0 medium=0 low=2`（raw-insert/sys-path-hack 为既有 low，已声明 ALLOW_RAW_SQL）
+
+## 34. 批 208 验收证据（2027-01-01，1 文件 / 1 整文件条目）
+
+- 登记口径：`pg_debt.py stats` → `SQLITE_ONLY_TESTS total: 474 / files: 149 / whole_file_entries: 80`（较批 207 的 475 / 150 / 81，回收 1 条整文件条目、1 文件，覆盖 8 例）
+- 覆盖文件：
+  - `meta/tests/service/rule/test_rule_m9a_variant.py`（整文件解除，8 例）：`_make_service` 改 `new_compat_conn` + `schema_subset.create_tables`（排除 audit_logs）+ `create_audit_logs(conn)` 完整审计表 + `CompatSchemaDS`，PG 模式 `audit_logs.object_id` 改 TEXT；补 `_p2_relax_tenant_guard`；`test_v618_migration_contract_and_roundtrip` 改用 `migrate_conn/verify_conn/rollback_conn`
+  - `meta/migrations/v618__decision_variant_table.py`：新增 `migrate_conn(conn)` / `verify_conn(conn)` / `rollback_conn(conn)`，路径函数 `migrate(db_path)` / `verify(db_path)` / `rollback(db_path)` 委托
+- 双后端验证：
+  - SQLite：**8 passed**（10.04s）
+  - PG：**8 passed**（20.88s）
+- lint：`--changed HEAD --fail-on medium --sqlite-patterns` → `high=0 medium=0 low=1`
