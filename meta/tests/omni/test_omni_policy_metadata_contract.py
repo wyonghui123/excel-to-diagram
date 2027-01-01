@@ -24,6 +24,7 @@ from meta.core.schema_generator import SchemaGenerator
 from meta.core.yaml_loader import get_yaml_schema_dir, register_from_directory
 from meta.migrations import v586__omni_policy_metadata as v586
 from meta.migrations import v594__omni_validate_rule_type as v594
+from meta.tests.test_db_support import new_compat_conn
 
 pytestmark = pytest.mark.unit
 
@@ -200,58 +201,54 @@ CREATE TABLE permissions (
 
 
 def test_migration_idempotent_verify_trigger_and_rollback(tmp_path):
-    db_file = tmp_path / 'omni_v586.db'
-    conn = sqlite3.connect(str(db_file))
-    conn.executescript(BASE_DDL)
-    conn.commit()
-    conn.close()
+    conn = new_compat_conn('omni_v586.db', tmp_path=tmp_path)
+    try:
+        conn.executescript(BASE_DDL)
+        conn.commit()
+        assert v586.migrate_conn(conn) is True
+        conn.commit()
+        assert v586.verify_conn(conn) is True
+        assert v586.migrate_conn(conn) is True  # 幂等重跑
+        conn.commit()
+        assert v586.verify_conn(conn) is True
 
-    assert v586.migrate(str(db_file)) is True
-    assert v586.verify(str(db_file)) is True
-    # 幂等重跑
-    conn = sqlite3.connect(str(db_file))
-    conn.execute('BEGIN IMMEDIATE')
-    v586.migrate_conn(conn)
-    conn.commit()
-    assert v586.verify_conn(conn) is True
+        assert conn.execute('SELECT COUNT(*) FROM inventory_policies')\
+            .fetchone()[0] == 0
+        assert conn.execute('SELECT COUNT(*) FROM permissions')\
+            .fetchone()[0] == 17
+        enum_count = conn.execute(
+            'SELECT COUNT(*) FROM enum_values').fetchone()[0]
+        assert enum_count == len(sum((item[3] for item in v586.NEW_ENUMS), ()))
 
-    assert conn.execute('SELECT COUNT(*) FROM inventory_policies')\
-        .fetchone()[0] == 0
-    assert conn.execute('SELECT COUNT(*) FROM permissions')\
-        .fetchone()[0] == 17
-    enum_count = conn.execute(
-        'SELECT COUNT(*) FROM enum_values').fetchone()[0]
-    assert enum_count == len(sum((item[3] for item in v586.NEW_ENUMS), ()))
+        # 只追加触发器：INSERT 可，UPDATE/DELETE 被拒
+        conn.execute(
+            "INSERT INTO rule_hit_logs (rule_id, rule_version, rule_type, "
+            "biz_object_type, biz_object_id, trace_key, is_matched, outcome, "
+            "decided_at, tenant_id) VALUES (1, 1, 'route', 'sales_order', 88, "
+            "'t:88:route', 1, 'applied', '2026-12-15 10:00:00', 1)")
+        conn.commit()
+        with pytest.raises(sqlite3.DatabaseError, match='append-only'):
+            conn.execute("UPDATE rule_hit_logs SET outcome = 'skipped'")
+        conn.rollback()
+        with pytest.raises(sqlite3.DatabaseError, match='append-only'):
+            conn.execute('DELETE FROM rule_hit_logs')
+        conn.rollback()
+        # 幂等唯一键：同 (tenant, trace_key, rule_id, rule_version) 重复插入被忽略
+        conn.execute(
+            "INSERT INTO rule_hit_logs (rule_id, rule_version, rule_type, "
+            "biz_object_type, biz_object_id, trace_key, is_matched, outcome, "
+            "decided_at, tenant_id) VALUES (1, 1, 'route', "
+            "'sales_order', 88, 't:88:route', 1, 'applied', "
+            "'2026-12-15 10:00:00', 1) ON CONFLICT DO NOTHING")
+        conn.commit()
+        assert conn.execute('SELECT COUNT(*) FROM rule_hit_logs')\
+            .fetchone()[0] == 1
 
-    # 只追加触发器：INSERT 可，UPDATE/DELETE 被拒
-    conn.execute(
-        "INSERT INTO rule_hit_logs (rule_id, rule_version, rule_type, "
-        "biz_object_type, biz_object_id, trace_key, is_matched, outcome, "
-        "decided_at, tenant_id) VALUES (1, 1, 'route', 'sales_order', 88, "
-        "'t:88:route', 1, 'applied', '2026-12-15 10:00:00', 1)")
-    with pytest.raises(sqlite3.DatabaseError, match='append-only'):
-        conn.execute("UPDATE rule_hit_logs SET outcome = 'skipped'")
-    with pytest.raises(sqlite3.DatabaseError, match='append-only'):
-        conn.execute('DELETE FROM rule_hit_logs')
-    conn.rollback()
-    # 幂等唯一键：同 (tenant, trace_key, rule_id, rule_version) 重复插入被忽略
-    conn.execute(
-        "INSERT OR IGNORE INTO rule_hit_logs (rule_id, rule_version, "
-        "rule_type, biz_object_type, biz_object_id, trace_key, is_matched, "
-        "outcome, decided_at, tenant_id) VALUES (1, 1, 'route', "
-        "'sales_order', 88, 't:88:route', 1, 'applied', "
-        "'2026-12-15 10:00:00', 1)")
-    conn.commit()
-    assert conn.execute('SELECT COUNT(*) FROM rule_hit_logs')\
-        .fetchone()[0] == 1
-    conn.close()
-
-    assert v586.rollback(str(db_file)) is True
-    conn = sqlite3.connect(str(db_file))
-    for table in v586.TABLES:
-        assert not conn.execute(
-            "SELECT 1 FROM sqlite_master WHERE type='table' AND name=?",
-            (table,)).fetchone(), table
-    assert conn.execute('SELECT COUNT(*) FROM permissions').fetchone()[0] == 0
-    conn.close()
-    assert v586.verify(str(db_file)) is False
+        assert v586.rollback_conn(conn) is True
+        conn.commit()
+        for table in v586.TABLES:
+            assert not conn.schema_has_table(table), table
+        assert conn.execute('SELECT COUNT(*) FROM permissions').fetchone()[0] == 0
+        assert v586.verify_conn(conn) is False
+    finally:
+        conn.close()

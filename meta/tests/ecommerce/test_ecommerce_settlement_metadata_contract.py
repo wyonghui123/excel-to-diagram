@@ -13,6 +13,7 @@ from meta.core.guard_registry import GUARDS
 from meta.core.schema_generator import SchemaGenerator
 from meta.core.yaml_loader import get_yaml_schema_dir, register_from_directory
 from meta.migrations import v592__ecommerce_after_sale_settlement as v592
+from meta.tests.test_db_support import new_compat_conn
 
 pytestmark = pytest.mark.unit
 
@@ -161,78 +162,76 @@ CREATE TABLE permissions (
 
 
 def test_migration_idempotent_triggers_verify_and_rollback(tmp_path):
-    db_file = tmp_path / 'ecom_v592.db'
-    conn = sqlite3.connect(str(db_file))
-    conn.executescript(BASE_DDL)
-    conn.commit()
-    conn.close()
-    assert v592.migrate(str(db_file)) is True
-    assert v592.verify(str(db_file)) is True
-    conn = sqlite3.connect(str(db_file))
-    conn.execute('BEGIN IMMEDIATE')
-    v592.migrate_conn(conn)
-    conn.commit()
-    assert v592.verify_conn(conn) is True
-    assert conn.execute('SELECT COUNT(*) FROM permissions').fetchone()[0] == 9
-    enum_values = conn.execute(
-        'SELECT COUNT(*) FROM enum_values').fetchone()[0]
-    assert enum_values == len(sum((item[3] for item in v592.NEW_ENUMS), ()))
+    conn = new_compat_conn('ecom_v592.db', tmp_path=tmp_path)
+    try:
+        conn.executescript(BASE_DDL)
+        conn.commit()
+        assert v592.migrate_conn(conn) is True
+        conn.commit()
+        assert v592.verify_conn(conn) is True
+        assert v592.migrate_conn(conn) is True  # 幂等重跑
+        conn.commit()
+        assert v592.verify_conn(conn) is True
+        assert conn.execute('SELECT COUNT(*) FROM permissions').fetchone()[0] == 9
+        enum_values = conn.execute(
+            'SELECT COUNT(*) FROM enum_values').fetchone()[0]
+        assert enum_values == len(sum((item[3] for item in v592.NEW_ENUMS), ()))
 
-    # 售后唯一键
-    conn.execute(
-        "INSERT INTO channel_after_sales (shop_id, external_after_sale_no, "
-        "external_order_no, after_sale_type, status, arbitration_status, "
-        "logistics_intercept_status, tenant_id) VALUES "
-        "(1, 'AS-1', 'O-1', 'refund_only', 'received', 'none', 'none', 1)")
-    conn.commit()
-    with pytest.raises(sqlite3.IntegrityError):
+        # 售后唯一键
         conn.execute(
             "INSERT INTO channel_after_sales (shop_id, external_after_sale_no, "
             "external_order_no, after_sale_type, status, arbitration_status, "
             "logistics_intercept_status, tenant_id) VALUES "
             "(1, 'AS-1', 'O-1', 'refund_only', 'received', 'none', 'none', 1)")
-    conn.rollback()
+        conn.commit()
+        with pytest.raises(sqlite3.IntegrityError):
+            conn.execute(
+                "INSERT INTO channel_after_sales (shop_id, external_after_sale_no, "
+                "external_order_no, after_sale_type, status, arbitration_status, "
+                "logistics_intercept_status, tenant_id) VALUES "
+                "(1, 'AS-1', 'O-1', 'refund_only', 'received', 'none', 'none', 1)")
+        conn.rollback()
 
-    # 账单 confirmed 只读触发器
-    conn.execute(
-        "INSERT INTO channel_settlement_bills (shop_id, bill_no, bill_type, "
-        "currency_code, total_amount, import_batch_no, status, tenant_id) "
-        "VALUES (1, 'B-1', 'settlement', 'CNY', 100, 'BATCH-1', 'matched', 1)")
-    bill_id = conn.execute(
-        "SELECT id FROM channel_settlement_bills WHERE bill_no='B-1'"
-    ).fetchone()[0]
-    conn.commit()
-    conn.execute(
-        "UPDATE channel_settlement_bills SET status = 'confirmed' WHERE id = ?",
-        (bill_id,))
-    conn.commit()
-    with pytest.raises(sqlite3.DatabaseError, match='immutable'):
+        # 账单 confirmed 只读触发器
         conn.execute(
-            "UPDATE channel_settlement_bills SET total_amount = 999 WHERE id = ?",
+            "INSERT INTO channel_settlement_bills (shop_id, bill_no, bill_type, "
+            "currency_code, total_amount, import_batch_no, status, tenant_id) "
+            "VALUES (1, 'B-1', 'settlement', 'CNY', 100, 'BATCH-1', 'matched', 1)")
+        bill_id = conn.execute(
+            "SELECT id FROM channel_settlement_bills WHERE bill_no='B-1'"
+        ).fetchone()[0]
+        conn.commit()
+        conn.execute(
+            "UPDATE channel_settlement_bills SET status = 'confirmed' WHERE id = ?",
             (bill_id,))
-    with pytest.raises(sqlite3.DatabaseError, match='immutable'):
-        conn.execute(
-            "DELETE FROM channel_settlement_bills WHERE id = ?", (bill_id,))
-    conn.rollback()
+        conn.commit()
+        with pytest.raises(sqlite3.DatabaseError, match='immutable'):
+            conn.execute(
+                "UPDATE channel_settlement_bills SET total_amount = 999 WHERE id = ?",
+                (bill_id,))
+        conn.rollback()
+        with pytest.raises(sqlite3.DatabaseError, match='immutable'):
+            conn.execute(
+                "DELETE FROM channel_settlement_bills WHERE id = ?", (bill_id,))
+        conn.rollback()
 
-    # 账单行唯一键 (bill_id, line_no)
-    conn.execute(
-        "INSERT INTO channel_settlement_lines (bill_id, line_no, line_type, "
-        "amount, match_status, tenant_id) VALUES "
-        "(?, 1, 'order_income', 50, 'unmatched', 1)", (bill_id,))
-    conn.commit()
-    with pytest.raises(sqlite3.IntegrityError):
+        # 账单行唯一键 (bill_id, line_no)
         conn.execute(
             "INSERT INTO channel_settlement_lines (bill_id, line_no, line_type, "
             "amount, match_status, tenant_id) VALUES "
             "(?, 1, 'order_income', 50, 'unmatched', 1)", (bill_id,))
-    conn.rollback()
-    conn.close()
+        conn.commit()
+        with pytest.raises(sqlite3.IntegrityError):
+            conn.execute(
+                "INSERT INTO channel_settlement_lines (bill_id, line_no, line_type, "
+                "amount, match_status, tenant_id) VALUES "
+                "(?, 1, 'order_income', 50, 'unmatched', 1)", (bill_id,))
+        conn.rollback()
 
-    assert v592.rollback(str(db_file)) is True
-    conn = sqlite3.connect(str(db_file))
-    names = {row[0] for row in conn.execute(
-        "SELECT name FROM sqlite_master WHERE type='table'").fetchall()}
-    assert not (set(OBJECTS.values()) & names)
-    assert conn.execute('SELECT COUNT(*) FROM permissions').fetchone()[0] == 0
-    conn.close()
+        assert v592.rollback_conn(conn) is True
+        conn.commit()
+        for table in OBJECTS.values():
+            assert not conn.schema_has_table(table), table
+        assert conn.execute('SELECT COUNT(*) FROM permissions').fetchone()[0] == 0
+    finally:
+        conn.close()

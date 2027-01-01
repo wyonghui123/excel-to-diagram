@@ -26,6 +26,13 @@ from meta.services.fulfillment_templates import (
 
 pytestmark = pytest.mark.unit
 
+
+@pytest.fixture(autouse=True)
+def _relax_tenant_guard(monkeypatch):
+    monkeypatch.setenv('TENANT_GUARD_STRICT', '0')
+    monkeypatch.delenv('TENANT_REQUIRE_CONTEXT', raising=False)
+
+
 EXPECTED_SYSTEM_ACTIONS = {
     "shipment.pick", "shipment.ship", "shipment.deliver",
     "work_order.produce", "work_order.dispatch", "work_order.install",
@@ -35,16 +42,25 @@ EXPECTED_SYSTEM_ACTIONS = {
 
 @pytest.fixture()
 def ds(tmp_path):
-    from meta.core.datasource import get_data_source
+    from meta.core import db_backends as _db
     from meta.services.fulfillment_action_registrations import (
         register_fulfillment_actions,
     )
+    from meta.tests.test_db_support import make_ds
 
     register_fulfillment_actions()
-    source = get_data_source("sqlite", database=str(tmp_path / "b4b_templates.db"))
-    with source.transaction():
-        ensure_task_tables(source)
-    yield source
+    source = make_ds(tmp_path, "b4b_templates.db")
+    if _db.resolve_test_backend() == _db.BACKEND_PG:
+        # PG 表 tenant_id 默认值读取事务级 app.tenant_id GUC：
+        # 建表后开启租户事务并贯穿整个用例（内层 transaction 会并入外层）
+        with source.transaction():
+            ensure_task_tables(source)
+        with source.tenant_transaction(1):
+            yield source
+    else:
+        with source.transaction():
+            ensure_task_tables(source)
+        yield source
 
 
 def _node_by_id(spec, node_id):

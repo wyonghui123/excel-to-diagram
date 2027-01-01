@@ -7,15 +7,22 @@ import pytest
 from meta.core import child_task
 
 
+@pytest.fixture(autouse=True)
+def _env(monkeypatch):
+    monkeypatch.setenv('INSTANCE_CODE', 'SZ01')
+    monkeypatch.setenv('TENANT_GUARD_STRICT', '0')
+    monkeypatch.delenv('TENANT_REQUIRE_CONTEXT', raising=False)
+
+
 @pytest.fixture()
 def ds(tmp_path):
-    from meta.core.datasource import get_data_source
     from meta.core.task_async import ensure_async_tables
     from meta.core.task_event_schema import ensure_task_event_tables
     from meta.core.task_idempotency import ensure_idempotency_table
     from meta.core.task_schema import ensure_task_tables
+    from meta.tests.test_db_support import make_ds
 
-    source = get_data_source("sqlite", database=str(tmp_path / "lineage.db"))
+    source = make_ds(tmp_path, "lineage.db")
     with source.transaction():
         ensure_task_tables(source)
         ensure_task_event_tables(source)

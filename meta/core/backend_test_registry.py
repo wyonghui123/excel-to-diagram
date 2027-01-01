@@ -2229,30 +2229,9 @@ SQLITE_ONLY_TESTS: Tuple[Dict[str, str], ...] = (
         'owner': 'test-infra',
     },
     {
-        'test': ('meta/tests/omni/test_omni_policy_metadata_contract.py'
-                 '::test_migration_idempotent_verify_trigger_and_rollback'),
-        'reason': '用例自建 SQLite 文件并调用 v596.migrate/verify(db_path)（SQLite 专有迁移入口）',
-        'removal_phase': 'P2/M3：迁移入口支持当前后端适配器后移除',
-        'owner': 'test-infra',
-    },
-    {
         'test': ('meta/tests/omni/test_omni_rule_type_contract.py'
                  '::test_v594_rebuild_preserves_rows_indexes_triggers'),
         'reason': '用例自建 SQLite 文件并调用 v594.migrate/verify/rollback(db_path)（SQLite 专有迁移入口）',
-        'removal_phase': 'P2/M3：迁移入口支持当前后端适配器后移除',
-        'owner': 'test-infra',
-    },
-    {
-        'test': ('meta/tests/ecommerce/test_ecommerce_channel_metadata_contract.py'
-                 '::test_migration_idempotent_triggers_verify_and_rollback'),
-        'reason': '用例自建 SQLite 文件并调用 v587.migrate/verify/rollback(db_path)（SQLite 专有迁移入口）',
-        'removal_phase': 'P2/M3：迁移入口支持当前后端适配器后移除',
-        'owner': 'test-infra',
-    },
-    {
-        'test': ('meta/tests/ecommerce/test_ecommerce_settlement_metadata_contract.py'
-                 '::test_migration_idempotent_triggers_verify_and_rollback'),
-        'reason': '用例自建 SQLite 文件并调用 v592.migrate/verify/rollback(db_path)（SQLite 专有迁移入口）',
         'removal_phase': 'P2/M3：迁移入口支持当前后端适配器后移除',
         'owner': 'test-infra',
     },
@@ -6006,18 +5985,6 @@ SQLITE_ONLY_TESTS: Tuple[Dict[str, str], ...] = (
         'owner': 'test-infra',
     },
     {
-        'test': 'meta/tests/unit/test_task_kind_group_type_check.py',
-        'reason': '测试内硬编码 get_data_source(sqlite, database=临时文件) 构造数据源，PG 运行时守卫禁止 SQLiteAdapter',
-        'removal_phase': 'P2/M3：适配后移除',
-        'owner': 'test-infra',
-    },
-    {
-        'test': 'meta/tests/unit/test_child_task_lineage.py',
-        'reason': '测试内硬编码 get_data_source(sqlite, database=临时文件) 构造数据源，PG 运行时守卫禁止 SQLiteAdapter',
-        'removal_phase': 'P2/M3：适配后移除',
-        'owner': 'test-infra',
-    },
-    {
         'test': 'meta/tests/service/rebate/test_rebate_settlement_service.py',
         'reason': 'fixture 以 sqlite3.connect(:memory:) + 手写 DDL + MemDataSource 构造内存库',
         'removal_phase': 'P2/M3：适配后移除',
@@ -6391,12 +6358,6 @@ SQLITE_ONLY_TESTS: Tuple[Dict[str, str], ...] = (
         'owner': 'test-infra',
     },
     # ---- P2 第一百一十九批（2026-12-28，待办池复判）：整文件 SQLite 专有夹具（8 条）----
-    {
-        'test': 'meta/tests/service/fulfillment/test_fulfillment_templates.py',
-        'reason': '整文件经 get_data_source("sqlite", database=tmp) 创建 SQLite 适配器验证履约模板发布/幂等（SQLite 专有夹具；PG 终验 E：pg profile 禁止 SQLiteAdapter）',
-        'removal_phase': 'P2/M3：改走 db fixture / make_ds 后移除',
-        'owner': 'test-infra',
-    },
     
     {
         'test': 'meta/tests/tools/test_transaction_ops_check.py',

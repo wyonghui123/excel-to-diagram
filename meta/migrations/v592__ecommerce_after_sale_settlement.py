@@ -455,6 +455,27 @@ def verify(db_path):
         conn.close()
 
 
+def rollback_conn(conn):
+    if not getattr(conn, 'is_pg_shim', False):
+        for trigger in REQUIRED_TRIGGERS:
+            conn.execute('DROP TRIGGER IF EXISTS %s' % trigger)
+    for table in reversed(TABLES):
+        conn.execute('DROP TABLE IF EXISTS %s' % table)
+    if _has_table(conn, PERMISSION_TABLE):
+        for code, _, _ in PERMISSION_SEED:
+            conn.execute('DELETE FROM %s WHERE code=?' % PERMISSION_TABLE,
+                         (code,))
+    if _has_table(conn, ENUM_VALUE_TABLE):
+        for enum_type_id, _, _, _ in NEW_ENUMS:
+            conn.execute('DELETE FROM %s WHERE enum_type_id=?'
+                         % ENUM_VALUE_TABLE, (enum_type_id,))
+    if _has_table(conn, ENUM_TYPE_TABLE):
+        for enum_type_id, _, _, _ in NEW_ENUMS:
+            conn.execute('DELETE FROM %s WHERE id=?' % ENUM_TYPE_TABLE,
+                         (enum_type_id,))
+    return True
+
+
 def rollback(db_path):
     path = Path(db_path)
     if not path.exists():
@@ -463,22 +484,7 @@ def rollback(db_path):
     conn = sqlite3.connect(str(path), timeout=60)
     try:
         conn.execute('BEGIN IMMEDIATE')
-        for trigger in REQUIRED_TRIGGERS:
-            conn.execute('DROP TRIGGER IF EXISTS %s' % trigger)
-        for table in reversed(TABLES):
-            conn.execute('DROP TABLE IF EXISTS %s' % table)
-        if _has_table(conn, PERMISSION_TABLE):
-            for code, _, _ in PERMISSION_SEED:
-                conn.execute('DELETE FROM %s WHERE code=?' % PERMISSION_TABLE,
-                             (code,))
-        if _has_table(conn, ENUM_VALUE_TABLE):
-            for enum_type_id, _, _, _ in NEW_ENUMS:
-                conn.execute('DELETE FROM %s WHERE enum_type_id=?'
-                             % ENUM_VALUE_TABLE, (enum_type_id,))
-        if _has_table(conn, ENUM_TYPE_TABLE):
-            for enum_type_id, _, _, _ in NEW_ENUMS:
-                conn.execute('DELETE FROM %s WHERE id=?' % ENUM_TYPE_TABLE,
-                             (enum_type_id,))
+        rollback_conn(conn)
         conn.commit()
         print('[v592 rollback] 已回滚 3 张表 / 8 组枚举 / 9 权限码')
         return True

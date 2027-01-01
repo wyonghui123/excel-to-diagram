@@ -6,11 +6,17 @@ import pytest
 from meta.core import task_kind_profile as tkp
 
 
+@pytest.fixture(autouse=True)
+def _relax_tenant_guard(monkeypatch):
+    monkeypatch.setenv('TENANT_GUARD_STRICT', '0')
+    monkeypatch.delenv('TENANT_REQUIRE_CONTEXT', raising=False)
+
+
 @pytest.fixture()
 def ds(tmp_path):
-    from meta.core.datasource import get_data_source
+    from meta.tests.test_db_support import make_ds
 
-    source = get_data_source("sqlite", database=str(tmp_path / "prof.db"))
+    source = make_ds(tmp_path, "prof.db")
     with source.transaction():
         source.execute(
             "CREATE TABLE task_kind_profiles ("

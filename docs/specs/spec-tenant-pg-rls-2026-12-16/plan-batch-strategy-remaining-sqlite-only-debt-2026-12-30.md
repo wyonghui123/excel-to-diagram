@@ -442,3 +442,31 @@
   - `meta/tests/test_masterdata_wms_followup.py` 原计划同批回收，PG 首跑暴露**整文件级 SQLite 依赖**：同文件其它 8 个测试用 `sqlite3.connect(':memory:')` 自建库（PG profile 守卫报「被禁止驱动连接调用」），且 `hu_test_doubles.build_db` / `inventory_test_doubles` / `work_execution_fixtures.build_putaway_db` 等共享夹具均为 SQLite 直连；另有 JSON 序列化格式差异断言（`"location_id": 8` 带空格 vs PG 紧凑 `"location_id":8`）；本批转换的 `v613` 用例 PG 下 `verify_conn` 断言失败（未深挖）。已整文件回退（含 v613 `rollback_conn` 抽取），登记恢复；后续需作为「共享夹具先双后端化」的前置专项处理，不能按单条回收
   - **筛选修正**：仅看「单条登记 + 迁移模块已有 conn 入口」不够，还须 `Grep` 整文件是否残留裸 `sqlite3.connect` / `sqlite_master` / `PRAGMA` 及是否依赖 sqlite-only 共享夹具，否则 PG 下文件内其它用例会触发驱动守卫
   - 回退方式（可复用）：`git checkout -- <测试文件> <迁移模块> meta/core/backend_test_registry.py meta/core/backend_manifests/*.json` 后 `pg_debt.py dedupe <余下文件>` + `gen_backend_manifests.py --write`
+
+## 17. 批 191 验收证据（2027-01-01，6 文件 / 6 条，加大批量首试）
+
+- 登记口径：`pg_debt.py stats` → `SQLITE_ONLY_TESTS total: 681 / files: 231 / whole_file_entries: 102`（较批 190 的 687 / 237 / 105，回收 6 条、6 文件、3 个整文件登记）
+- 候选筛选升级（脚本化，落 `.tmp`）：按「整文件残留 SQLite 痕迹」扫描剩余登记文件，筛出三类低残留候选：
+  - (a) 迁移契约类：整文件只剩 `migrate(str)/verify(str)/rollback(str)` 文件入口 + 少量 `sqlite_master`/触发器断言（迁移模块已有 conn 入口，只需补 `rollback_conn`）
+  - (b) 纯 `get_data_source("sqlite", database=...)` 夹具（机械换 `make_ds(tmp_path, name)`）
+  - (c) 裸 `sqlite3.connect(':memory:')` / `MemDataSource` / `schema_subset.create_tables` 类（整文件改造，高成本，本批跳过）
+- 覆盖文件（6 测试文件 + 3 迁移模块）：
+  1. `meta/migrations/v587__ecommerce_channel_metadata.py`：抽 `rollback_conn(conn)`（PG 跳过 DROP TRIGGER）
+  2. `meta/migrations/v592__ecommerce_after_sale_settlement.py`：抽 `rollback_conn(conn)`（PG 跳过 DROP TRIGGER）
+  3. `meta/migrations/v586__omni_policy_metadata.py`：抽 `rollback_conn(conn)`（PG 跳过 DROP TRIGGER）
+  4. `meta/tests/ecommerce/test_ecommerce_channel_metadata_contract.py`（1 条；`new_compat_conn` 全流程、`schema_has_table`、触发器/唯一索引失败后逐次 `conn.rollback()`）
+  5. `meta/tests/ecommerce/test_ecommerce_settlement_metadata_contract.py`（1 条；同上）
+  6. `meta/tests/omni/test_omni_policy_metadata_contract.py`（1 条；`INSERT OR IGNORE` → PG/SQLite 通用 `ON CONFLICT DO NOTHING`；失败后逐次 rollback）
+  7. `meta/tests/unit/test_task_kind_group_type_check.py`（8 条；`get_data_source("sqlite")` → `make_ds` + `_relax_tenant_guard`）
+  8. `meta/tests/unit/test_child_task_lineage.py`（6 条；`make_ds` + autouse `INSTANCE_CODE=SZ01`，uid 生成依赖该环境变量）
+  9. `meta/tests/service/fulfillment/test_fulfillment_templates.py`（8 条；`make_ds` + 建表后 `ds.tenant_transaction(1)` 贯穿用例——PG 表 `tenant_id` 默认值取事务级 GUC `app.tenant_id`，建表阶段若已 commit 则 GUC 失效，必须建表完成后再开租户事务）
+- 双后端验证（6 文件合并 33 个测试）：
+  - SQLite：32 passed / 1 failed（`test_generated_ddl_matches_migration_and_snapshot`）
+  - PG：32 passed / 1 failed（同一用例，同为 `channel_after_sales` 迁移 DDL 与 YAML 新列 `linked_case_id/linked_return_order_id` 漂移；静态对比证实与本次改动无关，SQLite/PG 双后端同因失败，属分支既有问题，不在本批范围）
+  - 本批回收的 6 条迁移/夹具用例双后端全绿
+- lint：`--changed HEAD --fail-on medium --sqlite-patterns` → `high=0 medium=0 low=14`（low 均为测试侧内联 DDL 提示，守卫不拦）
+- 新踩坑（PG 数据源类测试）：
+  - `_relax_tenant_guard` 在真 PG 数据源（`make_ds` 返回 `PostgreSQLAdapter`）下仍会撞 `tenant_id DEFAULT (current_setting('app.tenant_id')::int)`，报 `unrecognized configuration parameter "app.tenant_id"`；必须 `with ds.tenant_transaction(1):` 包住实际写操作（或贯穿用例），且在建表（会 commit 结束事务）之后再进入
+  - 裸 `sqlite3.connect(':memory:')` 测试在 PG profile 被驱动守卫拦截（连 sqlite 内存库都禁止），与整文件是否登记无关，同文件残留即整文件不可在 PG 下跑，筛选时必须先扫整文件
+  - `INSERT OR IGNORE` 不可移植；改 `INSERT INTO ... ON CONFLICT DO NOTHING`（SQLite ≥3.24 与 PG 均支持）
+  - 触发器类断言：PG 事务一旦语句失败即 aborted，连续两个 `pytest.raises` 之间必须 `conn.rollback()`，且前置 INSERT 需先 `conn.commit()` 才能不被 rollback 冲掉

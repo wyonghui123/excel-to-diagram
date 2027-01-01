@@ -10981,18 +10981,6 @@
       "removal_phase": "P2/M3：改走 db fixture / make_ds 后移除"
     },
     {
-      "test": "meta/tests/ecommerce/test_ecommerce_channel_metadata_contract.py::test_migration_idempotent_triggers_verify_and_rollback",
-      "reason": "用例自建 SQLite 文件并调用 v587.migrate/verify/rollback(db_path)（SQLite 专有迁移入口）",
-      "owner": "test-infra",
-      "removal_phase": "P2/M3：迁移入口支持当前后端适配器后移除"
-    },
-    {
-      "test": "meta/tests/ecommerce/test_ecommerce_settlement_metadata_contract.py::test_migration_idempotent_triggers_verify_and_rollback",
-      "reason": "用例自建 SQLite 文件并调用 v592.migrate/verify/rollback(db_path)（SQLite 专有迁移入口）",
-      "owner": "test-infra",
-      "removal_phase": "P2/M3：迁移入口支持当前后端适配器后移除"
-    },
-    {
       "test": "meta/tests/integration/test_migration_v295_fulfillment_closed.py::test_rebuild_is_idempotent",
       "reason": "用例夹具自建 sqlite3 连接/SQLiteAdapter（teardown 阶段，测试写法 SQLite 专有），PG 模式守卫拒绝",
       "owner": "test-infra",
@@ -11039,12 +11027,6 @@
       "reason": "严格模式预检前无交易 id，审计记录 object_id 为空串；PG audit_logs.object_id 为 INTEGER NOT NULL 无法落库（保留 SQLite-only，其余 5 条已迁移）",
       "owner": "test-infra",
       "removal_phase": "P2/M3：审计 object_id 语义在 PG 落库补齐后移除"
-    },
-    {
-      "test": "meta/tests/omni/test_omni_policy_metadata_contract.py::test_migration_idempotent_verify_trigger_and_rollback",
-      "reason": "用例自建 SQLite 文件并调用 v596.migrate/verify(db_path)（SQLite 专有迁移入口）",
-      "owner": "test-infra",
-      "removal_phase": "P2/M3：迁移入口支持当前后端适配器后移除"
     },
     {
       "test": "meta/tests/omni/test_omni_rule_engine.py::test_v588_seed_idempotent_verify_rollback_and_rules_valid",
@@ -12279,12 +12261,6 @@
     {
       "test": "meta/tests/service/fulfillment/test_fulfillment_orchestration_wiring.py::test_v543_migration_aligns_anchor_column_type",
       "reason": "用例夹具自建 sqlite3 连接/SQLiteAdapter（setup/teardown 阶段，测试写法 SQLite 专有），PG 模式守卫拒绝",
-      "owner": "test-infra",
-      "removal_phase": "P2/M3：改走 db fixture / make_ds 后移除"
-    },
-    {
-      "test": "meta/tests/service/fulfillment/test_fulfillment_templates.py",
-      "reason": "整文件经 get_data_source(\"sqlite\", database=tmp) 创建 SQLite 适配器验证履约模板发布/幂等（SQLite 专有夹具；PG 终验 E：pg profile 禁止 SQLiteAdapter）",
       "owner": "test-infra",
       "removal_phase": "P2/M3：改走 db fixture / make_ds 后移除"
     },
@@ -14701,12 +14677,6 @@
       "removal_phase": "P2/M3：改走 db fixture / make_ds 后移除"
     },
     {
-      "test": "meta/tests/unit/test_child_task_lineage.py",
-      "reason": "测试内硬编码 get_data_source(sqlite, database=临时文件) 构造数据源，PG 运行时守卫禁止 SQLiteAdapter",
-      "owner": "test-infra",
-      "removal_phase": "P2/M3：适配后移除"
-    },
-    {
       "test": "meta/tests/unit/test_document_primitives.py::test_seal_provider_defaults_to_none",
       "reason": "get_seal_provider(None) 触发 ControlParameterResolver 懒取 SQLite 平台库（get_data_source('sqlite')）",
       "owner": "test-infra",
@@ -14777,12 +14747,6 @@
       "reason": "整文件以 sqlite3.connect 临时库验证 seed_generator 生成迁移/幂等/更新模式（SQLite 专有夹具；PG 终验 7E：禁止驱动直连）",
       "owner": "test-infra",
       "removal_phase": "P2/M3：改走 db fixture / make_ds 后移除"
-    },
-    {
-      "test": "meta/tests/unit/test_task_kind_group_type_check.py",
-      "reason": "测试内硬编码 get_data_source(sqlite, database=临时文件) 构造数据源，PG 运行时守卫禁止 SQLiteAdapter",
-      "owner": "test-infra",
-      "removal_phase": "P2/M3：适配后移除"
     }
   ],
   "excluded_scaffolds": [

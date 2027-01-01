@@ -13,6 +13,7 @@ from meta.core.guard_registry import GUARDS
 from meta.core.schema_generator import SchemaGenerator
 from meta.core.yaml_loader import get_yaml_schema_dir, register_from_directory
 from meta.migrations import v587__ecommerce_channel_metadata as v587
+from meta.tests.test_db_support import new_compat_conn
 
 pytestmark = pytest.mark.unit
 
@@ -137,57 +138,54 @@ CREATE TABLE permissions (
 
 
 def test_migration_idempotent_triggers_verify_and_rollback(tmp_path):
-    db_file = tmp_path / 'ecom_v587.db'
-    conn = sqlite3.connect(str(db_file))
-    conn.executescript(BASE_DDL)
-    conn.commit()
-    conn.close()
-    assert v587.migrate(str(db_file)) is True
-    assert v587.verify(str(db_file)) is True
-    conn = sqlite3.connect(str(db_file))
-    conn.execute('BEGIN IMMEDIATE')
-    v587.migrate_conn(conn)
-    conn.commit()
-    assert v587.verify_conn(conn) is True
-    assert conn.execute('SELECT COUNT(*) FROM permissions').fetchone()[0] == 20
-    enum_values = conn.execute(
-        'SELECT COUNT(*) FROM enum_values').fetchone()[0]
-    assert enum_values == len(sum((item[3] for item in v587.NEW_ENUMS), ()))
+    conn = new_compat_conn('ecom_v587.db', tmp_path=tmp_path)
+    try:
+        conn.executescript(BASE_DDL)
+        conn.commit()
+        assert v587.migrate_conn(conn) is True
+        conn.commit()
+        assert v587.verify_conn(conn) is True
+        assert v587.migrate_conn(conn) is True  # 幂等重跑
+        conn.commit()
+        assert v587.verify_conn(conn) is True
+        assert conn.execute('SELECT COUNT(*) FROM permissions').fetchone()[0] == 20
+        enum_values = conn.execute(
+            'SELECT COUNT(*) FROM enum_values').fetchone()[0]
+        assert enum_values == len(sum((item[3] for item in v587.NEW_ENUMS), ()))
 
-    # raw 版本行：插入成功；改核心证据列/删除被拒；parse_status 可流转
-    conn.execute(
-        "INSERT INTO channel_order_raws (shop_id, raw_type, external_order_no, "
-        "raw_payload, raw_payload_hash, raw_payload_version, parse_status, "
-        "fetched_at, tenant_id) VALUES (1, 'order', 'O-1', '{}', 'h1', 1, "
-        "'received', '2026-12-15 10:00:00', 1)")
-    conn.commit()
-    with pytest.raises(sqlite3.DatabaseError, match='immutable'):
-        conn.execute("UPDATE channel_order_raws SET raw_payload = '{\"x\":1}'")
-    with pytest.raises(sqlite3.DatabaseError, match='append-only'):
-        conn.execute('DELETE FROM channel_order_raws')
-    conn.rollback()
-    conn.execute("UPDATE channel_order_raws SET parse_status = 'superseded'")
-    conn.commit()
-    # event payload 只读；状态字段可更新
-    conn.execute(
-        "INSERT INTO channel_inbound_events (shop_id, event_type, "
-        "external_event_id, payload_hash, payload, status, received_at, "
-        "tenant_id) VALUES (1, 'order_push', 'E-1', 'h', '{}', 'received', "
-        "'2026-12-15 10:00:00', 1)")
-    conn.commit()
-    with pytest.raises(sqlite3.DatabaseError, match='immutable'):
-        conn.execute("UPDATE channel_inbound_events SET payload = '{\"y\":2}'")
-    conn.rollback()
-    conn.execute("UPDATE channel_inbound_events SET status = 'processed', "
-                 "processed_at = '2026-12-15 10:01:00'")
-    conn.commit()
-    conn.close()
+        # raw 版本行：插入成功；改核心证据列/删除被拒；parse_status 可流转
+        conn.execute(
+            "INSERT INTO channel_order_raws (shop_id, raw_type, external_order_no, "
+            "raw_payload, raw_payload_hash, raw_payload_version, parse_status, "
+            "fetched_at, tenant_id) VALUES (1, 'order', 'O-1', '{}', 'h1', 1, "
+            "'received', '2026-12-15 10:00:00', 1)")
+        conn.commit()
+        with pytest.raises(sqlite3.DatabaseError, match='immutable'):
+            conn.execute("UPDATE channel_order_raws SET raw_payload = '{\"x\":1}'")
+        conn.rollback()
+        with pytest.raises(sqlite3.DatabaseError, match='append-only'):
+            conn.execute('DELETE FROM channel_order_raws')
+        conn.rollback()
+        conn.execute("UPDATE channel_order_raws SET parse_status = 'superseded'")
+        conn.commit()
+        # event payload 只读；状态字段可更新
+        conn.execute(
+            "INSERT INTO channel_inbound_events (shop_id, event_type, "
+            "external_event_id, payload_hash, payload, status, received_at, "
+            "tenant_id) VALUES (1, 'order_push', 'E-1', 'h', '{}', 'received', "
+            "'2026-12-15 10:00:00', 1)")
+        conn.commit()
+        with pytest.raises(sqlite3.DatabaseError, match='immutable'):
+            conn.execute("UPDATE channel_inbound_events SET payload = '{\"y\":2}'")
+        conn.rollback()
+        conn.execute("UPDATE channel_inbound_events SET status = 'processed', "
+                     "processed_at = '2026-12-15 10:01:00'")
+        conn.commit()
 
-    assert v587.rollback(str(db_file)) is True
-    conn = sqlite3.connect(str(db_file))
-    for table in v587.TABLES:
-        assert not conn.execute(
-            "SELECT 1 FROM sqlite_master WHERE type='table' AND name=?",
-            (table,)).fetchone()
-    conn.close()
-    assert v587.verify(str(db_file)) is False
+        assert v587.rollback_conn(conn) is True
+        conn.commit()
+        for table in v587.TABLES:
+            assert not conn.schema_has_table(table), table
+        assert v587.verify_conn(conn) is False
+    finally:
+        conn.close()
