@@ -293,6 +293,23 @@ def verify(db_path):
         conn.close()
 
 
+def rollback_conn(conn):
+    if _has_table(conn, 'task_kind_profiles'):
+        for row in TASK_KIND_SEED:
+            conn.execute(
+                'DELETE FROM task_kind_profiles WHERE tenant_id = ? '
+                'AND kind = ?', (TENANT_ID, row[0]))
+    if _has_table(conn, 'order_processing_rules'):
+        for row in DEFAULT_RULES + B2B_RULES:
+            conn.execute(
+                'DELETE FROM order_processing_rules WHERE tenant_id = ? '
+                'AND rule_key = ?', (TENANT_ID, row[0]))
+    if _has_table(conn, 'menus'):
+        conn.execute('DELETE FROM menus WHERE menu_code = ?',
+                     (MENU_SEED['menu_code'],))
+    return True
+
+
 def rollback(db_path):
     path = Path(db_path)
     if not path.exists():
@@ -300,19 +317,7 @@ def rollback(db_path):
     conn = sqlite3.connect(str(path), timeout=60)
     try:
         conn.execute('BEGIN IMMEDIATE')
-        if _has_table(conn, 'task_kind_profiles'):
-            for row in TASK_KIND_SEED:
-                conn.execute(
-                    'DELETE FROM task_kind_profiles WHERE tenant_id = ? '
-                    'AND kind = ?', (TENANT_ID, row[0]))
-        if _has_table(conn, 'order_processing_rules'):
-            for row in DEFAULT_RULES + B2B_RULES:
-                conn.execute(
-                    'DELETE FROM order_processing_rules WHERE tenant_id = ? '
-                    'AND rule_key = ?', (TENANT_ID, row[0]))
-        if _has_table(conn, 'menus'):
-            conn.execute('DELETE FROM menus WHERE menu_code = ?',
-                         (MENU_SEED['menu_code'],))
+        rollback_conn(conn)
         conn.commit()
         print('[v588 rollback] 已回滚种子（task_kind/默认规则/菜单）')
         return True

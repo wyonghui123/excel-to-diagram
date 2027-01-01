@@ -8,7 +8,6 @@
   · rollback 只回收本迁移注册的字典。
 """
 import pathlib
-import sqlite3
 
 import pytest
 import yaml
@@ -18,6 +17,7 @@ pytestmark = pytest.mark.unit
 # ALLOW_RAW_SQL: 枚举表结构夹具需直接建最小 enum_types/enum_values，
 # 业务 Factory 未覆盖字典表，且不得读写共享 architecture.db。
 from meta.migrations import v475__hcm_core_enums as v475
+from meta.tests import test_db_support as _tds
 
 SCHEMA_DIR = pathlib.Path(__file__).resolve().parents[3] / 'schemas'
 
@@ -65,43 +65,29 @@ def _field_by_id(schema, field_id):
     return None
 
 
-def _build_enum_db(tmp_path):
+def _build_enum_db(conn):
     """最小 enum_types / enum_values 表（列与 architecture.db 对齐）。"""
-    db = tmp_path / 'meta.db'
-    conn = sqlite3.connect(str(db))
-    try:
-        conn.execute(
-            'CREATE TABLE enum_types ('
-            'created_by VARCHAR(200), updated_by VARCHAR(200), '
-            'id VARCHAR(200) PRIMARY KEY, name VARCHAR(200) NOT NULL, '
-            'category VARCHAR(200) NOT NULL, mutability VARCHAR(200) NOT NULL, '
-            'dimension_schema TEXT, description TEXT, created_at DATETIME, '
-            'updated_at DATETIME, dimension_count INTEGER, value_count INTEGER)')
-        conn.execute(
-            'CREATE TABLE enum_values ('
-            'created_by VARCHAR(200), updated_by VARCHAR(200), '
-            'id INTEGER PRIMARY KEY AUTOINCREMENT, '
-            'enum_type_id VARCHAR(200) NOT NULL, code VARCHAR(200) NOT NULL, '
-            'name VARCHAR(200) NOT NULL, name_en VARCHAR(200), dimensions TEXT, '
-            'sort_order INTEGER DEFAULT 0, is_active INTEGER DEFAULT 1, '
-            'is_system INTEGER DEFAULT 0, parent_code VARCHAR(200), '
-            'metadata TEXT, created_at DATETIME, updated_at DATETIME, '
-            'enum_type_name VARCHAR(200))')
-        conn.execute(
-            "INSERT INTO enum_types (id, name, category, mutability) "
-            "VALUES ('legacy_type', '存量字典', 'business', 'extensible')")
-        conn.commit()
-    finally:
-        conn.close()
-    return db
-
-
-def _fetch(db, sql, params=()):
-    conn = sqlite3.connect(str(db))
-    try:
-        return conn.execute(sql, params).fetchall()
-    finally:
-        conn.close()
+    conn.execute(
+        'CREATE TABLE enum_types ('
+        'created_by VARCHAR(200), updated_by VARCHAR(200), '
+        'id VARCHAR(200) PRIMARY KEY, name VARCHAR(200) NOT NULL, '
+        'category VARCHAR(200) NOT NULL, mutability VARCHAR(200) NOT NULL, '
+        'dimension_schema TEXT, description TEXT, created_at DATETIME, '
+        'updated_at DATETIME, dimension_count INTEGER, value_count INTEGER)')
+    conn.execute(
+        'CREATE TABLE enum_values ('
+        'created_by VARCHAR(200), updated_by VARCHAR(200), '
+        'id INTEGER PRIMARY KEY, '
+        'enum_type_id VARCHAR(200) NOT NULL, code VARCHAR(200) NOT NULL, '
+        'name VARCHAR(200) NOT NULL, name_en VARCHAR(200), dimensions TEXT, '
+        'sort_order INTEGER DEFAULT 0, is_active INTEGER DEFAULT 1, '
+        'is_system INTEGER DEFAULT 0, parent_code VARCHAR(200), '
+        'metadata TEXT, created_at DATETIME, updated_at DATETIME, '
+        'enum_type_name VARCHAR(200))')
+    conn.execute(
+        "INSERT INTO enum_types (id, name, category, mutability) "
+        "VALUES ('legacy_type', '存量字典', 'business', 'extensible')")
+    conn.commit()
 
 
 def test_yaml_enum_fields_declare_value_help():
@@ -131,31 +117,44 @@ def test_yaml_values_match_registered_enums():
 
 
 def test_migrate_seeds_idempotently(tmp_path):
-    db = _build_enum_db(tmp_path)
-    assert v475.migrate(db) is True
-    assert v475.migrate(db) is True  # 幂等：第二次不重复插入
-    for enum_type_id, _, values in v475.ENUMS:
-        rows = _fetch(
-            db, 'SELECT code FROM enum_values WHERE enum_type_id=? ORDER BY sort_order',
-            (enum_type_id,))
-        assert [row[0] for row in rows] == [code for code, _, _ in values]
-    assert v475.verify(db) is True
+    conn = _tds.new_compat_conn('meta.db', tmp_path=tmp_path)
+    try:
+        _build_enum_db(conn)
+        assert v475.migrate_conn(conn) is True
+        conn.commit()
+        assert v475.migrate_conn(conn) is True  # 幂等：第二次不重复插入
+        conn.commit()
+        for enum_type_id, _, values in v475.ENUMS:
+            rows = conn.execute(
+                'SELECT code FROM enum_values WHERE enum_type_id=? ORDER BY sort_order',
+                (enum_type_id,)).fetchall()
+            assert [row[0] for row in rows] == [code for code, _, _ in values]
+        assert v475.verify_conn(conn) is True
+    finally:
+        conn.close()
 
 
 def test_rollback_removes_only_own_enums(tmp_path):
-    db = _build_enum_db(tmp_path)
-    assert v475.migrate(db) is True
-    assert v475.rollback(db) is True
-    assert _fetch(db, 'SELECT COUNT(*) FROM enum_types WHERE id=?',
-                  ('legacy_type',))[0][0] == 1
-    for enum_type_id in v475.ENUM_TYPE_IDS:
-        assert _fetch(db, 'SELECT COUNT(*) FROM enum_types WHERE id=?',
-                      (enum_type_id,))[0][0] == 0
-        assert _fetch(db, 'SELECT COUNT(*) FROM enum_values WHERE enum_type_id=?',
-                      (enum_type_id,))[0][0] == 0
-    assert v475.verify(db) is False
-    assert v475.migrate(db) is True
-    assert v475.verify(db) is True
+    conn = _tds.new_compat_conn('meta.db', tmp_path=tmp_path)
+    try:
+        _build_enum_db(conn)
+        assert v475.migrate_conn(conn) is True
+        conn.commit()
+        assert v475.rollback_conn(conn) is True
+        conn.commit()
+        assert conn.execute('SELECT COUNT(*) FROM enum_types WHERE id=?',
+                            ('legacy_type',)).fetchone()[0] == 1
+        for enum_type_id in v475.ENUM_TYPE_IDS:
+            assert conn.execute('SELECT COUNT(*) FROM enum_types WHERE id=?',
+                                (enum_type_id,)).fetchone()[0] == 0
+            assert conn.execute('SELECT COUNT(*) FROM enum_values WHERE enum_type_id=?',
+                                (enum_type_id,)).fetchone()[0] == 0
+        assert v475.verify_conn(conn) is False
+        assert v475.migrate_conn(conn) is True
+        conn.commit()
+        assert v475.verify_conn(conn) is True
+    finally:
+        conn.close()
 
 
 # --- P2 PG 兼容（批 62）: 会话级种子克隆 PG 数据源 + 默认租户上下文 ---

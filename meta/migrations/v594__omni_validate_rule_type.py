@@ -18,7 +18,6 @@ from meta.migrations._migration_schema import (
     has_table as _ms_has_table,
     index_names as _ms_index_names,
     index_sqls as _ms_index_sqls,
-    object_names as _ms_object_names,
     sqlite_table_sql_file as _ms_table_sql_file,
     table_columns as _ms_table_columns,
     table_sql as _ms_table_sql,
@@ -262,9 +261,8 @@ def verify_conn(conn):
             if name not in existing:
                 problems.append('%s 缺索引: %s' % (table, name))
     if _has_table(conn, 'rule_hit_logs'):
-        triggers = set(_ms_object_names(conn, 'trigger', 'rule_hit_logs'))
         for name in TRIGGER_NAMES:
-            if name not in triggers:
+            if not _ms_trigger_exists(conn, name):
                 problems.append('rule_hit_logs 缺触发器: %s' % name)
     if _has_table(conn, 'enum_values'):
         rows = conn.execute(
@@ -297,6 +295,16 @@ def verify(db_path):
         conn.close()
 
 
+def rollback_conn(conn):
+    """向前兼容回滚：仅撤销 enum_values 新值，已扩展的 CHECK 保留（防丢数据）。"""
+    if _has_table(conn, 'enum_values'):
+        for code, _, _ in NEW_ENUM_VALUES:
+            conn.execute(
+                'DELETE FROM enum_values WHERE enum_type_id=? AND code=?',
+                (ENUM_TYPE_ID, code))
+    return True
+
+
 def rollback(db_path):
     """向前兼容回滚：仅撤销 enum_values 新值，已扩展的 CHECK 保留（防丢数据）。"""
     path = Path(db_path)
@@ -305,11 +313,7 @@ def rollback(db_path):
     conn = sqlite3.connect(str(path), timeout=60)
     try:
         conn.execute('BEGIN IMMEDIATE')
-        if _has_table(conn, 'enum_values'):
-            for code, _, _ in NEW_ENUM_VALUES:
-                conn.execute(
-                    'DELETE FROM enum_values WHERE enum_type_id=? AND code=?',
-                    (ENUM_TYPE_ID, code))
+        rollback_conn(conn)
         conn.commit()
         print('[v594 rollback] 已撤销 enum_values 新值（CHECK 扩展保留）')
         return True

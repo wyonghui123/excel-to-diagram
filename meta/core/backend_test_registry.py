@@ -2125,41 +2125,6 @@ SQLITE_ONLY_TESTS: Tuple[Dict[str, str], ...] = (
         'owner': 'test-infra',
     },
     {
-        'test': ('meta/tests/service/hu/test_hu_links_posting_all.py'
-                 '::test_migration_migrate_verify_backfill_and_rollback'),
-        'reason': '用例自建 SQLite 文件并调用 v216.migrate/verify(db_path)（SQLite 专有迁移入口）',
-        'removal_phase': 'P2/M3：迁移入口支持当前后端适配器后移除',
-        'owner': 'test-infra',
-    },
-    {
-        'test': ('meta/tests/service/doc_flow/test_doc_flow_edges_all.py'
-                 '::test_v215_migration_registers_six_rules_and_is_idempotent'),
-        'reason': '用例自建 SQLite 文件并调用 v215.migrate(db_path)（SQLite 专有迁移入口）',
-        'removal_phase': 'P2/M3：迁移入口支持当前后端适配器后移除',
-        'owner': 'test-infra',
-    },
-    {
-        'test': ('meta/tests/service/doc_flow/test_doc_flow_edges_all.py'
-                 '::test_attach_edge_writes_once_and_degrades_without_rule'),
-        'reason': '用例直接 sqlite3.connect(\':memory:\') 建规则表（SQLite 专有测试写法）',
-        'removal_phase': 'P2/M3：改走 make_ds/db fixture 后移除',
-        'owner': 'test-infra',
-    },
-    {
-        'test': ('meta/tests/service/doc_flow/test_doc_flow_edges_all.py'
-                 '::test_migration_upserts_two_transfer_rules'),
-        'reason': '用例自建 SQLite 文件并调用 v231.migrate(db_path)（SQLite 专有迁移入口）',
-        'removal_phase': 'P2/M3：迁移入口支持当前后端适配器后移除',
-        'owner': 'test-infra',
-    },
-    {
-        'test': ('meta/tests/service/location/test_location_resolver.py'
-                 '::test_scene_kind_seeds_cover_five'),
-        'reason': '用例调用 build_profile_db_file + v425.migrate/verify(db_path)（SQLite 专有文件迁移入口）',
-        'removal_phase': 'P2/M3：迁移入口支持当前后端适配器后移除',
-        'owner': 'test-infra',
-    },
-    {
         'test': ('meta/tests/service/f1/test_f1_party_view_facets.py'
                  '::TestSamplingRealSchema::test_schema_objects_created'),
         'reason': 'fixture facets_env 走 get_data_source + _snapshot_db 直连 SQLite 文件（PG profile 禁止回退）',
@@ -2201,23 +2166,9 @@ SQLITE_ONLY_TESTS: Tuple[Dict[str, str], ...] = (
         'owner': 'test-infra',
     },
     {
-        'test': ('meta/tests/service/labor/test_labor_costing_p1b.py'
-                 '::test_migration_v521_adds_columns_and_rebuilds_view'),
-        'reason': '用例自建 SQLite 文件并调用 v521.migrate/verify(db_path)（SQLite 专有迁移入口）',
-        'removal_phase': 'P2/M3：迁移入口支持当前后端适配器后移除',
-        'owner': 'test-infra',
-    },
-    {
         'test': ('meta/tests/service/work_order/test_work_order_coverage_p1c.py'
                  '::test_migration_v522_adds_columns_backfills_and_verifies'),
         'reason': '用例自建 SQLite 文件并调用 v522.migrate/verify(db_path)（SQLite 专有迁移入口）',
-        'removal_phase': 'P2/M3：迁移入口支持当前后端适配器后移除',
-        'owner': 'test-infra',
-    },
-    {
-        'test': ('meta/tests/omni/test_omni_rule_engine.py'
-                 '::test_v588_seed_idempotent_verify_rollback_and_rules_valid'),
-        'reason': '用例自建 SQLite 文件并调用 v588.migrate/verify(db_path)（SQLite 专有迁移入口）',
         'removal_phase': 'P2/M3：迁移入口支持当前后端适配器后移除',
         'owner': 'test-infra',
     },
@@ -2226,20 +2177,6 @@ SQLITE_ONLY_TESTS: Tuple[Dict[str, str], ...] = (
                  '::test_v231_installs_table_and_partial_indexes'),
         'reason': '用例直查 sqlite_master 校验 holds 表与部分索引 DDL（SQLite 专有 schema 查询）',
         'removal_phase': 'P2/M3：改走 _migration_schema 后端无关探测后移除',
-        'owner': 'test-infra',
-    },
-    {
-        'test': ('meta/tests/omni/test_omni_rule_type_contract.py'
-                 '::test_v594_rebuild_preserves_rows_indexes_triggers'),
-        'reason': '用例自建 SQLite 文件并调用 v594.migrate/verify/rollback(db_path)（SQLite 专有迁移入口）',
-        'removal_phase': 'P2/M3：迁移入口支持当前后端适配器后移除',
-        'owner': 'test-infra',
-    },
-    {
-        'test': ('meta/tests/service/approval/test_approval_condition_mode.py'
-                 '::test_v608_migration_adds_default_all_and_rolls_back'),
-        'reason': '用例自建 SQLite 文件并调用 v608.migrate/verify/rollback(db_path)（SQLite 专有迁移入口）',
-        'removal_phase': 'P2/M3：迁移入口支持当前后端适配器后移除',
         'owner': 'test-infra',
     },
     {
@@ -2255,34 +2192,6 @@ SQLITE_ONLY_TESTS: Tuple[Dict[str, str], ...] = (
                  '::test_structured_logger_log_business'),
         'reason': '用例触发生产 audit_hash.py 直连 meta/architecture.db（sqlite3），PG profile 禁止驱动守卫拦截',
         'removal_phase': 'P2/M3：audit_hash 改走当前后端数据源后移除',
-        'owner': 'test-infra',
-    },
-    {
-        'test': ('meta/tests/service/pricing/test_pricing_condition_guards.py'
-                 '::TestRateTypeLimitsMigration::test_migrate_is_idempotent_and_verifiable'),
-        'reason': 'v303 迁移用例自建 SQLite 文件并调用 sqlite3.connect / PRAGMA（测试写法 SQLite 专有）',
-        'removal_phase': 'P2/M3：迁移用例改走后端无关适配器或拆入 sqlite-only 套件后移除',
-        'owner': 'test-infra',
-    },
-    {
-        'test': ('meta/tests/service/quality/test_quality_case_action_sync.py'
-                 '::test_v642_repairs_drift_and_is_idempotent'),
-        'reason': 'v642 迁移用例以 sqlite3.connect 建临时 .db 文件验证（测试写法 SQLite 专有）',
-        'removal_phase': 'P2/M3：迁移用例改走后端无关适配器或拆入 sqlite-only 套件后移除',
-        'owner': 'test-infra',
-    },
-    {
-        'test': ('meta/tests/service/hcm/test_hcm_core_enums.py'
-                 '::test_migrate_seeds_idempotently'),
-        'reason': 'v475 枚举迁移用例以 sqlite3.connect 建临时 .db 文件验证（测试写法 SQLite 专有）',
-        'removal_phase': 'P2/M3：迁移用例改走后端无关适配器或拆入 sqlite-only 套件后移除',
-        'owner': 'test-infra',
-    },
-    {
-        'test': ('meta/tests/service/hcm/test_hcm_core_enums.py'
-                 '::test_rollback_removes_only_own_enums'),
-        'reason': 'v475 枚举迁移回滚用例以 sqlite3.connect 建临时 .db 文件验证（测试写法 SQLite 专有）',
-        'removal_phase': 'P2/M3：迁移用例改走后端无关适配器或拆入 sqlite-only 套件后移除',
         'owner': 'test-infra',
     },
     # P2 第六十三批 sqlite-only 用例级登记（37）
@@ -2528,13 +2437,6 @@ SQLITE_ONLY_TESTS: Tuple[Dict[str, str], ...] = (
     {
         'test': ('meta/tests/service/interceptor/test_interceptor_phase2_hook.py'
                  '::TestInterceptorFeatureFlagHook::test_admin_skips_hook'),
-        'reason': '用例自建 SQLite 文件/连接（sqlite3 直连或 SQLiteAdapter）验证迁移/夹具，PG profile 驱动守卫拦截；SQLite 下正常执行',
-        'removal_phase': 'P2/M3：用例夹具改走后端无关数据源或拆入 sqlite-only 套件后移除',
-        'owner': 'test-infra',
-    },
-    {
-        'test': ('meta/tests/service/serial/test_serial_write_ssot.py'
-                 '::test_v419_migration_dedups_and_rolls_back'),
         'reason': '用例自建 SQLite 文件/连接（sqlite3 直连或 SQLiteAdapter）验证迁移/夹具，PG profile 驱动守卫拦截；SQLite 下正常执行',
         'removal_phase': 'P2/M3：用例夹具改走后端无关数据源或拆入 sqlite-only 套件后移除',
         'owner': 'test-infra',
@@ -5674,13 +5576,6 @@ SQLITE_ONLY_TESTS: Tuple[Dict[str, str], ...] = (
         'owner': 'test-infra',
     },
     {
-        'test': ('meta/tests/service/customer_credit/test_metadata_contract.py'
-                 '::test_migration_seeds_align_and_rollback'),
-        'reason': '用例调用 v617.migrate/rollback(Path) 及 sqlite3 直连校验迁移库文件（迁移脚本 SQLite 路径专有）',
-        'removal_phase': 'P2/M3：v617 迁移脚本改走 provider 后移除',
-        'owner': 'test-infra',
-    },
-    {
         'test': ('meta/tests/declaration/test_item_location_alignment.py'
                  '::test_audit_executor_is_readonly_parameterized_and_rejects_non_select'),
         'reason': '用例自建 sqlite3 文件驱动 ilc.execute_audit/_query 验证只读语义（PG 模式禁止 sqlite3 连接）',
@@ -5691,12 +5586,6 @@ SQLITE_ONLY_TESTS: Tuple[Dict[str, str], ...] = (
         'test': 'meta/tests/service/tenant/test_tenant_isolation_matrix.py::test_external_identity_business_key_unique_per_tenant',
         'reason': '用例断言 sqlite3.IntegrityError 异常语义（PG 抛 psycopg2.errors.UniqueViolation，测试写法 SQLite 专有）',
         'removal_phase': 'P2/M3：异常断言改为后端无关约定后移除',
-        'owner': 'test-infra',
-    },
-    {
-        'test': 'meta/tests/service/task/test_task_event_schema_all.py::TestV384ConfirmAnchorMigration::test_migration_dedupes_and_is_idempotent',
-        'reason': '用例以临时 .db 文件调用 v384.migrate/verify（迁移脚本 SQLite 文件路径专有，且直连 sqlite3）',
-        'removal_phase': 'P2/M3：v384 迁移用例改走后端无关迁移入口后移除',
         'owner': 'test-infra',
     },
     {

@@ -8,10 +8,13 @@
 """
 from __future__ import annotations
 
-import re
 import sqlite3
 from pathlib import Path
 from typing import List
+
+from meta.migrations._migration_schema import (
+    table_columns as _ms_table_columns,
+)
 
 TABLE = 'approval_policies'
 COLUMN_NAME = 'condition_mode'
@@ -27,8 +30,18 @@ def prerequisites() -> list:
 
 
 def _columns(conn: sqlite3.Connection, table: str) -> List[str]:
-    return [row[1] for row in conn.execute(
-        'PRAGMA table_info("%s")' % table.replace('"', '""')).fetchall()]
+    return list(_ms_table_columns(conn, table))
+
+
+def migrate_conn(conn: sqlite3.Connection) -> bool:
+    cols = _columns(conn, TABLE)
+    if not cols:
+        print('[v608] 前置表不存在: %s' % TABLE)
+        return False
+    if COLUMN_NAME not in cols:
+        conn.execute('ALTER TABLE %s ADD COLUMN %s %s' % (
+            TABLE, COLUMN_NAME, COLUMN_DDL))
+    return True
 
 
 def migrate(db_path: Path) -> bool:
@@ -38,17 +51,16 @@ def migrate(db_path: Path) -> bool:
         return False
     conn = sqlite3.connect(str(db_path))
     try:
-        cols = _columns(conn, TABLE)
-        if not cols:
-            print('[v608] 前置表不存在: %s' % TABLE)
-            return False
-        if COLUMN_NAME not in cols:
-            conn.execute('ALTER TABLE %s ADD COLUMN %s %s' % (
-                TABLE, COLUMN_NAME, COLUMN_DDL))
-        conn.commit()
+        ok = migrate_conn(conn)
+        if ok:
+            conn.commit()
+        return ok
     finally:
         conn.close()
-    return True
+
+
+def verify_conn(conn: sqlite3.Connection) -> bool:
+    return COLUMN_NAME in _columns(conn, TABLE)
 
 
 def verify(db_path: Path) -> bool:
@@ -57,9 +69,32 @@ def verify(db_path: Path) -> bool:
         return False
     conn = sqlite3.connect(str(db_path))
     try:
-        return COLUMN_NAME in _columns(conn, TABLE)
+        return verify_conn(conn)
     finally:
         conn.close()
+
+
+def rollback_conn(conn: sqlite3.Connection) -> bool:
+    cols = _columns(conn, TABLE)
+    if COLUMN_NAME not in cols:
+        return True
+    conn.execute('ALTER TABLE %s DROP COLUMN %s' % (TABLE, COLUMN_NAME))
+    cols = _columns(conn, TABLE)
+    for sql in (
+            'CREATE UNIQUE INDEX IF NOT EXISTS uidx_approval_policy_code '
+            'ON approval_policies(tenant_id, code)',
+            'CREATE INDEX IF NOT EXISTS idx_approval_policy_scope '
+            'ON approval_policies(scope_bo, trigger_action, status)',
+            'CREATE INDEX IF NOT EXISTS idx_approval_policy_effective '
+            'ON approval_policies(effective_from, effective_to)'):
+        # 旧库可能没有 tenant_id：忽略索引失败
+        if 'tenant_id' in sql and 'tenant_id' not in cols:
+            continue
+        try:
+            conn.execute(sql)
+        except Exception:  # noqa: BLE001 - 旧库缺列/方言差异均忽略
+            pass
+    return True
 
 
 def rollback(db_path: Path) -> bool:
@@ -68,48 +103,12 @@ def rollback(db_path: Path) -> bool:
         return False
     conn = sqlite3.connect(str(db_path))
     try:
-        cols = _columns(conn, TABLE)
-        if COLUMN_NAME not in cols:
-            return True
-        table_sql = conn.execute(
-            "SELECT sql FROM sqlite_master WHERE type='table' AND name=?",
-            (TABLE,)).fetchone()[0]
-        temp = TABLE + '__v608_rollback'
-        # 去掉列定义后重建临时表，再回拷其余列
-        new_sql = re.sub(
-            r',\s*condition_mode\s+VARCHAR\(16\)\s+NOT NULL\s+DEFAULT\s+\'all\'',
-            '', table_sql, flags=re.IGNORECASE)
-        if 'condition_mode' in new_sql.lower():
-            new_sql = re.sub(
-                r'\s*condition_mode\s+VARCHAR\(16\)[^,\n]*',
-                '', new_sql, flags=re.IGNORECASE)
-        new_sql = re.sub(
-            r'CREATE\s+TABLE\s+(?:IF\s+NOT\s+EXISTS\s+)?"?approval_policies"?',
-            'CREATE TABLE "%s"' % temp, new_sql, count=1, flags=re.IGNORECASE)
-        keep = [col for col in cols if col != COLUMN_NAME]
-        conn.execute('DROP TABLE IF EXISTS "%s"' % temp)
-        conn.execute(new_sql)
-        quoted = ', '.join('"%s"' % col for col in keep)
-        conn.execute('INSERT INTO "%s" (%s) SELECT %s FROM "%s"'
-                     % (temp, quoted, quoted, TABLE))
-        conn.execute('DROP TABLE "%s"' % TABLE)
-        conn.execute('ALTER TABLE "%s" RENAME TO "%s"' % (temp, TABLE))
-        for sql in (
-                'CREATE UNIQUE INDEX IF NOT EXISTS uidx_approval_policy_code '
-                'ON approval_policies(tenant_id, code)',
-                'CREATE INDEX IF NOT EXISTS idx_approval_policy_scope '
-                'ON approval_policies(scope_bo, trigger_action, status)',
-                'CREATE INDEX IF NOT EXISTS idx_approval_policy_effective '
-                'ON approval_policies(effective_from, effective_to)'):
-            # 旧库可能没有 tenant_id：忽略索引失败
-            try:
-                conn.execute(sql)
-            except sqlite3.OperationalError:
-                pass
-        conn.commit()
+        ok = rollback_conn(conn)
+        if ok:
+            conn.commit()
+        return ok
     finally:
         conn.close()
-    return True
 
 
 def downgrade(db_path: Path) -> bool:

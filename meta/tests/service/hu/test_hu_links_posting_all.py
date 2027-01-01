@@ -28,6 +28,7 @@ from meta.services.handling_unit_service import (  # noqa: E402
     HandlingUnitService,
     document_links_ready,
 )
+from meta.tests import test_db_support as _tds  # noqa: E402
 from meta.tests.hu_test_doubles import (  # noqa: E402
     add_item,
     add_serial,
@@ -39,7 +40,7 @@ from meta.tests.hu_test_doubles import (  # noqa: E402
 
 LINK_DDL = """
 CREATE TABLE IF NOT EXISTS document_hu_links (
-    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    id INTEGER PRIMARY KEY,
     doc_type TEXT NOT NULL,
     doc_id INTEGER NOT NULL,
     line_id INTEGER,
@@ -81,7 +82,7 @@ def links_receipt_with_hu(conn, hu_no='HU-R'):
     ds(conn).execute(
         "INSERT INTO document_serial_links (doc_type, doc_id, line_id, "
         "serial_id, direction, created_at) "
-        "VALUES ('receipt', 1, 1, ?, 'in', datetime('now'))", [serial_id])
+        "VALUES ('receipt', 1, 1, ?, 'in', CURRENT_TIMESTAMP)", [serial_id])
     return serial_id
 
 
@@ -199,53 +200,51 @@ def test_migration_migrate_verify_backfill_and_rollback(tmp_path):
     """v216 前向/幂等/回填/回滚；唯一索引用 COALESCE 兜住 NULL 行号。"""
     migration = importlib.import_module('meta.migrations.v216__document_hu_links')
     v211 = importlib.import_module('meta.migrations.v211__handling_unit')
-    db_path = tmp_path / 'meta.db'
-    conn = sqlite3.connect(str(db_path))
-    for _table, ddl in v211.TABLES:
-        conn.executescript(ddl)
-    conn.executescript(
-        'CREATE TABLE receipt_lines (id INTEGER PRIMARY KEY, receipt_id INTEGER, '
-        'item_id INTEGER, qty REAL, hu_no TEXT);')
-    conn.execute(
-        "INSERT INTO handling_units (hu_no, hu_type, org_id, status) "
-        "VALUES ('HU-B', 'carton', 1, 'sealed')")
-    hu_id = conn.execute(
-        "SELECT id FROM handling_units WHERE hu_no = 'HU-B'").fetchone()[0]
-    conn.execute(
-        "INSERT INTO receipt_lines (id, receipt_id, item_id, qty, hu_no) "
-        "VALUES (1, 1, 900, 5, 'HU-B')")
-    conn.commit()
+    conn = _tds.new_compat_conn('meta.db', tmp_path=tmp_path)
+    try:
+        for _table, ddl in v211.TABLES:
+            conn.executescript(ddl)
+        conn.executescript(
+            'CREATE TABLE receipt_lines (id INTEGER PRIMARY KEY, receipt_id INTEGER, '
+            'item_id INTEGER, qty REAL, hu_no TEXT);')
+        conn.execute(
+            "INSERT INTO handling_units (hu_no, hu_type, org_id, status) "
+            "VALUES ('HU-B', 'carton', 1, 'sealed')")
+        hu_id = conn.execute(
+            "SELECT id FROM handling_units WHERE hu_no = 'HU-B'").fetchone()[0]
+        conn.execute(
+            "INSERT INTO receipt_lines (id, receipt_id, item_id, qty, hu_no) "
+            "VALUES (1, 1, 900, 5, 'HU-B')")
+        conn.commit()
 
-    assert migration.migrate(db_path, skip_backup=True) is True
-    assert migration.verify(db_path) is True
-    assert migration.migrate(db_path, skip_backup=True) is True
-    assert migration.verify(db_path) is True
+        assert migration.migrate_conn(conn) is True
+        conn.commit()
+        assert migration.verify_conn(conn) is True
+        assert migration.migrate_conn(conn) is True
+        conn.commit()
+        assert migration.verify_conn(conn) is True
 
-    link = conn.execute(
-        'SELECT doc_type, doc_id, line_id, hu_id, direction, link_type, qty '
-        'FROM document_hu_links').fetchone()
-    assert link == ('receipt', 1, 1, hu_id, 'in', 'packed', 5)
+        link = conn.execute(
+            'SELECT doc_type, doc_id, line_id, hu_id, direction, link_type, qty '
+            'FROM document_hu_links').fetchone()
+        assert link == ('receipt', 1, 1, hu_id, 'in', 'packed', 5)
 
-    conn.execute(
-        "INSERT INTO document_hu_links (doc_type, doc_id, line_id, hu_id, "
-        "direction, link_type, tentative, created_at) "
-        "VALUES ('receipt', 2, NULL, ?, 'in', 'packed', 0, '2026-11-05 00:00:00')",
-        [hu_id])
-    with pytest.raises(sqlite3.IntegrityError):
         conn.execute(
             "INSERT INTO document_hu_links (doc_type, doc_id, line_id, hu_id, "
             "direction, link_type, tentative, created_at) "
             "VALUES ('receipt', 2, NULL, ?, 'in', 'packed', 0, '2026-11-05 00:00:00')",
             [hu_id])
-    conn.rollback()
-    conn.close()
+        with pytest.raises(sqlite3.IntegrityError):
+            conn.execute(
+                "INSERT INTO document_hu_links (doc_type, doc_id, line_id, hu_id, "
+                "direction, link_type, tentative, created_at) "
+                "VALUES ('receipt', 2, NULL, ?, 'in', 'packed', 0, '2026-11-05 00:00:00')",
+                [hu_id])
+        conn.rollback()
 
-    assert migration.rollback(db_path) is True
-    conn = sqlite3.connect(str(db_path))
-    try:
-        assert conn.execute(
-            "SELECT name FROM sqlite_master WHERE type='table' "
-            "AND name='document_hu_links'").fetchone() is None
+        assert migration.rollback_conn(conn) is True
+        conn.commit()
+        assert not conn.schema_has_table('document_hu_links')
     finally:
         conn.close()
 

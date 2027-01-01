@@ -24,6 +24,11 @@ from meta.core.omni_rules_dsl import (
 )
 from meta.migrations import v586__omni_policy_metadata as v586
 from meta.migrations import v594__omni_validate_rule_type as v594
+from meta.migrations._migration_schema import (
+    index_names as _ms_index_names,
+    trigger_names as _ms_trigger_names,
+)
+from meta.tests.test_db_support import new_compat_conn
 
 pytestmark = pytest.mark.unit
 
@@ -162,8 +167,7 @@ def test_dsl_registry_and_extensions():
     ) == ['RULE_TYPE_INVALID']
 
 
-def _create_old_db(db_file: Path) -> None:
-    conn = sqlite3.connect(str(db_file))
+def _create_old_db(conn) -> None:
     conn.executescript(BASE_ENUM_DDL)
     for table in v594.TABLES:
         ddl = [sql for sql in v586.TABLE_SQLS if table in sql][0]
@@ -205,120 +209,117 @@ def _create_old_db(db_file: Path) -> None:
         "decided_at, tenant_id, uid) VALUES "
         "(2, 1, 'after_sale', 'after_sale_case', 2, 'case:2:after_sale', 1, "
         "'applied', '2026-12-16 10:01:00', 1, 'uid-hit-2')")
-    conn.commit()
-    conn.close()
 
 
 def _index_names(conn, table: str) -> set:
-    return {row[0] for row in conn.execute(
-        "SELECT name FROM sqlite_master WHERE type='index' AND tbl_name=?",
-        (table,)).fetchall()}
+    # PG 重建表时约束索引会临时重名（table_pkey → table_pkey1），非显式索引不参与对比
+    return {name for name in _ms_index_names(conn, table)
+            if not name.startswith(table + '_pkey')}
 
 
 def _trigger_names(conn, table: str) -> set:
-    return {row[0] for row in conn.execute(
-        "SELECT name FROM sqlite_master WHERE type='trigger' AND tbl_name=?",
-        (table,)).fetchall()}
+    return set(_ms_trigger_names(conn))
 
 
 def test_v594_rebuild_preserves_rows_indexes_triggers(tmp_path):
-    db_file = tmp_path / 'omni_v594.db'
-    _create_old_db(db_file)
+    conn = new_compat_conn('omni_v594.db', tmp_path=tmp_path)
+    try:
+        _create_old_db(conn)
+        conn.commit()
 
-    conn = sqlite3.connect(str(db_file))
-    before_counts = {table: conn.execute(
-        'SELECT COUNT(*) FROM %s' % table).fetchone()[0]
-        for table in v594.TABLES}
-    before_indexes = {table: _index_names(conn, table)
-                      for table in v594.TABLES}
-    before_triggers = _trigger_names(conn, 'rule_hit_logs')
-    assert before_counts == {'order_processing_rules': 2, 'rule_hit_logs': 2}
-    assert set(v594.TRIGGER_NAMES) <= before_triggers
+        before_counts = {table: conn.execute(
+            'SELECT COUNT(*) FROM %s' % table).fetchone()[0]
+            for table in v594.TABLES}
+        before_indexes = {table: _index_names(conn, table)
+                          for table in v594.TABLES}
+        before_triggers = _trigger_names(conn, 'rule_hit_logs')
+        assert before_counts == {'order_processing_rules': 2, 'rule_hit_logs': 2}
+        assert set(v594.TRIGGER_NAMES) <= before_triggers
 
-    conn.execute('BEGIN IMMEDIATE')
-    result = v594.migrate_conn(conn)
-    conn.commit()
-    assert result['rebuilt'] == {
-        'order_processing_rules': True, 'rule_hit_logs': True}
-    assert result['enum_values'] == 1
+        conn.execute('BEGIN IMMEDIATE')
+        result = v594.migrate_conn(conn)
+        conn.commit()
+        assert result['rebuilt'] == {
+            'order_processing_rules': True, 'rule_hit_logs': True}
+        assert result['enum_values'] == 1
 
-    after_counts = {table: conn.execute(
-        'SELECT COUNT(*) FROM %s' % table).fetchone()[0]
-        for table in v594.TABLES}
-    assert after_counts == before_counts
-    for table in v594.TABLES:
-        assert _index_names(conn, table) >= before_indexes[table]
-        for index_sql in v594.TABLE_INDEX_SQLS[table]:
-            name = index_sql.split('EXISTS ', 1)[1].split(' ', 1)[0]
-            assert name in _index_names(conn, table)
-    assert set(v594.TRIGGER_NAMES) <= _trigger_names(conn, 'rule_hit_logs')
-    assert v594.verify_conn(conn) is True
+        after_counts = {table: conn.execute(
+            'SELECT COUNT(*) FROM %s' % table).fetchone()[0]
+            for table in v594.TABLES}
+        assert after_counts == before_counts
+        for table in v594.TABLES:
+            assert _index_names(conn, table) >= before_indexes[table]
+            for index_sql in v594.TABLE_INDEX_SQLS[table]:
+                name = index_sql.split('EXISTS ', 1)[1].split(' ', 1)[0]
+                assert name in _index_names(conn, table)
+        assert set(v594.TRIGGER_NAMES) <= _trigger_names(conn, 'rule_hit_logs')
+        assert v594.verify_conn(conn) is True
 
-    codes = {row[0] for row in conn.execute(
-        'SELECT code FROM enum_values WHERE enum_type_id=?',
-        (v594.ENUM_TYPE_ID,)).fetchall()}
-    assert codes == set(RULE_TYPES)
+        codes = {row[0] for row in conn.execute(
+            'SELECT code FROM enum_values WHERE enum_type_id=?',
+            (v594.ENUM_TYPE_ID,)).fetchall()}
+        assert codes == set(RULE_TYPES)
 
-    # 旧表 CHECK 只允许 8 值，重建后 validate 可写入；allocation 仍被拒
-    with pytest.raises(sqlite3.IntegrityError):
+        # 旧表 CHECK 只允许 8 值，重建后 validate 可写入；allocation 仍被拒
+        with pytest.raises(sqlite3.IntegrityError):
+            conn.execute(
+                "INSERT INTO order_processing_rules (rule_key, name, rule_type, "
+                "condition, action, tenant_id) VALUES "
+                "('k_alloc', '分配', 'allocation', '{}', '{}', 1)")
+        with pytest.raises(sqlite3.IntegrityError):
+            conn.execute(
+                "INSERT INTO rule_hit_logs (rule_id, rule_version, rule_type, "
+                "biz_object_type, biz_object_id, trace_key, is_matched, outcome, "
+                "decided_at, tenant_id) VALUES (0, 0, 'allocation', "
+                "'sales_order', 9, 'so:9:alloc', 0, 'skipped', "
+                "'2026-12-16 10:02:00', 1)")
         conn.execute(
             "INSERT INTO order_processing_rules (rule_key, name, rule_type, "
-            "condition, action, tenant_id) VALUES "
-            "('k_alloc', '分配', 'allocation', '{}', '{}', 1)")
-    with pytest.raises(sqlite3.IntegrityError):
+            "channel, condition, action, tenant_id, uid) VALUES "
+            "('k_validate', '预占前校验', 'validate', 'b2b', '{}', "
+            "'{\"type\": \"allow_order\"}', 1, 'uid-opr-3')")
         conn.execute(
             "INSERT INTO rule_hit_logs (rule_id, rule_version, rule_type, "
             "biz_object_type, biz_object_id, trace_key, is_matched, outcome, "
-            "decided_at, tenant_id) VALUES (0, 0, 'allocation', "
-            "'sales_order', 9, 'so:9:alloc', 0, 'skipped', "
-            "'2026-12-16 10:02:00', 1)")
-    conn.execute(
-        "INSERT INTO order_processing_rules (rule_key, name, rule_type, "
-        "channel, condition, action, tenant_id, uid) VALUES "
-        "('k_validate', '预占前校验', 'validate', 'b2b', '{}', "
-        "'{\"type\": \"allow_order\"}', 1, 'uid-opr-3')")
-    conn.execute(
-        "INSERT INTO rule_hit_logs (rule_id, rule_version, rule_type, "
-        "biz_object_type, biz_object_id, trace_key, is_matched, outcome, "
-        "decided_at, tenant_id, uid) VALUES (0, 0, 'validate', 'sales_order', "
-        "9, 'so:9:validate', 0, 'skipped', '2026-12-16 10:03:00', 1, "
-        "'uid-hit-3')")
-    conn.commit()
+            "decided_at, tenant_id, uid) VALUES (0, 0, 'validate', 'sales_order', "
+            "9, 'so:9:validate', 0, 'skipped', '2026-12-16 10:03:00', 1, "
+            "'uid-hit-3')")
+        conn.commit()
 
-    with pytest.raises(sqlite3.DatabaseError, match='append-only'):
-        conn.execute("UPDATE rule_hit_logs SET outcome = 'skipped'")
-    with pytest.raises(sqlite3.DatabaseError, match='append-only'):
-        conn.execute('DELETE FROM rule_hit_logs')
-    conn.rollback()
+        with pytest.raises(sqlite3.DatabaseError, match='append-only'):
+            conn.execute("UPDATE rule_hit_logs SET outcome = 'skipped'")
+        with pytest.raises(sqlite3.DatabaseError, match='append-only'):
+            conn.execute('DELETE FROM rule_hit_logs')
+        conn.rollback()
 
-    # 幂等重跑：不再重建、不重复插枚举
-    conn.execute('BEGIN IMMEDIATE')
-    again = v594.migrate_conn(conn)
-    conn.commit()
-    assert again == {
-        'rebuilt': {'order_processing_rules': False, 'rule_hit_logs': False},
-        'enum_values': 0}
-    assert conn.execute(
-        "SELECT COUNT(*) FROM enum_values WHERE enum_type_id=? AND code=?",
-        (v594.ENUM_TYPE_ID, 'validate')).fetchone()[0] == 1
-    assert conn.execute(
-        'SELECT COUNT(*) FROM order_processing_rules').fetchone()[0] == 3
-    assert conn.execute(
-        'SELECT COUNT(*) FROM rule_hit_logs').fetchone()[0] == 3
-    assert v594.verify_conn(conn) is True
-    conn.close()
+        # 幂等重跑：不再重建、不重复插枚举
+        conn.execute('BEGIN IMMEDIATE')
+        again = v594.migrate_conn(conn)
+        conn.commit()
+        assert again == {
+            'rebuilt': {'order_processing_rules': False, 'rule_hit_logs': False},
+            'enum_values': 0}
+        assert conn.execute(
+            "SELECT COUNT(*) FROM enum_values WHERE enum_type_id=? AND code=?",
+            (v594.ENUM_TYPE_ID, 'validate')).fetchone()[0] == 1
+        assert conn.execute(
+            'SELECT COUNT(*) FROM order_processing_rules').fetchone()[0] == 3
+        assert conn.execute(
+            'SELECT COUNT(*) FROM rule_hit_logs').fetchone()[0] == 3
+        assert v594.verify_conn(conn) is True
 
-    assert v594.rollback(str(db_file)) is True
-    conn = sqlite3.connect(str(db_file))
-    assert conn.execute(
-        "SELECT 1 FROM enum_values WHERE enum_type_id=? AND code=?",
-        (v594.ENUM_TYPE_ID, 'validate')).fetchone() is None
-    # rollback 仅撤枚举值，CHECK 仍保留 validate 以兼容已写入数据
-    conn.execute(
-        "INSERT INTO order_processing_rules (rule_key, name, rule_type, "
-        "channel, condition, action, tenant_id, uid) VALUES "
-        "('k_validate2', '预占前校验2', 'validate', 'b2b', '{}', "
-        "'{\"type\": \"allow_order\"}', 1, 'uid-opr-4')")
-    conn.commit()
-    conn.close()
-    assert v594.verify(str(db_file)) is False
+        assert v594.rollback_conn(conn) is True
+        conn.commit()
+        assert conn.execute(
+            "SELECT 1 FROM enum_values WHERE enum_type_id=? AND code=?",
+            (v594.ENUM_TYPE_ID, 'validate')).fetchone() is None
+        # rollback 仅撤枚举值，CHECK 仍保留 validate 以兼容已写入数据
+        conn.execute(
+            "INSERT INTO order_processing_rules (rule_key, name, rule_type, "
+            "channel, condition, action, tenant_id, uid) VALUES "
+            "('k_validate2', '预占前校验2', 'validate', 'b2b', '{}', "
+            "'{\"type\": \"allow_order\"}', 1, 'uid-opr-4')")
+        conn.commit()
+        assert v594.verify_conn(conn) is False
+    finally:
+        conn.close()

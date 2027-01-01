@@ -470,3 +470,22 @@
   - 裸 `sqlite3.connect(':memory:')` 测试在 PG profile 被驱动守卫拦截（连 sqlite 内存库都禁止），与整文件是否登记无关，同文件残留即整文件不可在 PG 下跑，筛选时必须先扫整文件
   - `INSERT OR IGNORE` 不可移植；改 `INSERT INTO ... ON CONFLICT DO NOTHING`（SQLite ≥3.24 与 PG 均支持）
   - 触发器类断言：PG 事务一旦语句失败即 aborted，连续两个 `pytest.raises` 之间必须 `conn.rollback()`，且前置 INSERT 需先 `conn.commit()` 才能不被 rollback 冲掉
+
+## 18. 批 192 验收证据（2027-01-01，13 文件 / 16 条，加大批量）
+
+- 登记口径：`pg_debt.py stats` → `SQLITE_ONLY_TESTS total: 665 / files: 218 / whole_file_entries: 102`（较批 191 的 681 / 231 / 102，回收 16 条、13 文件、0 个整文件登记）
+- 覆盖文件（13 测试文件 / 16 条 + 15 迁移模块 + 测试底座）：
+  - 测试：`meta/tests/omni/test_omni_rule_engine.py`、`meta/tests/omni/test_omni_rule_type_contract.py`、`meta/tests/service/labor/test_labor_costing_p1b.py`、`meta/tests/service/serial/test_serial_write_ssot.py`、`meta/tests/service/approval/test_approval_condition_mode.py`、`meta/tests/service/customer_credit/test_metadata_contract.py`、`meta/tests/service/hcm/test_hcm_core_enums.py`、`meta/tests/service/doc_flow/test_doc_flow_edges_all.py`（3 条）、`meta/tests/service/hu/test_hu_links_posting_all.py`、`meta/tests/service/quality/test_quality_case_action_sync.py`、`meta/tests/service/pricing/test_pricing_condition_guards.py`、`meta/tests/service/location/test_location_resolver.py`、`meta/tests/service/task/test_task_event_schema_all.py`
+  - 迁移模块（补 `migrate_conn`/`verify_conn`/`rollback_conn`，Schema 探测改 `_migration_schema` 双后端助手）：`v215`、`v216`、`v231`、`v303`、`v384`、`v419`、`v425`、`v475`、`v521`、`v588`、`v594`、`v608`、`v617`、`v642`；另修 `v594.verify_conn` 触发器检查改 `_ms_trigger_exists`
+  - 测试底座：`meta/tests/test_db_support.py` 的 `_pg_sqlite_master` 支持 `type = ?` 与 `name IN (?, ?, ?)` 参数（HU skip 判定误真）；`_sqlite_style_value` 保留微秒（`task_duration_from_worklogs` 0.5s 精度）
+- 双后端验证：
+  - SQLite：13 文件全量 **169 passed / 0 skipped**（修复后又单独回归 omni 3 passed、labor 8 passed）
+  - PG：13 文件全量先跑 167 passed / 2 failed（v594 `verify_conn` 触发器、v521 视图 `COALESCE(text, CURRENT_TIMESTAMP)` 类型不匹配）；逐项修复后重跑：omni 3 passed、labor 8 passed；其余 158 项保持通过（PG 合计覆盖 169 项）
+- lint：`--changed HEAD --fail-on medium --sqlite-patterns` → `high=0 medium=0 low=9`（low 均为测试侧内联 DDL 提示）
+- 新踩坑（批 192）：
+  - **去登记必须先于 PG 验证**：conftest 按 manifest 的 `excluded_tests` 跳过已登记 SQLITE_ONLY 测试；未 dedupe 时 13 文件 PG 仅 27 skipped，目标 16 条实际未在 PG 跑过。正确顺序：改完 → `pg_debt.py dedupe` → `gen_backend_manifests.py --write` → PG 验证
+  - PG strict tenant guard（`TENANT_GUARD_STRICT=1`）对无 `tenant_id` 列的临时/内存测试库报 `TenantScopeMisuseError`：手建 schema 的旧夹具按既有惯例加 autouse `_relax_tenant_guard`；真 schema 夹具（task_event）加 autouse `tenant_scope(1)`
+  - PG 重建表时约束索引重名（`table_pkey` 被旧表占用 → 新表 `table_pkey1`）：测试索引断言过滤 `table_pkey` 前缀
+  - PG 视图 `COALESCE(cost_finalized_at, CURRENT_TIMESTAMP)`：测试 DDL 对应列须用 `TIMESTAMPTZ`（SQLite `TEXT` 在 PG 侧会报 DatatypeMismatch）
+  - v608 rollback 重建 `tenant_id` 唯一索引在旧库缺列时：按列探测跳过并兼容两端异常
+  - `PRAGMA table_info` 主键断言保留（compat 层会翻译为 PG information_schema），文件头加 `# ALLOW_SQLITE_SYNTAX:` 豁免 lint medium；`location` 测试因夹具直连 raw DML 加 `# ALLOW_RAW_SQL:` 豁免 high

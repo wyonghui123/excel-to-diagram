@@ -459,6 +459,15 @@ def prerequisites() -> list:
     return []
 
 
+def migrate_conn(conn) -> bool:
+    for table in TABLES:
+        conn.execute(_ms_ddl(TABLE_DDL[table]))
+    for sql in INDEX_SQLS:
+        conn.execute(sql)
+    _do_seeds(conn)
+    return True
+
+
 def migrate(db_path, skip_backup: bool = False) -> bool:
     db_path = Path(db_path)
     if not db_path.exists():
@@ -466,11 +475,7 @@ def migrate(db_path, skip_backup: bool = False) -> bool:
         return False
     conn = _connect(db_path)
     try:
-        for table in TABLES:
-            conn.execute(_ms_ddl(TABLE_DDL[table]))
-        for sql in INDEX_SQLS:
-            conn.execute(sql)
-        _do_seeds(conn)
+        migrate_conn(conn)
         conn.commit()
         print('[v617] 客户信用 P0 迁移完成: {0}'.format(', '.join(TABLES)))
         return True
@@ -493,6 +498,40 @@ def migrate_pg(data_source) -> bool:
     return True
 
 
+def verify_conn(conn) -> bool:
+    problems: List[str] = []
+    for table in TABLES:
+        if not _ms_has_table(conn, table):
+            problems.append('缺表: %s' % table)
+            continue
+        cols = set(_ms_table_columns(conn, table))
+        missing = [c for c in EXPECTED_COLUMNS[table] if c not in cols]
+        if missing:
+            problems.append('%s 缺列: %s' % (table, ', '.join(missing)))
+    all_idx_names = set()
+    for table in TABLES:
+        if _ms_has_table(conn, table):
+            all_idx_names.update(_ms_index_names(conn, table))
+    missing_idx = [idx for idx in EXPECTED_INDEXES if idx not in all_idx_names]
+    if missing_idx:
+        problems.append('缺索引: %s' % ', '.join(missing_idx))
+    from meta.migrations import _seed_helper as seed
+    problems.extend(seed.verify_enum_types(
+        conn, NEW_ENUMS, enum_type_table=ENUM_TYPE_TABLE,
+        enum_value_table=ENUM_VALUE_TABLE))
+    problems.extend(seed.verify_permissions(
+        conn, [c for c, _n in PERMISSION_SEEDS], table=PERMISSION_TABLE))
+    problems.extend(seed.verify_control_params(
+        conn, CONTROL_PARAM_SEEDS))
+    if problems:
+        print('[v617 verify] 失败:')
+        for item in problems:
+            print('  ! %s' % item)
+        return False
+    print('[v617 verify] 通过')
+    return True
+
+
 def verify(db_path) -> bool:
     db_path = Path(db_path)
     if not db_path.exists():
@@ -500,39 +539,32 @@ def verify(db_path) -> bool:
         return False
     conn = _connect(db_path)
     try:
-        problems: List[str] = []
-        for table in TABLES:
-            if not _ms_has_table(conn, table):
-                problems.append('缺表: %s' % table)
-                continue
-            cols = set(_ms_table_columns(conn, table))
-            missing = [c for c in EXPECTED_COLUMNS[table] if c not in cols]
-            if missing:
-                problems.append('%s 缺列: %s' % (table, ', '.join(missing)))
-        all_idx_names = set()
-        for table in TABLES:
-            if _ms_has_table(conn, table):
-                all_idx_names.update(_ms_index_names(conn, table))
-        missing_idx = [idx for idx in EXPECTED_INDEXES if idx not in all_idx_names]
-        if missing_idx:
-            problems.append('缺索引: %s' % ', '.join(missing_idx))
-        from meta.migrations import _seed_helper as seed
-        problems.extend(seed.verify_enum_types(
-            conn, NEW_ENUMS, enum_type_table=ENUM_TYPE_TABLE,
-            enum_value_table=ENUM_VALUE_TABLE))
-        problems.extend(seed.verify_permissions(
-            conn, [c for c, _n in PERMISSION_SEEDS], table=PERMISSION_TABLE))
-        problems.extend(seed.verify_control_params(
-            conn, CONTROL_PARAM_SEEDS))
-        if problems:
-            print('[v617 verify] 失败:')
-            for item in problems:
-                print('  ! %s' % item)
-            return False
-        print('[v617 verify] 通过')
-        return True
+        return verify_conn(conn)
     finally:
         conn.close()
+
+
+def rollback_conn(conn) -> bool:
+    for table in TABLES:
+        if not _ms_has_table(conn, table):
+            continue
+        row = conn.execute('SELECT COUNT(*) FROM %s' % table).fetchone()
+        if row and int(row[0] or 0) > 0:
+            print('[v617 rollback] SKIP: %s 非空' % table)
+            return False
+    for idx in EXPECTED_INDEXES:
+        conn.execute('DROP INDEX IF EXISTS "%s"' % idx)
+    for table in reversed(TABLES):
+        conn.execute('DROP TABLE IF EXISTS %s' % table)
+    from meta.migrations import _seed_helper as seed
+    seed.delete_enum_types(conn, NEW_ENUMS,
+                           enum_type_table=ENUM_TYPE_TABLE,
+                           enum_value_table=ENUM_VALUE_TABLE)
+    seed.delete_permissions(conn, [c for c, _n in PERMISSION_SEEDS],
+                            table=PERMISSION_TABLE)
+    seed.delete_control_params(conn, [c for c, *_rest in CONTROL_PARAM_SEEDS])
+    print('[v617 rollback] 完成')
+    return True
 
 
 def rollback(db_path) -> bool:
@@ -541,26 +573,9 @@ def rollback(db_path) -> bool:
         return False
     conn = _connect(db_path)
     try:
-        for table in TABLES:
-            if not _ms_has_table(conn, table):
-                continue
-            row = conn.execute('SELECT COUNT(*) FROM %s' % table).fetchone()
-            if row and int(row[0] or 0) > 0:
-                print('[v617 rollback] SKIP: %s 非空' % table)
-                return False
-        for idx in EXPECTED_INDEXES:
-            conn.execute('DROP INDEX IF EXISTS "%s"' % idx)
-        for table in reversed(TABLES):
-            conn.execute('DROP TABLE IF EXISTS %s' % table)
-        from meta.migrations import _seed_helper as seed
-        seed.delete_enum_types(conn, NEW_ENUMS,
-                               enum_type_table=ENUM_TYPE_TABLE,
-                               enum_value_table=ENUM_VALUE_TABLE)
-        seed.delete_permissions(conn, [c for c, _n in PERMISSION_SEEDS],
-                                table=PERMISSION_TABLE)
-        seed.delete_control_params(conn, [c for c, *_rest in CONTROL_PARAM_SEEDS])
-        conn.commit()
-        print('[v617 rollback] 完成')
-        return True
+        ok = rollback_conn(conn)
+        if ok:
+            conn.commit()
+        return ok
     finally:
         conn.close()

@@ -36,6 +36,12 @@
 import sqlite3
 from pathlib import Path
 
+from meta.migrations._migration_schema import (
+    all_index_names as _ms_all_index_names,
+    has_table as _ms_has_table,
+    table_columns as _ms_table_columns,
+)
+
 MIGRATION_NAME = 'v216__document_hu_links'
 
 LINK_TABLE = 'document_hu_links'
@@ -112,25 +118,18 @@ BACKFILL_SPECS = (
 
 
 def _table_exists(conn: sqlite3.Connection, name: str) -> bool:
-    return conn.execute(
-        "SELECT name FROM sqlite_master WHERE type='table' AND name=?",
-        (name,),
-    ).fetchone() is not None
+    return _ms_has_table(conn, name)
 
 
 def _columns(conn: sqlite3.Connection, table: str) -> set:
     try:
-        return {row[1] for row in conn.execute(
-            'PRAGMA table_info(%s)' % table).fetchall()}
+        return set(_ms_table_columns(conn, table))
     except sqlite3.Error:
         return set()
 
 
 def _index_exists(conn: sqlite3.Connection, name: str) -> bool:
-    return conn.execute(
-        "SELECT name FROM sqlite_master WHERE type='index' AND name=?",
-        (name,),
-    ).fetchone() is not None
+    return name in _ms_all_index_names(conn)
 
 
 def _do_tables(conn: sqlite3.Connection) -> None:
@@ -189,8 +188,9 @@ def _do_permissions(conn: sqlite3.Connection) -> None:
     created = 0
     for code, name, resource_type, action in PERMISSIONS:
         cur = conn.execute(
-            'INSERT OR IGNORE INTO permissions (code, name, resource_type, action) '
-            'VALUES (?, ?, ?, ?)', (code, name, resource_type, action))
+            'INSERT INTO permissions (code, name, resource_type, action) '
+            'VALUES (?, ?, ?, ?) ON CONFLICT DO NOTHING',
+            (code, name, resource_type, action))
         if cur.rowcount:
             created += 1
             print('  - [NEW] 权限 %s (%s)' % (code, name))
@@ -294,21 +294,26 @@ def _do_backfill(conn: sqlite3.Connection) -> None:
     print('  - [SUMMARY] 回填 link: +%s，跳过 %s 行' % (inserted, skipped))
 
 
+def migrate_conn(conn) -> bool:
+    print('[v216] 开始: 单据 ↔ 包装容器关系桥表')
+    _do_tables(conn)
+    _do_indexes(conn)
+    _do_enums(conn)
+    _do_permissions(conn)
+    _do_grants(conn)
+    _do_backfill(conn)
+    print('[v216] 迁移提交完成')
+    return True
+
+
 def migrate(db_path: Path, skip_backup: bool = False) -> bool:
     if not db_path.exists():
         print('[v216] DB 不存在: %s' % db_path)
         return False
     conn = sqlite3.connect(str(db_path), timeout=10)
     try:
-        print('[v216] 开始: 单据 ↔ 包装容器关系桥表')
-        _do_tables(conn)
-        _do_indexes(conn)
-        _do_enums(conn)
-        _do_permissions(conn)
-        _do_grants(conn)
-        _do_backfill(conn)
+        migrate_conn(conn)
         conn.commit()
-        print('[v216] 迁移提交完成')
         return True
     except Exception as e:
         conn.rollback()
@@ -318,53 +323,75 @@ def migrate(db_path: Path, skip_backup: bool = False) -> bool:
         conn.close()
 
 
+def verify_conn(conn) -> bool:
+    ok = True
+    for table, _sql in TABLES:
+        if not _table_exists(conn, table):
+            print('[v216 verify] FAIL: 缺表 %s' % table)
+            ok = False
+    required = {'doc_type', 'doc_id', 'line_id', 'hu_id', 'direction',
+                'link_type', 'tentative', 'qty', 'org_id', 'created_at'}
+    if _table_exists(conn, LINK_TABLE):
+        missing = required - _columns(conn, LINK_TABLE)
+        if missing:
+            print('[v216 verify] FAIL: %s 缺列 %s'
+                  % (LINK_TABLE, sorted(missing)))
+            ok = False
+    for _table, name, _sql in INDEXES:
+        if not _index_exists(conn, name):
+            print('[v216 verify] FAIL: 缺索引 %s' % name)
+            ok = False
+    if _table_exists(conn, 'enum_types'):
+        for type_id, _name, _desc, values in ENUM_SEEDS:
+            if not conn.execute('SELECT 1 FROM enum_types WHERE id=?',
+                                (type_id,)).fetchone():
+                print('[v216 verify] FAIL: 缺枚举类型 %s' % type_id)
+                ok = False
+            for code, _vname, _en in values:
+                if not conn.execute(
+                        'SELECT 1 FROM enum_values WHERE enum_type_id=? '
+                        'AND code=?', (type_id, code)).fetchone():
+                    print('[v216 verify] FAIL: 缺枚举值 %s.%s'
+                          % (type_id, code))
+                    ok = False
+    if _table_exists(conn, 'permissions'):
+        for code, *_ in PERMISSIONS:
+            if not conn.execute('SELECT 1 FROM permissions WHERE code=?',
+                                (code,)).fetchone():
+                print('[v216 verify] FAIL: 缺权限 %s' % code)
+                ok = False
+    if ok:
+        print('[v216 verify] PASS')
+    return ok
+
+
 def verify(db_path: Path) -> bool:
     if not db_path.exists():
         print('[v216 verify] FAIL: DB 不存在')
         return False
     conn = sqlite3.connect(str(db_path), timeout=10)
     try:
-        ok = True
-        for table, _sql in TABLES:
-            if not _table_exists(conn, table):
-                print('[v216 verify] FAIL: 缺表 %s' % table)
-                ok = False
-        required = {'doc_type', 'doc_id', 'line_id', 'hu_id', 'direction',
-                    'link_type', 'tentative', 'qty', 'org_id', 'created_at'}
-        if _table_exists(conn, LINK_TABLE):
-            missing = required - _columns(conn, LINK_TABLE)
-            if missing:
-                print('[v216 verify] FAIL: %s 缺列 %s'
-                      % (LINK_TABLE, sorted(missing)))
-                ok = False
-        for _table, name, _sql in INDEXES:
-            if not _index_exists(conn, name):
-                print('[v216 verify] FAIL: 缺索引 %s' % name)
-                ok = False
-        if _table_exists(conn, 'enum_types'):
-            for type_id, _name, _desc, values in ENUM_SEEDS:
-                if not conn.execute('SELECT 1 FROM enum_types WHERE id=?',
-                                    (type_id,)).fetchone():
-                    print('[v216 verify] FAIL: 缺枚举类型 %s' % type_id)
-                    ok = False
-                for code, _vname, _en in values:
-                    if not conn.execute(
-                            'SELECT 1 FROM enum_values WHERE enum_type_id=? '
-                            'AND code=?', (type_id, code)).fetchone():
-                        print('[v216 verify] FAIL: 缺枚举值 %s.%s'
-                              % (type_id, code))
-                        ok = False
-        if _table_exists(conn, 'permissions'):
-            for code, *_ in PERMISSIONS:
-                if not conn.execute('SELECT 1 FROM permissions WHERE code=?',
-                                    (code,)).fetchone():
-                    print('[v216 verify] FAIL: 缺权限 %s' % code)
-                    ok = False
-        if ok:
-            print('[v216 verify] PASS')
-        return ok
+        return verify_conn(conn)
     finally:
         conn.close()
+
+
+def rollback_conn(conn) -> bool:
+    print('[v216] 回滚: 单据 ↔ 包装容器关系桥表')
+    for _table, name, _sql in INDEXES:
+        if _index_exists(conn, name):
+            conn.execute('DROP INDEX IF EXISTS %s' % name)
+    if _table_exists(conn, LINK_TABLE):
+        conn.execute('DROP TABLE IF EXISTS %s' % LINK_TABLE)
+    if _table_exists(conn, 'permissions'):
+        for code, *_ in PERMISSIONS:
+            if _table_exists(conn, 'permission_set_permissions'):
+                conn.execute(
+                    'DELETE FROM permission_set_permissions WHERE permission_id '
+                    'IN (SELECT id FROM permissions WHERE code=?)', (code,))
+            conn.execute('DELETE FROM permissions WHERE code=?', (code,))
+    print('[v216 rollback] 完成（枚举值保留）')
+    return True
 
 
 def rollback(db_path: Path) -> bool:
@@ -373,21 +400,8 @@ def rollback(db_path: Path) -> bool:
         return False
     conn = sqlite3.connect(str(db_path), timeout=10)
     try:
-        print('[v216] 回滚: 单据 ↔ 包装容器关系桥表')
-        for _table, name, _sql in INDEXES:
-            if _index_exists(conn, name):
-                conn.execute('DROP INDEX IF EXISTS %s' % name)
-        if _table_exists(conn, LINK_TABLE):
-            conn.execute('DROP TABLE IF EXISTS %s' % LINK_TABLE)
-        if _table_exists(conn, 'permissions'):
-            for code, *_ in PERMISSIONS:
-                if _table_exists(conn, 'permission_set_permissions'):
-                    conn.execute(
-                        'DELETE FROM permission_set_permissions WHERE permission_id '
-                        'IN (SELECT id FROM permissions WHERE code=?)', (code,))
-                conn.execute('DELETE FROM permissions WHERE code=?', (code,))
+        rollback_conn(conn)
         conn.commit()
-        print('[v216 rollback] 完成（枚举值保留）')
         return True
     except Exception as e:
         conn.rollback()

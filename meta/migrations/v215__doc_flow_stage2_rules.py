@@ -19,6 +19,12 @@ import json
 import sqlite3
 from datetime import datetime
 
+from meta.migrations._migration_schema import (
+    all_index_names as _ms_all_index_names,
+    has_table as _ms_has_table,
+    has_view as _ms_has_view,
+)
+
 MIGRATION_NAME = 'v215__doc_flow_stage2_rules'
 
 RULE_TABLE_DDL = """
@@ -151,24 +157,15 @@ RULES = (
 
 
 def _table_exists(conn, name):
-    row = conn.execute(
-        "SELECT name FROM sqlite_master WHERE type='table' AND name=?", [name]
-    ).fetchone()
-    return bool(row)
+    return _ms_has_table(conn, name)
 
 
 def _view_exists(conn, name):
-    row = conn.execute(
-        "SELECT name FROM sqlite_master WHERE type='view' AND name=?", [name]
-    ).fetchone()
-    return bool(row)
+    return _ms_has_view(conn, name)
 
 
 def _index_exists(conn, name):
-    row = conn.execute(
-        "SELECT name FROM sqlite_master WHERE type='index' AND name=?", [name]
-    ).fetchone()
-    return bool(row)
+    return name in _ms_all_index_names(conn)
 
 
 def _do_upgrade(conn):
@@ -225,6 +222,11 @@ def _do_upgrade(conn):
         print('  - [OK] upsert 规则 %s' % rule['rule_id'])
 
 
+def migrate_conn(conn):
+    _do_upgrade(conn)
+    return True
+
+
 def migrate(db_path, skip_backup=False):
     print('[v215] 注册阶段 2 存量链路 DOC_FLOW 规则')
     if not os.path.exists(db_path):
@@ -232,7 +234,7 @@ def migrate(db_path, skip_backup=False):
         return
     conn = sqlite3.connect(db_path)
     try:
-        _do_upgrade(conn)
+        migrate_conn(conn)
         conn.commit()
     except Exception:
         conn.rollback()
@@ -241,23 +243,27 @@ def migrate(db_path, skip_backup=False):
         conn.close()
 
 
+def verify_conn(conn):
+    checks = {
+        'rule_table': _table_exists(conn, 'doc_flow_rule'),
+        'edge_table': _table_exists(conn, 'doc_flow_edges'),
+        'idem_index': _index_exists(conn, 'uq_doc_flow_idem'),
+        'consumed_view': _view_exists(conn, 'v_doc_flow_consumed_qty'),
+    }
+    rows = conn.execute(
+        'SELECT rule_id, status FROM doc_flow_rule WHERE rule_id IN (%s)'
+        % ','.join(['?'] * len(RULES)),
+        [rule['rule_id'] for rule in RULES]).fetchall()
+    active = {row[0] for row in rows if row[1] == 'active'}
+    checks['rules_active'] = len(active) == len(RULES)
+    return {'ok': all(checks.values()), 'checks': checks}
+
+
 def verify(db_path):
     if not os.path.exists(db_path):
         return {'ok': False, 'error': 'db not found'}
     conn = sqlite3.connect(db_path)
     try:
-        checks = {
-            'rule_table': _table_exists(conn, 'doc_flow_rule'),
-            'edge_table': _table_exists(conn, 'doc_flow_edges'),
-            'idem_index': _index_exists(conn, 'uq_doc_flow_idem'),
-            'consumed_view': _view_exists(conn, 'v_doc_flow_consumed_qty'),
-        }
-        rows = conn.execute(
-            'SELECT rule_id, status FROM doc_flow_rule WHERE rule_id IN (%s)'
-            % ','.join(['?'] * len(RULES)),
-            [rule['rule_id'] for rule in RULES]).fetchall()
-        active = {row[0] for row in rows if row[1] == 'active'}
-        checks['rules_active'] = len(active) == len(RULES)
-        return {'ok': all(checks.values()), 'checks': checks}
+        return verify_conn(conn)
     finally:
         conn.close()

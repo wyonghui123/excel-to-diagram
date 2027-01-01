@@ -138,8 +138,8 @@ def test_release_request_schema_actions_and_approval():
 
 
 def test_migration_seeds_align_and_rollback(tmp_path):
-    from meta.tests.shared.customer_credit_env import build_env
-    import sqlite3
+    from meta.tests.shared.customer_credit_env import BASE_DDL, build_env
+    from meta.tests.test_db_support import new_compat_conn
     ds = build_env(tmp_path)
     # 权限种子
     rows = ds.query('SELECT code FROM permissions')
@@ -154,25 +154,20 @@ def test_migration_seeds_align_and_rollback(tmp_path):
     # 表存在
     for table in v617.TABLES:
         assert ds.query('SELECT COUNT(*) AS c FROM %s' % table)[0]['c'] == 0
-    # 幂等再次迁移
-    assert v617.migrate(Path(tmp_path) / 'customer_credit.db') is True
-    assert v617.verify(Path(tmp_path) / 'customer_credit.db') is True
+    # 幂等再次迁移（兼容连接，双后端）
+    assert v617.migrate_conn(ds) is True
+    ds.commit()
+    assert v617.verify_conn(ds) is True
     # 空库回滚
-    db2 = Path(tmp_path) / 'rollback.db'
-    from meta.tests.shared.customer_credit_env import BASE_DDL
-    conn = sqlite3.connect(str(db2))
+    conn = new_compat_conn('rollback.db', tmp_path=tmp_path)
     try:
         conn.executescript(BASE_DDL)
         conn.commit()
+        assert v617.migrate_conn(conn) is True
+        conn.commit()
+        assert v617.rollback_conn(conn) is True
+        conn.commit()
+        for table in v617.TABLES:
+            assert not conn.schema_has_table(table)
     finally:
         conn.close()
-    assert v617.migrate(db2) is True
-    assert v617.rollback(db2) is True
-    conn = sqlite3.connect(str(db2))
-    try:
-        names = {r[0] for r in conn.execute(
-            "SELECT name FROM sqlite_master WHERE type='table'").fetchall()}
-    finally:
-        conn.close()
-    for table in v617.TABLES:
-        assert table not in names

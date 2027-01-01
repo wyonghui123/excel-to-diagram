@@ -19,6 +19,8 @@ import sqlite3
 import sys
 from pathlib import Path
 
+from meta.migrations._migration_schema import has_table as _ms_has_table
+
 MIGRATION_NAME = 'v425__execution_scene_kind_seeds'
 
 PROFILE_TABLE = 'task_kind_profiles'
@@ -51,13 +53,53 @@ def _bootstrap() -> None:
 
 
 def _table_exists(conn, name) -> bool:
-    return conn.execute(
-        "SELECT name FROM sqlite_master WHERE type='table' AND name=?", (name,)
-    ).fetchone() is not None
+    return _ms_has_table(conn, name)
 
 
 def _split_doc_refs(raw) -> list:
     return [part.strip() for part in str(raw or '').split(',') if part.strip()]
+
+
+def migrate_conn(conn) -> bool:
+    if not _table_exists(conn, PROFILE_TABLE):
+        print('[v425] %s 不存在，请先执行 schema 同步' % PROFILE_TABLE)
+        return False
+    # 1. 补齐三类场景 kind_code
+    for row in NEW_PROFILES:
+        (kind, label, category, is_wt, profile, stock_mode,
+         doc_refs, groups, result, phase, enabled) = row
+        if conn.execute(
+                'SELECT 1 FROM %s WHERE tenant_id = 1 AND kind = ?'
+                % PROFILE_TABLE, (kind,)).fetchone():
+            continue
+        conn.execute(
+            'INSERT INTO %s (kind, label, category, '
+            'is_warehouse_task_required, transaction_profile, stock_mode, '
+            'allowed_doc_ref_types, allowed_group_types, result_profile, '
+            'phase, is_enabled, created_at, tenant_id) '
+            "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, datetime('now'), 1)"
+            % PROFILE_TABLE,
+            (kind, label, category, is_wt, profile, stock_mode,
+             doc_refs, groups, result, phase, enabled))
+        print('    - [NEW] 作业类型 profile %s' % kind)
+
+    # 2. 审计修正上架来源（追加 delivery，幂等）
+    hit = conn.execute(
+        'SELECT allowed_doc_ref_types FROM %s '
+        'WHERE tenant_id = 1 AND kind = ?' % PROFILE_TABLE,
+        (PUTAWAY_KIND,)).fetchone()
+    if hit is not None:
+        doc_refs = _split_doc_refs(hit[0])
+        if PUTAWAY_ADD_DOC_REF not in doc_refs:
+            doc_refs.append(PUTAWAY_ADD_DOC_REF)
+            conn.execute(
+                'UPDATE %s SET allowed_doc_ref_types = ? '
+                'WHERE tenant_id = 1 AND kind = ?' % PROFILE_TABLE,
+                (','.join(doc_refs), PUTAWAY_KIND))
+            print('    - [UPDATE] %s.allowed_doc_ref_types += %s'
+                  % (PUTAWAY_KIND, PUTAWAY_ADD_DOC_REF))
+    print('[v425] 完成')
+    return True
 
 
 def migrate(db_path, skip_backup: bool = False) -> bool:
@@ -67,48 +109,12 @@ def migrate(db_path, skip_backup: bool = False) -> bool:
         return False
     conn = sqlite3.connect(str(db_path), timeout=60)
     try:
-        if not _table_exists(conn, PROFILE_TABLE):
-            print('[v425] %s 不存在，请先执行 schema 同步' % PROFILE_TABLE)
-            return False
         conn.execute('BEGIN IMMEDIATE')
-
-        # 1. 补齐三类场景 kind_code
-        for row in NEW_PROFILES:
-            (kind, label, category, is_wt, profile, stock_mode,
-             doc_refs, groups, result, phase, enabled) = row
-            if conn.execute(
-                    'SELECT 1 FROM %s WHERE tenant_id = 1 AND kind = ?'
-                    % PROFILE_TABLE, (kind,)).fetchone():
-                continue
-            conn.execute(
-                'INSERT INTO %s (kind, label, category, '
-                'is_warehouse_task_required, transaction_profile, stock_mode, '
-                'allowed_doc_ref_types, allowed_group_types, result_profile, '
-                'phase, is_enabled, created_at, tenant_id) '
-                "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, datetime('now'), 1)"
-                % PROFILE_TABLE,
-                (kind, label, category, is_wt, profile, stock_mode,
-                 doc_refs, groups, result, phase, enabled))
-            print('    - [NEW] 作业类型 profile %s' % kind)
-
-        # 2. 审计修正上架来源（追加 delivery，幂等）
-        hit = conn.execute(
-            'SELECT allowed_doc_ref_types FROM %s '
-            'WHERE tenant_id = 1 AND kind = ?' % PROFILE_TABLE,
-            (PUTAWAY_KIND,)).fetchone()
-        if hit is not None:
-            doc_refs = _split_doc_refs(hit[0])
-            if PUTAWAY_ADD_DOC_REF not in doc_refs:
-                doc_refs.append(PUTAWAY_ADD_DOC_REF)
-                conn.execute(
-                    'UPDATE %s SET allowed_doc_ref_types = ? '
-                    'WHERE tenant_id = 1 AND kind = ?' % PROFILE_TABLE,
-                    (','.join(doc_refs), PUTAWAY_KIND))
-                print('    - [UPDATE] %s.allowed_doc_ref_types += %s'
-                      % (PUTAWAY_KIND, PUTAWAY_ADD_DOC_REF))
-
+        ok = migrate_conn(conn)
+        if not ok:
+            conn.rollback()
+            return False
         conn.commit()
-        print('[v425] 完成')
         return True
     except Exception as exc:  # noqa: BLE001
         conn.rollback()
@@ -118,6 +124,29 @@ def migrate(db_path, skip_backup: bool = False) -> bool:
         conn.close()
 
 
+def verify_conn(conn) -> bool:
+    ok = True
+    if not _table_exists(conn, PROFILE_TABLE):
+        print('[v425 verify] FAIL: %s 缺失' % PROFILE_TABLE)
+        return False
+    actual = {r[0] for r in conn.execute(
+        'SELECT kind FROM %s WHERE tenant_id = 1' % PROFILE_TABLE)}
+    missing = [kind for kind in CANONICAL_KINDS if kind not in actual]
+    if missing:
+        print('[v425 verify] FAIL: 五场景 kind 缺失 %s' % missing)
+        ok = False
+    hit = conn.execute(
+        'SELECT allowed_doc_ref_types FROM %s '
+        'WHERE tenant_id = 1 AND kind = ?' % PROFILE_TABLE,
+        (PUTAWAY_KIND,)).fetchone()
+    if hit is not None and PUTAWAY_ADD_DOC_REF not in _split_doc_refs(hit[0]):
+        print('[v425 verify] FAIL: %s 未允许 %s'
+              % (PUTAWAY_KIND, PUTAWAY_ADD_DOC_REF))
+        ok = False
+    print('[v425 verify]', 'PASS' if ok else 'FAIL')
+    return ok
+
+
 def verify(db_path) -> bool:
     db_path = Path(db_path)
     if not db_path.exists():
@@ -125,28 +154,31 @@ def verify(db_path) -> bool:
         return False
     conn = sqlite3.connect(str(db_path), timeout=30)
     try:
-        ok = True
-        if not _table_exists(conn, PROFILE_TABLE):
-            print('[v425 verify] FAIL: %s 缺失' % PROFILE_TABLE)
-            return False
-        actual = {r[0] for r in conn.execute(
-            'SELECT kind FROM %s WHERE tenant_id = 1' % PROFILE_TABLE)}
-        missing = [kind for kind in CANONICAL_KINDS if kind not in actual]
-        if missing:
-            print('[v425 verify] FAIL: 五场景 kind 缺失 %s' % missing)
-            ok = False
-        hit = conn.execute(
-            'SELECT allowed_doc_ref_types FROM %s '
-            'WHERE tenant_id = 1 AND kind = ?' % PROFILE_TABLE,
-            (PUTAWAY_KIND,)).fetchone()
-        if hit is not None and PUTAWAY_ADD_DOC_REF not in _split_doc_refs(hit[0]):
-            print('[v425 verify] FAIL: %s 未允许 %s'
-                  % (PUTAWAY_KIND, PUTAWAY_ADD_DOC_REF))
-            ok = False
-        print('[v425 verify]', 'PASS' if ok else 'FAIL')
-        return ok
+        return verify_conn(conn)
     finally:
         conn.close()
+
+
+def rollback_conn(conn) -> bool:
+    if not _table_exists(conn, PROFILE_TABLE):
+        return True
+    for row in NEW_PROFILES:
+        conn.execute(
+            'DELETE FROM %s WHERE tenant_id = 1 AND kind = ?'
+            % PROFILE_TABLE, (row[0],))
+    hit = conn.execute(
+        'SELECT allowed_doc_ref_types FROM %s '
+        'WHERE tenant_id = 1 AND kind = ?' % PROFILE_TABLE,
+        (PUTAWAY_KIND,)).fetchone()
+    if hit is not None:
+        doc_refs = [t for t in _split_doc_refs(hit[0])
+                    if t != PUTAWAY_ADD_DOC_REF]
+        conn.execute(
+            'UPDATE %s SET allowed_doc_ref_types = ? '
+            'WHERE tenant_id = 1 AND kind = ?' % PROFILE_TABLE,
+            (','.join(doc_refs), PUTAWAY_KIND))
+    print('[v425] 回滚完成')
+    return True
 
 
 def rollback(db_path) -> bool:
@@ -155,27 +187,10 @@ def rollback(db_path) -> bool:
         return False
     conn = sqlite3.connect(str(db_path), timeout=30)
     try:
-        if not _table_exists(conn, PROFILE_TABLE):
-            return True
         conn.execute('BEGIN IMMEDIATE')
-        for row in NEW_PROFILES:
-            conn.execute(
-                'DELETE FROM %s WHERE tenant_id = 1 AND kind = ?'
-                % PROFILE_TABLE, (row[0],))
-        hit = conn.execute(
-            'SELECT allowed_doc_ref_types FROM %s '
-            'WHERE tenant_id = 1 AND kind = ?' % PROFILE_TABLE,
-            (PUTAWAY_KIND,)).fetchone()
-        if hit is not None:
-            doc_refs = [t for t in _split_doc_refs(hit[0])
-                        if t != PUTAWAY_ADD_DOC_REF]
-            conn.execute(
-                'UPDATE %s SET allowed_doc_ref_types = ? '
-                'WHERE tenant_id = 1 AND kind = ?' % PROFILE_TABLE,
-                (','.join(doc_refs), PUTAWAY_KIND))
+        ok = rollback_conn(conn)
         conn.commit()
-        print('[v425] 回滚完成')
-        return True
+        return ok
     except Exception as exc:  # noqa: BLE001
         conn.rollback()
         print('[v425] 回滚失败: %s' % exc)

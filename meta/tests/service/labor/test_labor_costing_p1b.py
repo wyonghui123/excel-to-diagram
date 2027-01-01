@@ -4,10 +4,6 @@
 覆盖 docs/specs/research-mto-fulfillment-fusion-2026-12-11.md §4.5 H-T4-2：
 `labor_actual_amount` 不再恒 0，且无费率时保持 NULL（不伪造 0 成本）。
 """
-import sqlite3
-import tempfile
-from pathlib import Path
-
 import pytest
 
 
@@ -20,7 +16,7 @@ def _tenant_ctx():
 from meta.migrations import v521__labor_costing_rate as v521
 from meta.services.labor_costing_service import LaborCostingService
 from meta.tests.labor_costing_doubles import (
-    DictDS, costing_migration_db, expire_card, rate_db,
+    DictDS, expire_card, rate_db,
 )
 
 
@@ -99,26 +95,51 @@ def test_work_order_cost_view_wires_labor_cost():
     assert 'labor_cost_amount' in compact
 
 
-def test_migration_v521_adds_columns_and_rebuilds_view():
-    with tempfile.TemporaryDirectory() as folder:
-        path = Path(folder) / 'app.db'
-        costing_migration_db(path)
-        assert v521.migrate(path) is True
-        assert v521.migrate(path) is True  # 幂等
-        assert v521.verify(path) is True
-        conn = sqlite3.connect(str(path))
-        try:
-            columns = [row[1] for row in
-                       conn.execute('PRAGMA table_info(time_entries)')]
-            for column in ('rate_id', 'rate_amount', 'ot_multiplier',
-                           'cost_amount'):
-                assert column in columns
-            view = conn.execute(
-                "SELECT sql FROM sqlite_master WHERE type='view' "
-                "AND name='work_order_cost'").fetchone()
-            assert view and 'cost_amount' in view[0]
-            assert conn.execute(
-                "SELECT 1 FROM sqlite_master WHERE type='index' "
-                "AND name='idx_time_entry_rate'").fetchone()
-        finally:
-            conn.close()
+def test_migration_v521_adds_columns_and_rebuilds_view(tmp_path):
+    from meta.migrations._migration_schema import all_index_names, view_sql
+    from meta.tests import test_db_support as _tds
+    conn = _tds.new_compat_conn('app.db', tmp_path=tmp_path)
+    try:
+        conn.executescript("""
+            CREATE TABLE time_entries (
+                id INTEGER PRIMARY KEY, work_date TEXT, resource_id INTEGER,
+                minutes INTEGER, work_order_id INTEGER, ot_minutes INTEGER,
+                tenant_id INTEGER DEFAULT 1);
+            CREATE TABLE work_orders (
+                id INTEGER PRIMARY KEY, work_order_no TEXT, order_type TEXT,
+                status TEXT, equipment_id INTEGER, cost_finalized_at TIMESTAMPTZ,
+                tenant_id INTEGER DEFAULT 1);
+            CREATE TABLE work_order_components (
+                work_order_id INTEGER, issue_cost_amount NUMERIC);
+            CREATE TABLE work_order_cost_snapshot (
+                id INTEGER PRIMARY KEY, work_order_id INTEGER,
+                total_actual_amount NUMERIC, covered_actual_amount NUMERIC,
+                billable_actual_amount NUMERIC, finalized_at TEXT,
+                tenant_id INTEGER DEFAULT 1);
+            CREATE TABLE vendor_invoice_lines (
+                id INTEGER PRIMARY KEY, receipt_line_id INTEGER,
+                order_line_id INTEGER, net_amount NUMERIC);
+            CREATE TABLE receipt_lines (
+                id INTEGER PRIMARY KEY, order_line_id INTEGER);
+            CREATE TABLE purchase_order_lines (
+                id INTEGER PRIMARY KEY, work_order_operation_id INTEGER,
+                line_type_id INTEGER);
+            CREATE TABLE work_order_operations (
+                id INTEGER PRIMARY KEY, work_order_id INTEGER);
+            CREATE TABLE type_definitions (
+                id INTEGER PRIMARY KEY, scope_bo TEXT, level TEXT,
+                line_category TEXT);
+        """)
+        conn.commit()
+        assert v521.migrate_conn(conn) is True
+        conn.commit()
+        assert v521.migrate_conn(conn) is True  # 幂等
+        conn.commit()
+        assert v521.verify_conn(conn) is True
+        assert conn.execute(
+            'SELECT rate_id, rate_amount, ot_multiplier, cost_amount '
+            'FROM time_entries').fetchall() == []
+        assert 'cost_amount' in (view_sql(conn, 'work_order_cost') or '')
+        assert 'idx_time_entry_rate' in all_index_names(conn)
+    finally:
+        conn.close()

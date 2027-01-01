@@ -11029,18 +11029,6 @@
       "removal_phase": "P2/M3：审计 object_id 语义在 PG 落库补齐后移除"
     },
     {
-      "test": "meta/tests/omni/test_omni_rule_engine.py::test_v588_seed_idempotent_verify_rollback_and_rules_valid",
-      "reason": "用例自建 SQLite 文件并调用 v588.migrate/verify(db_path)（SQLite 专有迁移入口）",
-      "owner": "test-infra",
-      "removal_phase": "P2/M3：迁移入口支持当前后端适配器后移除"
-    },
-    {
-      "test": "meta/tests/omni/test_omni_rule_type_contract.py::test_v594_rebuild_preserves_rows_indexes_triggers",
-      "reason": "用例自建 SQLite 文件并调用 v594.migrate/verify/rollback(db_path)（SQLite 专有迁移入口）",
-      "owner": "test-infra",
-      "removal_phase": "P2/M3：迁移入口支持当前后端适配器后移除"
-    },
-    {
       "test": "meta/tests/omni/test_omni_task_kind_extension.py::test_v590_rebuilds_task_kind_check_and_keeps_data",
       "reason": "用例夹具自建 sqlite3 连接/SQLiteAdapter（teardown 阶段，测试写法 SQLite 专有），PG 模式守卫拒绝",
       "owner": "test-infra",
@@ -11195,12 +11183,6 @@
       "reason": "整文件以 get_data_source('sqlite') 副本库验证应用表名冲突探测（SQLite 专有数据源夹具）",
       "owner": "test-infra",
       "removal_phase": "P2/M3：改用 db fixture 后移除"
-    },
-    {
-      "test": "meta/tests/service/approval/test_approval_condition_mode.py::test_v608_migration_adds_default_all_and_rolls_back",
-      "reason": "用例自建 SQLite 文件并调用 v608.migrate/verify/rollback(db_path)（SQLite 专有迁移入口）",
-      "owner": "test-infra",
-      "removal_phase": "P2/M3：迁移入口支持当前后端适配器后移除"
     },
     {
       "test": "meta/tests/service/archive/test_archive_audit_logs.py::TestArchiveAuditLogs::test_archive_old_records",
@@ -11737,12 +11719,6 @@
       "removal_phase": "P2/M3：改走 db fixture / make_ds 后移除"
     },
     {
-      "test": "meta/tests/service/customer_credit/test_metadata_contract.py::test_migration_seeds_align_and_rollback",
-      "reason": "用例调用 v617.migrate/rollback(Path) 及 sqlite3 直连校验迁移库文件（迁移脚本 SQLite 路径专有）",
-      "owner": "test-infra",
-      "removal_phase": "P2/M3：v617 迁移脚本改走 provider 后移除"
-    },
-    {
       "test": "meta/tests/service/datasource/test_datasource_cache.py::TestBoundedCache::test_evicts_idle_sources_over_cap",
       "reason": "用例夹具自建 sqlite3 连接/SQLiteAdapter（setup/teardown 阶段，测试写法 SQLite 专有），PG 模式守卫拒绝",
       "owner": "test-infra",
@@ -11909,24 +11885,6 @@
       "reason": "双 SQLite 数据源 + copy_sqlite_file 复制业务/平台模板库，get_data_source(sqlite) 直连",
       "owner": "test-infra",
       "removal_phase": "P2/M3：适配后移除"
-    },
-    {
-      "test": "meta/tests/service/doc_flow/test_doc_flow_edges_all.py::test_attach_edge_writes_once_and_degrades_without_rule",
-      "reason": "用例直接 sqlite3.connect(':memory:') 建规则表（SQLite 专有测试写法）",
-      "owner": "test-infra",
-      "removal_phase": "P2/M3：改走 make_ds/db fixture 后移除"
-    },
-    {
-      "test": "meta/tests/service/doc_flow/test_doc_flow_edges_all.py::test_migration_upserts_two_transfer_rules",
-      "reason": "用例自建 SQLite 文件并调用 v231.migrate(db_path)（SQLite 专有迁移入口）",
-      "owner": "test-infra",
-      "removal_phase": "P2/M3：迁移入口支持当前后端适配器后移除"
-    },
-    {
-      "test": "meta/tests/service/doc_flow/test_doc_flow_edges_all.py::test_v215_migration_registers_six_rules_and_is_idempotent",
-      "reason": "用例自建 SQLite 文件并调用 v215.migrate(db_path)（SQLite 专有迁移入口）",
-      "owner": "test-infra",
-      "removal_phase": "P2/M3：迁移入口支持当前后端适配器后移除"
     },
     {
       "test": "meta/tests/service/doc_flow/test_doc_flow_form_services.py::test_v676_migration_verify_and_idempotent",
@@ -12265,18 +12223,6 @@
       "removal_phase": "P2/M3：改走 db fixture / make_ds 后移除"
     },
     {
-      "test": "meta/tests/service/hcm/test_hcm_core_enums.py::test_migrate_seeds_idempotently",
-      "reason": "v475 枚举迁移用例以 sqlite3.connect 建临时 .db 文件验证（测试写法 SQLite 专有）",
-      "owner": "test-infra",
-      "removal_phase": "P2/M3：迁移用例改走后端无关适配器或拆入 sqlite-only 套件后移除"
-    },
-    {
-      "test": "meta/tests/service/hcm/test_hcm_core_enums.py::test_rollback_removes_only_own_enums",
-      "reason": "v475 枚举迁移回滚用例以 sqlite3.connect 建临时 .db 文件验证（测试写法 SQLite 专有）",
-      "owner": "test-infra",
-      "removal_phase": "P2/M3：迁移用例改走后端无关适配器或拆入 sqlite-only 套件后移除"
-    },
-    {
       "test": "meta/tests/service/health/test_health_apps_visibility_20260925.py",
       "reason": "整文件以 sqlite3 backup 复制平台库为 SQLite 文件 + create_app(db_path=SQLite 文件) 验证 runtime_apps.json 落盘与启用应用可见性；PG 无文件库路径（PG 终验 4E：Path(platform_migrated_seed) 为 dict）",
       "owner": "test-infra",
@@ -12285,12 +12231,6 @@
     {
       "test": "meta/tests/service/hu/test_hu_events_all.py::test_migration_is_idempotent_and_backfills_duplicates",
       "reason": "用例自建 SQLite 文件并调用 conn.backup / v421.migrate(db_path)（SQLite 专有迁移入口）",
-      "owner": "test-infra",
-      "removal_phase": "P2/M3：迁移入口支持当前后端适配器后移除"
-    },
-    {
-      "test": "meta/tests/service/hu/test_hu_links_posting_all.py::test_migration_migrate_verify_backfill_and_rollback",
-      "reason": "用例自建 SQLite 文件并调用 v216.migrate/verify(db_path)（SQLite 专有迁移入口）",
       "owner": "test-infra",
       "removal_phase": "P2/M3：迁移入口支持当前后端适配器后移除"
     },
@@ -12419,18 +12359,6 @@
       "reason": "用例夹具自建 sqlite3 连接/SQLiteAdapter（setup/teardown 阶段，测试写法 SQLite 专有），PG 模式守卫拒绝",
       "owner": "test-infra",
       "removal_phase": "P2/M3：改走 db fixture / make_ds 后移除"
-    },
-    {
-      "test": "meta/tests/service/labor/test_labor_costing_p1b.py::test_migration_v521_adds_columns_and_rebuilds_view",
-      "reason": "用例自建 SQLite 文件并调用 v521.migrate/verify(db_path)（SQLite 专有迁移入口）",
-      "owner": "test-infra",
-      "removal_phase": "P2/M3：迁移入口支持当前后端适配器后移除"
-    },
-    {
-      "test": "meta/tests/service/location/test_location_resolver.py::test_scene_kind_seeds_cover_five",
-      "reason": "用例调用 build_profile_db_file + v425.migrate/verify(db_path)（SQLite 专有文件迁移入口）",
-      "owner": "test-infra",
-      "removal_phase": "P2/M3：迁移入口支持当前后端适配器后移除"
     },
     {
       "test": "meta/tests/service/menu/test_menu_reachability.py",
@@ -13009,12 +12937,6 @@
       "removal_phase": "P2/M3：夹具改走 make_ds/当前后端克隆后移除"
     },
     {
-      "test": "meta/tests/service/pricing/test_pricing_condition_guards.py::TestRateTypeLimitsMigration::test_migrate_is_idempotent_and_verifiable",
-      "reason": "v303 迁移用例自建 SQLite 文件并调用 sqlite3.connect / PRAGMA（测试写法 SQLite 专有）",
-      "owner": "test-infra",
-      "removal_phase": "P2/M3：迁移用例改走后端无关适配器或拆入 sqlite-only 套件后移除"
-    },
-    {
       "test": "meta/tests/service/pricing/test_pricing_p2_schemas.py::TestForeignKeyEnforcement::test_cumulative_usage_rate_record_fk_enforced",
       "reason": "用例夹具自建 sqlite3 连接/SQLiteAdapter（teardown 阶段，测试写法 SQLite 专有），PG 模式守卫拒绝",
       "owner": "test-infra",
@@ -13139,12 +13061,6 @@
       "reason": "整文件以 sqlite3.connect + copy_sqlite_file 模板库验证项目 P1 总览/菜单/类型种子迁移（SQLite 文件模板夹具）",
       "owner": "test-infra",
       "removal_phase": "P2/M3：模板库/provider 后端无关化后移除"
-    },
-    {
-      "test": "meta/tests/service/quality/test_quality_case_action_sync.py::test_v642_repairs_drift_and_is_idempotent",
-      "reason": "v642 迁移用例以 sqlite3.connect 建临时 .db 文件验证（测试写法 SQLite 专有）",
-      "owner": "test-infra",
-      "removal_phase": "P2/M3：迁移用例改走后端无关适配器或拆入 sqlite-only 套件后移除"
     },
     {
       "test": "meta/tests/service/quality/test_quality_master_enablement.py::test_scenario11_number_engine_concurrency_and_exhaust",
@@ -13609,12 +13525,6 @@
       "removal_phase": "P2/M3：改走 db fixture / make_ds 后移除"
     },
     {
-      "test": "meta/tests/service/serial/test_serial_write_ssot.py::test_v419_migration_dedups_and_rolls_back",
-      "reason": "用例自建 SQLite 文件/连接（sqlite3 直连或 SQLiteAdapter）验证迁移/夹具，PG profile 驱动守卫拦截；SQLite 下正常执行",
-      "owner": "test-infra",
-      "removal_phase": "P2/M3：用例夹具改走后端无关数据源或拆入 sqlite-only 套件后移除"
-    },
-    {
       "test": "meta/tests/service/service/test_service_invoice_p2c.py",
       "reason": "模块夹具 _snapshot_db(platform_migrated_seed, sqlite 路径) 并直连 SQLite 库（SQLite 种子文件专有）",
       "owner": "test-infra",
@@ -13727,12 +13637,6 @@
       "reason": "整文件复用 test_supplier_sourcing_all 的 sqlite3 模板库夹具验证谈判迁移/守卫（SQLite 专有夹具；PG 终验 5E+4F：禁止驱动直连 + type_definitions 无 tenant_id）",
       "owner": "test-infra",
       "removal_phase": "P2/M3：改走 db fixture / make_ds 后移除"
-    },
-    {
-      "test": "meta/tests/service/task/test_task_event_schema_all.py::TestV384ConfirmAnchorMigration::test_migration_dedupes_and_is_idempotent",
-      "reason": "用例以临时 .db 文件调用 v384.migrate/verify（迁移脚本 SQLite 文件路径专有，且直连 sqlite3）",
-      "owner": "test-infra",
-      "removal_phase": "P2/M3：v384 迁移用例改走后端无关迁移入口后移除"
     },
     {
       "test": "meta/tests/service/task/test_task_ledger_migrate_all.py::test_TC_B3CLI_002_干净库退出0",

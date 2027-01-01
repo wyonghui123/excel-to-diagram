@@ -974,7 +974,8 @@ def _sqlite_style_value(value):
     if isinstance(value, datetime.datetime):
         if value.microsecond == 0 and value.second == 0 and value.minute == 0 and value.hour == 0:
             return value.date().isoformat()
-        return value.strftime('%Y-%m-%d %H:%M:%S')
+        fmt = '%Y-%m-%d %H:%M:%S.%f' if value.microsecond else '%Y-%m-%d %H:%M:%S'
+        return value.strftime(fmt)
     if isinstance(value, datetime.date):
         return value.isoformat()
     if isinstance(value, decimal.Decimal):
@@ -1632,15 +1633,40 @@ class _AdapterCompatConnection:
                 for c in m.group(1).split(',') if c.strip()]
         rest = m.group(2) or ''
         tm = re.search(r"\btype\s*=\s*'([A-Za-z_]+)'", rest, re.I)
-        obj_type = tm.group(1).lower() if tm else 'table'
-        names = None
+        tq = re.search(r'\btype\s*=\s*\?', rest, re.I)
         nm = re.search(r'\bname\s*=\s*\?', rest, re.I)
+        nin = re.search(r'\bname\s+IN\s*\(([^)]*)\)', rest, re.I)
+        nm2 = re.search(r"\bname\s*=\s*'([^']*)'", rest, re.I)
+        obj_type = tm.group(1).lower() if tm else 'table'
+        names = [nm2.group(1)] if nm2 else None
+        uses = []
+        if tq:
+            uses.append((tq.start(), 'type'))
         if nm:
-            names = [str(params[0])] if params else []
-        else:
-            nm2 = re.search(r"\bname\s*=\s*'([^']*)'", rest, re.I)
-            if nm2:
-                names = [nm2.group(1)]
+            uses.append((nm.start(), 'name_eq'))
+        if nin:
+            uses.append((nin.start(), 'name_in'))
+        uses.sort()
+        idx = 0
+        plist = list(params or ())
+        for _, kind in uses:
+            if kind == 'type':
+                if idx < len(plist):
+                    obj_type = str(plist[idx]).lower()
+                idx += 1
+            elif kind == 'name_eq':
+                if idx < len(plist):
+                    names = [str(plist[idx])]
+                idx += 1
+            elif kind == 'name_in':
+                group = nin.group(1) if nin else ''
+                count = group.count('?')
+                if count:
+                    names = [str(x) for x in plist[idx:idx + count]]
+                    idx += count
+                else:
+                    lits = re.findall(r"'([^']*)'", group)
+                    names = lits or None
         exclude_internal = bool(re.search(
             r"name\s+NOT\s+LIKE\s+'sqlite_%'", rest, re.I))
         order_name = bool(re.search(r'ORDER\s+BY\s+name\b', rest, re.I))

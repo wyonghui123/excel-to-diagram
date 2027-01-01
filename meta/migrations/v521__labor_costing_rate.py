@@ -19,6 +19,13 @@ import sqlite3
 import sys
 from pathlib import Path
 
+from meta.migrations._migration_schema import (
+    all_index_names as _ms_all_index_names,
+    has_table as _ms_has_table,
+    table_columns as _ms_table_columns,
+    view_sql as _ms_view_sql,
+)
+
 MIGRATION_NAME = 'v521__labor_costing_rate'
 
 VIEW_OBJECT_ID = 'work_order_cost'
@@ -57,21 +64,15 @@ def _normalize(sql: str) -> str:
 
 
 def _has_table(conn: sqlite3.Connection, name: str) -> bool:
-    return bool(conn.execute(
-        "SELECT 1 FROM sqlite_master WHERE type='table' AND name=?",
-        [name]).fetchone())
+    return _ms_has_table(conn, name)
 
 
 def _has_column(conn: sqlite3.Connection, table: str, column: str) -> bool:
-    return any(row[1] == column
-               for row in conn.execute('PRAGMA table_info(%s)' % table))
+    return column in set(_ms_table_columns(conn, table))
 
 
 def _current_view_sql(conn: sqlite3.Connection) -> str:
-    row = conn.execute(
-        "SELECT sql FROM sqlite_master WHERE type='view' AND name=?",
-        (VIEW_NAME,)).fetchone()
-    return row[0] if row and row[0] else ''
+    return _ms_view_sql(conn, VIEW_NAME) or ''
 
 
 def _add_columns(conn: sqlite3.Connection) -> int:
@@ -104,6 +105,22 @@ def _replace_view(conn: sqlite3.Connection, create_sql: str) -> bool:
     return True
 
 
+def migrate_conn(conn, create_sql=None) -> bool:
+    if create_sql is None:
+        create_sql = _view_sql()
+    print('[v521] 开始: 工时计价列 + 工单成本人工口径')
+    added = _add_columns(conn)
+    print('  - time_entries 新增列: %d' % added)
+    _seed_index(conn)
+    print('  - 索引: %s' % INDEX_NAME)
+    if _replace_view(conn, create_sql):
+        print('  - [REBUILD] 视图 %s' % VIEW_NAME)
+    else:
+        print('  - [SKIP] 视图 %s 已是最新' % VIEW_NAME)
+    print('[v521] 完成（历史工时成本不回填：无费率依据）')
+    return True
+
+
 def migrate(db_path, skip_backup: bool = False) -> bool:  # noqa: ARG001
     """执行迁移；返回是否成功。skip_backup 保留签名兼容 MigrationRunner。"""
     path = Path(db_path)
@@ -118,21 +135,9 @@ def migrate(db_path, skip_backup: bool = False) -> bool:  # noqa: ARG001
 
     conn = sqlite3.connect(str(path), timeout=60)
     try:
-        print('[v521] 开始: 工时计价列 + 工单成本人工口径')
         conn.execute('BEGIN IMMEDIATE')
-
-        added = _add_columns(conn)
-        print('  - time_entries 新增列: %d' % added)
-        _seed_index(conn)
-        print('  - 索引: %s' % INDEX_NAME)
-
-        if _replace_view(conn, create_sql):
-            print('  - [REBUILD] 视图 %s' % VIEW_NAME)
-        else:
-            print('  - [SKIP] 视图 %s 已是最新' % VIEW_NAME)
-
+        migrate_conn(conn, create_sql=create_sql)
         conn.commit()
-        print('[v521] 完成（历史工时成本不回填：无费率依据）')
         return True
     except Exception:
         conn.rollback()
@@ -144,6 +149,23 @@ def migrate(db_path, skip_backup: bool = False) -> bool:  # noqa: ARG001
 upgrade = migrate
 
 
+def verify_conn(conn) -> bool:
+    problems = []
+    for column, _ddl_type in COSTING_COLUMNS:
+        if not _has_column(conn, TIME_ENTRY_TABLE, column):
+            problems.append('time_entries.%s 缺失' % column)
+    view_sql = _current_view_sql(conn)
+    if 'cost_amount' not in view_sql:
+        problems.append('work_order_cost 视图未接人工成本')
+    if INDEX_NAME not in _ms_all_index_names(conn):
+        problems.append('索引 %s 缺失' % INDEX_NAME)
+    if problems:
+        print('[v521 verify] FAIL: %s' % '; '.join(problems))
+        return False
+    print('[v521 verify] OK')
+    return True
+
+
 def verify(db_path) -> bool:
     path = Path(db_path)
     if not path.exists():
@@ -151,21 +173,6 @@ def verify(db_path) -> bool:
         return False
     conn = sqlite3.connect(str(path), timeout=10)
     try:
-        problems = []
-        for column, _ddl_type in COSTING_COLUMNS:
-            if not _has_column(conn, TIME_ENTRY_TABLE, column):
-                problems.append('time_entries.%s 缺失' % column)
-        view_sql = _current_view_sql(conn)
-        if 'cost_amount' not in view_sql:
-            problems.append('work_order_cost 视图未接人工成本')
-        if not conn.execute(
-                "SELECT 1 FROM sqlite_master WHERE type='index' AND name=?",
-                [INDEX_NAME]).fetchone():
-            problems.append('索引 %s 缺失' % INDEX_NAME)
-        if problems:
-            print('[v521 verify] FAIL: %s' % '; '.join(problems))
-            return False
-        print('[v521 verify] OK')
-        return True
+        return verify_conn(conn)
     finally:
         conn.close()

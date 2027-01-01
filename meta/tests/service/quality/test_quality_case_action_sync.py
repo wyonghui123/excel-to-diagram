@@ -7,7 +7,6 @@ from __future__ import annotations
 
 import json
 import os
-import sqlite3
 
 os.environ.setdefault('ALLOW_RAW_SQL', '1')
 
@@ -19,6 +18,7 @@ import yaml
 
 from meta.migrations import v344__quality_inspection_seed as v344
 from meta.migrations import v642__quality_case_action_sync as v642
+from meta.tests import test_db_support as _tds
 from meta.services import quality_decision as decision
 from meta.services import quality_case_executors as executors
 
@@ -55,45 +55,40 @@ def test_yaml_seed_and_decision_constants_aligned():
 
 
 def test_v642_repairs_drift_and_is_idempotent(tmp_path):
-    db = tmp_path / 'v642.db'
-    conn = sqlite3.connect(str(db))
-    conn.executescript("""
-        CREATE TABLE case_types (
-            code TEXT PRIMARY KEY,
-            allowed_action_codes TEXT);
-    """)
-    conn.execute(
-        "INSERT INTO case_types (code, allowed_action_codes) VALUES ('QUALITY', ?)",
-        (json.dumps(['accept', 'rework'], ensure_ascii=False),))
-    conn.commit()
-    conn.close()
-
-    assert v642.verify(str(db)) is False
-    assert v642.migrate(str(db)) is True
-    assert v642.verify(str(db)) is True
-
-    conn = sqlite3.connect(str(db))
+    conn = _tds.new_compat_conn('v642.db', tmp_path=tmp_path)
     try:
+        conn.executescript("""
+            CREATE TABLE case_types (
+                code TEXT PRIMARY KEY,
+                allowed_action_codes TEXT);
+        """)
+        conn.execute(
+            "INSERT INTO case_types (code, allowed_action_codes) VALUES ('QUALITY', ?)",
+            (json.dumps(['accept', 'rework'], ensure_ascii=False),))
+        conn.commit()
+
+        assert v642.verify_conn(conn) is False
+        assert v642.migrate_conn(conn) is True
+        conn.commit()
+        assert v642.verify_conn(conn) is True
+
         row = conn.execute(
             "SELECT allowed_action_codes FROM case_types WHERE code='QUALITY'"
         ).fetchone()
         assert json.loads(row[0]) == list(decision.FAIL_DISPOSITIONS)
-    finally:
-        conn.close()
 
-    # 第二次执行无变化（幂等）
-    assert v642.migrate(str(db)) is True
-    assert v642.verify(str(db)) is True
-    conn = sqlite3.connect(str(db))
-    try:
+        # 第二次执行无变化（幂等）
+        assert v642.migrate_conn(conn) is True
+        conn.commit()
+        assert v642.verify_conn(conn) is True
         assert json.loads(conn.execute(
             "SELECT allowed_action_codes FROM case_types WHERE code='QUALITY'"
         ).fetchone()[0]) == list(decision.FAIL_DISPOSITIONS)
+
+        assert v642.rollback_conn(conn) is True
+        assert v642.verify_conn(conn) is True
     finally:
         conn.close()
-
-    assert v642.rollback(str(db)) is True
-    assert v642.verify(str(db)) is True
 
 
 # --- P2 PG 兼容（批 62）: 会话级种子克隆 PG 数据源 + 默认租户上下文 ---

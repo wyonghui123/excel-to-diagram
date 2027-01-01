@@ -1,4 +1,5 @@
 # -*- coding: utf-8 -*-
+# ALLOW_RAW_SQL: v425 迁移测试用兼容连接直建 task_kind_profiles 最小夹具并造数，Factory 未覆盖该内部表
 """位置解析 + 作业内核来源校验契约测试。
 
 依据: docs/specs/spec-platform-layering-execution-kernel-2026-12-01.md
@@ -168,7 +169,39 @@ def test_scene_kind_seeds_cover_five(tmp_path):
     assert set(v425.CANONICAL_KINDS) <= seeded, sorted(
         set(v425.CANONICAL_KINDS) - seeded)
 
-    db_path = build_profile_db_file(tmp_path / 'profile.db')
-    assert v425.migrate(db_path) is True
-    assert v425.verify(db_path) is True
-    assert v425.rollback(db_path) is True
+    from meta.tests import test_db_support as _tds
+    conn = _tds.new_compat_conn('profile.db', tmp_path=tmp_path)
+    try:
+        conn.executescript('''
+            CREATE TABLE task_kind_profiles (
+                id INTEGER PRIMARY KEY,
+                tenant_id INTEGER DEFAULT 1,
+                kind TEXT,
+                label TEXT,
+                category TEXT,
+                is_warehouse_task_required INTEGER DEFAULT 0,
+                transaction_profile TEXT DEFAULT 'none',
+                stock_mode TEXT DEFAULT 'any',
+                allowed_doc_ref_types TEXT,
+                allowed_group_types TEXT,
+                result_profile TEXT DEFAULT 'none',
+                phase TEXT DEFAULT 'P1',
+                is_enabled INTEGER DEFAULT 1,
+                created_at TEXT
+            );
+        ''')
+        for kind in ('wms_pick', 'wms_putaway'):
+            conn.execute(
+                'INSERT INTO task_kind_profiles '
+                '(tenant_id, kind, label, category, allowed_doc_ref_types, '
+                "created_at) VALUES (1, ?, ?, 'move', 'receipt_line', "
+                "'2026-01-01 00:00:00')",
+                (kind, kind))
+        conn.commit()
+        assert v425.migrate_conn(conn) is True
+        conn.commit()
+        assert v425.verify_conn(conn) is True
+        assert v425.rollback_conn(conn) is True
+        conn.commit()
+    finally:
+        conn.close()

@@ -21,6 +21,8 @@
 import sqlite3
 from pathlib import Path
 
+from meta.migrations._migration_schema import has_table as _ms_has_table
+
 # 枚举注册（与 YAML enum_values 一一对应，LINT-2 口径）
 ENUMS = (
     ('hcm_org_unit_type', '人事组织类型', (
@@ -94,10 +96,7 @@ ENUM_TYPE_IDS = tuple(item[0] for item in ENUMS)
 
 
 def _table_exists(conn, name):
-    row = conn.execute(
-        "SELECT 1 FROM sqlite_master WHERE type='table' AND name=?", (name,)
-    ).fetchone()
-    return row is not None
+    return _ms_has_table(conn, name)
 
 
 def _do_enums(conn):
@@ -140,16 +139,21 @@ def _do_remove_enums(conn):
     print('  - DELETE {0} 个枚举类型'.format(len(ENUM_TYPE_IDS)))
 
 
+def migrate_conn(conn) -> bool:
+    print('[v475] 开始: HCM 核心枚举注册')
+    _do_enums(conn)
+    print('[v475] 迁移提交完成')
+    return True
+
+
 def migrate(db_path: Path, skip_backup: bool = False) -> bool:
     if not db_path.exists():
         print('[v475] DB 不存在: {0}'.format(db_path))
         return False
     conn = sqlite3.connect(str(db_path), timeout=10)
     try:
-        print('[v475] 开始: HCM 核心枚举注册')
-        _do_enums(conn)
+        migrate_conn(conn)
         conn.commit()
-        print('[v475] 迁移提交完成')
         return True
     except Exception as e:
         conn.rollback()
@@ -159,16 +163,21 @@ def migrate(db_path: Path, skip_backup: bool = False) -> bool:
         conn.close()
 
 
+def rollback_conn(conn) -> bool:
+    print('[v474 rollback] 开始: 回收 HCM 核心枚举')
+    _do_remove_enums(conn)
+    print('[v474 rollback] 回滚提交完成')
+    return True
+
+
 def rollback(db_path: Path, skip_backup: bool = False) -> bool:
     if not db_path.exists():
         print('[v474 rollback] DB 不存在: {0}'.format(db_path))
         return False
     conn = sqlite3.connect(str(db_path), timeout=10)
     try:
-        print('[v474 rollback] 开始: 回收 HCM 核心枚举')
-        _do_remove_enums(conn)
+        rollback_conn(conn)
         conn.commit()
-        print('[v474 rollback] 回滚提交完成')
         return True
     except Exception as e:
         conn.rollback()
@@ -182,29 +191,33 @@ def rollback(db_path: Path, skip_backup: bool = False) -> bool:
 downgrade = rollback
 
 
+def verify_conn(conn) -> bool:
+    if not _table_exists(conn, 'enum_types') or not _table_exists(conn, 'enum_values'):
+        print('[v474 verify] FAIL: 缺 enum_types / enum_values')
+        return False
+    for enum_type_id, _, values in ENUMS:
+        if not conn.execute(
+                'SELECT 1 FROM enum_types WHERE id=?',
+                (enum_type_id,)).fetchone():
+            print('[v474 verify] FAIL: 缺枚举类型 {0}'.format(enum_type_id))
+            return False
+        count = conn.execute(
+            'SELECT COUNT(*) FROM enum_values WHERE enum_type_id=?',
+            (enum_type_id,)).fetchone()[0]
+        if count < len(values):
+            print('[v474 verify] FAIL: 枚举 {0} 值不足 {1}/{2}'.format(
+                enum_type_id, count, len(values)))
+            return False
+    print('[v474 verify] PASS')
+    return True
+
+
 def verify(db_path: Path) -> bool:
     if not db_path.exists():
         print('[v474 verify] FAIL: DB 不存在')
         return False
     conn = sqlite3.connect(str(db_path), timeout=10)
     try:
-        if not _table_exists(conn, 'enum_types') or not _table_exists(conn, 'enum_values'):
-            print('[v474 verify] FAIL: 缺 enum_types / enum_values')
-            return False
-        for enum_type_id, _, values in ENUMS:
-            if not conn.execute(
-                    'SELECT 1 FROM enum_types WHERE id=?',
-                    (enum_type_id,)).fetchone():
-                print('[v474 verify] FAIL: 缺枚举类型 {0}'.format(enum_type_id))
-                return False
-            count = conn.execute(
-                'SELECT COUNT(*) FROM enum_values WHERE enum_type_id=?',
-                (enum_type_id,)).fetchone()[0]
-            if count < len(values):
-                print('[v474 verify] FAIL: 枚举 {0} 值不足 {1}/{2}'.format(
-                    enum_type_id, count, len(values)))
-                return False
-        print('[v474 verify] PASS')
-        return True
+        return verify_conn(conn)
     finally:
         conn.close()

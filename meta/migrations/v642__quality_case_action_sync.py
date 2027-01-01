@@ -69,6 +69,12 @@ def _apply(conn) -> Dict[str, object]:
     return {'changed': True, 'before': current, 'after': EXPECTED_ACTION_CODES}
 
 
+def migrate_conn(conn) -> bool:
+    result = _apply(conn)
+    print('[v642] 完成（changed=%s）' % result['changed'])
+    return True
+
+
 def migrate(db_path, skip_backup: bool = False) -> bool:
     path = Path(db_path)
     if not path.exists():
@@ -76,9 +82,8 @@ def migrate(db_path, skip_backup: bool = False) -> bool:
         return False
     conn = sqlite3.connect(str(path), timeout=30)
     try:
-        result = _apply(conn)
+        migrate_conn(conn)
         conn.commit()
-        print('[v642] 完成（changed=%s）' % result['changed'])
         return True
     except Exception as error:
         conn.rollback()
@@ -88,6 +93,19 @@ def migrate(db_path, skip_backup: bool = False) -> bool:
         conn.close()
 
 
+def verify_conn(conn) -> bool:
+    current = _current_codes(conn)
+    if current is None:
+        print('[v642 verify] FAIL: 缺少 case_types(%s)' % CASE_TYPE_CODE)
+        return False
+    if current != EXPECTED_ACTION_CODES:
+        print('[v642 verify] FAIL: 动作码不一致 %s != %s'
+              % (current, EXPECTED_ACTION_CODES))
+        return False
+    print('[v642 verify] PASS')
+    return True
+
+
 def verify(db_path) -> bool:
     path = Path(db_path)
     if not path.exists():
@@ -95,18 +113,15 @@ def verify(db_path) -> bool:
         return False
     conn = sqlite3.connect(str(path))
     try:
-        current = _current_codes(conn)
-        if current is None:
-            print('[v642 verify] FAIL: 缺少 case_types(%s)' % CASE_TYPE_CODE)
-            return False
-        if current != EXPECTED_ACTION_CODES:
-            print('[v642 verify] FAIL: 动作码不一致 %s != %s'
-                  % (current, EXPECTED_ACTION_CODES))
-            return False
-        print('[v642 verify] PASS')
-        return True
+        return verify_conn(conn)
     finally:
         conn.close()
+
+
+def rollback_conn(conn) -> bool:
+    """数据对齐迁移无可逆旧值（常量即规范值）；回滚保持规范值并返回成功。"""
+    print('[v642 rollback] 动作码对齐为规范值，无需回退（no-op）')
+    return True
 
 
 def rollback(db_path) -> bool:

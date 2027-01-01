@@ -1,7 +1,6 @@
 # -*- coding: utf-8 -*-
 """M7c 审批条件 mode=all/any_group（一层 OR-of-AND）测试。"""
 import os
-import sqlite3
 import tempfile
 from pathlib import Path
 
@@ -27,13 +26,19 @@ from meta.tests.test_db_support import _AdapterCompatConnection
 
 pytestmark = pytest.mark.unit
 
+
+@pytest.fixture(autouse=True)
+def _relax_tenant_guard(monkeypatch):
+    monkeypatch.setenv('TENANT_GUARD_STRICT', '0')
+    monkeypatch.delenv('TENANT_REQUIRE_CONTEXT', raising=False)
+
 _SCHEMA = """
 CREATE TABLE purchase_orders (
     id INTEGER PRIMARY KEY, order_no TEXT, org_id INTEGER, document_type_id INTEGER,
     status TEXT, approval_status TEXT, gross_amount REAL, net_amount REAL
 );
 CREATE TABLE approval_policies (
-    id INTEGER PRIMARY KEY AUTOINCREMENT, code TEXT, name TEXT, scope_bo TEXT,
+    id INTEGER PRIMARY KEY, code TEXT, name TEXT, scope_bo TEXT,
     trigger_action TEXT, task_type TEXT, status TEXT, priority INTEGER,
     effective_from TEXT, effective_to TEXT, description TEXT,
     condition_mode VARCHAR(16) NOT NULL DEFAULT 'all',
@@ -41,13 +46,13 @@ CREATE TABLE approval_policies (
     created_at TEXT, updated_at TEXT
 );
 CREATE TABLE approval_policy_conditions (
-    id INTEGER PRIMARY KEY AUTOINCREMENT, policy_id INTEGER, group_no INTEGER,
+    id INTEGER PRIMARY KEY, policy_id INTEGER, group_no INTEGER,
     logic TEXT, field_id TEXT, operator TEXT, value_number REAL,
     value_text TEXT, value_json TEXT,
     created_by TEXT, updated_by TEXT, created_at TEXT, updated_at TEXT
 );
 CREATE TABLE approval_policy_steps (
-    id INTEGER PRIMARY KEY AUTOINCREMENT, policy_id INTEGER, step_no INTEGER,
+    id INTEGER PRIMARY KEY, policy_id INTEGER, step_no INTEGER,
     stage_no INTEGER, approver_type TEXT, approver_ref TEXT,
     min_amount REAL, max_amount REAL, approve_mode TEXT, action_type TEXT,
     routing_json TEXT, sla_hours INTEGER,
@@ -201,34 +206,30 @@ def test_any_group_evaluates_one_level_dnf_and_matches_resolver_and_dry_run():
 
 
 def test_v608_migration_adds_default_all_and_rolls_back(tmp_path):
-    db = tmp_path / 'v608.db'
-    conn = sqlite3.connect(str(db))
-    conn.executescript("""
-    CREATE TABLE approval_policies (
-        id INTEGER PRIMARY KEY AUTOINCREMENT, code TEXT, name TEXT,
-        scope_bo TEXT, trigger_action TEXT, task_type TEXT, priority INTEGER,
-        status TEXT, description TEXT, effective_from TEXT, effective_to TEXT,
-        version INTEGER, created_by TEXT, updated_by TEXT,
-        created_at TEXT, updated_at TEXT
-    );
-    INSERT INTO approval_policies (code, name, scope_bo)
-    VALUES ('legacy', '旧策略', 'purchase_order');
-    """)
-    conn.close()
-    assert v608.migrate(db) is True
-    assert v608.verify(db) is True
-    conn = sqlite3.connect(str(db))
+    conn = _tds.new_compat_conn('v608.db', tmp_path=tmp_path)
     try:
+        conn.executescript("""
+        CREATE TABLE approval_policies (
+            id INTEGER PRIMARY KEY, code TEXT, name TEXT,
+            scope_bo TEXT, trigger_action TEXT, task_type TEXT, priority INTEGER,
+            status TEXT, description TEXT, effective_from TEXT, effective_to TEXT,
+            version INTEGER, created_by TEXT, updated_by TEXT,
+            created_at TEXT, updated_at TEXT
+        );
+        INSERT INTO approval_policies (code, name, scope_bo)
+        VALUES ('legacy', '旧策略', 'purchase_order');
+        """)
+        conn.commit()
+        assert v608.migrate_conn(conn) is True
+        conn.commit()
+        assert v608.verify_conn(conn) is True
         value = conn.execute(
             'SELECT condition_mode FROM approval_policies WHERE code=?',
             ('legacy',)).fetchone()[0]
         assert value == 'all'
-    finally:
-        conn.close()
-    assert v608.rollback(db) is True
-    assert v608.verify(db) is False
-    conn = sqlite3.connect(str(db))
-    try:
+        assert v608.rollback_conn(conn) is True
+        conn.commit()
+        assert v608.verify_conn(conn) is False
         assert conn.execute(
             'SELECT COUNT(*) FROM approval_policies WHERE code=?',
             ('legacy',)).fetchone()[0] == 1

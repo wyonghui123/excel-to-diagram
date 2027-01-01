@@ -36,6 +36,12 @@ def _tenant_ctx():
     with tenant_scope(1):
         yield
 
+
+@pytest.fixture(autouse=True)
+def _relax_tenant_guard(monkeypatch):
+    monkeypatch.setenv('TENANT_GUARD_STRICT', '0')
+    monkeypatch.delenv('TENANT_REQUIRE_CONTEXT', raising=False)
+
 pytestmark = pytest.mark.unit
 
 from meta.core.doc_flow_attach import attach_edge
@@ -61,6 +67,7 @@ from meta.services.receipt_service import ReceiptService
 from meta.services.shipment_service import ShipmentService
 from meta.services.transfer_shipment_service import TransferShipmentService
 from meta.tests import inventory_test_doubles as inv
+from meta.tests import test_db_support as _tds
 from meta.tests.transfer_order_test_doubles import (
     MemDS, release_transfer_order, seeded_db,
 )
@@ -180,14 +187,12 @@ def _count(conn, table, where='1=1', params=None):
 # ---------------------------------------------------------------- 迁移
 
 def test_v215_migration_registers_six_rules_and_is_idempotent(tmp_path):
-    db_path = str(tmp_path / 'mig.db')
-    sqlite3.connect(db_path).close()
-
-    v215.migrate(db_path)
-    v215.migrate(db_path)  # 重跑必须幂等
-
-    conn = sqlite3.connect(db_path)
+    conn = _tds.new_compat_conn('mig.db', tmp_path=tmp_path)
     try:
+        v215.migrate_conn(conn)
+        conn.commit()
+        v215.migrate_conn(conn)  # 重跑必须幂等
+        conn.commit()
         rules = conn.execute(
             'SELECT rule_id, source_bo, target_bo, source_qty_field, pool, '
             'status FROM doc_flow_rule ORDER BY rule_id').fetchall()
@@ -209,15 +214,15 @@ def test_v215_migration_registers_six_rules_and_is_idempotent(tmp_path):
         assert got['transfer_order_line_to_issue_txn'] == (
             'transfer_order_line', 'inventory_transaction', 'qty',
             'transfer_move', 'active')
-        assert v215.verify(db_path)['ok'] is True
+        assert v215.verify_conn(conn)['ok'] is True
     finally:
         conn.close()
 
 
 # ---------------------------------------------------------------- attach 工具
 
-def test_attach_edge_writes_once_and_degrades_without_rule():
-    conn = sqlite3.connect(':memory:')
+def test_attach_edge_writes_once_and_degrades_without_rule(tmp_path):
+    conn = _tds.new_compat_conn('edges.db', tmp_path=tmp_path)
     try:
         _flow_tables(conn)
         _create_bo_table(conn, 'requisition_line')
@@ -388,9 +393,8 @@ def _flow_enabled(conn):
     """
     ensure_doc_flow_rule_table(_TransferDS(conn))
     conn.execute(v231.EDGE_TABLE_DDL)
-    existing = {
-        row[1] for row in conn.execute("PRAGMA table_info('doc_flow_edges')")
-    }
+    from meta.migrations._migration_schema import table_columns
+    existing = set(table_columns(conn, 'doc_flow_edges'))
     for col, ddl in (
         ("tenant_id", "ALTER TABLE doc_flow_edges ADD COLUMN tenant_id INTEGER NOT NULL DEFAULT 1"),
         ("edge_kind", "ALTER TABLE doc_flow_edges ADD COLUMN edge_kind TEXT NOT NULL DEFAULT 'normal'"),
@@ -419,16 +423,13 @@ def _shipment_svc(conn):
 
 
 def test_migration_upserts_two_transfer_rules(tmp_path):
-    db_path = str(tmp_path / 'platform.db')
-    sqlite3.connect(db_path).close()
-
-    v231.migrate(db_path)
-    v231.migrate(db_path)  # 幂等重放
-
-    assert v231.verify(db_path)['ok'] is True
-
-    conn = sqlite3.connect(db_path)
+    conn = _tds.new_compat_conn('platform.db', tmp_path=tmp_path)
     try:
+        v231.migrate_conn(conn)
+        conn.commit()
+        v231.migrate_conn(conn)  # 幂等重放
+        conn.commit()
+        assert v231.verify_conn(conn)['ok'] is True
         rows = conn.execute(
             'SELECT rule_id, source_bo, target_bo, source_qty_field, '
             'target_qty_field, pool, status FROM doc_flow_rule '

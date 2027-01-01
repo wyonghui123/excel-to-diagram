@@ -1,4 +1,5 @@
 # -*- coding: utf-8 -*-
+# ALLOW_SQLITE_SYNTAX: 主键断言用 PRAGMA table_info，经兼容连接翻译为 PG information_schema；文件内其余夹具已用 compat 连接
 """任务事件账 / 步骤动作三态 / 幂等键（action_type / event_schema / idempotency）。
 
 ALLOW_RAW_SQL：平台内部表（task_events / task_worklogs / task_idempotency）暂无 Factory；
@@ -30,6 +31,13 @@ import pytest
 os.environ.setdefault('ALLOW_RAW_SQL', '1')
 
 pytestmark = pytest.mark.unit
+
+
+@pytest.fixture(autouse=True)
+def _tenant_ctx():
+    from meta.core.tenant_context import tenant_scope
+    with tenant_scope(1):
+        yield
 
 from meta.core.task_event_schema import (
     EVENT_TYPES,
@@ -294,7 +302,8 @@ def test_notify_only_stage_does_not_block_completion(ds):
 # ─────────────────────────────────────────────────────────────────────────────
 
 def _columns(ds, table):
-    return [r[1] for r in ds.execute(f"PRAGMA table_info({table})").fetchall()]
+    from meta.migrations._migration_schema import table_columns
+    return list(table_columns(ds, table))
 
 
 def _count(ds, table):
@@ -586,43 +595,53 @@ class TestV384ConfirmAnchorMigration:
         import importlib
         import sqlite3
 
-        from meta.core.datasource import get_data_source
-        from meta.tests.shared.schema_subset import create_tables
+        from meta.tests import test_db_support as _tds
 
         migration = importlib.import_module(
             "meta.migrations.v384__task_events_confirm_unique")
-        db_path = tmp_path / "v384.db"
-        raw = sqlite3.connect(str(db_path))
-        create_tables(raw, [TASK_EVENT_TABLE])
-        raw.commit()
-        raw.close()
+        conn = _tds.new_compat_conn('v384.db', tmp_path=tmp_path)
+        try:
+            conn.executescript("""
+                CREATE TABLE task_events (
+                    id VARCHAR(200) PRIMARY KEY,
+                    task_id VARCHAR(200) NOT NULL,
+                    event_type VARCHAR(200) NOT NULL DEFAULT 'status_changed',
+                    doc_ref VARCHAR(200),
+                    occurred_at DATETIME NOT NULL,
+                    tenant_id INTEGER NOT NULL DEFAULT 1
+                );
+            """)
+            for rid, etype in (('evt-confirm-1', 'confirm'),
+                               ('evt-confirm-2', 'confirm'),
+                               ('evt-status-1', 'status_changed'),
+                               ('evt-status-2', 'status_changed')):
+                conn.execute(
+                    'INSERT INTO task_events (id, task_id, event_type, doc_ref, '
+                    'occurred_at) VALUES (?, ?, ?, ?, ?)',
+                    (rid, 1, etype, 'tok-dup', '2026-11-27 10:00:00'))
+            conn.commit()
 
-        source = get_data_source("sqlite", database=str(db_path))
-        confirm_row = {"task_id": 1, "event_type": "confirm",
-                       "doc_ref": "tok-dup",
-                       "occurred_at": "2026-11-27 10:00:00"}
-        status_row = {"task_id": 1, "event_type": "status_changed",
-                      "doc_ref": "tok-dup",
-                      "occurred_at": "2026-11-27 10:00:00"}
-        with source.transaction():
-            source.insert(TASK_EVENT_TABLE, dict(confirm_row))
-            source.insert(TASK_EVENT_TABLE, dict(confirm_row))
-            source.insert(TASK_EVENT_TABLE, dict(status_row))
-            source.insert(TASK_EVENT_TABLE, dict(status_row))
+            assert migration.migrate_conn(conn) is True
+            conn.commit()
+            assert migration.migrate_conn(conn) is True
+            conn.commit()
+            assert migration.verify_conn(conn) is True
+            assert conn.execute(
+                "SELECT COUNT(*) FROM task_events WHERE event_type = 'confirm'"
+            ).fetchone()[0] == 1
+            assert conn.execute(
+                "SELECT COUNT(*) FROM task_events WHERE event_type = 'status_changed'"
+            ).fetchone()[0] == 2
 
-        assert migration.migrate(db_path) is True
-        assert migration.migrate(db_path) is True
-        assert migration.verify(db_path) is True
-        assert source.execute(
-            "SELECT COUNT(*) FROM task_events WHERE event_type = 'confirm'"
-        ).fetchone()[0] == 1
-        assert source.execute(
-            "SELECT COUNT(*) FROM task_events WHERE event_type = 'status_changed'"
-        ).fetchone()[0] == 2
-
-        with pytest.raises(sqlite3.IntegrityError):
-            with source.transaction():
-                source.insert(TASK_EVENT_TABLE, dict(confirm_row))
+            with pytest.raises(sqlite3.IntegrityError):
+                conn.execute(
+                    'INSERT INTO task_events (id, task_id, event_type, doc_ref, '
+                    'occurred_at) VALUES (?, ?, ?, ?, ?)',
+                    ('evt-confirm-3', 1, 'confirm', 'tok-dup',
+                     '2026-11-27 10:00:00'))
+            conn.rollback()
+        finally:
+            conn.close()
 
 
 # ─────────────────────────────────────────────────────────────────────────────
@@ -714,10 +733,8 @@ class TestIdempotencyTable:
 
     def test_legacy_table_preserved(self, ds):
         """TC-TID-023: 建表不破坏同库既有表"""
-        rows = ds.execute(
-            "SELECT name FROM sqlite_master WHERE type='table' AND name='a6_legacy'"
-        ).fetchall()
-        assert rows
+        from meta.migrations._migration_schema import has_table
+        assert has_table(ds, 'a6_legacy')
         assert idempotency_table_exists(ds) is True
 
     def test_value_sets(self):

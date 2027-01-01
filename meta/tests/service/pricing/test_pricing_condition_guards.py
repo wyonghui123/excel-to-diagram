@@ -82,23 +82,24 @@ class TestRateTypeLimitsMigration:
         return module
 
     def test_migrate_is_idempotent_and_verifiable(self, tmp_path):
-        import sqlite3
+        from meta.tests import test_db_support as _tds
 
-        db = tmp_path / 'limits.db'
-        conn = sqlite3.connect(str(db))
-        conn.execute('CREATE TABLE rate_types (id INTEGER PRIMARY KEY, code TEXT)')
-        conn.commit()
-        conn.close()
+        conn = _tds.new_compat_conn('limits.db', tmp_path=tmp_path)
+        try:
+            conn.execute('CREATE TABLE rate_types (id INTEGER PRIMARY KEY, code TEXT)')
+            conn.commit()
 
-        module = self._load_migration()
-        assert module.migrate(db) is True
-        assert module.migrate(db) is True          # 重复执行不报错
-        assert module.verify(db) is True
+            module = self._load_migration()
+            assert module.migrate_conn(conn) is True
+            conn.commit()
+            assert module.migrate_conn(conn) is True          # 重复执行不报错
+            conn.commit()
+            assert module.verify_conn(conn) is True
 
-        conn = sqlite3.connect(str(db))
-        columns = {row[1] for row in conn.execute('PRAGMA table_info(rate_types)')}
-        conn.close()
-        assert {'lower_limit', 'upper_limit'} <= columns
+            cur = conn.execute('SELECT lower_limit, upper_limit FROM rate_types')
+            assert cur.fetchall() == []
+        finally:
+            conn.close()
 
 
 

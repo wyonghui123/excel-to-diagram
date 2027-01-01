@@ -1,12 +1,10 @@
 # -*- coding: utf-8 -*-
-# ALLOW_SQLITE_SYNTAX: 夹具经 new_compat_conn 翻译到 PG；v419 迁移用例仍登记 SQLite-only，双后端已验证。
 """M5 统一写入口（SSOT）回归：建号幂等 / 事件幂等 / 反冲还原 / 投影重建。
 
 依据: docs/specs/spec-serial-domain-2026-12-01.md §7.8 T-22 ~ T-29
 """
 
 import os
-import sqlite3
 
 import pytest
 
@@ -238,33 +236,33 @@ def test_insert_txn_same_anchor_is_idempotent():
 # T-22 迁移 v419
 # ----------------------------------------------------------------------------
 def test_v419_migration_dedups_and_rolls_back(tmp_path):
-    db_path = tmp_path / 'mig.db'
-    conn = sqlite3.connect(str(db_path))
-    conn.executescript(dict(v202.TABLES)['serial_transactions'])
-    for inv_tx, remark in ((None, 'first'), (55, 'second'), (None, 'third')):
-        conn.execute(
-            'INSERT INTO serial_transactions (serial_id, txn_type, txn_date, '
-            ' inventory_transaction_id, doc_type, doc_id, line_id, remark) '
-            "VALUES (1, 'receive', ?, ?, 'receipt', 10, 20, ?)",
-            [NOW, inv_tx, remark])
-    conn.commit()
-    conn.close()
+    conn = _tds.new_compat_conn('mig.db', tmp_path=tmp_path)
+    try:
+        conn.executescript(dict(v202.TABLES)['serial_transactions'])
+        for inv_tx, remark in ((None, 'first'), (55, 'second'), (None, 'third')):
+            conn.execute(
+                'INSERT INTO serial_transactions (serial_id, txn_type, txn_date, '
+                ' inventory_transaction_id, doc_type, doc_id, line_id, remark) '
+                "VALUES (1, 'receive', ?, ?, 'receipt', 10, 20, ?)",
+                [NOW, inv_tx, remark])
+        conn.commit()
 
-    assert v419.migrate(str(db_path)) is True
-    assert v419.migrate(str(db_path)) is True  # 幂等：第二次 SKIP
+        assert v419.migrate_conn(conn) is True
+        conn.commit()
+        assert v419.migrate_conn(conn) is True  # 幂等：第二次 SKIP
 
-    conn = sqlite3.connect(str(db_path))
-    conn.row_factory = sqlite3.Row
-    rows = conn.execute('SELECT * FROM serial_transactions').fetchall()
-    assert len(rows) == 1
-    assert rows[0]['id'] == 1
-    assert rows[0]['inventory_transaction_id'] == 55
-    assert '[v419] 合并重复事件 2 条' in rows[0]['remark']
-    conn.close()
+        rows = conn.execute('SELECT * FROM serial_transactions').fetchall()
+        assert len(rows) == 1
+        assert rows[0]['id'] == 1
+        assert rows[0]['inventory_transaction_id'] == 55
+        assert '[v419] 合并重复事件 2 条' in rows[0]['remark']
 
-    assert v419.verify(str(db_path)) is True
-    assert v419.rollback(str(db_path)) is True
-    assert v419.verify(str(db_path)) is False
+        assert v419.verify_conn(conn) is True
+        assert v419.rollback_conn(conn) is True
+        conn.commit()
+        assert v419.verify_conn(conn) is False
+    finally:
+        conn.close()
 
 # --- P2 PG 兼容（批 64）: 会话级种子克隆 PG 数据源 + 默认租户上下文 ---
 import pytest as _p2_pytest
