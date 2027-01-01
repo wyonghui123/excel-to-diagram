@@ -791,3 +791,14 @@
 - 新踩坑（批 206）：
   - PG 测试中 `get_shared_app()` 会触发应用数据源 SQLite 契约校验（要求用例内 `make_ds()` 绑定），API 用例改本地 Flask app + 认证 stub 更可控；health 端点内 `package_delivery` 探针会直连 sqlite 读池，PG 模式需 stub 掉
   - `schema_subset.create_tables` 的 PG `audit_logs` 定义列不全（缺 `outcome`/表非完整 40 列），涉及 `AuditService` 时需改用 `meta.tests.shared.db_schema.create_audit_logs(conn)` 再按需调整列类型
+
+## 33. 批 207 验收证据（2027-01-01，1 文件 / 1 整文件条目）
+
+- 登记口径：`pg_debt.py stats` → `SQLITE_ONLY_TESTS total: 475 / files: 150 / whole_file_entries: 81`（较批 206 的 476 / 151 / 82，回收 1 条整文件条目、1 文件，覆盖 7 例）
+- 覆盖文件：
+  - `meta/tests/architecture/test_pii_metadata_guard.py`（整文件解除，7 例）：4 个 DB 用例由 `sqlite3.connect(tmp_path)` 改 `new_compat_conn` + `CompatSchemaDS`，迁移 `.migrate/.verify` 改调用 `migrate_conn/verify_conn`；补 `_p2_relax_tenant_guard`；`sqlite3.Row` 改兼容连接行对象按名/序号访问；`test_policy_parameters_...` 适配 `verify_v470` 返回 bool
+  - `meta/migrations/v469__dependent_pii_reveal_permission.py`：补 `# ALLOW_RAW_SQL` 头；新增 `migrate_conn(conn)` / `_verify_checks(conn)` / `verify_conn(conn)`，路径函数 `migrate(db_path)` / `verify(db_path)` 薄封装委托
+- 双后端验证：
+  - SQLite：**7 passed**（10.97s）
+  - PG：**7 passed**（28.79s）
+- lint：`--changed HEAD --fail-on medium --sqlite-patterns` → `high=0 medium=0 low=2`（raw-insert/sys-path-hack 为既有 low，已声明 ALLOW_RAW_SQL）

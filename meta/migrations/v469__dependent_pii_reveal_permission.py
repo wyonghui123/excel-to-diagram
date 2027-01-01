@@ -1,4 +1,5 @@
 # -*- coding: utf-8 -*-
+# ALLOW_RAW_SQL: 迁移兼容 SQLite/PG 连接，sqlite_master 由兼容层翻译
 """v469 - 家庭成员 PII 揭示权限播种（spec D-PT-05）。
 
 `dependent.full_name` / `dependent.birth_date` 在 YAML 声明了 L3 读面掩码
@@ -48,12 +49,8 @@ def _do_permissions(conn):
     return created
 
 
-def migrate(db_path, skip_backup=False):
+def migrate_conn(conn):
     print('[v469] 家庭成员 PII 揭示权限')
-    if not os.path.exists(db_path):
-        print('  - [SKIP] 库不存在: %s' % db_path)
-        return False
-    conn = sqlite3.connect(db_path)
     try:
         _do_permissions(conn)
         conn.commit()
@@ -61,8 +58,36 @@ def migrate(db_path, skip_backup=False):
     except Exception:
         conn.rollback()
         raise
+
+
+def migrate(db_path, skip_backup=False):
+    print('[v469] 家庭成员 PII 揭示权限')
+    if not os.path.exists(db_path):
+        print('  - [SKIP] 库不存在: %s' % db_path)
+        return False
+    conn = sqlite3.connect(db_path)
+    try:
+        return migrate_conn(conn)
     finally:
         conn.close()
+
+
+def _verify_checks(conn):
+    checks = {}
+    if not _table_exists(conn, 'permissions'):
+        return None
+    for code, _ in PERMISSIONS:
+        exists = conn.execute(
+            'SELECT 1 FROM permissions WHERE code=?', [code]).fetchone()
+        checks['permission.%s' % code] = bool(exists)
+    return checks
+
+
+def verify_conn(conn):
+    checks = _verify_checks(conn)
+    if checks is None:
+        return {'ok': False, 'error': 'permissions table missing'}
+    return {'ok': all(checks.values()), 'checks': checks}
 
 
 def verify(db_path):
@@ -70,14 +95,7 @@ def verify(db_path):
         return {'ok': False, 'error': 'db not found'}
     conn = sqlite3.connect(db_path)
     try:
-        checks = {}
-        if not _table_exists(conn, 'permissions'):
-            return {'ok': False, 'error': 'permissions table missing'}
-        for code, _ in PERMISSIONS:
-            exists = conn.execute(
-                'SELECT 1 FROM permissions WHERE code=?', [code]).fetchone()
-            checks['permission.%s' % code] = bool(exists)
-        return {'ok': all(checks.values()), 'checks': checks}
+        return verify_conn(conn)
     finally:
         conn.close()
 

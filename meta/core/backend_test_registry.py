@@ -2030,12 +2030,6 @@ SQLITE_ONLY_TESTS: Tuple[Dict[str, str], ...] = (
         'owner': 'test-infra',
     },
     {
-        'test': 'meta/tests/architecture/test_pii_metadata_guard.py',
-        'reason': '整文件在内存 sqlite3 自建权限表并校验 sync_all 派生权限码（SQLite 专有测试写法）',
-        'removal_phase': 'P2/M3：改走 make_ds/provider schema 后移除',
-        'owner': 'test-infra',
-    },
-    {
         'test': 'meta/tests/architecture/test_tenant_config_layering_guards.py',
         'reason': '整文件在内存 sqlite3 自建租户配置表跑种子（SQLite 专有测试写法）',
         'removal_phase': 'P2/M3：改走 make_ds/db fixture 后移除',

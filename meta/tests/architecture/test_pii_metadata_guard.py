@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-# ALLOW_SQLITE_SYNTAX: 仅在 SQLite 后端运行（已登记 SQLITE_ONLY_TESTS），内存 sqlite3 自建权限表
+# ALLOW_SQLITE_SYNTAX: 夹具 DDL 保留 SQLite 建表语法，兼容连接在 PG 模式自动翻译
 # ALLOW_RAW_SQL: 本文件为架构守卫，需构造权限表并按迁移播种结果校验派生权限码
 """PII 揭示目标元数据化守卫（spec D-PT-07）。
 
@@ -13,9 +13,10 @@
 import ast
 import os
 import re
-import sqlite3
 import sys
 from types import SimpleNamespace
+
+import pytest
 
 _PROJECT_ROOT = os.path.dirname(os.path.dirname(
     os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -24,8 +25,8 @@ if _PROJECT_ROOT not in sys.path:
     sys.path.insert(0, _PROJECT_ROOT)
 
 from meta.core import pii_targets  # noqa: E402
-from meta.core.datasource import get_data_source  # noqa: E402
 from meta.core.models import registry  # noqa: E402
+from meta.tests import test_db_support as _tds  # noqa: E402
 from meta.core.pii_access_audit import (  # noqa: E402
     RATE_LIMIT_BOUNDS,
     RATE_LIMIT_PARAM,
@@ -34,13 +35,15 @@ from meta.core.pii_reveal_grant import (  # noqa: E402
     GRANT_TTL_BOUNDS,
     GRANT_TTL_PARAM,
 )
-from meta.migrations.v464__access_audit_log import migrate as migrate_v464  # noqa: E402
+from meta.migrations.v464__access_audit_log import (  # noqa: E402
+    migrate_conn as migrate_v464,
+)
 from meta.migrations.v469__dependent_pii_reveal_permission import (  # noqa: E402
-    migrate as migrate_v469,
+    migrate_conn as migrate_v469,
 )
 from meta.migrations.v470__pii_policy_parameters import (  # noqa: E402
-    migrate as migrate_v470,
-    verify as verify_v470,
+    migrate_conn as migrate_v470,
+    verify_conn as verify_v470,
 )
 from meta.scripts.init_auth import seed_role_permissions  # noqa: E402
 from meta.services.permission_sync_service import (  # noqa: E402
@@ -129,24 +132,29 @@ def test_new_reveal_permission_codes_follow_sensitive_read_naming():
     assert not violations, '\n'.join(violations)
 
 
-def _create_permissions_table(db_path):
-    conn = sqlite3.connect(db_path)
-    try:
-        conn.execute(
-            'CREATE TABLE permissions ('
-            'id INTEGER PRIMARY KEY AUTOINCREMENT, code TEXT UNIQUE, '
-            'name TEXT, resource_type TEXT, action TEXT)')
-        conn.commit()
-    finally:
-        conn.close()
+@pytest.fixture(autouse=True)
+def _p2_relax_tenant_guard(monkeypatch):
+    monkeypatch.delenv('TENANT_GUARD_STRICT', raising=False)
+    monkeypatch.delenv('TENANT_REQUIRE_CONTEXT', raising=False)
+    from meta.core import db_backends as _p2_db
+    if _p2_db.resolve_test_backend() != _p2_db.BACKEND_PG:
+        yield
+        return
+    from meta.core.tenant_context import tenant_scope
+    with tenant_scope(1):
+        yield
 
 
-def _read_permission_codes(db_path):
-    conn = sqlite3.connect(db_path)
-    try:
-        return {row[0] for row in conn.execute('SELECT code FROM permissions')}
-    finally:
-        conn.close()
+def _create_permissions_table(conn):
+    conn.execute(
+        'CREATE TABLE permissions ('
+        'id INTEGER PRIMARY KEY AUTOINCREMENT, code TEXT UNIQUE, '
+        'name TEXT, resource_type TEXT, action TEXT)')
+    conn.commit()
+
+
+def _read_permission_codes(conn):
+    return {row[0] for row in conn.execute('SELECT code FROM permissions')}
 
 
 def test_derived_permissions_are_seeded(tmp_path):
@@ -154,19 +162,16 @@ def test_derived_permissions_are_seeded(tmp_path):
 
     YAML 声明即自动建码（新对象零迁移）；存量 v464 / v469 权限只增不删。
     """
-    db_path = str(tmp_path / 'pii_guard.db')
-    _create_permissions_table(db_path)
-    assert migrate_v464(db_path) is True
-    assert migrate_v469(db_path) is True
+    conn = _tds.new_compat_conn('pii_guard.db', tmp_path=tmp_path)
+    _create_permissions_table(conn)
+    assert migrate_v464(conn) is True
+    assert migrate_v469(conn) is True
 
-    legacy = _read_permission_codes(db_path)
+    legacy = _read_permission_codes(conn)
 
-    ds = get_data_source('sqlite', database=db_path)
-    try:
-        PermissionSyncService(ds).sync_all()
-    finally:
-        ds.disconnect()
-    seeded = _read_permission_codes(db_path)
+    ds = _tds.CompatSchemaDS(conn)
+    PermissionSyncService(ds).sync_all()
+    seeded = _read_permission_codes(conn)
 
     pii_targets.reset_cache()
     expected_pii = {
@@ -195,48 +200,35 @@ def test_derived_permissions_are_seeded(tmp_path):
 
 def test_pii_reveal_permissions_not_auto_granted_to_editor_viewer(tmp_path):
     """默认角色矩阵守卫：揭示码只建码不授权，editor/viewer 不得自动拿到。"""
-    db_path = str(tmp_path / 'pii_role_binding.db')
-    conn = sqlite3.connect(db_path)
-    conn.row_factory = sqlite3.Row
-    try:
-        conn.execute(
-            'CREATE TABLE permissions ('
-            'id INTEGER PRIMARY KEY AUTOINCREMENT, code TEXT UNIQUE, '
-            'name TEXT, resource_type TEXT, action TEXT)')
-        conn.execute(
-            'CREATE TABLE permission_sets ('
-            'id INTEGER PRIMARY KEY AUTOINCREMENT, code TEXT UNIQUE, name TEXT)')
-        conn.execute(
-            'CREATE TABLE permission_set_permissions ('
-            'permission_set_id INTEGER, permission_id INTEGER, '
-            'UNIQUE(permission_set_id, permission_id))')
-        conn.executemany(
-            'INSERT INTO permission_sets (code, name) VALUES (?, ?)',
-            [('admin', '系统管理员'), ('editor', '编辑者'), ('viewer', '查看者')])
-        conn.commit()
-    finally:
-        conn.close()
+    conn = _tds.new_compat_conn('pii_role_binding.db', tmp_path=tmp_path)
+    conn.execute(
+        'CREATE TABLE permissions ('
+        'id INTEGER PRIMARY KEY AUTOINCREMENT, code TEXT UNIQUE, '
+        'name TEXT, resource_type TEXT, action TEXT)')
+    conn.execute(
+        'CREATE TABLE permission_sets ('
+        'id INTEGER PRIMARY KEY AUTOINCREMENT, code TEXT UNIQUE, name TEXT)')
+    conn.execute(
+        'CREATE TABLE permission_set_permissions ('
+        'permission_set_id INTEGER, permission_id INTEGER, '
+        'UNIQUE(permission_set_id, permission_id))')
+    conn.executemany(
+        'INSERT INTO permission_sets (code, name) VALUES (?, ?)',
+        [('admin', '系统管理员'), ('editor', '编辑者'), ('viewer', '查看者')])
+    conn.commit()
 
-    ds = get_data_source('sqlite', database=db_path)
-    try:
-        PermissionSyncService(ds).sync_all()
-    finally:
-        ds.disconnect()
+    ds = _tds.CompatSchemaDS(conn)
+    PermissionSyncService(ds).sync_all()
 
-    conn = sqlite3.connect(db_path)
-    conn.row_factory = sqlite3.Row
-    try:
-        seed_role_permissions(conn)
-        granted = {
-            row['code']
-            for row in conn.execute(
-                'SELECT p.code FROM permission_set_permissions psp '
-                'JOIN permissions p ON p.id = psp.permission_id '
-                'JOIN permission_sets ps ON ps.id = psp.permission_set_id '
-                "WHERE ps.code IN ('editor', 'viewer')")
-        }
-    finally:
-        conn.close()
+    seed_role_permissions(conn)
+    granted = {
+        row['code']
+        for row in conn.execute(
+            'SELECT p.code FROM permission_set_permissions psp '
+            'JOIN permissions p ON p.id = psp.permission_id '
+            'JOIN permission_sets ps ON ps.id = psp.permission_set_id '
+            "WHERE ps.code IN ('editor', 'viewer')")
+    }
 
     for code in ('candidate:sensitive_read',
                  'order_contact:sensitive_read',
@@ -246,27 +238,22 @@ def test_pii_reveal_permissions_not_auto_granted_to_editor_viewer(tmp_path):
 
 def test_new_pii_field_is_auto_seeded_without_migration(tmp_path):
     """[P2-③] 验收：临时 PII 字段声明 → 同步后出现 ``probe:decrypt``，且不自动授权。"""
-    db_path = str(tmp_path / 'probe.db')
-    conn = sqlite3.connect(db_path)
-    conn.row_factory = sqlite3.Row
-    try:
-        conn.execute(
-            'CREATE TABLE permissions ('
-            'id INTEGER PRIMARY KEY AUTOINCREMENT, code TEXT UNIQUE, '
-            'name TEXT, resource_type TEXT, action TEXT)')
-        conn.execute(
-            'CREATE TABLE permission_sets ('
-            'id INTEGER PRIMARY KEY AUTOINCREMENT, code TEXT UNIQUE, name TEXT)')
-        conn.execute(
-            'CREATE TABLE permission_set_permissions ('
-            'permission_set_id INTEGER, permission_id INTEGER, '
-            'UNIQUE(permission_set_id, permission_id))')
-        conn.executemany(
-            'INSERT INTO permission_sets (code, name) VALUES (?, ?)',
-            [('admin', '系统管理员'), ('editor', '编辑者'), ('viewer', '查看者')])
-        conn.commit()
-    finally:
-        conn.close()
+    conn = _tds.new_compat_conn('probe.db', tmp_path=tmp_path)
+    conn.execute(
+        'CREATE TABLE permissions ('
+        'id INTEGER PRIMARY KEY AUTOINCREMENT, code TEXT UNIQUE, '
+        'name TEXT, resource_type TEXT, action TEXT)')
+    conn.execute(
+        'CREATE TABLE permission_sets ('
+        'id INTEGER PRIMARY KEY AUTOINCREMENT, code TEXT UNIQUE, name TEXT)')
+    conn.execute(
+        'CREATE TABLE permission_set_permissions ('
+        'permission_set_id INTEGER, permission_id INTEGER, '
+        'UNIQUE(permission_set_id, permission_id))')
+    conn.executemany(
+        'INSERT INTO permission_sets (code, name) VALUES (?, ?)',
+        [('admin', '系统管理员'), ('editor', '编辑者'), ('viewer', '查看者')])
+    conn.commit()
 
     probe = SimpleNamespace(
         id='probe',
@@ -280,30 +267,24 @@ def test_new_pii_field_is_auto_seeded_without_migration(tmp_path):
     )
     assert 'probe:decrypt' in derive_object_permissions(probe)
 
-    ds = get_data_source('sqlite', database=db_path)
+    ds = _tds.CompatSchemaDS(conn)
     registry.register(probe)
     try:
         result = PermissionSyncService(ds).sync_for_object('probe')
         assert 'probe:decrypt' in result['created']
     finally:
         registry.unregister('probe')
-        ds.disconnect()
 
-    conn = sqlite3.connect(db_path)
-    conn.row_factory = sqlite3.Row
-    try:
-        assert conn.execute(
-            "SELECT 1 FROM permissions WHERE code = 'probe:decrypt'").fetchone()
+    assert conn.execute(
+        "SELECT 1 FROM permissions WHERE code = 'probe:decrypt'").fetchone()
 
-        # 默认拒绝：自动建码不得被角色白名单顺带授予
-        seed_role_permissions(conn)
-        bound = conn.execute(
-            'SELECT 1 FROM permission_set_permissions psp '
-            'JOIN permissions p ON p.id = psp.permission_id '
-            "WHERE p.code = 'probe:decrypt'").fetchone()
-        assert bound is None, 'decrypt 权限不得自动绑定任何角色'
-    finally:
-        conn.close()
+    # 默认拒绝：自动建码不得被角色白名单顺带授予
+    seed_role_permissions(conn)
+    bound = conn.execute(
+        'SELECT 1 FROM permission_set_permissions psp '
+        'JOIN permissions p ON p.id = psp.permission_id '
+        "WHERE p.code = 'probe:decrypt'").fetchone()
+    assert bound is None, 'decrypt 权限不得自动绑定任何角色'
 
 
 def _read_source(relative_path):
@@ -327,24 +308,17 @@ _PARAM_VALUE_DDL = (
 
 def test_policy_parameters_are_seeded_with_valid_defaults(tmp_path):
     """[P2-②] 两条参数定义存在，默认值 60/300 且在代码声明的合法范围内。"""
-    db_path = str(tmp_path / 'pii_policy_params.db')
-    conn = sqlite3.connect(db_path)
-    try:
-        conn.execute(_PARAM_DEF_DDL)
-        conn.execute(_PARAM_VALUE_DDL)
-        conn.commit()
-    finally:
-        conn.close()
+    conn = _tds.new_compat_conn('pii_policy_params.db', tmp_path=tmp_path)
+    conn.execute(_PARAM_DEF_DDL)
+    conn.execute(_PARAM_VALUE_DDL)
+    conn.commit()
 
-    assert migrate_v470(db_path) is True
-    assert verify_v470(db_path) is True
+    assert migrate_v470(conn) is True
+    assert verify_v470(conn) is True
 
-    conn = sqlite3.connect(db_path)
-    try:
-        rows = dict(conn.execute(
-            'SELECT code, default_value FROM control_parameter_defs'))
-    finally:
-        conn.close()
+    rows = {
+        row[0]: row[1] for row in conn.execute(
+            'SELECT code, default_value FROM control_parameter_defs')}
 
     assert int(rows[RATE_LIMIT_PARAM]) == 60
     assert int(rows[GRANT_TTL_PARAM]) == 300
