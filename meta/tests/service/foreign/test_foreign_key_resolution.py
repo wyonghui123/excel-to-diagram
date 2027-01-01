@@ -1,3 +1,4 @@
+# ALLOW_SQLITE_SYNTAX: 内联 DDL 含 AUTOINCREMENT，由 new_compat_conn 在 PG 后端翻译为 IDENTITY（双后端已验）
 import pytest
 
 pytestmark = pytest.mark.integration
@@ -11,14 +12,10 @@ pytestmark = pytest.mark.integration
 
 import os
 import sys
-import tempfile
-import sqlite3
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))))))
 
 from meta import get_meta_object, registry
-from meta.core.datasource import DataSource
-from meta.core.sql_adapters import SQLiteAdapter
 from meta.core.action_executor import ActionExecutor, ActionRegistry
 from meta.core.table_name_validator import register_table_name
 
@@ -27,9 +24,8 @@ def setup_test_db():
     """创建测试数据库"""
     for tbl in ['versions', 'domains', 'sub_domains', 'service_modules', 'business_objects']:
         register_table_name(tbl)
-    fd, db_file = tempfile.mkstemp(suffix='.db')
-    os.close(fd)
-    conn = sqlite3.connect(db_file)
+    from meta.tests import test_db_support as _tds
+    conn = _tds.new_compat_conn('meta_fk.db')
     cursor = conn.cursor()
 
     cursor.execute('''
@@ -81,19 +77,15 @@ def setup_test_db():
     ''')
 
     conn.commit()
-    conn.close()
-
-    return db_file
+    return conn
 
 
 def test_01_resolve_parent_by_business_key():
     """测试通过业务键解析父对象"""
     print("\n[TEST 01] 测试通过业务键解析父对象")
 
-    db_file = setup_test_db()
+    ds = setup_test_db()
     try:
-        ds = SQLiteAdapter()
-        ds.connect(path=db_file)
         executor = ActionExecutor(ds)
 
         # 创建版本
@@ -118,23 +110,18 @@ def test_01_resolve_parent_by_business_key():
         assert result['domain_id'] == 1, f"domain_id 应该为 1，实际为 {result.get('domain_id')}"
         print("  [OK] 通过业务键解析父对象成功")
 
-        ds.disconnect()
+        pass
 
     finally:
-        try:
-            os.unlink(db_file)
-        except:
-            pass
+        ds.close()
 
 
 def test_02_resolve_parent_not_found():
     """测试父对象不存在时的错误处理"""
     print("\n[TEST 02] 测试父对象不存在时的错误处理")
 
-    db_file = setup_test_db()
+    ds = setup_test_db()
     try:
-        ds = SQLiteAdapter()
-        ds.connect(path=db_file)
         executor = ActionExecutor(ds)
 
         # 创建版本
@@ -158,23 +145,18 @@ def test_02_resolve_parent_not_found():
             assert 'NON_EXISTENT' in str(e), f"错误信息应包含业务键，实际为: {e}"
             print(f"  [OK] 正确抛出错误: {e}")
 
-        ds.disconnect()
+        pass
 
     finally:
-        try:
-            os.unlink(db_file)
-        except:
-            pass
+        ds.close()
 
 
 def test_03_resolve_with_version_isolation():
     """测试版本隔离下的外键解析"""
     print("\n[TEST 03] 测试版本隔离下的外键解析")
 
-    db_file = setup_test_db()
+    ds = setup_test_db()
     try:
-        ds = SQLiteAdapter()
-        ds.connect(path=db_file)
         executor = ActionExecutor(ds)
 
         # 创建两个版本
@@ -213,23 +195,18 @@ def test_03_resolve_with_version_isolation():
         assert result2['domain_id'] == 2, f"版本2应该解析到 domain_id=2，实际为 {result2.get('domain_id')}"
         print("  [OK] 版本2解析正确")
 
-        ds.disconnect()
+        pass
 
     finally:
-        try:
-            os.unlink(db_file)
-        except:
-            pass
+        ds.close()
 
 
 def test_04_resolve_multiple_levels():
     """测试多层级外键解析"""
     print("\n[TEST 04] 测试多层级外键解析")
 
-    db_file = setup_test_db()
+    ds = setup_test_db()
     try:
-        ds = SQLiteAdapter()
-        ds.connect(path=db_file)
         executor = ActionExecutor(ds)
 
         # 创建版本
@@ -255,23 +232,18 @@ def test_04_resolve_multiple_levels():
         assert result['sub_domain_id'] == 1, f"sub_domain_id 应该为 1，实际为 {result.get('sub_domain_id')}"
         print("  [OK] 多层级外键解析成功")
 
-        ds.disconnect()
+        pass
 
     finally:
-        try:
-            os.unlink(db_file)
-        except:
-            pass
+        ds.close()
 
 
 def test_05_resolve_with_existing_id():
     """测试已有ID时不覆盖"""
     print("\n[TEST 05] 测试已有ID时不覆盖")
 
-    db_file = setup_test_db()
+    ds = setup_test_db()
     try:
-        ds = SQLiteAdapter()
-        ds.connect(path=db_file)
         executor = ActionExecutor(ds)
 
         # 创建版本
@@ -298,13 +270,10 @@ def test_05_resolve_with_existing_id():
         assert result['domain_id'] == 2, f"已有ID不应该被覆盖，实际为 {result.get('domain_id')}"
         print("  [OK] 已有ID正确保留，未被覆盖")
 
-        ds.disconnect()
+        pass
 
     finally:
-        try:
-            os.unlink(db_file)
-        except:
-            pass
+        ds.close()
 
 
 def test_06_schema_has_resolve_semantics():
@@ -435,24 +404,3 @@ def run_all_tests():
 if __name__ == "__main__":
     success = run_all_tests()
     sys.exit(0 if success else 1)
-
-
-# --- P2 PG 兼容（批 72）: 会话级种子克隆 PG 数据源 + 默认租户上下文 ---
-import pytest as _p2_pytest
-
-
-@_p2_pytest.fixture(scope='session', autouse=True)
-def _p2_bind_pg_seed_session(request, tmp_path_factory):
-    from meta.core import db_backends as _p2_db
-    if _p2_db.resolve_test_backend() != _p2_db.BACKEND_PG:
-        yield
-        return
-    from meta.tests import test_db_support as _p2_tds
-    seed = request.getfixturevalue('platform_migrated_seed')
-    _p2_tds.bind_session_env(seed, tmp_path_factory.mktemp('seed'))
-    from meta.core.tenant_context import tenant_scope
-    try:
-        with tenant_scope(1):
-            yield
-    finally:
-        _p2_tds.release_session_env()

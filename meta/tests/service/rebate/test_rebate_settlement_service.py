@@ -1,7 +1,7 @@
 # -*- coding: utf-8 -*-
+# ALLOW_SQLITE_SYNTAX: 夹具建表 DDL 含 AUTOINCREMENT，由 new_compat_conn 在 PG 后端翻译为 IDENTITY（双后端已验）
 """返利结算与兑现测试（W3：RB-16 ~ RB-24）。"""
 import json
-import sqlite3
 from decimal import Decimal
 from itertools import count
 
@@ -94,9 +94,9 @@ def _d(value):
 
 
 @pytest.fixture
-def ds():
-    conn = sqlite3.connect(':memory:', isolation_level=None)
-    conn.row_factory = sqlite3.Row
+def ds(tmp_path):
+    from meta.tests import test_db_support as _tds
+    conn = _tds.new_compat_conn('rebate.db', tmp_path=tmp_path)
     create_tables(conn, TABLES)
     for ddl in APPROVAL_TABLES_DDL:
         conn.execute(ddl)
@@ -1072,3 +1072,10 @@ def test_customer_issuer_uses_debit_memo_for_negative_net(monkeypatch):
     assert result == 9001
     assert 'credit' not in calls
     assert calls['debit']['lines'][0]['unit_price'] == '100.000000'
+
+
+@pytest.fixture(autouse=True)
+def _p2_tenant_ctx():
+    from meta.core.tenant_context import tenant_scope
+    with tenant_scope(1):
+        yield

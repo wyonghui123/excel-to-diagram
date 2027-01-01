@@ -1,4 +1,5 @@
 # -*- coding: utf-8 -*-
+# ALLOW_SQLITE_SYNTAX: 夹具内联 DDL 含 AUTOINCREMENT，由 new_compat_conn 在 PG 后端翻译为 IDENTITY（双后端已验）
 # ALLOW_RAW_SQL: 用例用最小 DDL 建设备入站夹具表（连接/映射/事件/停机/测量点）。
 """设备事件入站 API（POST /api/v2/device/events）。
 
@@ -24,7 +25,6 @@ from meta.core.collaboration_port import (
     TIMESTAMP_HEADER,
     sign_body,
 )
-from meta.core.datasource import get_data_source
 from meta.services.device_signal_mapping_service import DeviceSignalMappingService
 
 DDL = (
@@ -199,7 +199,8 @@ def client(tmp_path, monkeypatch):
     # uid 盖章每次读 INSTANCE_CODE（缺失即 UidError），与 recruiting 等用例一致
     monkeypatch.setenv('INSTANCE_CODE', 'SZ01')
 
-    ds = get_data_source('sqlite', database=str(tmp_path / 'ingest_api.db'))
+    from meta.tests import test_db_support as _tds
+    ds = _tds.new_compat_conn('ingest_api.db', tmp_path=tmp_path)
     for ddl in DDL:
         ds.execute(ddl)
     ds.insert('number_sequences', dict(SEQUENCE))
@@ -460,3 +461,10 @@ def test_task_endpoints_require_signature(client):
 
     assert response.status_code == 403
     assert response.get_json()['code'] == 'DEVICE_SIGNATURE_INVALID'
+
+
+@pytest.fixture(autouse=True)
+def _p2_tenant_ctx():
+    from meta.core.tenant_context import tenant_scope
+    with tenant_scope(1):
+        yield

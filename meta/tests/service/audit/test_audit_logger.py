@@ -1,4 +1,5 @@
 # -*- coding: utf-8 -*-
+# ALLOW_SQLITE_SYNTAX: 用例 SQL 使用 datetime('now')，由 PG 兼容连接翻译（双后端已验）
 # ALLOW_RAW_SQL: 本文件含裸 SQL 构造审计测试数据/DDL，守卫豁免（2026-11-09 恢复覆盖）
 """
 审计日志核心逻辑测试套件 (优化版)
@@ -28,8 +29,6 @@ import pytest
 import json
 import os
 import sys
-import tempfile
-import sqlite3
 
 
 _PROJECT_ROOT = os.path.dirname(os.path.dirname(os.path.dirname(
@@ -228,21 +227,15 @@ class TestAuditInterceptor:
 class TestAuditCompensation:
     """审计日志失败补偿测试"""
 
-    def _create_test_db(self):
+    def _create_test_db(self, tmp_path):
         """创建测试数据库"""
-        db_file = tempfile.NamedTemporaryFile(suffix='.db', delete=False)
-        db_path = db_file.name
-        db_file.close()
-
-        from meta.core.sql_adapters import SQLiteAdapter
-        adapter = SQLiteAdapter()
-        adapter.connect(path=db_path)
+        from meta.tests import test_db_support as _tds
+        adapter = _tds.new_compat_conn('audit.db', tmp_path=tmp_path)
         create_audit_logs(adapter)
-        return adapter, db_path
+        return adapter
 
-    def _insert_test_records(self, db_path):
+    def _insert_test_records(self, conn):
         """插入测试记录"""
-        conn = sqlite3.connect(db_path)
         conn.execute("""
             INSERT INTO audit_logs (object_type, object_id, action, status, error_message, retry_count, created_at)
             VALUES ('domain', 1, 'CREATE', 'failed', 'DB busy', 3, datetime('now'))
@@ -256,16 +249,14 @@ class TestAuditCompensation:
             VALUES ('domain', 3, 'CREATE', 'written', datetime('now'))
         """)
         conn.commit()
-        conn.close()
 
-    def test_get_failed_audit_logs(self):
+    def test_get_failed_audit_logs(self, tmp_path):
         """查询失败审计日志"""
         from meta.services.audit_service import AuditService
-        from meta.core.sql_adapters import SQLiteAdapter
 
-        adapter, db_path = self._create_test_db()
+        adapter = self._create_test_db(tmp_path)
         try:
-            self._insert_test_records(db_path)
+            self._insert_test_records(adapter)
 
             service = AuditService(adapter)
             if hasattr(service, 'get_failed_audit_logs'):
@@ -274,17 +265,13 @@ class TestAuditCompensation:
                     for record in (result.get('data', []) or result.get('items', []) or []):
                         assert record.get('status') == 'failed'
         finally:
-            adapter.disconnect()
-            os.unlink(db_path)
+            adapter.close()
 
-    def test_failed_logs_have_retry_info(self):
+    def test_failed_logs_have_retry_info(self, tmp_path):
         """失败日志包含重试信息"""
-        db_file = tempfile.NamedTemporaryFile(suffix='.db', delete=False)
-        db_path = db_file.name
-        db_file.close()
-
+        from meta.tests import test_db_support as _tds
+        conn = _tds.new_compat_conn('audit_retry.db', tmp_path=tmp_path)
         try:
-            conn = sqlite3.connect(db_path)
             create_audit_logs(conn)
             conn.execute(
                 "INSERT INTO audit_logs "
@@ -292,21 +279,15 @@ class TestAuditCompensation:
                 "VALUES (1, 'domain', 1, 'CREATE', 'failed', 3, 'Test error')"
             )
             conn.commit()
-            conn.close()
 
-            conn = sqlite3.connect(db_path)
             cursor = conn.cursor()
             cursor.execute("SELECT status, retry_count FROM audit_logs WHERE id = 1")
             row = cursor.fetchone()
-            conn.close()
 
             assert row[0] == 'failed'
             assert row[1] == 3
         finally:
-            try:
-                os.unlink(db_path)
-            except:
-                pass
+            conn.close()
 
     def test_compensation_retry_logic(self):
         """补偿重试逻辑"""
@@ -412,22 +393,9 @@ class TestAuditUnified:
 
         assert len(changes) == 0
 
-# --- P2 PG 兼容（批 73）: 会话级种子克隆 PG 数据源 + 默认租户上下文 ---
-import pytest as _p2_pytest
 
-
-@_p2_pytest.fixture(scope='session', autouse=True)
-def _p2_bind_pg_seed_session(request, tmp_path_factory):
-    from meta.core import db_backends as _p2_db
-    if _p2_db.resolve_test_backend() != _p2_db.BACKEND_PG:
-        yield
-        return
-    from meta.tests import test_db_support as _p2_tds
-    seed = request.getfixturevalue('platform_migrated_seed')
-    _p2_tds.bind_session_env(seed, tmp_path_factory.mktemp('seed'))
+@pytest.fixture(autouse=True)
+def _p2_tenant_ctx():
     from meta.core.tenant_context import tenant_scope
-    try:
-        with tenant_scope(1):
-            yield
-    finally:
-        _p2_tds.release_session_env()
+    with tenant_scope(1):
+        yield

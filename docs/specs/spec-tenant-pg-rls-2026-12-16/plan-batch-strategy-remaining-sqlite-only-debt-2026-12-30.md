@@ -566,3 +566,29 @@
   - `test_user_create_must_change_password_regression.py`：文件级 `bo_framework` fixture 直连 `meta/architecture.db`（PG profile 驱动守卫拦截），非单用例可修
   - `test_menu_seed_fields.py` / `test_doc_flow_rule_seed.py` / `test_rule_model_bundle.py`：`seed_generator.render_migration` 产出 sqlite3 代码；`test_v007_41_l0_write_in_tx` / `test_v007_42_heartbeat`：`safe_connect` / `DBHeartbeat` 为 SQLite 专有实现；`test_merge_manual_intents` / `test_expense_ex02_approval_flow`：生产 `EffectiveIntentDAO` / `sync_expense_seeds` 以 SQLite 路径为真源
   - `test_inventory_aging.py`（3 条）/ `test_migration_v295_fulfillment_closed.py`（2 条）：SQLite 表重建迁移（PRAGMA + sqlite_master CREATE 正则），需迁移模块补 PG 分支，留待迁移专项批
+
+## 23. 批 197 验收证据（2027-01-01，5 文件 / 14 条）
+
+- 登记口径：`pg_debt.py stats` → `SQLITE_ONLY_TESTS total: 557 / files: 181 / whole_file_entries: 97`（较批 196 的 571 / 186 / 99，回收 14 条、5 文件）
+- 覆盖文件（5 测试文件；2 个整文件条目 + 12 个用例级条目，实际测试 82 个）：
+  - `meta/tests/service/rebate/test_rebate_settlement_service.py`（1 条，整文件）：夹具 `ds` 从 `sqlite3.connect(':memory:')` 改 `new_compat_conn('rebate.db', tmp_path=tmp_path)` + `MemDataSource(conn)`；补 `_p2_tenant_ctx` autouse（`tenant_scope(1)`）
+  - `meta/tests/api/test_device_ingest_api.py`（1 条，整文件）：夹具 `get_data_source('sqlite', database=...)` 改 `new_compat_conn('ingest_api.db', tmp_path=tmp_path)`；补 `_p2_tenant_ctx` autouse
+  - `meta/tests/service/import/test_import_with_parent_resolution.py`（5 条）：`setup_test_db()` 从 `tempfile + sqlite3.connect` 改 `new_compat_conn('meta_import.db')` 返回连接，用例去掉 `SQLiteAdapter().connect(path=...)` / `os.unlink`，收尾改 `ds.close()`；移除未使用的慢速 `_p2_bind_pg_seed_session`
+  - `meta/tests/service/foreign/test_foreign_key_resolution.py`（5 条）：同上，`new_compat_conn('meta_fk.db')`，移除慢速 seed 夹具
+  - `meta/tests/service/audit/test_audit_logger.py`（2 条）：`TestAuditCompensation` 两个用例改 `new_compat_conn` + `create_audit_logs(conn)`，移除 `tempfile/sqlite3` 依赖与慢速 seed 夹具；补 `_p2_tenant_ctx` autouse
+  - 5 文件均补文件头 `ALLOW_SQLITE_SYNTAX`（夹具 DDL `AUTOINCREMENT` / `datetime('now')` 由兼容连接翻译为 PG 语法）
+- 双后端验证：
+  - SQLite：5 文件 **82 passed / 0 failed**
+  - PG：5 文件 **82 passed / 0 failed**（`P2_SESSION_SEED=0`）
+- lint：`--changed HEAD --fail-on medium --sqlite-patterns` → `high=0 medium=0 low=32`
+- 新踩坑（批 197）：
+  - 去掉文件内 `_p2_bind_pg_seed_session` 后，PG 严格租户守卫（`TENANT_GUARD_STRICT=1` / `TENANT_REQUIRE_CONTEXT=1`）会让服务调用直接抛 `TenantContextMissingError`（本轮 45 例）；夹具/用例走兼容连接时需在文件内补 autouse `_p2_tenant_ctx`（`with tenant_scope(1): yield`）
+  - 兼容连接翻译的 SQLite DDL/函数（`AUTOINCREMENT`、`datetime('now')`）仍需文件头 `ALLOW_SQLITE_SYNTAX: <理由>` 才能过 lint medium 门禁
+  - `MemDataSource` 直接支持包装 `_AdapterCompatConnection`（无需 MemDataSource 改造）
+- 本轮否决（保留 SQLite-only，不改或改动已回滚）：
+  - `test_party_group_wiring.py` / `test_party_status_wiring.py`：`sync_schema_from_meta` 生成表级 FK，PG 兼容连接 `_strip_fk_clauses` 剔除后 FK 契约断言（孤儿拒绝）无法双后端成立
+  - `test_pii_export_api.py` / `test_audit_retention.py`：夹具调用 `v464/v466/v467.migrate(db_path)` 文件级 SQLite 迁移
+  - `test_seed_approval.py` / `test_seed_audit.py` / `test_type_seed_fields.py`：`seed_generator` 产出 sqlite3 代码 / 生产函数按 SQLite 路径执行 / monkeypatch `sqlite3.connect` 追踪
+  - `test_omni_task_kind_extension.py`：`v590.migrate_conn` 走 `PRAGMA legacy_alter_table` 表重建并断言 `sqlite_master.sql` 文本
+  - `test_asset_lifecycle_service.py` / `test_change_request_service.py`：模块级模板库 + `SQLiteAdapter` 文件模板夹具，需先拆生产服务对 SQLite 文件路径的依赖
+  - `test_f1_party_view_facets.py` / `test_freight_order_p2b.py` / `test_mto_fulfillment_entrypoints_p2f.py` / `test_platform_common_app_build.py`：`_snapshot_db(platform_migrated_seed, sqlite)` 复制 SQLite 种子快照夹具
