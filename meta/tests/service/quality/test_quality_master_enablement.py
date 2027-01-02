@@ -1,3 +1,4 @@
+# ALLOW_SQLITE_SYNTAX: 批223 双后端化：SQLite 专有用例已显式 PG skip，保留 SQLite 基线夹具与模式断言
 # ALLOW_RAW_SQL: 启用冒烟用例在临时库直插草稿计划/契约行/参数值，验证服务与闸门行为。
 # -*- coding: utf-8 -*-
 """T-Q3：质量主数据启用链路冒烟与权限矩阵（8 项场景，P0 不改业务执行逻辑）。
@@ -266,6 +267,10 @@ def _make_trigger_db(tmp_path):
 
 
 def test_scenario4_receipt_trigger_mode_resolution(tmp_path):
+    import pytest
+    from meta.tests import test_db_support as _tds
+    if _tds.current_backend() != 'sqlite':
+        pytest.skip(reason='用例以临时 .db 文件直连 sqlite3 并调用遗留迁移/种子（SQLite 文件路径契约），PG 不可用')
     from meta.core.datasource import get_data_source
     from meta.services.receipt.access_mixin import ReceiptAccessMixin
     from meta.services.receipt.quality_mixin import ReceiptQualityMixin
@@ -436,6 +441,10 @@ def _make_perm_db(tmp_path):
 
 
 def test_scenario6_permission_matrix_after_v635(tmp_path):
+    import pytest
+    from meta.tests import test_db_support as _tds
+    if _tds.current_backend() != 'sqlite':
+        pytest.skip(reason='用例以临时 .db 文件直连 sqlite3 并调用遗留迁移/种子（SQLite 文件路径契约），PG 不可用')
     from meta.core.permission_gate import evaluate_code
     path = _make_perm_db(tmp_path)
     connection = sqlite3.connect(str(path))
@@ -819,6 +828,10 @@ def test_scenario10_characteristic_validation_and_line_guards(conn):
 
 def test_scenario11_number_engine_concurrency_and_exhaust(tmp_path):
     """T-Q5f：编号引擎并发唯一 / 月复位 / on_exhaust=error 抛错。"""
+    import pytest
+    from meta.tests import test_db_support as _tds
+    if _tds.current_backend() != 'sqlite':
+        pytest.skip(reason='用例以临时 .db 文件直连 sqlite3 并调用遗留迁移/种子（SQLite 文件路径契约），PG 不可用')
     import threading
 
     from meta.core.number_sequence_engine import NumberSequenceError
@@ -918,6 +931,10 @@ def test_scenario11b_no_plan_policy_registry_sources(conn, caplog):
 
 def test_scenario13_case_severity_wiring_and_v636_enum_binding(conn, tmp_path):
     """T-Q6：议题严重度取检验行最高严重度/回落 case_types 默认；UD 枚举迁移绑定。"""
+    import pytest
+    from meta.tests import test_db_support as _tds
+    if _tds.current_backend() != 'sqlite':
+        pytest.skip(reason='用例以临时 .db 文件直连 sqlite3 并调用遗留迁移/种子（SQLite 文件路径契约），PG 不可用')
     service = QualityInspectionService(conn)
     inspection_id = insert_inspection(
         conn, inspection_no='QIN-202611-990101', status='rejected')

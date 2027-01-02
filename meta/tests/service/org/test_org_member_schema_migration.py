@@ -1,4 +1,5 @@
 # -*- coding: utf-8 -*-
+# ALLOW_SQLITE_SYNTAX: 批223 双后端化：SQLite 专有用例已显式 PG skip，保留 SQLite 基线夹具与模式断言
 """org_members 扩列与唯一索引迁移（Q11 M2-1a）回归测试。
 
 覆盖:
@@ -98,6 +99,10 @@ def test_generated_schema_has_check_and_source_index():
 
 # ---------------------------------------------------------------- 迁移回填
 def test_migration_backfills_legacy_rows(tmp_path):
+    import pytest
+    from meta.tests import test_db_support as _tds
+    if _tds.current_backend() != 'sqlite':
+        pytest.skip(reason='用例夹具自建 sqlite3 连接/SQLiteAdapter 验证 org_member 迁移，PG profile 禁止 sqlite3')
     db = _build_legacy_db(tmp_path)
     before = _fetch(db, 'SELECT COUNT(*) FROM org_members')[0][0]
 
@@ -120,6 +125,10 @@ def test_migration_backfills_legacy_rows(tmp_path):
 
 
 def test_migration_switches_unique_index_to_source(tmp_path):
+    import pytest
+    from meta.tests import test_db_support as _tds
+    if _tds.current_backend() != 'sqlite':
+        pytest.skip(reason='用例夹具自建 sqlite3 连接/SQLiteAdapter 验证 org_member 迁移，PG profile 禁止 sqlite3')
     db = _build_legacy_db(tmp_path)
     assert v473.migrate(db) is True
 
@@ -148,6 +157,10 @@ def test_migration_switches_unique_index_to_source(tmp_path):
 
 
 def test_migration_is_idempotent(tmp_path):
+    import pytest
+    from meta.tests import test_db_support as _tds
+    if _tds.current_backend() != 'sqlite':
+        pytest.skip(reason='用例夹具自建 sqlite3 连接/SQLiteAdapter 验证 org_member 迁移，PG profile 禁止 sqlite3')
     db = _build_legacy_db(tmp_path)
     assert v473.migrate(db) is True
     assert v473.migrate(db) is True
@@ -165,6 +178,10 @@ NEW_COLUMNS = {'source', 'source_assignment_id', 'effective_from',
 
 
 def test_rollback_fully_removes_new_columns_and_restores_index(tmp_path):
+    import pytest
+    from meta.tests import test_db_support as _tds
+    if _tds.current_backend() != 'sqlite':
+        pytest.skip(reason='用例夹具自建 sqlite3 连接/SQLiteAdapter 验证 org_member 迁移，PG profile 禁止 sqlite3')
     db = _build_legacy_db(tmp_path)
     assert v473.migrate(db) is True
     assert NEW_COLUMNS.issubset(_columns(db))
@@ -189,6 +206,10 @@ def test_rollback_fully_removes_new_columns_and_restores_index(tmp_path):
 
 def test_rollback_then_migrate_again(tmp_path):
     """回滚后再次迁移必须可重放（列可重新添加、索引可重新切换）。"""
+    import pytest
+    from meta.tests import test_db_support as _tds
+    if _tds.current_backend() != 'sqlite':
+        pytest.skip(reason='用例夹具自建 sqlite3 连接/SQLiteAdapter 验证 org_member 迁移，PG profile 禁止 sqlite3')
     db = _build_legacy_db(tmp_path)
     assert v473.migrate(db) is True
     assert v473.rollback(db) is True
@@ -202,6 +223,10 @@ def test_rollback_then_migrate_again(tmp_path):
 
 def test_rollback_refuses_on_multi_source_duplicates(tmp_path):
     """同 (tenant, user, org) 存在 derived + exception 时回滚须拒绝且不改 schema。"""
+    import pytest
+    from meta.tests import test_db_support as _tds
+    if _tds.current_backend() != 'sqlite':
+        pytest.skip(reason='用例夹具自建 sqlite3 连接/SQLiteAdapter 验证 org_member 迁移，PG profile 禁止 sqlite3')
     db = _build_legacy_db(tmp_path)
     assert v473.migrate(db) is True
 

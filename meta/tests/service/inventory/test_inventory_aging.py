@@ -1,4 +1,5 @@
 # -*- coding: utf-8 -*-
+# ALLOW_SQLITE_SYNTAX: 批223 双后端化：SQLite 专有用例已显式 PG skip，保留 SQLite 基线夹具与模式断言
 """P8 库存库龄（入库日期投影）测试 T1-T18。
 
 依据: docs/specs/p8-inventory-aging-model/spec.md §5 / §7 / §8
@@ -95,6 +96,10 @@ def _file_db(tmp_path):
 # ---------------- 迁移 ----------------
 
 def test_t1_migration_adds_nullable_column_and_is_idempotent(tmp_path):
+    import pytest
+    from meta.tests import test_db_support as _tds
+    if _tds.current_backend() != 'sqlite':
+        pytest.skip(reason='用例夹具自建 sqlite3 连接/SQLiteAdapter 验证库存账龄迁移，PG profile 禁止 sqlite3')
     path = _file_db(tmp_path)
 
     assert v224.migrate(path) is True
@@ -109,6 +114,10 @@ def test_t1_migration_adds_nullable_column_and_is_idempotent(tmp_path):
 
 
 def test_t18_migration_rejects_old_sqlite(monkeypatch, tmp_path):
+    import pytest
+    from meta.tests import test_db_support as _tds
+    if _tds.current_backend() != 'sqlite':
+        pytest.skip(reason='用例夹具自建 sqlite3 连接/SQLiteAdapter 验证库存账龄迁移，PG profile 禁止 sqlite3')
     path = _file_db(tmp_path)
     monkeypatch.setattr(v224.sqlite3, 'sqlite_version_info', (3, 32, 0))
     with pytest.raises(RuntimeError) as exc:
@@ -417,6 +426,10 @@ def test_t17_group_by_item_buckets_rows_before_summing():
 
 
 def test_backfill_script_is_idempotent(tmp_path):
+    import pytest
+    from meta.tests import test_db_support as _tds
+    if _tds.current_backend() != 'sqlite':
+        pytest.skip(reason='用例夹具自建 sqlite3 连接/SQLiteAdapter 验证库存账龄迁移，PG profile 禁止 sqlite3')
     conn = inv.seed()
     _insert_balance(conn, inv.ITEM_ID, 5.0, None)
     conn.commit()

@@ -1,4 +1,5 @@
 # -*- coding: utf-8 -*-
+# ALLOW_SQLITE_SYNTAX: 批223 双后端化：SQLite 专有用例已显式 PG skip，保留 SQLite 基线夹具与模式断言
 # ALLOW_RAW_SQL: 本文件含裸 SQL 构造迁移测试数据/DDL，守卫豁免（2026-11-09 恢复覆盖）
 """
 [V007.42] SQLite 版本守卫 + 心跳线程单元测试
@@ -91,6 +92,10 @@ class TestDBHeartbeat:
 
     def test_heartbeat_init(self):
         """[V007.42] 初始化正确"""
+        import pytest
+        from meta.tests import test_db_support as _tds
+        if _tds.current_backend() != 'sqlite':
+            pytest.skip(reason='用例自建 SQLite 文件/连接验证 DBHeartbeat（sqlite3 直连），PG profile 驱动守卫禁止 sqlite3')
         path = self._create_test_db()
         try:
             hb = DBHeartbeat(path, interval=1.0)
@@ -107,6 +112,10 @@ class TestDBHeartbeat:
 
     def test_heartbeat_start_stop(self):
         """[V007.42] 线程可启停"""
+        import pytest
+        from meta.tests import test_db_support as _tds
+        if _tds.current_backend() != 'sqlite':
+            pytest.skip(reason='用例自建 SQLite 文件/连接验证 DBHeartbeat（sqlite3 直连），PG profile 驱动守卫禁止 sqlite3')
         path = self._create_test_db()
         try:
             hb = DBHeartbeat(path, interval=0.5)
@@ -128,6 +137,10 @@ class TestDBHeartbeat:
 
     def test_heartbeat_runs_quick_check(self):
         """[V007.42] 心跳实际跑 quick_check"""
+        import pytest
+        from meta.tests import test_db_support as _tds
+        if _tds.current_backend() != 'sqlite':
+            pytest.skip(reason='用例自建 SQLite 文件/连接验证 DBHeartbeat（sqlite3 直连），PG profile 驱动守卫禁止 sqlite3')
         path = self._create_test_db()
         try:
             hb = DBHeartbeat(path, interval=0.2)
@@ -144,6 +157,10 @@ class TestDBHeartbeat:
 
     def test_heartbeat_disabled(self):
         """[V007.42] SQLITE_HEARTBEAT_DISABLE=1 关闭心跳"""
+        import pytest
+        from meta.tests import test_db_support as _tds
+        if _tds.current_backend() != 'sqlite':
+            pytest.skip(reason='用例自建 SQLite 文件/连接验证 DBHeartbeat（sqlite3 直连），PG profile 驱动守卫禁止 sqlite3')
         os.environ['SQLITE_HEARTBEAT_DISABLE'] = '1'
         try:
             path = self._create_test_db()

@@ -1,4 +1,5 @@
 # -*- coding: utf-8 -*-
+# ALLOW_SQLITE_SYNTAX: 批223 双后端化：SQLite 专有用例已显式 PG skip，保留 SQLite 基线夹具与模式断言
 """子流程（Subflow）场景测试：模板存储 → 多步执行 → 指标统计。
 
 覆盖的业务场景（对齐 ``bo_action_api`` 里 subflow 相关分支的用法）：
@@ -215,6 +216,9 @@ def test_metrics_empty_summary_is_zeroed():
 # ──────────────────── S5 模板生命周期 ────────────────────
 
 def test_template_store_lifecycle(tmp_path, monkeypatch):
+    from meta.tests import test_db_support as _tds
+    if _tds.current_backend() != 'sqlite':
+        pytest.skip(reason='SubflowTemplateStore 经 safe_connect 直连临时 SQLite 文件，PG profile 禁止 sqlite3 驱动')
     db_path = tmp_path / 'meta.db'
     monkeypatch.setattr(SubflowTemplateStore, '_get_db_path', staticmethod(lambda: str(db_path)))
 

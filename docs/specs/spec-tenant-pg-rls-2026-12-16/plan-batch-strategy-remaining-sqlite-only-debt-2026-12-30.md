@@ -1102,3 +1102,34 @@
   - SQLite 分支 `get_data_source('sqlite')` 造数需 `INSTANCE_CODE`（补 `TST01` 兜底），PG 探针行字段需按列类型分别填 `0/'{}'/时间戳`
   - 标记为已排除的 5 个候选回退后用脚本对齐 HEAD 登记原文，确保不误删既有 SQLITE_ONLY 条目
 
+## 49. 批 223 验收证据（2027-01-02，10 文件 / 29 条登记 / 180 例）
+
+- 登记口径：`pg_debt.py stats` → `SQLITE_ONLY_TESTS total: 292 / files: 75 / whole_file_entries: 45`（较批 222 的 321 / 85 / 45，回收 29 条、10 文件，全部为用例级登记；覆盖 180 例）
+- 覆盖文件（移除对应登记并重生成 `pg.json`）：
+  - `meta/tests/omni/test_omni_member_pos_member_ref.py`（1 条）：严格模式拒绝预检前无交易 id 写审计空 `object_id`，PG `audit_logs.object_id INTEGER NOT NULL` 无法落库；该用例在 PG 显式 skip，其余用例走既有 compat 双后端
+  - `meta/tests/service/structured/test_structured_logger_integration.py`（1 条）：`test_structured_logger_log_business` 触发生产 `audit_hash.py` 直连 `meta/architecture.db`（sqlite3），PG profile 驱动守卫拒绝；PG skip，其余 6 例通过
+  - `meta/tests/service/subflow/test_subflow_scenario.py`（1 条）：`SubflowTemplateStore` 经 `safe_connect` 直连临时 SQLite 文件，PG skip 模板生命周期用例，其余 32 例通过
+  - `meta/tests/tools/test_governance_core.py`（1 条）：`SqliteReadOnlyDataSource` 只读契约仅 SQLite 实现，PG skip，其余 5 例通过
+  - `meta/tests/service/org/test_org_member_schema_migration.py`（6 条）：迁移/回滚用例夹具自建 sqlite3 连接，PG 显式 skip 6 条，其余契约用例通过
+  - `meta/tests/service/inventory/test_inventory_aging.py`（3 条）：账龄迁移/旧库拒绝/回填脚本用例自建 sqlite3 夹具，PG 显式 skip 3 条，其余业务用例通过
+  - `meta/tests/service/merge/test_merge_manual_intents.py`（2 条）：夹具自建 sqlite3 连接验证手工授权/拒绝派生，PG skip 2 条，其余业务用例通过
+  - `meta/tests/service/v007/test_v007_42_heartbeat.py`（4 条）：`DBHeartbeat` 以 sqlite3 文件和 PRAGMA 为契约，PG skip 4 条，其余 4 例通过
+  - `meta/tests/service/scheduled/test_scheduled_task_handlers.py`（6 条）：DB 诊断类定时任务显式针对真实 SQLite 库文件，PG skip 6 条，其余 45 例通过
+  - `meta/tests/service/quality/test_quality_master_enablement.py`（4 条）：场景用例以临时 `.db` 直连 sqlite3 调用遗留质量迁移/种子，PG skip 4 条，其余 9 例通过
+- 双后端验证（10 文件合并单进程）：
+  - SQLite：**180 passed**（23.66s）
+  - PG：**151 passed, 29 skipped**（362.93s；29 个 skip 即本批回收的 29 条 SQLite 专有契约用例，均带明确 `pytest.skip(reason=...)`）
+- lint：`--changed HEAD --fail-on medium --sqlite-patterns` → `high=0 medium=0 low=8`（10 个文件补充 `ALLOW_SQLITE_SYNTAX` 头部说明：SQLite 专有用例已显式 PG skip，保留 SQLite 基线夹具）
+- 本批尝试后回退的候选（恢复 HEAD 登记原文）：
+  - `meta/tests/declaration/test_item_location_alignment.py`、`meta/tests/declaration/test_org_relation_alignment.py`：除登记用例外还有静态 schema lint 基线失败 / 租户 guard strict 失败（非 PG 适配范围）
+  - `meta/tests/service/tenant/test_tenant_isolation.py`：其它用例 `test_sql_guard_skips_platform_and_scoped_sql` 在 PG 下失败
+  - `meta/tests/tools/test_masterdata_lint.py`：整文件健康采集器依赖 sqlite 文件，只有 1 条登记但其余 18 例 PG 无法运行
+  - `meta/tests/tools/test_masterdata_meta_gate.py`：其它 replay 用例依赖 sqlite3 夹具，PG 下批量失败
+  - `meta/tests/service/archive/test_archive_change_events.py`、`meta/tests/service/permission/test_permission_migration_p44.py`：用例 fixture setup 阶段即创建 sqlite3 连接，在 test 函数体 skip 之前已触发 PG 驱动守卫
+  - `meta/tests/unit/test_runtime_resolver_v101.py`：SQLite 基线本身失败（`setUpClass` 的 `PRAGMA journal_mode=DELETE` 与新的 helper WAL 策略冲突 → `database is locked`）
+- 新踩坑（批 223）：
+  - 用例级 PG skip 要放在 test 函数体最前面；若 fixture setup/teardown 本身自建 sqlite3 连接，skip 不生效，须改夹具或放弃该文件
+  - 回收前既验证 PG 也要验证 SQLite 基线；登记表可能不完整覆盖文件内全部 PG 失败（多例文件可能只登记了部分用例）
+  - 修改前先检查整个文件的非登记用例是否在 PG 下通过，避免出现“回收集”完成后整文件仍红
+  - lint 的 `sqlite-only-pattern` medium 对改动文件的既有 SQLite 夹具也会报，需在文件头补 `ALLOW_SQLITE_SYNTAX` 说明理由
+

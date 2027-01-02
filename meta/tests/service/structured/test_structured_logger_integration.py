@@ -1,3 +1,4 @@
+# ALLOW_SQLITE_SYNTAX: 批223 双后端化：SQLite 专有用例已显式 PG skip，保留 SQLite 基线夹具与模式断言
 import pytest
 
 pytestmark = pytest.mark.integration
@@ -62,6 +63,9 @@ def test_log_entry_creation():
 
 def test_structured_logger_log_business():
     """测试 StructuredLogger.log_business 方法"""
+    from meta.tests import test_db_support as _tds
+    if _tds.current_backend() != 'sqlite':
+        pytest.skip(reason='用例触发生产 audit_hash.py 直连 meta/architecture.db（sqlite3），PG profile 禁止 sqlite3 驱动')
     print("\n=== test_structured_logger_log_business ===")
     
     from meta.services.structured_logger import StructuredLogger

@@ -1,4 +1,5 @@
 # -*- coding: utf-8 -*-
+# ALLOW_SQLITE_SYNTAX: 批223 双后端化：SQLite 专有用例已显式 PG skip，保留 SQLite 基线夹具与模式断言
 """共享治理内核契约测试（T-00）：fail-closed、基线审批/只减不增、命名中性。"""
 from __future__ import annotations
 
@@ -143,6 +144,9 @@ deletion_policy: restrict
 
 
 def test_sqlite_readonly_datasource_rejects_writes(tmp_path):
+    from meta.tests import test_db_support as _tds
+    if _tds.current_backend() != 'sqlite':
+        pytest.skip(reason='SqliteReadOnlyDataSource 只读契约仅 SQLite 实现，PG profile 禁止 sqlite3 连接')
     db = tmp_path / 'ro.db'
     import sqlite3
     conn = sqlite3.connect(str(db))

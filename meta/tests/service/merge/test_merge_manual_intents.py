@@ -1,4 +1,5 @@
 # -*- coding: utf-8 -*-
+# ALLOW_SQLITE_SYNTAX: 批223 双后端化：SQLite 专有用例已显式 PG skip，保留 SQLite 基线夹具与模式断言
 """
 [P2-B10 2026-07-26] _merge_manual_intents 单元测试 (FR-013)
 
@@ -333,6 +334,10 @@ class TestMergeManualIntentsEndToEnd:
     def test_derive_includes_manual_grant(self):
         """derive() 后 effective_intents 含 manual granted=true intent"""
         # 插入 derived rule (sub_domain read)
+        import pytest
+        from meta.tests import test_db_support as _tds
+        if _tds.current_backend() != 'sqlite':
+            pytest.skip(reason='用例夹具自建 sqlite3 连接/SQLiteAdapter，PG profile 禁止 sqlite3')
         conn = sqlite3.connect(self.db_path)
         conn.execute(
             "INSERT INTO permission_rules_v2 (permission_set_id, resource_type, permission_level, include_conditions) "
@@ -358,6 +363,10 @@ class TestMergeManualIntentsEndToEnd:
 
     def test_derive_applies_manual_deny(self):
         """derive() 后 manual granted=false 应使 intent 永假"""
+        import pytest
+        from meta.tests import test_db_support as _tds
+        if _tds.current_backend() != 'sqlite':
+            pytest.skip(reason='用例夹具自建 sqlite3 连接/SQLiteAdapter，PG profile 禁止 sqlite3')
         conn = sqlite3.connect(self.db_path)
         conn.execute(
             "INSERT INTO permission_rules_v2 (permission_set_id, resource_type, permission_level, include_conditions) "

@@ -1,3 +1,4 @@
+# ALLOW_SQLITE_SYNTAX: 批223 双后端化：SQLite 专有用例已显式 PG skip，保留 SQLite 基线夹具与模式断言
 # ALLOW_RAW_SQL: 本文件含裸 SQL 构造定时任务测试数据/DDL，守卫豁免（2026-11-09 恢复覆盖）
 import pytest
 
@@ -140,6 +141,10 @@ class TestDBAnalyzeHandler:
 
     def test_execute_with_real_sqlite_db(self):
         """测试使用真实SQLite数据库"""
+        import pytest
+        from meta.tests import test_db_support as _tds
+        if _tds.current_backend() != 'sqlite':
+            pytest.skip(reason='用例显式针对真实 SQLite 库文件执行 DB 诊断类定时任务，SQLite 文件专有')
         fd, path = tempfile.mkstemp(suffix='.db')
         os.close(fd)
 
@@ -205,6 +210,10 @@ class TestDBVacuumHandler:
 
     def test_execute_with_real_sqlite_db(self):
         """测试使用真实SQLite数据库"""
+        import pytest
+        from meta.tests import test_db_support as _tds
+        if _tds.current_backend() != 'sqlite':
+            pytest.skip(reason='用例显式针对真实 SQLite 库文件执行 DB 诊断类定时任务，SQLite 文件专有')
         fd, path = tempfile.mkstemp(suffix='.db')
         os.close(fd)
 
@@ -297,6 +306,10 @@ class TestDBIntegrityCheckHandler:
 
     def test_execute_with_real_sqlite_db(self):
         """测试使用真实SQLite数据库"""
+        import pytest
+        from meta.tests import test_db_support as _tds
+        if _tds.current_backend() != 'sqlite':
+            pytest.skip(reason='用例显式针对真实 SQLite 库文件执行 DB 诊断类定时任务，SQLite 文件专有')
         fd, path = tempfile.mkstemp(suffix='.db')
         os.close(fd)
 
@@ -360,6 +373,10 @@ class TestDBCheckpointHandler:
 
     def test_execute_with_real_sqlite_db(self):
         """测试使用真实SQLite数据库（WAL模式）"""
+        import pytest
+        from meta.tests import test_db_support as _tds
+        if _tds.current_backend() != 'sqlite':
+            pytest.skip(reason='用例显式针对真实 SQLite 库文件执行 DB 诊断类定时任务，SQLite 文件专有')
         fd, path = tempfile.mkstemp(suffix='.db')
         os.close(fd)
 
@@ -505,6 +522,10 @@ class TestAuditFailureRetryHandler:
 
     def test_execute_with_real_db(self):
         """测试使用真实数据库"""
+        import pytest
+        from meta.tests import test_db_support as _tds
+        if _tds.current_backend() != 'sqlite':
+            pytest.skip(reason='用例显式针对真实 SQLite 库文件执行 DB 诊断类定时任务，SQLite 文件专有')
         fd, path = tempfile.mkstemp(suffix='.db')
         os.close(fd)
 
@@ -641,6 +662,10 @@ class TestAuditLogCleanupHandler:
 
     def test_execute_with_real_db(self):
         """测试使用真实数据库"""
+        import pytest
+        from meta.tests import test_db_support as _tds
+        if _tds.current_backend() != 'sqlite':
+            pytest.skip(reason='用例显式针对真实 SQLite 库文件执行 DB 诊断类定时任务，SQLite 文件专有')
         fd, path = tempfile.mkstemp(suffix='.db')
         os.close(fd)
 

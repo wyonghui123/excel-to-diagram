@@ -1,3 +1,4 @@
+# ALLOW_SQLITE_SYNTAX: 批223 双后端化：SQLite 专有用例已显式 PG skip，保留 SQLite 基线夹具与模式断言
 # ALLOW_RAW_SQL: M1 POS 会员校验测试需在内存库自建零售/会员最小夹具并直查 SQL 验证审计与归属副作用
 # -*- coding: utf-8 -*-
 """M1 POS 交易 member_ref 校验与自动 bind 测试（MP-T15 / §3.10）。"""
@@ -211,6 +212,9 @@ def test_unknown_and_closed_member_ref_warn_without_rejecting(env):
 
 
 def test_strict_mode_rejects_member_ref_before_persisting(env):
+    from meta.tests import test_db_support as _tds
+    if _tds.current_backend() != 'sqlite':
+        pytest.skip(reason='严格模式预检前无交易 id 写审计空 object_id；PG audit_logs.object_id INTEGER NOT NULL 无法落库')
     conn, ds = env
     _strict(ds, True)
     service = RetailTransactionService(ds)
