@@ -1,3 +1,4 @@
+# ALLOW_SQLITE_SYNTAX: 批224 双后端化：SQLite 专有用例已显式 PG skip，保留 SQLite 基线夹具与模式断言
 # ALLOW_RAW_SQL: 本文件含裸 SQL 构造 DB 完整性预检测试数据/DDL，守卫豁免（2026-11-09 恢复覆盖）
 """Fix 2026-06-05: DB 完整性预检单测
 
@@ -48,6 +49,10 @@ class TestPreflightDBIntegrityCheck:
     """测试 _preflight_db_integrity_check 行为"""
 
     def test_no_residual_bak_passes(self, tmp_path):
+        import pytest
+        from meta.tests import test_db_support as _tds
+        if _tds.current_backend() != 'sqlite':
+            pytest.skip(reason='用例直接操作 SQLite 文件/连接验证 SQLite 专有契约，PG profile 驱动守卫拦截')
         """场景 1: 正常 DB，无残留 _bak 表 → 应成功（无操作）"""
         db_path = str(tmp_path / "clean.db")
         conn = sqlite3.connect(db_path)
@@ -70,6 +75,10 @@ class TestPreflightDBIntegrityCheck:
         assert len(tables) == 2
 
     def test_residual_bak_table_cleaned(self, tmp_path):
+        import pytest
+        from meta.tests import test_db_support as _tds
+        if _tds.current_backend() != 'sqlite':
+            pytest.skip(reason='用例直接操作 SQLite 文件/连接验证 SQLite 专有契约，PG profile 驱动守卫拦截')
         """场景 2: 有残留 _bak_products_HHMMSS 表 → 应被清理"""
         db_path = str(tmp_path / "with_bak.db")
         conn = sqlite3.connect(db_path)
@@ -96,6 +105,10 @@ class TestPreflightDBIntegrityCheck:
         assert len(tables) == 1, f"只应剩 products，实际: {tables}"
 
     def test_no_other_tables_touched(self, tmp_path):
+        import pytest
+        from meta.tests import test_db_support as _tds
+        if _tds.current_backend() != 'sqlite':
+            pytest.skip(reason='用例直接操作 SQLite 文件/连接验证 SQLite 专有契约，PG profile 驱动守卫拦截')
         """场景 3: 清理不应影响其他正常表（包括非 _bak 命名的）"""
         db_path = str(tmp_path / "mixed.db")
         conn = sqlite3.connect(db_path)
@@ -130,6 +143,10 @@ class TestPreflightDBIntegrityCheck:
         assert result is False
 
     def test_empty_db(self, tmp_path):
+        import pytest
+        from meta.tests import test_db_support as _tds
+        if _tds.current_backend() != 'sqlite':
+            pytest.skip(reason='用例直接操作 SQLite 文件/连接验证 SQLite 专有契约，PG profile 驱动守卫拦截')
         """场景 5: 空 DB 文件（0 字节） → 不抛异常"""
         db_path = str(tmp_path / "empty.db")
         # 创建一个空文件
@@ -142,6 +159,10 @@ class TestPreflightDBIntegrityCheck:
         assert result in (True, False)
 
     def test_idempotent(self, tmp_path):
+        import pytest
+        from meta.tests import test_db_support as _tds
+        if _tds.current_backend() != 'sqlite':
+            pytest.skip(reason='用例直接操作 SQLite 文件/连接验证 SQLite 专有契约，PG profile 驱动守卫拦截')
         """场景 6: 重复调用应幂等"""
         db_path = str(tmp_path / "idempotent.db")
         conn = sqlite3.connect(db_path)
@@ -162,6 +183,10 @@ class TestPreflightDBIntegrityCheck:
         assert r3 is True
 
     def test_preserves_indexes_and_data(self, tmp_path):
+        import pytest
+        from meta.tests import test_db_support as _tds
+        if _tds.current_backend() != 'sqlite':
+            pytest.skip(reason='用例直接操作 SQLite 文件/连接验证 SQLite 专有契约，PG profile 驱动守卫拦截')
         """场景 7: 清理不应破坏索引和数据"""
         db_path = str(tmp_path / "preserve.db")
         conn = sqlite3.connect(db_path)
@@ -187,6 +212,10 @@ class TestPreflightDBIntegrityCheck:
         assert 'sqlite_autoindex_products_1' in indexes or len(indexes) > 0
 
     def test_only_drops_bak_tables_with_underscore_prefix(self, tmp_path):
+        import pytest
+        from meta.tests import test_db_support as _tds
+        if _tds.current_backend() != 'sqlite':
+            pytest.skip(reason='用例直接操作 SQLite 文件/连接验证 SQLite 专有契约，PG profile 驱动守卫拦截')
         """场景 8: 只清理 _bak_ 前缀的表（_bakXXXX 不会误删）"""
         db_path = str(tmp_path / "prefix.db")
         conn = sqlite3.connect(db_path)

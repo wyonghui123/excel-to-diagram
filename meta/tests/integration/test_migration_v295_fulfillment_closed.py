@@ -1,4 +1,5 @@
 # -*- coding: utf-8 -*-
+# ALLOW_SQLITE_SYNTAX: 批224 双后端化：SQLite 专有用例已显式 PG skip，保留 SQLite 基线夹具与模式断言
 """[P1-4] v295 重建 purchase_order_lines 的存量库兼容性
 
 spec-platform-metadata-completeness-2026-11-17 §6.4。
@@ -55,6 +56,10 @@ def _build_legacy_db(path):
 
 
 def test_rebuild_preserves_alter_added_column_and_data(tmp_path):
+    import pytest
+    from meta.tests import test_db_support as _tds
+    if _tds.current_backend() != 'sqlite':
+        pytest.skip(reason='用例直接操作 SQLite 文件/连接验证 SQLite 专有契约，PG profile 驱动守卫拦截')
     db_path = tmp_path / 'legacy.db'
     _build_legacy_db(db_path)
 
@@ -81,6 +86,10 @@ def test_rebuild_preserves_alter_added_column_and_data(tmp_path):
 
 
 def test_rebuild_is_idempotent(tmp_path):
+    import pytest
+    from meta.tests import test_db_support as _tds
+    if _tds.current_backend() != 'sqlite':
+        pytest.skip(reason='用例直接操作 SQLite 文件/连接验证 SQLite 专有契约，PG profile 驱动守卫拦截')
     db_path = tmp_path / 'legacy.db'
     _build_legacy_db(db_path)
 

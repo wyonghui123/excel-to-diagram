@@ -1,4 +1,5 @@
 # -*- coding: utf-8 -*-
+# ALLOW_SQLITE_SYNTAX: 批224 双后端化：SQLite 分支保留原直连夹具，PG 分支走 compat 连接
 """规则中心 P1 只读层测试（spec v1.6 FR-014 / FR-015，IF-006 / IF-007）。
 
 覆盖：
@@ -22,6 +23,23 @@ from meta.services.rule_catalog_service import (
     RuleCatalogService,
     _ADAPTERS,
 )
+
+
+@pytest.fixture(scope='session', autouse=True)
+def _p2_bind_pg_seed_session(request, tmp_path_factory):
+    from meta.core import db_backends as _p2_db
+    if _p2_db.resolve_test_backend() != _p2_db.BACKEND_PG:
+        yield
+        return
+    from meta.tests import test_db_support as _tds
+    seed = request.getfixturevalue('platform_migrated_seed')
+    _tds.bind_session_env(seed, tmp_path_factory.mktemp('seed'))
+    from meta.core.tenant_context import tenant_scope
+    try:
+        with tenant_scope(1):
+            yield
+    finally:
+        _tds.release_session_env()
 
 
 @pytest.fixture(scope='module')
@@ -278,11 +296,17 @@ def test_notification_descriptor_exposes_routing_fields(monkeypatch):
 
 def test_doc_flow_descriptors_come_from_rule_table(tmp_path, monkeypatch):
     """单据流页签必须真正读到 doc_flow_rule（此前 ImportError 被 _collect 吞掉 → 恒 0 行）。"""
+    monkeypatch.delenv('TENANT_GUARD_STRICT', raising=False)
+    monkeypatch.delenv('TENANT_REQUIRE_CONTEXT', raising=False)
     import meta.services.rule_catalog_service as catalog_mod
     from meta.core.datasource import get_data_source
     from meta.core.doc_flow_rule_store import ensure_doc_flow_rule_table, upsert_rules
 
-    ds = get_data_source('sqlite', database=str(tmp_path / 'platform.db'))
+    from meta.tests import test_db_support as _tds
+    if _tds.current_backend() == 'sqlite':
+        ds = get_data_source('sqlite', database=str(tmp_path / 'platform.db'))
+    else:
+        ds = _tds.new_compat_conn('platform.db', tmp_path=tmp_path)
     ensure_doc_flow_rule_table(ds)
     upsert_rules(ds, [{
         'rule_id': 'sales_order_to_shipment',
@@ -599,11 +623,15 @@ class TestRuleCenterEndpoints:
         assert body.get('code') == 'RULE_NOT_FOUND'
 
     def test_menu_and_permission_seeded(self):
-        import sqlite3
+        from meta.tests import test_db_support as _tds
+        if _tds.current_backend() == 'sqlite':
+            import sqlite3
 
-        from meta.core.db_path import get_meta_db_path
+            from meta.core.db_path import get_meta_db_path
 
-        conn = sqlite3.connect(get_meta_db_path())
+            conn = sqlite3.connect(get_meta_db_path())
+        else:
+            conn = _tds.connect_compat()
         try:
             menu = conn.execute(
                 "SELECT page_type, menu_path FROM menus WHERE menu_code = 'rule-center'"

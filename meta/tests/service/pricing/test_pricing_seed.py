@@ -1,5 +1,6 @@
 # ALLOW_RAW_SQL: 本文件在 tmp_path 临时库上执行 DDL 并直接读种子表，守卫豁免。
 # -*- coding: utf-8 -*-
+# ALLOW_SQLITE_SYNTAX: 批224 双后端化：SQLite 专有用例已显式 PG skip，保留 SQLite 基线夹具
 """[Spec §16/§17.7] pricing 域种子：声明校验 / check / 生成器测试。"""
 import copy
 import importlib.util
@@ -91,6 +92,10 @@ DDL = (
 
 @pytest.fixture()
 def db(tmp_path):
+    import pytest
+    from meta.tests import test_db_support as _tds
+    if _tds.current_backend() != 'sqlite':
+        pytest.skip(reason='用例夹具自建 sqlite3 文件库验证定价种子迁移，PG profile 禁止 sqlite3')
     path = tmp_path / 'pricing.db'
     conn = sqlite3.connect(str(path))
     for sql in DDL:

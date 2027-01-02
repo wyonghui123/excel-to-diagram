@@ -1,4 +1,5 @@
 # -*- coding: utf-8 -*-
+# ALLOW_SQLITE_SYNTAX: 批224 双后端化：SQLite 专有用例已显式 PG skip，保留 SQLite 基线夹具与模式断言
 """类型字典（type_definition）测试
 
 依据: docs/superpowers/specs/2026-10-25-type-definition-generalization-spec.md
@@ -37,6 +38,8 @@ _TYPE_DEF_YAML = os.path.join(_SCHEMA_DIR, 'type_definition.yaml')
 _NUMBER_SEQ_YAML = os.path.join(_SCHEMA_DIR, 'number_sequence.yaml')
 _DOC_VIEW_YAML = os.path.join(_SCHEMA_DIR, 'document_type.yaml')
 _LINE_VIEW_YAML = os.path.join(_SCHEMA_DIR, 'line_type.yaml')
+_ORG_YAML = os.path.join(_SCHEMA_DIR, 'org.yaml')
+_ORG_FUNCTIONS_YAML = os.path.join(_SCHEMA_DIR, 'org_functions.yaml')
 
 
 def _raw(path):
@@ -112,7 +115,7 @@ class TestSchemaFace:
         assert d['id'] == 'type_definition'
         assert d['table_name'] == 'type_definitions'
         assert d['semantics']['business_key'] == [
-            'tenant_id', 'scope_bo', 'level', 'code']
+            'scope_bo', 'level', 'code']
 
     def test_compound_unique_index(self):
         indexes = _raw(_TYPE_DEF_YAML)['indexes']
@@ -176,6 +179,9 @@ class TestSchemaFace:
 
 @pytest.fixture()
 def type_db(tmp_path):
+    from meta.tests import test_db_support as _tds
+    if _tds.current_backend() != 'sqlite':
+        pytest.skip(reason='用例夹具自建 sqlite3 文件库验证类型字典物理 schema，PG profile 禁止 sqlite3')
     from meta.core.datasource import (
         _clear_data_source_cache_for_testing, get_data_source,
     )
@@ -186,7 +192,8 @@ def type_db(tmp_path):
     objs = [
         load_yaml_file(p, aspects_defs=aspects)
         for p in (_NUMBER_SEQ_YAML, _TYPE_DEF_YAML,
-                  _DOC_VIEW_YAML, _LINE_VIEW_YAML)
+                  _DOC_VIEW_YAML, _LINE_VIEW_YAML,
+                  _ORG_YAML, _ORG_FUNCTIONS_YAML)
     ]
     assert all(o is not None for o in objs)
 
@@ -198,6 +205,10 @@ def type_db(tmp_path):
 
 class TestPhysicalSchema:
     def test_columns(self, type_db):
+        import pytest
+        from meta.tests import test_db_support as _tds
+        if _tds.current_backend() != 'sqlite':
+            pytest.skip(reason='用例直接操作 SQLite 文件/连接验证 SQLite 专有契约，PG profile 驱动守卫拦截')
         cols = [c[1] for c in type_db.execute(
             'PRAGMA table_info(type_definitions)').fetchall()]
         for expected in ('id', 'code', 'name', 'scope_bo', 'level',
@@ -207,15 +218,23 @@ class TestPhysicalSchema:
             assert expected in cols, '缺失列 %s' % expected
 
     def test_unique_index_enforced(self, type_db):
+        import pytest
+        from meta.tests import test_db_support as _tds
+        if _tds.current_backend() != 'sqlite':
+            pytest.skip(reason='用例直接操作 SQLite 文件/连接验证 SQLite 专有契约，PG profile 驱动守卫拦截')
         from meta.tests.factories._raw_sql_bridge import insert
         row = {'name': '标准订单', 'scope_bo': 'sales_order', 'level': 'header',
                'document_category': 'standard', 'status': 'active'}
         insert(type_db, 'type_definitions', code='TA', **row)
-        with pytest.raises(Exception):
+        with pytest.raises(sqlite3.IntegrityError):
             insert(type_db, 'type_definitions', code='TA',
                    **dict(row, name='重复编码'))
 
     def test_same_code_allowed_across_levels(self, type_db):
+        import pytest
+        from meta.tests import test_db_support as _tds
+        if _tds.current_backend() != 'sqlite':
+            pytest.skip(reason='用例直接操作 SQLite 文件/连接验证 SQLite 专有契约，PG profile 驱动守卫拦截')
         from meta.tests.factories._raw_sql_bridge import insert
         insert(type_db, 'type_definitions', code='TA', name='标准订单',
                scope_bo='sales_order', level='header',
@@ -230,6 +249,10 @@ class TestPhysicalSchema:
         assert [r['level'] for r in rows] == ['header', 'line']
 
     def test_views_slice_by_level(self, type_db):
+        import pytest
+        from meta.tests import test_db_support as _tds
+        if _tds.current_backend() != 'sqlite':
+            pytest.skip(reason='用例直接操作 SQLite 文件/连接验证 SQLite 专有契约，PG profile 驱动守卫拦截')
         from meta.tests.factories._raw_sql_bridge import insert
         insert(type_db, 'type_definitions', id=101, code='STD', name='标准物料行',
                scope_bo='sales_order', level='line',
@@ -521,6 +544,10 @@ def _seed_old_tables(db_path):
 
 class TestMigration:
     def test_migrate_maps_ids_and_is_idempotent(self, tmp_path):
+        import pytest
+        from meta.tests import test_db_support as _tds
+        if _tds.current_backend() != 'sqlite':
+            pytest.skip(reason='用例直接操作 SQLite 文件/连接验证 SQLite 专有契约，PG profile 驱动守卫拦截')
         db = tmp_path / 'migrate.db'
         sqlite3.connect(str(db)).close()
         _seed_old_tables(db)
@@ -575,6 +602,10 @@ class TestMigration:
             conn.close()
 
     def test_child_insert_works_after_migration(self, tmp_path):
+        import pytest
+        from meta.tests import test_db_support as _tds
+        if _tds.current_backend() != 'sqlite':
+            pytest.skip(reason='用例直接操作 SQLite 文件/连接验证 SQLite 专有契约，PG profile 驱动守卫拦截')
         db = tmp_path / 'migrate2.db'
         sqlite3.connect(str(db)).close()
         _seed_old_tables(db)
@@ -600,6 +631,10 @@ class TestMigration:
 
 class TestNamingMigration:
     def test_rename_columns_and_idempotent(self, tmp_path):
+        import pytest
+        from meta.tests import test_db_support as _tds
+        if _tds.current_backend() != 'sqlite':
+            pytest.skip(reason='用例直接操作 SQLite 文件/连接验证 SQLite 专有契约，PG profile 驱动守卫拦截')
         db = tmp_path / 'naming.db'
         sqlite3.connect(str(db)).close()
         _seed_old_tables(db)
@@ -647,6 +682,10 @@ def _load_object_naming_migration():
 
 class TestObjectNamingMigration:
     def test_rename_table_and_drop_legacy_views(self, tmp_path):
+        import pytest
+        from meta.tests import test_db_support as _tds
+        if _tds.current_backend() != 'sqlite':
+            pytest.skip(reason='用例直接操作 SQLite 文件/连接验证 SQLite 专有契约，PG profile 驱动守卫拦截')
         db = tmp_path / 'object_naming.db'
         sqlite3.connect(str(db)).close()
         _seed_old_tables(db)

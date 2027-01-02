@@ -1,3 +1,4 @@
+# ALLOW_SQLITE_SYNTAX: 批224 双后端化：SQLite 专有用例已显式 PG skip，保留 SQLite 基线夹具与模式断言
 # ALLOW_SLEEP: 性能测试需模拟 1ms 昂贵 loader，固定延迟本身就是测试输入
 # -*- coding: utf-8 -*-
 """
@@ -179,6 +180,10 @@ class TestP8T3L3GlobalCache:
     """P8-T3: L3 全局级缓存 — SQLite :memory: 跨角色共享"""
 
     def test_l3_cache_uses_sqlite_memory(self):
+        import pytest
+        from meta.tests import test_db_support as _tds
+        if _tds.current_backend() != 'sqlite':
+            pytest.skip(reason='用例直接操作 SQLite 文件/连接验证 SQLite 专有契约，PG profile 驱动守卫拦截')
         """[P8-T3] L3 使用 SQLite :memory: 后端"""
         from meta.services.permission_cache import L3GlobalCache
         cache = L3GlobalCache(ttl_seconds=3600)
@@ -187,6 +192,10 @@ class TestP8T3L3GlobalCache:
         assert isinstance(cache._conn, sqlite3.Connection)
 
     def test_l3_cache_shared_across_roles(self):
+        import pytest
+        from meta.tests import test_db_support as _tds
+        if _tds.current_backend() != 'sqlite':
+            pytest.skip(reason='用例直接操作 SQLite 文件/连接验证 SQLite 专有契约，PG profile 驱动守卫拦截')
         """[P8-T3] 同一 schema 配置可跨角色共享 (L3 全局)"""
         from meta.services.permission_cache import L3GlobalCache
         cache = L3GlobalCache(ttl_seconds=3600)
@@ -202,6 +211,10 @@ class TestP8T3L3GlobalCache:
         assert call_count[0] == 1
 
     def test_l3_cache_persists_in_memory(self):
+        import pytest
+        from meta.tests import test_db_support as _tds
+        if _tds.current_backend() != 'sqlite':
+            pytest.skip(reason='用例直接操作 SQLite 文件/连接验证 SQLite 专有契约，PG profile 驱动守卫拦截')
         """[P8-T3] L3 数据持久化在 SQLite :memory: 中"""
         from meta.services.permission_cache import L3GlobalCache
         cache = L3GlobalCache(ttl_seconds=3600)
@@ -265,6 +278,10 @@ class TestP8T4CacheInvalidation:
         assert call_count[0] == 4  # 全部 miss 重新加载
 
     def test_permission_cache_manager_invalidate(self):
+        import pytest
+        from meta.tests import test_db_support as _tds
+        if _tds.current_backend() != 'sqlite':
+            pytest.skip(reason='用例直接操作 SQLite 文件/连接验证 SQLite 专有契约，PG profile 驱动守卫拦截')
         """[P8-T4] PermissionCacheManager.invalidate(role_id) 联动 L1+L2+L3"""
         from meta.services.permission_cache import PermissionCacheManager
         mgr = PermissionCacheManager()
@@ -336,6 +353,10 @@ class TestP8T5Performance:
         assert l1_elapsed < expected_no_cache / 3
 
     def test_perf_full_stack_qps_improvement(self):
+        import pytest
+        from meta.tests import test_db_support as _tds
+        if _tds.current_backend() != 'sqlite':
+            pytest.skip(reason='用例直接操作 SQLite 文件/连接验证 SQLite 专有契约，PG profile 驱动守卫拦截')
         """[P8-T5] L1+L2+L3 完整三级缓存 QPS 提升 ≥ 5 倍"""
         from meta.services.permission_cache import PermissionCacheManager
         N = 100
@@ -366,6 +387,10 @@ class TestP8T5Acceptance:
     """P8-T5: 综合验收 — 三级缓存完整可用"""
 
     def test_all_cache_components_integrated(self):
+        import pytest
+        from meta.tests import test_db_support as _tds
+        if _tds.current_backend() != 'sqlite':
+            pytest.skip(reason='用例直接操作 SQLite 文件/连接验证 SQLite 专有契约，PG profile 驱动守卫拦截')
         """[P8-T5] 所有 P8 组件已就位"""
         from meta.services.permission_cache import (
             L1RequestCache,
@@ -381,6 +406,10 @@ class TestP8T5Acceptance:
         assert all([l1, l2, l3, mgr])
 
     def test_l1_l2_l3_cascade_hit(self):
+        import pytest
+        from meta.tests import test_db_support as _tds
+        if _tds.current_backend() != 'sqlite':
+            pytest.skip(reason='用例直接操作 SQLite 文件/连接验证 SQLite 专有契约，PG profile 驱动守卫拦截')
         """[P8-T5] L1 miss → L2 miss → L3 miss → loader; L1 二次命中"""
         from meta.services.permission_cache import PermissionCacheManager
         mgr = PermissionCacheManager()
@@ -399,6 +428,10 @@ class TestP8T5Acceptance:
         assert r1 == r2
 
     def test_l1_clear_falls_back_to_l2(self):
+        import pytest
+        from meta.tests import test_db_support as _tds
+        if _tds.current_backend() != 'sqlite':
+            pytest.skip(reason='用例直接操作 SQLite 文件/连接验证 SQLite 专有契约，PG profile 驱动守卫拦截')
         """[P8-T5] L1 清空后回退到 L2 (仍不调 loader)"""
         from meta.services.permission_cache import PermissionCacheManager
         mgr = PermissionCacheManager()

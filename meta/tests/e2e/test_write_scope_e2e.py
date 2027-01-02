@@ -17,7 +17,6 @@ import sys
 import time
 import http.client
 import json
-import sqlite3
 import pytest
 import requests
 

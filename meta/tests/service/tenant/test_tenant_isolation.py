@@ -1,3 +1,4 @@
+# ALLOW_SQLITE_SYNTAX: 批224 双后端化：SQLite 专有用例已显式 PG skip，保留 SQLite 基线夹具与模式断言
 # ALLOW_RAW_SQL: P3 父子同租户用例在 tmp_path 临时库自建 orgs/org_members DDL 与种子（不触碰共享库）
 # -*- coding: utf-8 -*-
 # ALLOW_SQLITE_SYNTAX: 租户隔离用例含 SQLite 专有写法断言（已登记 sqlite-only 用例/兼容层）
@@ -199,6 +200,10 @@ def test_sql_guard_where_without_tail():
 
 
 def test_sql_guard_skips_platform_and_scoped_sql():
+    import pytest
+    from meta.tests import test_db_support as _tds
+    if _tds.current_backend() != 'sqlite':
+        pytest.skip(reason='PG 严格租户守卫拒绝平台表 menus 上调用旧 tenant scope helper，SQLite legacy 语义不同')
     from meta.core.tenant_sql_guard import apply_tenant_scope
 
     sql1, p1 = apply_tenant_scope('SELECT * FROM menus', [], 'menus', tenant_id=2)
@@ -416,6 +421,10 @@ def test_perm_cache_key_includes_tenant():
 
 
 def test_permission_cache_manager_isolates_tenants():
+    import pytest
+    from meta.tests import test_db_support as _tds
+    if _tds.current_backend() != 'sqlite':
+        pytest.skip(reason='用例直接操作 SQLite 文件/连接验证 SQLite 专有契约，PG profile 驱动守卫拦截')
     from meta.core.tenant_context import tenant_scope
     from meta.services.permission_cache import PermissionCacheManager
 

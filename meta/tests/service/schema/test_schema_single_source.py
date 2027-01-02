@@ -1,4 +1,5 @@
 # -*- coding: utf-8 -*-
+# ALLOW_SQLITE_SYNTAX: 批224 双后端化：SQLite 专有用例已显式 PG skip，保留 SQLite 基线夹具与模式断言
 """[E2 2026-11-11] DDL 单源：类型归一 / CHECK 渲染 / 漂移比对 / v256+v257 迁移
 
 覆盖 spec-bo-metadata-single-source-2026-11-11 §16.5 E2 验收口径：
@@ -198,6 +199,10 @@ def test_runtime_status_columns_exempt_from_check():
 # ─────────────────────────────────────────────────────────────────────────────
 
 def test_generated_ddl_matches_itself(tmp_path):
+    import pytest
+    from meta.tests import test_db_support as _tds
+    if _tds.current_backend() != 'sqlite':
+        pytest.skip(reason='用例直接操作 SQLite 文件/连接验证 SQLite 专有契约，PG profile 驱动守卫拦截')
     obj = _table_object()
     generator = SchemaGenerator('sqlite')
     ds = get_data_source('sqlite', path=str(tmp_path / 'generated.db'))
@@ -214,6 +219,10 @@ def test_generated_ddl_matches_itself(tmp_path):
 
 
 def test_drift_detects_missing_column_type_and_check(tmp_path):
+    import pytest
+    from meta.tests import test_db_support as _tds
+    if _tds.current_backend() != 'sqlite':
+        pytest.skip(reason='用例直接操作 SQLite 文件/连接验证 SQLite 专有契约，PG profile 驱动守卫拦截')
     obj = _table_object()
     generator = SchemaGenerator('sqlite')
     ds = get_data_source('sqlite', path=str(tmp_path / 'drift.db'))
@@ -288,6 +297,10 @@ def _receipts_has_check(db_path):
 
 
 def test_v256_rebuild_preserves_data_and_enforces_check(tmp_path):
+    import pytest
+    from meta.tests import test_db_support as _tds
+    if _tds.current_backend() != 'sqlite':
+        pytest.skip(reason='用例直接操作 SQLite 文件/连接验证 SQLite 专有契约，PG profile 驱动守卫拦截')
     db_path = tmp_path / 'migration.db'
     _create_legacy_receipts(db_path)
     assert not _receipts_has_check(db_path)
@@ -306,6 +319,10 @@ def test_v256_rebuild_preserves_data_and_enforces_check(tmp_path):
 
 
 def test_v256_is_idempotent(tmp_path):
+    import pytest
+    from meta.tests import test_db_support as _tds
+    if _tds.current_backend() != 'sqlite':
+        pytest.skip(reason='用例直接操作 SQLite 文件/连接验证 SQLite 专有契约，PG profile 驱动守卫拦截')
     db_path = tmp_path / 'migration_twice.db'
     _create_legacy_receipts(db_path)
     migrate(str(db_path))
@@ -315,6 +332,10 @@ def test_v256_is_idempotent(tmp_path):
 
 
 def test_v256_keeps_dependent_views_and_indexes(tmp_path):
+    import pytest
+    from meta.tests import test_db_support as _tds
+    if _tds.current_backend() != 'sqlite':
+        pytest.skip(reason='用例直接操作 SQLite 文件/连接验证 SQLite 专有契约，PG profile 驱动守卫拦截')
     """真实库有引用单据表的视图：重建表必须先降后升视图，且不丢索引/数据。"""
     db_path = tmp_path / 'migration_view.db'
     _create_legacy_receipts(db_path)
@@ -382,6 +403,10 @@ def _widgets_sql(db_path):
 
 
 def test_v257_aligns_type_check_and_menus(tmp_path):
+    import pytest
+    from meta.tests import test_db_support as _tds
+    if _tds.current_backend() != 'sqlite':
+        pytest.skip(reason='用例直接操作 SQLite 文件/连接验证 SQLite 专有契约，PG profile 驱动守卫拦截')
     db_path = tmp_path / 'v257.db'
     _create_legacy_v257_db(db_path)
 
@@ -402,6 +427,10 @@ def test_v257_aligns_type_check_and_menus(tmp_path):
 
 
 def test_v257_is_idempotent(tmp_path):
+    import pytest
+    from meta.tests import test_db_support as _tds
+    if _tds.current_backend() != 'sqlite':
+        pytest.skip(reason='用例直接操作 SQLite 文件/连接验证 SQLite 专有契约，PG profile 驱动守卫拦截')
     db_path = tmp_path / 'v257_twice.db'
     _create_legacy_v257_db(db_path)
     migrate_v257(str(db_path), mapping=V257_MAPPING)
@@ -435,6 +464,10 @@ def test_v257_mapping_artifact_shape():
 # ─────────────────────────────────────────────────────────────────────────────
 
 def test_apply_adds_missing_column_only(tmp_path):
+    import pytest
+    from meta.tests import test_db_support as _tds
+    if _tds.current_backend() != 'sqlite':
+        pytest.skip(reason='用例直接操作 SQLite 文件/连接验证 SQLite 专有契约，PG profile 驱动守卫拦截')
     db_path = tmp_path / 'apply.db'
     conn = sqlite3.connect(str(db_path))
     conn.execute("CREATE TABLE demo (id INTEGER PRIMARY KEY)")
@@ -455,6 +488,10 @@ def test_apply_adds_missing_column_only(tmp_path):
 
 
 def test_apply_aligns_type_and_check_in_one_rebuild(tmp_path):
+    import pytest
+    from meta.tests import test_db_support as _tds
+    if _tds.current_backend() != 'sqlite':
+        pytest.skip(reason='用例直接操作 SQLite 文件/连接验证 SQLite 专有契约，PG profile 驱动守卫拦截')
     db_path = tmp_path / 'apply_type.db'
     conn = sqlite3.connect(str(db_path))
     conn.execute(

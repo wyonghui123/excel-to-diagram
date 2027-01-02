@@ -1,4 +1,5 @@
 # -*- coding: utf-8 -*-
+# ALLOW_SQLITE_SYNTAX: 批224 双后端化：SQLite 专有用例已显式 PG skip，保留 SQLite 基线夹具与模式断言
 # ALLOW_RAW_SQL: 本文件含裸 SQL 构造迁移测试数据/DDL，守卫豁免（2026-11-09 恢复覆盖）
 """V007.41 safe_connect 单元测试
 
@@ -30,6 +31,10 @@ class TestSafeConnectForRead:
     """safe_connect_for_read 默认参数 + contextmanager 测试"""
 
     def test_default_params(self):
+        import pytest
+        from meta.tests import test_db_support as _tds
+        if _tds.current_backend() != 'sqlite':
+            pytest.skip(reason='用例直接操作 SQLite 文件/连接验证 SQLite 专有契约，PG profile 驱动守卫拦截')
         """V007.41 FR-001: 默认 timeout=30.0, busy_timeout=30000, check_same_thread=False"""
         from meta.core.safe_connect import safe_connect_for_read
         from meta.core.sql_config import get_safe_connect_config
@@ -53,6 +58,10 @@ class TestSafeConnectForRead:
             os.unlink(db_path)
 
     def test_contextmanager_closes_on_exit(self):
+        import pytest
+        from meta.tests import test_db_support as _tds
+        if _tds.current_backend() != 'sqlite':
+            pytest.skip(reason='用例直接操作 SQLite 文件/连接验证 SQLite 专有契约，PG profile 驱动守卫拦截')
         """V007.41 NFR-002: contextmanager 自动 close"""
         from meta.core.safe_connect import safe_connect_for_read
 
@@ -71,6 +80,10 @@ class TestSafeConnectForRead:
             os.unlink(db_path)
 
     def test_contextmanager_closes_on_exception(self):
+        import pytest
+        from meta.tests import test_db_support as _tds
+        if _tds.current_backend() != 'sqlite':
+            pytest.skip(reason='用例直接操作 SQLite 文件/连接验证 SQLite 专有契约，PG profile 驱动守卫拦截')
         """V007.41 NFR-003: 异常路径也 close"""
         from meta.core.safe_connect import safe_connect_for_read
 
@@ -96,6 +109,10 @@ class TestSafeConnectForWrite:
     """safe_connect_for_write 事务守卫测试"""
 
     def test_no_outer_tx_raises(self):
+        import pytest
+        from meta.tests import test_db_support as _tds
+        if _tds.current_backend() != 'sqlite':
+            pytest.skip(reason='用例直接操作 SQLite 文件/连接验证 SQLite 专有契约，PG profile 驱动守卫拦截')
         """V007.41 FR-002: 无外层事务时 raise ConnectionRefusedError"""
         from meta.core.safe_connect import safe_connect_for_write
         from meta.core.sql_config import get_safe_connect_config
@@ -118,6 +135,10 @@ class TestSafeConnectForWrite:
             os.unlink(db_path)
 
     def test_force_no_tx_bypasses_check(self):
+        import pytest
+        from meta.tests import test_db_support as _tds
+        if _tds.current_backend() != 'sqlite':
+            pytest.skip(reason='用例直接操作 SQLite 文件/连接验证 SQLite 专有契约，PG profile 驱动守卫拦截')
         """V007.41 FR-008: force_no_tx=True 绕过强制检查"""
         from meta.core.safe_connect import safe_connect_for_write
 
@@ -133,6 +154,10 @@ class TestSafeConnectForWrite:
             os.unlink(db_path)
 
     def test_in_outer_tx_succeeds(self):
+        import pytest
+        from meta.tests import test_db_support as _tds
+        if _tds.current_backend() != 'sqlite':
+            pytest.skip(reason='用例直接操作 SQLite 文件/连接验证 SQLite 专有契约，PG profile 驱动守卫拦截')
         """V007.41 FR-002: 在外层事务中可正常调用
 
         真实业务场景: bo_framework.transaction() 持有同 1 个连接,
@@ -158,6 +183,10 @@ class TestSafeConnectForWrite:
             os.unlink(db_path)
 
     def test_enforce_disabled_via_env(self):
+        import pytest
+        from meta.tests import test_db_support as _tds
+        if _tds.current_backend() != 'sqlite':
+            pytest.skip(reason='用例直接操作 SQLite 文件/连接验证 SQLite 专有契约，PG profile 驱动守卫拦截')
         """V007.41 FR-002 逃生口: SAFE_CONNECT_ENFORCE_TX=false 关闭强制"""
         from meta.core import sql_config
 
@@ -196,6 +225,10 @@ class TestSafeConnectCompat:
     """safe_connect 兼容旧调用测试"""
 
     def test_mode_read(self):
+        import pytest
+        from meta.tests import test_db_support as _tds
+        if _tds.current_backend() != 'sqlite':
+            pytest.skip(reason='用例直接操作 SQLite 文件/连接验证 SQLite 专有契约，PG profile 驱动守卫拦截')
         """mode='read' 等价于 safe_connect_for_read"""
         from meta.core.safe_connect import safe_connect
 
@@ -208,6 +241,10 @@ class TestSafeConnectCompat:
             os.unlink(db_path)
 
     def test_mode_write_force_no_tx(self):
+        import pytest
+        from meta.tests import test_db_support as _tds
+        if _tds.current_backend() != 'sqlite':
+            pytest.skip(reason='用例直接操作 SQLite 文件/连接验证 SQLite 专有契约，PG profile 驱动守卫拦截')
         """mode='write_force_no_tx' 等价于 force_no_tx=True"""
         from meta.core.safe_connect import safe_connect
 
@@ -221,6 +258,10 @@ class TestSafeConnectCompat:
             os.unlink(db_path)
 
     def test_mode_auto_defaults_to_read(self):
+        import pytest
+        from meta.tests import test_db_support as _tds
+        if _tds.current_backend() != 'sqlite':
+            pytest.skip(reason='用例直接操作 SQLite 文件/连接验证 SQLite 专有契约，PG profile 驱动守卫拦截')
         """mode='auto' 默认按 read 处理"""
         from meta.core.safe_connect import safe_connect
 
@@ -315,6 +356,10 @@ class TestSafeConnectIntegration:
     """V007.41 集成场景测试"""
 
     def test_full_read_workflow(self):
+        import pytest
+        from meta.tests import test_db_support as _tds
+        if _tds.current_backend() != 'sqlite':
+            pytest.skip(reason='用例直接操作 SQLite 文件/连接验证 SQLite 专有契约，PG profile 驱动守卫拦截')
         """完整只读工作流: 打开 → 查询 → 关闭"""
         from meta.core.safe_connect import safe_connect_for_read
 

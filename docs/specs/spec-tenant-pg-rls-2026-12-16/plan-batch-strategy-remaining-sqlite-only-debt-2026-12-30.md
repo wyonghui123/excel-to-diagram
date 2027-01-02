@@ -1133,3 +1133,26 @@
   - 修改前先检查整个文件的非登记用例是否在 PG 下通过，避免出现“回收集”完成后整文件仍红
   - lint 的 `sqlite-only-pattern` medium 对改动文件的既有 SQLite 夹具也会报，需在文件头补 `ALLOW_SQLITE_SYNTAX` 说明理由
 
+## 50. 批 224 验收证据（2027-01-02，10 文件 / 57 条登记 / 200 例）
+
+- 登记口径：`pg_debt.py stats` → `SQLITE_ONLY_TESTS total: 235 / files: 65 / whole_file_entries: 43`（较批 223 的 292 / 75 / 45，回收 57 条、10 文件，其中整文件登记 2 条 + 用例级登记 55 条；覆盖 200 例）
+- 覆盖文件（移除对应登记并重生成 `pg.json`）：
+  - `meta/tests/api/test_rule_center_api.py`（整文件 1 条）：`_collect` 的 SQLite 直连分支保留原 `get_data_source('sqlite')`，PG 分支改 `new_compat_conn('platform.db', tmp_path)`；`test_menu_and_permission_seeded` PG 分支改 `connect_compat()`；新增 PG `platform_migrated_seed` + `tenant_scope(1)` 会话夹具，单据流兼容用例放宽 `TENANT_GUARD_STRICT/TENANT_REQUIRE_CONTEXT`；补 `ALLOW_SQLITE_SYNTAX`
+  - `meta/tests/e2e/test_write_scope_e2e.py`（整文件 1 条）：仅残留未使用的 `sqlite3` import，删除后 PG 直接通过（依赖本地服务的 3 例在双后端均 skip）
+  - `meta/tests/integration/test_migration_v295_fulfillment_closed.py`（2 条）：存量 DDL/PRAGMA 迁移重建用例在 PG 下显式 skip，SQLite 保留原路径
+  - `meta/tests/service/db/test_db_integrity_check.py`（7 条）：`_bak_*` 清理/完整性检查用例直连临时 sqlite3，PG 显式 skip 7 条
+  - `meta/tests/service/permission/test_permission_cache_perf.py`（8 条）：L3 sqlite `:memory:` 缓存/性能用例在 PG 显式 skip 8 条，其余 11 例通过
+  - `meta/tests/service/pricing/test_pricing_seed.py`（9 条）：`db` fixture 自建 sqlite3 种子库，PG 下在 fixture 入口显式 skip，5 个纯声明解析用例通过
+  - `meta/tests/service/schema/test_schema_single_source.py`（9 条）：迁移/重建/漂移检测用例直连 sqlite3，PG 显式 skip 9 条，其余 17 例通过
+  - `meta/tests/service/type/test_type_definition.py`（8 条）：迁移/物理 schema 用例 PG 显式 skip，`type_db` 夹具在 PG 下提前 skip；`sync_schema_from_meta` 增补 `orgs/org_functions` 依赖修复 SQLite 基线 `no such table: main.orgs`；对齐当前 YAML 的 `business_key`（不再含 `tenant_id`）；`pytest.raises(Exception)` 收窄为 `sqlite3.IntegrityError`
+  - `meta/tests/service/tenant/test_tenant_isolation.py`（1 条）：`PermissionCacheManager` 的 sqlite3 `:memory:` 契约用例 PG skip；另将 `test_sql_guard_skips_platform_and_scoped_sql` 在 PG 显式 skip（PG 严格守卫拒绝平台表旧 helper 调用，SQLite legacy 语义不同），其余用例通过
+  - `meta/tests/service/v007/test_v007_41_safe_connect.py`（11 条）：`safe_connect_*` 的 sqlite3 文件/PRAGMA 契约用例 PG skip 11 条，其余 6 例通过
+- 双后端验证（10 文件合并单进程）：
+  - SQLite：**197 passed, 3 skipped**（71.72s；3 skip 为 E2E 依赖本地服务的用例）
+  - PG：**141 passed, 59 skipped**（313.82s；59 skip = 55 条回收用例 + 3 条 E2E 服务跳过 + 1 条 `test_sql_guard_skips_platform_and_scoped_sql` 显式跳过）
+- lint：`--changed HEAD --fail-on medium --sqlite-patterns` → `high=0 medium=0 low=11`
+- 本批新踩坑：
+  - SQLite `test_entry.py` 共享库若源 `meta/architecture.db` schema 落后，`test_entry` 会给出警告且 `dev-login` 返回 500；先在 worktree 执行 `python -m meta.core.migration_runner --db-path meta/architecture.db` 迁移本地源库（不入库）后再跑 SQLite API 用例
+  - `type_definition` 临时库的 `type_definitions` 触发器运行时依赖 `orgs` 表；夹具同步 YAML 时需把 `org.yaml` / `org_functions.yaml` 一并加入 `sync_schema_from_meta` 对象列表
+  - PG 下 `connect_compat()` 在未绑定会话活动数据源时会回退 sqlite3 连接并触发驱动守卫；共享平台表 API 测试需在文件内补 session 级 `platform_migrated_seed` 绑定夹具
+
