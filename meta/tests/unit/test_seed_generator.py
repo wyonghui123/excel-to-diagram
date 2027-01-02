@@ -1,16 +1,18 @@
 # -*- coding: utf-8 -*-
+# ALLOW_SQLITE_SYNTAX: 双后端夹具：PG 走 new_compat_conn 隔离 schema（DDL 由 compat 翻译），SQLite 走独立临时库
+# ALLOW_RAW_SQL: 自建最小 schema 表验证种子迁移落库与声明校验
 """[FR-003] seeds 声明（阶段 A）+ 迁移生成（阶段 B）测试。
 
 本文件需要在临时库上建最小 schema，按 conftest 规则显式声明放行：
 ALLOW_RAW_SQL（仅豁免本文件的 raw SQL 守卫，不影响其他测试）。
 """
 import importlib.util
-import sqlite3
 
 import pytest
 
 from meta.core import seed_generator as sg
 from meta.core.seed_declaration import SeedDeclaration, check_declaration
+from meta.tests import test_db_support as _tds
 
 DDL = (
     "CREATE TABLE number_sequences (id INTEGER PRIMARY KEY AUTOINCREMENT, "
@@ -66,14 +68,21 @@ DECL = SeedDeclaration(
 
 
 @pytest.fixture()
-def db(tmp_path):
-    path = tmp_path / 'seed.db'
-    conn = sqlite3.connect(str(path))
+def conn(tmp_path, monkeypatch):
+    monkeypatch.setenv('TENANT_GUARD_STRICT', '0')
+    connection = _tds.new_compat_conn('seed.db', tmp_path=tmp_path)
     for sql in DDL:
-        conn.execute(sql)
-    conn.commit()
-    conn.close()
-    return path
+        connection.execute(sql)
+    connection.commit()
+    yield connection
+    connection.close()
+
+
+@pytest.fixture(autouse=True)
+def _tenant_guard_relaxed(monkeypatch):
+    """最小夹具表缺 tenant_id 时避免 PG strict 误报。"""
+    monkeypatch.setenv('TENANT_GUARD_STRICT', '0')
+    monkeypatch.setenv('TENANT_REQUIRE_CONTEXT', '0')
 
 
 def _load_module(source, tmp_path, name):
@@ -85,15 +94,14 @@ def _load_module(source, tmp_path, name):
     return module
 
 
-def test_generated_migration_is_create_only(db, tmp_path):
+def test_generated_migration_is_create_only(conn, tmp_path):
     source = sg.render_migration(DECL)
     assert 'UPDATE ' not in source
     assert 'DELETE ' not in source
 
     module = _load_module(source, tmp_path, 'seed_create_only')
-    assert module.migrate(db, skip_backup=True) is True
+    assert module.migrate_conn(conn) is True
 
-    conn = sqlite3.connect(str(db))
     assert conn.execute('SELECT COUNT(*) FROM type_definitions').fetchone()[0] == 2
     assert conn.execute('SELECT COUNT(*) FROM permissions').fetchone()[0] == 2
     assert conn.execute('SELECT COUNT(*) FROM control_parameter_defs').fetchone()[0] == 1
@@ -101,56 +109,45 @@ def test_generated_migration_is_create_only(db, tmp_path):
         "SELECT number_sequence_id, default_type_id FROM type_definitions "
         "WHERE level='header'").fetchone()
     assert header[0] and header[1]
-    conn.close()
 
 
-def test_generated_migration_is_idempotent(db, tmp_path):
+def test_generated_migration_is_idempotent(conn, tmp_path):
     module = _load_module(sg.render_migration(DECL), tmp_path, 'seed_idempotent')
-    assert module.migrate(db, skip_backup=True) is True
-    assert module.migrate(db, skip_backup=True) is True
+    assert module.migrate_conn(conn) is True
+    assert module.migrate_conn(conn) is True
 
-    conn = sqlite3.connect(str(db))
     assert conn.execute('SELECT COUNT(*) FROM type_definitions').fetchone()[0] == 2
     assert conn.execute('SELECT COUNT(*) FROM number_sequences').fetchone()[0] == 1
-    conn.close()
 
 
-def test_stage_a_matches_generated_rows(db, tmp_path):
+def test_stage_a_matches_generated_rows(conn, tmp_path):
     module = _load_module(sg.render_migration(DECL), tmp_path, 'seed_stage_a')
-    assert module.migrate(db, skip_backup=True) is True
+    assert module.migrate_conn(conn) is True
 
-    conn = sqlite3.connect(str(db))
     issues = check_declaration(DECL, conn)
-    conn.close()
     assert not issues, [i.message for i in issues]
 
 
-def test_stage_a_reports_missing_seeds(db):
-    conn = sqlite3.connect(str(db))
+def test_stage_a_reports_missing_seeds(conn):
     issues = check_declaration(DECL, conn)
-    conn.close()
     errors = [i for i in issues if i.level == 'ERROR']
     # 2 类型 + 1 编号 + 2 权限 + 1 控制参数
     assert len(errors) == 6, [i.item for i in errors]
     assert any('seeds.types' in i.item for i in errors)
 
 
-def test_update_mode_only_touches_whitelisted_status(db, tmp_path):
+def test_update_mode_only_touches_whitelisted_status(conn, tmp_path):
     module = _load_module(sg.render_migration(DECL), tmp_path, 'seed_base')
-    assert module.migrate(db, skip_backup=True) is True
-    conn = sqlite3.connect(str(db))
+    assert module.migrate_conn(conn) is True
     conn.execute("UPDATE type_definitions SET status='inactive'")
     conn.commit()
-    conn.close()
 
     update_module = _load_module(
         sg.render_migration(DECL, update=True), tmp_path, 'seed_update')
-    assert update_module.migrate(db, skip_backup=True) is True
+    assert update_module.migrate_conn(conn) is True
 
-    conn = sqlite3.connect(str(db))
     statuses = [row[0] for row in conn.execute(
         'SELECT status FROM type_definitions')]
-    conn.close()
     assert statuses == ['active', 'active']
 
 
@@ -178,19 +175,17 @@ DECL_WITH_MENUS = SeedDeclaration(
 )
 
 
-def test_generated_migration_inserts_menus_idempotently(db, tmp_path):
+def test_generated_migration_inserts_menus_idempotently(conn, tmp_path):
     source = sg.render_migration(DECL_WITH_MENUS)
     assert 'MENUS =' in source
 
     module = _load_module(source, tmp_path, 'seed_menus')
-    assert module.migrate(db, skip_backup=True) is True
-    assert module.migrate(db, skip_backup=True) is True
+    assert module.migrate_conn(conn) is True
+    assert module.migrate_conn(conn) is True
 
-    conn = sqlite3.connect(str(db))
-    rows = conn.execute(
+    rows = [tuple(row) for row in conn.execute(
         'SELECT menu_code, menu_name, menu_path, object_types, '
-        'required_permissions FROM menus').fetchall()
-    conn.close()
+        'required_permissions FROM menus').fetchall()]
     assert rows == [(
         'demo_menu_bo-list', 'demo_menu_bo-list', '/demo-menu-bo',
         '["demo_menu_bo"]', '["demo_menu_bo:read"]')]
@@ -199,6 +194,8 @@ def test_generated_migration_inserts_menus_idempotently(db, tmp_path):
 def test_generated_migration_skips_menus_without_table(tmp_path):
     module = _load_module(
         sg.render_migration(DECL_WITH_MENUS), tmp_path, 'seed_menus_no_table')
-    empty_db = tmp_path / 'empty.db'
-    sqlite3.connect(str(empty_db)).close()
-    assert module.migrate(empty_db, skip_backup=True) is True
+    empty = _tds.new_compat_conn('empty.db', tmp_path=tmp_path)
+    try:
+        assert module.migrate_conn(empty) is True
+    finally:
+        empty.close()

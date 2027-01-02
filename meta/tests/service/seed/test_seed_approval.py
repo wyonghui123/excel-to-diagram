@@ -1,7 +1,8 @@
 # -*- coding: utf-8 -*-
+# ALLOW_SQLITE_SYNTAX: 双后端夹具：PG 走 new_compat_conn 隔离 schema（DDL 由 compat 翻译），SQLite 走独立临时库
+# ALLOW_RAW_SQL: 自建最小 type_definitions/approval_* 表验证种子审批策略落库
 """[C2 / TP-27 2026-11-21] seeds.approval：生成器幂等、闸门校验、缺表降级。"""
 import importlib.util
-import sqlite3
 
 import pytest
 
@@ -9,6 +10,7 @@ pytestmark = pytest.mark.unit
 
 from meta.core.seed_declaration import SeedDeclaration, check_declaration
 from meta.core.seed_generator import render_migration
+from meta.tests import test_db_support as _tds
 
 DDL = """
 CREATE TABLE type_definitions (
@@ -30,6 +32,11 @@ CREATE TABLE approval_policy_steps (
     stage_no INTEGER DEFAULT 1, action_type TEXT DEFAULT 'approve',
     routing_json TEXT, sla_hours INTEGER, created_at TEXT);
 """
+
+
+@pytest.fixture(autouse=True)
+def _tenant_guard_relaxed(monkeypatch):
+    monkeypatch.setenv('TENANT_GUARD_STRICT', '0')
 
 
 def _approval(steps):
@@ -64,43 +71,33 @@ def _load_module(tmp_path, decl, name='seed_demo'):
     return module
 
 
-def _count(db_path, table):
-    conn = sqlite3.connect(str(db_path))
-    try:
-        return conn.execute('SELECT COUNT(*) FROM %s' % table).fetchone()[0]
-    finally:
-        conn.close()
+def _count(conn, table):
+    return conn.execute('SELECT COUNT(*) FROM %s' % table).fetchone()[0]
 
 
-def _make_db(tmp_path, with_approval=True):
-    db_path = tmp_path / 'demo.db'
-    conn = sqlite3.connect(str(db_path))
-    try:
-        conn.executescript(DDL if with_approval else
-                           DDL.split('CREATE TABLE approval_policies')[0])
-        conn.commit()
-    finally:
-        conn.close()
-    return db_path
+def _make_conn(tmp_path, with_approval=True):
+    conn = _tds.new_compat_conn('demo.db', tmp_path=tmp_path)
+    conn.executescript(DDL if with_approval else
+                       DDL.split('CREATE TABLE approval_policies')[0])
+    conn.commit()
+    return conn
 
 
 def test_approval_seed_is_idempotent(tmp_path):
     decl = _decl()
-    db_path = _make_db(tmp_path)
+    conn = _make_conn(tmp_path)
     module = _load_module(tmp_path, decl)
-
-    assert module.migrate(db_path) is True
-    assert _count(db_path, 'approval_policies') == 1
-    assert _count(db_path, 'approval_policy_conditions') == 1
-    assert _count(db_path, 'approval_policy_steps') == 1
-
-    assert module.migrate(db_path) is True
-    assert _count(db_path, 'approval_policies') == 1
-    assert _count(db_path, 'approval_policy_conditions') == 1
-    assert _count(db_path, 'approval_policy_steps') == 1
-
-    conn = sqlite3.connect(str(db_path))
     try:
+        assert module.migrate_conn(conn) is True
+        assert _count(conn, 'approval_policies') == 1
+        assert _count(conn, 'approval_policy_conditions') == 1
+        assert _count(conn, 'approval_policy_steps') == 1
+
+        assert module.migrate_conn(conn) is True
+        assert _count(conn, 'approval_policies') == 1
+        assert _count(conn, 'approval_policy_conditions') == 1
+        assert _count(conn, 'approval_policy_steps') == 1
+
         errors = [item for item in check_declaration(decl, conn)
                   if item.level == 'ERROR']
     finally:
@@ -110,17 +107,15 @@ def test_approval_seed_is_idempotent(tmp_path):
 
 def test_declared_but_missing_step_is_reported(tmp_path):
     """库中只有 1 个步骤，声明里多出的第 2 步应报 ERROR（不写库制造缺失）。"""
-    db_path = _make_db(tmp_path)
-    _load_module(tmp_path, _decl(), name='seed_one_step').migrate(db_path)
-
+    conn = _make_conn(tmp_path)
     two_steps = (
         {'step_no': 1, 'approver_type': 'role',
          'approver_ref': 'manager', 'approve_mode': 'any'},
         {'step_no': 2, 'approver_type': 'role',
          'approver_ref': 'director', 'approve_mode': 'all'},
     )
-    conn = sqlite3.connect(str(db_path))
     try:
+        _load_module(tmp_path, _decl(), name='seed_one_step').migrate_conn(conn)
         errors = [item for item in check_declaration(_decl(two_steps), conn)
                   if item.level == 'ERROR']
     finally:
@@ -131,13 +126,10 @@ def test_declared_but_missing_step_is_reported(tmp_path):
 
 def test_missing_tables_warns_without_failure(tmp_path):
     decl = _decl()
-    db_path = _make_db(tmp_path, with_approval=False)
+    conn = _make_conn(tmp_path, with_approval=False)
     module = _load_module(tmp_path, decl)
-
-    assert module.migrate(db_path) is True
-
-    conn = sqlite3.connect(str(db_path))
     try:
+        assert module.migrate_conn(conn) is True
         issues = check_declaration(decl, conn)
     finally:
         conn.close()

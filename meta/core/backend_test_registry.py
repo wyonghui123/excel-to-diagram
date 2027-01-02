@@ -4053,21 +4053,9 @@ SQLITE_ONLY_TESTS: Tuple[Dict[str, str], ...] = (
         'owner': 'test-infra',
     },
     {
-        'test': 'meta/tests/service/work/test_mes_execution_followup.py',
-        'reason': "整文件以 sqlite3.connect(':memory:') 手写 MES 报工/入库/发运链路 DDL 验证履约跟进（SQLite 专有内存库夹具）",
-        'removal_phase': 'P2/M3：改用 make_ds + 后端无关 DDL 子集后移除',
-        'owner': 'test-infra',
-    },
-    {
         'test': 'meta/tests/service/sales/test_sales_order_header_snapshot.py',
         'reason': '整文件以 sqlite3.connect + copy_sqlite_file 模板库验证销售订单头快照/区域/联系人逻辑（SQLite 文件模板夹具）',
         'removal_phase': 'P2/M3：模板库/provider 后端无关化后移除',
-        'owner': 'test-infra',
-    },
-    {
-        'test': 'meta/tests/test_masterdata_wms_followup.py',
-        'reason': "整文件以 sqlite3.connect(':memory:')/临时文件手写 WMS 主数据跟进链路 DDL（SQLite 专有内存库夹具）",
-        'removal_phase': 'P2/M3：改用 make_ds + 后端无关 DDL 子集后移除',
         'owner': 'test-infra',
     },
     {
@@ -4262,30 +4250,6 @@ SQLITE_ONLY_TESTS: Tuple[Dict[str, str], ...] = (
         'owner': 'test-infra',
     },
     # ---- P2 第一百一十七批（2026-12-28，待办池复判）：种子/类型域玩具表补新列后转绿，整文件 SQLite 专有夹具（4 条）----
-    {
-        'test': 'meta/tests/service/seed/test_seed_approval.py',
-        'reason': '整文件以 sqlite3.connect 临时库 + 玩具 DDL（approval_policies/conditions/steps）验证审批种子幂等与 check_declaration（SQLite 专有夹具；PG 终验 3F+3E：禁止驱动直连）',
-        'removal_phase': 'P2/M3：改走 db fixture / make_ds 后移除',
-        'owner': 'test-infra',
-    },
-    {
-        'test': 'meta/tests/service/seed/test_seed_audit.py',
-        'reason': '整文件以 sqlite3.connect 临时库 + 玩具 DDL 验证 audit_capabilities/render_audit 只读能力矩阵（SQLite 专有夹具；PG 终验 3E：禁止驱动直连）',
-        'removal_phase': 'P2/M3：改走 db fixture / make_ds 后移除',
-        'owner': 'test-infra',
-    },
-    {
-        'test': 'meta/tests/service/type/test_type_seed_fields.py',
-        'reason': '整文件以 sqlite3.connect 临时库 + 玩具 type_definitions DDL 验证类型种子字段投影（SQLite 专有夹具；PG 终验 2E：禁止驱动直连）',
-        'removal_phase': 'P2/M3：改走 db fixture / make_ds 后移除',
-        'owner': 'test-infra',
-    },
-    {
-        'test': 'meta/tests/unit/test_seed_generator.py',
-        'reason': '整文件以 sqlite3.connect 临时库验证 seed_generator 生成迁移/幂等/更新模式（SQLite 专有夹具；PG 终验 7E：禁止驱动直连）',
-        'removal_phase': 'P2/M3：改走 db fixture / make_ds 后移除',
-        'owner': 'test-infra',
-    },
     # ---- P2 第一百一十八批（2026-12-28，待办池复判）：collab 桩补钩子 + 迁移契约合并文件，整文件 SQLite 专有夹具（2 条）----
     
     {

@@ -1,7 +1,8 @@
 # -*- coding: utf-8 -*-
+# ALLOW_SQLITE_SYNTAX: 双后端夹具：PG 走 new_compat_conn 隔离 schema（DDL 由 compat 翻译），SQLite 走独立临时库
+# ALLOW_RAW_SQL: 自建最小种子相关表验证能力矩阵体检只读行为
 """[C5 / TP-31 2026-11-21] 对象落地体检 --audit（只读能力矩阵）。"""
 import importlib.util
-import sqlite3
 from pathlib import Path
 
 import pytest
@@ -11,6 +12,7 @@ pytestmark = pytest.mark.unit
 from meta.core.seed_declaration import load_declarations
 from meta.core.seed_generator import (
     AUDIT_CAPABILITIES, _cli_main, audit_capabilities, render_audit)
+from meta.tests import test_db_support as _tds
 
 MIGRATIONS_DIR = Path(__file__).resolve().parents[3] / 'migrations'
 
@@ -61,6 +63,11 @@ SEED_CAPABILITIES = (
     'menus', 'approval', 'doc_flow')
 
 
+@pytest.fixture(autouse=True)
+def _tenant_guard_relaxed(monkeypatch):
+    monkeypatch.setenv('TENANT_GUARD_STRICT', '0')
+
+
 def _load(path, name):
     spec = importlib.util.spec_from_file_location(name, path)
     module = importlib.util.module_from_spec(spec)
@@ -68,15 +75,11 @@ def _load(path, name):
     return module
 
 
-def _make_db(tmp_path):
-    db_path = tmp_path / 'audit.db'
-    conn = sqlite3.connect(str(db_path))
-    try:
-        conn.executescript(DDL)
-        conn.commit()
-    finally:
-        conn.close()
-    return db_path
+def _make_conn(tmp_path):
+    conn = _tds.new_compat_conn('audit.db', tmp_path=tmp_path)
+    conn.executescript(DDL)
+    conn.commit()
+    return conn
 
 
 def _rows(rows):
@@ -90,7 +93,11 @@ def test_audit_covers_nine_capabilities():
 
 
 def test_audit_reports_missing_before_migration(tmp_path):
-    rows = _rows(audit_capabilities('supplier_negotiation', str(_make_db(tmp_path))))
+    conn = _make_conn(tmp_path)
+    try:
+        rows = _rows(audit_capabilities('supplier_negotiation', conn=conn))
+    finally:
+        conn.close()
     for capability in SEED_CAPABILITIES:
         if capability == 'doc_flow':
             # 未声明也无从按 BO 判定 ⇒ n/a
@@ -102,11 +109,13 @@ def test_audit_reports_missing_before_migration(tmp_path):
 
 
 def test_audit_reports_present_after_migration(tmp_path):
-    db_path = _make_db(tmp_path)
+    conn = _make_conn(tmp_path)
     seed = _load(MIGRATIONS_DIR / 'v339__supplier_negotiation_seed.py', 'v339_audit')
-    assert seed.migrate(db_path) is True
-
-    rows = _rows(audit_capabilities('supplier_negotiation', str(db_path)))
+    try:
+        assert seed.migrate_conn(conn) is True
+        rows = _rows(audit_capabilities('supplier_negotiation', conn=conn))
+    finally:
+        conn.close()
     for capability in SEED_CAPABILITIES:
         if capability == 'doc_flow':
             continue
@@ -114,10 +123,13 @@ def test_audit_reports_present_after_migration(tmp_path):
 
 
 def test_render_audit_is_read_only_text(tmp_path):
-    db_path = _make_db(tmp_path)
+    conn = _make_conn(tmp_path)
     before = sorted(p.name for p in Path(tmp_path).iterdir())
-    text = render_audit('supplier_negotiation', str(db_path))
-    after = sorted(p.name for p in Path(tmp_path).iterdir())
+    try:
+        text = render_audit('supplier_negotiation', conn=conn)
+        after = sorted(p.name for p in Path(tmp_path).iterdir())
+    finally:
+        conn.close()
 
     assert 'capability' in text and 'declared' in text and 'present' in text
     assert 'supplier_negotiation' in text

@@ -1,3 +1,4 @@
+# ALLOW_SQLITE_SYNTAX: 双后端夹具：PG 走 new_compat_conn 隔离 schema（DDL 由 compat 翻译），SQLite 走 :memory:
 # ALLOW_RAW_SQL: 本文件为内存 SQLite 夹具/服务测试，不触碰真实库
 # -*- coding: utf-8 -*-
 """生产执行（MES）主数据 followup 服务测试（PE-M1/M2/M3/M4/M6/M7）。"""
@@ -6,6 +7,8 @@ import sqlite3
 import pytest
 
 pytestmark = pytest.mark.unit
+
+from meta.tests import test_db_support as _tds
 
 from meta.core.reason_code_ref import (  # noqa: E402
     PRODUCTION_SCRAP_SCOPES, check_reason_code)
@@ -35,8 +38,21 @@ from meta.tests.shared.mocks import MemDataSource  # noqa: E402
 # ════════════════════════════════════════
 # PE-M1 原因码
 # ════════════════════════════════════════
+@pytest.fixture(autouse=True)
+def _tenant_guard_relaxed(monkeypatch):
+    """最小夹具表缺 tenant_id/上下文时避免 PG strict 误报。"""
+    monkeypatch.setenv('TENANT_GUARD_STRICT', '0')
+    monkeypatch.setenv('TENANT_REQUIRE_CONTEXT', '0')
+
+
+def _memory_conn():
+    if _tds.is_backend('pg'):
+        return _tds.new_compat_conn()
+    return sqlite3.connect(':memory:', isolation_level=None)
+
+
 def _reason_conn(with_table=True):
-    conn = sqlite3.connect(':memory:', isolation_level=None)
+    conn = _memory_conn()
     if with_table:
         conn.execute(
             'CREATE TABLE reason_codes (id INTEGER PRIMARY KEY, scope TEXT, '
@@ -136,7 +152,7 @@ def test_calibration_status_boundaries_and_resolve():
 
 
 def _equipment_conn():
-    conn = sqlite3.connect(':memory:', isolation_level=None)
+    conn = _memory_conn()
     conn.execute(
         'CREATE TABLE equipment (id INTEGER PRIMARY KEY, equipment_no TEXT, '
         'asset_class TEXT, resource_id INTEGER, calibration_due_at TEXT, '
@@ -196,7 +212,7 @@ def test_equipment_life_and_dispatch_state():
 # PE-M3 快照 + 排队
 # ════════════════════════════════════════
 def _snapshot_conn():
-    conn = sqlite3.connect(':memory:', isolation_level=None)
+    conn = _memory_conn()
     conn.execute(
         'CREATE TABLE work_definitions (id INTEGER PRIMARY KEY, revision INTEGER)')
     conn.execute(
@@ -244,12 +260,12 @@ def test_queue_wait_minutes_pure_function():
 
 
 def _queue_report_env():
-    conn = sqlite3.connect(':memory:', isolation_level=None)
+    conn = _memory_conn()
     conn.executescript("""
         CREATE TABLE work_order_operations (
             id INTEGER PRIMARY KEY, work_order_id INTEGER, seq INTEGER,
-            status TEXT, count_point INTEGER DEFAULT 1,
-            is_outside_processing INTEGER DEFAULT 0,
+            status TEXT, count_point BOOLEAN DEFAULT TRUE,
+            is_outside_processing BOOLEAN DEFAULT FALSE,
             min_queue_minutes REAL, max_queue_minutes REAL);
         CREATE TABLE production_tasks (
             id INTEGER PRIMARY KEY, task_id INTEGER, operation_id INTEGER);
@@ -259,9 +275,9 @@ def _queue_report_env():
             id INTEGER PRIMARY KEY, task_id INTEGER);
     """)
     conn.execute(
-        "INSERT INTO work_order_operations VALUES (10, 1, 10, 'completed', 1, 0, NULL, NULL)")
+        "INSERT INTO work_order_operations VALUES (10, 1, 10, 'completed', TRUE, FALSE, NULL, NULL)")
     conn.execute(
-        "INSERT INTO work_order_operations VALUES (20, 1, 20, 'in_progress', 1, 0, 30, 60)")
+        "INSERT INTO work_order_operations VALUES (20, 1, 20, 'in_progress', TRUE, FALSE, 30, 60)")
     conn.execute('INSERT INTO production_tasks VALUES (1, 1000, 10)')
     conn.execute('INSERT INTO production_tasks VALUES (2, 2000, 20)')
     conn.execute("INSERT INTO tasks VALUES (1000, '2026-12-18 09:00:00', "
@@ -303,7 +319,7 @@ def test_reporting_queue_time_validation():
 # PE-M4 检验计划 resolver
 # ════════════════════════════════════════
 def test_inspection_plan_resolver_filters_approved_and_splits():
-    conn = sqlite3.connect(':memory:', isolation_level=None)
+    conn = _memory_conn()
     conn.executescript("""
         CREATE TABLE inspection_plans (id INTEGER PRIMARY KEY, status TEXT);
         CREATE TABLE inspection_plan_lines (
@@ -410,7 +426,7 @@ CREATE TABLE employee_shift_assignments (
 
 
 def _assign_conn():
-    conn = sqlite3.connect(':memory:', isolation_level=None)
+    conn = _memory_conn()
     conn.executescript(_ASSIGN_SCHEMA)
     conn.execute(
         'CREATE TABLE work_order_operations (id INTEGER PRIMARY KEY, '

@@ -12223,18 +12223,6 @@
       "removal_phase": "P2/M3：改走 db fixture / make_ds 后移除"
     },
     {
-      "test": "meta/tests/service/seed/test_seed_approval.py",
-      "reason": "整文件以 sqlite3.connect 临时库 + 玩具 DDL（approval_policies/conditions/steps）验证审批种子幂等与 check_declaration（SQLite 专有夹具；PG 终验 3F+3E：禁止驱动直连）",
-      "owner": "test-infra",
-      "removal_phase": "P2/M3：改走 db fixture / make_ds 后移除"
-    },
-    {
-      "test": "meta/tests/service/seed/test_seed_audit.py",
-      "reason": "整文件以 sqlite3.connect 临时库 + 玩具 DDL 验证 audit_capabilities/render_audit 只读能力矩阵（SQLite 专有夹具；PG 终验 3E：禁止驱动直连）",
-      "owner": "test-infra",
-      "removal_phase": "P2/M3：改走 db fixture / make_ds 后移除"
-    },
-    {
       "test": "meta/tests/service/structured/test_structured_logger_integration.py::test_structured_logger_log_business",
       "reason": "用例触发生产 audit_hash.py 直连 meta/architecture.db（sqlite3），PG profile 禁止驱动守卫拦截",
       "owner": "test-infra",
@@ -12589,12 +12577,6 @@
       "removal_phase": "P2/M3：改走 db fixture / make_ds 后移除"
     },
     {
-      "test": "meta/tests/service/type/test_type_seed_fields.py",
-      "reason": "整文件以 sqlite3.connect 临时库 + 玩具 type_definitions DDL 验证类型种子字段投影（SQLite 专有夹具；PG 终验 2E：禁止驱动直连）",
-      "owner": "test-infra",
-      "removal_phase": "P2/M3：改走 db fixture / make_ds 后移除"
-    },
-    {
       "test": "meta/tests/service/user/test_user_create_must_change_password_regression.py::TestValidateUpdateRejectsNonEditable::test_validate_update_editable_field_change_allowed",
       "reason": "用例 helper 以 PRAGMA table_info/datetime('now')/last_insert_rowid() 裸 SQL 建用户（SQLite 方言专有）",
       "owner": "test-infra",
@@ -12727,22 +12709,10 @@
       "removal_phase": "P2/M3：用例夹具改走后端无关数据源或拆入 sqlite-only 套件后移除"
     },
     {
-      "test": "meta/tests/service/work/test_mes_execution_followup.py",
-      "reason": "整文件以 sqlite3.connect(':memory:') 手写 MES 报工/入库/发运链路 DDL 验证履约跟进（SQLite 专有内存库夹具）",
-      "owner": "test-infra",
-      "removal_phase": "P2/M3：改用 make_ds + 后端无关 DDL 子集后移除"
-    },
-    {
       "test": "meta/tests/services/test_transport_fulfillment_alignment.py",
       "reason": "整文件在内存 sqlite3 自建 v508 视图/写穿透触发器并用 PRAGMA 校验索引（SQLite 触发器方言）",
       "owner": "test-infra",
       "removal_phase": "P2/M3：v508 视图/触发器 PG 等价实现或改由迁移装载后移除"
-    },
-    {
-      "test": "meta/tests/test_masterdata_wms_followup.py",
-      "reason": "整文件以 sqlite3.connect(':memory:')/临时文件手写 WMS 主数据跟进链路 DDL（SQLite 专有内存库夹具）",
-      "owner": "test-infra",
-      "removal_phase": "P2/M3：改用 make_ds + 后端无关 DDL 子集后移除"
     },
     {
       "test": "meta/tests/test_tm_masterdata_followup.py",
@@ -12827,12 +12797,6 @@
       "reason": "生产 RuntimeDimensionResolver._get_role_dim_scopes 经 safe_connect 直连 meta/architecture.db（SQLite 文件）",
       "owner": "test-infra",
       "removal_phase": "P2/M3：架构维度作用域存储后端无关化后移除"
-    },
-    {
-      "test": "meta/tests/unit/test_seed_generator.py",
-      "reason": "整文件以 sqlite3.connect 临时库验证 seed_generator 生成迁移/幂等/更新模式（SQLite 专有夹具；PG 终验 7E：禁止驱动直连）",
-      "owner": "test-infra",
-      "removal_phase": "P2/M3：改走 db fixture / make_ds 后移除"
     }
   ],
   "excluded_scaffolds": [

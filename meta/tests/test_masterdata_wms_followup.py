@@ -1,4 +1,6 @@
 # -*- coding: utf-8 -*-
+# ALLOW_SQLITE_SYNTAX: 双后端夹具：PG 走 new_compat_conn 隔离 schema（DDL 由 compat 翻译），SQLite 走 :memory:/临时库
+# ALLOW_RAW_SQL: 夹具自建最小主数据表并直查断言（不触碰真实库）
 """WM 主数据待办 followup 测试（MD-F1~F9）。
 
 依据: docs/specs/spec-wms-masterdata-followup-2026-12-18.md
@@ -12,6 +14,7 @@
   F8 MD-28 lint（正常通过 + 违规失败）
   F9 inventory_lock.serial_id 外键与元数据驱动守卫
 """
+import json
 import sqlite3
 import types
 from pathlib import Path
@@ -50,6 +53,7 @@ from meta.services.location_masterdata_service import (  # noqa: E402
     render_location_format,
     verify_location_scan,
 )
+from meta.tests import test_db_support as _tds  # noqa: E402
 from meta.tests.hu_test_doubles import (  # noqa: E402
     add_serial,
     build_db as build_hu_db,
@@ -79,7 +83,15 @@ def _ds_with(conn, tables):
     return MemDataSource(conn)
 
 
+@pytest.fixture(autouse=True)
+def _tenant_guard_relaxed(monkeypatch):
+    monkeypatch.setenv('TENANT_GUARD_STRICT', '0')
+    monkeypatch.setenv('TENANT_REQUIRE_CONTEXT', '0')
+
+
 def _new_memory_conn():
+    if _tds.is_backend('pg'):
+        return _tds.new_compat_conn()
     return sqlite3.connect(':memory:', isolation_level=None)
 
 
@@ -113,8 +125,7 @@ def test_seed_check_digit_metadata_is_derived():
 def test_v613_migration_idempotent_verify_rollback(tmp_path):
     from meta.migrations import v613__wms_masterdata_seeds as migration
 
-    db_path = tmp_path / 'v613.db'
-    conn = sqlite3.connect(str(db_path), isolation_level=None)
+    conn = _tds.new_compat_conn('v613.db', tmp_path=tmp_path)
     try:
         create_tables(conn, ['location_classes', 'lock_codes',
                              'locations', 'inventory_locks'])
@@ -151,12 +162,8 @@ def test_v613_migration_idempotent_verify_rollback(tmp_path):
             'lock_code_id': quality_id, 'org_id': 1, 'item_id': 1,
             'reason': 'v613 rollback 保护'})
         conn.commit()
-    finally:
-        conn.close()
 
-    assert migration.rollback(db_path) is True
-    conn = sqlite3.connect(str(db_path))
-    try:
+        assert migration.rollback_conn(conn) is True
         assert conn.execute(
             'SELECT COUNT(*) FROM location_classes WHERE tenant_id = 1'
         ).fetchone()[0] == 1
@@ -496,7 +503,10 @@ def test_forbidden_location_auto_unpack_and_audit():
         "'handling_unit' AND object_id = ? AND action = 'auto_unpack'",
         [hu['id']])
     assert len(audits) == 1
-    assert '"location_id": 8' in str(audits[0]['extra_data'])
+    extra = audits[0]['extra_data']
+    if isinstance(extra, str):
+        extra = json.loads(extra)
+    assert extra['location_id'] == 8
 
     # optional 库位不触发自动拆包
     serial_id2 = add_serial(conn, 'SN-AUTO-2', org_id=1, location_id=7)

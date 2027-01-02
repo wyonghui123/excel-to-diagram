@@ -1001,3 +1001,24 @@
   - PG boolean 列不接受 `<>0` 比较（`operator does not exist: boolean <> integer`）；compat 层能翻译 `SET col=0/1`，但不翻 WHERE 里的整数字面量比较，条件直接写 `WHERE col` 即可双后端通用
   - 测试自建最小 DDL 与生产 PG schema 的列类型不一致时（`required_any_permission` 生产 BOOLEAN、用例要灌 JSON 文本），PG 分支需按用例语义选 TEXT 并在断言上做 `str()` 归一
   - 无 `tenant_id` 列的最小夹具表在 PG strict 下做 `check_declaration` 等查询会抛 `TenantScopeMisuseError`，测试需 autouse fixture 设 `TENANT_GUARD_STRICT=0`
+
+## 45. 批 219 验收证据（2027-01-02，6 文件 / 6 条整文件登记 / 49 例）
+
+- 登记口径：`pg_debt.py stats` → `SQLITE_ONLY_TESTS total: 350 / files: 106 / whole_file_entries: 61`（较批 218 的 356 / 112 / 67，回收 6 条、6 文件，覆盖 49 例）
+- 覆盖文件（均为整文件单条登记 → 双后端可跑）：
+  - `meta/tests/unit/test_seed_generator.py`（1 条）：`db` 文件库 fixture 改 `conn` 双后端夹具（`new_compat_conn('seed.db', tmp_path=tmp_path)`）；全部用例改 `module.migrate_conn(conn)`；`skips_menus_without_table` 用空 compat conn；行结果统一 `tuple(row)` 归一
+  - `meta/tests/service/seed/test_seed_approval.py`（1 条）：`_make_db` 改 `_make_conn`（`executescript` 建最小表），`migrate_conn` + 同 conn 计数/声明校验；缺表 WARN 分支用仅建 `type_definitions` 的 compat conn 验证；autouse 放宽租户环境
+  - `meta/tests/service/type/test_type_seed_fields.py`（1 条）：`_make_db` 改 `_make_conn`；第二例原 `monkeypatch sqlite3.connect + conn.set_trace_callback` 改为双后端 `_TracingConn` 代理（记录 `execute` SQL 并转发），兼容 conn 不再需要 trace 回调
+  - `meta/tests/service/seed/test_seed_audit.py`（1 条）：`seed_generator.audit_capabilities / render_audit` 新增可选 `conn=None`（外部连接不关闭）；`v339__supplier_negotiation_seed.py` 抽出 `migrate_conn(conn)`、`migrate(db_path)` 保持原路径行为；测试改 compat conn + `migrate_conn`，只读文件清单快照改基于 `tmp_path` 自身（PG 无临时库文件）
+  - `meta/tests/service/work/test_mes_execution_followup.py`（1 条）：`_memory_conn()` 双后端（PG `new_compat_conn()` / SQLite `:memory:`）；`work_order_operations` 的 `count_point / is_outside_processing` 夹具列改 BOOLEAN + TRUE/FALSE 字面量，避免 PG `COALESCE(integer, FALSE)` 类型错被服务 fail-open 吞掉
+  - `meta/tests/test_masterdata_wms_followup.py`（1 条）：`_new_memory_conn` 双后端；v613 幂等/校验/回滚用例改 compat conn + 新增 `v613.migrate_conn` 之外的 `rollback_conn(conn)`（`rollback(db_path)` 保留 `BEGIN IMMEDIATE` 包装并委托）；`verify_conn` 布尔/整数比较统一归一；审计 JSON 断言改解析比较（PG 输出紧凑 JSON）
+- 双后端验证（6 文件）：
+  - SQLite：5 文件合并 **33 passed**；`test_masterdata_wms_followup` **16 passed**（改动后复跑仍 16 passed）→ 合计 **49 passed**
+  - PG：首轮 6 文件合并因租户环境缺失 12 failed → 补 `TENANT_REQUIRE_CONTEXT=0` 后 1 failed（MES boolean fail-open）→ 修夹具布尔列后 6 文件合并 **47 passed / 2 failed**（均 wms）→ 修 `verify_conn` 布尔比较与 JSON 断言后 wms **16 passed** → 合计 **49 passed**
+  - 关联回归：`meta/tests/service/supplier/test_supplier_negotiation_all.py`（v339 重构）SQLite **7 passed**
+- lint：`--changed HEAD --fail-on medium --sqlite-patterns` → `high=0 medium=0 low=20`
+- 新踩坑（批 219）：
+  - PG strict 下同时需要 `TENANT_GUARD_STRICT=0` 与 `TENANT_REQUIRE_CONTEXT=0`（只关前者仍报缺租户上下文）
+  - PG boolean 列与 SQLite 整数字面量比较既可能直接报错，也可能被服务 `except` 吞掉变成 fail-open（如 MES 队列时间校验），夹具 DDL 用 `BOOLEAN` + `TRUE/FALSE` 双后端最稳
+  - compat conn 没有 `set_trace_callback`，需要抓 INSERT SQL 时用代理对象包装 `execute` 记录并转发即可双后端通用
+  - PG JSON 列返回紧凑 JSON / 已解析对象，字符串包含断言要改为 `json.loads` 后按字段比较

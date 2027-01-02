@@ -96,6 +96,12 @@ def migrate(db_path, skip_backup: bool = False) -> bool:  # noqa: ARG001
 upgrade = migrate
 
 
+def _values_differ(actual, expected) -> bool:
+    if isinstance(actual, bool) and isinstance(expected, (int, bool)):
+        return int(actual) != int(expected)
+    return str(actual) != str(expected)
+
+
 def verify_conn(conn: sqlite3.Connection) -> bool:
     problems = list(validate_seed_against_schemas())
     for object_name, table in TABLE_BY_OBJECT.items():
@@ -121,7 +127,7 @@ def verify_conn(conn: sqlite3.Connection) -> bool:
                     if actual is not None:
                         problems.append('%s[%s].%s 应为空' % (
                             table, item['code'], key))
-                elif str(actual) != str(expected):
+                elif _values_differ(actual, expected):
                     problems.append('%s[%s].%s=%r != %r' % (
                         table, item['code'], key, actual, expected))
     if problems:
@@ -158,14 +164,8 @@ def _referenced(conn: sqlite3.Connection, object_name: str, row_id) -> bool:
     return False
 
 
-def rollback(db_path) -> bool:
-    path = Path(db_path)
-    if not path.exists():
-        print('[v613 rollback] DB 不存在')
-        return False
-    conn = sqlite3.connect(str(path), timeout=60)
+def rollback_conn(conn) -> bool:
     try:
-        conn.execute('BEGIN IMMEDIATE')
         tenant_id = get_tenant_id()
         removed = 0
         kept = 0
@@ -193,6 +193,17 @@ def rollback(db_path) -> bool:
     except Exception:
         conn.rollback()
         raise
+
+
+def rollback(db_path) -> bool:
+    path = Path(db_path)
+    if not path.exists():
+        print('[v613 rollback] DB 不存在')
+        return False
+    conn = sqlite3.connect(str(path), timeout=60)
+    try:
+        conn.execute('BEGIN IMMEDIATE')
+        return rollback_conn(conn)
     finally:
         conn.close()
 

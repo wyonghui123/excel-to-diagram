@@ -546,19 +546,25 @@ def _audit_seed_capability(decl: SeedDeclaration, handle, capability: str):
 
 
 def audit_capabilities(bo: str, db_path: Optional[str] = None,
-                       declarations: Optional[Dict[str, SeedDeclaration]] = None):
-    """只读能力矩阵：每项返回 {capability, declared, present}。"""
+                       declarations: Optional[Dict[str, SeedDeclaration]] = None,
+                       conn=None):
+    """只读能力矩阵：每项返回 {capability, declared, present}。
+
+    ``conn`` 可由调用方注入既有连接（不负责关闭）；缺省按 ``db_path`` 打开。
+    """
     items = declarations if declarations is not None else load_declarations()
     if bo not in items:
         raise KeyError('未找到 seeds 声明: {0}'.format(bo))
     decl = items[bo]
 
-    handle = None
-    if db_path:
+    handle = conn
+    own_conn = False
+    if handle is None and db_path:
         path = Path(db_path)
         if not path.exists():
             raise FileNotFoundError('DB 不存在: {0}'.format(db_path))
         handle = sqlite3.connect(str(path))
+        own_conn = True
     try:
         meta_obj = _audit_meta_object(bo)
         derive_detail = None
@@ -592,15 +598,17 @@ def audit_capabilities(bo: str, db_path: Optional[str] = None,
                          'present': _audit_flag(present)})
         return rows
     finally:
-        if handle is not None:
+        if own_conn and handle is not None:
             handle.close()
 
 
 def render_audit(bo: str, db_path: Optional[str] = None,
-                 declarations: Optional[Dict[str, SeedDeclaration]] = None) -> str:
+                 declarations: Optional[Dict[str, SeedDeclaration]] = None,
+                 conn=None) -> str:
     """把能力矩阵渲染成对齐文本。"""
-    rows = audit_capabilities(bo, db_path, declarations)
-    lines = ['[audit] BO={0} 库={1}'.format(bo, db_path or '(未指定 --db)'),
+    rows = audit_capabilities(bo, db_path, declarations, conn=conn)
+    lines = ['[audit] BO={0} 库={1}'.format(
+        bo, db_path or ('(注入连接)' if conn is not None else '(未指定 --db)')),
              '{0:<20}{1:<10}{2:<10}'.format('capability', 'declared', 'present'),
              '{0:<20}{1:<10}{2:<10}'.format('-' * 18, '-' * 8, '-' * 8)]
     for row in rows:
