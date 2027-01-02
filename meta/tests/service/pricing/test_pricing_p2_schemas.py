@@ -1,4 +1,5 @@
 # -*- coding: utf-8 -*-
+# ALLOW_SQLITE_SYNTAX: 双后端夹具：PG 走 new_compat_conn 隔离 schema，SQLite 分支保留 :memory: + PRAGMA foreign_keys 校验
 """定价 P2 六对象 —— schema 落地 / 真外键约束 / 枚举逐值 回归 (2026-10-06)
 
 依据: docs/superpowers/specs/2026-10-05-pricing-engine-spec.md
@@ -130,12 +131,28 @@ def conn():
 
 
 @pytest.fixture()
-def fk_conn(conn):
+def fk_conn(conn, tmp_path):
     """FK 强制连接: 每例新建(避免用例间数据串味)。
 
     [TEST-EFF 2026-12-12] 依赖模块级 ``conn`` 只为保证 registry 已重载一次
     （原先每例各付一次 yaml 全量加载）。
     """
+    from meta.core import db_backends as _db
+    if _db.resolve_test_backend() == _db.BACKEND_PG:
+        # PG 下用用例级隔离 schema，并显式补 compat DDL 剔除的表级 FK
+        from meta.tests.test_db_support import new_compat_conn
+        c = new_compat_conn('pricing_p2_fk.db', tmp_path=tmp_path)
+        create_tables(c, TABLES)
+        for _ti, (_bo, _fks) in enumerate(sorted(EXPECTED_FKS.items())):
+            _table = EXPECTED_TABLES.get(_bo, _bo + "s")
+            for _fi, (_field, _ref_t, _ref_c) in enumerate(_fks):
+                c.execute(
+                    "ALTER TABLE {0} ADD CONSTRAINT fk_pr_{1}_{2} "
+                    "FOREIGN KEY ({3}) REFERENCES {4}({5})".format(
+                        _table, _ti, _fi, _field, _ref_t, _ref_c))
+        yield c
+        c.close()
+        return
     c = sqlite3.connect(":memory:")
     c.execute("PRAGMA foreign_keys = ON")
     assert c.execute("PRAGMA foreign_keys").fetchone()[0] == 1, "FK 未开启, 用例无意义"

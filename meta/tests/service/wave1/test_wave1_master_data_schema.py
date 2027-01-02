@@ -1,4 +1,5 @@
 # -*- coding: utf-8 -*-
+# ALLOW_SQLITE_SYNTAX: 双后端夹具：PG 走 new_compat_conn 隔离 schema，SQLite 分支保留 :memory: + PRAGMA foreign_keys 校验
 """Wave1 销售主数据 schema 契约：客户销售组织 / 往来单位地址 / 销售员 / 区域
 
 合并自 4 个逐域同构文件（test_customer_sales_org_schema / test_party_address_schema /
@@ -160,7 +161,22 @@ def conn():
 
 
 @pytest.fixture()
-def fk_conn():
+def fk_conn(tmp_path):
+    from meta.core import db_backends as _db
+    if _db.resolve_test_backend() == _db.BACKEND_PG:
+        # PG 下用用例级隔离 schema，并显式补 compat DDL 剔除的表级 FK
+        from meta.tests.test_db_support import new_compat_conn
+        c = new_compat_conn('wave1_fk.db', tmp_path=tmp_path)
+        create_tables(c, TABLES)
+        for _ti, (_table, _fks) in enumerate(sorted(EXPECTED_FKS.items())):
+            for _fi, (_field, _ref_t, _ref_c) in enumerate(_fks):
+                c.execute(
+                    "ALTER TABLE {0} ADD CONSTRAINT fk_w1_{1}_{2} "
+                    "FOREIGN KEY ({3}) REFERENCES {4}({5})".format(
+                        _table, _ti, _fi, _field, _ref_t, _ref_c))
+        yield c
+        c.close()
+        return
     c = sqlite3.connect(":memory:")
     c.execute("PRAGMA foreign_keys = ON")
     assert c.execute("PRAGMA foreign_keys").fetchone()[0] == 1

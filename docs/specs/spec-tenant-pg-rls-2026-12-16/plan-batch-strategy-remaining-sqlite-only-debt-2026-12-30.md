@@ -898,3 +898,18 @@
   - `detect_runtime_config()` 硬编码 `sqlite3.connect` ⇒ PG 分支直接构造 `RuntimeDbConfig` 单例（12 字段，JournalMode 枚举）
   - compat 连接无 `.cursor()`，MockDS 统一改 `conn.execute(...)`
   - 双后端文件仍保留 sqlite3/PRAGMA/AUTOINCREMENT 分支时 lint 报 medium `sqlite-only-pattern`，需文件头 `ALLOW_SQLITE_SYNTAX: <理由>`；docstring 仍在注释行之后（模块 docstring 不受影响）
+
+## 40. 批 214 验收证据（2027-01-02，2 文件 / 12 条用例级登记 / 155 例）
+
+- 登记口径：`pg_debt.py stats` → `SQLITE_ONLY_TESTS total: 419 / files: 128 / whole_file_entries: 68`（较批 213 的 431 / 130 / 68，回收 12 条、2 文件，覆盖 155 例）
+- 覆盖文件（全部双后端可跑）：
+  - `meta/tests/service/wave1/test_wave1_master_data_schema.py`（解除 7 条：`test_dangling_fk_rejected[7 payload]`）：`fk_conn` 双后端（PG `new_compat_conn` + `create_tables` + 按 `EXPECTED_FKS` 显式 `ALTER TABLE ... ADD CONSTRAINT ... FOREIGN KEY`），SQLite 分支保留 :memory: + PRAGMA foreign_keys
+  - `meta/tests/service/pricing/test_pricing_p2_schemas.py`（解除 5 条：`TestForeignKeyEnforcement` 全部 5 例）：`fk_conn(conn, tmp_path)` 同款双后端；`EXPECTED_FKS` 键为 BO 名，PG 补约束时经 `EXPECTED_TABLES` 映射到物理表名（未列出的 `calc_result`/`allocation_result` 走 `bo + 's'`）
+  - 2 个文件头新增 `ALLOW_SQLITE_SYNTAX`（SQLite 分支保留 PRAGMA foreign_keys 校验）
+- 双后端验证（2 文件合并单进程）：
+  - SQLite：**155 passed**（总耗时 28.38s）
+  - PG：首轮 150 passed / 5 errors（`relation "adjustment" does not exist`：用了 BO 名而非物理表名）→ 修正表名映射后 **155 passed**（in-test 87.64s，总 97.19s）
+- lint：`--changed HEAD --fail-on medium --sqlite-patterns` → `high=0 medium=0 low=4`
+- 新踩坑（批 214）：
+  - `EXPECTED_FKS` 的键可能是 **BO id**（`adjustment`/`calc_result`）而非物理表名（`adjustments`/`calc_results`），显式 ALTER FK 前必须映射（`EXPECTED_TABLES.get(bo, bo + 's')`）
+  - `pg_debt.py dedupe <files>` 按**文件前缀全量**删除登记条目（不支持按单个 node 筛选）；同文件若仍有未转换的 SQLite-only 节点（如 `test_territory_account_assignment.py` 含 5 条迁移节点），需等该文件全部转换后再统一 dedupe
