@@ -1,3 +1,5 @@
+# ALLOW_SQLITE_SYNTAX: 批227 双后端化：交易健康 collector 直连 SQLite 文件，PG 下模块级 skip
+# ALLOW_RAW_SQL: 批227 双后端化：既有 SQLite 专项测试保留裸 SQL/PRAGMA 断言
 # ALLOW_RAW_SQL: 领域 collector 测试使用临时 SQLite 夹具
 # -*- coding: utf-8 -*-
 """T-9 / spec §5.1 领域 collector 插件测试（tenant 下沉、migration_pending、unknown domain）。"""
@@ -12,6 +14,13 @@ from pathlib import Path
 
 from meta.tools import transaction_health as health
 from meta.transaction import config as tcfg
+
+import pytest
+from meta.tests import test_db_support as _b227_tds
+
+pytestmark = pytest.mark.skipif(
+    _b227_tds.current_backend() != 'sqlite',
+    reason='批227: 交易健康 collector 直连 SQLite 文件，PG 下模块级 skip')
 
 MANIFEST_REL = 'meta/config/transaction_health_collectors.yaml'
 

@@ -1203,3 +1203,31 @@
   - `new_compat_conn` 在 SQLite 下经连接池持有 WAL 连接，`safe_connect_for_read` 的 `PRAGMA journal_mode=DELETE` 会持续 `database is locked`；测试需要切回 DELETE 时应直接使用裸 `sqlite3.connect` 临时库（`make_dim_scope_engine_ds(raw_sqlite=True)`），不要在连接池适配器连接上执行切换
   - `make_dim_scope_engine_ds` 的其他调用方保持默认参数不变，新增 `raw_sqlite` 仅对需要 `safe_connect_for_read` 的 resolver 用例启用，避免影响既有测试
   - 改动文件若包含既有 `pytest.raises(Exception)` / unittest.TestCase，lint 会把它们计入本文件 medium；保留历史写法时需补 `ALLOW_BROAD_RAISES` / `ALLOW_TESTCASE` 头说明
+
+
+## 53. 批 227 验收证据（2027-01-02，10 文件 / 10 条整文件登记 / 84 例）
+
+- 登记口径：`pg_debt.py stats` → `SQLITE_ONLY_TESTS total: 36 / files: 35 / whole_file_entries: 31`（较批 226 的 46 / 45 / 41，回收 10 条整文件登记、10 文件、84 例）
+- 覆盖文件（均为整文件登记回收；统一补模块级 `pytestmark = pytest.mark.skipif(_b227_tds.current_backend() != 'sqlite', ...)`，PG 收集期直接 skip、不进入 fixture；SQLite 保留原路径）：
+  - `meta/tests/tools/test_transaction_review_report.py`：交易复审/handoff 聚合直连 SQLite 文件
+  - `meta/tests/tools/test_transaction_ops_check.py`：交易 ops preflight/postcheck 直连 SQLite 文件
+  - `meta/tests/tools/test_transaction_health_collectors.py`：交易健康 collector 直连 SQLite 文件
+  - `meta/tests/tools/test_transaction_health.py`：交易运行态健康检查直连 SQLite 文件
+  - `meta/tests/integration/test_sales_quotation_flow.py`：报价单迁移链直连 SQLite 文件（既有 `integration/slow` marker 合并为列表）
+  - `meta/tests/service/supplier/test_supplier_negotiation_all.py`：询价单守卫 + 种子声明测试依赖 SQLite 临时库
+  - `meta/tests/service/pricing/test_pricing_chain_seed.py`：定价链种子迁移测试依赖 SQLite 临时库
+  - `meta/tests/service/health/test_health_apps_visibility_20260925.py`：健康可见性测试直连 SQLite 文件
+  - `meta/tests/service/app/test_app_table_name_collision_probe.py`：应用注册跨归属冲突探针直连 SQLite
+  - `meta/tests/service/request/test_request_data_source_binding.py`：请求级数据源路由依赖 SQLiteAdapter/contextvars
+  - 以上 10 文件均补 `ALLOW_SQLITE_SYNTAX` + `ALLOW_RAW_SQL` 头说明；其中原无 `pytest` 导入的 2 个 tools 文件补 `import pytest`
+- 双后端验证（10 文件合并单进程）：
+  - SQLite：**84 passed**（107.76s）
+  - PG：**84 skipped**（2.60s；模块级 skipif 生效，无 fixture setup）
+- lint：`--changed HEAD --fail-on medium --sqlite-patterns` → `high=0 medium=0 low=3`
+- 未纳入本批的候选与原因（登记保留，留待后续）：
+  - `meta/tests/service/menu/test_menu_reachability.py`：SQLite 下与本地 worktree `meta/architecture.db`（从主工作树复制，含较新菜单 `calendar_day-list` / `warranty_contract` 等）基线不一致，2 例失败；需先重建本地库或核对分支 schema 后再回收
+  - `meta/tests/service/app/test_app_db_routing.py`：单文件 SQLite 34 passed，但与 `create_app` 类测试同进程组合时 `_bo_to_app` 清理后 registry 仍含应用 BO，`test_map_survives_registry_cache` 触发跨归属冲突；属既有组合隔离问题，需单独修 fixture 隔离后再回收
+- 本批新踩坑：
+  - 整文件整批回收用模块级 `pytestmark = pytest.mark.skipif(...)` 比 autouse fixture 更稳妥：PG 在收集期跳过后不会执行任何 fixture setup，避免 `sqlite3.connect`/`SQLITE_DB_DIR` 等前置污染
+  - 原本已有 `pytestmark = pytest.mark.unit`（或 marker 列表）的文件需合并为列表，不能直接覆盖；无 `pytest` 导入的纯函数测试文件需补 `import pytest`
+  - 合并运行多个 app 相关测试时需注意 `create_app()` 对全局 app registry 的残留影响；`reset_app_routing_index()` 只清 `_bo_to_app`，不清 registry 里的应用 BO，后续 `_register_app_schemas` 会把遗留 BO 视为平台对象

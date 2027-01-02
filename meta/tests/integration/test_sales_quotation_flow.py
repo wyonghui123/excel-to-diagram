@@ -1,4 +1,6 @@
 # -*- coding: utf-8 -*-
+# ALLOW_SQLITE_SYNTAX: 批227 双后端化：报价单迁移链测试直连 SQLite 文件，PG 下模块级 skip
+# ALLOW_RAW_SQL: 批227 双后端化：既有 SQLite 专项测试保留裸 SQL/PRAGMA 断言
 """[P2] 销售报价单端到端结构 / 行为集成（L2）
 
 依据 docs/specs/spec-sales-quotation-object-model-2026-11-17.md v1.4 §11 / §12 P2。
@@ -15,7 +17,15 @@ ALLOW_RAW_SQL: 结构/种子断言需要直接读 PRAGMA 与种子表，且夹�
 """
 import pytest
 
-pytestmark = [pytest.mark.integration, pytest.mark.slow]
+from meta.tests import test_db_support as _b227_tds
+
+pytestmark = [
+    pytest.mark.integration,
+    pytest.mark.slow,
+    pytest.mark.skipif(
+        _b227_tds.current_backend() != 'sqlite',
+        reason='批227: 报价单迁移链测试直连 SQLite 文件，PG 下模块级 skip'),
+]
 
 from meta.core.datasource import get_data_source
 

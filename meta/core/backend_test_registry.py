@@ -2076,12 +2076,6 @@ SQLITE_ONLY_TESTS: Tuple[Dict[str, str], ...] = (
         'owner': 'test-infra',
     },
     {
-        'test': 'meta/tests/integration/test_sales_quotation_flow.py',
-        'reason': '模块夹具 _snapshot_db(platform_migrated_seed, sqlite 路径) 并直连 SQLite 库（SQLite 种子文件专有）',
-        'removal_phase': 'P2/M3：夹具改走 make_seed/当前后端克隆后移除',
-        'owner': 'test-infra',
-    },
-    {
         'test': 'meta/tests/service/platform/test_platform_common_app_build.py',
         'reason': '模块夹具 _snapshot_db(platform_migrated_seed, sqlite 路径) 并直连 SQLite 库（SQLite 种子文件专有）',
         'removal_phase': 'P2/M3：夹具改走 make_seed/当前后端克隆后移除',
@@ -2089,27 +2083,9 @@ SQLITE_ONLY_TESTS: Tuple[Dict[str, str], ...] = (
     },
     # P2 第九十六批：SQLite 文件/直连夹具专有（PG 下由 conftest 显式 skip）
     {
-        'test': 'meta/tests/tools/test_transaction_health.py',
-        'reason': '工具用例以 sqlite3 直连临时 .db 文件构造健康巡检库（SQLite 文件路径契约专有）',
-        'removal_phase': 'P2/M3：工具支持后端无关入口后移除',
-        'owner': 'test-infra',
-    },
-    {
-        'test': 'meta/tests/tools/test_transaction_health_collectors.py',
-        'reason': '工具用例以 sqlite3 直连临时 .db 文件验证采集器（SQLite 文件路径契约专有）',
-        'removal_phase': 'P2/M3：工具支持后端无关入口后移除',
-        'owner': 'test-infra',
-    },
-    {
         'test': 'meta/tests/unit/test_engineering_change.py',
         'reason': '整文件以 sqlite3 直连临时 .db 构造工程变更/迁移演练库并校验 DDL（SQLite 文件专有）',
         'removal_phase': 'P2/M3：夹具改走 db fixture / 当前后端适配器后移除',
-        'owner': 'test-infra',
-    },
-    {
-        'test': 'meta/tests/service/pricing/test_pricing_chain_seed.py',
-        'reason': '夹具 clone_schema 以 sqlite3 直连 seed.db 构造价格链种子库并 get_data_source(\'sqlite\')（SQLite 专有）',
-        'removal_phase': 'P2/M3：夹具改走 make_ds/当前后端克隆后移除',
         'owner': 'test-infra',
     },
     # P2 第九十七批：SQLite 文件/直连夹具专有（PG 下由 conftest 显式 skip）
@@ -2194,12 +2170,6 @@ SQLITE_ONLY_TESTS: Tuple[Dict[str, str], ...] = (
     # ---- P2 第一百零二批（2026-12-25）：SQLite 直连套件整文件登记（4 条）----
 
     {
-        'test': 'meta/tests/service/app/test_app_table_name_collision_probe.py',
-        'reason': "整文件以 get_data_source('sqlite') 副本库验证应用表名冲突探测（SQLite 专有数据源夹具）",
-        'removal_phase': 'P2/M3：改用 db fixture 后移除',
-        'owner': 'test-infra',
-    },
-    {
         'test': 'meta/tests/migrations/test_e2e_real_archive.py',
         'reason': "整文件以 copy_sqlite_file 复制 main 架构库验证真实归档 E2E（SQLite 文件模板夹具）",
         'removal_phase': 'P2/M3：模板库/provider 后端无关化后移除',
@@ -2223,12 +2193,6 @@ SQLITE_ONLY_TESTS: Tuple[Dict[str, str], ...] = (
         'test': 'meta/tests/performance/test_index_effectiveness.py',
         'reason': "整文件以 copy_sqlite_file 复制模板库 + get_data_source('sqlite') 对比索引命中效果（SQLite 文件模板夹具）",
         'removal_phase': 'P2/M3：模板库/provider 索引基准后端无关化后移除',
-        'owner': 'test-infra',
-    },
-    {
-        'test': 'meta/tests/service/request/test_request_data_source_binding.py',
-        'reason': "整文件以 get_data_source('sqlite') 副本库验证请求-数据源绑定服务（SQLite 专有数据源夹具）",
-        'removal_phase': 'P2/M3：改用 db fixture 后移除',
         'owner': 'test-infra',
     },
     # ---- P2 第一百零四批（2026-12-26）：SQLite 直连套件整文件登记（7 条）----
@@ -2261,12 +2225,6 @@ SQLITE_ONLY_TESTS: Tuple[Dict[str, str], ...] = (
     # ---- P2 第一百零七批（2026-12-26）：sqlite_pattern 池 SQLite 基线全绿候选整文件登记（1 条）----
 
     # ---- P2 第一百一十批（2026-12-27）：sqlite_pattern 池超时 6 文件复判，SQLite 基线全绿 + SQLite 文件路径契约（1 条）----
-    {
-        'test': 'meta/tests/service/health/test_health_apps_visibility_20260925.py',
-        'reason': '整文件以 sqlite3 backup 复制平台库为 SQLite 文件 + create_app(db_path=SQLite 文件) 验证 runtime_apps.json 落盘与启用应用可见性；PG 无文件库路径（PG 终验 4E：Path(platform_migrated_seed) 为 dict）',
-        'removal_phase': 'P4：文件路径类用例改写为后端无关（create_app 走数据源句柄）后移除',
-        'owner': 'test-infra',
-    },
     # ---- P2 第一百一十一批（2026-12-27）：SQLite 文件级迁移函数契约（1 条）----
     # ---- P2 第一百一十二批（2026-12-27）：MP-T9 积分过期任务整文件登记（1 条）----
     # ---- P2 第一百一十三批（2026-12-27）：MP-T1/T2 POS 会员积分接线整文件登记（1 条）----
@@ -2308,24 +2266,6 @@ SQLITE_ONLY_TESTS: Tuple[Dict[str, str], ...] = (
     },
     # ---- P2 第一百一十九批（2026-12-28，待办池复判）：整文件 SQLite 专有夹具（8 条）----
     
-    {
-        'test': 'meta/tests/tools/test_transaction_ops_check.py',
-        'reason': '整文件以 sqlite3.connect 临时库 + 玩具 schema 验证 preflight/postcheck 门禁（SQLite 专有夹具；PG 终验 2E：禁止驱动直连）',
-        'removal_phase': 'P2/M3：改走 db fixture / make_ds 后移除',
-        'owner': 'test-infra',
-    },
-    {
-        'test': 'meta/tests/tools/test_transaction_review_report.py',
-        'reason': '整文件以 sqlite3.connect 临时库 + 玩具 schema 验证 handoff 聚合报告（SQLite 专有夹具；PG 终验 1E：禁止驱动直连）',
-        'removal_phase': 'P2/M3：改走 db fixture / make_ds 后移除',
-        'owner': 'test-infra',
-    },
-    {
-        'test': 'meta/tests/service/supplier/test_supplier_negotiation_all.py',
-        'reason': '整文件复用 test_supplier_sourcing_all 的 sqlite3 模板库夹具验证谈判迁移/守卫（SQLite 专有夹具；PG 终验 5E+4F：禁止驱动直连 + type_definitions 无 tenant_id）',
-        'removal_phase': 'P2/M3：改走 db fixture / make_ds 后移除',
-        'owner': 'test-infra',
-    },
 
 
     # ---- P2 第一百二十批（2026-12-28，PG 适配）：待办池复判，SQLite 基线全绿但整文件开 SQLite app 库（1 条）----

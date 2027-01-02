@@ -1,4 +1,6 @@
 # -*- coding: utf-8 -*-
+# ALLOW_SQLITE_SYNTAX: 批227 双后端化：定价链种子迁移测试直连 SQLite 临时库，PG 下模块级 skip
+# ALLOW_RAW_SQL: 批227 双后端化：既有 SQLite 专项测试保留裸 SQL/PRAGMA 断言
 """v123 定价链种子迁移测试
 
 依据: docs/superpowers/specs/2026-10-25-sales-order-wave1-detailed-plan.md
@@ -16,7 +18,14 @@ from pathlib import Path
 
 import pytest
 
-pytestmark = pytest.mark.unit
+from meta.tests import test_db_support as _b227_tds
+
+pytestmark = [
+    pytest.mark.unit,
+    pytest.mark.skipif(
+        _b227_tds.current_backend() != 'sqlite',
+        reason='批227: 定价链种子迁移测试直连 SQLite 临时库，PG 下模块级 skip'),
+]
 
 from meta.core.sql_adapters import SQLiteAdapter
 from meta.migrations.v123__pricing_chain_seed import (

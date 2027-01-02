@@ -1,4 +1,6 @@
 # -*- coding: utf-8 -*-
+# ALLOW_SQLITE_SYNTAX: 批227 双后端化：健康可见性测试直连 SQLite 文件，PG 下模块级 skip
+# ALLOW_RAW_SQL: 批227 双后端化：既有 SQLite 专项测试保留裸 SQL/PRAGMA 断言
 """[A 可见性 2026-09-25] /health 暴露已加载应用 + 启动落盘 runtime_apps.json。
 
 目标（排查"这台服务器部署了哪些 app"）:
@@ -16,6 +18,12 @@ import warnings
 from pathlib import Path
 
 import pytest
+
+from meta.tests import test_db_support as _b227_tds
+
+pytestmark = pytest.mark.skipif(
+    _b227_tds.current_backend() != 'sqlite',
+    reason='批227: 健康可见性测试直连 SQLite 文件，PG 下模块级 skip')
 
 from meta.core.app_registry import (
     RUNTIME_APPS_FILENAME,

@@ -1,4 +1,6 @@
 # -*- coding: utf-8 -*-
+# ALLOW_SQLITE_SYNTAX: 批227 双后端化：请求级数据源路由测试依赖 SQLiteAdapter，PG 下模块级 skip
+# ALLOW_RAW_SQL: 批227 双后端化：既有 SQLite 专项测试保留裸 SQL/PRAGMA 断言
 """[多产品平台] 请求级数据源路由基础设施测试（§6.5）
 
 覆盖:
@@ -13,6 +15,12 @@
 import threading
 
 import pytest
+
+from meta.tests import test_db_support as _b227_tds
+
+pytestmark = pytest.mark.skipif(
+    _b227_tds.current_backend() != 'sqlite',
+    reason='批227: 请求级数据源路由测试依赖 SQLiteAdapter，PG 下模块级 skip')
 
 from meta.core.app_registry import parse_app_id_from_path
 from meta.core.datasource import (

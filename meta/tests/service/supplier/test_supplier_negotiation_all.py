@@ -1,4 +1,6 @@
 # -*- coding: utf-8 -*-
+# ALLOW_SQLITE_SYNTAX: 批227 双后端化：询价单守卫/种子测试直连 SQLite 临时库，PG 下模块级 skip
+# ALLOW_RAW_SQL: 批227 双后端化：既有 SQLite 专项测试保留裸 SQL/PRAGMA 断言
 """询价单守卫拦截器 + seeds 声明验收
 
 合并自:
@@ -17,7 +19,14 @@ from types import SimpleNamespace
 
 import pytest
 
-pytestmark = pytest.mark.unit
+from meta.tests import test_db_support as _b227_tds
+
+pytestmark = [
+    pytest.mark.unit,
+    pytest.mark.skipif(
+        _b227_tds.current_backend() != 'sqlite',
+        reason='批227: 询价单守卫/种子测试直连 SQLite 临时库，PG 下模块级 skip'),
+]
 
 from meta.core.exceptions import ValidationFailedError
 from meta.core.seed_declaration import check_declaration, load_declarations

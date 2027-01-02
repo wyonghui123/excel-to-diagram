@@ -1,3 +1,5 @@
+# ALLOW_SQLITE_SYNTAX: 批227 双后端化：交易健康检查直连 SQLite 文件，PG 下模块级 skip
+# ALLOW_RAW_SQL: 批227 双后端化：既有 SQLite 专项测试保留裸 SQL/PRAGMA 断言
 # ALLOW_RAW_SQL: 交易健康检查测试使用临时 SQLite 夹具
 # -*- coding: utf-8 -*-
 """交易运行态健康检查 TRT-01/02/03 测试（只读、migration_pending、tenant）。"""
@@ -15,6 +17,12 @@ import pytest
 from meta.governance.health import DataSourceUnavailable
 from meta.tools import transaction_health as health
 from meta.transaction import config as tcfg
+
+from meta.tests import test_db_support as _b227_tds
+
+pytestmark = pytest.mark.skipif(
+    _b227_tds.current_backend() != 'sqlite',
+    reason='批227: 交易健康检查直连 SQLite 文件，PG 下模块级 skip')
 
 
 def _write(path: Path, text: str) -> None:

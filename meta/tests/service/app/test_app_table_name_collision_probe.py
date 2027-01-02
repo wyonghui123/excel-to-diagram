@@ -1,4 +1,6 @@
 # -*- coding: utf-8 -*-
+# ALLOW_SQLITE_SYNTAX: 批227 双后端化：应用注册冲突探针直连 SQLite，PG 下模块级 skip
+# ALLOW_RAW_SQL: 批227 双后端化：既有 SQLite 专项测试保留裸 SQL/PRAGMA 断言
 """跨归属冲突探针: 注册期 fail fast，且失败前未创建物理表
 
 背景: `meta/core/app_registry.py::_register_app_schemas()` 在补建表
@@ -23,6 +25,12 @@ import sqlite3
 import warnings
 
 import pytest
+
+from meta.tests import test_db_support as _b227_tds
+
+pytestmark = pytest.mark.skipif(
+    _b227_tds.current_backend() != 'sqlite',
+    reason='批227: 应用注册冲突探针直连 SQLite，PG 下模块级 skip')
 
 SHARED_TABLE = "probe_items_shared"
 DUP_TABLE = "probe_dup_table"
