@@ -458,6 +458,18 @@ DIALECT_DIFFS: Tuple[Dict[str, Any], ...] = (
         'reason': '方言差异登记：SQLite 与 PG 行为不同，由适配器/调用方显式处理',
     },
     {
+        'id': 'explicit_id_identity_sync',
+        'sqlite': '显式写入 id 后自增序列自动推进',
+        'pg': '显式写 id 后需 setval 同步 identity 序列（D-1 生产一并接入）',
+        'impl': 'compat:pg#explicit_id_identity_sync',
+        'tests': (
+            'meta/tests/service/sql/test_dialect_compat_matrix.py::test_explicit_id_identity_sync_both_backends',
+        ),
+        'removal_phase': 'Phase 5',
+        'owner': 'platform-core',
+        'reason': '方言差异登记：SQLite 与 PG 行为不同，由适配器/调用方显式处理',
+    },
+    {
         'id': 'strict_type_comparison',
         'sqlite': 'TEXT 与 INTEGER 比较按动态类型宽松处理',
         'pg': '强类型：text = integer 报错（不做翻译，必须修 SQL/参数类型）',

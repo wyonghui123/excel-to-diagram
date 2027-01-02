@@ -1,5 +1,6 @@
 # -*- coding: utf-8 -*-
 # ALLOW_SQLITE_SYNTAX: 方言翻译矩阵测试，需在字符串中保留 SQLite 专有语法作为被测输入
+# ALLOW_BROAD_RAISES: 类型严格性边界在 SQLite / PG 抛不同驱动异常类，统一兜底 Exception 断言存在性
 """DIALECT_DIFFS 双后端行为矩阵（Phase 1.5 P0 / G1.5）。
 
 依据: docs/specs/spec-tenant-pg-rls-2026-12-16/spec.md §3.10 #16、§3.11、§3.12
@@ -224,6 +225,17 @@ def test_savepoint_error_isolation_both_backends(tmp_path):
             pass
         ds.execute("INSERT INTO %s (id, name) VALUES (?, ?)" % table, [1, "ok"])
     assert _one(ds, "SELECT name FROM %s WHERE id = ?" % table, [1]) == "ok"
+
+
+def test_explicit_id_identity_sync_both_backends(tmp_path):
+    ds, table = _ds(tmp_path, "identity_sync")
+    with ds.transaction():
+        ds.execute("CREATE TABLE %s (id INTEGER PRIMARY KEY, name TEXT)" % table)
+        ds.execute(
+            "INSERT INTO %s (id, name) VALUES (?, ?)" % table, [100, "a"])
+        ds.execute("INSERT INTO %s (name) VALUES (?)" % table, ["b"])
+    rows = ds.query("SELECT id, name FROM %s ORDER BY id" % table)
+    assert [row["id"] for row in rows] == [100, 101]
 
 
 def test_strict_type_comparison_boundary_both_backends(tmp_path):

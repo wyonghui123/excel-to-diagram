@@ -246,7 +246,7 @@ def test_pg_and_sqlite_snapshot_counts():
         if obj.get("backend") in (None, contracts.BACKEND_PG)
     ]
     assert len(pg["compat_objects"]) == len(expected_compat) == 6
-    assert len(pg["dialect_diffs"]) == len(contracts.DIALECT_DIFFS) == 18
+    assert len(pg["dialect_diffs"]) == len(contracts.DIALECT_DIFFS) == 19
     assert len(pg["ci_core_test_files"]) == len(EXPECTED_PG_CI_CORE) == 5
     assert {entry["path"] for entry in pg["ci_core_test_files"]} == set(
         EXPECTED_PG_CI_CORE
@@ -263,7 +263,7 @@ def test_pg_and_sqlite_snapshot_counts():
         "ci_core_test_files",
     ):
         assert sqlite[key] == [], "SQLite scope=all 时 %s 必须为空" % key
-    assert len(sqlite["dialect_diffs"]) == len(contracts.DIALECT_DIFFS) == 18
+    assert len(sqlite["dialect_diffs"]) == len(contracts.DIALECT_DIFFS) == 19
 
 
 def test_legacy_registry_views_match_manifest():

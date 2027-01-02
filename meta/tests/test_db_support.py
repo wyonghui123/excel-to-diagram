@@ -31,6 +31,7 @@ from typing import Any, Optional, Protocol
 
 from meta.core import backend_manifests as _manifests
 from meta.core import db_backends as _db
+from meta.core.pg_dialect_compat import params as _compat_params
 from meta.core.pg_dialect_compat import pragma as _compat_pragma
 
 _PG_IDENTITY_RE = re.compile(
@@ -1811,21 +1812,17 @@ class _AdapterCompatConnection:
             raise
 
     def _sync_identity_after_explicit_id(self, sql):
-        """PG 显式写 id 的 INSERT 不推进 identity 序列，补一次 setval。"""
-        m = _PG_INSERT_COLS_RE.match(sql or '')
-        if not m:
-            return
-        table, cols = m.group(1), m.group(2)
-        if 'id' not in [c.strip().strip('"').lower() for c in cols.split(',')]:
+        """PG 显式写 id 的 INSERT 不推进 identity 序列，补一次 setval（共享语句）。"""
+        table = _compat_params.explicit_id_insert_table(sql)
+        if not table:
             return
         try:
+            lookup_sql, setval_sql = _compat_params.identity_sync_statements(table)
             seq_row = self._adapter.execute(
-                'SELECT pg_get_serial_sequence(%s, %s)', (table, 'id')).fetchone()
+                lookup_sql, (table, 'id')).fetchone()
             if not seq_row or not seq_row[0]:
                 return
-            self._adapter.execute(
-                'SELECT setval(%%s, COALESCE((SELECT MAX(id) FROM %s), 1))'
-                % table, (seq_row[0],))
+            self._adapter.execute(setval_sql, (seq_row[0],))
         except Exception:  # noqa: BLE001 - 兼容无 identity 的表 / 非 PG 方言
             return
 

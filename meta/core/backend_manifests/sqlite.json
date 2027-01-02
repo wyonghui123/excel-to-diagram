@@ -46,6 +46,18 @@
       "removal_phase": "Phase 5"
     },
     {
+      "id": "explicit_id_identity_sync",
+      "sqlite": "显式写入 id 后自增序列自动推进",
+      "pg": "显式写 id 后需 setval 同步 identity 序列（D-1 生产一并接入）",
+      "impl": "compat:pg#explicit_id_identity_sync",
+      "tests": [
+        "meta/tests/service/sql/test_dialect_compat_matrix.py::test_explicit_id_identity_sync_both_backends"
+      ],
+      "reason": "方言差异登记：SQLite 与 PG 行为不同，由适配器/调用方显式处理",
+      "owner": "platform-core",
+      "removal_phase": "Phase 5"
+    },
+    {
       "id": "group_concat_to_string_agg",
       "sqlite": "GROUP_CONCAT(expr [, sep])",
       "pg": "string_agg(CAST(expr AS TEXT), sep)",

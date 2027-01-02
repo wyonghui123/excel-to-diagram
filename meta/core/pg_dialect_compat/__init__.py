@@ -25,7 +25,7 @@ STAGES = ('ddl', 'function', 'dml', 'pragma', 'coerce', 'value', 'emulate')
 
 _ALL_PROFILES = ('production', 'migration', 'test')
 
-# DIALECT_DIFFS 中 16 条非 boundary 规则 → (stage, handler)
+# DIALECT_DIFFS 中 17 条非 boundary 规则 → (stage, handler)
 _DIFF_RULE_HANDLERS = {
     'placeholder_qmark': ('function', functions.normalize_sql),
     'placeholder_percent_escape': ('function', functions.finalize_sql),
@@ -43,6 +43,7 @@ _DIFF_RULE_HANDLERS = {
     'insert_returning_id_lastrowid': ('dml', dml.rewrite_returning_id),
     'datetime_value_normalization': ('value', params.normalize_value),
     'savepoint_error_isolation': ('emulate', pipeline.savepoint_statements),
+    'explicit_id_identity_sync': ('emulate', params.identity_sync_statements),
 }
 
 # 仅测试侧（及迁移 shim）存在、永不进生产运行时的差异登记
@@ -79,8 +80,6 @@ TEST_ONLY_DIFFS = (
      'summary': '文本列与数字字面量比较改字符串（SQLite 亲和性，测试专属）'},
     {'id': 'bool_insert_literals', 'stage': 'dml',
      'summary': '无参数 INSERT 布尔列字面量 0/1 → FALSE/TRUE'},
-    {'id': 'explicit_id_identity_sync', 'stage': 'emulate',
-     'summary': '显式 id 插入后 setval 同步 identity 序列（测试专属）'},
     {'id': 'sqlite_value_style', 'stage': 'value',
      'summary': 'sqlite3 展示口径值归一（午夜 datetime→date 等）'},
     {'id': 'test_param_coercion', 'stage': 'coerce',
@@ -104,7 +103,6 @@ _TEST_ONLY_HANDLERS = {
     'date_empty_compare': dml.rewrite_date_empty,
     'nullable_text_affinity': dml.rewrite_text_affinity,
     'bool_insert_literals': dml.rewrite_bool_insert_literals,
-    'explicit_id_identity_sync': params.identity_sync_statements,
     'sqlite_value_style': params.normalize_sqlite_value,
     'test_param_coercion': params.coerce_params,
 }

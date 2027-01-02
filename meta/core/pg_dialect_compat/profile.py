@@ -59,17 +59,19 @@ class Rule:
 
 PRODUCTION = RewriteProfile(
     name='production',
-    identity_mode='pgaic_trigger',
+    identity_mode='identity',
     bool_insert_literals=False,
     pragma_table_info=True,
+    explicit_id_identity_sync=True,
     result_value_style='pg',
 )
 
 MIGRATION = RewriteProfile(
     name='migration',
-    identity_mode='serial',
+    identity_mode='identity',
     bool_insert_literals=True,
     pragma_table_info=True,
+    explicit_id_identity_sync=True,
     result_value_style='pg',
     param_style='migration',
 )

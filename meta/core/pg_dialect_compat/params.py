@@ -317,13 +317,18 @@ def normalize_row(values, style: str = 'production'):
     return [normalize_value(v, style=style) for v in values]
 
 
-def explicit_id_insert(sql: str) -> bool:
-    """判定 INSERT 是否显式写入 ``id`` 列（identity 序列同步触发条件）。"""
+def explicit_id_insert_table(sql: str) -> Optional[str]:
+    """显式写入 ``id`` 列的 INSERT 返回目标表名；否则 None（同步触发条件）。"""
     m = INSERT_COLS_RE.match(sql or '')
     if not m:
-        return False
+        return None
     cols = [c.strip().strip('"').lower() for c in m.group(2).split(',')]
-    return 'id' in cols
+    return m.group(1) if 'id' in cols else None
+
+
+def explicit_id_insert(sql: str) -> bool:
+    """判定 INSERT 是否显式写入 ``id`` 列（identity 序列同步触发条件）。"""
+    return explicit_id_insert_table(sql) is not None
 
 
 def identity_sync_statements(table: str):

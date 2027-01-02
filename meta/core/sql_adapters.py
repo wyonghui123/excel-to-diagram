@@ -41,6 +41,7 @@ from meta.core.backend_contracts import (
     resolve_provider,
 )
 from meta.core.pg_dialect_compat import params as _compat_params
+from meta.core.pg_dialect_compat import profile as _compat_profile
 from meta.core.pg_dialect_compat import types as _compat_types
 from meta.core.models import FieldType
 from meta.core.table_name_validator import validate_table_name
@@ -2124,6 +2125,35 @@ class PostgreSQLAdapter(SQLDataSource):
         """执行单条语句；事务内包 SAVEPOINT 隔离单语句失败（策略委托）。"""
         _pg_strategy().execute_with_savepoint(self, sql, args)
 
+    def _sync_pg_identity_after_explicit_id(self, cur, table: str) -> None:
+        """显式写 id 后 setval 同步 identity 序列（共享 params 语句）。"""
+        lookup_sql, setval_sql = _compat_params.identity_sync_statements(table)
+        cur.execute(lookup_sql, (table, 'id'))
+        row = cur.fetchone()
+        if not row or not row[0]:
+            return
+        cur.execute(setval_sql, (row[0],))
+
+    def _run_pg_identity_sync(self, base_cursor, table: str, conn=None) -> None:
+        """在独立游标上执行序列同步，避免覆盖调用方游标的结果集。"""
+        aux = None
+        try:
+            if conn is not None:
+                aux = conn.cursor()
+            else:
+                real_conn = getattr(base_cursor, 'connection', None)
+                if real_conn is not None:
+                    aux = real_conn.cursor()
+            if aux is None:
+                aux = base_cursor
+            self._sync_pg_identity_after_explicit_id(aux, table)
+        finally:
+            if aux is not None and aux is not base_cursor:
+                try:
+                    aux.close()
+                except Exception:  # noqa: BLE001
+                    pass
+
     # -- [P2 批 52] SQLite 惯用 0/1 布尔写法 → PG boolean 归一 ---------------
     _PG_BOOL_TYPES = ('BOOLEAN', 'BOOL')
     _PG_INT_TYPES = ('INTEGER', 'BIGINT', 'SMALLINT')
@@ -2360,22 +2390,38 @@ class PostgreSQLAdapter(SQLDataSource):
             self._schema_meta_cache = None
             self._pg_col_types_cache.clear()
             self._bool_col_names = None
+        sync_table = (
+            _compat_params.explicit_id_insert_table(sql)
+            if _compat_profile.PRODUCTION.explicit_id_identity_sync
+            else None
+        )
 
         # 事务内游标，或测试/调用方注入的游标（不依赖连接池）
         if self._cursor is not None:
             self._run_pg_statement(sql, args)
+            last_id = None
             if want_id:
                 row = self._cursor.fetchone()
-                return _PGReturningCursor(self._cursor, row[0] if row else None)
+                last_id = row[0] if row else None
+            if sync_table:
+                self._run_pg_identity_sync(self._cursor, sync_table)
+            if want_id:
+                return _PGReturningCursor(self._cursor, last_id)
             return self._cursor
 
         if self._in_transaction:
             self._ensure_pool()
             self._cursor = self._tx_conn.cursor()
             self._run_pg_statement(sql, args)
+            last_id = None
             if want_id:
                 row = self._cursor.fetchone()
-                return _PGReturningCursor(self._cursor, row[0] if row else None)
+                last_id = row[0] if row else None
+            if sync_table:
+                self._run_pg_identity_sync(
+                    self._cursor, sync_table, conn=self._tx_conn)
+            if want_id:
+                return _PGReturningCursor(self._cursor, last_id)
             return self._cursor
 
         self._ensure_pool()
@@ -2394,6 +2440,8 @@ class PostgreSQLAdapter(SQLDataSource):
                 description = cur.description
                 rows = cur.fetchall() if description is not None else []
                 rowcount = getattr(cur, "rowcount", None)
+                if sync_table:
+                    self._sync_pg_identity_after_explicit_id(cur, sync_table)
             finally:
                 try:
                     cur.close()

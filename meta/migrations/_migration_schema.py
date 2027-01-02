@@ -40,13 +40,18 @@ def sqlite_ddl_with_autoincrement(ddl):
 
 
 def migrate_ddl(conn, ddl):
-    """按连接方言返回建表 DDL：SQLite 还原自增主键，PG 用 SERIAL。"""
+    """按连接方言返回建表 DDL：SQLite 还原自增主键，PG 用共享 identity_sql。"""
     if _is_pg(conn):
         if isinstance(ddl, str):
+            from meta.core.pg_dialect_compat import ddl as _compat_ddl
+            from meta.core.pg_dialect_compat.profile import MIGRATION
             from meta.migrations._pg_migration_shim import _translate_ddl_types
 
             ddl = _translate_ddl_types(ddl)
-            return ddl.replace('id INTEGER PRIMARY KEY', 'id SERIAL PRIMARY KEY')
+            return ddl.replace(
+                'id INTEGER PRIMARY KEY',
+                _compat_ddl.identity_sql('id', MIGRATION.identity_mode),
+            )
         return ddl
     return sqlite_ddl_with_autoincrement(ddl)
 

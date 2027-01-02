@@ -1,6 +1,6 @@
 # G-1 M0 差异盘点：PostgreSQL 方言翻译两套实现对照
 
-> 状态：M0 / M0.5 盘点与方案完成（草案 · 待评审，未排期编码）
+> 状态：M1 / M2-A / M2-B / M2-C 已落地（M0/M0.5 盘点与方案完成；M3 测试接入 / M4 收尾待排期）
 > 日期：2027-01-02
 > owner: platform-core | 目标里程碑: Phase 4 / G4 之后（建议 2027-Q2） | review_due: 2027-06-30
 > 上位文档：[spec-g1-dialect-consolidation-2027-01-02.md](./spec-g1-dialect-consolidation-2027-01-02.md)（G-1 立项）、[spec.md](./spec.md) §3.12.1 T-5 / G-1。
