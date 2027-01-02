@@ -2002,38 +2002,14 @@ def ready_test_files(backend: Any) -> Tuple[str, ...]:
 # [多后端 P0-6 / D-3] sqlite-only 用例登记表：非 SQLite 后端下由 conftest 显式 skip
 #（打印汇总 + skip reason，禁止静默跳过）。每项必须有 reason / removal_phase。
 SQLITE_ONLY_TESTS: Tuple[Dict[str, str], ...] = (
-    {
-        'test': 'meta/tests/service/tenant/test_tenant_paths_all.py',
-        'reason': '整文件验证 SQLiteAdapter / 原生 sqlite3 连接与 PRAGMA 探针的租户查询路径（含缓存键按库路径语义）',
-        'removal_phase': 'P2/M3：按 make_ds/当前后端适配器重写查询路径与缓存探针后移除',
-        'owner': 'test-infra',
-    },
     # P2 第六十一批 sqlite-only 登记（11）
     # P2 第六十三批 sqlite-only 用例级登记（37）
     # P2 第六十四批 sqlite-only 用例级登记（131）
-    {
-        'test': 'meta/tests/tools/test_masterdata_lint.py::test_health_collectors_real_metrics',
-        'reason': '用例夹具自建 sqlite3 连接/SQLiteAdapter（teardown 阶段，测试写法 SQLite 专有），PG 模式守卫拒绝',
-        'removal_phase': 'P2/M3：改走 db fixture / make_ds 后移除',
-        'owner': 'test-infra',
-    },
     
     
     
     
     
-    {
-        'test': 'meta/tests/tools/test_masterdata_meta_gate.py::test_mg03_replay_idempotent_and_row_count_pass',
-        'reason': '用例夹具自建 sqlite3 连接/SQLiteAdapter（teardown 阶段，测试写法 SQLite 专有），PG 模式守卫拒绝',
-        'removal_phase': 'P2/M3：改走 db fixture / make_ds 后移除',
-        'owner': 'test-infra',
-    },
-    {
-        'test': 'meta/tests/tools/test_masterdata_meta_gate.py::test_mg03_replay_row_count_mismatch_and_non_idempotent',
-        'reason': '用例夹具自建 sqlite3 连接/SQLiteAdapter（teardown 阶段，测试写法 SQLite 专有），PG 模式守卫拒绝',
-        'removal_phase': 'P2/M3：改走 db fixture / make_ds 后移除',
-        'owner': 'test-infra',
-    },
     # P2 第七十二批 sqlite-only 用例级登记（254）
 
     # P2 第七十三批 sqlite-only 用例级登记（239）
@@ -2043,75 +2019,14 @@ SQLITE_ONLY_TESTS: Tuple[Dict[str, str], ...] = (
     
     
     # P2 第七十四批 sqlite-only 用例级登记（48）
-    {
-        'test': ('meta/tests/declaration/test_item_location_alignment.py'
-                 '::test_audit_executor_is_readonly_parameterized_and_rejects_non_select'),
-        'reason': '用例自建 sqlite3 文件驱动 ilc.execute_audit/_query 验证只读语义（PG 模式禁止 sqlite3 连接）',
-        'removal_phase': 'P2/M3：ilc 审计执行器改走后端无关 provider 后移除',
-        'owner': 'test-infra',
-    },
-    {
-        'test': 'meta/tests/declaration/test_org_relation_alignment.py::test_parity_executor_metadata_driven_and_threshold',
-        'reason': 'org_relation_contract.execute_parity 以 sqlite3 直连 db_path 文件执行 parity SQL（生产 lint 路径 SQLite 专有）',
-        'removal_phase': 'P2/M3：execute_parity 改为经当前后端数据源执行后移除',
-        'owner': 'test-infra',
-    },
-    {
-        'test': 'meta/tests/declaration/test_ssot_lint.py',
-        'reason': 'ssot_lint 执行期以 sqlite3 只读直连 meta/architecture.db 读取审计数据（生产 lint 路径 SQLite 专有）',
-        'removal_phase': 'P2/M3：ssot_lint 改经当前后端数据源读取后移除',
-        'owner': 'test-infra',
-    },
     # P2 第九十五批：SQLite 文件/直连夹具专有（PG 下由 conftest 显式 skip）
     # P2 第九十六批：SQLite 文件/直连夹具专有（PG 下由 conftest 显式 skip）
     # P2 第九十七批：SQLite 文件/直连夹具专有（PG 下由 conftest 显式 skip）
-    {
-        'test': 'meta/tests/integration/test_schema_migration_drift.py',
-        'reason': "用例对 platform_migrated_seed 做 SQLite 快照并以 get_data_source('sqlite') 直连临时库比对迁移漂移（SQLite 专有写法）",
-        'removal_phase': 'P2/M3：改为后端无关 compare_schema 后移除',
-        'owner': 'test-infra',
-    },
-    {
-        'test': "meta/tests/service/product/test_product_version_user_role_export_import.py",
-        'reason': '全部用例经 get_data_source(sqlite, database=get_test_db_path()) 硬编码 SQLite 快照库',
-        'removal_phase': 'P2/M3：适配后移除',
-        'owner': 'test-infra',
-    },
-    {
-        'test': 'meta/tests/service/doc_flow/test_doc_flow_reversal_all.py',
-        'reason': '双 SQLite 数据源 + copy_sqlite_file 复制业务/平台模板库，get_data_source(sqlite) 直连临时库',
-        'removal_phase': 'P2/M3：模板改走 make_ds/后端无关 DDL 后移除',
-        'owner': 'test-infra',
-    },
-    {
-        'test': 'meta/tests/api/test_self_service_api.py',
-        'reason': 'module 模板库 sqlite3 直连建表种数据 + 每用例 copyfile + SQLiteAdapter/PRAGMA 直连',
-        'removal_phase': 'P2/M3：模板改走 make_ds/后端无关 DDL 后移除',
-        'owner': 'test-infra',
-    },
     # ---- P2 第一百零二批（2026-12-25）：SQLite 直连套件整文件登记（4 条）----
 
-    {
-        'test': 'meta/tests/migrations/test_e2e_real_archive.py',
-        'reason': "整文件以 copy_sqlite_file 复制 main 架构库验证真实归档 E2E（SQLite 文件模板夹具）",
-        'removal_phase': 'P2/M3：模板库/provider 后端无关化后移除',
-        'owner': 'test-infra',
-    },
     # ---- P2 第一百零三批（2026-12-26）：SQLite 直连套件整文件登记（11 条）----
 
     # ---- P2 第一百零四批（2026-12-26）：SQLite 直连套件整文件登记（7 条）----
-    {
-        'test': 'meta/tests/service/employee/test_employee_self_service_service.py',
-        'reason': "整文件以 sqlite3.connect + get_data_source('sqlite') 直连副本库验证员工自助服务全链路（测试写法 SQLite 专有）",
-        'removal_phase': 'P2/M3：改走 db fixture / make_ds 后移除',
-        'owner': 'test-infra',
-    },
-    {
-        'test': 'meta/tests/test_tm_masterdata_followup.py',
-        'reason': "整文件以 sqlite3.connect + shared.schema_subset 手写 SQLite 夹具库验证主数据后续链路（SQLite 专有夹具）",
-        'removal_phase': 'P2/M3：改走 db fixture / schema provider 后移除',
-        'owner': 'test-infra',
-    },
     # ---- P2 第一百零五批（2026-12-26）：SQLite 直连迁移/告警服务套件整文件登记（3 条）----
 
     # ---- P2 第一百零七批（2026-12-26）：sqlite_pattern 池 SQLite 基线全绿候选整文件登记（1 条）----
@@ -2122,12 +2037,6 @@ SQLITE_ONLY_TESTS: Tuple[Dict[str, str], ...] = (
     # ---- P2 第一百一十三批（2026-12-27）：MP-T1/T2 POS 会员积分接线整文件登记（1 条）----
     
     # ---- P2 第一百一十二批（2026-12-27，PG 适配）：未归池小文件筛查，SQLite 基线全绿但整文件直连 SQLite meta 库（1 条）----
-    {
-        'test': 'meta/tests/service/menu/test_menu_reachability.py',
-        'reason': '整文件以 sqlite3.connect(get_meta_db_path()) 直连 SQLite meta/architecture.db 读取 menus 表校验菜单分层/可达性（SQLite 专有库文件；PG 终验 3F：读到的本地库为陈旧快照，与当前 schema/菜单声明不一致）',
-        'removal_phase': 'P2/M3：菜单守卫改为经 db fixture / 数据源读取 menus 后移除',
-        'owner': 'test-infra',
-    },
     # ---- 批 201 否决回填：expense ex02 审批流（2 条）----
     # ---- CRM P0 移植（2026-12-27）：整文件以 sqlite3 :memory: 自建最小表结构验证（4 条）----
 
@@ -2149,12 +2058,6 @@ SQLITE_ONLY_TESTS: Tuple[Dict[str, str], ...] = (
 
 
     # ---- P2 第一百二十批（2026-12-28，PG 适配）：待办池复判，SQLite 基线全绿但整文件开 SQLite app 库（1 条）----
-    {
-        'test': 'meta/tests/service/app/test_app_db_routing.py',
-        'reason': '整文件经 open_app_data_source 打开 SQLite app 库（test_temp 文件）验证 app 库路由开关/回落语义（app 库按设计为 SQLite；PG 终验 9F：pg profile 禁止 SQLiteAdapter）',
-        'removal_phase': 'P2/M3：app 库路由用例改为经 db fixture / PG 侧 app schema 后移除',
-        'owner': 'test-infra',
-    },
     # ---- P2 第一百二十三批（2026-12-29，复盘收尾）：大分支合入新增测试登记 ----
     # ---- P2 批194：p44 E2E 用例保留（生产 DAO 硬编码 sqlite3 文件路径） ----
 )

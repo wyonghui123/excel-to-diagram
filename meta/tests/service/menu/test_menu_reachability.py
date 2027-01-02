@@ -1,4 +1,5 @@
 # -*- coding: utf-8 -*-
+# ALLOW_SQLITE_SYNTAX: 批230 双后端化：菜单可达性守卫直读本地 SQLite architecture.db，PG 下模块级 skip
 """[v434 2026-12-03] 菜单可达性守卫（L0–L5 分层）
 
 回归目标：
@@ -14,6 +15,7 @@ import os
 import sqlite3
 
 import pytest
+from meta.tests import test_db_support as _b230_tds
 
 from meta.core.db_path import get_meta_db_path
 from meta.core.menu_layering import (
@@ -25,7 +27,12 @@ try:
 except ImportError:  # pragma: no cover
     import yaml
 
-pytestmark = pytest.mark.unit
+pytestmark = [
+    pytest.mark.unit,
+    pytest.mark.skipif(
+        _b230_tds.current_backend() != 'sqlite',
+        reason='批230: 菜单可达性守卫直读本地 SQLite architecture.db，PG 下模块级 skip'),
+]
 
 _SCHEMAS_DIR = os.path.join(
     os.path.dirname(os.path.dirname(os.path.dirname(os.path.dirname(

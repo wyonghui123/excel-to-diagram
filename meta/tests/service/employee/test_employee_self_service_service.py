@@ -4,6 +4,7 @@
 覆盖: 身份解析 403/403/409/正常、profile_snapshot SQL 预算、L2/L3 分级、租户隔离。
 """
 # ALLOW_RAW_SQL: 本测试用隔离临时库直接建表与造数，验证服务层只读 SQL 的作用域与条数。
+# ALLOW_SQLITE_SYNTAX: 批230 双后端化：自助服务测试使用隔离临时 SQLite 库，PG 下模块级 skip
 
 import json
 import sqlite3
@@ -12,6 +13,7 @@ from dataclasses import replace
 from datetime import date, timedelta
 
 import pytest
+from meta.tests import test_db_support as _b230_tds
 
 from meta.services import compliance_record_service
 from meta.services.employee_self_service_service import (
@@ -25,7 +27,12 @@ from meta.services.employee_self_service_service import (
     submit_request,
 )
 
-pytestmark = pytest.mark.unit
+pytestmark = [
+    pytest.mark.unit,
+    pytest.mark.skipif(
+        _b230_tds.current_backend() != 'sqlite',
+        reason='批230: 自助服务测试使用隔离临时 SQLite 库，PG 下模块级 skip'),
+]
 
 _SCHEMA = (
     """
@@ -1793,7 +1800,7 @@ def test_income_period_rules_rejected_at_submit(request_env, monkeypatch):
          'SELF_PERIOD_INVALID'),
         ({'period_start': '2025-01-01', 'period_end': '2026-03-01'},
          'SELF_PERIOD_TOO_LONG'),
-        ({'period_start': '2026-12-01', 'period_end': '2027-01-31'},
+        ({'period_start': '2099-01-01', 'period_end': '2099-02-01'},
          'SELF_PERIOD_FUTURE'),
     )
     for overrides, code in cases:

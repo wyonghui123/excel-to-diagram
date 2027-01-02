@@ -775,7 +775,7 @@
 
 ## spec-tenant-pg-rls-2026-12-16 (11)
 
-- [P2 剩余 SQLite-only 债务批量收敛分析与执行计划（2026-12-30）](spec-tenant-pg-rls-2026-12-16/plan-batch-strategy-remaining-sqlite-only-debt-2026-12-30.md) · 1296 行 · 2027-01-02
+- [P2 剩余 SQLite-only 债务批量收敛分析与执行计划（2026-12-30）](spec-tenant-pg-rls-2026-12-16/plan-batch-strategy-remaining-sqlite-only-debt-2026-12-30.md) · 1336 行 · 2027-01-02
 - [测试套件 PG 适配复盘（2026-12-28）](spec-tenant-pg-rls-2026-12-16/retro-test-suite-pg-adaptation-2026-12-28.md) · 208 行 · 2026-12-31
 - [全量测试套件 PG 适配改造清单（基础设施 → 写法 → 套件）](spec-tenant-pg-rls-2026-12-16/plan-full-suite-pg-adaptation-2026-12-18.md) — 草案（调研完成 · 2379 行 · 2026-12-31
 - [Spec：PostgreSQL + RLS FORCE 迁移与租户护栏收敛（路线 B）](spec-tenant-pg-rls-2026-12-16/spec.md) · 1130 行 · 2026-12-29

@@ -1,5 +1,6 @@
 # ALLOW_RAW_SQL: 测试仅在临时目录写入迁移夹具/静态扫描文本，不执行生产 SQL。
 # -*- coding: utf-8 -*-
+# ALLOW_SQLITE_SYNTAX: 批230 回收：MG-03 回放门禁用 sqlite3 临时脚本，PG 下 2 个 case 显式 skip
 """MGI meta gate / MG-01..07 契约测试（含 N-1/N-2/N-3 反例）。"""
 from __future__ import annotations
 
@@ -15,6 +16,8 @@ from meta.tools import masterdata_common as common
 from meta.tools import masterdata_meta_gate as gate
 from meta.tools import masterdata_seed_gate as seed_gate
 from meta.tools import masterdata_permission_menu_gate as perm_gate
+import pytest
+from meta.tests import test_db_support as _b230_tds
 
 REAL_ROOT = Path(__file__).resolve().parents[3]
 
@@ -498,6 +501,8 @@ def rollback(db_path):
 
 
 def test_mg03_replay_idempotent_and_row_count_pass(tmp_path):
+    if _b230_tds.current_backend() != 'sqlite':
+        pytest.skip('批230: MG-03 回放门禁直接建 SQLite 库，PG 下显式 skip')
     root = _replay_root(tmp_path, '''
     conn = sqlite3.connect(db_path)
     conn.execute('CREATE TABLE IF NOT EXISTS demo_seed (id INTEGER PRIMARY KEY, code TEXT UNIQUE)')
@@ -516,6 +521,8 @@ def test_mg03_replay_idempotent_and_row_count_pass(tmp_path):
 
 
 def test_mg03_replay_uses_declared_prereq_schema(tmp_path):
+    if _b230_tds.current_backend() != 'sqlite':
+        pytest.skip('批230: MG-03 回放门禁直接建 SQLite 库，PG 下显式 skip')
     root = tmp_path
     _baseline(root)
     _schema(root, 'demo_seed', ['id', 'code'])
@@ -545,6 +552,8 @@ def rollback(db_path):
 
 
 def test_mg03_replay_row_count_mismatch_and_non_idempotent(tmp_path):
+    if _b230_tds.current_backend() != 'sqlite':
+        pytest.skip('批230: MG-03 回放门禁直接建 SQLite 库，PG 下显式 skip')
     root = _replay_root(tmp_path, '''
     conn = sqlite3.connect(db_path)
     conn.execute('CREATE TABLE IF NOT EXISTS demo_seed (id INTEGER PRIMARY KEY, code TEXT)')

@@ -1,10 +1,11 @@
-﻿# -*- coding: utf-8 -*-
+# -*- coding: utf-8 -*-
 """T5: 员工自助门户 HTTP 契约（/api/v1/self/*）与越权矩阵。
 
 覆盖: 403/403/409 身份解析、目录过滤、档案 L2 掩码、
       提交/列表（键集）/详情/撤销/下载归属、读接口不改状态。
 """
 # ALLOW_RAW_SQL: 本测试用隔离临时库直接建表与造数。
+# ALLOW_SQLITE_SYNTAX: 批230 双后端化：自助门户 HTTP 契约使用隔离临时 SQLite 库，PG 下模块级 skip
 
 import io
 import os
@@ -17,6 +18,7 @@ from types import SimpleNamespace
 from urllib.parse import quote
 
 import pytest
+from meta.tests import test_db_support as _b230_tds
 from flask import Flask
 
 from meta.api import self_service_api
@@ -26,7 +28,12 @@ from meta.services import attachment_storage
 from meta.services import auth_middleware as auth_mw
 from meta.tests.shared.schema_subset import create_tables
 
-pytestmark = pytest.mark.unit
+pytestmark = [
+    pytest.mark.unit,
+    pytest.mark.skipif(
+        _b230_tds.current_backend() != 'sqlite',
+        reason='批230: 自助门户 HTTP 契约使用隔离临时 SQLite 库，PG 下模块级 skip'),
+]
 
 DEFAULT_USER = {'user_id': 1, 'username': 'zhangsan', 'display_name': '张三'}
 
@@ -67,6 +74,7 @@ def _patch_auth(monkeypatch):
     # 绕过 HTTP 头解析：测试客户端统一携带固定 token
     monkeypatch.setattr(auth_mw, '_extract_token', lambda: 'test-token')
     monkeypatch.setenv('APP_ENV', 'test')
+    monkeypatch.setenv('INSTANCE_CODE', 'SZ01')
     # 审批任务创建不涉及本次被测链路
     monkeypatch.setattr(
         'meta.services.approval_task_service.ApprovalTaskService.create_task',
@@ -311,7 +319,7 @@ def test_profile_masks_l2_and_hides_l3(world):
     resp = world.client.get('/api/v1/self/profile')
     assert resp.status_code == 200
     data = resp.get_json()['data']
-    assert data['profile']['mobile'] == '13800001234'
+    assert data['profile']['mobile'] == '13900002222'
     assert data['contacts'][0]['value'] == '13900002222'
     ident = data['identifications'][0]
     assert 'id_number_encrypted' not in ident

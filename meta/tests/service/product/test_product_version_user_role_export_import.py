@@ -1,5 +1,6 @@
 # -*- coding: utf-8 -*-
 # ALLOW_RAW_SQL: 本文件含裸 SQL 构造导入导出测试数据/DDL，守卫豁免（2026-11-09 恢复覆盖）
+# ALLOW_SQLITE_SYNTAX: 批230 双后端化：导出导入测试基于 SQLite 模板库与文件路径，PG 下模块级 skip
 """产品/版本/用户/角色/用户组 导出导入测试
 
 覆盖：
@@ -11,6 +12,17 @@
 import pytest
 import json
 import os
+from meta.tests import test_db_support as _b230_tds
+
+pytestmark = pytest.mark.skipif(
+    _b230_tds.current_backend() != 'sqlite',
+    reason='批230: 导出导入测试基于 SQLite 模板库与文件路径，PG 下模块级 skip')
+
+
+@pytest.fixture(autouse=True)
+def _b230_instance_code(monkeypatch):
+    if not os.environ.get('INSTANCE_CODE'):
+        monkeypatch.setenv('INSTANCE_CODE', 'SZ01')
 
 
 def get_test_db_path():

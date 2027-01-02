@@ -1,4 +1,5 @@
 # -*- coding: utf-8 -*-
+# ALLOW_SQLITE_SYNTAX: 批230 双后端化：应用库路由测试使用临时 SQLite 应用库/平台库，PG 下模块级 skip
 """[多产品平台] §6.5.3 改动 1~3（应用库路由）测试
 
 覆盖:
@@ -11,6 +12,11 @@
 对应方案: docs/platform/MULTI_PRODUCT_PLATFORM_ROADMAP.md §6.5.3
 """
 import pytest
+from meta.tests import test_db_support as _b230_tds
+
+pytestmark = pytest.mark.skipif(
+    _b230_tds.current_backend() != 'sqlite',
+    reason='批230: 应用库路由测试使用临时 SQLite 应用库/平台库，PG 下模块级 skip')
 
 from meta.core.app_loader import load_apps
 from meta.core.app_registry import (
@@ -41,10 +47,17 @@ def isolated_routing(tmp_path, monkeypatch):
     """隔离每个用例：独立应用库目录 + 清空缓存/绑定/归属索引。"""
     monkeypatch.setenv("SQLITE_DB_DIR", str(tmp_path / "appdata"))
     monkeypatch.delenv("APP_DB_ROUTING", raising=False)
+    from meta.core import yaml_loader
+    from meta.core.models import registry
+
+    before_types = set(registry.list_types())
     _clear_data_source_cache_for_testing()
     unbind_app_data_source()
     reset_app_routing_index()
     yield
+    for object_id in set(registry.list_types()) - before_types:
+        registry.unregister(object_id)
+    yaml_loader._dir_registry_cache.clear()
     unbind_app_data_source()
     reset_app_routing_index()
     _clear_data_source_cache_for_testing()
