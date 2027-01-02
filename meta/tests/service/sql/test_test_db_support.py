@@ -60,6 +60,10 @@ def test_sqlite_only_registry_structure_and_lookup():
             assert entry.get(key), 'SQLITE_ONLY_TESTS 缺少 %s: %r' % (key, entry)
         assert entry['test'] not in seen
         seen.add(entry['test'])
+    if not db.SQLITE_ONLY_TESTS:
+        # 债务清零后冻结为空（2027-01-02）：无条目时 lookup 必须 miss
+        assert db.sqlite_only_test_reason('meta/tests/x.py::test_other') is None
+        return
     entry = db.SQLITE_ONLY_TESTS[0]
     assert db.sqlite_only_test_reason('some/prefix/' + entry['test']) == entry['reason']
     assert db.sqlite_only_test_reason('meta/tests/x.py::test_other') is None

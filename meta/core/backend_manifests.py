@@ -208,10 +208,13 @@ def _validate_excluded_patterns(path: Path, raw_entries: Any) -> List[Dict[str, 
     required = ('id', 'regex') + METADATA_FIELDS
     for raw in entries:
         entry = _require_mapping(path, category, raw)
-        _require_keys(path, category, entry, required)
+        _require_keys(path, category, entry, required, optional=('severity',))
         pattern_id = _require_text(path, category, entry, 'id')
         regex = _require_text(path, category, entry, 'regex')
         _require_metadata(path, category, entry)
+        if 'severity' in entry and entry['severity'] not in ('low', 'medium', 'high'):
+            _fail(path, '%s[%s] severity 非法: %r' % (
+                category, pattern_id, entry['severity']))
         try:
             re.compile(regex)
         except re.error as exc:

@@ -66,6 +66,10 @@ jobs:
     - name: Lint test assets (ratchet)
       run: python scripts/lint_tests.py --fail-on high --baseline meta/tests/lint_baseline.json --sqlite-patterns
 
+    # 债务归零门禁：SQLITE_ONLY_TESTS 已清零冻结（2027-01-02），重开需评审协议。
+    - name: Check SQLite-only test debt is zero
+      run: python scripts/pg_debt.py check --json
+
   test-asset-lint-changed:
     name: Test Asset Lint (changed, medium)
     runs-on: ubuntu-latest

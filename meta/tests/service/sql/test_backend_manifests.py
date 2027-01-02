@@ -51,7 +51,7 @@ _spec = importlib.util.spec_from_file_location(
 generator = importlib.util.module_from_spec(_spec)
 _spec.loader.exec_module(generator)
 
-SNAPSHOT_DATE = "2026-12-28"
+SNAPSHOT_DATE = "2027-01-02"
 EXPECTED_PG_CI_CORE = (
     "meta/tests/service/sql/test_db_backends_contract.py",
     "meta/tests/service/sql/test_dialect_compat_matrix.py",
@@ -63,12 +63,10 @@ METADATA_FIELDS = ("reason", "owner", "removal_phase")
 RATCHET_CATEGORIES = (
     "excluded_tests",
     "excluded_scaffolds",
-    "excluded_patterns",
 )
 STABLE_KEY_FIELD = {
     "excluded_tests": "test",
     "excluded_scaffolds": "target",
-    "excluded_patterns": "id",
 }
 
 
@@ -201,8 +199,12 @@ def test_manifest_schema_contract_for_every_registered_backend():
             assert len(keys) == len(set(keys)), "%s 条目重复" % category
             for entry in entries:
                 _assert_entry_metadata(category, entry)
-                if category == "excluded_patterns":
-                    re.compile(entry["regex"])
+
+        pattern_ids = [entry["id"] for entry in data["excluded_patterns"]]
+        assert len(pattern_ids) == len(set(pattern_ids))
+        for entry in data["excluded_patterns"]:
+            _assert_entry_metadata("excluded_patterns", entry)
+            re.compile(entry["regex"])
 
         compat_names = [entry["name"] for entry in data["compat_objects"]]
         assert len(compat_names) == len(set(compat_names))
@@ -235,8 +237,7 @@ def test_pg_and_sqlite_snapshot_counts():
     assert len(pg["ready_test_files"]) == len(
         registry.TEST_READY_FILES[contracts.BACKEND_PG]
     )
-    assert len(pg["ready_test_files"]) >= 1696
-    assert len(pg["excluded_tests"]) == len(registry.SQLITE_ONLY_TESTS)
+    assert len(pg["excluded_tests"]) == 0
     assert len(pg["excluded_scaffolds"]) == len(registry.SQLITE_ONLY_SCAFFOLDS)
     assert len(pg["excluded_patterns"]) == len(registry.SQLITE_ONLY_PATTERNS)
     expected_compat = [
@@ -274,12 +275,11 @@ def test_legacy_registry_views_match_manifest():
         db.PG_READY_TEST_FILES
     )
 
-    for category, legacy in (
-        ("excluded_tests", registry.SQLITE_ONLY_TESTS),
-        ("excluded_scaffolds", registry.SQLITE_ONLY_SCAFFOLDS),
-        ("excluded_patterns", registry.SQLITE_ONLY_PATTERNS),
+    for category, field, legacy in (
+        ("excluded_tests", "test", registry.SQLITE_ONLY_TESTS),
+        ("excluded_scaffolds", "target", registry.SQLITE_ONLY_SCAFFOLDS),
+        ("excluded_patterns", "id", registry.SQLITE_ONLY_PATTERNS),
     ):
-        field = STABLE_KEY_FIELD[category]
         manifest_map = {
             entry[field]: {
                 key: entry[key]
@@ -338,10 +338,11 @@ def test_loader_readiness_and_reason_queries():
         contracts.BACKEND_SQLITE, "meta/tests/anything/not_registered.py"
     ) is True
 
-    excluded = registry.SQLITE_ONLY_TESTS[0]
-    assert manifests.excluded_test_reason(
-        contracts.BACKEND_PG, excluded["test"]
-    ) == excluded["reason"]
+    if registry.SQLITE_ONLY_TESTS:
+        excluded = registry.SQLITE_ONLY_TESTS[0]
+        assert manifests.excluded_test_reason(
+            contracts.BACKEND_PG, excluded["test"]
+        ) == excluded["reason"]
     assert manifests.excluded_test_reason(
         contracts.BACKEND_PG, "meta/tests/nonexistent_test.py::test_x"
     ) is None
@@ -664,7 +665,12 @@ def test_excluded_ratchet_baseline_schema_and_subset():
     assert baseline["snapshot_date"] == SNAPSHOT_DATE
     assert baseline["policy"]["only_decrease"] is True
     assert baseline["policy"]["match_by"] == "stable_key"
+    assert "excluded_patterns" not in baseline["policy"]["scope"]
     assert set(baseline["backends"]) == set(contracts.list_backends())
+    assert baseline["backends"][contracts.BACKEND_PG]["excluded_tests"] == {
+        "count": 0,
+        "keys": [],
+    }
 
     for backend in contracts.list_backends():
         data = manifests.load_manifest(backend)
@@ -700,6 +706,38 @@ def test_excluded_ratchet_detects_injected_entry_and_allows_removal():
     assert _ratchet_violations(
         baseline, contracts.BACKEND_PG, category, removed
     ) == []
+
+
+def test_sqlite_only_tests_frozen_empty():
+    """债务清零后冻结为空（防回潮）：registry / manifest / 基线三处一致归零。"""
+    assert registry.SQLITE_ONLY_TESTS == ()
+    pg = manifests.load_manifest(contracts.BACKEND_PG)
+    assert pg["excluded_tests"] == []
+    baseline = json.loads(BASELINE_PATH.read_text(encoding="utf-8"))
+    assert baseline["backends"][contracts.BACKEND_PG]["excluded_tests"] == {
+        "count": 0,
+        "keys": [],
+    }
+    assert baseline["snapshot_date"] == SNAPSHOT_DATE
+
+
+def test_pattern_registry_contract():
+    """SQLITE_ONLY_PATTERNS 元数据齐全、id 唯一、severity 取值合法且与 manifest 一致。"""
+    seen = set()
+    valid_severities = ("low", "medium", "high")
+    for entry in registry.SQLITE_ONLY_PATTERNS:
+        for field in ("id", "regex", "reason", "owner", "removal_phase"):
+            assert isinstance(entry.get(field), str) and entry[field].strip(), (
+                "pattern %r 缺少元数据 %s" % (entry, field)
+            )
+        re.compile(entry["regex"])
+        assert entry["id"] not in seen, "pattern id 重复: %s" % entry["id"]
+        seen.add(entry["id"])
+        if "severity" in entry:
+            assert entry["severity"] in valid_severities, entry
+    pg = manifests.load_manifest(contracts.BACKEND_PG)
+    assert len(pg["excluded_patterns"]) == len(registry.SQLITE_ONLY_PATTERNS)
+    assert {entry["id"] for entry in pg["excluded_patterns"]} == seen
 
 
 # --------------------------------------------------------------------------

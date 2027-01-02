@@ -1,0 +1,1471 @@
+{
+  "schema_version": 1,
+  "snapshot_date": "2027-01-02",
+  "policy": "only_decrease",
+  "note": "裸头 ALLOW_SQLITE_SYNTAX 文件存量命中计数：只保护基线内命中，新增命中即报 sqlite-only-pattern",
+  "files": {
+    "meta/tests/api/test_device_ingest_api.py": {
+      "autoincrement": 11,
+      "sqlite-strftime": 1
+    },
+    "meta/tests/api/test_pii_export_api.py": {
+      "autoincrement": 3
+    },
+    "meta/tests/api/test_pii_reveal_all.py": {
+      "autoincrement": 11
+    },
+    "meta/tests/api/test_public_verify_api.py": {
+      "autoincrement": 1
+    },
+    "meta/tests/api/test_rule_center_api.py": {
+      "get-data-source-sqlite": 1,
+      "sqlite3-driver": 1,
+      "sqlite3-import": 1
+    },
+    "meta/tests/api/test_rule_simulate_api.py": {
+      "get-data-source-sqlite": 1,
+      "pragma": 1,
+      "sqlite-master": 1,
+      "sqlite3-driver": 2,
+      "sqlite3-import": 1
+    },
+    "meta/tests/api/test_self_service_api.py": {
+      "pragma": 1,
+      "sqlite-adapter": 1,
+      "sqlite3-driver": 2,
+      "sqlite3-import": 1
+    },
+    "meta/tests/api/test_supplier_compare_api.py": {
+      "autoincrement": 2
+    },
+    "meta/tests/architecture/test_pii_metadata_guard.py": {
+      "autoincrement": 7
+    },
+    "meta/tests/architecture/test_tenant_config_layering_guards.py": {
+      "autoincrement": 7,
+      "memory-db-uri": 1,
+      "row-factory": 3,
+      "sqlite3-driver": 4,
+      "sqlite3-import": 1
+    },
+    "meta/tests/bo/test_hierarchy_bo.py": {
+      "autoincrement": 7,
+      "pragma": 1,
+      "sqlite3-driver": 2,
+      "sqlite3-import": 1
+    },
+    "meta/tests/core/test_fulfillment_source_profile.py": {
+      "autoincrement": 3,
+      "sqlite-master": 1
+    },
+    "meta/tests/core/test_schema_projection.py": {
+      "sqlite-master": 1,
+      "sqlite3-driver": 1,
+      "sqlite3-import": 1
+    },
+    "meta/tests/declaration/test_item_location_alignment.py": {
+      "sqlite3-driver": 2,
+      "sqlite3-import": 1
+    },
+    "meta/tests/declaration/test_org_relation_alignment.py": {
+      "pragma": 1,
+      "sqlite3-driver": 1,
+      "sqlite3-import": 1
+    },
+    "meta/tests/e2e/test_e2e_tree_to_list.py": {
+      "get-data-source-sqlite": 8,
+      "pragma": 1
+    },
+    "meta/tests/integration/test_migration_v295_fulfillment_closed.py": {
+      "autoincrement": 1,
+      "pragma": 2,
+      "sqlite-master": 1,
+      "sqlite3-driver": 2,
+      "sqlite3-import": 1
+    },
+    "meta/tests/integration/test_sales_quotation_flow.py": {
+      "get-data-source-sqlite": 1,
+      "pragma": 4
+    },
+    "meta/tests/integration/test_schema_migration_drift.py": {
+      "get-data-source-sqlite": 3
+    },
+    "meta/tests/migrations/test_asset_operation_kind_migration.py": {
+      "autoincrement": 3,
+      "sqlite-now": 4
+    },
+    "meta/tests/migrations/test_document_extraction_migration.py": {
+      "pragma": 2,
+      "sqlite3-exception": 1
+    },
+    "meta/tests/migrations/test_equipment_runtime_p1_migration.py": {
+      "autoincrement": 4,
+      "sqlite-master": 2
+    },
+    "meta/tests/migrations/test_grir_accrual_run_v413.py": {
+      "autoincrement": 4,
+      "sqlite-master": 3,
+      "sqlite3-exception": 1
+    },
+    "meta/tests/migrations/test_hcm_absence_accrual_jobs_migration.py": {
+      "insert-or-ignore": 1,
+      "pragma": 2
+    },
+    "meta/tests/migrations/test_hcm_absence_ledger_batch_migration.py": {
+      "autoincrement": 2,
+      "pragma": 1,
+      "sqlite-master": 1
+    },
+    "meta/tests/migrations/test_hcm_absence_tenure_and_rounding_migration.py": {
+      "autoincrement": 4,
+      "pragma": 1,
+      "sqlite-master": 1
+    },
+    "meta/tests/migrations/test_hcm_accrual_job_definitions_migration.py": {
+      "autoincrement": 2
+    },
+    "meta/tests/migrations/test_hcm_ledger_key_and_job_status_migration.py": {
+      "autoincrement": 3,
+      "pragma": 1,
+      "sqlite-master": 1
+    },
+    "meta/tests/migrations/test_migration_idempotency_matrix.py": {
+      "autoincrement": 3,
+      "pragma": 4,
+      "sqlite-master": 2
+    },
+    "meta/tests/migrations/test_rebate_accrual_calendar_migration.py": {
+      "autoincrement": 2,
+      "pragma": 1,
+      "sqlite-master": 2
+    },
+    "meta/tests/migrations/test_supplier_uninvoiced_ledger_menu.py": {
+      "autoincrement": 5
+    },
+    "meta/tests/migrations/test_supplier_uninvoiced_view.py": {
+      "sqlite-master": 2
+    },
+    "meta/tests/migrations/test_task_kind_profile_mobile_migration.py": {
+      "autoincrement": 2,
+      "pragma": 2,
+      "sqlite-now": 1
+    },
+    "meta/tests/migrations/test_v305_purchase_return_origin_delivery.py": {
+      "pragma": 2
+    },
+    "meta/tests/migrations/test_v351_collab_identity_alias.py": {
+      "sqlite-master": 2
+    },
+    "meta/tests/migrations/test_v352_seed_mdm_permissions.py": {
+      "autoincrement": 1
+    },
+    "meta/tests/migrations/test_v415_device_integration.py": {
+      "autoincrement": 9,
+      "sqlite-master": 2
+    },
+    "meta/tests/migrations/test_v493_service_progress_payment.py": {
+      "autoincrement": 3,
+      "pragma": 1,
+      "sqlite-master": 1
+    },
+    "meta/tests/migrations/test_v494_hcm_time_sync.py": {
+      "autoincrement": 2,
+      "pragma": 1,
+      "sqlite-master": 1,
+      "sqlite3-exception": 1,
+      "sqlite3-import": 1
+    },
+    "meta/tests/migrations/test_v495_fulfillment_source_fields.py": {
+      "autoincrement": 3,
+      "pragma": 1,
+      "sqlite-master": 2
+    },
+    "meta/tests/migrations/test_v497_hcm_attendance_punch_origin.py": {
+      "autoincrement": 2,
+      "pragma": 1,
+      "sqlite-master": 1,
+      "sqlite3-exception": 1,
+      "sqlite3-import": 1
+    },
+    "meta/tests/migrations/test_v498_hcm_attendance_request_enums.py": {
+      "autoincrement": 1
+    },
+    "meta/tests/migrations/test_v501_hcm_menu.py": {
+      "autoincrement": 4,
+      "sqlite-master": 1
+    },
+    "meta/tests/migrations/test_v502_hcm_menu_cleanup.py": {
+      "autoincrement": 3,
+      "sqlite-master": 1
+    },
+    "meta/tests/migrations/test_v503_auto_menu_duplicate.py": {
+      "autoincrement": 3,
+      "sqlite-master": 1
+    },
+    "meta/tests/migrations/test_v504_auto_menu_duplicate_p2.py": {
+      "autoincrement": 2
+    },
+    "meta/tests/migrations/test_v526_hcm_piece_rate_metadata_base.py": {
+      "autoincrement": 4
+    },
+    "meta/tests/migrations/test_v527_hcm_piece_ot_premium_item_code.py": {
+      "autoincrement": 3,
+      "sqlite-master": 1
+    },
+    "meta/tests/migrations/test_v528_hcm_piece_rate_rule.py": {
+      "autoincrement": 3,
+      "sqlite-master": 1
+    },
+    "meta/tests/migrations/test_v530_hcm_piece_rate_retro_of_id.py": {
+      "autoincrement": 2,
+      "pragma": 2
+    },
+    "meta/tests/migrations/test_v531_hcm_piece_rate_warning.py": {
+      "autoincrement": 3,
+      "pragma": 2
+    },
+    "meta/tests/migrations/test_v533_hcm_absence_reason_dictionary.py": {
+      "autoincrement": 3,
+      "pragma": 2,
+      "sqlite-master": 1
+    },
+    "meta/tests/migrations/test_v534_hcm_social_insurance_city.py": {
+      "autoincrement": 1,
+      "pragma": 2,
+      "sqlite-master": 2,
+      "sqlite3-exception": 1,
+      "sqlite3-import": 1
+    },
+    "meta/tests/migrations/test_v536_hcm_employee_payroll_profile.py": {
+      "autoincrement": 2,
+      "pragma": 2,
+      "sqlite-master": 2
+    },
+    "meta/tests/migrations/test_v537_hcm_payroll_item.py": {
+      "pragma": 2,
+      "sqlite-master": 2
+    },
+    "meta/tests/migrations/test_v538_hcm_payroll_period.py": {
+      "autoincrement": 2,
+      "pragma": 2,
+      "sqlite-master": 2,
+      "sqlite3-exception": 1,
+      "sqlite3-import": 1
+    },
+    "meta/tests/migrations/test_v539_hcm_payroll_export_profile.py": {
+      "autoincrement": 2,
+      "pragma": 2,
+      "sqlite-master": 2
+    },
+    "meta/tests/migrations/test_v540_hcm_payroll_input_line_snapshot.py": {
+      "autoincrement": 1,
+      "pragma": 1
+    },
+    "meta/tests/migrations/test_v542_hcm_piece_retro_item_code.py": {
+      "autoincrement": 3,
+      "sqlite-master": 1
+    },
+    "meta/tests/migrations/test_v545_hcm_benefits_p0.py": {
+      "autoincrement": 4,
+      "sqlite-master": 2
+    },
+    "meta/tests/migrations/test_v546_benefit_menu.py": {
+      "autoincrement": 3
+    },
+    "meta/tests/migrations/test_v547_benefit_action_permissions.py": {
+      "autoincrement": 2
+    },
+    "meta/tests/migrations/test_v548_hcm_payroll_result.py": {
+      "autoincrement": 2,
+      "pragma": 2,
+      "sqlite-master": 2,
+      "sqlite3-exception": 3,
+      "sqlite3-import": 1
+    },
+    "meta/tests/migrations/test_v558_hcm_recruiting.py": {
+      "autoincrement": 5,
+      "pragma": 1
+    },
+    "meta/tests/migrations/test_v560_store_foundation.py": {
+      "autoincrement": 3
+    },
+    "meta/tests/migrations/test_v562_hcm_recruiting_jobs.py": {
+      "autoincrement": 2
+    },
+    "meta/tests/migrations/test_v563_hcm_recruiting_types.py": {
+      "autoincrement": 3,
+      "sqlite-master": 1
+    },
+    "meta/tests/migrations/test_v565_store_inventory_works.py": {
+      "autoincrement": 5,
+      "pragma": 2,
+      "sqlite-master": 1
+    },
+    "meta/tests/migrations/test_v566_pricing_promotion.py": {
+      "autoincrement": 6,
+      "pragma": 2,
+      "sqlite-master": 2
+    },
+    "meta/tests/migrations/test_v567_retail_promotion_approval.py": {
+      "autoincrement": 2,
+      "sqlite-master": 1
+    },
+    "meta/tests/migrations/test_v568_retail_transactions.py": {
+      "autoincrement": 3,
+      "pragma": 2,
+      "sqlite-master": 3
+    },
+    "meta/tests/migrations/test_v569_hr_helpdesk_metadata.py": {
+      "autoincrement": 8,
+      "sqlite3-exception": 1,
+      "sqlite3-import": 1
+    },
+    "meta/tests/migrations/test_v570_store_day_close.py": {
+      "autoincrement": 7,
+      "pragma": 2,
+      "sqlite-master": 4
+    },
+    "meta/tests/migrations/test_v571_hr_helpdesk_jobs.py": {
+      "autoincrement": 2
+    },
+    "meta/tests/migrations/test_v575_retail_returns.py": {
+      "autoincrement": 12,
+      "sqlite3-exception": 2,
+      "sqlite3-import": 1
+    },
+    "meta/tests/migrations/test_v576_retail_return_inventory_align.py": {
+      "autoincrement": 9,
+      "sqlite3-exception": 1,
+      "sqlite3-import": 1
+    },
+    "meta/tests/migrations/test_v598_retail_offline.py": {
+      "autoincrement": 5,
+      "pragma": 2
+    },
+    "meta/tests/migrations/test_v599_hcm_skills_metadata.py": {
+      "autoincrement": 9,
+      "pragma": 2
+    },
+    "meta/tests/migrations/test_v603_finance_expense_control.py": {
+      "autoincrement": 9
+    },
+    "meta/tests/migrations/test_v604_finance_expense_p1.py": {
+      "autoincrement": 7,
+      "pragma": 2
+    },
+    "meta/tests/migrations/test_v622_hcm_labor_master_data_p0.py": {
+      "autoincrement": 21,
+      "pragma": 2
+    },
+    "meta/tests/migrations/test_v623_hcm_labor_master_data_p1.py": {
+      "autoincrement": 11,
+      "pragma": 2
+    },
+    "meta/tests/migrations/test_v625_scm_sales_master_data_p1.py": {
+      "autoincrement": 10,
+      "pragma": 2
+    },
+    "meta/tests/migrations/test_v628_attribute_dictionary_stable_refs.py": {
+      "autoincrement": 4
+    },
+    "meta/tests/migrations/test_v629_seed_deployments.py": {
+      "pragma": 3,
+      "sqlite3-exception": 1
+    },
+    "meta/tests/migrations/test_v630_extension_package_installations.py": {
+      "pragma": 3,
+      "sqlite3-exception": 1
+    },
+    "meta/tests/migrations/test_v631_feature_flag_overrides.py": {
+      "pragma": 3,
+      "sqlite3-exception": 1
+    },
+    "meta/tests/migrations/test_v633__change_control_tables.py": {
+      "autoincrement": 1,
+      "pragma": 5,
+      "sqlite3-exception": 1
+    },
+    "meta/tests/migrations/test_v634__approval_policy_tables.py": {
+      "pragma": 3,
+      "sqlite3-exception": 1
+    },
+    "meta/tests/migrations/test_v637__fleet_rollout_tables.py": {
+      "pragma": 2,
+      "sqlite3-exception": 1
+    },
+    "meta/tests/migrations/test_v640__feature_flag_targeting_rules.py": {
+      "pragma": 2,
+      "sqlite3-exception": 1
+    },
+    "meta/tests/migrations/test_v666__package_registry_tables.py": {
+      "autoincrement": 1,
+      "pragma": 2,
+      "sqlite3-exception": 1
+    },
+    "meta/tests/migrations/test_v667__agent_governance_tables.py": {
+      "pragma": 2,
+      "sqlite3-exception": 1
+    },
+    "meta/tests/migrations/test_v693_task_kind_cleanup.py": {
+      "autoincrement": 2
+    },
+    "meta/tests/migrations/test_v695_journey_template_and_alert_backfill.py": {
+      "autoincrement": 2
+    },
+    "meta/tests/migrations/test_v696_task_kind_channel_alert_retire.py": {
+      "autoincrement": 2
+    },
+    "meta/tests/migrations/test_v708_supplier_category_and_asl.py": {
+      "pragma": 2
+    },
+    "meta/tests/migrations/test_v709_party_relation_temporary_validity.py": {
+      "pragma": 2
+    },
+    "meta/tests/migrations/test_v713_add_item_structure_line_effectivity.py": {
+      "autoincrement": 1,
+      "pragma": 3
+    },
+    "meta/tests/migrations/test_vendor_account_match_mode_column.py": {
+      "autoincrement": 1,
+      "pragma": 2
+    },
+    "meta/tests/migrations/test_vendor_invoice_exception_disposition_migration.py": {
+      "autoincrement": 2,
+      "pragma": 2,
+      "sqlite3-exception": 1
+    },
+    "meta/tests/migrations/test_vendor_site_migrations.py": {
+      "autoincrement": 5
+    },
+    "meta/tests/migrations/test_wms_count_mobile_migration.py": {
+      "autoincrement": 1,
+      "sqlite-now": 2
+    },
+    "meta/tests/migrations/test_wms_service_acceptance_mobile_migration.py": {
+      "autoincrement": 1,
+      "sqlite-now": 2
+    },
+    "meta/tests/migrations/test_wms_service_visit_offline_migration.py": {
+      "autoincrement": 1,
+      "pragma": 1,
+      "sqlite-now": 2
+    },
+    "meta/tests/omni/test_cs_p1_bulk_export_knowledge.py": {
+      "autoincrement": 1
+    },
+    "meta/tests/omni/test_cs_workbench.py": {
+      "sqlite-master": 7,
+      "sqlite3-import": 1
+    },
+    "meta/tests/omni/test_member_expire_job.py": {
+      "autoincrement": 4,
+      "pragma": 1,
+      "sqlite3-import": 1
+    },
+    "meta/tests/omni/test_member_growth_wiring.py": {
+      "autoincrement": 5,
+      "sqlite-strftime": 1
+    },
+    "meta/tests/omni/test_omni_after_sale_p0.py": {
+      "autoincrement": 11,
+      "insert-or-ignore": 1,
+      "insert-or-replace": 2,
+      "memory-db-uri": 2,
+      "pragma": 2,
+      "sqlite3-driver": 2,
+      "sqlite3-exception": 2,
+      "sqlite3-import": 1
+    },
+    "meta/tests/omni/test_omni_member_metadata_contract.py": {
+      "pragma": 2,
+      "sqlite3-exception": 5,
+      "sqlite3-import": 1
+    },
+    "meta/tests/omni/test_omni_task_kind_extension.py": {
+      "autoincrement": 3,
+      "sqlite-master": 2
+    },
+    "meta/tests/performance/test_concurrent_load.py": {
+      "get-data-source-sqlite": 8
+    },
+    "meta/tests/performance/test_index_effectiveness.py": {
+      "get-data-source-sqlite": 2
+    },
+    "meta/tests/post_v2_1/audit_help/test_audit_translation.py": {
+      "autoincrement": 1,
+      "row-factory": 1,
+      "sqlite3-driver": 1,
+      "sqlite3-import": 1
+    },
+    "meta/tests/post_v2_1/audit_help/test_audit_tx_trace_v2_1.py": {
+      "autoincrement": 1,
+      "pragma": 2,
+      "row-factory": 1,
+      "sqlite3-driver": 1,
+      "sqlite3-import": 1
+    },
+    "meta/tests/service/2026/test_2026_08_28_backend_dual_track.py": {
+      "sqlite-master": 3,
+      "sqlite3-driver": 6,
+      "sqlite3-import": 1
+    },
+    "meta/tests/service/annotation/test_annotation_import.py": {
+      "autoincrement": 8,
+      "sqlite3-import": 1
+    },
+    "meta/tests/service/app/test_app_installer.py": {
+      "autoincrement": 1,
+      "sqlite-master": 1
+    },
+    "meta/tests/service/app/test_app_table_name_collision_probe.py": {
+      "get-data-source-sqlite": 1,
+      "pragma": 1,
+      "sqlite-master": 1,
+      "sqlite3-driver": 1,
+      "sqlite3-import": 1
+    },
+    "meta/tests/service/archive/test_archive_audit_logs.py": {
+      "memory-db-uri": 1,
+      "row-factory": 1,
+      "sqlite3-driver": 1,
+      "sqlite3-import": 1
+    },
+    "meta/tests/service/archive/test_archive_change_events.py": {
+      "autoincrement": 3,
+      "sqlite3-driver": 13,
+      "sqlite3-import": 1
+    },
+    "meta/tests/service/asset/test_asset_lifecycle_service.py": {
+      "autoincrement": 2,
+      "sqlite-strftime": 2,
+      "sqlite3-import": 1
+    },
+    "meta/tests/service/attachment/test_attachment.py": {
+      "autoincrement": 2,
+      "sqlite-master": 2
+    },
+    "meta/tests/service/attachment/test_attachment_tenant_scope.py": {
+      "autoincrement": 2
+    },
+    "meta/tests/service/attribute/test_attribute_promotion.py": {
+      "autoincrement": 5,
+      "lastrowid": 2
+    },
+    "meta/tests/service/audit/test_audit_change_set.py": {
+      "autoincrement": 2,
+      "pragma": 2
+    },
+    "meta/tests/service/audit/test_audit_logger.py": {
+      "sqlite-now": 4
+    },
+    "meta/tests/service/audit/test_audit_parent_object_and_extract.py": {
+      "get-data-source-sqlite": 2,
+      "sqlite-strftime": 1
+    },
+    "meta/tests/service/audit/test_audit_retention.py": {
+      "insert-or-replace": 1,
+      "sqlite-adapter": 1,
+      "sqlite-master": 1,
+      "sqlite3-driver": 4,
+      "sqlite3-exception": 1,
+      "sqlite3-import": 1
+    },
+    "meta/tests/service/batches/test_batches.py": {
+      "sqlite-master": 2,
+      "sqlite3-exception": 3,
+      "sqlite3-import": 1
+    },
+    "meta/tests/service/change/test_change_request_service.py": {
+      "autoincrement": 4
+    },
+    "meta/tests/service/collab/test_collab_hold.py": {
+      "autoincrement": 4,
+      "pragma": 1,
+      "sqlite-master": 3
+    },
+    "meta/tests/service/confirmation/test_confirmation_token.py": {
+      "memory-db-uri": 1,
+      "row-factory": 1,
+      "sqlite3-driver": 1,
+      "sqlite3-import": 1
+    },
+    "meta/tests/service/connection/test_connection_pool.py": {
+      "autoincrement": 1,
+      "pragma": 6,
+      "sqlite-adapter": 1
+    },
+    "meta/tests/service/contract/test_contract_clause_rule_config.py": {
+      "autoincrement": 1,
+      "pragma": 1,
+      "sqlite-master": 2,
+      "sqlite3-exception": 1,
+      "sqlite3-import": 1
+    },
+    "meta/tests/service/data/test_data_scope_dimension_activation.py": {
+      "autoincrement": 1
+    },
+    "meta/tests/service/datasource/test_datasource_cache.py": {
+      "get-data-source-sqlite": 33
+    },
+    "meta/tests/service/db/test_db_integrity_check.py": {
+      "sqlite-master": 6,
+      "sqlite3-driver": 12,
+      "sqlite3-import": 1
+    },
+    "meta/tests/service/demand/test_demand_trace_graph.py": {
+      "autoincrement": 1,
+      "pragma": 2,
+      "sqlite-master": 3
+    },
+    "meta/tests/service/dimension/test_dimension_tree_endpoint.py": {
+      "autoincrement": 4,
+      "sqlite3-import": 1
+    },
+    "meta/tests/service/division/test_division_master.py": {
+      "autoincrement": 2
+    },
+    "meta/tests/service/doc_flow/test_doc_flow.py": {
+      "get-data-source-sqlite": 2,
+      "pragma": 2,
+      "sqlite-master": 2
+    },
+    "meta/tests/service/doc_flow/test_doc_flow_batch_cancel_all.py": {
+      "get-data-source-sqlite": 6,
+      "pragma": 5
+    },
+    "meta/tests/service/doc_flow/test_doc_flow_form_services.py": {
+      "autoincrement": 2
+    },
+    "meta/tests/service/doc_flow/test_doc_flow_identity_append.py": {
+      "autoincrement": 1,
+      "pragma": 6
+    },
+    "meta/tests/service/doc_flow/test_doc_flow_lookup_metadata.py": {
+      "pragma": 4
+    },
+    "meta/tests/service/doc_flow/test_doc_flow_reconcile.py": {
+      "get-data-source-sqlite": 4,
+      "pragma": 1
+    },
+    "meta/tests/service/doc_flow/test_doc_flow_reversal_all.py": {
+      "get-data-source-sqlite": 5,
+      "lastrowid": 1
+    },
+    "meta/tests/service/doc_flow/test_doc_flow_rule_s9_fields.py": {
+      "pragma": 2,
+      "sqlite3-import": 1
+    },
+    "meta/tests/service/doc_flow/test_doc_flow_rule_seed.py": {
+      "row-factory": 1,
+      "sqlite3-driver": 1,
+      "sqlite3-import": 1
+    },
+    "meta/tests/service/employee/test_employee_migration.py": {
+      "autoincrement": 6,
+      "sqlite-master": 2,
+      "sqlite3-exception": 1,
+      "sqlite3-import": 1
+    },
+    "meta/tests/service/employee/test_employee_self_service_service.py": {
+      "autoincrement": 20,
+      "lastrowid": 1,
+      "pragma": 4,
+      "sqlite3-driver": 2,
+      "sqlite3-import": 1
+    },
+    "meta/tests/service/enrichment/test_enrichment_and_search.py": {
+      "get-data-source-sqlite": 1,
+      "sqlite-strftime": 2
+    },
+    "meta/tests/service/expense/test_expense_ex02_approval_flow.py": {
+      "autoincrement": 3
+    },
+    "meta/tests/service/expense/test_platformization_p1.py": {
+      "autoincrement": 7
+    },
+    "meta/tests/service/extraction/test_extraction_core_all.py": {
+      "autoincrement": 2,
+      "sqlite3-import": 1
+    },
+    "meta/tests/service/extraction/test_extraction_draft.py": {
+      "autoincrement": 10,
+      "sqlite3-import": 1
+    },
+    "meta/tests/service/extraction/test_extraction_pipeline_all.py": {
+      "autoincrement": 10,
+      "sqlite3-import": 1
+    },
+    "meta/tests/service/f1/test_f1_party_view_facets.py": {
+      "autoincrement": 4,
+      "get-data-source-sqlite": 2,
+      "sqlite-master": 4,
+      "sqlite3-exception": 1,
+      "sqlite3-import": 1
+    },
+    "meta/tests/service/f4/test_f4_calendar.py": {
+      "pragma": 5,
+      "sqlite-master": 2
+    },
+    "meta/tests/service/foreign/test_foreign_key_resolution.py": {
+      "autoincrement": 6
+    },
+    "meta/tests/service/fulfillment/test_fulfillment_orchestration_metadata.py": {
+      "autoincrement": 1
+    },
+    "meta/tests/service/fulfillment/test_fulfillment_orchestration_wiring.py": {
+      "lastrowid": 3,
+      "pragma": 3,
+      "sqlite-strftime": 1,
+      "sqlite3-exception": 1,
+      "sqlite3-import": 1
+    },
+    "meta/tests/service/hcm/test_position_hierarchy.py": {
+      "autoincrement": 2,
+      "sqlite-master": 1
+    },
+    "meta/tests/service/health/test_health_apps_visibility_20260925.py": {
+      "pragma": 1,
+      "sqlite3-driver": 2,
+      "sqlite3-import": 1
+    },
+    "meta/tests/service/hu/test_hu_momp.py": {
+      "autoincrement": 3
+    },
+    "meta/tests/service/import/test_import_with_parent_resolution.py": {
+      "autoincrement": 6
+    },
+    "meta/tests/service/integration/test_integration_route_delivery.py": {
+      "autoincrement": 3
+    },
+    "meta/tests/service/interceptor/test_interceptor_phase2_hook.py": {
+      "autoincrement": 1,
+      "sqlite3-driver": 3,
+      "sqlite3-import": 1
+    },
+    "meta/tests/service/inventory/test_inventory_adjustment_schema.py": {
+      "autoincrement": 8
+    },
+    "meta/tests/service/inventory/test_inventory_aging.py": {
+      "pragma": 1,
+      "sqlite3-driver": 4,
+      "sqlite3-import": 1
+    },
+    "meta/tests/service/inventory/test_inventory_issue_service.py": {
+      "autoincrement": 6,
+      "sqlite3-import": 1
+    },
+    "meta/tests/service/inventory/test_inventory_segment_migration.py": {
+      "autoincrement": 6
+    },
+    "meta/tests/service/menu/test_menu_reachability.py": {
+      "row-factory": 1,
+      "sqlite3-driver": 1,
+      "sqlite3-exception": 1,
+      "sqlite3-import": 1
+    },
+    "meta/tests/service/menu/test_menu_seed_fields.py": {
+      "autoincrement": 2,
+      "memory-db-uri": 1,
+      "row-factory": 1,
+      "sqlite3-driver": 1,
+      "sqlite3-import": 1
+    },
+    "meta/tests/service/merge/test_merge_manual_intents.py": {
+      "autoincrement": 3,
+      "sqlite3-driver": 3,
+      "sqlite3-import": 1
+    },
+    "meta/tests/service/message/test_message_center_retry.py": {
+      "autoincrement": 2,
+      "pragma": 1
+    },
+    "meta/tests/service/migration/test_migration_framework_all.py": {
+      "pragma": 1,
+      "sqlite-master": 3
+    },
+    "meta/tests/service/migration/test_migration_providers.py": {
+      "autoincrement": 2
+    },
+    "meta/tests/service/migration/test_migration_v23x_all.py": {
+      "autoincrement": 1,
+      "insert-or-ignore": 1,
+      "pragma": 1,
+      "row-factory": 3,
+      "sqlite-master": 3,
+      "sqlite3-driver": 11,
+      "sqlite3-exception": 1,
+      "sqlite3-import": 6
+    },
+    "meta/tests/service/migration/test_migration_v243_v248_all.py": {
+      "autoincrement": 2,
+      "pragma": 2,
+      "sqlite3-driver": 27,
+      "sqlite3-exception": 1,
+      "sqlite3-import": 1
+    },
+    "meta/tests/service/migration/test_migration_v300s_all.py": {
+      "autoincrement": 8,
+      "pragma": 8,
+      "sqlite-master": 9,
+      "sqlite3-driver": 21,
+      "sqlite3-exception": 1,
+      "sqlite3-import": 1
+    },
+    "meta/tests/service/migration/test_migrations_contracts.py": {
+      "autoincrement": 2,
+      "get-data-source-sqlite": 1,
+      "insert-or-ignore": 1,
+      "pragma": 2,
+      "sqlite-master": 6,
+      "sqlite3-driver": 19,
+      "sqlite3-exception": 1,
+      "sqlite3-import": 1
+    },
+    "meta/tests/service/multi/test_multi_db_isolation.py": {
+      "get-data-source-sqlite": 20
+    },
+    "meta/tests/service/notification/test_notification_p2_guards.py": {
+      "autoincrement": 2,
+      "sqlite-master": 2
+    },
+    "meta/tests/service/notification/test_notification_rule_all.py": {
+      "autoincrement": 2,
+      "pragma": 1,
+      "sqlite-master": 2
+    },
+    "meta/tests/service/object/test_object_adaptation_role.py": {
+      "autoincrement": 6,
+      "lastrowid": 3
+    },
+    "meta/tests/service/ops/test_ops_server.py": {
+      "autoincrement": 1,
+      "sqlite-now": 3,
+      "sqlite3-driver": 1,
+      "sqlite3-import": 1
+    },
+    "meta/tests/service/org/test_org_domain_action_wiring.py": {
+      "autoincrement": 7
+    },
+    "meta/tests/service/org/test_org_domain_legal_entity.py": {
+      "autoincrement": 7,
+      "pragma": 2,
+      "sqlite-master": 1
+    },
+    "meta/tests/service/org/test_org_member_schema_migration.py": {
+      "pragma": 2,
+      "sqlite-master": 1,
+      "sqlite3-driver": 4,
+      "sqlite3-exception": 1,
+      "sqlite3-import": 1
+    },
+    "meta/tests/service/org/test_org_role_assignment.py": {
+      "autoincrement": 2,
+      "sqlite-master": 3
+    },
+    "meta/tests/service/org/test_org_service_all.py": {
+      "autoincrement": 9,
+      "insert-or-ignore": 2,
+      "insert-or-replace": 2,
+      "sqlite3-import": 1
+    },
+    "meta/tests/service/party/test_party_address_migration.py": {
+      "autoincrement": 1,
+      "sqlite-master": 2
+    },
+    "meta/tests/service/party/test_party_group_wiring.py": {
+      "autoincrement": 4,
+      "get-data-source-sqlite": 1,
+      "sqlite-master": 1
+    },
+    "meta/tests/service/party/test_party_status_wiring.py": {
+      "autoincrement": 1,
+      "get-data-source-sqlite": 1,
+      "pragma": 4,
+      "sqlite-master": 2
+    },
+    "meta/tests/service/per/test_per_app_migration_runner_probe.py": {
+      "autoincrement": 1,
+      "get-data-source-sqlite": 3,
+      "pragma": 2,
+      "sqlite-master": 1,
+      "sqlite3-driver": 3,
+      "sqlite3-import": 1
+    },
+    "meta/tests/service/permission/test_permission_cache_perf.py": {
+      "sqlite3-import": 1
+    },
+    "meta/tests/service/permission/test_permission_migration_p3.py": {
+      "autoincrement": 4,
+      "pragma": 1
+    },
+    "meta/tests/service/permission/test_permission_migration_p44.py": {
+      "sqlite3-driver": 4,
+      "sqlite3-import": 1
+    },
+    "meta/tests/service/permission/test_permission_unified_semantic.py": {
+      "autoincrement": 6
+    },
+    "meta/tests/service/pii/test_pii_backfill.py": {
+      "autoincrement": 2
+    },
+    "meta/tests/service/platform/test_platform_common_app_build.py": {
+      "pragma": 1,
+      "sqlite3-driver": 4,
+      "sqlite3-import": 1
+    },
+    "meta/tests/service/pricing/test_pricing_amount_wp3.py": {
+      "autoincrement": 2
+    },
+    "meta/tests/service/pricing/test_pricing_chain_contracts.py": {
+      "autoincrement": 5
+    },
+    "meta/tests/service/pricing/test_pricing_chain_seed.py": {
+      "pragma": 1,
+      "sqlite-adapter": 1,
+      "sqlite3-driver": 13,
+      "sqlite3-import": 1
+    },
+    "meta/tests/service/pricing/test_pricing_p2_schemas.py": {
+      "memory-db-uri": 2,
+      "pragma": 4,
+      "sqlite-master": 2,
+      "sqlite3-driver": 2,
+      "sqlite3-exception": 3,
+      "sqlite3-import": 1
+    },
+    "meta/tests/service/pricing/test_pricing_seed.py": {
+      "autoincrement": 15,
+      "sqlite3-driver": 10,
+      "sqlite3-import": 1
+    },
+    "meta/tests/service/print/test_print_template_all.py": {
+      "autoincrement": 1,
+      "pragma": 2
+    },
+    "meta/tests/service/product/test_product_version_user_role_export_import.py": {
+      "get-data-source-sqlite": 23,
+      "sqlite-master": 3
+    },
+    "meta/tests/service/production/test_production_version_schema.py": {
+      "autoincrement": 7,
+      "memory-db-uri": 3,
+      "pragma": 7,
+      "sqlite-master": 3,
+      "sqlite3-driver": 3,
+      "sqlite3-exception": 2,
+      "sqlite3-import": 1
+    },
+    "meta/tests/service/project/test_project_g15_guards.py": {
+      "autoincrement": 4,
+      "insert-or-ignore": 1,
+      "lastrowid": 1,
+      "sqlite3-import": 1
+    },
+    "meta/tests/service/project/test_project_labor_view.py": {
+      "autoincrement": 3,
+      "sqlite3-import": 1
+    },
+    "meta/tests/service/project/test_project_p1.py": {
+      "autoincrement": 2,
+      "get-data-source-sqlite": 1,
+      "pragma": 2,
+      "sqlite-master": 3,
+      "sqlite3-driver": 9,
+      "sqlite3-import": 1
+    },
+    "meta/tests/service/project/test_project_p15.py": {
+      "autoincrement": 5,
+      "lastrowid": 1,
+      "sqlite3-import": 1
+    },
+    "meta/tests/service/project/test_project_p2b1.py": {
+      "autoincrement": 1,
+      "pragma": 1,
+      "sqlite-master": 2
+    },
+    "meta/tests/service/project/test_project_structure_baseline.py": {
+      "autoincrement": 3,
+      "lastrowid": 2,
+      "pragma": 1,
+      "sqlite-master": 1,
+      "sqlite3-import": 1
+    },
+    "meta/tests/service/purchase/test_supplier_item_info.py": {
+      "autoincrement": 9,
+      "lastrowid": 1
+    },
+    "meta/tests/service/quality/test_equipment_calibration.py": {
+      "pragma": 3,
+      "sqlite3-import": 1
+    },
+    "meta/tests/service/quality/test_quality_master_enablement.py": {
+      "get-data-source-sqlite": 1,
+      "sqlite3-driver": 10,
+      "sqlite3-import": 1
+    },
+    "meta/tests/service/quality/test_sampling_plan_aql.py": {
+      "pragma": 3
+    },
+    "meta/tests/service/real/test_real_data_scenario.py": {
+      "get-data-source-sqlite": 1
+    },
+    "meta/tests/service/rebate/test_rebate_settlement_service.py": {
+      "autoincrement": 4
+    },
+    "meta/tests/service/request/test_request_data_source_binding.py": {
+      "get-data-source-sqlite": 1,
+      "pragma": 1
+    },
+    "meta/tests/service/resource/test_resource_availability_schema.py": {
+      "memory-db-uri": 2,
+      "pragma": 6,
+      "sqlite-master": 3,
+      "sqlite3-driver": 2,
+      "sqlite3-exception": 1,
+      "sqlite3-import": 1
+    },
+    "meta/tests/service/retail/test_retail_amount_wp5.py": {
+      "autoincrement": 2
+    },
+    "meta/tests/service/routing/test_routing_p4b.py": {
+      "autoincrement": 12,
+      "sqlite-master": 1,
+      "sqlite3-exception": 4,
+      "sqlite3-import": 1
+    },
+    "meta/tests/service/sales/test_sales_master_migration.py": {
+      "sqlite-master": 3
+    },
+    "meta/tests/service/sales/test_sales_order_exchange_rate_conversion.py": {
+      "pragma": 3
+    },
+    "meta/tests/service/sales/test_sales_order_header_snapshot.py": {
+      "get-data-source-sqlite": 3,
+      "pragma": 2,
+      "sqlite-master": 1,
+      "sqlite3-driver": 9,
+      "sqlite3-import": 1
+    },
+    "meta/tests/service/sales/test_sales_order_line_all.py": {
+      "pragma": 5,
+      "sqlite-master": 1
+    },
+    "meta/tests/service/sales/test_sales_quotation_controls_all.py": {
+      "autoincrement": 1,
+      "lastrowid": 1
+    },
+    "meta/tests/service/sales/test_sales_quotation_lifecycle_all.py": {
+      "pragma": 1,
+      "sqlite3-import": 1
+    },
+    "meta/tests/service/scheduled/test_scheduled_task_handlers.py": {
+      "get-data-source-sqlite": 6,
+      "pragma": 1,
+      "row-factory": 2,
+      "sqlite3-driver": 6,
+      "sqlite3-import": 1
+    },
+    "meta/tests/service/schema/test_schema_single_source.py": {
+      "autoincrement": 1,
+      "get-data-source-sqlite": 2,
+      "pragma": 3,
+      "sqlite-master": 4,
+      "sqlite3-driver": 13,
+      "sqlite3-exception": 4,
+      "sqlite3-import": 1
+    },
+    "meta/tests/service/security/test_security_member_exception.py": {
+      "autoincrement": 3
+    },
+    "meta/tests/service/seed/test_seed_approval.py": {
+      "autoincrement": 4
+    },
+    "meta/tests/service/seed/test_seed_audit.py": {
+      "autoincrement": 7
+    },
+    "meta/tests/service/seeds/test_quality_master_seed.py": {
+      "memory-db-uri": 1,
+      "row-factory": 1,
+      "sqlite3-driver": 1,
+      "sqlite3-import": 1
+    },
+    "meta/tests/service/self/test_self_service_seed.py": {
+      "autoincrement": 1
+    },
+    "meta/tests/service/serial/test_serial_number_all.py": {
+      "autoincrement": 8,
+      "pragma": 2,
+      "sqlite-master": 3,
+      "sqlite3-import": 1
+    },
+    "meta/tests/service/shipment/test_shipment_issue_doc_flow.py": {
+      "lastrowid": 1,
+      "sqlite-master": 2
+    },
+    "meta/tests/service/signature/test_signature_evidence.py": {
+      "autoincrement": 2
+    },
+    "meta/tests/service/signature/test_signature_model.py": {
+      "sqlite-master": 2
+    },
+    "meta/tests/service/signature/test_signature_target_writeback.py": {
+      "autoincrement": 2
+    },
+    "meta/tests/service/sourcing/test_sourcing_permission_retirement.py": {
+      "autoincrement": 4
+    },
+    "meta/tests/service/sql/test_backend_manifests.py": {
+      "autoincrement": 2
+    },
+    "meta/tests/service/sql/test_db_backends_contract.py": {
+      "sqlalchemy-sqlite-url": 2,
+      "sqlite-master": 1
+    },
+    "meta/tests/service/sql/test_dialect_compat_matrix.py": {
+      "autoincrement": 2,
+      "group-concat": 1,
+      "ifnull-func": 2,
+      "insert-or-ignore": 2,
+      "insert-or-replace": 1,
+      "lastrowid": 1,
+      "pragma": 1,
+      "sqlite-now": 1
+    },
+    "meta/tests/service/sql/test_pg_adapter_dialect.py": {
+      "autoincrement": 5,
+      "insert-or-replace": 2
+    },
+    "meta/tests/service/sql/test_test_db_support.py": {
+      "autoincrement": 3,
+      "get-data-source-sqlite": 1,
+      "memory-db-uri": 1,
+      "pragma": 1,
+      "sqlite-adapter": 1,
+      "sqlite-master": 2,
+      "sqlite-now": 1,
+      "sqlite3-driver": 1
+    },
+    "meta/tests/service/strategic/test_strategic_contract_migrations.py": {
+      "autoincrement": 16,
+      "pragma": 2,
+      "sqlite-master": 4
+    },
+    "meta/tests/service/structured/test_structured_logger_integration.py": {
+      "sqlite3-import": 1
+    },
+    "meta/tests/service/supplier/test_supplier_negotiation_all.py": {
+      "autoincrement": 7,
+      "pragma": 1,
+      "sqlite3-driver": 4,
+      "sqlite3-import": 1
+    },
+    "meta/tests/service/task/test_task_event_schema_all.py": {
+      "insert-or-ignore": 1,
+      "pragma": 3,
+      "sqlite3-exception": 2,
+      "sqlite3-import": 2
+    },
+    "meta/tests/service/task/test_task_ledger_migrate_all.py": {
+      "row-factory": 1,
+      "sqlite-master": 1,
+      "sqlite3-driver": 12,
+      "sqlite3-import": 1
+    },
+    "meta/tests/service/task/test_task_sla_hold_all.py": {
+      "get-data-source-sqlite": 5,
+      "pragma": 1
+    },
+    "meta/tests/service/tenant/test_tenant_blindspots.py": {
+      "sqlite-master": 2,
+      "sqlite-sequence": 1,
+      "sqlite3-driver": 1
+    },
+    "meta/tests/service/tenant/test_tenant_bo_isolation_matrix.py": {
+      "autoincrement": 3,
+      "sqlite3-exception": 3,
+      "sqlite3-import": 1
+    },
+    "meta/tests/service/tenant/test_tenant_core_all.py": {
+      "autoincrement": 7,
+      "pragma": 2,
+      "sqlite-master": 5,
+      "sqlite3-driver": 11,
+      "sqlite3-exception": 1,
+      "sqlite3-import": 1
+    },
+    "meta/tests/service/tenant/test_tenant_cross_tenant_boundary.py": {
+      "autoincrement": 2,
+      "sqlite-strftime": 3,
+      "sqlite3-driver": 2,
+      "sqlite3-import": 1
+    },
+    "meta/tests/service/tenant/test_tenant_isolation.py": {
+      "pragma": 1
+    },
+    "meta/tests/service/tenant/test_tenant_isolation_matrix.py": {
+      "autoincrement": 4,
+      "sqlite3-exception": 1
+    },
+    "meta/tests/service/tenant/test_tenant_paths_all.py": {
+      "autoincrement": 2,
+      "memory-db-uri": 2,
+      "pragma": 3,
+      "pragma-function": 1,
+      "sqlite-adapter": 3,
+      "sqlite-master": 2,
+      "sqlite-sequence": 1,
+      "sqlite3-driver": 4,
+      "sqlite3-import": 1
+    },
+    "meta/tests/service/territory/test_territory_account_assignment.py": {
+      "memory-db-uri": 4,
+      "pragma": 5,
+      "sqlite-master": 3,
+      "sqlite3-driver": 4,
+      "sqlite3-exception": 4,
+      "sqlite3-import": 1
+    },
+    "meta/tests/service/test_crm_p0_metadata.py": {
+      "pragma": 4,
+      "sqlite3-exception": 1,
+      "sqlite3-import": 1
+    },
+    "meta/tests/service/test_evaluation_services.py": {
+      "sqlite3-import": 1
+    },
+    "meta/tests/service/test_evaluation_wiring.py": {
+      "sqlite3-import": 1
+    },
+    "meta/tests/service/test_supplier_category_gate.py": {
+      "lastrowid": 4,
+      "sqlite-now": 1
+    },
+    "meta/tests/service/transaction/test_transaction_advanced.py": {
+      "autoincrement": 3,
+      "pragma": 2,
+      "sqlite-adapter": 3
+    },
+    "meta/tests/service/transaction/test_transaction_basic.py": {
+      "autoincrement": 1,
+      "pragma": 1,
+      "sqlite-adapter": 2
+    },
+    "meta/tests/service/transfer/test_transfer_order_schema.py": {
+      "autoincrement": 3,
+      "sqlite3-exception": 1,
+      "sqlite3-import": 1
+    },
+    "meta/tests/service/type/test_type_definition.py": {
+      "autoincrement": 4,
+      "get-data-source-sqlite": 1,
+      "pragma": 4,
+      "sqlite-master": 2,
+      "sqlite3-driver": 10,
+      "sqlite3-exception": 1,
+      "sqlite3-import": 1
+    },
+    "meta/tests/service/type/test_type_definition_tenant.py": {
+      "autoincrement": 2,
+      "pragma": 3,
+      "sqlite-master": 1,
+      "sqlite3-exception": 1,
+      "sqlite3-import": 1
+    },
+    "meta/tests/service/type/test_type_seed_fields.py": {
+      "autoincrement": 1
+    },
+    "meta/tests/service/user/test_user_create_must_change_password_regression.py": {
+      "pragma": 1,
+      "sqlite-strftime": 1,
+      "sqlite3-driver": 1,
+      "sqlite3-import": 1
+    },
+    "meta/tests/service/v007/test_v007_41_l0_write_in_tx.py": {
+      "pragma": 2,
+      "sqlite-master": 1,
+      "sqlite3-driver": 2,
+      "sqlite3-import": 1
+    },
+    "meta/tests/service/v007/test_v007_41_safe_connect.py": {
+      "pragma": 3,
+      "row-factory": 5,
+      "sqlite3-import": 1
+    },
+    "meta/tests/service/v007/test_v007_42_heartbeat.py": {
+      "sqlite3-driver": 1,
+      "sqlite3-import": 1
+    },
+    "meta/tests/service/v007/test_v007_50_audit_union_view.py": {
+      "memory-db-uri": 1,
+      "sqlite-master": 2,
+      "sqlite3-driver": 1,
+      "sqlite3-import": 1
+    },
+    "meta/tests/service/v103/test_v103_calendar_momp.py": {
+      "autoincrement": 4
+    },
+    "meta/tests/service/wave1/test_wave1_master_data_schema.py": {
+      "memory-db-uri": 2,
+      "pragma": 5,
+      "sqlite-master": 2,
+      "sqlite3-driver": 2,
+      "sqlite3-exception": 9,
+      "sqlite3-import": 1
+    },
+    "meta/tests/service/work/test_mes_execution_followup.py": {
+      "memory-db-uri": 1,
+      "sqlite3-driver": 1,
+      "sqlite3-import": 1
+    },
+    "meta/tests/service/work/test_work_definition_sequence_graph.py": {
+      "autoincrement": 17,
+      "lastrowid": 2,
+      "pragma": 3,
+      "sqlite-master": 4
+    },
+    "meta/tests/service/work/test_work_definition_sequence_schema.py": {
+      "lastrowid": 2,
+      "memory-db-uri": 2,
+      "pragma": 6,
+      "sqlite-master": 2,
+      "sqlite3-driver": 2,
+      "sqlite3-exception": 2,
+      "sqlite3-import": 1
+    },
+    "meta/tests/service/work_order/test_work_order_operation_trace.py": {
+      "pragma": 1,
+      "sqlite-master": 2
+    },
+    "meta/tests/services/test_reversal_unique_indexes.py": {
+      "memory-db-uri": 1,
+      "pragma": 6,
+      "sqlite3-driver": 1,
+      "sqlite3-exception": 2,
+      "sqlite3-import": 1
+    },
+    "meta/tests/services/test_transport_fulfillment_alignment.py": {
+      "autoincrement": 2,
+      "memory-db-uri": 1,
+      "pragma": 1,
+      "sqlite3-driver": 1,
+      "sqlite3-import": 1
+    },
+    "meta/tests/test_db_support.py": {
+      "autoincrement": 2,
+      "get-data-source-sqlite": 2,
+      "insert-or-ignore": 1,
+      "pragma": 2,
+      "pragma-function": 3,
+      "row-factory": 3,
+      "sqlite-master": 6,
+      "sqlite-now": 2,
+      "sqlite-strftime": 1,
+      "sqlite3-driver": 3,
+      "sqlite3-exception": 5,
+      "sqlite3-import": 2
+    },
+    "meta/tests/test_employee_schema.py": {
+      "memory-db-uri": 2,
+      "pragma": 6,
+      "sqlite-master": 2,
+      "sqlite3-driver": 2,
+      "sqlite3-exception": 5,
+      "sqlite3-import": 1
+    },
+    "meta/tests/test_masterdata_wms_followup.py": {
+      "memory-db-uri": 1,
+      "pragma": 1,
+      "sqlite-master": 1,
+      "sqlite3-driver": 1,
+      "sqlite3-import": 1
+    },
+    "meta/tests/test_mes_masterdata_followup.py": {
+      "pragma": 6
+    },
+    "meta/tests/test_tm_masterdata_followup.py": {
+      "memory-db-uri": 1,
+      "pragma": 5,
+      "sqlite-master": 3,
+      "sqlite3-driver": 3,
+      "sqlite3-import": 1
+    },
+    "meta/tests/tools/test_gate_readiness.py": {
+      "memory-db-uri": 1,
+      "row-factory": 1,
+      "sqlite3-driver": 1,
+      "sqlite3-import": 1
+    },
+    "meta/tests/tools/test_governance_core.py": {
+      "sqlite3-driver": 1,
+      "sqlite3-import": 1
+    },
+    "meta/tests/tools/test_governance_ops_inspect.py": {
+      "memory-db-uri": 1,
+      "row-factory": 1,
+      "sqlite3-driver": 1,
+      "sqlite3-import": 1
+    },
+    "meta/tests/tools/test_masterdata_lint.py": {
+      "sqlite3-driver": 5,
+      "sqlite3-import": 5
+    },
+    "meta/tests/tools/test_masterdata_meta_gate.py": {
+      "insert-or-ignore": 3,
+      "sqlite-strftime": 1,
+      "sqlite3-driver": 3,
+      "sqlite3-import": 2
+    },
+    "meta/tests/tools/test_quality_gate_seed.py": {
+      "memory-db-uri": 1,
+      "row-factory": 1,
+      "sqlite3-driver": 1,
+      "sqlite3-import": 1
+    },
+    "meta/tests/tools/test_transaction_health.py": {
+      "pragma": 1,
+      "sqlite3-driver": 1,
+      "sqlite3-import": 1
+    },
+    "meta/tests/tools/test_transaction_health_collectors.py": {
+      "pragma": 1,
+      "sqlite3-driver": 1,
+      "sqlite3-import": 1
+    },
+    "meta/tests/tools/test_transaction_ops_check.py": {
+      "pragma": 1,
+      "sqlite3-driver": 1,
+      "sqlite3-import": 1
+    },
+    "meta/tests/tools/test_transaction_review_report.py": {
+      "pragma": 1,
+      "sqlite3-driver": 1,
+      "sqlite3-import": 1
+    },
+    "meta/tests/tools/test_trigger_gates.py": {
+      "memory-db-uri": 1,
+      "row-factory": 1,
+      "sqlite3-driver": 1,
+      "sqlite3-import": 1
+    },
+    "meta/tests/unit/test_association_engine.py": {
+      "insert-or-ignore": 2,
+      "lastrowid": 2,
+      "sqlite-now": 1
+    },
+    "meta/tests/unit/test_engineering_change.py": {
+      "autoincrement": 7,
+      "lastrowid": 1,
+      "pragma": 1,
+      "sqlite-master": 2,
+      "sqlite3-driver": 7,
+      "sqlite3-import": 1
+    },
+    "meta/tests/unit/test_pii_access_audit_migration.py": {
+      "sqlite3-exception": 3,
+      "sqlite3-import": 1
+    },
+    "meta/tests/unit/test_seed_generator.py": {
+      "autoincrement": 4
+    }
+  }
+}

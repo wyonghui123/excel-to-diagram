@@ -37,7 +37,7 @@ from meta.core import backend_profiles as profiles  # noqa: E402
 from meta.core import backend_test_registry as registry  # noqa: E402
 
 SCHEMA_VERSION = 1
-SOURCE_SNAPSHOT_DATE = '2026-12-28'
+SOURCE_SNAPSHOT_DATE = '2027-01-02'
 MANIFEST_DIR_REL = Path('meta') / 'core' / 'backend_manifests'
 
 SCOPE_ALLOWLIST = 'allowlist'
@@ -198,6 +198,13 @@ def _normalize_excluded_patterns(raw_entries: Iterable[Any]) -> List[Dict[str, s
         regex = _require_text(category, raw, 'regex')
         entry = {'id': pattern_id, 'regex': regex}
         entry.update(_validate_metadata(category, raw))
+        severity = raw.get('severity')
+        if severity is not None:
+            if severity not in ('low', 'medium', 'high'):
+                raise ManifestGenerationError(
+                    '%s[%s] severity 非法: %r' % (category, pattern_id, severity)
+                )
+            entry['severity'] = severity
         if pattern_id in seen:
             raise ManifestGenerationError(
                 '%s 条目重复: %s' % (category, pattern_id)

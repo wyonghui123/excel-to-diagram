@@ -2,7 +2,7 @@
   "schema_version": 1,
   "backend": "sqlite",
   "scope_mode": "all",
-  "source_snapshot_date": "2026-12-28",
+  "source_snapshot_date": "2027-01-02",
   "ready_test_files": [],
   "excluded_tests": [],
   "excluded_scaffolds": [],

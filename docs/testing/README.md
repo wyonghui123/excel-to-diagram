@@ -87,7 +87,9 @@
    - 每个特性收尾先跑一次生成物同步：`python scripts/sync_all_generated.py`
      （`--dry-run` 可预演；失败即停、幂等可重跑；新增对象可加 `--migration-objects <id,...>`）。
    - 相关测试：`TEST_PHASE_TIMING=1 python d:/filework/test.py --file <rel>`（Shell timeout ≥600s）；
-     新增测试文件必须登记 `meta/core/db_backends.py`（`PG_READY_TEST_FILES` 或 `SQLITE_ONLY_TESTS`）。
+     新增测试文件必须登记 `meta/core/backend_test_registry.py::TEST_READY_FILES['pg']` →
+     `python scripts/gen_backend_manifests.py --write` → `--check`；`SQLITE_ONLY_TESTS` 已冻结为空
+     （清零，2027-01-02），不得新增；写完用 `python scripts/check_test_neutral.py --file <X>` 双跑。
    - 测试/同步通过后用 `git commit --no-verify` 做一次特性提交；合并前统一跑一次全量门禁：
      `python -m pre_commit run --all-files`（本机若无 `pre-commit` 命令，用 `python -m pre_commit`）+ CI。
 2. 任何新增/修改 `meta/schemas/*.yaml` 的提交：先 `python scripts/sync_all_generated.py`，

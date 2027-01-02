@@ -15,12 +15,23 @@ globs: "meta/tests/**/*,tests/**/*"
 3. **造数三问**（0.5 分钟）：①`python -m meta.tests.factories --list` 查注册表，有工厂就用 `Factory.build()/create()`，别手拼 HTTP payload；②需要直接读写库 → 用 `db` fixture（真实 schema + 每用例独立拷贝，`db.conn` 直查、`db.ds` 惰性 DataSource），别自写 `_make_db()` 玩具 schema；③`ds/conn/api_client/admin_headers` 先看 `meta/tests/shared/fixtures.py`，别在本文件重定义。
 4. **复制骨架**：正例 `meta/tests/_templates/test_file_template.py.tpl`；反例 `meta/tests/_templates/examples/`（每个反例头注对应 lint code）。
 5. **正向 + 失败路径**：至少 1 条字段级断言（用 `assert_created_roundtrip`）+ 1 条 4xx / `pytest.raises`。只断 `status_code == 200` 会被 `status-only-assert` 拦。
-6. **跑增量门禁**：`python scripts/lint_tests.py --changed --baseline meta/tests/lint_baseline.json --fail-on medium --sqlite-patterns`（pre-commit 同样会跑）。两条新增规则：`unregistered-new-test`（high）——新增 `test_*.py` 必须登记进 `meta/core/db_backends.py` 的 `PG_READY_TEST_FILES`（默认，双后端可跑）或 `SQLITE_ONLY_TESTS`（确需 SQLite 直连/`PRAGMA`/`sqlite3.connect` 等写法，附 `reason` + `removal_phase`），否则提交被拦；`sqlite-only-pattern`（medium）——文件内出现 SQLite 专有写法时，必须在该文件头加 `ALLOW_SQLITE_SYNTAX` + 理由（或改为 `db` fixture / `make_ds` 双后端写法）。
+6. **跑增量门禁**：`python scripts/lint_tests.py --changed --baseline meta/tests/lint_baseline.json --fail-on medium --sqlite-patterns`（pre-commit 同样会跑）。两条新增规则：`unregistered-new-test`（high）——新增 `test_*.py` 默认登记进 `meta/core/backend_test_registry.py` 的 `TEST_READY_FILES['pg']`，并运行 `python scripts/gen_backend_manifests.py --write`；`SQLITE_ONLY_TESTS` 已清零冻结（2027-01-02），重开需评审协议（`spec-test-db-neutrality-and-agent-guardrails-2027-01-02` §4.1 A4）；`sqlite-only-pattern`（medium）——文件内出现 SQLite 专有写法时，改为 `db` fixture / `make_ds` 双后端写法，或加结构化豁免头 `# ALLOW_SQLITE_SYNTAX: reason=…; owner=…; expires=YYYY-MM-DD; ref=…`（裸头只保护基线内存量命中，新增命中一律拦）。
 7. **跑单文件**：`python d:\filework\test.py --file meta/tests/<layer>/test_<行为>.py`。
 
 三条最常见的坏味道：`skip-without-reason`（skip 无 reason）、`assert-return-only`（return 当断言）、`status-only-assert`（只断 2xx）。
 造数坏味道（提示级不阻断）：`local-db-builder`（自建库）、`duplicate-fixture-def`（本地重定义通用 fixture）、`fixed-literal-code`（写死 code）、`raw-insert-in-test`（放行后仍手写 DML）。
 `--strict` 另有 `no-error-path` / `no-assert` / `missing-marker` 提示，不阻断。
+
+## 0.1 新增/改动测试 4 步工作流（固定姿势）
+
+| 步 | 动作 | 命令 / 约束 |
+|---|---|---|
+| 1 写 | 中性写法：`db` fixture / `make_ds` / `new_compat_conn`；断言用中性异常与标准 SQL（`COALESCE` / `ON CONFLICT` / 参数化日期计算）；不 `import sqlite3`、不用 `:memory:`、不写 `PRAGMA` / `sqlite_master` / `AUTOINCREMENT` / `datetime('now')` / `IFNULL(`（清单见 `SQLITE_ONLY_PATTERNS`） | 模板 `meta/tests/_templates/test_file_template.py.tpl` |
+| 2 查 | lint（带 `--sqlite-patterns`） | `python scripts/lint_tests.py --files <path> --sqlite-patterns --fail-on medium`（或 `--changed --baseline meta/tests/lint_baseline.json --fail-on medium --sqlite-patterns`） |
+| 3 双跑 | 有 PG DSN 时 `python scripts/check_test_neutral.py --file <path>`（sqlite+pg）；无 PG 时至少 `--db sqlite` 并在交付说明注明「PG 未验证」，不得宣称双后端通过；缺 `PG_TEST_DSN` 返回 exit 2 | `PG_TEST_DSN=<dsn> python scripts/check_test_neutral.py --file <path>` |
+| 4 登记 | 新文件登记 `TEST_READY_FILES['pg']` → 重生成 manifest → `--check` | `python scripts/gen_backend_manifests.py --write` → `--check` |
+
+改动存量带裸头豁免的文件：若新增命中超过基线，二选一 —— 改中性写法，或在文件头改/补**结构化豁免头**（`expires` 必填，到期前回收）。禁止新增裸头。
 
 ## 1. 核心原则
 
@@ -98,7 +109,7 @@ def clean_client(shared_app):
 API 测试覆盖不了格式、样式、数据验证、注释 —— **Excel 文件本身就是用户界面**，必须 openpyxl 回读。
 
 - **三层**：Layer 1 单元（`_classify_field`/`_is_field_editable`，快）→ Layer 2 文件级（Service 出 WB + openpyxl 回读，核心）→ Layer 3 API Round-trip（Export → Download → Modify → Upload → Verify，少量）；数据值错误/导入未更新两层都可测，填充色（灰 vs 绿）、数据验证下拉、表头注释、列宽为 0/溢出、新增空行样式、工作表保护只有文件级可测。
-- **模式 A（推荐，纯内存）**：`TestExcelFileContent` + autouse `_setup_service`，`get_data_source('sqlite', database=get_test_db_path())` 构造 `ImportExportService(ds, ManageService(ds), QueryService(ds))`；`_make_child_sheet_wb` 调 `_write_child_sheet(wb, child_type, child_meta, data, sheets_info)`；断言 `start_color.rgb == "004472C4"`、`font.bold is True`。
+- **模式 A（推荐，中性夹具）**：`TestExcelFileContent` + autouse `_setup_service`，用 `db` fixture 的 `db.ds` 或 `from meta.tests.pg_test_support import make_ds; ds = make_ds(tmp_path, 'excel.db')` 构造 `ds`，再构造 `ImportExportService(ds, ManageService(ds), QueryService(ds))`；`_make_child_sheet_wb` 调 `_write_child_sheet(wb, child_type, child_meta, data, sheets_info)`；断言 `start_color.rgb == "004472C4"`、`font.bold is True`。❌ 反例：用 get_data_source 固定 sqlite 后端并传入测试库路径（绑定单一后端，PG 下不可运行；确需豁免时用结构化 `ALLOW_SQLITE_SYNTAX` 头并写明原因与到期日）。
 - **模式 B**：`_do_export(client, headers, object_type, scope='cascade')` → `POST /api/v1/export` → `['data']['file_path']` → `load_workbook(file_path)`。
 - **特性 API**：`wb.sheetnames`、`ws.cell(row, col).value`、`start_color.rgb`、`font.bold`/`font.color.rgb`、`alignment.horizontal`、`border.left.style`、`ws.data_validations.dataValidation`（中等）、`comment.text`、`column_dimensions[col].width`、`ws.protection.sheet`、`protection.locked`。
 - **fixture**：`tmp_path` 自动清理（`temp_excel_dir` = `tmp_path / "excel_test"` 建目录后 yield）；禁 `"C:/Users/test/test.xlsx"`、禁 `NamedTemporaryFile(delete=False)` 忘 `os.unlink`；每测试独立 `Workbook`，禁 module 级共享。

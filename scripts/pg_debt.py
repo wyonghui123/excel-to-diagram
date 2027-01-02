@@ -9,6 +9,8 @@
 
 用法:
   python scripts/pg_debt.py stats [--breakdown] [--json]
+  python scripts/pg_debt.py check [--json] [--max N]
+  python scripts/pg_debt.py metrics [--json] [--since REV]
   python scripts/pg_debt.py triage [--top N] [--max-hits N] [--min-hits N] [--migration]
   python scripts/pg_debt.py dedupe <file> [<file> ...] [--dry-run]
   python scripts/pg_debt.py manifest [--check-only]
@@ -19,14 +21,16 @@ from __future__ import annotations
 import argparse
 import ast
 import json
+import os
 import re
 import subprocess
 import sys
-from collections import defaultdict
+from collections import Counter, defaultdict
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
 
 SCRIPT_DIR = Path(__file__).resolve().parent
+REPO_ROOT = SCRIPT_DIR.parent
 PROJECT_ROOT = SCRIPT_DIR.parent
 REGISTRY_REL = Path('meta') / 'core' / 'backend_test_registry.py'
 
@@ -119,6 +123,150 @@ def cmd_stats(args: argparse.Namespace) -> int:
         for key in ('0 refs', '1 ref', '2-3 refs', '4-8 refs', '9+ refs'):
             print('  %-10s %4d files / %4d cases'
                   % (key, buckets[key], bucket_cases[key]))
+    return 0
+
+
+# --------------------------------------------------------------------------- #
+# check（防回潮门禁：total > max 即 exit 1）
+# --------------------------------------------------------------------------- #
+def cmd_check(args: argparse.Namespace) -> int:
+    try:
+        entries = load_entries()
+    except (SystemExit, OSError) as exc:
+        print('[DEBT] 读取真源失败: %s' % (exc,), file=sys.stderr)
+        return 2
+    grouped = _by_file(entries)
+    whole_files = sum(
+        1 for es in grouped.values()
+        if any('::' not in e['test'] for e in es))
+    total = len(entries)
+    max_allowed = args.max if args.max is not None else 0
+
+    if args.json:
+        payload = {
+            'total': total,
+            'files': len(grouped),
+            'whole_file_entries': whole_files,
+            'entries': entries,
+        }
+        print(json.dumps(payload, ensure_ascii=False, indent=2))
+    if total <= max_allowed:
+        if not args.json:
+            print('[DEBT] ok (total=%d)' % total)
+        return 0
+
+    if not args.json:
+        print('[DEBT] FAIL: SQLITE_ONLY_TESTS total=%d > max=%d'
+              % (total, max_allowed))
+    for entry in entries[:20]:
+        print('  - %s' % entry.get('test', '<missing test>'))
+    if total > 20:
+        print('  ... 其余 %d 条已省略' % (total - 20))
+    print('修复指引: 改中性夹具 / 补 ALLOW_SQLITE_SYNTAX 结构化头 / '
+          '重开债务走评审协议（spec-test-db-neutrality-and-agent-guardrails-2027-01-02 §4.1 A4）',
+          file=sys.stderr if args.json else sys.stdout)
+    return 1
+
+
+# --------------------------------------------------------------------------- #
+# metrics（P2-9：指标采集，只读）
+# --------------------------------------------------------------------------- #
+def _git_changed_test_files(since):
+    try:
+        out = subprocess.run(
+            ['git', 'diff', '--name-only', '--diff-filter=AMR',
+             '%s...HEAD' % since],
+            cwd=str(REPO_ROOT), capture_output=True, text=True, check=True).stdout
+    except (OSError, subprocess.CalledProcessError):
+        return []
+    return [
+        line.strip() for line in out.splitlines()
+        if line.strip().startswith('meta/tests/')
+        and line.strip().endswith('.py')
+        and os.path.basename(line.strip()).startswith('test_')
+    ]
+
+
+def cmd_metrics(args: argparse.Namespace) -> int:
+    try:
+        entries = load_entries()
+    except (SystemExit, OSError) as exc:
+        print('[METRICS] 读取真源失败: %s' % (exc,), file=sys.stderr)
+        return 2
+    sys.path.insert(0, str(REPO_ROOT / 'scripts'))
+    import lint_tests as _lint
+
+    tests_root = REPO_ROOT / 'meta' / 'tests'
+    files = _lint.collect_files(tests_root)
+    allow_header_files = 0
+    allow_structured_files = 0
+    allow_bare_files = 0
+    bare_with_hits = 0
+    hits = Counter()
+    for path in files:
+        try:
+            text = path.read_text(encoding='utf-8', errors='replace')
+        except OSError:
+            continue
+        is_bare = False
+        if 'ALLOW_SQLITE_SYNTAX' in text:
+            allow_header_files += 1
+            allow = _lint._parse_allow_header(text)
+            if allow['kind'] == 'structured':
+                allow_structured_files += 1
+            elif allow['kind'] == 'bare':
+                allow_bare_files += 1
+                is_bare = True
+        file_hits = _lint._sqlite_pattern_all_hits(text)
+        if is_bare and file_hits:
+            bare_with_hits += 1
+        for _lineno, pattern_id, _reason, _sev in file_hits:
+            hits[pattern_id] += 1
+
+    new_hits = {'rev': args.since, 'count': 0}
+    if args.since:
+        for rel in _git_changed_test_files(args.since):
+            try:
+                text = (REPO_ROOT / rel).read_text(encoding='utf-8', errors='replace')
+            except OSError:
+                continue
+            new_hits['count'] += len(_lint._sqlite_pattern_all_hits(text))
+
+    payload = {
+        'debt_total': len(entries),
+        'debt_files': len(_by_file(entries)),
+        'allow_header_files': allow_header_files,
+        'allow_structured_files': allow_structured_files,
+        'allow_bare_files': allow_bare_files,
+        'sqlite_pattern_hits': dict(sorted(hits.items())),
+        'new_hits_since': new_hits,
+        'changed_ready_ratio': None,
+    }
+
+    warnings = []
+    baseline_files = _lint.load_sqlite_allow_baseline()
+    if baseline_files and bare_with_hits > len(baseline_files):
+        warnings.append('allow_bare_files(有命中) 上升: %d > 基线 %d'
+                        % (bare_with_hits, len(baseline_files)))
+    if files and (allow_structured_files / len(files)) > 0.10:
+        warnings.append('allow_structured_files 占比 > 10%%: %d/%d'
+                        % (allow_structured_files, len(files)))
+    if args.since and new_hits['count'] > 0:
+        warnings.append('new_hits_since.count > 0: %d' % new_hits['count'])
+
+    if args.json:
+        print(json.dumps(payload, ensure_ascii=False, indent=2))
+    else:
+        for key in ('debt_total', 'debt_files', 'allow_header_files',
+                    'allow_structured_files', 'allow_bare_files'):
+            print('%s: %s' % (key, payload[key]))
+        print('sqlite_pattern_hits: %s' % json.dumps(
+            payload['sqlite_pattern_hits'], ensure_ascii=False))
+        print('new_hits_since: %s' % json.dumps(
+            payload['new_hits_since'], ensure_ascii=False))
+        print('changed_ready_ratio: %s' % payload['changed_ready_ratio'])
+    for warning in warnings:
+        print('[METRIC-WARN] %s' % warning, file=sys.stderr)
     return 0
 
 
@@ -271,6 +419,16 @@ def build_parser() -> argparse.ArgumentParser:
                          help='附带非迁移文件按 sqlite 引用数分桶')
     p_stats.add_argument('--json', action='store_true')
 
+    p_check = sub.add_parser('check', help='债务归零门禁（total > max 即 exit 1）')
+    p_check.add_argument('--json', action='store_true')
+    p_check.add_argument('--max', type=int, default=0,
+                         help='允许的最大条目数（默认 0）')
+
+    p_metrics = sub.add_parser('metrics', help='[P2-9] 指标采集（只读）')
+    p_metrics.add_argument('--json', action='store_true')
+    p_metrics.add_argument('--since', default=None, metavar='REV',
+                           help='统计 git diff REV...HEAD 改动测试文件的新增命中数')
+
     p_tri = sub.add_parser('triage', help='按文件列出剩余登记与建议分类')
     p_tri.add_argument('--top', type=int, default=0, help='只显示前 N 行（0=全部）')
     p_tri.add_argument('--max-hits', type=int, default=None)
@@ -294,6 +452,10 @@ def main(argv: Optional[List[str]] = None) -> int:
     args = build_parser().parse_args(argv)
     if args.cmd == 'stats':
         return cmd_stats(args)
+    if args.cmd == 'check':
+        return cmd_check(args)
+    if args.cmd == 'metrics':
+        return cmd_metrics(args)
     if args.cmd == 'triage':
         return cmd_triage(args)
     if args.cmd == 'dedupe':

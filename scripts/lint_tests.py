@@ -51,6 +51,12 @@
                           无权限、参数错都算过，用例只剩「服务没崩」；按用例拆成
                           单码或参数化；确需宽松时文件头加 ALLOW_WIDE_STATUS + 理由
 
+登记口径（[DB 中性化 P0]）：
+- unregistered-new-test  新增 test_*.py 默认登记 meta/core/backend_test_registry.py 的
+                          TEST_READY_FILES['pg']（双后端可跑）；SQLITE_ONLY_TESTS 已清零冻结
+                          （2027-01-02），重开须评审协议；登记后运行
+                          python scripts/gen_backend_manifests.py --write 生成 manifest
+
 `--strict` 追加（噪音较大，默认关闭）：
 - missing-marker      缺 pytestmark
 - no-assert           test_* 内既无 assert 也无断言 helper 调用
@@ -67,6 +73,9 @@
     python scripts/lint_tests.py --changed --baseline meta/tests/lint_baseline.json \
         --fail-on medium                            # 只判本次改动文件里的新增问题
                                                     # （pre-commit / PR 增量门禁用）
+    python scripts/lint_tests.py --files <path> --sqlite-patterns --fail-on medium
+                                                    # 单文件零容忍自检（不读 lint_baseline.json；
+                                                    # check_test_neutral.py / pre-commit 复用）
     python scripts/lint_tests.py --write-baseline meta/tests/lint_baseline.json
 
 退出码：0 正常；1 存在 >= --fail-on 级别的问题；2 参数/路径错误。
@@ -170,17 +179,42 @@ CHECKS = {
     "status-any": ("low", "期望状态码集合 >=4 且跨 2xx/4xx：成功与失败都算通过，用例失去判别力"),
     "sqlite-only-pattern": (
         "medium",
-        "SQLite 专有测试写法（sqlite3 直连/PRAGMA/sqlite_master/AUTOINCREMENT/datetime('now') 等）："
-        "非 SQLite 后端不可运行；确为方言翻译类测试时文件头加 ALLOW_SQLITE_SYNTAX + 理由",
+        "SQLite 专有测试写法（sqlite3 直连/PRAGMA/sqlite_master/AUTOINCREMENT/:memory:/"
+        "datetime('now')/IFNULL( 等，清单见 SQLITE_ONLY_PATTERNS）：非 SQLite 后端不可运行；"
+        "确为方言翻译类测试时文件头加结构化豁免头："
+        "# ALLOW_SQLITE_SYNTAX: reason=…; owner=…; expires=YYYY-MM-DD; ref=…"
+        "（裸头只保护 lint_sqlite_allow_baseline.json 冻结的存量命中）",
+    ),
+    "sqlite-allow-header-malformed": (
+        "medium",
+        "ALLOW_SQLITE_SYNTAX 结构化豁免头字段不全或格式非法："
+        "必须写全 reason/owner/expires/ref 且 expires 为合法 YYYY-MM-DD",
+    ),
+    "sqlite-allow-header-expired": (
+        "high",
+        "ALLOW_SQLITE_SYNTAX 结构化豁免头已过 expires 期限：必须改中性写法或重新评审并更新到期日",
+    ),
+    "sqlite-allow-header-orphan-ref": (
+        "medium",
+        "ALLOW_SQLITE_SYNTAX 结构化豁免头 ref 指向的文件/符号不存在：豁免失去追踪依据",
     ),
     "unregistered-new-test": (
         "high",
-        "新增测试文件未登记 PG 白名单：必须加入 meta/core/backend_test_registry.py 的 "
-        "TEST_READY_FILES（默认，双后端可跑）或 SQLITE_ONLY_TESTS（确需 SQLite 专有写法，"
-        "附 reason + removal_phase），再运行 scripts/gen_backend_manifests.py --write 生成 manifest，"
-        "避免新用例落在 --db pg 覆盖之外",
+        "新增测试文件未登记 PG 白名单：登记到 meta/core/backend_test_registry.py 的 "
+        "TEST_READY_FILES['pg']（默认，双后端可跑），并运行 "
+        "python scripts/gen_backend_manifests.py --write 生成 manifest；"
+        "SQLITE_ONLY_TESTS 已清零冻结（2027-01-02，新增需评审协议，见 spec §4.1 A4）；"
+        "写完用 python scripts/check_test_neutral.py --file <路径> 验证双后端",
     ),
 }
+
+
+ALLOW_HEADER_RE = re.compile(
+    r"^\s*#\s*ALLOW_SQLITE_SYNTAX\s*:\s*(?P<meta>.+?)\s*$", re.MULTILINE)
+ALLOW_FIELD_RE = re.compile(
+    r"(?P<k>reason|owner|expires|ref)\s*=\s*(?P<v>[^;]+?)\s*(?:;|$)")
+ALLOW_HEADER_MAX_LINE = 30
+SQLITE_ALLOW_BASELINE_DEFAULT = REPO_ROOT / "meta" / "tests" / "lint_sqlite_allow_baseline.json"
 
 
 def _manifest_excluded_patterns():
@@ -200,17 +234,234 @@ def _manifest_excluded_patterns():
     return patterns
 
 
-def _sqlite_only_pattern_hits(text):
-    """[P1-7] 按 manifest excluded_patterns 扫描文本；每个模式只回报首个命中行。"""
+def _sqlite_pattern_all_hits(text):
+    """按 manifest excluded_patterns 扫描文本，逐行回报全部命中。
+
+    返回 [(lineno, pattern_id, reason, severity)]；severity 取 pattern.severity，
+    缺省 medium（D-2：新增条目可先 low 观察）。
+    """
     results = []
     lines = text.splitlines()
     for pattern in _manifest_excluded_patterns():
         pattern_re = re.compile(pattern["regex"])
+        severity = pattern.get("severity") or "medium"
         for idx, line in enumerate(lines, 1):
             if pattern_re.search(line):
-                results.append((idx, pattern["id"], pattern["reason"]))
-                break
+                results.append((idx, pattern["id"], pattern["reason"], severity))
+    results.sort(key=lambda item: (item[0], item[1]))
     return results
+
+
+def _sqlite_only_pattern_hits(text):
+    """[P1-7] 每个模式只回报首个命中行（兼容旧调用方）。"""
+    results = []
+    seen = set()
+    for lineno, pattern_id, reason, severity in _sqlite_pattern_all_hits(text):
+        if pattern_id in seen:
+            continue
+        seen.add(pattern_id)
+        results.append((lineno, pattern_id, reason, severity))
+    return results
+
+
+def _header_zone_lines(text):
+    """结构化豁免头允许出现的位置：文件前 30 行内且早于首个 def/class。"""
+    lines = text.splitlines()[:ALLOW_HEADER_MAX_LINE]
+    zone = []
+    for line in lines:
+        stripped = line.lstrip()
+        if stripped.startswith(("def ", "class ", "async def ")):
+            break
+        zone.append(line)
+    return zone
+
+
+def _symbol_exists(rel_file, symbol):
+    """ref 带 `::` 时校验目标符号存在（顶层函数/类/方法/赋值）。"""
+    import ast as _ast
+    target = REPO_ROOT / rel_file
+    if not target.is_file():
+        return False
+    try:
+        tree = _ast.parse(target.read_text(encoding="utf-8", errors="replace"))
+    except SyntaxError:
+        return False
+    parts = symbol.split(".")
+    for part in parts:
+        found = False
+        for node in _ast.walk(tree):
+            if isinstance(node, (_ast.FunctionDef, _ast.AsyncFunctionDef,
+                                 _ast.ClassDef)) and node.name == part:
+                found = True
+                break
+            if isinstance(node, _ast.Assign) and any(
+                    isinstance(t, _ast.Name) and t.id == part for t in node.targets):
+                found = True
+                break
+        if not found:
+            return False
+    return True
+
+
+def _ref_exists(ref):
+    """ref 校验：相对路径存在；带 `::` 时校验符号存在。"""
+    ref_text = str(ref or "").strip()
+    if not ref_text:
+        return False
+    if "::" in ref_text:
+        rel_file, symbol = ref_text.split("::", 1)
+        return bool(symbol.strip()) and _symbol_exists(rel_file.strip(), symbol.strip())
+    return (REPO_ROOT / ref_text).is_file()
+
+
+def _parse_allow_header(text, relpath=""):
+    """解析文件头 ALLOW_SQLITE_SYNTAX 豁免声明。
+
+    返回 dict：kind(none|bare|structured)、valid、meta、errors
+    （errors 元素为 (code, message)，code ∈ malformed/expired/orphan-ref）。
+    """
+    info = {"kind": "none", "valid": False, "meta": {}, "errors": [], "line": 0}
+    match = None
+    for offset, line in enumerate(_header_zone_lines(text)):
+        m = ALLOW_HEADER_RE.match(line)
+        if m:
+            match = (offset + 1, m)
+            break
+    if match is None:
+        if "ALLOW_SQLITE_SYNTAX" in text:
+            info["kind"] = "bare"
+        return info
+
+    lineno, m = match
+    meta_raw = m.group("meta")
+    meta = {}
+    for fm in ALLOW_FIELD_RE.finditer(meta_raw):
+        meta[fm.group("k")] = fm.group("v").strip()
+    if not meta:
+        # legacy 自由文本头（# ALLOW_SQLITE_SYNTAX: 中文理由，无 key=value 字段）→ 裸头
+        info["kind"] = "bare"
+        info["line"] = lineno
+        return info
+    info["kind"] = "structured"
+    info["line"] = lineno
+    info["meta"] = meta
+
+    missing = [key for key in ("reason", "owner", "expires", "ref") if not meta.get(key)]
+    if missing:
+        info["errors"].append((
+            "malformed",
+            "结构化豁免头缺字段 %s（需 reason/owner/expires/ref）" % ", ".join(missing)))
+    expires = meta.get("expires")
+    if expires:
+        try:
+            expires_on = date.fromisoformat(expires)
+        except ValueError:
+            info["errors"].append((
+                "malformed", "expires=%s 非法，需 YYYY-MM-DD" % expires))
+        else:
+            if expires_on < date.today():
+                info["errors"].append((
+                    "expired",
+                    "豁免头已于 %s 到期（owner=%s）——改中性写法或重新评审并更新到期日"
+                    % (expires, meta.get("owner") or "?")))
+    ref = meta.get("ref")
+    if ref and not _ref_exists(ref):
+        info["errors"].append((
+            "orphan-ref", "ref=%s 指向的文件/符号不存在" % ref))
+    info["valid"] = not info["errors"]
+    return info
+
+
+def load_sqlite_allow_baseline(path=None):
+    """读取裸头存量命中基线；缺失/损坏返回空 dict（fail-open 让命中照常上报）。"""
+    target = Path(path) if path else SQLITE_ALLOW_BASELINE_DEFAULT
+    if not target.is_absolute():
+        target = REPO_ROOT / target
+    if not target.is_file():
+        return {}
+    try:
+        data = json.loads(target.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return {}
+    files = data.get("files") if isinstance(data, dict) else None
+    if not isinstance(files, dict):
+        return {}
+    result = {}
+    for rel, counts in files.items():
+        if isinstance(counts, dict):
+            result[str(rel)] = {str(k): int(v) for k, v in counts.items()}
+    return result
+
+
+def _sqlite_pattern_findings(text, rel, baseline_counts=None):
+    """按豁免头状态产生 sqlite-only-pattern 命中（含裸头计数棘轮）。"""
+    findings = []
+    hits = _sqlite_pattern_all_hits(text)
+    allow = _parse_allow_header(text, rel)
+    allowed = allow["kind"] == "structured" and allow["valid"]
+    if allowed:
+        return findings
+    remaining = dict(baseline_counts or {})
+    for lineno, pattern_id, reason, severity in hits:
+        if allow["kind"] == "bare":
+            quota = remaining.get(pattern_id, 0)
+            if quota > 0:
+                remaining[pattern_id] = quota - 1
+                continue
+        findings.append(Finding(
+            rel, lineno, "sqlite-only-pattern",
+            f"{pattern_id}: {reason}（非 SQLite 后端模式 lint）",
+            severity=severity))
+    return findings
+
+
+def _write_sqlite_allow_baseline(args, root):
+    """生成裸头命中基线（只收录含裸头且命中 > 0 的文件）；默认拒绝抬高计数。"""
+    target = Path(args.write_sqlite_allow_baseline)
+    if not target.is_absolute():
+        target = REPO_ROOT / target
+    first_time = not target.is_file()
+    existing = load_sqlite_allow_baseline(target)
+    files = {}
+    for path in collect_files(root):
+        try:
+            text = path.read_text(encoding="utf-8", errors="replace")
+        except OSError:
+            continue
+        allow = _parse_allow_header(text)
+        if allow["kind"] != "bare":
+            continue
+        counts = defaultdict(int)
+        for _lineno, pattern_id, _reason, _severity in _sqlite_pattern_all_hits(text):
+            counts[pattern_id] += 1
+        if counts:
+            rel = path.relative_to(REPO_ROOT).as_posix()
+            files[rel] = dict(sorted(counts.items()))
+    raised = []
+    for rel, counts in sorted(files.items()):
+        old = existing.get(rel, {})
+        for pid, count in counts.items():
+            if count > old.get(pid, 0):
+                raised.append(f"{rel}:{pid} {old.get(pid, 0)} -> {count}")
+    if raised and not first_time:
+        if not args.allow_raise:
+            print("裸头基线只降不升：以下计数被抬高，需显式 --allow-raise --reason '…' 才允许",
+                  file=sys.stderr)
+            for item in raised[:50]:
+                print(f"  [RAISE-DENIED] {item}", file=sys.stderr)
+            return 2
+        for item in raised:
+            print(f"[RAISE] {item}（reason={args.reason or '<未填写>'}）")
+    target.parent.mkdir(parents=True, exist_ok=True)
+    target.write_text(json.dumps({
+        "schema_version": 1,
+        "snapshot_date": date.today().isoformat(),
+        "policy": "only_decrease",
+        "note": "裸头 ALLOW_SQLITE_SYNTAX 文件存量命中计数：只保护基线内命中，新增命中即报 sqlite-only-pattern",
+        "files": dict(sorted(files.items())),
+    }, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+    print(f"裸头命中基线已写入 {target}（{len(files)} 文件）")
+    return 0
 
 
 def _dotted(node):
@@ -333,16 +584,17 @@ def _normalized_hash(text):
 
 
 class Finding:
-    __slots__ = ("path", "line", "code", "message")
+    __slots__ = ("path", "line", "code", "message", "severity")
 
-    def __init__(self, path, line, code, message):
+    def __init__(self, path, line, code, message, severity=None):
         self.path = path
         self.line = line
         self.code = code
         self.message = message
+        self.severity = severity
 
     def to_dict(self):
-        severity, _ = CHECKS.get(self.code, ("low", ""))
+        severity = self.severity or CHECKS.get(self.code, ("low", ""))[0]
         return {
             "path": self.path, "line": self.line, "code": self.code,
             "severity": severity, "message": self.message,
@@ -961,9 +1213,11 @@ def _unregistered_new_test_findings(files, base=None):
             continue
         findings.append(Finding(
             rel, 1, "unregistered-new-test",
-            "测试文件未登记：加入 meta/core/backend_test_registry.py 的 TEST_READY_FILES"
-            "（PG 可运行）或 SQLITE_ONLY_TESTS（SQLite 专有写法，附 reason/removal_phase），"
-            "再运行 scripts/gen_backend_manifests.py --write 生成 manifest"))
+            "测试文件未登记：登记到 meta/core/backend_test_registry.py 的 "
+            "TEST_READY_FILES['pg']（默认，双后端可跑），并运行 "
+            "python scripts/gen_backend_manifests.py --write 生成 manifest；"
+            "SQLITE_ONLY_TESTS 已清零冻结（2027-01-02，新增需评审协议，见 spec §4.1 A4）；"
+            "写完用 python scripts/check_test_neutral.py --file <路径> 验证双后端"))
     return findings
 
 
@@ -1037,7 +1291,7 @@ def scan_quarantine(path):
     return findings
 
 
-def scan(files, strict=False, sqlite_patterns=False):
+def scan(files, strict=False, sqlite_patterns=False, sqlite_allow_baseline=None):
     findings = []
     test_defs = defaultdict(list)
     content_hash = defaultdict(list)
@@ -1059,15 +1313,19 @@ def scan(files, strict=False, sqlite_patterns=False):
         allow_broad = "ALLOW_BROAD_RAISES" in text
         allow_real_db = "ALLOW_REAL_DB" in text
         allow_wide = "ALLOW_WIDE_STATUS" in text
-        allow_sqlite_syntax = "ALLOW_SQLITE_SYNTAX" in text
         has_shared_app = "get_shared_app" in text or "shared" in text
         has_marker = False
 
-        if sqlite_patterns and not allow_sqlite_syntax:
-            for lineno, pattern_id, reason in _sqlite_only_pattern_hits(text):
+        if sqlite_patterns:
+            allow = _parse_allow_header(text, rel)
+            for error_code, error_msg in allow["errors"]:
                 findings.append(Finding(
-                    rel, lineno, "sqlite-only-pattern",
-                    f"{pattern_id}: {reason}（非 SQLite 后端模式 lint）"))
+                    rel, allow.get("line") or 1,
+                    "sqlite-allow-header-%s" % error_code,
+                    (error_msg + "（结构化豁免头校验）")))
+            findings.extend(_sqlite_pattern_findings(
+                text, rel,
+                (sqlite_allow_baseline or {}).get(rel) if allow["kind"] == "bare" else None))
 
         try:
             tree = ast.parse(text, filename=str(path))
@@ -1404,10 +1662,15 @@ def scan(files, strict=False, sqlite_patterns=False):
     return findings, len(files), total_test_defs
 
 
+def _finding_severity(finding):
+    """单条 finding 的严重级（pattern 可按条目覆盖 severity，缺省取 CHECKS）。"""
+    return finding.severity or CHECKS.get(finding.code, ("low", ""))[0]
+
+
 def report(findings, file_count, test_count, max_detail, as_json):
     findings = sorted(
         findings,
-        key=lambda f: (-SEVERITY_RANK.get(CHECKS.get(f.code, ("low",))[0], 0),
+        key=lambda f: (-SEVERITY_RANK.get(_finding_severity(f), 0),
                        f.code, f.path, f.line),
     )
     payload = {
@@ -1434,9 +1697,12 @@ def report(findings, file_count, test_count, max_detail, as_json):
     if not grouped:
         print("未发现问题")
     for code in sorted(grouped, key=lambda c: (-SEVERITY_RANK.get(
-            CHECKS.get(c, ("low",))[0], 0), c)):
+            max((_finding_severity(f) for f in grouped[c]),
+                key=lambda s: SEVERITY_RANK.get(s, 0)), 0), c)):
         severity, why = CHECKS.get(code, ("low", ""))
         items = grouped[code]
+        levels = {_finding_severity(f) for f in items}
+        severity = "/".join(sorted(levels, key=lambda s: -SEVERITY_RANK.get(s, 0)))
         print(f"\n[{severity}] {code}  {len(items)} 处 —— {why}")
         for finding in items[:max_detail]:
             loc = f"{finding.path}:{finding.line}" if finding.line else finding.path
@@ -1446,15 +1712,17 @@ def report(findings, file_count, test_count, max_detail, as_json):
 
     counts = defaultdict(int)
     for finding in findings:
-        counts[CHECKS.get(finding.code, ("low",))[0]] += 1
+        counts[_finding_severity(finding)] += 1
     print("\n汇总: " + " ".join(
         f"{level}={counts.get(level, 0)}" for level in ("high", "medium", "low")))
     return findings
 
 
-def _severity_of(code):
-    """检查项的严重级（未登记按 low）。"""
-    return SEVERITY_RANK.get(CHECKS.get(code, ("low", ""))[0], 1)
+def _severity_of(finding):
+    """检查项的严重级（接受 Finding 或 code 字符串；未登记按 low）。"""
+    if isinstance(finding, Finding):
+        return SEVERITY_RANK.get(_finding_severity(finding), 1)
+    return SEVERITY_RANK.get(CHECKS.get(finding, ("low", ""))[0], 1)
 
 
 def _count_key(finding):
@@ -1500,10 +1768,22 @@ def main(argv=None):
                         metavar="BASE",
                         help="只扫相对 BASE（默认 HEAD，即未提交改动）有变更的测试文件；"
                              "配合 --baseline 实现「改动文件内不得新增问题」，供 pre-commit 用")
+    parser.add_argument("--files", nargs="+", default=None, metavar="PATH",
+                        help="只扫指定测试文件（零容忍自检：须位于 meta/tests/ 且为 test_*.py；"
+                             "不读 lint_baseline.json；供 check_test_neutral.py / pre-commit 复用）")
     parser.add_argument("--sqlite-patterns", action="store_true",
                         help="[P1-7] 非 SQLite 后端模式 lint：按 manifest excluded_patterns "
                              "检出 sqlite3 直连/PRAGMA/sqlite_master/AUTOINCREMENT/datetime('now') 等"
                              "（TEST_DB_BACKEND 为非 sqlite 时默认开启）")
+    parser.add_argument("--sqlite-allow-baseline", default=None, metavar="PATH",
+                        help="裸头 ALLOW_SQLITE_SYNTAX 存量命中基线 JSON"
+                             "（默认 meta/tests/lint_sqlite_allow_baseline.json，存在时自动生效）")
+    parser.add_argument("--write-sqlite-allow-baseline", default=None, metavar="PATH",
+                        help="生成裸头命中基线 JSON 后退出（只降不升，抬高需 --allow-raise）")
+    parser.add_argument("--allow-raise", action="store_true",
+                        help="配合 --write-sqlite-allow-baseline：允许抬高裸头计数并输出 [RAISE]")
+    parser.add_argument("--reason", default=None,
+                        help="配合 --allow-raise 说明抬高原因")
     args = parser.parse_args(argv)
 
     root = (Path(args.root) if args.root else REPO_ROOT / "meta" / "tests").resolve()
@@ -1511,8 +1791,36 @@ def main(argv=None):
         print(f"扫描根目录不存在: {root}", file=sys.stderr)
         return 2
 
+    if args.write_sqlite_allow_baseline:
+        return _write_sqlite_allow_baseline(args, root)
+
     files = collect_files(root, args.include_conftest)
-    if args.changed is not None:
+    if args.files is not None:
+        tests_root = (REPO_ROOT / "meta" / "tests").resolve()
+        selected = []
+        for raw in args.files:
+            candidate = Path(raw)
+            if not candidate.is_absolute():
+                candidate = (REPO_ROOT / raw) if (REPO_ROOT / raw).exists() else Path(raw)
+            candidate = candidate.resolve()
+            try:
+                candidate.relative_to(tests_root)
+            except ValueError:
+                print(f"--files 路径必须位于 meta/tests/: {raw}", file=sys.stderr)
+                return 2
+            if not candidate.name.startswith("test_") or candidate.suffix != ".py":
+                print(f"--files 只接受 test_*.py: {raw}", file=sys.stderr)
+                return 2
+            if not candidate.is_file():
+                print(f"--files 路径不存在: {raw}", file=sys.stderr)
+                return 2
+            if candidate not in selected:
+                selected.append(candidate)
+        files = selected
+        # 零容忍自检：--files 不叠加 ratchet 基线
+        args.baseline = None
+        print(f"[files] 指定 {len(files)} 个测试文件（零容忍自检）")
+    elif args.changed is not None:
         changed = _git_changed_files(args.changed)
         if changed is None:
             print("[changed] 退回全量扫描（changing set 不可用）", file=sys.stderr)
@@ -1523,10 +1831,13 @@ def main(argv=None):
     from meta.core.backend_contracts import ENV_TEST_BACKEND
     env_backend = os.environ.get(ENV_TEST_BACKEND, "").strip().lower()
     sqlite_patterns = args.sqlite_patterns or env_backend not in ("", "sqlite")
+    sqlite_allow_baseline = load_sqlite_allow_baseline(args.sqlite_allow_baseline)
     findings, file_count, test_count = scan(
-        files, strict=args.strict, sqlite_patterns=sqlite_patterns)
+        files, strict=args.strict, sqlite_patterns=sqlite_patterns,
+        sqlite_allow_baseline=sqlite_allow_baseline)
     # quarantine 清单只在扫全量目录时校验（--root 探针目录不掺入真实清单）
-    if root == (REPO_ROOT / "meta" / "tests").resolve() and QUARANTINE_FILE.exists():
+    if (args.files is None and root == (REPO_ROOT / "meta" / "tests").resolve()
+            and QUARANTINE_FILE.exists()):
         findings.extend(scan_quarantine(QUARANTINE_FILE))
     # 测试文件必须登记 PG 白名单 / SQLITE_ONLY_TESTS：
     # --changed 只校验新增文件；全量校验所有文件（CI push 兜底，存量未登记由 baseline 冻结）
@@ -1555,7 +1866,7 @@ def main(argv=None):
 
     if args.fail_on != "none":
         threshold = SEVERITY_RANK[args.fail_on]
-        blocking = [f for f in findings if _severity_of(f.code) >= threshold]
+        blocking = [f for f in findings if _severity_of(f) >= threshold]
         if args.baseline:
             remaining = defaultdict(int, load_baseline_counts(args.baseline))
             new_findings = []

@@ -873,13 +873,17 @@ TEST_READY_FILES: Mapping[str, Tuple[str, ...]] = MappingProxyType({
         'meta/tests/service/sla/test_sla_ladder.py',
         'meta/tests/service/spec22/test_spec22_state_transition_action_pool.py',
         'meta/tests/service/sql/test_backend_manifests.py',
+        'meta/tests/service/sql/test_check_test_neutral.py',
         'meta/tests/service/sql/test_db_backends_contract.py',
         'meta/tests/service/sql/test_db_ssot_guard.py',
         'meta/tests/service/sql/test_dialect_compat_matrix.py',
+        'meta/tests/service/sql/test_lint_sqlite_allow_header.py',
         'meta/tests/service/sql/test_pg_adapter_dialect.py',
+        'meta/tests/service/sql/test_pg_debt_check.py',
         'meta/tests/service/sql/test_sql_adapters_filters.py',
         'meta/tests/service/sql/test_sql_config.py',
         'meta/tests/service/sql/test_test_db_support.py',
+        'meta/tests/service/sql/test_test_neutral_contract.py',
         'meta/tests/service/standard/test_standard_action_loader.py',
         'meta/tests/service/startup/test_startup_checks.py',
         'meta/tests/service/state/test_state_adoption_verification.py',
@@ -2001,6 +2005,11 @@ def ready_test_files(backend: Any) -> Tuple[str, ...]:
 
 # [多后端 P0-6 / D-3] sqlite-only 用例登记表：非 SQLite 后端下由 conftest 显式 skip
 #（打印汇总 + skip reason，禁止静默跳过）。每项必须有 reason / removal_phase。
+# [冻结声明 2027-01-02] 债务已清零（批 125–230，commit 7294b67a），本表**冻结为空**：
+#   新增条目必须走评审协议，不得静默重开；见
+#   docs/specs/spec-tenant-pg-rls-2026-12-16/spec-test-db-neutrality-and-agent-guardrails-2027-01-02.md §4.1 A4
+#   （同一 PR 改本表 + test_backend_manifests 冻结断言 + PR 说明 reason/到期日/审批人）。
+#   门禁：scripts/pg_debt.py check（pre-commit sqlite-debt-zero + CI lint.yml）；守卫：test_sqlite_only_tests_frozen_empty。
 SQLITE_ONLY_TESTS: Tuple[Dict[str, str], ...] = (
     # P2 第六十一批 sqlite-only 登记（11）
     # P2 第六十三批 sqlite-only 用例级登记（37）
@@ -2226,7 +2235,8 @@ def sqlite_only_scaffold_reason(target: str) -> Optional[str]:
 
 
 # [P1-7] SQLite 专有测试写法禁止模式表（lint 规则真源，按后端可扩展）。
-# 每项: id / regex（编译期逐行匹配）/ reason。
+# 每项: id / regex（编译期逐行匹配）/ reason / owner / removal_phase / severity（可选，缺省 medium）。
+# [P1-5 / D-2 2027-01-02] 由 7 条扩至 22 条：新增 15 条先 severity=low 观察 2 周再升 medium。
 SQLITE_ONLY_PATTERNS: Tuple[Dict[str, str], ...] = (
     {
         'id': 'sqlite3-driver',
@@ -2234,6 +2244,7 @@ SQLITE_ONLY_PATTERNS: Tuple[Dict[str, str], ...] = (
         'reason': '禁止 sqlite3 直连（非 SQLite 后端不可运行）',
         'owner': 'test-infra',
         'removal_phase': 'Phase 5（SQLite 退役后移除）',
+        'severity': 'medium',
     },
     {
         'id': 'sqlite-adapter',
@@ -2241,6 +2252,7 @@ SQLITE_ONLY_PATTERNS: Tuple[Dict[str, str], ...] = (
         'reason': '禁止直接构造 SQLiteAdapter（改用 make_ds / db fixture）',
         'owner': 'test-infra',
         'removal_phase': 'Phase 5（SQLite 退役后移除）',
+        'severity': 'medium',
     },
     {
         'id': 'get-data-source-sqlite',
@@ -2248,6 +2260,7 @@ SQLITE_ONLY_PATTERNS: Tuple[Dict[str, str], ...] = (
         'reason': "禁止 get_data_source('sqlite')（改用 make_ds / provider）",
         'owner': 'test-infra',
         'removal_phase': 'Phase 5（SQLite 退役后移除）',
+        'severity': 'medium',
     },
     {
         'id': 'pragma',
@@ -2255,6 +2268,7 @@ SQLITE_ONLY_PATTERNS: Tuple[Dict[str, str], ...] = (
         'reason': 'PRAGMA 为 SQLite 专有元指令',
         'owner': 'test-infra',
         'removal_phase': 'Phase 5（SQLite 退役后移除）',
+        'severity': 'medium',
     },
     {
         'id': 'sqlite-master',
@@ -2262,6 +2276,7 @@ SQLITE_ONLY_PATTERNS: Tuple[Dict[str, str], ...] = (
         'reason': 'sqlite_master/sqlite_schema 为 SQLite 专有元表（PG 仅兼容视图，strict 目标应改 introspection）',
         'owner': 'test-infra',
         'removal_phase': 'Phase 5（SQLite 退役后移除）',
+        'severity': 'medium',
     },
     {
         'id': 'autoincrement',
@@ -2269,13 +2284,136 @@ SQLITE_ONLY_PATTERNS: Tuple[Dict[str, str], ...] = (
         'reason': 'AUTOINCREMENT 为 SQLite 专有语法（PG 用 IDENTITY）',
         'owner': 'test-infra',
         'removal_phase': 'Phase 5（SQLite 退役后移除）',
+        'severity': 'medium',
     },
     {
         'id': 'sqlite-now',
-        'regex': r"\bdatetime\(\s*'now'\s*\)",
+        'regex': r"\b(?:datetime|date|time)\s*\(\s*'now'\s*[,)]",
         'reason': "datetime('now') 为 SQLite 专有时间函数",
         'owner': 'test-infra',
         'removal_phase': 'Phase 5（SQLite 退役后移除）',
+        'severity': 'medium',
+    },
+    # ---- 2027-01-02 新增 15 条（severity=low 观察 2 周）----
+    {
+        'id': 'memory-db-uri',
+        'regex': r"""['"]:memory:['"]""",
+        'reason': '内存库生命周期/隔离语义仅 SQLite 有',
+        'owner': 'test-infra',
+        'removal_phase': 'Phase 5（SQLite 退役后移除）',
+        'severity': 'low',
+    },
+    {
+        'id': 'sqlite3-import',
+        'regex': r'^\s*(?:import|from)\s+sqlite3\b',
+        'reason': '直连驱动；PG/其他后端无对应模块',
+        'owner': 'test-infra',
+        'removal_phase': 'Phase 5（SQLite 退役后移除）',
+        'severity': 'low',
+    },
+    {
+        'id': 'sqlite3-exception',
+        'regex': r'\bsqlite3\.(?:Error|OperationalError|IntegrityError|DatabaseError|InterfaceError)\b',
+        'reason': '捕获具体驱动异常会让其他后端异常逃逸',
+        'owner': 'test-infra',
+        'removal_phase': 'Phase 5（SQLite 退役后移除）',
+        'severity': 'low',
+    },
+    {
+        'id': 'row-factory',
+        'regex': r'\brow_factory\b',
+        'reason': 'sqlite3.Connection 专有 API',
+        'owner': 'test-infra',
+        'removal_phase': 'Phase 5（SQLite 退役后移除）',
+        'severity': 'low',
+    },
+    {
+        'id': 'lastrowid',
+        'regex': r'\.lastrowid\b',
+        'reason': '仅 sqlite3/MySQL 风格；PG 用 RETURNING',
+        'owner': 'test-infra',
+        'removal_phase': 'Phase 5（SQLite 退役后移除）',
+        'severity': 'low',
+    },
+    {
+        'id': 'insert-or-ignore',
+        'regex': r'\bINSERT\s+OR\s+IGNORE\b',
+        'reason': 'SQLite/MySQL 语法；标准为 ON CONFLICT DO NOTHING（即使 compat 层会翻译，也说明用例依赖非标准 SQL）',
+        'owner': 'test-infra',
+        'removal_phase': 'Phase 5（SQLite 退役后移除）',
+        'severity': 'low',
+    },
+    {
+        'id': 'insert-or-replace',
+        'regex': r'\bINSERT\s+OR\s+REPLACE\b',
+        'reason': 'SQLite/MySQL 语法；标准为 ON CONFLICT DO UPDATE',
+        'owner': 'test-infra',
+        'removal_phase': 'Phase 5（SQLite 退役后移除）',
+        'severity': 'low',
+    },
+    {
+        'id': 'sqlite-strftime',
+        'regex': r'\bstrftime\s*\(',
+        'reason': 'SQLite 日期函数；标准用 to_char / 参数化计算',
+        'owner': 'test-infra',
+        'removal_phase': 'Phase 5（SQLite 退役后移除）',
+        'severity': 'low',
+    },
+    {
+        'id': 'ifnull-func',
+        'regex': r'\bIFNULL\s*\(',
+        'reason': 'SQLite 函数；标准为 COALESCE(',
+        'owner': 'test-infra',
+        'removal_phase': 'Phase 5（SQLite 退役后移除）',
+        'severity': 'low',
+    },
+    {
+        'id': 'group-concat',
+        'regex': r'\bGROUP_CONCAT\s*\(',
+        'reason': 'SQLite 函数；标准为 string_agg（已在 DIALECT_DIFFS 登记翻译，但用例仍应显式）',
+        'owner': 'test-infra',
+        'removal_phase': 'Phase 5（SQLite 退役后移除）',
+        'severity': 'low',
+    },
+    {
+        'id': 'pragma-function',
+        'regex': r'\bpragma_(?:table_info|index_list|foreign_key_list|index_info|database_list)\b',
+        'reason': 'SQLite 专有表值函数；中性做法用 db_introspection / provider',
+        'owner': 'test-infra',
+        'removal_phase': 'Phase 5（SQLite 退役后移除）',
+        'severity': 'low',
+    },
+    {
+        'id': 'attach-database',
+        'regex': r'\bATTACH\s+DATABASE\b',
+        'reason': 'SQLite 专有语法',
+        'owner': 'test-infra',
+        'removal_phase': 'Phase 5（SQLite 退役后移除）',
+        'severity': 'low',
+    },
+    {
+        'id': 'without-rowid',
+        'regex': r'\bWITHOUT\s+ROWID\b',
+        'reason': 'SQLite 专有表选项',
+        'owner': 'test-infra',
+        'removal_phase': 'Phase 5（SQLite 退役后移除）',
+        'severity': 'low',
+    },
+    {
+        'id': 'sqlite-sequence',
+        'regex': r'\bsqlite_sequence\b',
+        'reason': 'SQLite 系统表',
+        'owner': 'test-infra',
+        'removal_phase': 'Phase 5（SQLite 退役后移除）',
+        'severity': 'low',
+    },
+    {
+        'id': 'sqlalchemy-sqlite-url',
+        'regex': r"""create_engine\(\s*['"]sqlite|sqlite(?:\+\w+)?://""",
+        'reason': '用 SQLAlchemy 建 SQLite 引擎会绑定后端',
+        'owner': 'test-infra',
+        'removal_phase': 'Phase 5（SQLite 退役后移除）',
+        'severity': 'low',
     },
 )
 

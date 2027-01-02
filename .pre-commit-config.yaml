@@ -120,3 +120,23 @@ repos:
         pass_filenames: false
         files: ^meta/tests/.*\.py$
         stages: [pre-commit]
+
+      # 12b. 债务归零门禁：SQLITE_ONLY_TESTS 已清零冻结，重开必须走评审协议
+      #      （docs/specs/spec-tenant-pg-rls-2026-12-16/spec-test-db-neutrality-and-agent-guardrails-2027-01-02.md §4.1 A4）。
+      - id: sqlite-debt-zero
+        name: SQLite-only debt zero check
+        entry: python scripts/pg_debt.py check
+        language: system
+        pass_filenames: false
+        stages: [pre-commit]
+
+      # 12c. 单文件零容忍自检（lint --files，不读 lint_baseline.json）；
+      #      本地不跑 PG 实跑（外部 PG 依赖），双跑由 4 步工作流 / CI backend-pg-changed 保证。
+      - id: test-neutral-lint
+        name: Test neutrality lint (per-file, zero tolerance)
+        entry: python scripts/lint_tests.py
+        args: [--sqlite-patterns, --fail-on, medium, --files]
+        language: system
+        files: ^meta/tests/.*\.py$
+        pass_filenames: true
+        stages: [pre-commit]
