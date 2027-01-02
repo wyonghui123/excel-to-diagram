@@ -86,23 +86,24 @@ def push_alerts(report: Dict[str, Any], *, config_path: Optional[str] = None,
     return {'attempted': True, 'ok': bool(ok), 'detail': str(body or '')[:300]}
 
 
-def _load_report(args) -> Dict[str, Any]:
-    from meta.core.datasource import get_data_source
+def _load_report(args, ds=None) -> Dict[str, Any]:
     from tools.lib import package_delivery_ops as ops
 
-    if args.db:
-        ds = get_data_source('sqlite', database=args.db)
-    else:
-        from meta.core.db_path import get_meta_db_path
-        ds = get_data_source('sqlite', database=get_meta_db_path())
+    if ds is None:
+        from meta.core.datasource import get_data_source
+        if args.db:
+            ds = get_data_source('sqlite', database=args.db)
+        else:
+            from meta.core.db_path import get_meta_db_path
+            ds = get_data_source('sqlite', database=get_meta_db_path())
     return ops.collect_governance_operations_report(
         ds, tenant_id=args.tenant_id, env=args.env)
 
 
-def main(argv: Optional[List[str]] = None) -> int:
+def main(argv: Optional[List[str]] = None, *, ds=None) -> int:
     args = _build_parser().parse_args(argv)
     try:
-        report = _load_report(args)
+        report = _load_report(args, ds=ds)
     except Exception as exc:  # noqa: BLE001
         payload = {'ok': False, 'error': str(exc)}
         print(json.dumps(payload, ensure_ascii=False) if args.json else

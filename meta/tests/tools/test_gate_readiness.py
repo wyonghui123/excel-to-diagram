@@ -1,7 +1,8 @@
 # -*- coding: utf-8 -*-
 """L23 C 23.8-23.11 质量门禁就绪检查测试（单一配置 owner + 统一 JSON/退出码）。
 
-# ALLOW_RAW_SQL: 本测试用临时 SQLite 直连构造门禁就绪检查的只读数据夹具
+# ALLOW_RAW_SQL: 本测试用临时夹具连接构造门禁就绪检查的只读数据
+# ALLOW_SQLITE_SYNTAX: 双后端夹具：PG 走 new_compat_conn 隔离 schema，SQLite 分支保留 :memory:
 """
 from __future__ import annotations
 
@@ -67,8 +68,19 @@ PARAM_DEFS = (
     return root
 
 
-def _ready_db(path: Path) -> None:
-    conn = sqlite3.connect(str(path))
+def _make_conn(tmp_path):
+    """每例独立连接：PG 隔离 schema / SQLite 内存库。"""
+    from meta.core import db_backends as _db
+    if _db.resolve_test_backend() == _db.BACKEND_PG:
+        from meta.tests.test_db_support import new_compat_conn
+        conn = new_compat_conn('gate_readiness.db', tmp_path=tmp_path)
+    else:
+        conn = sqlite3.connect(':memory:')
+    conn.row_factory = sqlite3.Row
+    return conn
+
+
+def _ready_db(conn) -> None:
     conn.executescript('''
 CREATE TABLE control_parameter_defs (
     id INTEGER PRIMARY KEY, code TEXT, default_value TEXT,
@@ -126,7 +138,6 @@ CREATE TABLE equipment_calibrations (
         'INSERT INTO equipment_calibrations (id, equipment_id, status) '
         "VALUES (1, 1, 'active')")
     conn.commit()
-    conn.close()
 
 
 def test_declaration_phase_passes_repo_config():
@@ -153,10 +164,9 @@ def test_declaration_rejects_second_owner_or_missing_runbook(tmp_path):
 
 
 def test_preflight_blocks_on_missing_data_and_human_signoff(tmp_path):
-    db_path = tmp_path / 'empty.db'
-    sqlite3.connect(str(db_path)).close()
+    conn = _make_conn(tmp_path)
     report = gr.run_gate_readiness(
-        REPO_ROOT, phase='preflight', db_path=str(db_path))
+        REPO_ROOT, phase='preflight', conn=conn)
     assert report['ok'] is False
     assert report['summary']['gates_blocked'] == 2
     rule_ids = {item['rule_id'] for item in report['issues']}
@@ -171,10 +181,10 @@ def test_preflight_blocks_on_missing_data_and_human_signoff(tmp_path):
 
 def test_preflight_ready_with_data_mapping_and_signoff(tmp_path):
     root = _ready_root(tmp_path)
-    db_path = tmp_path / 'ready.db'
-    _ready_db(db_path)
+    conn = _make_conn(tmp_path)
+    _ready_db(conn)
     report = gr.run_gate_readiness(
-        root, phase='preflight', db_path=str(db_path))
+        root, phase='preflight', conn=conn)
     assert report['ok'] is True, report['issues']
     assert report['summary']['gates_ready'] == 2
     for gate in report['gates']:
@@ -193,7 +203,7 @@ def test_preflight_ready_with_data_mapping_and_signoff(tmp_path):
         assert gate['human_signoff']['confirmed'] is True
     out = tmp_path / 'report.json'
     assert gr.main(['--phase', 'preflight', '--root', str(root),
-                    '--db', str(db_path), '--json', str(out)]) == 0
+                    '--json', str(out)], conn=conn) == 0
     data = json.loads(out.read_text(encoding='utf-8'))
     assert data['ok'] is True
     assert data['aql_boundary']['auto_accept_reject_decision'] is False
@@ -205,9 +215,8 @@ def test_enable_canary_business_verify_rollback_drill(tmp_path):
     from meta.services import quality_qualification_service as qq
 
     root = _ready_root(tmp_path)
-    db_path = tmp_path / 'drill.db'
-    _ready_db(db_path)
-    conn = sqlite3.connect(str(db_path))
+    conn = _make_conn(tmp_path)
+    _ready_db(conn)
     # 统一租户 1 定义并重建取值表（含维度列，供控制参数解析命中）
     conn.execute('UPDATE control_parameter_defs SET tenant_id = 1')
     conn.executescript('''
@@ -222,7 +231,7 @@ CREATE TABLE control_parameter_values (
 
     # 1) 开启前：预检就绪但门禁默认关闭（零回归基线）
     preflight = gr.run_gate_readiness(
-        root, phase='preflight', db_path=str(db_path))
+        root, phase='preflight', conn=conn)
     assert preflight['ok'] is True
     assert qq.is_qualification_required(conn, 100) is False
     assert qq.should_check(conn, 100, 'approve') is False
@@ -252,9 +261,8 @@ INSERT INTO control_parameter_values
     assert qq.is_qualification_required(conn, 100) is False
     assert qq.should_check(conn, 100, 'approve') is False
     assert eq.is_calibration_required(conn, 100) is False
-    conn.close()
     after = gr.run_gate_readiness(
-        root, phase='preflight', db_path=str(db_path))
+        root, phase='preflight', conn=conn)
     assert after['ok'] is True
     for gate in after['gates']:
         assert gate['switch']['default_off'] is True

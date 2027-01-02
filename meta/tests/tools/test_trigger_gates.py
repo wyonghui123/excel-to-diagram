@@ -1,7 +1,8 @@
 # -*- coding: utf-8 -*-
 """L23 F 23.20-23.22 trigger_gate 机器可判定记录测试。
 
-# ALLOW_RAW_SQL: 测试用临时 SQLite 直连构造 trigger_gate 查询夹具
+# ALLOW_RAW_SQL: 测试用临时夹具连接构造 trigger_gate 查询夹具
+# ALLOW_SQLITE_SYNTAX: 双后端夹具：PG 走 new_compat_conn 隔离 schema，SQLite 分支保留 :memory:
 """
 from __future__ import annotations
 
@@ -14,8 +15,15 @@ from meta.tools import trigger_gates as tg
 REPO_ROOT = Path(__file__).resolve().parents[3]
 
 
-def _db(path: Path, *, with_rows: bool = False) -> None:
-    conn = sqlite3.connect(str(path))
+def _make_conn(tmp_path, *, with_rows: bool = False):
+    """每例独立连接：PG 隔离 schema / SQLite 内存库。"""
+    from meta.core import db_backends as _db
+    if _db.resolve_test_backend() == _db.BACKEND_PG:
+        from meta.tests.test_db_support import new_compat_conn
+        conn = new_compat_conn('trigger_gates.db', tmp_path=tmp_path)
+    else:
+        conn = sqlite3.connect(':memory:')
+    conn.row_factory = sqlite3.Row
     conn.executescript('''
 CREATE TABLE package_deployments (id INTEGER PRIMARY KEY, components_json TEXT);
 CREATE TABLE tenants (id INTEGER PRIMARY KEY, status TEXT);
@@ -38,20 +46,20 @@ INSERT INTO package_registry_artifacts (id, publisher, status)
     VALUES (1, 'acme', 'active'), (2, 'globex', 'active');
 ''')
     conn.commit()
-    conn.close()
+    return conn
 
 
-def test_declaration_passes_repo_config():
-    report = tg.run_trigger_gates(REPO_ROOT, db_path=None)
+def test_declaration_passes_repo_config(tmp_path):
+    conn = _make_conn(tmp_path)
+    report = tg.run_trigger_gates(REPO_ROOT, conn=conn)
     # 默认库不存在/空壳时不应崩溃；repo 配置声明应无 declaration issue
     assert report['config_owner'] == 'platform-governance'
     assert report['single_owner'] == 'meta/config/trigger_gates.yaml'
 
 
 def test_registered_only_vs_triggered_records(tmp_path):
-    db_path = tmp_path / 'empty.db'
-    _db(db_path)
-    report = tg.run_trigger_gates(REPO_ROOT, db_path=str(db_path))
+    conn = _make_conn(tmp_path)
+    report = tg.run_trigger_gates(REPO_ROOT, conn=conn)
     assert report['ok'] is True, report['issues']
     gates = {item['gate_id']: item for item in report['gates']}
     rule = gates['TG-23.20-rule-model-m9c']
@@ -82,9 +90,8 @@ def test_registered_only_vs_triggered_records(tmp_path):
 
 
 def test_thresholds_trigger_but_never_auto_implement(tmp_path):
-    db_path = tmp_path / 'full.db'
-    _db(db_path, with_rows=True)
-    report = tg.run_trigger_gates(REPO_ROOT, db_path=str(db_path))
+    conn = _make_conn(tmp_path, with_rows=True)
+    report = tg.run_trigger_gates(REPO_ROOT, conn=conn)
     assert report['ok'] is True, report['issues']
     gates = {item['gate_id']: item for item in report['gates']}
     for gate_id in ('TG-23.20-where-used-dependency', 'TG-23.21-quality-p3',
@@ -97,13 +104,13 @@ def test_thresholds_trigger_but_never_auto_implement(tmp_path):
         assert gate['human_decision_required'] is True
         assert gate['decision_record'] is None
     assert tg.main([
-        '--root', str(REPO_ROOT), '--db', str(db_path),
-        '--gate', 'TG-23.21-quality-p3', '--fail-on-trigger', '--json']) == 1
+        '--root', str(REPO_ROOT),
+        '--gate', 'TG-23.21-quality-p3', '--fail-on-trigger', '--json'],
+        conn=conn) == 1
 
 
 def test_record_evidence_and_config_errors(tmp_path):
-    db_path = tmp_path / 'empty.db'
-    _db(db_path)
+    conn = _make_conn(tmp_path)
     root = tmp_path / 'root'
     (root / 'meta/config').mkdir(parents=True)
     (root / 'docs/specs').mkdir(parents=True)
@@ -124,7 +131,7 @@ def test_record_evidence_and_config_errors(tmp_path):
     config_path.write_text(config, encoding='utf-8')
 
     report = tg.run_trigger_gates(
-        root, gate_id='TG-23.20-rule-model-m9c', db_path=str(db_path),
+        root, gate_id='TG-23.20-rule-model-m9c', conn=conn,
         record=True, now='2026-12-21T00:00:00+00:00')
     assert report['ok'] is True
     evidence_rel = report['gates'][0]['evidence_ref']
@@ -138,12 +145,11 @@ def test_record_evidence_and_config_errors(tmp_path):
     config_path.write_text(
         config.replace('SELECT COUNT(*) FROM tenants', 'DELETE FROM tenants',
                        1), encoding='utf-8')
-    bad = tg.run_trigger_gates(root, db_path=str(db_path))
+    bad = tg.run_trigger_gates(root, conn=conn)
     assert bad['ok'] is False
     rule_ids = {item['rule_id'] for item in bad['issues']}
     assert 'TG-SQL' in rule_ids
-    assert tg.main(['--root', str(root), '--db', str(db_path),
-                    '--json']) == 1
+    assert tg.main(['--root', str(root), '--json'], conn=conn) == 1
     assert tg.main(['--root', str(root), '--gate', 'UNKNOWN']) == 2
     missing = tmp_path / 'missing'
     missing.mkdir()
@@ -152,9 +158,8 @@ def test_record_evidence_and_config_errors(tmp_path):
 
 def test_l25_s8_doc_flow_evaluation_gates_registered(tmp_path):
     """[L25 S8] 四项评估门禁仅登记（manual pending），不自动实现。"""
-    db_path = tmp_path / 'empty.db'
-    _db(db_path)
-    report = tg.run_trigger_gates(REPO_ROOT, db_path=str(db_path))
+    conn = _make_conn(tmp_path)
+    report = tg.run_trigger_gates(REPO_ROOT, conn=conn)
     assert report['ok'] is True, report['issues']
     gates = {item['gate_id']: item for item in report['gates']}
     for gate_id in (

@@ -624,6 +624,7 @@ def run_gate_readiness(
         phase: str = 'preflight',
         gate_id: Optional[str] = None,
         db_path: Optional[str] = None,
+        conn=None,
 ) -> Dict[str, Any]:
     root = Path(root or common.default_root())
     config = load_gate_config(root)
@@ -651,15 +652,20 @@ def run_gate_readiness(
                 reason='declaration errors'))
         else:
             checks.append(common.pass_check('GATE-DECLARATION'))
-            resolved_db = _resolve_db_path(root, db_path)
-            conn = _open_db(resolved_db)
+            if conn is None:
+                resolved_db = _resolve_db_path(root, db_path)
+                conn = _open_db(resolved_db)
+                own_conn = True
+            else:
+                own_conn = False
             try:
                 for gate in selected:
                     outcome = _gate_ready_check(root, conn, gate, config_owner=owner)
                     checks.append(outcome['check'])
                     gate_results.append(outcome['result'])
             finally:
-                conn.close()
+                if own_conn:
+                    conn.close()
     else:
         raise GateConfigError('unknown phase: %s' % phase)
     summary_extra = {
@@ -681,7 +687,7 @@ def run_gate_readiness(
     return report
 
 
-def main(argv: Optional[Sequence[str]] = None) -> int:
+def main(argv: Optional[Sequence[str]] = None, *, conn=None) -> int:
     parser = argparse.ArgumentParser(
         description='质量门禁运营就绪检查（L23 C 23.8-23.11）')
     parser.add_argument('--phase', choices=('declaration', 'preflight'),
@@ -694,7 +700,8 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     try:
         root = Path(args.root).resolve() if args.root else common.default_root()
         report = run_gate_readiness(
-            root, phase=args.phase, gate_id=args.gate, db_path=args.db)
+            root, phase=args.phase, gate_id=args.gate, db_path=args.db,
+            conn=conn)
     except GateConfigError as exc:
         print('ERROR: gate_readiness: %s' % exc, file=sys.stderr)
         return 2

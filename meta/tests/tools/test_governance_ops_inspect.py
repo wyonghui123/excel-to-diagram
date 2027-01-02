@@ -1,5 +1,6 @@
 # -*- coding: utf-8 -*-
 # ALLOW_RAW_SQL: 构造最小 ops 库验证只读巡检/告警推送与退出码（无业务写入）
+# ALLOW_SQLITE_SYNTAX: 双后端夹具：PG 走 new_compat_conn 隔离 schema，SQLite 分支保留 :memory:
 """L23 23.18：治理运营巡检报告、告警推送复用与 CLI 退出码测试。"""
 from __future__ import annotations
 
@@ -14,34 +15,47 @@ from tools.lib import package_delivery_ops as ops
 pytestmark = pytest.mark.unit
 
 
-def _build_db(tmp_path):
-    db_path = tmp_path / 'ops_inspect.db'
-    conn = sqlite3.connect(str(db_path))
+def _build_conn(tmp_path):
+    """每例独立连接：PG 隔离 schema / SQLite 内存库。"""
+    from meta.core import db_backends as _db
+    if _db.resolve_test_backend() == _db.BACKEND_PG:
+        from meta.tests.test_db_support import new_compat_conn
+        conn = new_compat_conn('ops_inspect.db', tmp_path=tmp_path)
+    else:
+        conn = sqlite3.connect(':memory:')
+    conn.row_factory = sqlite3.Row
     for table in ops.BACKUP_COVERED_LEDGER_TABLES:
         cols = ['id INTEGER PRIMARY KEY'] + [
             '%s TEXT' % c for c in ops.REQUIRED_LEDGER_COLUMNS.get(table, ())]
         conn.execute('CREATE TABLE IF NOT EXISTS %s (%s)' % (
             table, ', '.join(cols)))
     conn.commit()
-    conn.close()
-    return db_path
+    return conn
 
 
-def test_cli_healthy_and_alert_exit_codes(tmp_path, capsys):
-    db_path = _build_db(tmp_path)
-    assert tool.main(['--db', str(db_path), '--json']) == 0
-    data = json.loads(capsys.readouterr().out)
-    assert data['ok'] is True
-    assert data['slo']['status'] == 'healthy'
+def _mem_ds(conn):
+    from meta.tests.shared.mocks import MemDataSource
+    return MemDataSource(conn)
 
-    conn = sqlite3.connect(str(db_path))
+
+def _insert_expired(conn):
     conn.execute(
         "INSERT INTO governance_approval_requests "
         "(change_request_id, action, status, plan_hash, expires_at) "
         "VALUES (1, 'approve', 'pending', 'h', '2000-01-01T00:00:00+00:00')")
     conn.commit()
-    conn.close()
-    assert tool.main(['--db', str(db_path), '--json', '--fail-on-alert']) == 1
+
+
+def test_cli_healthy_and_alert_exit_codes(tmp_path, capsys):
+    conn = _build_conn(tmp_path)
+    ds = _mem_ds(conn)
+    assert tool.main(['--json'], ds=ds) == 0
+    data = json.loads(capsys.readouterr().out)
+    assert data['ok'] is True
+    assert data['slo']['status'] == 'healthy'
+
+    _insert_expired(conn)
+    assert tool.main(['--json', '--fail-on-alert'], ds=ds) == 1
     data = json.loads(capsys.readouterr().out)
     assert data['ok'] is False
     assert any(a['id'] == 'approval_expired' for a in data['alerts'])
@@ -49,16 +63,10 @@ def test_cli_healthy_and_alert_exit_codes(tmp_path, capsys):
 
 def test_push_alerts_reuses_alert_monitor_and_skips_no_config(
         tmp_path, capsys, monkeypatch):
-    db_path = _build_db(tmp_path)
-    conn = sqlite3.connect(str(db_path))
-    conn.execute(
-        "INSERT INTO governance_approval_requests "
-        "(change_request_id, action, status, plan_hash, expires_at) "
-        "VALUES (1, 'approve', 'pending', 'h', '2000-01-01T00:00:00+00:00')")
-    conn.commit()
-    conn.close()
-    report = tool._load_report(
-        tool._build_parser().parse_args(['--db', str(db_path)]))
+    conn = _build_conn(tmp_path)
+    ds = _mem_ds(conn)
+    _insert_expired(conn)
+    report = tool._load_report(tool._build_parser().parse_args([]), ds=ds)
     ok = tool.push_alerts(report, send_im_fn=lambda title, content: (True, 'ok'))
     assert ok['attempted'] is True and ok['ok'] is True
 
@@ -81,7 +89,7 @@ def test_push_alerts_reuses_alert_monitor_and_skips_no_config(
 
     monkeypatch.setattr(am, 'send_im', fake_send)
     assert tool.main([
-        '--db', str(db_path), '--json', '--push', '--fail-on-alert']) == 1
+        '--json', '--push', '--fail-on-alert'], ds=ds) == 1
     data = json.loads(capsys.readouterr().out)
     assert data['push']['attempted'] is True
     assert data['push']['ok'] is True

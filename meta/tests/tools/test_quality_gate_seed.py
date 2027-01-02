@@ -1,5 +1,6 @@
 # -*- coding: utf-8 -*-
-# ALLOW_RAW_SQL: 临时 SQLite 夹具验证初始化种子校验与幂等应用
+# ALLOW_RAW_SQL: 临时夹具验证初始化种子校验与幂等应用
+# ALLOW_SQLITE_SYNTAX: 双后端夹具：PG 走 new_compat_conn 隔离 schema，SQLite 分支保留 :memory:
 """L23 23.8/23.9：质量门禁初始化种子校验/请求确认/幂等应用测试。"""
 from __future__ import annotations
 
@@ -17,8 +18,19 @@ TEMPLATE = REPO_ROOT / 'meta' / 'config' / 'quality_gate_seed.template.yaml'
 pytestmark = pytest.mark.unit
 
 
-def _create_tables(db_path: Path, *, skip=()):
-    conn = sqlite3.connect(str(db_path))
+def _new_conn(tmp_path: Path):
+    """每例独立连接：PG 隔离 schema / SQLite 内存库。"""
+    from meta.core import db_backends as _db
+    if _db.resolve_test_backend() == _db.BACKEND_PG:
+        from meta.tests.test_db_support import new_compat_conn
+        conn = new_compat_conn('seed.db', tmp_path=tmp_path)
+    else:
+        conn = sqlite3.connect(':memory:')
+    conn.row_factory = sqlite3.Row
+    return conn
+
+
+def _create_tables(conn, *, skip=()):
     ddl = {
         'category': 'code TEXT, name TEXT',
         'site': 'code TEXT, name TEXT',
@@ -47,7 +59,6 @@ def _create_tables(db_path: Path, *, skip=()):
         if table not in skip:
             conn.execute('CREATE TABLE "%s" (%s)' % (table, cols))
     conn.commit()
-    conn.close()
 
 
 def _confirmed_manifest(tmp_path: Path) -> Path:
@@ -59,14 +70,14 @@ def _confirmed_manifest(tmp_path: Path) -> Path:
 
 
 def test_template_dry_run_valid_and_apply_requires_confirmed(tmp_path):
-    db_path = tmp_path / 'seed.db'
-    _create_tables(db_path)
+    conn = _new_conn(tmp_path)
+    _create_tables(conn)
     template_result = seed.run_seed(
-        str(TEMPLATE), db_path=str(db_path), apply=False)
+        str(TEMPLATE), apply=False, conn=conn)
     assert template_result['ok'] is True
     assert template_result['status'] == 'draft'
     draft_apply = seed.run_seed(
-        str(TEMPLATE), db_path=str(db_path), apply=True)
+        str(TEMPLATE), apply=True, conn=conn)
     assert draft_apply['ok'] is False
     assert any(i['rule_id'] == 'SEED-NOT-CONFIRMED'
                for i in draft_apply['issues'])
@@ -74,38 +85,34 @@ def test_template_dry_run_valid_and_apply_requires_confirmed(tmp_path):
 
 
 def test_confirmed_apply_missing_tables_then_idempotent(tmp_path, capsys):
-    db_path = tmp_path / 'seed.db'
-    _create_tables(db_path, skip=('category', 'site'))
+    conn = _new_conn(tmp_path)
+    _create_tables(conn, skip=('category', 'site'))
     manifest = _confirmed_manifest(tmp_path)
-    blocked = seed.run_seed(str(manifest), db_path=str(db_path), apply=True)
+    blocked = seed.run_seed(str(manifest), apply=True, conn=conn)
     assert blocked['ok'] is False
     assert blocked['missing_tables'] == ['category', 'site']
     assert any(i['rule_id'] == 'SEED-TABLE-MISSING'
                for i in blocked['issues'])
 
-    conn = sqlite3.connect(str(db_path))
     conn.execute('CREATE TABLE category (code TEXT, name TEXT)')
     conn.execute('CREATE TABLE site (code TEXT, name TEXT)')
     conn.commit()
-    conn.close()
-    assert seed.main(['--input', str(manifest), '--db', str(db_path),
-                      '--apply', '--json']) == 0
+    assert seed.main(['--input', str(manifest),
+                      '--apply', '--json'], conn=conn) == 0
     out = json.loads(capsys.readouterr().out)
     assert out['ok'] is True
     assert out['applied']['equipment'] == 1
     assert out['applied']['equipment_calibration_specs'] == 1
     assert out['applied']['equipment_calibrations'] == 1
-    again = seed.run_seed(str(manifest), db_path=str(db_path), apply=True)
+    again = seed.run_seed(str(manifest), apply=True, conn=conn)
     assert again['ok'] is True
     assert all(v == 0 for v in again['applied'].values())
-    conn = sqlite3.connect(str(db_path))
     counts = {
         t: conn.execute('SELECT COUNT(*) FROM %s' % t).fetchone()[0]
         for t in ('category', 'site', 'supplier_qualification',
                   'party_relations', 'equipment',
                   'equipment_calibration_specs', 'equipment_calibrations')
     }
-    conn.close()
     assert all(v == 1 for v in counts.values())
 
 

@@ -209,18 +209,26 @@ def _insert_plan(conn: sqlite3.Connection, table: str,
             raise ValueError('表 %s 没有可用列可写入: %s' % (table, list(row)))
         cols_sql = ', '.join('"%s"' % k for k in keys)
         values_sql = ', '.join('?' for _ in keys)
-        where_sql = ' AND '.join('"%s" IS ?' % k for k in keys)
+        conds = []
+        where_params: List[Any] = []
+        for k in keys:
+            if row[k] is None:
+                conds.append('"%s" IS NULL' % k)
+            else:
+                conds.append('"%s" = ?' % k)
+                where_params.append(row[k])
+        where_sql = ' AND '.join(conds)
         sql = (
             'INSERT INTO "%s" (%s) SELECT %s WHERE NOT EXISTS '
             '(SELECT 1 FROM "%s" WHERE %s)' % (
                 table, cols_sql, values_sql, table, where_sql))
         sqls.append(sql)
-        params.append([row[k] for k in keys] + [row[k] for k in keys])
+        params.append([row[k] for k in keys] + where_params)
     return sqls, params
 
 
 def run_seed(input_path: str, *, db_path: Optional[str] = None,
-             apply: bool = False) -> Dict[str, Any]:
+             apply: bool = False, conn=None) -> Dict[str, Any]:
     path = Path(input_path)
     if not path.exists():
         raise ValueError('初始化清单不存在: %s' % input_path)
@@ -246,15 +254,19 @@ def run_seed(input_path: str, *, db_path: Optional[str] = None,
         result['issues'] = issues + [_issue(
             'SEED-NOT-CONFIRMED', '清单 status 必须为 confirmed 才允许应用',
             fix_hint='等待业务主数据 owner 确认后把 status 改为 confirmed')]
-    if not db_path:
-        if apply:
-            result['ok'] = False
-            result['issues'] = result['issues'] + [_issue(
-                'SEED-NO-DB', '--apply 必须提供 --db')]
-        return result
-    if not Path(db_path).exists():
-        raise ValueError('数据库不存在: %s' % db_path)
-    conn = sqlite3.connect(str(db_path))
+    if conn is None:
+        if not db_path:
+            if apply:
+                result['ok'] = False
+                result['issues'] = result['issues'] + [_issue(
+                    'SEED-NO-DB', '--apply 必须提供 --db')]
+            return result
+        if not Path(db_path).exists():
+            raise ValueError('数据库不存在: %s' % db_path)
+        conn = sqlite3.connect(str(db_path))
+        own_conn = True
+    else:
+        own_conn = False
     try:
         existing = _tables_of(conn)
         missing = [table for _section, table in _TABLE_SECTIONS
@@ -288,11 +300,12 @@ def run_seed(input_path: str, *, db_path: Optional[str] = None,
                         inserted += max(int(cur.rowcount or 0), 0)
                 result['applied'][table] = inserted
     finally:
-        conn.close()
+        if own_conn:
+            conn.close()
     return result
 
 
-def main(argv: Optional[List[str]] = None) -> int:
+def main(argv: Optional[List[str]] = None, *, conn=None) -> int:
     parser = argparse.ArgumentParser(description='质量门禁初始化种子校验/幂等应用')
     parser.add_argument('--input', required=True, help='初始化清单 YAML 路径')
     parser.add_argument('--db', default=None, help='SQLite 数据库路径')
@@ -300,7 +313,7 @@ def main(argv: Optional[List[str]] = None) -> int:
     parser.add_argument('--json', action='store_true', help='JSON 输出')
     args = parser.parse_args(argv)
     try:
-        result = run_seed(args.input, db_path=args.db, apply=args.apply)
+        result = run_seed(args.input, db_path=args.db, apply=args.apply, conn=conn)
     except Exception as exc:  # noqa: BLE001
         print(json.dumps({'ok': False, 'error': str(exc)},
                          ensure_ascii=False) if args.json else

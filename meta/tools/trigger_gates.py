@@ -342,6 +342,7 @@ def run_trigger_gates(
         db_path: Optional[str] = None,
         record: bool = False,
         now: Optional[str] = None,
+        conn=None,
 ) -> Dict[str, Any]:
     root = Path(root or common.default_root())
     config = load_trigger_config(root)
@@ -362,7 +363,11 @@ def run_trigger_gates(
             'TG-DECLARATION', declaration_issues, reason='declaration errors'))
     else:
         checks.append(common.pass_check('TG-DECLARATION'))
-        conn = _open_db(root, db_path)
+        if conn is None:
+            conn = _open_db(root, db_path)
+            own_conn = True
+        else:
+            own_conn = False
         try:
             for gate in selected:
                 result = _evaluate_gate(conn, gate, root, evaluation_time)
@@ -379,7 +384,8 @@ def run_trigger_gates(
                     common.fail_check(check_id, issues, reason='evaluation error')
                     if issues else common.pass_check(check_id))
         finally:
-            conn.close()
+            if own_conn:
+                conn.close()
     if record and results and not declaration_issues:
         evidence_rel = _write_evidence(root, results, evaluation_time)
         for result in results:
@@ -401,7 +407,7 @@ def run_trigger_gates(
     return report
 
 
-def main(argv: Optional[Sequence[str]] = None) -> int:
+def main(argv: Optional[Sequence[str]] = None, *, conn=None) -> int:
     parser = argparse.ArgumentParser(
         description='L23 F 受控待办 trigger_gate 机器可判定评估')
     parser.add_argument('--gate', default=None, help='仅评估指定 gate_id')
@@ -418,7 +424,7 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
         root = Path(args.root).resolve() if args.root else common.default_root()
         report = run_trigger_gates(
             root, gate_id=args.gate, db_path=args.db, record=args.record,
-            now=args.now)
+            now=args.now, conn=conn)
     except TriggerGateConfigError as exc:
         print('ERROR: trigger_gates: %s' % exc, file=sys.stderr)
         return 2

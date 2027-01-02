@@ -251,12 +251,7 @@ def _seed_approvals(conn):
             print('  + INSERT approval step %s#%s' % (code, step_no))
 
 
-def migrate(db_path, skip_backup=False):
-    db_path = Path(db_path)
-    if not db_path.exists():
-        print('[seed] DB 不存在: %s' % db_path)
-        return False
-    conn = sqlite3.connect(str(db_path))
+def migrate_conn(conn):
     try:
         seq_ids = {{}}
         for item in NUMBERINGS:
@@ -400,6 +395,17 @@ def migrate(db_path, skip_backup=False):
         conn.rollback()
         print('[seed] {bo} 失败: %s' % error)
         return False
+    return False
+
+
+def migrate(db_path, skip_backup=False):
+    db_path = Path(db_path)
+    if not db_path.exists():
+        print('[seed] DB 不存在: %s' % db_path)
+        return False
+    conn = sqlite3.connect(str(db_path))
+    try:
+        return migrate_conn(conn)
     finally:
         conn.close()
 '''.format(

@@ -165,10 +165,14 @@ def test_build_document_legacy_watermark_unchanged():
     assert '<div class="print-watermark-tiled"' not in html
 
 
-def test_seal_provider_defaults_to_none(monkeypatch):
+def test_seal_provider_defaults_to_none(tmp_path, monkeypatch):
     from meta.services import document_seal
+    from meta.tests.shared.mocks import MemDataSource
+    from meta.tests.test_db_support import new_compat_conn
 
-    provider = document_seal.get_seal_provider(None)
+    conn = new_compat_conn('seal.db', tmp_path=tmp_path)
+    ds = MemDataSource(conn)
+    provider = document_seal.get_seal_provider(ds)
     assert isinstance(provider, document_seal.SealProvider)
     payload = b'<html></html>'
     assert provider.apply(payload, document_no='EC-1', issuer_org_id=1) == payload

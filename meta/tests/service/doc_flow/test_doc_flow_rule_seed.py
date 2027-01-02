@@ -1,4 +1,6 @@
 # -*- coding: utf-8 -*-
+# ALLOW_SQLITE_SYNTAX: 双后端夹具：PG 走 new_compat_conn 隔离 schema，SQLite 分支保留临时文件库
+# ALLOW_RAW_SQL: 规则种子用例直接建表并读写测试数据
 """L25 S1：DocFlow 声明规则目录 loader / seed CLI / 租户覆盖保护测试。"""
 from __future__ import annotations
 
@@ -24,13 +26,18 @@ from meta.tools.doc_flow_rule_seed import run_seed
 pytestmark = pytest.mark.unit
 
 
-def _create_empty_db(tmp_path):
-    db = tmp_path / "doc_flow_seed.db"
-    conn = sqlite3.connect(str(db))
+def _new_conn(tmp_path):
+    """每例独立连接：PG 隔离 schema / SQLite 临时文件库。"""
+    from meta.core import db_backends as _db
+    if _db.resolve_test_backend() == _db.BACKEND_PG:
+        from meta.tests.test_db_support import new_compat_conn
+        conn = new_compat_conn('doc_flow_seed.db', tmp_path=tmp_path)
+    else:
+        conn = sqlite3.connect(str(tmp_path / 'doc_flow_seed.db'))
+    conn.row_factory = sqlite3.Row
     ensure_doc_flow_rule_table(conn)
     conn.commit()
-    conn.close()
-    return str(db)
+    return conn
 
 
 def _seed_result(rule_id, condition="qty > 0", tenant_id=0):
@@ -73,32 +80,30 @@ def test_catalog_loader_rejects_duplicate_rule_id(tmp_path):
 
 
 def test_seed_check_apply_idempotent_and_sync_drift(tmp_path):
-    db = _create_empty_db(tmp_path)
+    conn = _new_conn(tmp_path)
 
-    checked = run_seed(db_path=db)
+    checked = run_seed(conn=conn)
     assert checked["ok"] is False
     assert checked["summary"]["declared"] == 24
     assert checked["summary"]["missing"] == 24
 
-    applied = run_seed(db_path=db, apply=True)
+    applied = run_seed(conn=conn, apply=True)
     assert applied["ok"] is True
     assert applied["summary"]["applied"] == 24
     assert applied["summary"]["missing_after"] == 0
     assert applied["summary"]["drift_after"] == 0
 
-    again = run_seed(db_path=db, apply=True)
+    again = run_seed(conn=conn, apply=True)
     assert again["ok"] is True
     assert again["summary"]["applied"] == 0
 
     # 漂移：直接改平台基线字段 + 写租户覆盖
-    conn = sqlite3.connect(db)
     upsert_rules(conn, [_seed_result("shipment_line_to_issue_txn", condition="qty > 1")])
     upsert_rules(conn, [_seed_result("shipment_line_to_issue_txn",
                                      condition="qty > 99", tenant_id=7)])
     conn.commit()
-    conn.close()
 
-    drift = run_seed(db_path=db)
+    drift = run_seed(conn=conn)
     assert drift["ok"] is False
     assert drift["summary"]["drift"] == 1
     issue = [i for i in drift["issues"] if i["code"] == "DOC_FLOW_RULE_DRIFT"][0]
@@ -106,34 +111,32 @@ def test_seed_check_apply_idempotent_and_sync_drift(tmp_path):
     assert "condition" in issue["message"]
 
     # 默认 apply 不覆盖 drift；显式 sync 才收敛，并保留租户覆盖
-    apply_only = run_seed(db_path=db, apply=True)
+    apply_only = run_seed(conn=conn, apply=True)
     assert apply_only["ok"] is False
     assert apply_only["summary"]["applied"] == 0
     assert apply_only["summary"]["drift"] == 1
 
-    synced = run_seed(db_path=db, apply=True, sync=True)
+    synced = run_seed(conn=conn, apply=True, sync=True)
     assert synced["ok"] is True
     assert synced["summary"]["synced"] == 1
     assert synced["summary"]["drift_after"] == 0
 
-    conn = sqlite3.connect(db)
     platform_rule = get_rule(conn, "shipment_line_to_issue_txn", tenant_id=0)
     tenant_rule = get_rule(conn, "shipment_line_to_issue_txn", tenant_id=7)
-    conn.close()
     assert platform_rule["condition"] == ""
     assert tenant_rule["condition"] == "qty > 99"
 
 
 def test_seed_cli_json_exit_codes(tmp_path, capsys):
-    db = _create_empty_db(tmp_path)
-    code = seed_main(["--db", db, "--check", "--json"])
+    conn = _new_conn(tmp_path)
+    code = seed_main(["--check", "--json"], conn=conn)
     assert code == 1
     out = yaml.safe_load(capsys.readouterr().out)
     assert out["ok"] is False and out["mode"] == "check"
 
-    code = seed_main(["--db", db, "--apply", "--json"])
+    code = seed_main(["--apply", "--json"], conn=conn)
     assert code == 0
-    code = seed_main(["--db", db, "--apply", "--sync", "--json"])
+    code = seed_main(["--apply", "--sync", "--json"], conn=conn)
     assert code == 0
 
 

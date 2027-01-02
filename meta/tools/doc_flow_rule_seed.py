@@ -79,16 +79,21 @@ def _declaration_diff(declared: Dict[str, Any],
 def run_seed(catalog_path: Optional[str] = None, *,
              db_path: Optional[str] = None,
              apply: bool = False,
-             sync: bool = False) -> Dict[str, Any]:
+             sync: bool = False,
+             conn=None) -> Dict[str, Any]:
     catalog = load_declared_rule_catalog(catalog_path)
     declared_by_id = {rule['rule_id']: rule for rule in catalog}
-    target_db = Path(db_path) if db_path else Path(_default_db_path())
-    if not target_db.exists():
-        raise ValueError('数据库不存在: %s' % target_db)
     if sync and not apply:
         raise ValueError('--sync 必须与 --apply 同时使用（默认 apply 不覆盖已有规则）')
-
-    conn = sqlite3.connect(str(target_db))
+    if conn is None:
+        target_db = Path(db_path) if db_path else Path(_default_db_path())
+        if not target_db.exists():
+            raise ValueError('数据库不存在: %s' % target_db)
+        conn = sqlite3.connect(str(target_db))
+        own_conn = True
+    else:
+        target_db = Path(db_path) if db_path else None
+        own_conn = False
     try:
         issues: List[Dict[str, Any]] = []
         rules_report: List[Dict[str, Any]] = []
@@ -205,13 +210,14 @@ def run_seed(catalog_path: Optional[str] = None, *,
             'mode': 'apply' if apply else 'check',
             'sync': bool(sync),
             'catalog': str(catalog_path or 'meta/config/doc_flow_rules'),
-            'db': str(target_db),
+            'db': str(target_db) if target_db is not None else '',
             'summary': summary,
             'rules': rules_report,
             'issues': issues,
         }
     finally:
-        conn.close()
+        if own_conn:
+            conn.close()
 
 
 def _default_db_path() -> str:
@@ -222,7 +228,7 @@ def _default_db_path() -> str:
         return 'meta/architecture.db'
 
 
-def main(argv: Optional[List[str]] = None) -> int:
+def main(argv: Optional[List[str]] = None, *, conn=None) -> int:
     parser = argparse.ArgumentParser(
         description='DocFlow 平台默认规则声明目录 seed/check')
     parser.add_argument('--catalog', default=None,
@@ -242,7 +248,8 @@ def main(argv: Optional[List[str]] = None) -> int:
         return 2
     try:
         result = run_seed(
-            args.catalog, db_path=args.db, apply=args.apply, sync=args.sync)
+            args.catalog, db_path=args.db, apply=args.apply, sync=args.sync,
+            conn=conn)
     except (DocConversionConfigError, sqlite3.Error, OSError, ValueError) as exc:
         print(json.dumps({'ok': False, 'error': str(exc)}, ensure_ascii=False)
               if args.json else '[doc_flow_rule_seed] error: %s' % exc)

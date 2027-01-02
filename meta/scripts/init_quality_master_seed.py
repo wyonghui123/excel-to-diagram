@@ -387,17 +387,25 @@ def _seed_plans(conn, ds, actors: Dict[str, Any], char_ids: Dict[str, int],
 
 
 def seed_quality_master_data(
-    db_path,
+    db_path=None,
     *,
     item_code: Optional[str] = None,
     item_group_code: str = DEFAULT_ITEM_GROUP_CODE,
     supplier_party_id: Optional[int] = None,
     org_id: Optional[int] = None,
+    conn=None,
 ) -> Dict[str, Any]:
-    """幂等写入 S17 质量主数据；返回 {idempotent, created, skipped, errors, ids}。"""
+    """幂等写入 S17 质量主数据；返回 {idempotent, created, skipped, errors, ids}。
+
+    conn 传入时复用调用方连接（SQLite / PG compat 通用），负责提交/回滚但不关闭。
+    """
     ensure_schemas_registered()
     ensure_guards_registered()
-    conn = sqlite3.connect(str(db_path), timeout=30)
+    if conn is None:
+        conn = sqlite3.connect(str(db_path), timeout=30)
+        own_conn = True
+    else:
+        own_conn = False
     try:
         missing = [table for table in dict.fromkeys(REQUIRED_TABLES)
                    if not _table_exists(conn, table)]
@@ -472,19 +480,25 @@ def seed_quality_master_data(
         conn.rollback()
         raise
     finally:
-        conn.close()
+        if own_conn:
+            conn.close()
 
 
 def cleanup_quality_master_data(
-    db_path,
+    db_path=None,
     *,
     item_code: Optional[str] = None,
     item_group_code: str = DEFAULT_ITEM_GROUP_CODE,
     supplier_party_id: Optional[int] = None,
     org_id: Optional[int] = None,
+    conn=None,
 ) -> Dict[str, int]:
     """按 FK 逆序仅删除 SCN 关联对象，并复位演示物料检验开关。"""
-    conn = sqlite3.connect(str(db_path), timeout=30)
+    if conn is None:
+        conn = sqlite3.connect(str(db_path), timeout=30)
+        own_conn = True
+    else:
+        own_conn = False
     deleted: Dict[str, int] = {}
     try:
         cursor = conn.execute(
@@ -514,7 +528,7 @@ def cleanup_quality_master_data(
         if actors:
             cursor = conn.execute(
                 'UPDATE items SET inspection_required=0 '
-                'WHERE id=? AND inspection_required<>0', (actors['item_id'],))
+                'WHERE id=? AND inspection_required', (actors['item_id'],))
             reset_items = cursor.rowcount or 0
         deleted['items_inspection_required_reset'] = reset_items
         conn.commit()
@@ -523,19 +537,25 @@ def cleanup_quality_master_data(
         conn.rollback()
         raise
     finally:
-        conn.close()
+        if own_conn:
+            conn.close()
 
 
 def verify_quality_master_data(
-    db_path,
+    db_path=None,
     *,
     item_code: Optional[str] = None,
     item_group_code: str = DEFAULT_ITEM_GROUP_CODE,
     supplier_party_id: Optional[int] = None,
     org_id: Optional[int] = None,
+    conn=None,
 ) -> bool:
     """逐对象断言存在/字段/行数/批准状态，输出 PASS/FAIL。"""
-    conn = sqlite3.connect(str(db_path))
+    if conn is None:
+        conn = sqlite3.connect(str(db_path))
+        own_conn = True
+    else:
+        own_conn = False
     checks: List[Tuple[str, bool]] = []
     try:
         actors = _actor_resolution(
@@ -612,7 +632,8 @@ def verify_quality_master_data(
                        % actors['item_code'],
                        bool(item) and int(item.get('inspection_required') or 0) == 1))
     finally:
-        conn.close()
+        if own_conn:
+            conn.close()
 
     ok = True
     for label, passed in checks:
@@ -622,9 +643,9 @@ def verify_quality_master_data(
     return ok
 
 
-def reset_quality_master_data(db_path, **kwargs) -> Dict[str, Any]:
-    cleanup_quality_master_data(db_path, **kwargs)
-    return seed_quality_master_data(db_path, **kwargs)
+def reset_quality_master_data(db_path=None, *, conn=None, **kwargs) -> Dict[str, Any]:
+    cleanup_quality_master_data(db_path, conn=conn, **kwargs)
+    return seed_quality_master_data(db_path, conn=conn, **kwargs)
 
 
 def _is_main_db(db_path: str) -> bool:
@@ -635,7 +656,7 @@ def _is_main_db(db_path: str) -> bool:
         return False
 
 
-def _main(argv: List[str]) -> int:
+def _main(argv: List[str], *, conn=None) -> int:
     parser = argparse.ArgumentParser(description='S17 质量检验主数据基线种子')
     parser.add_argument('--db-path', default=str(PROJECT_ROOT / DEFAULT_DB_REL))
     parser.add_argument('--verify', action='store_true')
@@ -652,6 +673,7 @@ def _main(argv: List[str]) -> int:
         'item_group_code': args.item_group_code,
         'supplier_party_id': args.supplier_party_id,
         'org_id': args.org_id,
+        'conn': conn,
     }
     is_write = not args.verify
     if is_write and _is_main_db(args.db_path) and not args.allow_main:

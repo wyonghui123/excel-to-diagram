@@ -969,3 +969,35 @@
   - PG 下单条 INSERT 失败会使整个事务进入 aborted 状态，批量复制逐行 try/except 必须包 `SAVEPOINT`，否则后续语句全部报 current transaction is aborted
   - compat 连接无 `.cursor()` 方法，生产脚本从 `cur = conn.cursor()` 改为 `conn.execute` 即可同时兼容 SQLite / PG
   - SQL `HAVING alias > 1` SQLite 可用但 PG 不支持，需写聚合表达式 `HAVING COUNT(*) > 1`
+
+## 44. 批 218 验收证据（2027-01-02，10 文件 / 28 条登记 / 75 例）
+
+- 登记口径：`pg_debt.py stats` → `SQLITE_ONLY_TESTS total: 356 / files: 112 / whole_file_entries: 67`（较批 217 的 384 / 122 / 67，回收 28 条、10 文件，覆盖 75 例）
+- 覆盖文件（双后端可跑）：
+  - `meta/tools/quality_gate_seed.py`：`run_seed / main` 新增可选 `conn=None`（外部连接不关闭）；幂等存在性判定由 `col IS ?` 改为按值分支（`None → IS NULL` / 否则 `= ?`），SQLite NULL-safe 语义保留且 PG 不再因 `IS '值'` 语法报错
+  - `meta/tests/tools/test_quality_gate_seed.py`（2 条）：`_new_conn` 双后端（PG `new_compat_conn` / SQLite `:memory:`），`run_seed/main` 统一传 `conn=`
+  - `meta/tools/governance_ops_inspect.py`：`_load_report / main` 新增 `ds=None` 注入；测试用 `MemDataSource(compat_conn)`（PG 隔离 schema）
+  - `meta/tests/tools/test_governance_ops_inspect.py`（2 条）：`_build_conn` 双后端 + `_mem_ds`，CLI 去掉 `--db` 改 `ds=` 注入
+  - `meta/tools/doc_flow_rule_seed.py`：`run_seed / main` 新增 `conn=None`（返回 db 字段空串，外部连接不关闭）
+  - `meta/tests/service/doc_flow/test_doc_flow_rule_seed.py`（2 条）：`_new_conn` 双后端，漂移/同步/CLI 用例统一传 `conn=`
+  - `meta/core/seed_generator.py`：生成的种子迁移模板新增 `migrate_conn(conn)`，`migrate(db_path)` 瘦身为校验路径 + 开 sqlite3 后委托（生成物保持原行为，路径/MigrationRunner 调用不变）
+  - `meta/tests/service/menu/test_menu_seed_fields.py`（3 条）：`_make_conn` 双后端；PG 分支 `required_any_permission` 用 TEXT（承接旧库 JSON 文本形态），SQLite 保留 INTEGER，断言改 `str(row[...]) == '0'`；autouse 设 `TENANT_GUARD_STRICT=0`（最小夹具表无 tenant_id）
+  - `meta/tools/gate_readiness.py`：`run_gate_readiness / main` 新增 `conn=None`
+  - `meta/tests/tools/test_gate_readiness.py`（3 条）：`_make_conn` 双后端 + `_ready_db(conn)`；preflight/CLI/canary 演练均改传 `conn=`
+  - `meta/tools/trigger_gates.py`：`run_trigger_gates / main` 新增 `conn=None`
+  - `meta/tests/tools/test_trigger_gates.py`（5 条）：`_make_conn` 双后端 + 行夹具，声明/判定/证据记录/配置错误全部传 `conn=`
+  - `meta/scripts/init_quality_master_seed.py`：`seed_quality_master_data / cleanup_quality_master_data / verify_quality_master_data / reset_quality_master_data / _main` 新增 `conn=None`；清理 SQL `inspection_required<>0` 改 `AND inspection_required`（PG boolean 不接受与整数比较）
+  - `meta/tests/service/seeds/test_quality_master_seed.py`（5 条）：重写为 `_make_conn` 双后端（`schema_subset.create_tables` 自带 backend 分支），全链路传 `conn=`
+  - `meta/tests/unit/test_document_primitives.py`（1 条）：`get_seal_provider(None)` 改传 `MemDataSource(new_compat_conn(...))`，不再触发 PG 下惰性打开 sqlite 平台库
+  - `meta/tests/service/security/test_security_improvements.py`（2 条）：TokenBlacklistService 已有 PG 分支，直接解除登记，无需改代码
+  - `meta/tests/service/runtime/test_runtime_services_contracts.py`（3 条）：同上，直接解除登记
+- 双后端验证（10 文件合并单进程）：
+  - SQLite：**75 passed**（首轮）→ 修复质量门禁 `IS ?` 后重跑 3 例 **3 passed**，菜单/种子 8 例 **8 passed**
+  - PG：首轮 **68 passed, 7 failed**（`quality_gate_seed` 1：`IS ?` 被 PG 拒；`menu_seed_fields` 3：`tenancy strict` + 列类型；`quality_master_seed` 3：boolean<>0）→ 修正后三文件重跑 **11 passed** → 合计 **75 passed**
+  - 关联回归（`seed_generator` 模板改动）：`test_seed_generator / test_type_seed_fields / test_seed_approval / test_seeds_consignment` 通过；`test_seeds_multi_numbering::test_render_and_migrate_binds_each_header` 失败为既有问题（其自建 DDL 无 `tenant_id` 列，与模板改动无关）
+- lint：`--changed HEAD --fail-on medium --sqlite-patterns` → `high=0 medium=0 low=2`
+- 新踩坑（批 218）：
+  - SQLite `col IS ?` 是 NULL-safe 比较，直接改 `col = ?` 会破坏含 NULL 列的行幂等（重复插入）；双后端写法 = 按值生成 `col IS NULL` 或 `col = ?`
+  - PG boolean 列不接受 `<>0` 比较（`operator does not exist: boolean <> integer`）；compat 层能翻译 `SET col=0/1`，但不翻 WHERE 里的整数字面量比较，条件直接写 `WHERE col` 即可双后端通用
+  - 测试自建最小 DDL 与生产 PG schema 的列类型不一致时（`required_any_permission` 生产 BOOLEAN、用例要灌 JSON 文本），PG 分支需按用例语义选 TEXT 并在断言上做 `str()` 归一
+  - 无 `tenant_id` 列的最小夹具表在 PG strict 下做 `check_declaration` 等查询会抛 `TenantScopeMisuseError`，测试需 autouse fixture 设 `TENANT_GUARD_STRICT=0`
