@@ -913,3 +913,21 @@
 - 新踩坑（批 214）：
   - `EXPECTED_FKS` 的键可能是 **BO id**（`adjustment`/`calc_result`）而非物理表名（`adjustments`/`calc_results`），显式 ALTER FK 前必须映射（`EXPECTED_TABLES.get(bo, bo + 's')`）
   - `pg_debt.py dedupe <files>` 按**文件前缀全量**删除登记条目（不支持按单个 node 筛选）；同文件若仍有未转换的 SQLite-only 节点（如 `test_territory_account_assignment.py` 含 5 条迁移节点），需等该文件全部转换后再统一 dedupe
+
+## 41. 批 215 验收证据（2027-01-02，2 文件 + 2 迁移 conn API / 11 条用例级登记 / 42 例）
+
+- 登记口径：`pg_debt.py stats` → `SQLITE_ONLY_TESTS total: 408 / files: 126 / whole_file_entries: 68`（较批 214 的 419 / 128 / 68，回收 11 条、2 文件，覆盖 42 例）
+- 覆盖文件（全部双后端可跑）：
+  - `meta/migrations/v133__territory_account_assignment.py`：新增 `migrate_conn/verify_conn/rollback_conn`，原 `migrate/verify/rollback` 路径函数委托
+  - `meta/tests/service/territory/test_territory_account_assignment.py`（解除 7 条：2 FK 悬空 + 5 `TestMigration`）：`fk_conn` 双后端（PG 显式补 `ASSIGNMENT_FKS`）；迁移用例改统一 `mig_conn` fixture（PG `new_compat_conn` / SQLite `:memory:`，用 `SchemaGenerator.generate_create_table` 仅建表不建索引 + 建 `menus`/`menu_permissions` 最小表），走 `migrate_conn/verify_conn/rollback_conn`，不再依赖开发库 `architecture.db` 克隆
+  - `meta/migrations/v188__routing_p4a.py`：新增 `migrate_conn/verify_conn/rollback_conn`，路径函数委托
+  - `meta/tests/service/production/test_production_version_schema.py`（解除 4 条：1 FK 悬空 + 3 `TestMigration`）：`fk_conn` 双后端；迁移用例改统一 `mig_conn` fixture（`INFRA_DDL` + `seed_row` 建菜单/权限集），走 `migrate_conn/verify_conn/rollback_conn`；顺带修复陈旧声明断言 `test_code_required_and_unique`（`business_key` 位于对象级 `schema['semantics']['business_key']`，不在字段 `code['semantics']`）
+  - 2 个测试文件头新增 `ALLOW_SQLITE_SYNTAX`
+- 双后端验证（PG 串行）：
+  - SQLite（2 文件单进程）：**42 passed**（总耗时 21.86s）
+  - PG：territory+production 首轮 **41 passed, 1 failed**（344.17s；失败为 production 陈旧声明断言）→ 修正后 production 单文件 **21 passed**（62.74s）；territory 21 例在首轮已全过 → 合计 **42 passed**
+- lint：`--changed HEAD --fail-on medium --sqlite-patterns` → `high=0 medium=0 low=4`
+- 新踩坑（批 215）：
+  - 契约测试里字段级 `semantics` 与对象级 `semantics.business_key` 易混：`production_version` 的 `business_key: [code]` 在对象级 `schema['semantics']['business_key']`，字段 `code['semantics']` 只有 `meaning/data_category/searchable`
+  - `new_compat_conn` 下的 `sqlite_master` 查询（含 `type='index'`）已被 compat 层翻译，迁移测试可全程用 conn API 不再克隆开发库
+  - 迁移 DDL 里 `INSERT OR IGNORE` / `datetime('now')` / `AUTOINCREMENT` 在 compat 层均有翻译，v188 无改 SQL 即可跑 PG

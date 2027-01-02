@@ -1,4 +1,5 @@
 # -*- coding: utf-8 -*-
+# ALLOW_SQLITE_SYNTAX: 双后端夹具：PG 走 new_compat_conn 隔离 schema，SQLite 分支保留 :memory: + PRAGMA foreign_keys 校验
 """客户区域分配（M2）：YAML 声明 / 真建表 / 唯一约束 / 迁移 v133
 
 依据: docs/superpowers/specs/2026-10-26-sales-territory-design.md
@@ -33,12 +34,11 @@ from meta.migrations.v133__territory_account_assignment import (  # noqa: E402
     MENU_CODE,
     MENU_NAME_NEW,
     _INDEX_DDL,
-    migrate,
-    rollback,
-    verify,
+    migrate_conn,
+    rollback_conn,
+    verify_conn,
 )
 from meta.tests.factories._pricing_p2_helpers import create_tables, seed_row  # noqa: E402
-from meta.tests.factories._pricing_w1_helpers import clone_schema  # noqa: E402
 
 SCHEMA_DIR = os.path.join(ROOT, "meta", "schemas")
 REAL_DB = Path(__file__).resolve().parents[3] / "architecture.db"
@@ -87,8 +87,22 @@ def conn():
 
 
 @pytest.fixture()
-def fk_conn():
+def fk_conn(tmp_path):
     _reload_quietly()
+    from meta.core import db_backends as _db
+    if _db.resolve_test_backend() == _db.BACKEND_PG:
+        # PG 下用用例级隔离 schema，并显式补 compat DDL 剔除的表级 FK
+        from meta.tests.test_db_support import new_compat_conn
+        c = new_compat_conn('territory_fk.db', tmp_path=tmp_path)
+        create_tables(c, TABLES)
+        for _fi, (_field, _ref_t, _ref_c) in enumerate(ASSIGNMENT_FKS):
+            c.execute(
+                "ALTER TABLE {0} ADD CONSTRAINT fk_terr_{1} "
+                "FOREIGN KEY ({2}) REFERENCES {3}({4})".format(
+                    ASSIGNMENT_TABLE, _fi, _field, _ref_t, _ref_c))
+        yield c
+        c.close()
+        return
     c = sqlite3.connect(":memory:")
     c.execute("PRAGMA foreign_keys = ON")
     assert c.execute("PRAGMA foreign_keys").fetchone()[0] == 1
@@ -247,95 +261,99 @@ class TestTable:
 # 迁移 v133
 # ─────────────────────────────────────────────────────────────────────────────
 
-def _clone(tmp_path: Path) -> Path:
-    if not REAL_DB.exists():
-        pytest.skip('开发库不存在, 跳过迁移测试')
-    dst = tmp_path / 'territory_account.db'
-    missing = clone_schema(REAL_DB, dst, (ASSIGNMENT_TABLE, 'territories', 'menus'))
-    if missing:
-        pytest.skip(reason=f'缺前提：开发库缺表 {missing}（需先迁移到基线版本）')
-    return dst
+@pytest.fixture()
+def mig_conn(tmp_path):
+    """迁移用例连接：PG 用例级隔离 schema / SQLite 内存库（均只建表不建索引）。"""
+    _reload_quietly()
+    from meta.core import db_backends as _db
+    from meta.core.schema_generator import SchemaGenerator
+
+    if _db.resolve_test_backend() == _db.BACKEND_PG:
+        from meta.tests.test_db_support import new_compat_conn
+        c = new_compat_conn('territory_mig.db', tmp_path=tmp_path)
+    else:
+        c = sqlite3.connect(":memory:")
+
+    gen = SchemaGenerator("sqlite")
+    for name in TABLES:
+        mo = registry.get(name)
+        assert mo is not None, "{0} 未注册".format(name)
+        c.execute(gen.generate_create_table(mo))
+    c.execute("CREATE TABLE menus (id INTEGER PRIMARY KEY, menu_code TEXT, menu_name TEXT)")
+    c.execute("CREATE TABLE menu_permissions (id INTEGER PRIMARY KEY, menu_code TEXT, menu_name TEXT)")
+    c.commit()
+    yield c
+    c.close()
 
 
-def _seed(db: Path, table: str, **values):
-    """按路径插一行（复用 p2 的「NOT NULL 无默认列自动补占位」能力）。"""
-    c = sqlite3.connect(str(db))
-    try:
-        seed_row(c, table, **values)
-        c.commit()
-    finally:
-        c.close()
+def _index_names(conn) -> set:
+    return {r[0] for r in conn.execute(
+        "SELECT name FROM sqlite_master WHERE type='index'")}
 
 
-def _index_names(path: Path) -> set:
-    c = sqlite3.connect(str(path))
-    try:
-        return {r[0] for r in c.execute(
-            "SELECT name FROM sqlite_master WHERE type='index'")}
-    finally:
-        c.close()
-
-
-def _scalar(path: Path, sql: str, params=()):
-    c = sqlite3.connect(str(path))
-    try:
-        return c.execute(sql, params).fetchone()
-    finally:
-        c.close()
+def _scalar(conn, sql: str, params=()):
+    return conn.execute(sql, list(params)).fetchone()
 
 
 class TestMigration:
 
-    def test_creates_indexes_and_renames_menu(self, tmp_path):
-        db = _clone(tmp_path)
-        _seed(db, 'menus', menu_code=MENU_CODE, menu_name='区域')
-        assert not (_index_names(db) & {name for name, _ddl in _INDEX_DDL})
-        assert _scalar(db, "SELECT menu_name FROM menus WHERE menu_code = ?",
+    def test_creates_indexes_and_renames_menu(self, mig_conn):
+        seed_row(mig_conn, 'menus', menu_code=MENU_CODE, menu_name='区域')
+        mig_conn.commit()
+        assert not (_index_names(mig_conn) & {name for name, _ddl in _INDEX_DDL})
+        assert _scalar(mig_conn, "SELECT menu_name FROM menus WHERE menu_code = ?",
                        (MENU_CODE,))[0] == '区域'
 
-        assert migrate(db) is True
-        names = _index_names(db)
+        assert migrate_conn(mig_conn) is True
+        names = _index_names(mig_conn)
         for name, _ddl in _INDEX_DDL:
             assert name in names
-        assert _scalar(db, "SELECT menu_name FROM menus WHERE menu_code = ?",
+        assert _scalar(mig_conn, "SELECT menu_name FROM menus WHERE menu_code = ?",
                        (MENU_CODE,))[0] == MENU_NAME_NEW
-        assert verify(db) is True
+        assert verify_conn(mig_conn) is True
 
-    def test_rerun_is_idempotent(self, tmp_path):
-        db = _clone(tmp_path)
-        _seed(db, 'menus', menu_code=MENU_CODE, menu_name=MENU_NAME_NEW)
-        assert migrate(db) is True
-        before = _index_names(db)
-        assert migrate(db) is True
-        assert _index_names(db) == before
-        assert verify(db) is True
+    def test_rerun_is_idempotent(self, mig_conn):
+        seed_row(mig_conn, 'menus', menu_code=MENU_CODE, menu_name=MENU_NAME_NEW)
+        mig_conn.commit()
+        assert migrate_conn(mig_conn) is True
+        before = _index_names(mig_conn)
+        assert migrate_conn(mig_conn) is True
+        assert _index_names(mig_conn) == before
+        assert verify_conn(mig_conn) is True
 
     def test_missing_table_terminates(self, tmp_path):
-        db = tmp_path / 'empty.db'
-        sqlite3.connect(str(db)).close()
-        assert migrate(db) is False
-        assert verify(db) is False
+        from meta.core import db_backends as _db
+        if _db.resolve_test_backend() == _db.BACKEND_PG:
+            from meta.tests.test_db_support import new_compat_conn
+            c = new_compat_conn('territory_empty.db', tmp_path=tmp_path)
+        else:
+            c = sqlite3.connect(":memory:")
+        try:
+            assert migrate_conn(c) is False
+            assert verify_conn(c) is False
+        finally:
+            c.close()
 
-    def test_duplicate_triple_blocks_unique_index(self, tmp_path):
-        db = _clone(tmp_path)
-        _seed(db, 'menus', menu_code=MENU_CODE, menu_name='区域')
-        _seed(db, 'territories', id=81, code="TAA81", name="八十一区")
-        _seed(db, ASSIGNMENT_TABLE, customer_account_id=1, territory_id=81,
+    def test_duplicate_triple_blocks_unique_index(self, mig_conn):
+        seed_row(mig_conn, 'menus', menu_code=MENU_CODE, menu_name='区域')
+        seed_row(mig_conn, 'territories', id=81, code="TAA81", name="八十一区")
+        seed_row(mig_conn, ASSIGNMENT_TABLE, customer_account_id=1, territory_id=81,
                  effective_from="2026-10-01", is_primary=0)
-        _seed(db, ASSIGNMENT_TABLE, customer_account_id=1, territory_id=81,
+        seed_row(mig_conn, ASSIGNMENT_TABLE, customer_account_id=1, territory_id=81,
                  effective_from="2026-10-01", is_primary=0)
-        assert migrate(db) is False
-        assert 'uq_taa_triple' not in _index_names(db)
+        mig_conn.commit()
+        assert migrate_conn(mig_conn) is False
+        assert 'uq_taa_triple' not in _index_names(mig_conn)
 
-    def test_rollback_drops_indexes_and_reverts_menu(self, tmp_path):
-        db = _clone(tmp_path)
-        _seed(db, 'menus', menu_code=MENU_CODE, menu_name='区域')
-        assert migrate(db) is True
-        assert rollback(db) is True
-        assert _index_names(db).isdisjoint({name for name, _ddl in _INDEX_DDL})
-        assert _scalar(db, "SELECT menu_name FROM menus WHERE menu_code = ?",
+    def test_rollback_drops_indexes_and_reverts_menu(self, mig_conn):
+        seed_row(mig_conn, 'menus', menu_code=MENU_CODE, menu_name='区域')
+        mig_conn.commit()
+        assert migrate_conn(mig_conn) is True
+        assert rollback_conn(mig_conn) is True
+        assert _index_names(mig_conn).isdisjoint({name for name, _ddl in _INDEX_DDL})
+        assert _scalar(mig_conn, "SELECT menu_name FROM menus WHERE menu_code = ?",
                        (MENU_CODE,))[0] == '区域'
-        assert verify(db) is False
+        assert verify_conn(mig_conn) is False
 
 # --- P2 PG 兼容（批 73）: 会话级种子克隆 PG 数据源 + 默认租户上下文 ---
 import pytest as _p2_pytest

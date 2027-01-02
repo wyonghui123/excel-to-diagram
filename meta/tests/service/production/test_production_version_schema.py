@@ -1,4 +1,5 @@
 # -*- coding: utf-8 -*-
+# ALLOW_SQLITE_SYNTAX: 双后端夹具：PG 走 new_compat_conn 隔离 schema，SQLite 分支保留 :memory: + PRAGMA foreign_keys 校验
 """统一资源模型 P4a（生产版本）：YAML 声明 / 真建表 / 真外键 / 迁移 v188
 
 依据: docs/specs/spec-unified-resource-model-2026-11-01-v1.0.md §TBD-16
@@ -30,9 +31,9 @@ from meta.migrations.v188__routing_p4a import (  # noqa: E402
     PARENT_MENU,
     PERMISSIONS,
     ENUM_SEEDS,
-    migrate,
-    rollback,
-    verify,
+    migrate_conn,
+    rollback_conn,
+    verify_conn,
 )
 from meta.tests.factories._pricing_p2_helpers import create_tables, seed_row  # noqa: E402
 
@@ -86,8 +87,22 @@ def conn():
 
 
 @pytest.fixture()
-def fk_conn():
+def fk_conn(tmp_path):
     _reload_quietly()
+    from meta.core import db_backends as _db
+    if _db.resolve_test_backend() == _db.BACKEND_PG:
+        # PG 下用用例级隔离 schema，并显式补 compat DDL 剔除的表级 FK
+        from meta.tests.test_db_support import new_compat_conn
+        c = new_compat_conn('prod_version_fk.db', tmp_path=tmp_path)
+        create_tables(c, TABLES)
+        for _fi, (_field, _ref_t, _ref_c) in enumerate(sorted(EXPECTED_FKS)):
+            c.execute(
+                "ALTER TABLE production_versions ADD CONSTRAINT fk_pv_{0} "
+                "FOREIGN KEY ({1}) REFERENCES {2}({3})".format(
+                    _fi, _field, _ref_t, _ref_c))
+        yield c
+        c.close()
+        return
     c = sqlite3.connect(":memory:")
     c.execute("PRAGMA foreign_keys = ON")
     assert c.execute("PRAGMA foreign_keys").fetchone()[0] == 1
@@ -117,10 +132,11 @@ class TestDeclaration:
             assert key in schema["ui_view_config"]
 
     def test_code_required_and_unique(self):
-        code = _field(_load_raw("production_version"), "code")
+        schema = _load_raw("production_version")
+        code = _field(schema, "code")
         assert code["required"] is True
         assert code["unique"] is True
-        assert code["semantics"]["business_key"] is True
+        assert schema["semantics"]["business_key"] == ["code"]
 
     def test_reference_fields(self):
         expected = {
@@ -357,97 +373,87 @@ CREATE TABLE enum_values (
 )
 
 
-def _make_db(tmp_path: Path) -> Path:
-    db = tmp_path / "routing_p4a.db"
-    conn = sqlite3.connect(str(db))
-    try:
-        for ddl in INFRA_DDL:
-            conn.execute(ddl)
-        seed_row(conn, "menus", menu_code=PARENT_MENU, menu_name="主数据",
-                 menu_path="", page_type="multi_object_hub", is_active=1,
-                 show_in_sidebar=1)
-        seed_row(conn, "permission_sets", code="admin", name="管理员", is_active=1)
-        seed_row(conn, "permission_sets", code="default", name="默认权限集",
-                 is_active=1)
-        conn.commit()
-    finally:
-        conn.close()
-    return db
+@pytest.fixture()
+def mig_conn(tmp_path):
+    """迁移用例连接：PG 用例级隔离 schema / SQLite 内存库。"""
+    _reload_quietly()
+    from meta.core import db_backends as _db
+    if _db.resolve_test_backend() == _db.BACKEND_PG:
+        from meta.tests.test_db_support import new_compat_conn
+        conn = new_compat_conn('routing_p4a.db', tmp_path=tmp_path)
+    else:
+        conn = sqlite3.connect(":memory:")
+    for ddl in INFRA_DDL:
+        conn.execute(ddl)
+    seed_row(conn, "menus", menu_code=PARENT_MENU, menu_name="主数据",
+             menu_path="", page_type="multi_object_hub", is_active=1,
+             show_in_sidebar=1)
+    seed_row(conn, "permission_sets", code="admin", name="管理员", is_active=1)
+    seed_row(conn, "permission_sets", code="default", name="默认权限集",
+             is_active=1)
+    conn.commit()
+    yield conn
+    conn.close()
 
 
-def _scalar(path: Path, sql: str, params=()):
-    conn = sqlite3.connect(str(path))
-    try:
-        return conn.execute(sql, params).fetchone()
-    finally:
-        conn.close()
+def _scalar(conn, sql: str, params=()):
+    return conn.execute(sql, list(params)).fetchone()
 
 
-def _tables(path: Path) -> set:
-    conn = sqlite3.connect(str(path))
-    try:
-        return {r[0] for r in conn.execute(
-            "SELECT name FROM sqlite_master WHERE type='table'")}
-    finally:
-        conn.close()
+def _tables(conn) -> set:
+    return {r[0] for r in conn.execute(
+        "SELECT name FROM sqlite_master WHERE type='table'")}
+
+
+def _scalar_cols(conn, table: str):
+    return conn.execute("PRAGMA table_info({0})".format(table)).fetchall()
 
 
 class TestMigration:
 
-    def test_migrate_and_verify(self, tmp_path):
-        db = _make_db(tmp_path)
-        assert migrate(db)
-        assert verify(db) is True
+    def test_migrate_and_verify(self, mig_conn):
+        assert migrate_conn(mig_conn)
+        assert verify_conn(mig_conn) is True
 
-        tables = _tables(db)
+        tables = _tables(mig_conn)
         assert "production_versions" in tables
         assert "work_definition_sequences" in tables
 
-        cols = {r[1] for r in _scalar_cols(db, "work_definition_operations")}
+        cols = {r[1] for r in _scalar_cols(mig_conn, "work_definition_operations")}
         assert "sequence_id" in cols
 
-        assert _scalar(db, "SELECT COUNT(*) FROM menus WHERE menu_code=?",
+        assert _scalar(mig_conn, "SELECT COUNT(*) FROM menus WHERE menu_code=?",
                        (MENUS[0]["menu_code"],))[0] == 1
-        assert _scalar(db, "SELECT COUNT(*) FROM menu_permissions "
-                           "WHERE menu_code=?", (MENUS[0]["menu_code"],))[0] == 1
-        assert _scalar(db, "SELECT COUNT(*) FROM permissions WHERE code IN (%s)"
+        assert _scalar(mig_conn, "SELECT COUNT(*) FROM menu_permissions "
+                                 "WHERE menu_code=?", (MENUS[0]["menu_code"],))[0] == 1
+        assert _scalar(mig_conn, "SELECT COUNT(*) FROM permissions WHERE code IN (%s)"
                        % ",".join("?" * len(PERMISSIONS)),
                        tuple(code for code, _n, _r, _a in PERMISSIONS))[0] == 8
         for type_id, _name, _desc, values in ENUM_SEEDS:
-            got = _scalar(db, "SELECT COUNT(*) FROM enum_values "
-                              "WHERE enum_type_id=?", (type_id,))[0]
+            got = _scalar(mig_conn, "SELECT COUNT(*) FROM enum_values "
+                                    "WHERE enum_type_id=?", (type_id,))[0]
             assert got == len(values), "枚举 {0} 取值数不符".format(type_id)
 
-    def test_migrate_is_idempotent(self, tmp_path):
-        db = _make_db(tmp_path)
-        assert migrate(db)
-        assert migrate(db)
-        assert _scalar(db, "SELECT COUNT(*) FROM menus WHERE menu_code=?",
+    def test_migrate_is_idempotent(self, mig_conn):
+        assert migrate_conn(mig_conn)
+        assert migrate_conn(mig_conn)
+        assert _scalar(mig_conn, "SELECT COUNT(*) FROM menus WHERE menu_code=?",
                        (MENUS[0]["menu_code"],))[0] == 1
-        assert _scalar(db, "SELECT COUNT(*) FROM permissions WHERE code IN (%s)"
+        assert _scalar(mig_conn, "SELECT COUNT(*) FROM permissions WHERE code IN (%s)"
                        % ",".join("?" * len(PERMISSIONS)),
                        tuple(code for code, _n, _r, _a in PERMISSIONS))[0] == 8
 
-    def test_rollback(self, tmp_path):
-        db = _make_db(tmp_path)
-        assert migrate(db)
-        assert rollback(db)
-        tables = _tables(db)
+    def test_rollback(self, mig_conn):
+        assert migrate_conn(mig_conn)
+        assert rollback_conn(mig_conn)
+        tables = _tables(mig_conn)
         assert "production_versions" not in tables
         assert "work_definition_sequences" not in tables
-        assert _scalar(db, "SELECT COUNT(*) FROM menus WHERE menu_code=?",
+        assert _scalar(mig_conn, "SELECT COUNT(*) FROM menus WHERE menu_code=?",
                        (MENUS[0]["menu_code"],))[0] == 0
-        assert _scalar(db, "SELECT COUNT(*) FROM permissions WHERE code IN (%s)"
+        assert _scalar(mig_conn, "SELECT COUNT(*) FROM permissions WHERE code IN (%s)"
                        % ",".join("?" * len(PERMISSIONS)),
                        tuple(code for code, _n, _r, _a in PERMISSIONS))[0] == 0
-
-
-def _scalar_cols(db: Path, table: str):
-    conn = sqlite3.connect(str(db))
-    try:
-        return conn.execute("PRAGMA table_info({0})".format(table)).fetchall()
-    finally:
-        conn.close()
 
 # --- P2 PG 兼容（批 69）: 会话级种子克隆 PG 数据源 + 默认租户上下文 ---
 import pytest as _p2_pytest

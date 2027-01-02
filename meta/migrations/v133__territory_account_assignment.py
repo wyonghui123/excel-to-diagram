@@ -136,11 +136,8 @@ def _do_menu_rename(conn: sqlite3.Connection) -> None:
             print(f'  - [SKIP] menu_permissions: {MENU_CODE} 名称无变化')
 
 
-def migrate(db_path: Path, skip_backup: bool = False) -> bool:
-    if not db_path.exists():
-        print(f'[v133] DB 不存在: {db_path}')
-        return False
-    conn = sqlite3.connect(str(db_path))
+def migrate_conn(conn) -> bool:
+    """conn 级迁移入口（SQLite/PG 双后端通用）。"""
     try:
         print('[v133] 开始: 客户区域分配索引 / 菜单中文名收口')
         required = (TERRITORY_TABLE, ASSIGNMENT_TABLE)
@@ -158,49 +155,39 @@ def migrate(db_path: Path, skip_backup: bool = False) -> bool:
         conn.rollback()
         print(f'[v133] migrate 失败: {e}')
         raise
-    finally:
-        conn.close()
 
 
-def verify(db_path: Path) -> bool:
+def verify_conn(conn) -> bool:
     """断言两张表 / 4 条索引 / 菜单名为「销售区域」。"""
-    if not db_path.exists():
-        print('[v133 verify] FAIL: DB 不存在')
+    for table in (TERRITORY_TABLE, ASSIGNMENT_TABLE):
+        if not _table_exists(conn, table):
+            print(f'[v133 verify] FAIL: {table} 表不存在')
+            return False
+
+    for name, _ddl in _INDEX_DDL:
+        if not _index_exists(conn, name):
+            print(f'[v133 verify] FAIL: 缺索引 {name}')
+            return False
+
+    if not _table_exists(conn, 'menus'):
+        print('[v133 verify] FAIL: menus 表不存在')
         return False
-    conn = sqlite3.connect(str(db_path))
-    try:
-        for table in (TERRITORY_TABLE, ASSIGNMENT_TABLE):
-            if not _table_exists(conn, table):
-                print(f'[v133 verify] FAIL: {table} 表不存在')
-                return False
+    row = conn.execute(
+        "SELECT menu_name FROM menus WHERE menu_code = ?", (MENU_CODE,)
+    ).fetchone()
+    if not row:
+        print(f'[v133 verify] FAIL: 菜单 {MENU_CODE} 不存在')
+        return False
+    if row[0] != MENU_NAME_NEW:
+        print(f'[v133 verify] FAIL: 菜单名为 {row[0]!r}, 期望 {MENU_NAME_NEW!r}')
+        return False
 
-        for name, _ddl in _INDEX_DDL:
-            if not _index_exists(conn, name):
-                print(f'[v133 verify] FAIL: 缺索引 {name}')
-                return False
-
-        row = conn.execute(
-            "SELECT menu_name FROM menus WHERE menu_code = ?", (MENU_CODE,)
-        ).fetchone()
-        if not row:
-            print(f'[v133 verify] FAIL: 菜单 {MENU_CODE} 不存在')
-            return False
-        if row[0] != MENU_NAME_NEW:
-            print(f'[v133 verify] FAIL: 菜单名为 {row[0]!r}, 期望 {MENU_NAME_NEW!r}')
-            return False
-
-        print(f'[v133 verify] OK: 4 条客户分配索引, 菜单 {MENU_CODE} = {MENU_NAME_NEW}')
-        return True
-    finally:
-        conn.close()
+    print(f'[v133 verify] OK: 4 条客户分配索引, 菜单 {MENU_CODE} = {MENU_NAME_NEW}')
+    return True
 
 
-def rollback(db_path: Path, skip_backup: bool = False) -> bool:
+def rollback_conn(conn) -> bool:
     """删除本次补建的索引，并把菜单名改回「区域」。"""
-    if not db_path.exists():
-        print(f'[v133] DB 不存在: {db_path}')
-        return False
-    conn = sqlite3.connect(str(db_path))
     try:
         for name, _ddl in _INDEX_DDL:
             if _index_exists(conn, name):
@@ -222,6 +209,39 @@ def rollback(db_path: Path, skip_backup: bool = False) -> bool:
         conn.rollback()
         print(f'[v133] rollback 失败: {e}')
         raise
+
+
+def migrate(db_path: Path, skip_backup: bool = False) -> bool:
+    if not db_path.exists():
+        print(f'[v133] DB 不存在: {db_path}')
+        return False
+    conn = sqlite3.connect(str(db_path))
+    try:
+        return migrate_conn(conn)
+    finally:
+        conn.close()
+
+
+def verify(db_path: Path) -> bool:
+    """断言两张表 / 4 条索引 / 菜单名为「销售区域」。"""
+    if not db_path.exists():
+        print('[v133 verify] FAIL: DB 不存在')
+        return False
+    conn = sqlite3.connect(str(db_path))
+    try:
+        return verify_conn(conn)
+    finally:
+        conn.close()
+
+
+def rollback(db_path: Path, skip_backup: bool = False) -> bool:
+    """删除本次补建的索引，并把菜单名改回「区域」。"""
+    if not db_path.exists():
+        print(f'[v133] DB 不存在: {db_path}')
+        return False
+    conn = sqlite3.connect(str(db_path))
+    try:
+        return rollback_conn(conn)
     finally:
         conn.close()
 
