@@ -31,6 +31,7 @@ from typing import Any, Optional, Protocol
 
 from meta.core import backend_manifests as _manifests
 from meta.core import db_backends as _db
+from meta.core.pg_dialect_compat import pragma as _compat_pragma
 
 _PG_IDENTITY_RE = re.compile(
     r'\bINTEGER\s+PRIMARY\s+KEY\s+AUTOINCREMENT\b', re.I)
@@ -303,23 +304,7 @@ _PG_PRAGMA_FK_LIST_SQL = (
 _PG_PRAGMA_TABLE_INFO_RE = re.compile(
     r'^\s*PRAGMA\s+table_info\s*\(\s*["\'`]?([A-Za-z_][A-Za-z0-9_]*)["\'`]?\s*\)\s*;?\s*$',
     re.I)
-_PG_PRAGMA_TABLE_INFO_SQL = (
-    "SELECT (c.ordinal_position - 1)::bigint AS cid, c.column_name AS name, "
-    "c.data_type AS type, "
-    "CASE WHEN c.is_nullable = 'NO' THEN 1 ELSE 0 END AS \"notnull\", "
-    "c.column_default AS dflt_value, "
-    "CASE WHEN EXISTS ("
-    "  SELECT 1 FROM pg_index i "
-    "  JOIN pg_class t ON t.oid = i.indrelid "
-    "  JOIN pg_namespace n ON n.oid = t.relnamespace "
-    "  JOIN pg_attribute a ON a.attrelid = t.oid AND a.attnum = ANY(i.indkey) "
-    "  WHERE i.indisprimary AND n.nspname = current_schema() "
-    "    AND t.relname = c.table_name AND a.attname = c.column_name"
-    ") THEN 1 ELSE 0 END AS pk "
-    "FROM information_schema.columns c "
-    "WHERE c.table_schema = current_schema() AND c.table_name = %s "
-    "ORDER BY c.ordinal_position"
-)
+_PG_PRAGMA_TABLE_INFO_SQL = _compat_pragma.TABLE_INFO_SQL
 
 
 def _inline_pragma_table_name(template, name):

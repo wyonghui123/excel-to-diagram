@@ -126,6 +126,12 @@ def test_pg_adapter_normalize_types():
     assert norm("timestamp with time zone", "timestamptz", None) == "TIMESTAMPTZ"
     assert norm("boolean", "bool", None) == "BOOLEAN"
     assert norm("jsonb", "jsonb", None) == "JSONB"
+    # format_type 输出（带长度/修饰）输入
+    assert norm("character varying(40)", "varchar", None) == "VARCHAR(40)"
+    assert norm("character(8)", "bpchar", None) == "CHAR(8)"
+    assert norm("numeric(10,2)", "numeric", None) == "NUMERIC"
+    assert norm("timestamp(3) with time zone", "timestamptz", None) == "TIMESTAMPTZ"
+    assert norm("integer", "int4", None) == "INTEGER"
 
 
 def test_pg_adapter_execute_without_connection_raises():

@@ -346,6 +346,7 @@ def test_table_info_sql_constants_equal_current_implementations():
     strategy = _strategy()
     assert pragma.TABLE_INFO_SQL == strategy.table_info_sql
     assert pragma.TABLE_INFO_SQL == sql_adapters._PG_PRAGMA_TABLE_INFO_SQL
+    assert pragma.TABLE_INFO_SQL == tds._PG_PRAGMA_TABLE_INFO_SQL
     assert 'format_type(' in pragma.TABLE_INFO_SQL
     assert 'information_schema.columns' in pragma.TABLE_INFO_DATA_TYPE_SQL
     assert 'data_type' in pragma.TABLE_INFO_DATA_TYPE_SQL
@@ -358,6 +359,7 @@ def test_pragma_production_build_and_parse_characterization():
         'table_info', 'users', type_format='format_type', inline=False)
     assert sql == strategy.table_info_sql
     assert sql_params == ('users',)
+    assert pragma.build_pragma_sql('table_info', 'users') == (sql, sql_params)
     for text, expected in (
         ('PRAGMA table_info(users)', 'users'),
         ('PRAGMA table_info("users")', 'users'),
@@ -379,15 +381,26 @@ def test_pragma_production_build_and_parse_characterization():
 ))
 def test_pragma_test_characterization(sql):
     expected = tds._translate_pragma_for_pg(sql)
-    assert pragma.translate_pragma_for_pg(
-        sql, type_format='data_type', inline=True) == expected
-    translated = pragma.translate_pragma_for_pg(
-        sql, type_format='format_type', inline=True)
+    translated = pragma.translate_pragma_for_pg(sql, inline=True)
+    assert translated == expected
+    legacy = pragma.translate_pragma_for_pg(
+        sql, type_format='data_type', inline=True)
     if expected is not None:
         assert translated is not None
         assert translated[1] is None
+        assert legacy is not None
     else:
         assert translated is None
+        assert legacy is None
+
+
+def test_pragma_data_type_is_transitional_compat():
+    data_type_sql = pragma.translate_pragma_for_pg(
+        'PRAGMA table_info(users)', type_format='data_type', inline=True)
+    assert data_type_sql is not None
+    assert 'information_schema.columns' in data_type_sql[0]
+    assert data_type_sql[0] == pragma.build_pragma_sql(
+        'table_info', 'users', type_format='data_type', inline=True)[0]
 
 
 def test_pragma_noop_and_dml_noop_are_aligned():

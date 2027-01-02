@@ -13,6 +13,7 @@ import threading
 import time
 import logging
 import os
+import re
 from abc import abstractmethod
 from contextlib import contextmanager
 from typing import List, Dict, Any, Optional
@@ -40,6 +41,7 @@ from meta.core.backend_contracts import (
     resolve_provider,
 )
 from meta.core.pg_dialect_compat import params as _compat_params
+from meta.core.pg_dialect_compat import types as _compat_types
 from meta.core.models import FieldType
 from meta.core.table_name_validator import validate_table_name
 
@@ -2014,28 +2016,7 @@ class PostgreSQLAdapter(SQLDataSource):
             """
             SELECT c.relname,
                    a.attname,
-                   CASE t.typname
-                     WHEN 'varchar' THEN 'character varying'
-                     WHEN 'bpchar' THEN 'character'
-                     WHEN 'int4' THEN 'integer'
-                     WHEN 'int8' THEN 'bigint'
-                     WHEN 'int2' THEN 'smallint'
-                     WHEN 'bool' THEN 'boolean'
-                     WHEN 'float8' THEN 'double precision'
-                     WHEN 'float4' THEN 'real'
-                     WHEN 'numeric' THEN 'numeric'
-                     WHEN 'timestamptz' THEN 'timestamp with time zone'
-                     WHEN 'timestamp' THEN 'timestamp without time zone'
-                     WHEN 'date' THEN 'date'
-                     WHEN 'time' THEN 'time without time zone'
-                     WHEN 'timetz' THEN 'time with time zone'
-                     WHEN 'jsonb' THEN 'jsonb'
-                     WHEN 'json' THEN 'json'
-                     WHEN 'uuid' THEN 'uuid'
-                     WHEN 'bytea' THEN 'bytea'
-                     WHEN 'text' THEN 'text'
-                     ELSE t.typname
-                   END AS data_type,
+                   format_type(a.atttypid, a.atttypmod) AS data_type,
                    NOT a.attnotnull AS is_nullable,
                    pg_get_expr(d.adbin, d.adrelid) AS column_default,
                    CASE WHEN t.typname IN ('varchar', 'bpchar') AND a.atttypmod > 4
@@ -2077,12 +2058,20 @@ class PostgreSQLAdapter(SQLDataSource):
     @classmethod
     def _normalize_pg_type(cls, data_type: str, udt_name: str = None,
                            max_length: Any = None) -> str:
-        base = (data_type or "").lower()
+        """展示层类型归一（兼容旧 data_type 形态与 format_type 输出）。"""
+        raw = (data_type or "").strip().lower()
+        mod_length = None
+        m = re.search(r'\((\d+)(?:\s*,\s*\d+)?\)', raw)
+        if m:
+            mod_length = int(m.group(1))
+            raw = re.sub(r'\([^)]*\)', '', raw)
+        base = re.sub(r'\s+', ' ', raw).strip()
         name = cls._PG_TYPE_ALIASES.get(base)
         if name is None:
             name = (udt_name or base or "TEXT").upper()
-        if name in ("VARCHAR", "CHAR") and max_length:
-            return "{0}({1})".format(name, max_length)
+        length = max_length or mod_length
+        if name in ("VARCHAR", "CHAR") and length:
+            return "{0}({1})".format(name, length)
         if name == "VARCHAR":
             return "VARCHAR(200)"
         return name
@@ -2217,7 +2206,7 @@ class PostgreSQLAdapter(SQLDataSource):
                         queried = True
                         for cname, dtype in rows:
                             name = str(cname).lower()
-                            if str(dtype or '').lower() == 'boolean':
+                            if _compat_types.type_family(dtype) == 'bool':
                                 bools.add(name)
                             else:
                                 others.add(name)
@@ -2235,7 +2224,8 @@ class PostgreSQLAdapter(SQLDataSource):
                 tables = self._load_schema_meta().get('columns') or {}
                 for cols in tables.values():
                     for cname, info in cols.items():
-                        if str((info or {}).get('type') or '').upper() in self._PG_BOOL_TYPES:
+                        if _compat_types.type_family(
+                                (info or {}).get('type')) == 'bool':
                             bools.add(cname.lower())
                         else:
                             others.add(cname.lower())
@@ -2278,13 +2268,12 @@ class PostgreSQLAdapter(SQLDataSource):
         for table in self._pg_sql_tables(sql):
             for col, dtype in self._pg_table_types(table).items():
                 col_types.setdefault(str(col).lower(), set()).add(dtype)
-        bool_types = set(self._PG_BOOL_TYPES)
         # [P2 批 123] 表级判定同时负责「剔除」：全局集合可能来自过期快照
         # （或别表同名 boolean 列），若本次 SQL 引用表中该列实为 INTEGER，
         # 必须移出，否则 `is_active = 0` 被改写为 `= FALSE` 报 integer = boolean。
         names = set(base)
         for col, types in col_types.items():
-            if types and types <= bool_types:
+            if types and all(_compat_types.is_bool_type(t) for t in types):
                 names.add(col)
             elif types:
                 names.discard(col)

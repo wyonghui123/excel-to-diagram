@@ -42,7 +42,7 @@ TABLE_INFO_SQL = (
     "ORDER BY a.attnum"
 )
 
-# information_schema + data_type 版本（输出 type 不带长度，如 character varying）
+# 过渡兼容：information_schema + data_type 版本（输出 type 不带长度；新代码勿用）
 TABLE_INFO_DATA_TYPE_SQL = (
     "SELECT (c.ordinal_position - 1)::bigint AS cid, c.column_name AS name, "
     "c.data_type AS type, "
@@ -163,10 +163,13 @@ def build_pragma_sql(
 def translate_pragma_for_pg(
     sql: Optional[str],
     *,
-    type_format: str = 'data_type',
+    type_format: str = 'format_type',
     inline: bool = True,
 ) -> Optional[Tuple[str, Optional[Tuple[Any, ...]]]]:
-    """SQLite PRAGMA → PG 等价查询；无法解析返回 None。"""
+    """SQLite PRAGMA → PG 等价查询；无法解析返回 None。
+
+    默认 ``format_type``（底层真源）；``type_format='data_type'`` 仅作过渡兼容。
+    """
     query = parse_pragma(sql)
     if query is None:
         return None
