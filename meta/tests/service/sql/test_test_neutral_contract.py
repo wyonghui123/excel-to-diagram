@@ -129,3 +129,8 @@ def test_g1_dialect_consolidation_spec_registered():
     assert "目标里程碑" in text
     index = (REPO_ROOT / "docs" / "specs" / "INDEX.md").read_text(encoding="utf-8")
     assert "spec-g1-dialect-consolidation-2027-01-02.md" in index
+    inventory = SPEC_DIR / "spec-g1-dialect-diff-inventory-2027-01-02.md"
+    assert inventory.is_file(), "G-1 M0 差异盘点文档缺失"
+    inv_text = inventory.read_text(encoding="utf-8")
+    assert "owner: platform-core" in inv_text
+    assert "spec-g1-dialect-diff-inventory-2027-01-02.md" in index

@@ -63,7 +63,7 @@
 
 | 阶段 | 内容 | 产出 / 退出条件 |
 |---|---|---|
-| M0 差异盘点 | 对照生产/测试两套实现的逐条差异矩阵（输入→行为→覆盖测试），冻结共享模块 API 草案 | 差异清单 + API 草案 + 评审记录 |
+| M0 差异盘点 | 对照生产/测试两套实现的逐条差异矩阵（输入→行为→覆盖测试），冻结共享模块 API 草案；差异矩阵见 [M0 差异盘点](./spec-g1-dialect-diff-inventory-2027-01-02.md) | 差异清单 + API 草案 + 评审记录（差异矩阵已产出，API 草案与评审记录待评审） |
 | M1 共享模块骨架 | 新建共享模块 + 契约测试（策略可解析、与 `DIALECT_DIFFS` 对齐），生产/测试暂不接入 | 单测通过，零行为变化 |
 | M2 生产接入 | `PostgreSQLAdapter` 委托共享模块；双后端核心测试（含 `backend-pg-strict` 观察）不回归 | 生产路径行为等价 + 观察 job 无新增失败 |
 | M3 测试收敛 | `_AdapterCompatConnection` 去翻译逻辑改薄壳；漂移守卫测试上线 | 测试侧 `_translate_*_for_pg` 删除，双后端测试全绿 |
@@ -96,6 +96,7 @@
 - 差异注册：`meta/core/db_backends.py`（`DIALECT_DIFFS`）、`meta/core/backend_profiles/pg.py`（`TEST_COMPAT_OBJECTS`）
 - 测试兼容层：`meta/tests/test_db_support.py`
 - 契约测试：`meta/tests/service/sql/test_db_backends_contract.py`、`meta/tests/service/sql/test_dialect_compat_matrix.py`
+- M0 差异盘点：`docs/specs/spec-tenant-pg-rls-2026-12-16/spec-g1-dialect-diff-inventory-2027-01-02.md`
 - 上位 spec：`docs/specs/spec-tenant-pg-rls-2026-12-16/spec.md`（T-5 / G-1 / N4 / N7）
 
 ## 8. 待确认
