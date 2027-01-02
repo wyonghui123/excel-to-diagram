@@ -13,15 +13,14 @@
   3. 模板 / 绑定读写按租户过滤，create_draft 未显式给 scope_id 时落到当前租户（P0-E）。
 """
 
+# ALLOW_SQLITE_SYNTAX: 双后端夹具：PG 走 new_compat_conn 隔离 schema（DDL/PRAGMA 由 compat 翻译），SQLite 走临时库
 import json
 import os
-import sqlite3
 
 import pytest
 
 os.environ.setdefault('ALLOW_RAW_SQL', '1')
 
-from meta.core.datasource import get_data_source
 from meta.core.models import registry
 from meta.core.tenant_context import tenant_scope
 from meta.core.tenant_sql_guard import reset_tenant_column_cache
@@ -30,6 +29,8 @@ from meta.migrations import v274__print_platform as v274
 from meta.migrations import v321__print_template_field_set as v321
 from meta.services import print_repository as repo
 from meta.services import print_template_service as svc
+from meta.tests import test_db_support as _tds
+from meta.tests.shared.mocks import MemDataSource
 
 pytestmark = pytest.mark.unit
 
@@ -38,30 +39,46 @@ FIELD_SET = 'print_header'
 HTML = '<p>{{ doc.invoice_no }}</p>'
 
 
-@pytest.fixture(scope="module")
-def _print_db_template(tmp_path_factory):
-    """print_templates 建表迁移只跑一次，用例复制模板。"""
-    path = tmp_path_factory.mktemp("print_template_tpl") / "template.db"
-    assert v274.migrate(path) is True
-    assert v321.migrate(path) is True
-    return path
+@pytest.fixture(autouse=True)
+def _relax_tenant_guard(monkeypatch):
+    monkeypatch.delenv('TENANT_GUARD_STRICT', raising=False)
+    monkeypatch.delenv('TENANT_REQUIRE_CONTEXT', raising=False)
+
+
+def _seed_type_definition(conn):
+    conn.execute(
+        'CREATE TABLE IF NOT EXISTS type_definitions ('
+        ' id INTEGER PRIMARY KEY AUTOINCREMENT, code TEXT, name TEXT,'
+        ' scope_bo TEXT, document_category TEXT, direction TEXT,'
+        ' is_default INTEGER DEFAULT 0, number_sequence_id INTEGER,'
+        ' level TEXT, status TEXT)')
+    conn.execute(
+        "INSERT INTO type_definitions (id, code, name, scope_bo, "
+        "document_category, direction, is_default, level, status) "
+        "VALUES (1, 'INV', '客户发票', ?, 'sales', 'out', 1, 'header', "
+        "'active')", (BO,))
 
 
 @pytest.fixture
-def ds(tmp_path, _print_db_template):
-    if not registry.list_objects():
+def ds(tmp_path):
+    from meta.services import print_capability as cap
+    if registry.get(BO) is None:
         register_from_directory(get_yaml_schema_dir())
-    from meta.tests.shared.db_schema import copy_sqlite_file
-
-    path = tmp_path / 'print_field_set.db'
-    copy_sqlite_file(_print_db_template, path)
-
-    data_source = get_data_source('sqlite', database=str(path))
-    repo.init_print_repository(data_source)
+    conn = _tds.new_compat_conn('print_field_set.db', tmp_path=tmp_path)
+    old_cap = cap._data_source
     try:
+        assert v274.migrate_conn(conn) is True
+        assert v321.migrate_conn(conn) is True
+        _seed_type_definition(conn)
+        conn.commit()
+        data_source = MemDataSource(conn)
+        repo.init_print_repository(data_source)
+        cap.init_print_capability(data_source)
         yield data_source
     finally:
         repo.init_print_repository(None)
+        cap.init_print_capability(old_cap)
+        conn.close()
 
 
 def _declared_fields():
@@ -86,24 +103,25 @@ def _insert_raw(field_set, status='draft', code='RAW', version=1,
 
 
 def test_migration_adds_field_set_column(tmp_path):
-    path = tmp_path / 'migrate.db'
-    assert v274.migrate(path) is True
-    assert v321.migrate(path) is True
-    # 幂等：重复执行不报错、不重复加列
-    assert v321.migrate(path) is True
-    conn = sqlite3.connect(str(path))
+    conn = _tds.new_compat_conn('migrate.db', tmp_path=tmp_path)
     try:
+        assert v274.migrate_conn(conn) is True
+        assert v321.migrate_conn(conn) is True
+        # 幂等：重复执行不报错、不重复加列
+        assert v321.migrate_conn(conn) is True
+        conn.commit()
         columns = [row[1] for row in conn.execute('PRAGMA table_info(print_templates)')]
         assert 'field_set' in columns
         conn.execute(
             "INSERT INTO print_templates (bo_code, type_code, code, name, version, "
             "status, html, variables_json, created_by, created_at) "
             "VALUES ('b', '', 'c', 'n', 1, 'draft', '<p/>', '{}', 't', 'now')")
+        conn.commit()
         assert conn.execute(
             'SELECT field_set FROM print_templates').fetchone()[0] == ''
+        assert v321.verify_conn(conn)['ok'] is True
     finally:
         conn.close()
-    assert v321.verify(path)['ok'] is True
 
 
 def test_create_draft_narrows_variables(ds):
@@ -351,14 +369,17 @@ def test_fork_default_unknown_bo():
 # ----------------------------------------------------------------------
 # 合并自 test_print_template_tenant.py
 # ----------------------------------------------------------------------
-@pytest.fixture(scope="module")
-def _print_tenant_db_template(tmp_path_factory):
-    """print_templates 建表迁移 + tenant_id 改造只跑一次，用例复制模板。"""
-    path = tmp_path_factory.mktemp("print_tenant_tpl") / "template.db"
-    assert v274.migrate(path) is True
-    assert v321.migrate(path) is True
-    conn = sqlite3.connect(str(path))
+@pytest.fixture
+def tenant_ds(tmp_path):
+    from meta.services import print_capability as cap
+    if registry.get(BO) is None:
+        register_from_directory(get_yaml_schema_dir())
+    conn = _tds.new_compat_conn('print_tenant.db', tmp_path=tmp_path)
+    old_cap = cap._data_source
     try:
+        assert v274.migrate_conn(conn) is True
+        assert v321.migrate_conn(conn) is True
+        _seed_type_definition(conn)
         for table in ('print_templates', 'print_bindings'):
             conn.execute('ALTER TABLE %s '
                          'ADD COLUMN tenant_id INTEGER NOT NULL DEFAULT 1' % table)
@@ -368,27 +389,15 @@ def _print_tenant_db_template(tmp_path_factory):
                      'ON print_templates (tenant_id, bo_code, type_code, code, '
                      'version)')
         conn.commit()
-    finally:
-        conn.close()
-    return path
-
-
-@pytest.fixture
-def tenant_ds(tmp_path, _print_tenant_db_template):
-    if not registry.list_objects():
-        register_from_directory(get_yaml_schema_dir())
-    from meta.tests.shared.db_schema import copy_sqlite_file
-
-    path = tmp_path / 'print_tenant.db'
-    copy_sqlite_file(_print_tenant_db_template, path)
-    reset_tenant_column_cache()
-
-    data_source = get_data_source('sqlite', database=str(path))
-    repo.init_print_repository(data_source)
-    try:
+        reset_tenant_column_cache()
+        data_source = MemDataSource(conn)
+        repo.init_print_repository(data_source)
+        cap.init_print_capability(data_source)
         yield data_source
     finally:
         repo.init_print_repository(None)
+        cap.init_print_capability(old_cap)
+        conn.close()
 
 
 def _insert_template(tenant_id, name):

@@ -8,20 +8,27 @@ integration_connection，验证：
     · 连接基址 + 规则端点拼接为投递 URL；
     · §6.8：同一连接同时被订阅命中 ⇒ 以规则为准，订阅记 duplicate_suppressed。
 """
+# ALLOW_SQLITE_SYNTAX: 双后端夹具：PG 走 new_compat_conn 隔离 schema（DDL 由 compat 翻译），SQLite 走临时库
 import importlib.util
 import os
 import sys
-import tempfile
 
 import pytest
 
 PROJECT_ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))))
 sys.path.insert(0, PROJECT_ROOT)
 
-from meta.core.sql_adapters import SQLiteAdapter  # noqa: E402
 from meta.services.change_event_dispatcher import ChangeEventDispatcher  # noqa: E402
+from meta.tests import test_db_support as _tds  # noqa: E402
+from meta.tests.shared.mocks import MemDataSource  # noqa: E402
 
 pytestmark = pytest.mark.integration
+
+
+@pytest.fixture(autouse=True)
+def _relax_tenant_guard(monkeypatch):
+    monkeypatch.delenv('TENANT_GUARD_STRICT', raising=False)
+    monkeypatch.delenv('TENANT_REQUIRE_CONTEXT', raising=False)
 
 _OBJECT_TYPE = 'sales_order'
 _MIGRATION_SQL = os.path.join(
@@ -115,26 +122,25 @@ def _execute_sql_file(adapter, path):
             adapter.execute(sql)
 
 
-def _run_v283(db_path):
+def _run_v283(conn):
     spec = importlib.util.spec_from_file_location(
         'v283__notification_rule_delivery', _MIGRATION_V283)
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
-    assert module.migrate(db_path) is True
+    assert module.migrate_conn(conn) is True
+    conn.commit()
 
 
 def _make_ds():
-    db_file = tempfile.NamedTemporaryFile(suffix='.db', delete=False)
-    db_file.close()
-    adapter = SQLiteAdapter()
-    adapter.connect(path=db_file.name)
-    adapter.execute(_CHANGE_EVENTS_DDL)
-    adapter.execute(_CHANGE_SUBSCRIPTIONS_DDL)
-    adapter.execute(_CONNECTION_DDL)
-    _execute_sql_file(adapter, _MIGRATION_SQL)
-    adapter.commit()
-    _run_v283(db_file.name)
-    adapter.insert('integration_connection', {
+    conn = _tds.new_compat_conn('integration_route.db')
+    conn.execute(_CHANGE_EVENTS_DDL)
+    conn.execute(_CHANGE_SUBSCRIPTIONS_DDL)
+    conn.execute(_CONNECTION_DDL)
+    _execute_sql_file(conn, _MIGRATION_SQL)
+    conn.commit()
+    _run_v283(conn)
+    ds = MemDataSource(conn)
+    ds.insert('integration_connection', {
         'code': 'erp_prod',
         'name': 'ERP',
         'channel_type': 'webhook',
@@ -147,17 +153,13 @@ def _make_ds():
         'created_at': '2026-11-18T00:00:00',
         'updated_at': '2026-11-18T00:00:00',
     })
-    return adapter, db_file.name
+    return ds, conn
 
 
-def _cleanup(ds, db_path):
+def _cleanup(ds, conn):
     try:
-        ds.disconnect()
+        conn.close()
     except Exception:
-        pass
-    try:
-        os.unlink(db_path)
-    except OSError:
         pass
 
 
@@ -195,7 +197,7 @@ def _connection_id(ds):
 
 
 def test_rule_hit_creates_system_delivery(route_rule):
-    ds, db_path = _make_ds()
+    ds, conn = _make_ds()
     try:
         connection_id = _connection_id(ds)
         stats = ChangeEventDispatcher(ds).dispatch(801, _event())
@@ -215,11 +217,11 @@ def test_rule_hit_creates_system_delivery(route_rule):
         assert row['target'] == 'https://erp.example.com/api/sales-orders'
         assert row['status'] == 'delivered'
     finally:
-        _cleanup(ds, db_path)
+        _cleanup(ds, conn)
 
 
 def test_subscription_on_rule_connection_is_duplicate_suppressed(route_rule):
-    ds, db_path = _make_ds()
+    ds, conn = _make_ds()
     try:
         connection_id = _connection_id(ds)
         ds.insert('change_subscriptions', {
@@ -239,7 +241,7 @@ def test_subscription_on_rule_connection_is_duplicate_suppressed(route_rule):
         rows = ds.find('notification_deliveries', filters={'event_id': 802})
         assert [row['recipient_key'] for row in rows] == ['rule:INT-T-001']
     finally:
-        _cleanup(ds, db_path)
+        _cleanup(ds, conn)
 
 
 def test_join_target_url():

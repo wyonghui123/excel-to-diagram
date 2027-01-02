@@ -9,9 +9,9 @@
   · AC-18 只读护栏 READ_ONLY_VIEW；发运服务不直插 demand_trace_links
 """
 
+# ALLOW_SQLITE_SYNTAX: 双后端夹具：PG 走 new_compat_conn 隔离 schema（DDL/PRAGMA/sqlite_master 由 compat 翻译），SQLite 走临时库
 import os
 import re
-import sqlite3
 
 os.environ.setdefault('ALLOW_RAW_SQL', '1')
 
@@ -25,6 +25,13 @@ from meta.migrations import v215__doc_flow_stage2_rules as v215
 from meta.migrations import v222__doc_flow_return_shipment_rule as v222
 from meta.migrations import v227__purchase_return_object as v227
 from meta.services.trace_graph_service import TraceGraphService
+from meta.tests import test_db_support as _tds
+
+
+@pytest.fixture(autouse=True)
+def _relax_tenant_guard(monkeypatch):
+    monkeypatch.delenv('TENANT_GUARD_STRICT', raising=False)
+    monkeypatch.delenv('TENANT_REQUIRE_CONTEXT', raising=False)
 
 _SCHEMA_DIR = os.path.join(
     os.path.dirname(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))), 'schemas')
@@ -101,7 +108,7 @@ class _SqliteDS:
 def _db(*, with_view=True, with_shipment_lines=False):
     from meta.core.doc_flow_schema import ensure_doc_flow_edge_tables
 
-    conn = sqlite3.connect(':memory:')
+    conn = _tds.new_compat_conn('demand_trace.db')
     ensure_doc_flow_edge_tables(_SqliteDS(conn))
     conn.execute(TRACE_DDL)
     if with_shipment_lines:
@@ -246,12 +253,15 @@ def test_trace_service_returns_empty_without_view():
 
 
 def test_migration_skips_when_base_tables_missing(tmp_path):
-    db_path = str(tmp_path / 'empty.db')
-    sqlite3.connect(db_path).close()
-    v222.migrate(db_path)
-    result = v222.verify(db_path)
-    assert result['ok'] is True
-    assert result['checks']['skipped_without_base_tables'] is True
+    conn = _tds.new_compat_conn('empty.db', tmp_path=tmp_path)
+    try:
+        v222.migrate_conn(conn)
+        conn.commit()
+        result = v222.verify_conn(conn)
+        assert result['ok'] is True
+        assert result['checks']['skipped_without_base_tables'] is True
+    finally:
+        conn.close()
 
 
 def test_schema_sync_degrades_when_view_create_fails():

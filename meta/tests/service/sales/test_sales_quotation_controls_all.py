@@ -1,4 +1,5 @@
 # -*- coding: utf-8 -*-
+# ALLOW_SQLITE_SYNTAX: 双后端夹具：PG 走 new_compat_conn 隔离 schema（DDL 由 compat 翻译），SQLite 走临时库
 """销售报价单守卫 / 拦截器 / P2 行为开关验收
 
 依据: docs/specs/spec-sales-quotation-object-model-2026-11-17.md v1.4
@@ -26,7 +27,6 @@
 """
 
 import os
-import sqlite3
 from types import SimpleNamespace
 
 os.environ.setdefault('ALLOW_RAW_SQL', '1')
@@ -48,7 +48,14 @@ from meta.services.sales_quotation_guard_service import (
 from meta.services.sales_quotation_pricing_service import (
     SalesQuotationPricingService,
 )
+from meta.tests import test_db_support as _tds
 from meta.tests.inventory_test_doubles import MemDS
+
+
+@pytest.fixture(autouse=True)
+def _relax_tenant_guard(monkeypatch):
+    monkeypatch.delenv('TENANT_GUARD_STRICT', raising=False)
+    monkeypatch.delenv('TENANT_REQUIRE_CONTEXT', raising=False)
 
 QUOTE_DDL = """
 CREATE TABLE sales_quotations (
@@ -133,7 +140,7 @@ class _DS(MemDS):
 
 
 def _build(validity_days=None, qty_required=True):
-    conn = sqlite3.connect(':memory:', isolation_level=None)
+    conn = _tds.new_compat_conn('sales_quote_controls.db')
     conn.execute(QUOTE_DDL)
     conn.execute(LINE_DDL)
     conn.execute(TYPE_DDL)
@@ -657,7 +664,7 @@ CREATE TABLE control_parameter_values (
 
 
 def _build_p2(margin=None, proof=None):
-    conn = sqlite3.connect(':memory:', isolation_level=None)
+    conn = _tds.new_compat_conn('sales_quote_controls_p2.db')
     conn.executescript(P2_SCHEMA)
     conn.executemany(
         'INSERT INTO type_definitions (id, code, name, scope_bo, level, '
@@ -951,8 +958,7 @@ CREATE TABLE enum_values (
 
 
 def _enum_db(tmp_path):
-    path = tmp_path / 'app.db'
-    conn = sqlite3.connect(str(path))
+    conn = _tds.new_compat_conn('app.db', tmp_path=tmp_path)
     conn.executescript(_ENUM_SCHEMA)
     conn.execute("INSERT INTO enum_types (id, name) "
                  "VALUES ('attachment_category', '附件分类')")
@@ -961,35 +967,35 @@ def _enum_db(tmp_path):
         "is_system, is_active) VALUES "
         "('attachment_category', 'other', '其他', 70, 0, 1)")
     conn.commit()
-    conn.close()
-    return path
+    return conn
 
 
-def _rows(path, sql, params=()):
-    conn = sqlite3.connect(str(path))
-    try:
-        return conn.execute(sql, list(params)).fetchall()
-    finally:
-        conn.close()
+def _rows(conn, sql, params=()):
+    return conn.execute(sql, list(params)).fetchall()
 
 
 def test_v300_seeds_category_and_is_idempotent(tmp_path):
-    path = _enum_db(tmp_path)
+    conn = _enum_db(tmp_path)
+    try:
+        assert v300.migrate_conn(conn) is True
+        conn.commit()
+        assert v300.verify_conn(conn) is True
+        assert v300.migrate_conn(conn) is True
+        conn.commit()
+        assert v300.verify_conn(conn) is True
 
-    assert v300.migrate(path) is True
-    assert v300.verify(path) is True
-    assert v300.migrate(path) is True
-    assert v300.verify(path) is True
+        rows = _rows(
+            conn, 'SELECT code, name, sort_order, is_active FROM enum_values '
+            'WHERE enum_type_id = ? ORDER BY sort_order', ['attachment_category'])
+        assert ('customer_acceptance', '客户接受凭证', 70, 1) in rows
+        assert ('other', '其他', 80, 1) in rows
+        assert len(rows) == 2
 
-    rows = _rows(
-        path, 'SELECT code, name, sort_order, is_active FROM enum_values '
-        'WHERE enum_type_id = ? ORDER BY sort_order', ['attachment_category'])
-    assert ('customer_acceptance', '客户接受凭证', 70, 1) in rows
-    assert ('other', '其他', 80, 1) in rows
-    assert len(rows) == 2
-
-    assert v300.rollback(path) is True
-    rows = _rows(
-        path, 'SELECT code, sort_order FROM enum_values '
-        'WHERE enum_type_id = ?', ['attachment_category'])
-    assert rows == [('other', 70)]
+        assert v300.rollback_conn(conn) is True
+        conn.commit()
+        rows = _rows(
+            conn, 'SELECT code, sort_order FROM enum_values '
+            'WHERE enum_type_id = ?', ['attachment_category'])
+        assert rows == [('other', 70)]
+    finally:
+        conn.close()

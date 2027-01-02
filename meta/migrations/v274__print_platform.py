@@ -146,15 +146,21 @@ def _do_tables(conn):
 
 # ------------------------------------------------------------------- migrate
 
+def migrate_conn(conn) -> bool:
+    """在已打开的连接上执行迁移（双后端入口；不 commit/close）。"""
+    print('[v274] 开始: 单据打印平台（3 表 + 5 索引）')
+    _do_tables(conn)
+    print('[v274] 完成: print_templates / print_bindings / print_runs')
+    return True
+
+
 def migrate(db_path: Path, skip_backup: bool = False) -> bool:
     db_path = Path(db_path)
-    print('[v274] 开始: 单据打印平台（3 表 + 5 索引）')
     conn = _connect(db_path)
     try:
-        _do_tables(conn)
+        result = migrate_conn(conn)
         conn.commit()
-        print('[v274] 完成: print_templates / print_bindings / print_runs')
-        return True
+        return result
     except Exception:
         conn.rollback()
         raise
@@ -164,20 +170,14 @@ def migrate(db_path: Path, skip_backup: bool = False) -> bool:
 
 # -------------------------------------------------------------------- verify
 
-def verify(db_path: Path) -> bool:
-    db_path = Path(db_path)
+def verify_conn(conn) -> bool:
     problems = []
-    conn = _connect(db_path)
-    try:
-        for table in (TEMPLATE_TABLE, BINDING_TABLE, RUN_TABLE):
-            if not _table_exists(conn, table):
-                problems.append('缺少表 %s' % table)
-        for index in INDEX_NAMES:
-            if not _index_exists(conn, index):
-                problems.append('缺少索引 %s' % index)
-    finally:
-        conn.close()
-
+    for table in (TEMPLATE_TABLE, BINDING_TABLE, RUN_TABLE):
+        if not _table_exists(conn, table):
+            problems.append('缺少表 %s' % table)
+    for index in INDEX_NAMES:
+        if not _index_exists(conn, index):
+            problems.append('缺少索引 %s' % index)
     if problems:
         for problem in problems:
             print('[v274] FAIL: %s' % problem)
@@ -186,23 +186,37 @@ def verify(db_path: Path) -> bool:
     return True
 
 
+def verify(db_path: Path) -> bool:
+    db_path = Path(db_path)
+    conn = _connect(db_path)
+    try:
+        return verify_conn(conn)
+    finally:
+        conn.close()
+
+
 # ------------------------------------------------------------------- rollback
+
+def rollback_conn(conn) -> bool:
+    for index in INDEX_NAMES:
+        if _index_exists(conn, index):
+            conn.execute('DROP INDEX IF EXISTS %s' % index)
+            print('[v274] DROP: 索引 %s' % index)
+    for table in (RUN_TABLE, BINDING_TABLE, TEMPLATE_TABLE):
+        if _table_exists(conn, table):
+            conn.execute('DROP TABLE IF EXISTS %s' % table)
+            print('[v274] DROP: 表 %s' % table)
+    return True
+
 
 def rollback(db_path: Path) -> bool:
     db_path = Path(db_path)
     print('[v274] 开始回滚: 删索引 / 3 表')
     conn = _connect(db_path)
     try:
-        for index in INDEX_NAMES:
-            if _index_exists(conn, index):
-                conn.execute('DROP INDEX IF EXISTS %s' % index)
-                print('[v274] DROP: 索引 %s' % index)
-        for table in (RUN_TABLE, BINDING_TABLE, TEMPLATE_TABLE):
-            if _table_exists(conn, table):
-                conn.execute('DROP TABLE IF EXISTS %s' % table)
-                print('[v274] DROP: 表 %s' % table)
+        result = rollback_conn(conn)
         conn.commit()
-        return True
+        return result
     except Exception:
         conn.rollback()
         raise

@@ -10,6 +10,7 @@
   · ProcessInstructionService：text / parameter 字段矩阵、numeric 区间、绑定资源类型。
 """
 
+# ALLOW_SQLITE_SYNTAX: 双后端夹具：PG 走 new_compat_conn 隔离 schema（DDL/元数据查询由 compat 翻译），SQLite 走临时库
 import os
 
 os.environ.setdefault('ALLOW_RAW_SQL', '1')
@@ -18,6 +19,12 @@ import pathlib
 import sqlite3
 
 import pytest
+
+
+@pytest.fixture(autouse=True)
+def _relax_tenant_guard(monkeypatch):
+    monkeypatch.delenv('TENANT_GUARD_STRICT', raising=False)
+    monkeypatch.delenv('TENANT_REQUIRE_CONTEXT', raising=False)
 import yaml
 
 pytestmark = pytest.mark.unit
@@ -144,7 +151,8 @@ class MemDS:
 
 
 def _build(seed_master=True):
-    conn = sqlite3.connect(':memory:')
+    from meta.tests import test_db_support as _tds
+    conn = _tds.new_compat_conn('routing_p4b.db')
     conn.executescript(BASE_SCHEMA)
     if seed_master:
         conn.executemany(
@@ -257,8 +265,8 @@ def test_process_instruction_schema_declared():
 # ---------------------------------------------------------------------------
 @pytest.fixture()
 def migrated_db(tmp_path):
-    db_path = tmp_path / 'p4b.db'
-    conn = sqlite3.connect(str(db_path))
+    from meta.tests import test_db_support as _tds
+    conn = _tds.new_compat_conn('p4b.db', tmp_path=tmp_path)
     conn.executescript(BASE_SCHEMA)
     conn.executemany('INSERT INTO permission_sets (id, code, is_active) '
                      'VALUES (?, ?, 1)', [(1, 'admin'), (2, 'default')])
@@ -267,22 +275,26 @@ def migrated_db(tmp_path):
         [(1, 'KG', 10), (2, 'G', 10)])
     conn.execute("INSERT INTO items (id, code, base_uom) VALUES (1, 'ITEM1', 1)")
     conn.commit()
+    yield conn
     conn.close()
-    return db_path
 
 
 def test_migrations_migrate_verify_and_idempotent(migrated_db):
     from meta.migrations import v191__routing_p4b_1 as v191
     from meta.migrations import v192__routing_p4b_2 as v192
+    conn = migrated_db
 
-    assert v191.migrate(migrated_db, skip_backup=True) is True
-    assert v191.verify(migrated_db) is True
-    assert v192.migrate(migrated_db, skip_backup=True) is True
-    assert v192.verify(migrated_db) is True
+    assert v191.migrate_conn(conn) is True
+    conn.commit()
+    assert v191.verify_conn(conn) is True
+    assert v192.migrate_conn(conn) is True
+    conn.commit()
+    assert v192.verify_conn(conn) is True
 
     # 幂等：重复执行不报错
-    assert v191.migrate(migrated_db, skip_backup=True) is True
-    assert v192.migrate(migrated_db, skip_backup=True) is True
+    assert v191.migrate_conn(conn) is True
+    assert v192.migrate_conn(conn) is True
+    conn.commit()
 
 
 def _table_exists(conn, name):
@@ -293,90 +305,90 @@ def _table_exists(conn, name):
 
 def test_output_unique_constraints_real(migrated_db):
     from meta.migrations import v191__routing_p4b_1 as v191
-    v191.migrate(migrated_db, skip_backup=True)
+    conn = migrated_db
+    v191.migrate_conn(conn)
+    conn.commit()
 
-    conn = sqlite3.connect(str(migrated_db))
-    try:
-        conn.execute(
-            'INSERT INTO work_definition_operations (id, definition_id, seq, '
-            'operation_name) VALUES (1, 1, 10, \'OP1\')')
-        conn.execute(
-            "INSERT INTO work_definition_operation_outputs "
-            "(operation_id, output_type, item_id, qty, is_primary) "
-            "VALUES (1, 'product', 1, 10, 1)")
-        with pytest.raises(sqlite3.IntegrityError):
-            conn.execute(
-                "INSERT INTO work_definition_operation_outputs "
-                "(operation_id, output_type, item_id, qty, is_primary) "
-                "VALUES (1, 'product', 1, 5, 0)")
-        with pytest.raises(sqlite3.IntegrityError):
-            conn.execute(
-                "INSERT INTO work_definition_operation_outputs "
-                "(operation_id, output_type, item_id, qty, is_primary) "
-                "VALUES (1, 'co_product', 2, 5, 1)")
-        # 非主产出的多条允许
+    conn.execute(
+        'INSERT INTO work_definition_operations (id, definition_id, seq, '
+        'operation_name) VALUES (1, 1, 10, \'OP1\')')
+    conn.execute(
+        "INSERT INTO work_definition_operation_outputs "
+        "(operation_id, output_type, item_id, qty, is_primary) "
+        "VALUES (1, 'product', 1, 10, 1)")
+    with pytest.raises(sqlite3.IntegrityError):
         conn.execute(
             "INSERT INTO work_definition_operation_outputs "
             "(operation_id, output_type, item_id, qty, is_primary) "
-            "VALUES (1, 'co_product', 2, 5, 0)")
-    finally:
-        conn.close()
+            "VALUES (1, 'product', 1, 5, 0)")
+    conn.rollback()
+    with pytest.raises(sqlite3.IntegrityError):
+        conn.execute(
+            "INSERT INTO work_definition_operation_outputs "
+            "(operation_id, output_type, item_id, qty, is_primary) "
+            "VALUES (1, 'co_product', 2, 5, 1)")
+    conn.rollback()
+    # 非主产出的多条允许
+    conn.execute(
+        "INSERT INTO work_definition_operation_outputs "
+        "(operation_id, output_type, item_id, qty, is_primary) "
+        "VALUES (1, 'co_product', 2, 5, 0)")
+    conn.commit()
 
 
 def test_instruction_unique_constraints_real(migrated_db):
     from meta.migrations import v192__routing_p4b_2 as v192
-    v192.migrate(migrated_db, skip_backup=True)
+    conn = migrated_db
+    v192.migrate_conn(conn)
+    conn.commit()
 
-    conn = sqlite3.connect(str(migrated_db))
-    try:
+    conn.execute(
+        'INSERT INTO process_instructions '
+        '(operation_id, seq, instruction_kind, title) '
+        "VALUES (1, 1, 'text', 'T1')")
+    with pytest.raises(sqlite3.IntegrityError):
         conn.execute(
             'INSERT INTO process_instructions '
             '(operation_id, seq, instruction_kind, title) '
-            "VALUES (1, 1, 'text', 'T1')")
-        with pytest.raises(sqlite3.IntegrityError):
-            conn.execute(
-                'INSERT INTO process_instructions '
-                '(operation_id, seq, instruction_kind, title) '
-                "VALUES (1, 1, 'text', 'T2')")
+            "VALUES (1, 1, 'text', 'T2')")
+    conn.rollback()
 
+    conn.execute(
+        'INSERT INTO process_instructions '
+        '(operation_id, seq, instruction_kind, parameter_code) '
+        "VALUES (1, 2, 'parameter', 'TEMP')")
+    with pytest.raises(sqlite3.IntegrityError):
         conn.execute(
             'INSERT INTO process_instructions '
             '(operation_id, seq, instruction_kind, parameter_code) '
-            "VALUES (1, 2, 'parameter', 'TEMP')")
-        with pytest.raises(sqlite3.IntegrityError):
-            conn.execute(
-                'INSERT INTO process_instructions '
-                '(operation_id, seq, instruction_kind, parameter_code) '
-                "VALUES (1, 3, 'parameter', 'TEMP')")
+            "VALUES (1, 3, 'parameter', 'TEMP')")
+    conn.rollback()
 
-        # parameter_code 为 NULL 不受部分唯一索引约束
-        conn.execute(
-            'INSERT INTO process_instructions '
-            '(operation_id, seq, instruction_kind, title) '
-            "VALUES (1, 4, 'text', 'T3')")
-        conn.execute(
-            'INSERT INTO process_instructions '
-            '(operation_id, seq, instruction_kind, title) '
-            "VALUES (1, 5, 'text', 'T4')")
-    finally:
-        conn.close()
+    # parameter_code 为 NULL 不受部分唯一索引约束
+    conn.execute(
+        'INSERT INTO process_instructions '
+        '(operation_id, seq, instruction_kind, title) '
+        "VALUES (1, 4, 'text', 'T3')")
+    conn.execute(
+        'INSERT INTO process_instructions '
+        '(operation_id, seq, instruction_kind, title) '
+        "VALUES (1, 5, 'text', 'T4')")
+    conn.commit()
 
 
 def test_rollback_drops_tables(migrated_db):
     from meta.migrations import v191__routing_p4b_1 as v191
     from meta.migrations import v192__routing_p4b_2 as v192
+    conn = migrated_db
 
-    v191.migrate(migrated_db, skip_backup=True)
-    v192.migrate(migrated_db, skip_backup=True)
-    assert v192.rollback(migrated_db) is True
-    assert v191.rollback(migrated_db) is True
-
-    conn = sqlite3.connect(str(migrated_db))
-    try:
-        assert not _table_exists(conn, 'process_instructions')
-        assert not _table_exists(conn, 'work_definition_operation_outputs')
-    finally:
-        conn.close()
+    v191.migrate_conn(conn)
+    conn.commit()
+    v192.migrate_conn(conn)
+    conn.commit()
+    assert v192.rollback_conn(conn) is True
+    assert v191.rollback_conn(conn) is True
+    assert not _table_exists(conn, 'process_instructions')
+    assert not _table_exists(conn, 'work_definition_operation_outputs')
 
 
 # ---------------------------------------------------------------------------

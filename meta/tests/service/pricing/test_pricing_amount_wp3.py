@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-# ALLOW_SQLITE_SYNTAX: 整文件为 SQLite 专有用例（sqlite3 文件库 + SQLiteAdapter），已登记 SQLITE_ONLY_TESTS（批 123）
+# ALLOW_SQLITE_SYNTAX: 双后端夹具：PG 走 new_compat_conn 隔离 schema，SQLite 走临时库
 """WP3 / FR-011~FR-014：定价确定服务一次计算 + 币种/税率/留痕统一测试。
 
 覆盖:
@@ -10,14 +10,11 @@
   e. price_rounding_adjustment 与 amount 权威口径
 """
 from decimal import Decimal
-from pathlib import Path
-import sqlite3
 
 import pytest
 
 pytestmark = pytest.mark.unit
 
-from meta.core.sql_adapters import SQLiteAdapter
 from meta.services.pricing_determination_service import (
     REASON_CURRENCY_MISMATCH,
     PricingDeterminationService,
@@ -63,30 +60,38 @@ CREATE TABLE tax_rates (
 """
 
 
+@pytest.fixture(autouse=True)
+def _relax_tenant_guard(monkeypatch):
+    monkeypatch.delenv('TENANT_GUARD_STRICT', raising=False)
+    monkeypatch.delenv('TENANT_REQUIRE_CONTEXT', raising=False)
+
+
 @pytest.fixture
-def db_path(tmp_path: Path) -> Path:
-    path = tmp_path / 'pricing_wp3.db'
-    conn = sqlite3.connect(str(path))
+def db_path(tmp_path):
+    from meta.tests import test_db_support as _tds
+    conn = _tds.new_compat_conn('pricing_wp3.db', tmp_path=tmp_path)
     try:
         create_pricing_tables(conn)
+        # _EXTRA_DDL 以 TEXT 存 rate（量化断言依赖字符串口径），覆盖最小结构中的 REAL 列
+        conn.execute('DROP TABLE currencies')
+        conn.execute('DROP TABLE currency_rates')
         conn.executescript(_EXTRA_DDL)
         conn.commit()
+        seed_row(conn, 'calc_procedures', id=1, code='PRICE_STD',
+                 name='标准定价过程')
+        seed_row(conn, 'lookup_sequences', id=1, code='LK_ITEM_STD',
+                 name='物料查找序列')
+        seed_rate_table(conn, code='PL_CNY', name='CNY 价目表', currency='CNY')
+        seed_rule(conn, code='PD_STD', rate_table_id=1)
+        yield conn
     finally:
         conn.close()
-    seed_row(path, 'calc_procedures', id=1, code='PRICE_STD', name='标准定价过程')
-    seed_row(path, 'lookup_sequences', id=1, code='LK_ITEM_STD',
-             name='物料查找序列')
-    seed_rate_table(path, code='PL_CNY', name='CNY 价目表', currency='CNY')
-    seed_rule(path, code='PD_STD', rate_table_id=1)
-    return path
 
 
 @pytest.fixture
-def ds(db_path: Path):
-    adapter = SQLiteAdapter()
-    assert adapter.connect(path=str(db_path))
-    yield adapter
-    adapter.disconnect()
+def ds(db_path):
+    from meta.tests.shared.mocks import MemDataSource
+    yield MemDataSource(db_path)
 
 
 class _SplitStub:

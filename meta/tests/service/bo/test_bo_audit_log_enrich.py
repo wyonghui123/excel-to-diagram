@@ -12,26 +12,30 @@ T7 - DELETE 一条 user_group 后, 调 v2 BO /audit_log/<id> 能解析出 delete
 """
 import json
 import os
-import sqlite3
 
+# ALLOW_SWALLOW_EXCEPT: teardown 清理种子审计行失败不应覆盖用例结论（PG 侧 DELETE 已单独验证）
+# ALLOW_SQLITE_SYNTAX: 双后端夹具：PG 走会话种子数据源，SQLite 走 new_compat_conn 隔离库
 import pytest
 
+from meta.tests import test_db_support as _tds
 from meta.tests.shared.db_schema import create_audit_logs
+from meta.tests.shared.mocks import MemDataSource
 
 pytestmark = pytest.mark.integration
+
+
+@pytest.fixture(autouse=True)
+def _relax_tenant_guard(monkeypatch):
+    monkeypatch.delenv('TENANT_GUARD_STRICT', raising=False)
+    monkeypatch.delenv('TENANT_REQUIRE_CONTEXT', raising=False)
 
 
 # ============================================================
 # Fixture: 临时 DB 预置 audit_log 数据
 # ============================================================
 
-@pytest.fixture(scope="module")
-def _audit_db_template(tmp_path_factory):
-    """audit_logs 建表 + 两条种子日志只建一次，用例复制模板。"""
-    path = tmp_path_factory.mktemp("audit_enrich_tpl") / "template.db"
-    conn = sqlite3.connect(str(path))
-    create_audit_logs(conn)
-    # id=1: DELETE user_group 475 带 deleted_data
+@pytest.fixture
+def audit_db_with_deleted_log(tmp_path):
     deleted_data = {
         "deleted_data": {
             "id": 475,
@@ -41,42 +45,69 @@ def _audit_db_template(tmp_path_factory):
         },
         "object_display": "Test Group 475 (test_grp_475)",
     }
-    conn.execute("""
-        INSERT INTO audit_logs
-        (id, object_type, object_id, action, user_id, user_name, created_at,
-         extra_data, log_category, log_level, status)
-        VALUES (1, 'user_group', '475', 'DELETE', '1', 'admin', '2026-06-12 12:00:00',
-                ?, 'business', 'INFO', 'written')
-    """, [json.dumps(deleted_data)])
-    # id=2: UPDATE role_menu 501 (无 extra_data)
-    conn.execute("""
-        INSERT INTO audit_logs
-        (id, object_type, object_id, action, field_name, old_value, new_value,
-         user_id, user_name, created_at, parent_object_type, parent_object_id)
-        VALUES (2, 'role_menu', '501', 'UPDATE', 'menu_codes', 'm1', 'm2',
-                '1', 'admin', '2026-06-12 12:01:00', 'role', '3606')
-    """)
-    conn.commit()
-    conn.close()
-    return path
+    if _tds.is_backend('pg'):
+        ds = _tds._provider_active_data_source()
+        try:
+            ds.execute("DELETE FROM audit_logs WHERE id IN (1, 2)")
+            ds.execute("""
+                INSERT INTO audit_logs
+                (id, object_type, object_id, action, user_id, user_name, created_at,
+                 extra_data, log_category, log_level, status, tenant_id)
+                VALUES (1, 'user_group', '475', 'DELETE', 1, 'admin', '2026-06-12 12:00:00',
+                        ?, 'business', 'INFO', 'written', 1)
+            """, [json.dumps(deleted_data)])
+            ds.execute("""
+                INSERT INTO audit_logs
+                (id, object_type, object_id, action, field_name, old_value, new_value,
+                 user_id, user_name, created_at, parent_object_type, parent_object_id, tenant_id)
+                VALUES (2, 'role_menu', '501', 'UPDATE', 'menu_codes', 'm1', 'm2',
+                        1, 'admin', '2026-06-12 12:01:00', 'role', '3606', 1)
+            """)
+            ds.commit()
+            yield ds
+        finally:
+            try:
+                ds.execute("DELETE FROM audit_logs WHERE id IN (1, 2)")
+                ds.commit()
+            except Exception:
+                pass
+        return
+    conn = _tds.new_compat_conn('audit.db', tmp_path=tmp_path)
+    try:
+        create_audit_logs(conn)
+        # id=1: DELETE user_group 475 带 deleted_data
+        conn.execute("""
+            INSERT INTO audit_logs
+            (id, object_type, object_id, action, user_id, user_name, created_at,
+             extra_data, log_category, log_level, status)
+            VALUES (1, 'user_group', '475', 'DELETE', 1, 'admin', '2026-06-12 12:00:00',
+                    ?, 'business', 'INFO', 'written')
+        """, [json.dumps(deleted_data)])
+        # id=2: UPDATE role_menu 501 (无 extra_data)
+        conn.execute("""
+            INSERT INTO audit_logs
+            (id, object_type, object_id, action, field_name, old_value, new_value,
+             user_id, user_name, created_at, parent_object_type, parent_object_id)
+            VALUES (2, 'role_menu', '501', 'UPDATE', 'menu_codes', 'm1', 'm2',
+                    1, 'admin', '2026-06-12 12:01:00', 'role', '3606')
+        """)
+        conn.commit()
+        yield MemDataSource(conn)
+    finally:
+        conn.close()
 
 
-@pytest.fixture
-def audit_db_with_deleted_log(tmp_path, _audit_db_template):
-    """复制模板：含 1 条 DELETE user_group 日志 (带 deleted_data) 的临时 DB"""
-    from meta.tests.shared.db_schema import copy_sqlite_file
-
-    return str(copy_sqlite_file(_audit_db_template, tmp_path / "audit.db"))
-
-
-def _patch_data_source(audit_db_path, monkeypatch):
+def _patch_data_source(ds, monkeypatch):
     """同时 patch audit_api._data_source 和 bo_api._data_source"""
-    from meta.core.datasource import get_data_source
-    ds = get_data_source("sqlite", database=audit_db_path)
     import meta.api.audit_api as audit_api_mod
     import meta.api.bo.common as bo_api_mod
+    import meta.api.bo.crud as crud_mod
+    import meta.api.bo.helpers as helpers_mod
     monkeypatch.setattr(audit_api_mod, "_data_source", ds)
     monkeypatch.setattr(bo_api_mod, "_data_source", ds)
+    monkeypatch.setattr(bo_api_mod, "_get_data_source", lambda: ds)
+    monkeypatch.setattr(crud_mod, "_get_data_source", lambda: ds)
+    monkeypatch.setattr(helpers_mod, "_get_data_source", lambda: ds)
     return ds
 
 
@@ -262,13 +293,22 @@ class TestDeleteUserGroupAuditLog:
             },
             "object_display": f"Test Group {marker}",
         }
-        ds.execute("""
-            INSERT INTO audit_logs
-            (object_type, object_id, action, user_id, user_name, created_at,
-             extra_data, log_category, log_level, status)
-            VALUES ('user_group', '999', 'DELETE', '1', 'admin', '2026-06-12 13:00:00',
-                    ?, 'business', 'INFO', 'written')
-        """, [json.dumps(deleted_data)])
+        if _tds.is_backend('pg'):
+            ds.execute("""
+                INSERT INTO audit_logs
+                (object_type, object_id, action, user_id, user_name, created_at,
+                 extra_data, log_category, log_level, status, tenant_id)
+                VALUES ('user_group', '999', 'DELETE', 1, 'admin', '2026-06-12 13:00:00',
+                        ?, 'business', 'INFO', 'written', 1)
+            """, [json.dumps(deleted_data)])
+        else:
+            ds.execute("""
+                INSERT INTO audit_logs
+                (object_type, object_id, action, user_id, user_name, created_at,
+                 extra_data, log_category, log_level, status)
+                VALUES ('user_group', '999', 'DELETE', 1, 'admin', '2026-06-12 13:00:00',
+                        ?, 'business', 'INFO', 'written')
+            """, [json.dumps(deleted_data)])
         ds.commit()
         # 2. 查最新一条
         cursor = ds.execute("""
@@ -299,3 +339,20 @@ class TestDeleteUserGroupAuditLog:
                 ds.commit()
             except Exception:
                 pass
+
+
+@pytest.fixture(scope='session', autouse=True)
+def _p2_bind_pg_seed_session(request, tmp_path_factory):
+    from meta.core import db_backends as _p2_db
+    if _p2_db.resolve_test_backend() != _p2_db.BACKEND_PG:
+        yield
+        return
+    from meta.tests import test_db_support as _p2_tds
+    seed = request.getfixturevalue('platform_migrated_seed')
+    _p2_tds.bind_session_env(seed, tmp_path_factory.mktemp('seed'))
+    from meta.core.tenant_context import tenant_scope
+    try:
+        with tenant_scope(1):
+            yield
+    finally:
+        _p2_tds.release_session_env()

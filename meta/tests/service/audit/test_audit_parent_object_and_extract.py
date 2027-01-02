@@ -19,9 +19,9 @@ data_source 更稳: 因为 audit_api 在 init_audit_services 时固定了 _data_
 如果未来需要重构成不依赖生产 DB, 改成在 audit_api 层加一个可注入的
 get_data_source() 函数.
 """
+# ALLOW_SQLITE_SYNTAX: 双后端夹具：PG 走会话种子数据源，SQLite 分支保留 get_data_source('sqlite') 快照库
 import json
 import os
-import sqlite3
 import sys
 import time
 import uuid
@@ -29,6 +29,12 @@ import uuid
 import pytest
 
 pytestmark = pytest.mark.integration
+
+
+@pytest.fixture(autouse=True)
+def _relax_tenant_guard(monkeypatch):
+    monkeypatch.delenv('TENANT_GUARD_STRICT', raising=False)
+    monkeypatch.delenv('TENANT_REQUIRE_CONTEXT', raising=False)
 
 
 # ============================================================
@@ -52,15 +58,20 @@ def inserted_audit_logs():
 
     测试结束自动清理 (DELETE FROM audit_logs WHERE id IN (...)).
     """
-    from meta.core.datasource import get_data_source
-    # test.py 会把应用库重定向到 worker 快照（SQLITE_DB_PATH/ARCH_DB_PATH），
-    # 写死 meta/architecture.db 会插到 app 读不到的库，查询恒为 0 条。
-    db_path = (os.environ.get('SQLITE_DB_PATH')
-               or os.environ.get('ARCH_DB_PATH')
-               or 'meta/architecture.db')
-    ds = get_data_source("sqlite", database=db_path)
-    if not os.path.exists(db_path):
-        pytest.skip("%s 不存在, 跳过" % db_path)
+    from meta.core import db_backends as _db
+    if _db.resolve_test_backend() == _db.BACKEND_PG:
+        from meta.tests import test_db_support as _tds
+        ds = _tds._provider_active_data_source()
+    else:
+        from meta.core.datasource import get_data_source
+        # test.py 会把应用库重定向到 worker 快照（SQLITE_DB_PATH/ARCH_DB_PATH），
+        # 写死 meta/architecture.db 会插到 app 读不到的库，查询恒为 0 条。
+        db_path = (os.environ.get('SQLITE_DB_PATH')
+                   or os.environ.get('ARCH_DB_PATH')
+                   or 'meta/architecture.db')
+        ds = get_data_source("sqlite", database=db_path)
+        if not os.path.exists(db_path):
+            pytest.skip(reason="缺环境：%s 不存在, 跳过" % db_path)
 
     TEST_ROLE_ID = _rand_id()
     OTHER_ROLE_ID = _rand_id()
@@ -72,12 +83,12 @@ def inserted_audit_logs():
         "object_type": "permission_set", "object_id": str(TEST_ROLE_ID),
         "action": "UPDATE", "field_name": "display_name",
         "old_value": "Old", "new_value": "New",
-        "user_id": "1", "user_name": test_user_name,
+        "user_id": 1, "user_name": test_user_name,
         "ip_address": "127.0.0.1", "user_agent": "test",
         "created_at": _now_str(), "trace_id": uuid.uuid4().hex,
         "transaction_id": uuid.uuid4().hex,
         "log_category": "business", "log_level": "INFO",
-        "extra_data": "", "parent_object_type": "", "parent_object_id": "",
+        "extra_data": "{}", "parent_object_type": "", "parent_object_id": "",
     })
     # 6 条子对象, 全部 parent_object=role + parent_object_id=TEST_ROLE_ID
     for sub_type in ["role_menu", "role_dimension_scope", "role_permissions",
@@ -86,12 +97,12 @@ def inserted_audit_logs():
             "object_type": sub_type, "object_id": str(_rand_id()),
             "action": "UPDATE", "field_name": "menu_codes",
             "old_value": "old", "new_value": "new",
-            "user_id": "1", "user_name": test_user_name,
+            "user_id": 1, "user_name": test_user_name,
             "ip_address": "127.0.0.1", "user_agent": "test",
             "created_at": _now_str(), "trace_id": uuid.uuid4().hex,
             "transaction_id": uuid.uuid4().hex,
             "log_category": "business", "log_level": "INFO",
-            "extra_data": "", "parent_object_type": "role",
+            "extra_data": "{}", "parent_object_type": "role",
             "parent_object_id": str(TEST_ROLE_ID),
         })
     # 1 条 OTHER_ROLE_ID 的日志 (验证不串扰)
@@ -99,33 +110,56 @@ def inserted_audit_logs():
         "object_type": "role_menu", "object_id": str(_rand_id()),
         "action": "UPDATE", "field_name": "menu_codes",
         "old_value": "x", "new_value": "y",
-        "user_id": "1", "user_name": test_user_name,
+        "user_id": 1, "user_name": test_user_name,
         "ip_address": "127.0.0.1", "user_agent": "test",
         "created_at": _now_str(), "trace_id": uuid.uuid4().hex,
         "transaction_id": uuid.uuid4().hex,
         "log_category": "business", "log_level": "INFO",
-        "extra_data": "", "parent_object_type": "role",
+        "extra_data": "{}", "parent_object_type": "role",
         "parent_object_id": str(OTHER_ROLE_ID),
     })
 
     inserted_ids = []
     for r in rows:
-        cur = ds.execute("""
-            INSERT INTO audit_logs
-            (object_type, object_id, action, field_name, old_value, new_value,
-             user_id, user_name, ip_address, user_agent, created_at,
-             trace_id, transaction_id, log_category, log_level,
-             extra_data, parent_object_type, parent_object_id)
-            VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
-        """, [
-            r["object_type"], r["object_id"], r["action"], r["field_name"],
-            r["old_value"], r["new_value"], r["user_id"], r["user_name"],
-            r["ip_address"], r["user_agent"], r["created_at"], r["trace_id"],
-            r["transaction_id"], r["log_category"], r["log_level"],
-            r["extra_data"], r["parent_object_type"], r["parent_object_id"],
-        ])
-        inserted_ids.append(cur.lastrowid)
-    ds.commit()
+        if _db.resolve_test_backend() == _db.BACKEND_PG:
+            ds.execute("""
+                INSERT INTO audit_logs
+                (object_type, object_id, action, field_name, old_value, new_value,
+                 user_id, user_name, ip_address, user_agent, created_at,
+                 trace_id, transaction_id, log_category, log_level,
+                 extra_data, parent_object_type, parent_object_id, tenant_id)
+                VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
+            """, [
+                r["object_type"], r["object_id"], r["action"], r["field_name"],
+                r["old_value"], r["new_value"], r["user_id"], r["user_name"],
+                r["ip_address"], r["user_agent"], r["created_at"], r["trace_id"],
+                r["transaction_id"], r["log_category"], r["log_level"],
+                r["extra_data"], r["parent_object_type"], r["parent_object_id"],
+                1,
+            ])
+        else:
+            ds.execute("""
+                INSERT INTO audit_logs
+                (object_type, object_id, action, field_name, old_value, new_value,
+                 user_id, user_name, ip_address, user_agent, created_at,
+                 trace_id, transaction_id, log_category, log_level,
+                 extra_data, parent_object_type, parent_object_id)
+                VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
+            """, [
+                r["object_type"], r["object_id"], r["action"], r["field_name"],
+                r["old_value"], r["new_value"], r["user_id"], r["user_name"],
+                r["ip_address"], r["user_agent"], r["created_at"], r["trace_id"],
+                r["transaction_id"], r["log_category"], r["log_level"],
+                r["extra_data"], r["parent_object_type"], r["parent_object_id"],
+            ])
+        row = ds.execute(
+            "SELECT id FROM audit_logs WHERE trace_id = ?",
+            [r["trace_id"]]).fetchone()
+        inserted_ids.append(row[0])
+    if hasattr(ds, "commit"):
+        ds.commit()
+    elif hasattr(ds, "conn") and hasattr(ds.conn, "commit"):
+        ds.conn.commit()
 
     yield {
         "TEST_ROLE_ID": TEST_ROLE_ID,
@@ -140,7 +174,10 @@ def inserted_audit_logs():
     try:
         placeholders = ",".join("?" for _ in inserted_ids)
         ds.execute(f"DELETE FROM audit_logs WHERE id IN ({placeholders})", inserted_ids)
-        ds.commit()
+        if hasattr(ds, "commit"):
+            ds.commit()
+        elif hasattr(ds, "conn") and hasattr(ds.conn, "commit"):
+            ds.conn.commit()
     except Exception as e:
         print(f"[cleanup] 删除测试日志失败: {e}")
 
@@ -377,3 +414,20 @@ class TestExtractDeletedData:
         result = _extract_deleted_data(raw)
         assert result["blocked_reason"] == "Has associated users"
         assert result["deleted_data"]["id"] == 1
+
+
+@pytest.fixture(scope='session', autouse=True)
+def _p2_bind_pg_seed_session(request, tmp_path_factory):
+    from meta.core import db_backends as _p2_db
+    if _p2_db.resolve_test_backend() != _p2_db.BACKEND_PG:
+        yield
+        return
+    from meta.tests import test_db_support as _p2_tds
+    seed = request.getfixturevalue('platform_migrated_seed')
+    _p2_tds.bind_session_env(seed, tmp_path_factory.mktemp('seed'))
+    from meta.core.tenant_context import tenant_scope
+    try:
+        with tenant_scope(1):
+            yield
+    finally:
+        _p2_tds.release_session_env()

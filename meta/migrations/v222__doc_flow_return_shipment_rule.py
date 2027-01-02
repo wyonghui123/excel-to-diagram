@@ -242,6 +242,11 @@ def _do_upgrade(conn):
     return _do_view(conn)
 
 
+def migrate_conn(conn):
+    print('[v222] 退货交货：移动类型 / 单据类型 / 转单规则 / 追溯视图')
+    return _do_upgrade(conn)
+
+
 def migrate(db_path, skip_backup=False):
     print('[v222] 退货交货：移动类型 / 单据类型 / 转单规则 / 追溯视图')
     if not os.path.exists(db_path):
@@ -249,7 +254,7 @@ def migrate(db_path, skip_backup=False):
         return
     conn = sqlite3.connect(db_path)
     try:
-        _do_upgrade(conn)
+        migrate_conn(conn)
         conn.commit()
     except Exception:
         conn.rollback()
@@ -258,57 +263,61 @@ def migrate(db_path, skip_backup=False):
         conn.close()
 
 
+def verify_conn(conn):
+    checks = {}
+    # 基表缺失按 [SKIP] 口径视为通过（迁移只做可落地部分）
+    checks['return_in_type'] = (True if not _table_exists(conn, TYPES_TABLE)
+                                else bool(conn.execute(
+                                    'SELECT 1 FROM %s WHERE code=? AND category=? '
+                                    'AND direction=? AND status=?'
+                                    % TYPES_TABLE,
+                                    [RETURN_IN[0], 'receipt', 'in', 'active']
+                                ).fetchone()))
+
+    checks['return_doc_type'] = (True if not _table_exists(conn, TYPE_DEF_TABLE)
+                                 else bool(conn.execute(
+                                     'SELECT 1 FROM %s WHERE scope_bo=? AND level=? '
+                                     'AND code=? AND document_category=?'
+                                     % TYPE_DEF_TABLE,
+                                     [RETURN_DOC_TYPE[2], RETURN_DOC_TYPE[3],
+                                      RETURN_DOC_TYPE[0], 'return']
+                                 ).fetchone()))
+
+    checks['return_rule'] = (True if not _table_exists(conn, RULE_TABLE)
+                             else bool(conn.execute(
+                                 'SELECT 1 FROM %s WHERE rule_id=? AND pool=? '
+                                 'AND status=?' % RULE_TABLE,
+                                 [RETURN_RULE['rule_id'], RETURN_RULE['pool'],
+                                  'active']
+                             ).fetchone()))
+
+    both_base = (_table_exists(conn, EDGE_TABLE)
+                 and _table_exists(conn, TRACE_TABLE))
+    view_exists = _view_exists(conn, VIEW_NAME)
+    checks['view_exists_or_skipped'] = view_exists or not both_base
+    checks['skipped_without_base_tables'] = not both_base and not view_exists
+    if view_exists and both_base:
+        cols = [row[1] for row in
+                conn.execute('PRAGMA table_info(%s)' % VIEW_NAME).fetchall()]
+        checks['view_columns'] = len(cols) == 17
+        sql = conn.execute(
+            "SELECT sql FROM sqlite_master WHERE type='view' AND name=?",
+            [VIEW_NAME]).fetchone()[0]
+        checks['view_return_sign'] = RETURN_RULE['rule_id'] in (sql or '')
+    else:
+        checks['view_columns'] = True
+        checks['view_return_sign'] = True
+
+    return {'ok': all(v for k, v in checks.items()
+                      if k != 'skipped_without_base_tables'),
+            'checks': checks}
+
+
 def verify(db_path):
     if not os.path.exists(db_path):
         return {'ok': False, 'error': 'db not found'}
     conn = sqlite3.connect(db_path)
     try:
-        checks = {}
-        # 基表缺失按 [SKIP] 口径视为通过（迁移只做可落地部分）
-        checks['return_in_type'] = (True if not _table_exists(conn, TYPES_TABLE)
-                                    else bool(conn.execute(
-                                        'SELECT 1 FROM %s WHERE code=? AND category=? '
-                                        'AND direction=? AND status=?'
-                                        % TYPES_TABLE,
-                                        [RETURN_IN[0], 'receipt', 'in', 'active']
-                                    ).fetchone()))
-
-        checks['return_doc_type'] = (True if not _table_exists(conn, TYPE_DEF_TABLE)
-                                     else bool(conn.execute(
-                                         'SELECT 1 FROM %s WHERE scope_bo=? AND level=? '
-                                         'AND code=? AND document_category=?'
-                                         % TYPE_DEF_TABLE,
-                                         [RETURN_DOC_TYPE[2], RETURN_DOC_TYPE[3],
-                                          RETURN_DOC_TYPE[0], 'return']
-                                     ).fetchone()))
-
-        checks['return_rule'] = (True if not _table_exists(conn, RULE_TABLE)
-                                 else bool(conn.execute(
-                                     'SELECT 1 FROM %s WHERE rule_id=? AND pool=? '
-                                     'AND status=?' % RULE_TABLE,
-                                     [RETURN_RULE['rule_id'], RETURN_RULE['pool'],
-                                      'active']
-                                 ).fetchone()))
-
-        both_base = (_table_exists(conn, EDGE_TABLE)
-                     and _table_exists(conn, TRACE_TABLE))
-        view_exists = _view_exists(conn, VIEW_NAME)
-        checks['view_exists_or_skipped'] = view_exists or not both_base
-        checks['skipped_without_base_tables'] = not both_base and not view_exists
-        if view_exists and both_base:
-            cols = [row[1] for row in
-                    conn.execute('PRAGMA table_info(%s)' % VIEW_NAME).fetchall()]
-            checks['view_columns'] = len(cols) == 17
-            sql = conn.execute(
-                "SELECT sql FROM sqlite_master WHERE type='view' AND name=?",
-                [VIEW_NAME]).fetchone()[0]
-            checks['view_return_sign'] = RETURN_RULE['rule_id'] in (sql or '')
-        else:
-            checks['view_columns'] = True
-            checks['view_return_sign'] = True
-
-        return {'ok': all(v for k, v in checks.items()
-                          if k != 'skipped_without_base_tables'),
-                'checks': checks}
+        return verify_conn(conn)
     finally:
         conn.close()

@@ -1043,3 +1043,30 @@
   - `AuditService.log` 把 `user_id` 转成字符串写入 `audit_logs.user_id`（PG 为 INTEGER）；SQLite 可存 `'job'`/用户名，PG 报 `invalid input syntax for type integer` 且被 try/except 吞成无审计行，双后端用例应传数值 actor 或测试用户 id/用户名为数值
   - `monkeypatch.undo()` 会撤销 autouse fixture 里的 `monkeypatch.delenv`，PG strict 环境变量恢复后重试路径报 `TenantContextMissingError`；局部恢复被 monkeypatch 的属性即可
   - 仅从 `SQLITE_ONLY_TESTS` 删除登记不会让文件进入 PG 执行白名单，还需把路径加入 `backend_test_registry.TEST_READY_FILES[BACKEND_PG]` 并重生成 manifest
+
+## 47. 批 221 验收证据（2027-01-02，10 文件 / 13 条登记 / 187 例）
+
+- 登记口径：`pg_debt.py stats` → `SQLITE_ONLY_TESTS total: 336 / files: 95 / whole_file_entries: 53`（较批 220 的 349 / 105 / 60，回收 13 条、10 文件，覆盖 187 例：186 passed + 1 skipped）
+- 覆盖文件（均已在 PG 就绪白名单，按 `dedupe` 移除登记并重生成 `pg.json` / `sqlite.json`）：
+  - `meta/tests/service/user/test_user_create_must_change_password_regression.py`：`_insert_user` 改双后端列探测（PG `information_schema.columns` / SQLite `PRAGMA`）、Python 生成时间戳、`SELECT id` 取主键并显式写入 `tenant_id`（PG 无 GUC 默认值）；补 `_p2_bind_pg_seed_session` 夹具
+  - `meta/tests/service/integration/test_integration_route_delivery.py`：`_make_ds` 改 `new_compat_conn` + `MemDataSource`，`v283` 走 `migrate_conn`；补 autouse 放宽租户环境
+  - `meta/tests/service/routing/test_routing_p4b.py`：`_build` / `migrated_db` 改 compat conn；`v191` / `v192` 新增 `migrate_conn / verify_conn / rollback_conn`；唯一约束负向用例在 PG `IntegrityError` 后显式 `rollback()`；补 autouse 放宽租户环境
+  - `meta/tests/service/pricing/test_pricing_amount_wp3.py`：夹具改 compat conn + `MemDataSource`；保留 `_EXTRA_DDL` 的 `currency_rates.rate TEXT` 口径（先 DROP 再由 `_EXTRA_DDL` 重建）；补 autouse 放宽租户环境
+  - `meta/tests/service/print/test_print_template_all.py`：`v274` / `v321` 新增 `migrate_conn / verify_conn / rollback_conn`；夹具改 compat conn + `MemDataSource` + 最小 `type_definitions` 种子并初始化 `print_capability`；补 autouse 放宽租户环境
+  - `meta/tests/service/sales/test_sales_quotation_controls_all.py`：`_build` / `_build_p2` / `_enum_db` 改 compat conn；`v300` 新增 `migrate_conn / verify_conn / rollback_conn`；补 autouse 放宽租户环境
+  - `meta/tests/service/bo/test_bo_audit_log_enrich.py`：SQLite 走 compat conn + `MemDataSource`，PG 走会话种子数据源；`_patch_data_source` 同时 patch `common/crud/helpers._get_data_source`；PG 造数显式 `tenant_id=1`、`user_id` 用整数；补 `_p2_bind_pg_seed_session` 与 `ALLOW_SQLITE_SYNTAX / ALLOW_SWALLOW_EXCEPT`
+  - `meta/tests/service/demand/test_demand_trace_graph.py`：`_db` 改 compat conn；`v222` 新增 `migrate_conn / verify_conn`，空库 skip 用例改 compat conn；补 autouse 放宽租户环境
+  - `meta/tests/omni/test_omni_task_kind_extension.py`：`_old_db` 改 compat conn；补 autouse 放宽租户环境与 `ALLOW_SQLITE_SYNTAX`
+  - `meta/tests/service/audit/test_audit_parent_object_and_extract.py`：PG 分支走 `_provider_active_data_source()` 会话种子（不新建空 schema），SQLite 分支保留快照库；`user_id` 用整数、PG INSERT 显式 `tenant_id=1`、`extra_data` 空值改合法 JSON `{}`；补 `_p2_bind_pg_seed_session` 与 autouse 放宽租户环境
+- 双后端验证（10 文件合并单进程）：
+  - SQLite：**186 passed, 1 skipped**（46.75s）
+  - PG：**186 passed, 1 skipped**（349.77s）
+- lint：`--changed HEAD --fail-on medium --sqlite-patterns` → `high=0 medium=0 low=9`
+- 本批排除（仓库既有基线红项，已回退改动并恢复登记）：
+  - `meta/tests/service/2026/test_2026_08_28_backend_dual_track.py`：当前 `meta/architecture.db` 无 `roles_v1_backup` 且 `orgs / org_functions / permission_sets` 计数为 0，SQLite 基线本身即红，不纳入本批回收
+- 新踩坑（批 221）：
+  - PG 下 `new_compat_conn` 建的是空隔离 schema；请求共享 app / 平台表（permissions/orgs 等）的用例不能拿它当活动平台数据源，应改用 `_provider_active_data_source()` 会话种子，否则 `create_app()` 报 relation 不存在
+  - PG 种子库 `audit_logs.tenant_id` 默认值依赖 `current_setting('app.tenant_id')`，裸 INSERT 未走 `transaction(tenant_id=...)` 会报 `unrecognized configuration parameter "app.tenant_id"`；显式写入 `tenant_id=1` 可解
+  - PG `audit_logs.extra_data` 为 JSON 列，空串 `''` 非法，夹具须写 `{}`
+  - 多条迁移文件（v191/v192/v222/v274/v300/v321）复用同一套 `migrate_conn / verify_conn / rollback_conn` 抽取模式，文件入口保留原签名委托；测试统一走 compat conn
+

@@ -299,13 +299,7 @@ def migrate(db_path: Path, skip_backup: bool = False) -> bool:
         return False
     conn = sqlite3.connect(str(db_path), timeout=10)
     try:
-        print('[v191] 开始: 统一资源模型 P4b-1（配方基准 + 工序产出 + 替代资源组）')
-        _do_tables(conn)
-        _do_columns(conn)
-        _do_indexes(conn)
-        _do_enums(conn)
-        _do_permissions(conn)
-        _do_grants(conn)
+        migrate_conn(conn)
         conn.commit()
         print('[v191] 迁移提交完成')
         return True
@@ -317,71 +311,82 @@ def migrate(db_path: Path, skip_backup: bool = False) -> bool:
         conn.close()
 
 
+def migrate_conn(conn) -> bool:
+    print('[v191] 开始: 统一资源模型 P4b-1（配方基准 + 工序产出 + 替代资源组）')
+    _do_tables(conn)
+    _do_columns(conn)
+    _do_indexes(conn)
+    _do_enums(conn)
+    _do_permissions(conn)
+    _do_grants(conn)
+    return True
+
+
+def verify_conn(conn) -> bool:
+    ok = True
+    expected_columns = {
+        DEFINITION_TABLE: ('base_qty', 'base_uom_id', 'batch_qty',
+                           'valid_from', 'valid_to'),
+        REQUIREMENT_TABLE: ('substitute_group', 'replacement_group'),
+        OUTPUT_TABLE: ('operation_id', 'output_type', 'item_id', 'qty',
+                       'qty_uom_id', 'is_primary', 'cost_allocation_pct',
+                       'description'),
+    }
+    for table, cols in expected_columns.items():
+        if not _table_exists(conn, table):
+            print(f'[v191 verify] FAIL: 缺表 {table}')
+            ok = False
+            continue
+        have = _columns(conn, table)
+        for col in cols:
+            if col not in have:
+                print(f'[v191 verify] FAIL: 缺列 {table}.{col}')
+                ok = False
+
+    for _table, name, _sql in INDEXES:
+        if not _index_exists(conn, name):
+            print(f'[v191 verify] FAIL: 缺索引 {name}')
+            ok = False
+
+    if _table_exists(conn, 'enum_types') and _table_exists(conn, 'enum_values'):
+        for type_id, _name, _desc, values in ENUM_SEEDS:
+            if not conn.execute(
+                'SELECT 1 FROM enum_types WHERE id=?', (type_id,)
+            ).fetchone():
+                print(f'[v191 verify] FAIL: 缺枚举类型 {type_id}')
+                ok = False
+            for code, _vname, _en in values:
+                if not conn.execute(
+                    'SELECT 1 FROM enum_values WHERE enum_type_id=? AND code=?',
+                    (type_id, code),
+                ).fetchone():
+                    print(f'[v191 verify] FAIL: 缺枚举值 {type_id}.{code}')
+                    ok = False
+
+    if _table_exists(conn, 'permissions'):
+        for code, _name, _rtype, _action in PERMISSIONS:
+            if not conn.execute(
+                'SELECT 1 FROM permissions WHERE code=?', (code,)
+            ).fetchone():
+                print(f'[v191 verify] FAIL: 缺权限 {code}')
+                ok = False
+
+    print('[v191 verify] %s' % ('PASS' if ok else 'FAIL'))
+    return ok
+
+
 def verify(db_path: Path) -> bool:
     if not db_path.exists():
         print('[v191 verify] FAIL: DB 不存在')
         return False
     conn = sqlite3.connect(str(db_path), timeout=10)
     try:
-        ok = True
-        expected_columns = {
-            DEFINITION_TABLE: ('base_qty', 'base_uom_id', 'batch_qty',
-                               'valid_from', 'valid_to'),
-            REQUIREMENT_TABLE: ('substitute_group', 'replacement_group'),
-            OUTPUT_TABLE: ('operation_id', 'output_type', 'item_id', 'qty',
-                           'qty_uom_id', 'is_primary', 'cost_allocation_pct',
-                           'description'),
-        }
-        for table, cols in expected_columns.items():
-            if not _table_exists(conn, table):
-                print(f'[v191 verify] FAIL: 缺表 {table}')
-                ok = False
-                continue
-            have = _columns(conn, table)
-            for col in cols:
-                if col not in have:
-                    print(f'[v191 verify] FAIL: 缺列 {table}.{col}')
-                    ok = False
-
-        for _table, name, _sql in INDEXES:
-            if not _index_exists(conn, name):
-                print(f'[v191 verify] FAIL: 缺索引 {name}')
-                ok = False
-
-        if _table_exists(conn, 'enum_types') and _table_exists(conn, 'enum_values'):
-            for type_id, _name, _desc, values in ENUM_SEEDS:
-                if not conn.execute(
-                    'SELECT 1 FROM enum_types WHERE id=?', (type_id,)
-                ).fetchone():
-                    print(f'[v191 verify] FAIL: 缺枚举类型 {type_id}')
-                    ok = False
-                for code, _vname, _en in values:
-                    if not conn.execute(
-                        'SELECT 1 FROM enum_values WHERE enum_type_id=? AND code=?',
-                        (type_id, code),
-                    ).fetchone():
-                        print(f'[v191 verify] FAIL: 缺枚举值 {type_id}.{code}')
-                        ok = False
-
-        if _table_exists(conn, 'permissions'):
-            for code, _name, _rtype, _action in PERMISSIONS:
-                if not conn.execute(
-                    'SELECT 1 FROM permissions WHERE code=?', (code,)
-                ).fetchone():
-                    print(f'[v191 verify] FAIL: 缺权限 {code}')
-                    ok = False
-
-        print('[v191 verify] %s' % ('PASS' if ok else 'FAIL'))
-        return ok
+        return verify_conn(conn)
     finally:
         conn.close()
 
 
-def rollback(db_path: Path) -> bool:
-    if not db_path.exists():
-        print(f'[v191 rollback] DB 不存在: {db_path}')
-        return False
-    conn = sqlite3.connect(str(db_path), timeout=10)
+def rollback_conn(conn) -> bool:
     try:
         codes = [code for code, _name, _rtype, _action in PERMISSIONS]
         if _table_exists(conn, 'permissions'):
@@ -424,6 +429,15 @@ def rollback(db_path: Path) -> bool:
         conn.rollback()
         print(f'[v191 rollback] 失败: {e}')
         return False
+
+
+def rollback(db_path: Path) -> bool:
+    if not db_path.exists():
+        print(f'[v191 rollback] DB 不存在: {db_path}')
+        return False
+    conn = sqlite3.connect(str(db_path), timeout=10)
+    try:
+        return rollback_conn(conn)
     finally:
         conn.close()
 

@@ -1,5 +1,6 @@
 # -*- coding: utf-8 -*-
 # ALLOW_RAW_SQL: 本文件含裸 SQL 构造用户测试数据/DDL，守卫豁免（2026-11-09 恢复覆盖）
+# ALLOW_SQLITE_SYNTAX: 双后端夹具：PG 走会话种子 + information_schema，SQLite 分支保留 PRAGMA/sqlite3 快照
 """
 [REGRESSION 2026-06-09] "强制改密" 字段在创建用户时报错 - 重点回归测试
 
@@ -42,6 +43,7 @@ import sqlite3
 import uuid
 import logging
 import traceback
+from datetime import datetime
 
 import pytest
 
@@ -513,45 +515,49 @@ class TestValidateUpdateRejectsNonEditable:
             password_hash = _hash_password_pbdkdf2(password)
 
             # 检查 users 表是否有 must_change_password 列
-            cursor = ds.execute("PRAGMA table_info(users)")
-            columns = {row[1] for row in cursor.fetchall()}
+            from meta.tests import test_db_support as _tds
+            if _tds.is_backend('pg'):
+                rows = ds.execute(
+                    "SELECT column_name FROM information_schema.columns "
+                    "WHERE table_name = 'users'").fetchall()
+                columns = {row[0] for row in rows}
+            else:
+                cursor = ds.execute("PRAGMA table_info(users)")
+                columns = {row[1] for row in cursor.fetchall()}
+            now_text = datetime.now().strftime('%Y-%m-%d %H:%M:%S')
 
+            tenant_col = ', tenant_id' if 'tenant_id' in columns else ''
+            tenant_val = ', 1' if 'tenant_id' in columns else ''
             if 'must_change_password' in columns:
                 ds.execute(
                     """INSERT INTO users
                     (username, email, display_name, status, password_hash,
-                     must_change_password, created_at, updated_at)
-                    VALUES (?, ?, ?, 'active', ?, 0,
-                            datetime('now'), datetime('now'))""",
+                     must_change_password, created_at, updated_at%s)
+                    VALUES (?, ?, ?, 'active', ?, 0, ?, ?%s)""" % (
+                        tenant_col, tenant_val),
                     [unique_name, f'{unique_name}@example.com',
-                     'Update Test', password_hash]
+                     'Update Test', password_hash, now_text, now_text]
                 )
             else:
                 # 老 schema 无 must_change_password 列
                 ds.execute(
                     """INSERT INTO users
                     (username, email, display_name, status, password_hash,
-                     created_at, updated_at)
-                    VALUES (?, ?, ?, 'active', ?,
-                            datetime('now'), datetime('now'))""",
+                     created_at, updated_at%s)
+                    VALUES (?, ?, ?, 'active', ?, ?, ?%s)""" % (
+                        tenant_col, tenant_val),
                     [unique_name, f'{unique_name}@example.com',
-                     'Update Test', password_hash]
+                     'Update Test', password_hash, now_text, now_text]
                 )
-            # 同一 connection 取 lastrowid
-            cursor = ds.execute("SELECT last_insert_rowid()")
+            cursor = ds.execute(
+                "SELECT id FROM users WHERE username = ?", [unique_name]
+            )
             row = cursor.fetchone()
-            user_id = row[0] if row else None
+            user_id = row[0] if row and not isinstance(row, dict) else (
+                row.get('id') if isinstance(row, dict) else None
+            )
             if not user_id:
-                # 兜底：用 username 回查
-                cursor = ds.execute(
-                    "SELECT id FROM users WHERE username = ?", [unique_name]
-                )
-                row = cursor.fetchone()
-                user_id = row[0] if row and not isinstance(row, dict) else (
-                    row.get('id') if isinstance(row, dict) else None
-                )
-            if not user_id:
-                pytest.fail(f"无法创建测试用户 {unique_name} (lastrowid={user_id})")
+                pytest.fail(f"无法创建测试用户 {unique_name}")
             return user_id
         except Exception as e:
             logger.error(f"[_create_test_user] err: {type(e).__name__}: {e}")
@@ -648,4 +654,22 @@ class TestValidateUpdateRejectsNonEditable:
         # 这里只验证不抛异常
         assert result is not None
         assert hasattr(result, 'valid')
+
+
+# --- P2 PG 兼容（批 221）: 会话级种子克隆 PG 数据源 + 默认租户上下文 ---
+@pytest.fixture(scope='session', autouse=True)
+def _p2_bind_pg_seed_session(request, tmp_path_factory):
+    from meta.core import db_backends as _p2_db
+    if _p2_db.resolve_test_backend() != _p2_db.BACKEND_PG:
+        yield
+        return
+    from meta.tests import test_db_support as _p2_tds
+    seed = request.getfixturevalue('platform_migrated_seed')
+    _p2_tds.bind_session_env(seed, tmp_path_factory.mktemp('seed'))
+    from meta.core.tenant_context import tenant_scope
+    try:
+        with tenant_scope(1):
+            yield
+    finally:
+        _p2_tds.release_session_env()
 

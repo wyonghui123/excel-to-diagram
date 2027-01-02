@@ -2388,12 +2388,6 @@ SQLITE_ONLY_TESTS: Tuple[Dict[str, str], ...] = (
         'owner': 'test-infra',
     },
     {
-        'test': 'meta/tests/omni/test_omni_task_kind_extension.py::test_v590_rebuilds_task_kind_check_and_keeps_data',
-        'reason': '用例夹具自建 sqlite3 连接/SQLiteAdapter（teardown 阶段，测试写法 SQLite 专有），PG 模式守卫拒绝',
-        'removal_phase': 'P2/M3：改走 db fixture / make_ds 后移除',
-        'owner': 'test-infra',
-    },
-    {
         'test': 'meta/tests/integration/test_migration_v295_fulfillment_closed.py::test_rebuild_preserves_alter_added_column_and_data',
         'reason': '用例夹具自建 sqlite3 连接/SQLiteAdapter（teardown 阶段，测试写法 SQLite 专有），PG 模式守卫拒绝',
         'removal_phase': 'P2/M3：改走 db fixture / make_ds 后移除',
@@ -3018,20 +3012,6 @@ SQLITE_ONLY_TESTS: Tuple[Dict[str, str], ...] = (
     {
         'test': ('meta/tests/service/transaction/test_transaction_advanced.py'
                  '::TestWALCheckpoint::test_checkpoint_method_exists'),
-        'reason': '用例夹具自建 sqlite3 连接/SQLiteAdapter（setup/teardown 阶段，测试写法 SQLite 专有），PG 模式守卫拒绝',
-        'removal_phase': 'P2/M3：改走 db fixture / make_ds 后移除',
-        'owner': 'test-infra',
-    },
-    {
-        'test': ('meta/tests/service/integration/test_integration_route_delivery.py'
-                 '::test_rule_hit_creates_system_delivery'),
-        'reason': '用例夹具自建 sqlite3 连接/SQLiteAdapter（setup/teardown 阶段，测试写法 SQLite 专有），PG 模式守卫拒绝',
-        'removal_phase': 'P2/M3：改走 db fixture / make_ds 后移除',
-        'owner': 'test-infra',
-    },
-    {
-        'test': ('meta/tests/service/integration/test_integration_route_delivery.py'
-                 '::test_subscription_on_rule_connection_is_duplicate_suppressed'),
         'reason': '用例夹具自建 sqlite3 连接/SQLiteAdapter（setup/teardown 阶段，测试写法 SQLite 专有），PG 模式守卫拒绝',
         'removal_phase': 'P2/M3：改走 db fixture / make_ds 后移除',
         'owner': 'test-infra',
@@ -3944,12 +3924,6 @@ SQLITE_ONLY_TESTS: Tuple[Dict[str, str], ...] = (
         'removal_phase': 'P2/M3：夹具改走 make_seed/当前后端克隆后移除',
         'owner': 'test-infra',
     },
-    {
-        'test': 'meta/tests/service/sales/test_sales_quotation_controls_all.py',
-        'reason': '用例自建 sqlite3 :memory:/app.db 并以 get_data_source(\'sqlite\') 构造服务（SQLite 专有）',
-        'removal_phase': 'P2/M3：改用 db fixture / 当前后端适配器后移除',
-        'owner': 'test-infra',
-    },
     # P2 第九十六批：SQLite 文件/直连夹具专有（PG 下由 conftest 显式 skip）
     {
         'test': 'meta/tests/tools/test_transaction_core_flow_drill.py',
@@ -3983,30 +3957,6 @@ SQLITE_ONLY_TESTS: Tuple[Dict[str, str], ...] = (
     },
     # P2 第九十七批：SQLite 文件/直连夹具专有（PG 下由 conftest 显式 skip）
     {
-        'test': 'meta/tests/service/audit/test_audit_parent_object_and_extract.py',
-        'reason': "用例硬编码 get_data_source('sqlite') 并以裸 SQL 往应用库插入/清理审计日志（SQLite 文件专有）",
-        'removal_phase': 'P2/M3：改用 db fixture（后端无关）后移除',
-        'owner': 'test-infra',
-    },
-    {
-        'test': 'meta/tests/service/user/test_user_create_must_change_password_regression.py::TestValidateUpdateRejectsNonEditable::test_validate_update_must_change_password_change_rejected',
-        'reason': "用例 helper 以 PRAGMA table_info/datetime('now')/last_insert_rowid() 裸 SQL 建用户（SQLite 方言专有）",
-        'removal_phase': 'P2/M3：helper 改用 bo 服务/后端无关建用户后移除',
-        'owner': 'test-infra',
-    },
-    {
-        'test': 'meta/tests/service/user/test_user_create_must_change_password_regression.py::TestValidateUpdateRejectsNonEditable::test_validate_update_editable_field_change_allowed',
-        'reason': "用例 helper 以 PRAGMA table_info/datetime('now')/last_insert_rowid() 裸 SQL 建用户（SQLite 方言专有）",
-        'removal_phase': 'P2/M3：helper 改用 bo 服务/后端无关建用户后移除',
-        'owner': 'test-infra',
-    },
-    {
-        'test': 'meta/tests/service/user/test_user_create_must_change_password_regression.py::TestValidateUpdateRejectsNonEditable::test_validate_update_mixed_editable_and_non_editable_rejected',
-        'reason': "用例 helper 以 PRAGMA table_info/datetime('now')/last_insert_rowid() 裸 SQL 建用户（SQLite 方言专有）",
-        'removal_phase': 'P2/M3：helper 改用 bo 服务/后端无关建用户后移除',
-        'owner': 'test-infra',
-    },
-    {
         'test': 'meta/tests/integration/test_schema_migration_drift.py',
         'reason': "用例对 platform_migrated_seed 做 SQLite 快照并以 get_data_source('sqlite') 直连临时库比对迁移漂移（SQLite 专有写法）",
         'removal_phase': 'P2/M3：改为后端无关 compare_schema 后移除',
@@ -4015,12 +3965,6 @@ SQLITE_ONLY_TESTS: Tuple[Dict[str, str], ...] = (
     {
         'test': 'meta/tests/service/task/test_task_sla_hold_all.py',
         'reason': 'module fixture 经 copy_sqlite_template 构建 SQLite 模板并多处 get_data_source(sqlite) 直连临时库',
-        'removal_phase': 'P2/M3：适配后移除',
-        'owner': 'test-infra',
-    },
-    {
-        'test': 'meta/tests/service/routing/test_routing_p4b.py',
-        'reason': '多处 sqlite3.connect(:memory:)/临时迁移文件直连并手写 SQLite 迁移验证',
         'removal_phase': 'P2/M3：适配后移除',
         'owner': 'test-infra',
     },
@@ -4046,12 +3990,6 @@ SQLITE_ONLY_TESTS: Tuple[Dict[str, str], ...] = (
         'test': 'meta/tests/api/test_self_service_api.py',
         'reason': 'module 模板库 sqlite3 直连建表种数据 + 每用例 copyfile + SQLiteAdapter/PRAGMA 直连',
         'removal_phase': 'P2/M3：模板改走 make_ds/后端无关 DDL 后移除',
-        'owner': 'test-infra',
-    },
-    {
-        'test': 'meta/tests/service/print/test_print_template_all.py',
-        'reason': "整文件经 copy_sqlite_file 复制打印模板库并 get_data_source('sqlite') 直连验证打印模板渲染（SQLite 文件模板夹具）",
-        'removal_phase': 'P2/M3：模板库/provider 后端无关化后移除',
         'owner': 'test-infra',
     },
     {
@@ -4097,12 +4035,6 @@ SQLITE_ONLY_TESTS: Tuple[Dict[str, str], ...] = (
         'owner': 'test-infra',
     },
     # ---- P2 第一百零二批（2026-12-25）：SQLite 直连套件整文件登记（4 条）----
-    {
-        'test': 'meta/tests/service/bo/test_bo_audit_log_enrich.py',
-        'reason': "整文件以 get_data_source('sqlite') 副本库验证 BO 审计日志富化（SQLite 专有数据源夹具）",
-        'removal_phase': 'P2/M3：改用 db fixture 后移除',
-        'owner': 'test-infra',
-    },
 
     {
         'test': 'meta/tests/service/app/test_app_table_name_collision_probe.py',
@@ -4283,19 +4215,7 @@ SQLITE_ONLY_TESTS: Tuple[Dict[str, str], ...] = (
         'removal_phase': 'P2/M3：app 库路由用例改为经 db fixture / PG 侧 app schema 后移除',
         'owner': 'test-infra',
     },
-    {
-        'test': 'meta/tests/service/demand/test_demand_trace_graph.py',
-        'reason': '整文件以 sqlite3.connect(":memory:") 自建 doc_flow_edges / demand_trace 视图夹具验证追溯图服务与视图降级（SQLite 专有夹具；PG 终验 8E：pg profile 禁止驱动直连）',
-        'removal_phase': 'P2/M3：改走 db fixture / make_ds 后移除',
-        'owner': 'test-infra',
-    },
     # ---- P2 第一百二十三批（2026-12-29，复盘收尾）：大分支合入新增测试登记 ----
-    {
-        'test': 'meta/tests/service/pricing/test_pricing_amount_wp3.py',
-        'reason': '整文件以 sqlite3.connect 自建文件库 + SQLiteAdapter + SQLite 专有 DDL（AUTOINCREMENT）验证定价确定服务（测试写法 SQLite 专有；PG 终验 E：禁止驱动直连）',
-        'removal_phase': 'P2/M3：改走 db fixture / make_ds 后移除',
-        'owner': 'test-infra',
-    },
     # ---- P2 批194：p44 E2E 用例保留（生产 DAO 硬编码 sqlite3 文件路径） ----
     {
         'test': 'meta/tests/service/permission/test_permission_migration_p44.py::TestMigrationToDerivationE2E::test_migrated_rules_can_be_derived',

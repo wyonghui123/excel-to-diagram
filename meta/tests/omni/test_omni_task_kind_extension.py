@@ -3,19 +3,26 @@
 """O2/P1 P0 修复 · v590 tasks.task_kind CHECK 扩展与画像补种。"""
 from __future__ import annotations
 
+# ALLOW_SQLITE_SYNTAX: 双后端夹具：PG 走 new_compat_conn 隔离 schema（DDL/元数据查询由 compat 翻译），SQLite 走临时库
 import io
-import sqlite3
 from contextlib import redirect_stdout
 
 import pytest
 
 from meta.migrations import v590__omni_task_kind_extension as v590
+from meta.tests import test_db_support as _tds
 
 pytestmark = pytest.mark.unit
 
 
+@pytest.fixture(autouse=True)
+def _relax_tenant_guard(monkeypatch):
+    monkeypatch.delenv('TENANT_GUARD_STRICT', raising=False)
+    monkeypatch.delenv('TENANT_REQUIRE_CONTEXT', raising=False)
+
+
 def _old_db():
-    conn = sqlite3.connect(':memory:')
+    conn = _tds.new_compat_conn('omni_task_kind.db')
     # 既有生产库形态：tasks 只允许 14 个仓储/生产/服务值 + 唯一索引 + 存量数据
     conn.executescript("""
         CREATE TABLE tasks (
