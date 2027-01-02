@@ -947,3 +947,25 @@
   - 重写既有测试文件时若丢失 `# ALLOW_RAW_SQL` 头，守卫会让 SQLite/PG 全部用例 **SKIP**（看似 0 failed，实际 0 覆盖），文件头注释必须保留
   - 迁移从 `cursor` 风格改为 conn 入口时，既有 helper 直接调用 `cur.execute(...); cur.fetchone()`，shim 必须转发 `fetchone/fetchall`（只返回 execute 结果会报 `'_Cur' object has no attribute 'fetchone'`）
   - compat 层 `sqlite_master` 对 `SELECT COUNT(*)` 形态翻译不可靠（返回空/null），测试校验 VIEW 数量应统一用 `SELECT name ... fetchall()` 后计数，SQLite/PG 行为一致
+
+## 43. 批 217 验收证据（2027-01-02，3 文件 / 17 条登记 / 28 例）
+
+- 登记口径：`pg_debt.py stats` → `SQLITE_ONLY_TESTS total: 384 / files: 122 / whole_file_entries: 67`（较批 216 的 401 / 125 / 68，回收 17 条、3 文件，覆盖 28 例）
+- 覆盖文件（双后端可跑）：
+  - `meta/migrations/v505__reversal_unique_and_hu_exception_doc.py`：新增 `migrate_conn / verify_conn / downgrade_conn`（conn 级入口，原路径函数开 sqlite3 后委托）；`_find_duplicates` 的 `HAVING c > 1` 改为 `HAVING COUNT(*) > 1`（PG 不允许 HAVING 引用 alias）；`verify_conn` 的 `pragma_index_list(?)` 表值函数改为 `PRAGMA index_list(table)` 行遍历（compat 翻译稳定）
+  - `meta/tests/services/test_reversal_unique_indexes.py`（1 条登记 / 5 例）：`conn` fixture 双后端（PG `new_compat_conn` / SQLite `:memory:`），自建三张最小物理表；断言 `IntegrityError`、索引列序、幂等均由 `migrate_conn/verify_conn` 驱动
+  - `meta/migrations/v360__action_confirmations.py`：新增 `migrate_conn / verify_conn`，原 `migrate/verify` 委托
+  - `meta/services/confirmation_token_service.py`：`issue / consume / release / purge_expired` 新增可选 `conn=None` 关键字（`_acquire` 返回 `(conn, owned)`，外部连接不关闭；原 `db_path` 调用路径不变；tenant 守卫调用点原样保留未新增）
+  - `meta/tests/service/confirmation/test_confirmation_token.py`（10 条登记）：`db` fixture 改为双后端连接，DB 用例统一传 `conn=db`，补 `conn.row_factory = sqlite3.Row`，autouse fixture 设 `TENANT_GUARD_STRICT=0`（`action_confirmations` 无 `tenant_id` 列，历史非租户表）；移除原 PG 会话种子 fixture
+  - `meta/scripts/archive_audit_logs.py`：`archive_old_audit_logs / _log_archive_action` 新增 `conn=None`（外部连接不关闭），移除全部 `conn.cursor()` 改用 `conn.execute`；逐行复制包 `SAVEPOINT archive_row` / `ROLLBACK TO` / `RELEASE`（PG 失败语句会污染事务，SQLite 无此问题）
+  - `meta/tests/service/archive/test_archive_audit_logs.py`（6 条登记 / 7 例）：整文件改 `conn` fixture 双后端（表 DDL 补 `status` 列以承接自审计 INSERT），DML/断言全走 `conn.execute`，移除 `_raw_sql_bridge` 与 PG 会话种子 fixture；`test_db_not_exists` 仍验证路径不存在早退分支
+- 双后端验证（三文件合并单进程）：
+  - SQLite：**28 passed**（总耗时 20.84s）
+  - PG：**28 passed**（总耗时 42.53s）
+- lint：`--changed HEAD --fail-on medium --sqlite-patterns` → `high=0 medium=0 low=7`
+- 新踩坑（批 217）：
+  - SQLite 内存连接不会继承 `sqlite3.Row`，外部传入 `conn=` 时用例侧须显式设 `row_factory`（否则 `row['col']` 报 tuple indices must be integers）
+  - PG 测试环境默认 `TENANT_GUARD_STRICT=1`，对无 `tenant_id` 列且未登记分类的历史表（`action_confirmations`）调用 `apply_tenant_scope` 会抛 `TenantScopeMisuseError: unknown tenancy classification`；沿用既有先例在测试夹具 `monkeypatch.setenv('TENANT_GUARD_STRICT','0')` 走兼容口径
+  - PG 下单条 INSERT 失败会使整个事务进入 aborted 状态，批量复制逐行 try/except 必须包 `SAVEPOINT`，否则后续语句全部报 current transaction is aborted
+  - compat 连接无 `.cursor()` 方法，生产脚本从 `cur = conn.cursor()` 改为 `conn.execute` 即可同时兼容 SQLite / PG
+  - SQL `HAVING alias > 1` SQLite 可用但 PG 不支持，需写聚合表达式 `HAVING COUNT(*) > 1`

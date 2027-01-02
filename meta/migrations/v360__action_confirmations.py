@@ -41,14 +41,8 @@ INDEXES = (
 )
 
 
-def migrate(db_path, skip_backup=True) -> bool:
-    """migration_runner 以 `migrate(db_path, skip_backup=True)` 调用。"""
-    path = Path(db_path)
-    if not path.exists():
-        print('[v360] SKIP: database not found: %s' % path)
-        return True
-
-    conn = sqlite3.connect(str(path), timeout=10)
+def migrate_conn(conn) -> bool:
+    """conn 级迁移入口（SQLite / PG compat 通用）。"""
     try:
         conn.execute('BEGIN')
         conn.execute(TABLE_DDL)
@@ -60,11 +54,41 @@ def migrate(db_path, skip_backup=True) -> bool:
     except Exception:
         conn.rollback()
         raise
+
+
+def migrate(db_path, skip_backup=True) -> bool:
+    """migration_runner 以 `migrate(db_path, skip_backup=True)` 调用。"""
+    path = Path(db_path)
+    if not path.exists():
+        print('[v360] SKIP: database not found: %s' % path)
+        return True
+
+    conn = sqlite3.connect(str(path), timeout=10)
+    try:
+        return migrate_conn(conn)
     finally:
         conn.close()
 
 
 upgrade = migrate
+
+
+def verify_conn(conn) -> bool:
+    """conn 级校验入口（SQLite / PG compat 通用）。"""
+    row = conn.execute(
+        "SELECT 1 FROM sqlite_master WHERE type='table' AND name=?", (TABLE,)
+    ).fetchone()
+    if not row:
+        print('[v360 verify] FAIL: 缺表 %s' % TABLE)
+        return False
+    existing = {r[0] for r in conn.execute(
+        "SELECT name FROM sqlite_master WHERE type='index'")}
+    missing = [name for name, _ddl in INDEXES if name not in existing]
+    if missing:
+        print('[v360 verify] FAIL: 缺索引 %s' % ', '.join(missing))
+        return False
+    print('[v360 verify] OK')
+    return True
 
 
 def verify(db_path) -> bool:
@@ -74,19 +98,6 @@ def verify(db_path) -> bool:
         return False
     conn = sqlite3.connect(str(path), timeout=10)
     try:
-        row = conn.execute(
-            "SELECT 1 FROM sqlite_master WHERE type='table' AND name=?", (TABLE,)
-        ).fetchone()
-        if not row:
-            print('[v360 verify] FAIL: 缺表 %s' % TABLE)
-            return False
-        existing = {r[0] for r in conn.execute(
-            "SELECT name FROM sqlite_master WHERE type='index'")}
-        missing = [name for name, _ddl in INDEXES if name not in existing]
-        if missing:
-            print('[v360 verify] FAIL: 缺索引 %s' % ', '.join(missing))
-            return False
-        print('[v360 verify] OK')
-        return True
+        return verify_conn(conn)
     finally:
         conn.close()

@@ -84,11 +84,18 @@ def _connect(db_path=None) -> sqlite3.Connection:
     return conn
 
 
+def _acquire(db_path=None, conn=None):
+    """返回 (connection, owned)；conn 由调用方传入时不负责关闭。"""
+    if conn is not None:
+        return conn, False
+    return _connect(db_path), True
+
+
 def issue(action_ref: str, target_id: Any, user_id: str,
           target_type: Optional[str] = None,
           params: Optional[Dict[str, Any]] = None,
           ttl_seconds: int = DEFAULT_TTL_SECONDS,
-          db_path=None) -> Dict[str, Any]:
+          db_path=None, conn=None) -> Dict[str, Any]:
     """签发一次性确认令牌；调用方必须先校验"该动作确实需要确认"。"""
     if not action_ref or target_id in (None, '') or not user_id:
         raise ConfirmationError(
@@ -97,7 +104,7 @@ def issue(action_ref: str, target_id: Any, user_id: str,
     now = _now()
     expires = now + timedelta(seconds=ttl_seconds)
     token = uuid.uuid4().hex
-    conn = _connect(db_path)
+    conn, _owned = _acquire(db_path, conn)
     try:
         count_sql, count_params = apply_tenant_scope(
             'SELECT COUNT(*) FROM action_confirmations '
@@ -121,7 +128,8 @@ def issue(action_ref: str, target_id: Any, user_id: str,
             insert_values)
         conn.commit()
     finally:
-        conn.close()
+        if _owned:
+            conn.close()
 
     return {
         'token': token,
@@ -135,14 +143,14 @@ def consume(token: str, action_ref: str, user_id: str,
             target_type: Optional[str] = None,
             target_id: Any = None,
             params: Optional[Dict[str, Any]] = None,
-            db_path=None) -> Dict[str, Any]:
+            db_path=None, conn=None) -> Dict[str, Any]:
     """校验并消费令牌（CAS 一次性）；失败抛 ConfirmationError。"""
     if not token:
         raise ConfirmationError(
             CODE_REQUIRED, '该动作需要二次确认，请先获取确认令牌')
 
     now = _iso(_now())
-    conn = _connect(db_path)
+    conn, _owned = _acquire(db_path, conn)
     try:
         select_sql, select_params = apply_tenant_scope(
             'SELECT * FROM action_confirmations WHERE id=?', (token,),
@@ -175,17 +183,18 @@ def consume(token: str, action_ref: str, user_id: str,
             raise ConfirmationError(CODE_CONSUMED, '确认令牌已被使用或已过期')
         return dict(row)
     finally:
-        conn.close()
+        if _owned:
+            conn.close()
 
 
-def release(token: str, user_id: str, db_path=None) -> bool:
+def release(token: str, user_id: str, db_path=None, conn=None) -> bool:
     """补偿释放：业务失败时把已消费令牌还原为可用（仅限消费人本人）。
 
     与 consume 的 CAS 互补；释放失败不影响动作结果，令牌随 TTL 自然过期。
     """
     if not token or not user_id:
         return False
-    conn = _connect(db_path)
+    conn, _owned = _acquire(db_path, conn)
     try:
         release_sql, release_params = apply_tenant_scope(
             'UPDATE action_confirmations SET consumed_at=NULL, consumed_by=NULL '
@@ -195,17 +204,19 @@ def release(token: str, user_id: str, db_path=None) -> bool:
         conn.commit()
         return cursor.rowcount == 1
     finally:
-        conn.close()
+        if _owned:
+            conn.close()
 
 
-def purge_expired(keep_days: int = 7, db_path=None) -> int:
+def purge_expired(keep_days: int = 7, db_path=None, conn=None) -> int:
     """清理过期且已消费/已过期的历史行；返回删除行数。"""
     threshold = _iso(_now() - timedelta(days=keep_days))
-    conn = _connect(db_path)
+    conn, _owned = _acquire(db_path, conn)
     try:
         cursor = conn.execute(
             'DELETE FROM action_confirmations WHERE expires_at < ?', (threshold,))
         conn.commit()
         return cursor.rowcount
     finally:
-        conn.close()
+        if _owned:
+            conn.close()

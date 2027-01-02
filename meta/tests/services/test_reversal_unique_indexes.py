@@ -1,6 +1,6 @@
 # -*- coding: utf-8 -*-
-# ALLOW_SQLITE_SYNTAX: 调用 v505.migrate/verify(db_path) 且直连 sqlite3 + PRAGMA 校验索引（已登记 sqlite-only 文件）
-# ALLOW_RAW_SQL: 唯一索引验收需在 tmp 库自建最小物理表并直接插行断言 IntegrityError。
+# ALLOW_SQLITE_SYNTAX: 双后端夹具：PG 走 new_compat_conn 隔离 schema（PRAGMA 查询由 compat 翻译），SQLite 分支保留 :memory:
+# ALLOW_RAW_SQL: 唯一索引验收需自建最小物理表并直接插行断言 IntegrityError。
 """红冲唯一约束（spec-reversal-exception-hardening-2026-12-11 §4 P0-1 / §6 #1）。
 
 覆盖：
@@ -49,51 +49,43 @@ def _generated_indexes(object_id):
     return generator.generate_create_index(meta_object)
 
 
-def _make_db(tmp_path):
-    db_path = tmp_path / 'meta.db'
-    conn = sqlite3.connect(str(db_path))
-    try:
-        conn.execute('CREATE TABLE customer_invoices ('
-                     'id INTEGER PRIMARY KEY, tenant_id INTEGER, '
-                     'reversal_of_invoice_id INTEGER)')
-        conn.execute('CREATE TABLE deliveries ('
-                     'id INTEGER PRIMARY KEY, tenant_id INTEGER, '
-                     'reversal_of_id INTEGER)')
-        conn.execute('CREATE TABLE hu_exceptions ('
-                     'id INTEGER PRIMARY KEY, error_code TEXT NOT NULL, '
-                     'stage TEXT)')
-        conn.commit()
-    finally:
-        conn.close()
-    return db_path
+@pytest.fixture
+def conn(tmp_path):
+    """每例独立连接：PG 隔离 schema / SQLite 内存库。"""
+    from meta.core import db_backends as _db
+    if _db.resolve_test_backend() == _db.BACKEND_PG:
+        from meta.tests.test_db_support import new_compat_conn
+        c = new_compat_conn('v505.db', tmp_path=tmp_path)
+    else:
+        c = sqlite3.connect(':memory:')
+    c.execute('CREATE TABLE customer_invoices ('
+              'id INTEGER PRIMARY KEY, tenant_id INTEGER, '
+              'reversal_of_invoice_id INTEGER)')
+    c.execute('CREATE TABLE deliveries ('
+              'id INTEGER PRIMARY KEY, tenant_id INTEGER, '
+              'reversal_of_id INTEGER)')
+    c.execute('CREATE TABLE hu_exceptions ('
+              'id INTEGER PRIMARY KEY, error_code TEXT NOT NULL, '
+              'stage TEXT)')
+    c.commit()
+    yield c
+    c.close()
 
 
-def _index_map(db_path, table):
+def _index_map(conn, table):
     """索引名 → unique 标记（PRAGMA index_list: (seq, name, unique, ...)）。"""
-    conn = sqlite3.connect(str(db_path))
-    try:
-        return {row[1]: row[2] for row in conn.execute(
-            'PRAGMA index_list(%s)' % table)}
-    finally:
-        conn.close()
+    return {row[1]: row[2] for row in conn.execute(
+        'PRAGMA index_list(%s)' % table)}
 
 
-def _index_columns(db_path, index_name):
-    conn = sqlite3.connect(str(db_path))
-    try:
-        # PRAGMA index_info: (seqno, cid, name)
-        return [row[2] for row in conn.execute(
-            'PRAGMA index_info(%s)' % index_name)]
-    finally:
-        conn.close()
+def _index_columns(conn, index_name):
+    """PRAGMA index_info: (seqno, cid, name)。"""
+    return [row[2] for row in conn.execute(
+        'PRAGMA index_info(%s)' % index_name)]
 
 
-def _columns(db_path, table):
-    conn = sqlite3.connect(str(db_path))
-    try:
-        return {row[1] for row in conn.execute('PRAGMA table_info(%s)' % table)}
-    finally:
-        conn.close()
+def _columns(conn, table):
+    return {row[1] for row in conn.execute('PRAGMA table_info(%s)' % table)}
 
 
 # ---------------------------------------------------------------- YAML → DDL
@@ -113,86 +105,70 @@ def test_yaml_index_ddl_matches_migration_constant():
 
 # ---------------------------------------------------------------- 迁移形态
 
-def test_migrate_creates_unique_indexes_and_drops_old(tmp_path):
-    db_path = _make_db(tmp_path)
-    conn = sqlite3.connect(str(db_path))
-    try:
-        conn.execute('CREATE INDEX idx_customer_invoice_reversal_of '
-                     'ON customer_invoices(reversal_of_invoice_id)')
-        conn.commit()
-    finally:
-        conn.close()
+def test_migrate_creates_unique_indexes_and_drops_old(conn):
+    conn.execute('CREATE INDEX idx_customer_invoice_reversal_of '
+                 'ON customer_invoices(reversal_of_invoice_id)')
+    conn.commit()
 
-    assert v505.migrate(db_path) is True
-    assert v505.verify(db_path) is True
+    assert v505.migrate_conn(conn) is True
+    assert v505.verify_conn(conn) is True
 
-    invoice_map = _index_map(db_path, 'customer_invoices')
+    invoice_map = _index_map(conn, 'customer_invoices')
     assert invoice_map.get('uq_customer_invoice_reversal_of') == 1
     assert 'idx_customer_invoice_reversal_of' not in invoice_map
-    assert _index_columns(db_path, 'uq_customer_invoice_reversal_of') == [
+    assert _index_columns(conn, 'uq_customer_invoice_reversal_of') == [
         'tenant_id', 'reversal_of_invoice_id']
 
-    assert _index_map(db_path, 'deliveries').get('uq_delivery_reversal_of') == 1
-    assert _index_columns(db_path, 'uq_delivery_reversal_of') == [
+    assert _index_map(conn, 'deliveries').get('uq_delivery_reversal_of') == 1
+    assert _index_columns(conn, 'uq_delivery_reversal_of') == [
         'tenant_id', 'reversal_of_id']
 
-    assert {'doc_type', 'doc_id'} <= _columns(db_path, 'hu_exceptions')
+    assert {'doc_type', 'doc_id'} <= _columns(conn, 'hu_exceptions')
 
 
 # ---------------------------------------------------------------- 唯一性
 
-def test_second_reversal_rejected_but_cross_tenant_allowed(tmp_path):
-    db_path = _make_db(tmp_path)
-    assert v505.migrate(db_path) is True
+def test_second_reversal_rejected_but_cross_tenant_allowed(conn):
+    assert v505.migrate_conn(conn) is True
 
-    conn = sqlite3.connect(str(db_path))
-    try:
+    conn.execute('INSERT INTO customer_invoices '
+                 '(tenant_id, reversal_of_invoice_id) VALUES (1, 100)')
+    conn.commit()
+    with pytest.raises(sqlite3.IntegrityError):
         conn.execute('INSERT INTO customer_invoices '
                      '(tenant_id, reversal_of_invoice_id) VALUES (1, 100)')
-        conn.commit()
-        with pytest.raises(sqlite3.IntegrityError):
-            conn.execute('INSERT INTO customer_invoices '
-                         '(tenant_id, reversal_of_invoice_id) VALUES (1, 100)')
-        conn.execute('INSERT INTO customer_invoices '
-                     '(tenant_id, reversal_of_invoice_id) VALUES (2, 100)')
+    conn.execute('INSERT INTO customer_invoices '
+                 '(tenant_id, reversal_of_invoice_id) VALUES (2, 100)')
 
+    conn.execute('INSERT INTO deliveries '
+                 '(tenant_id, reversal_of_id) VALUES (1, 100)')
+    conn.commit()
+    with pytest.raises(sqlite3.IntegrityError):
         conn.execute('INSERT INTO deliveries '
                      '(tenant_id, reversal_of_id) VALUES (1, 100)')
-        conn.commit()
-        with pytest.raises(sqlite3.IntegrityError):
-            conn.execute('INSERT INTO deliveries '
-                         '(tenant_id, reversal_of_id) VALUES (1, 100)')
-        conn.execute('INSERT INTO deliveries '
-                     '(tenant_id, reversal_of_id) VALUES (2, 100)')
-        conn.commit()
-    finally:
-        conn.close()
+    conn.execute('INSERT INTO deliveries '
+                 '(tenant_id, reversal_of_id) VALUES (2, 100)')
+    conn.commit()
 
 
-def test_duplicate_gate_fails_loud(tmp_path):
-    db_path = _make_db(tmp_path)
-    conn = sqlite3.connect(str(db_path))
-    try:
-        conn.execute('INSERT INTO customer_invoices '
-                     '(tenant_id, reversal_of_invoice_id) VALUES (1, 200)')
-        conn.execute('INSERT INTO customer_invoices '
-                     '(tenant_id, reversal_of_invoice_id) VALUES (1, 200)')
-        conn.commit()
-    finally:
-        conn.close()
+def test_duplicate_gate_fails_loud(conn):
+    conn.execute('INSERT INTO customer_invoices '
+                 '(tenant_id, reversal_of_invoice_id) VALUES (1, 200)')
+    conn.execute('INSERT INTO customer_invoices '
+                 '(tenant_id, reversal_of_invoice_id) VALUES (1, 200)')
+    conn.commit()
 
     with pytest.raises(RuntimeError) as excinfo:
-        v505.migrate(db_path)
+        v505.migrate_conn(conn)
     assert 'customer_invoices' in str(excinfo.value)
     # 闸门失败必须整体回滚：旧数据保留、新索引未建
     assert 'uq_customer_invoice_reversal_of' not in _index_map(
-        db_path, 'customer_invoices')
+        conn, 'customer_invoices')
 
 
-def test_migrate_is_idempotent(tmp_path):
-    db_path = _make_db(tmp_path)
-    assert v505.migrate(db_path) is True
-    assert v505.migrate(db_path) is True
-    assert v505.verify(db_path) is True
-    assert _index_map(db_path, 'customer_invoices').get(
+def test_migrate_is_idempotent(conn):
+    assert v505.migrate_conn(conn) is True
+    assert v505.migrate_conn(conn) is True
+    assert v505.verify_conn(conn) is True
+    assert _index_map(conn, 'customer_invoices').get(
         'uq_customer_invoice_reversal_of') == 1

@@ -41,15 +41,20 @@ logger = logging.getLogger(__name__)
 
 
 def archive_old_audit_logs(db_path: str, retention_days: int = DEFAULT_RETENTION_DAYS,
-                           dry_run: bool = False) -> dict:
+                           dry_run: bool = False, conn=None) -> dict:
     """
     主入口：将 retention_until < NOW() 的 audit_logs 移到 audit_logs_archive
 
+    conn 为可选外部连接（SQLite / PG compat 通用）；传入时由调用方负责关闭。
     Returns: dict { archived_count, error_count, dry_run }
     """
-    if not os.path.exists(db_path):
-        logger.error(f"DB not found: {db_path}")
-        return {"archived_count": 0, "error_count": 1, "dry_run": dry_run}
+    owned = conn is None
+    if owned:
+        if not os.path.exists(db_path):
+            logger.error(f"DB not found: {db_path}")
+            return {"archived_count": 0, "error_count": 1, "dry_run": dry_run}
+        conn = sqlite3.connect(db_path, timeout=30)
+        conn.row_factory = sqlite3.Row
 
     # 计算截止时间（用 ISO 8601 字符串比较，兼容 SQLite TEXT 存储）
     cutoff_iso = (datetime.utcnow() - timedelta(days=retention_days)).isoformat()
@@ -57,20 +62,15 @@ def archive_old_audit_logs(db_path: str, retention_days: int = DEFAULT_RETENTION
 
     logger.info(f"Archive audit logs older than {cutoff_iso} (retention={retention_days} days, dry_run={dry_run})")
 
-    conn = sqlite3.connect(db_path, timeout=30)
-    conn.row_factory = sqlite3.Row
-    cur = conn.cursor()
-
     archived_count = 0
     error_count = 0
 
     try:
         # 1. 查需要归档的记录数
-        cur.execute(
+        total = conn.execute(
             "SELECT COUNT(*) AS cnt FROM audit_logs WHERE retention_until IS NOT NULL AND retention_until < ?",
             (cutoff_iso,)
-        )
-        total = cur.fetchone()['cnt']
+        ).fetchone()['cnt']
         logger.info(f"Found {total} records to archive")
 
         if total == 0:
@@ -86,13 +86,12 @@ def archive_old_audit_logs(db_path: str, retention_days: int = DEFAULT_RETENTION
         BATCH_SIZE = 500
         last_id = 0
         while True:
-            cur.execute(
+            rows = conn.execute(
                 """SELECT * FROM audit_logs
                    WHERE retention_until IS NOT NULL AND retention_until < ? AND id > ?
                    ORDER BY id ASC LIMIT ?""",
                 (cutoff_iso, last_id, BATCH_SIZE)
-            )
-            rows = cur.fetchall()
+            ).fetchall()
             if not rows:
                 break
             last_id = rows[-1]['id']
@@ -105,10 +104,18 @@ def archive_old_audit_logs(db_path: str, retention_days: int = DEFAULT_RETENTION
                 try:
                     cols = ', '.join(row_dict.keys())
                     placeholders = ', '.join(['?'] * len(row_dict))
-                    cur.execute(
-                        f"INSERT OR IGNORE INTO audit_logs_archive ({cols}) VALUES ({placeholders})",
-                        list(row_dict.values())
-                    )
+                    # 单行 savepoint：PG 下失败语句会污染事务，需回滚到保存点后继续
+                    conn.execute('SAVEPOINT archive_row')
+                    try:
+                        conn.execute(
+                            f"INSERT OR IGNORE INTO audit_logs_archive ({cols}) VALUES ({placeholders})",
+                            list(row_dict.values())
+                        )
+                    except Exception:
+                        conn.execute('ROLLBACK TO SAVEPOINT archive_row')
+                        raise
+                    finally:
+                        conn.execute('RELEASE SAVEPOINT archive_row')
                     copied_ids.append(row['id'])
                 except Exception as e:
                     logger.error(f"Failed to copy row id={row_dict.get('id')}, keep it in source: {e}")
@@ -120,11 +127,10 @@ def archive_old_audit_logs(db_path: str, retention_days: int = DEFAULT_RETENTION
 
             # 3. 删除前确认 archive 中确实存在对应行（防止复制失败仍删除）
             placeholders = ', '.join(['?'] * len(copied_ids))
-            cur.execute(
+            archived_ids = {r['id'] for r in conn.execute(
                 f"SELECT id FROM audit_logs_archive WHERE id IN ({placeholders})",
                 copied_ids
-            )
-            archived_ids = {r['id'] for r in cur.fetchall()}
+            ).fetchall()}
             safe_ids = [i for i in copied_ids if i in archived_ids]
             missing = len(copied_ids) - len(safe_ids)
             if missing:
@@ -134,7 +140,7 @@ def archive_old_audit_logs(db_path: str, retention_days: int = DEFAULT_RETENTION
             if safe_ids:
                 placeholders = ', '.join(['?'] * len(safe_ids))
                 try:
-                    cur.execute(
+                    conn.execute(
                         f"DELETE FROM audit_logs WHERE id IN ({placeholders})",
                         safe_ids
                     )
@@ -154,25 +160,29 @@ def archive_old_audit_logs(db_path: str, retention_days: int = DEFAULT_RETENTION
         conn.rollback()
         return {"archived_count": archived_count, "error_count": error_count + 1, "dry_run": dry_run}
     finally:
-        conn.close()
+        if owned:
+            conn.close()
 
     logger.info(f"Archive done: {archived_count} archived, {error_count} errors")
 
     # 4. 归档操作自身也写 audit（FR-LOG-008 自己产生的归档操作也审计）
     try:
-        _log_archive_action(db_path, archived_count, error_count, retention_days)
+        _log_archive_action(db_path, archived_count, error_count, retention_days,
+                            conn=None if owned else conn)
     except Exception as e:
         logger.warning(f"Failed to log archive action to audit: {e}")
 
     return {"archived_count": archived_count, "error_count": error_count, "dry_run": dry_run}
 
 
-def _log_archive_action(db_path: str, archived_count: int, error_count: int, retention_days: int) -> None:
+def _log_archive_action(db_path: str, archived_count: int, error_count: int,
+                        retention_days: int, conn=None) -> None:
     """归档操作自身写 audit（system action）"""
-    conn = sqlite3.connect(db_path, timeout=10)
-    cur = conn.cursor()
+    owned = conn is None
+    if owned:
+        conn = sqlite3.connect(db_path, timeout=10)
     try:
-        cur.execute("""
+        conn.execute("""
             INSERT INTO audit_logs (
                 object_type, object_id, action, field_name, old_value, new_value,
                 user_id, user_name, ip_address, user_agent, created_at,
@@ -194,7 +204,8 @@ def _log_archive_action(db_path: str, archived_count: int, error_count: int, ret
         conn.commit()
         logger.info("Archive action logged to audit_logs")
     finally:
-        conn.close()
+        if owned:
+            conn.close()
 
 
 def main():

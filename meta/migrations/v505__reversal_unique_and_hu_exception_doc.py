@@ -82,7 +82,7 @@ def _find_duplicates(conn, table, column):
     return conn.execute(
         'SELECT tenant_id, {0}, COUNT(*) AS c FROM {1} '
         'WHERE {0} IS NOT NULL GROUP BY tenant_id, {0} '
-        'HAVING c > 1 LIMIT 5'.format(column, table)).fetchall()
+        'HAVING COUNT(*) > 1 LIMIT 5'.format(column, table)).fetchall()
 
 
 def _ensure_hu_exception_doc_columns(conn):
@@ -96,9 +96,8 @@ def _ensure_hu_exception_doc_columns(conn):
     return True
 
 
-def migrate(db_path, skip_backup=False):
-    # skip_backup: MigrationRunner 已统一备份，迁移内部不再重复备份
-    conn = sqlite3.connect(str(db_path), timeout=30)
+def migrate_conn(conn):
+    """conn 级迁移入口（SQLite / PG compat 通用）。"""
     try:
         print('[v505] 开始: 红冲唯一约束 + hu_exceptions 单据维度')
         conn.execute('BEGIN')
@@ -131,44 +130,58 @@ def migrate(db_path, skip_backup=False):
     except Exception:
         conn.rollback()
         raise
+
+
+def migrate(db_path, skip_backup=False):
+    # skip_backup: MigrationRunner 已统一备份，迁移内部不再重复备份
+    conn = sqlite3.connect(str(db_path), timeout=30)
+    try:
+        return migrate_conn(conn)
     finally:
         conn.close()
+
+
+def verify_conn(conn):
+    """conn 级校验入口（SQLite / PG compat 通用）。"""
+    for table, column, ddl in REVERSAL_INDEXES:
+        if not _column_exists(conn, table, column):
+            print('[v505 verify] [SKIP] %s.%s 不存在' % (table, column))
+            continue
+        index_name = ddl.split(' IF NOT EXISTS ', 1)[1].split(' ON ', 1)[0]
+        if not _index_exists(conn, index_name):
+            print('[v505 verify] FAIL: 缺索引 %s' % index_name)
+            return False
+        unique = None
+        for row in conn.execute('PRAGMA index_list(%s)' % table).fetchall():
+            if row[1] == index_name:
+                unique = row[2]
+                break
+        if unique != 1:
+            print('[v505 verify] FAIL: %s 非唯一' % index_name)
+            return False
+        if _find_duplicates(conn, table, column):
+            print('[v505 verify] FAIL: %s 仍存在重复红冲' % table)
+            return False
+    checks = {'reversal_indexes': True}
+    if _table_exists(conn, EXC_TABLE):
+        checks['hu_exception_doc_columns'] = all(
+            _column_exists(conn, EXC_TABLE, column)
+            for column, _decl in EXC_COLUMNS)
+    ok = all(checks.values())
+    print('[v505 verify] %s %s' % ('OK' if ok else 'FAIL', checks))
+    return ok
 
 
 def verify(db_path):
     conn = sqlite3.connect(str(db_path), timeout=30)
     try:
-        for table, column, ddl in REVERSAL_INDEXES:
-            if not _column_exists(conn, table, column):
-                print('[v505 verify] [SKIP] %s.%s 不存在' % (table, column))
-                continue
-            index_name = ddl.split(' IF NOT EXISTS ', 1)[1].split(' ON ', 1)[0]
-            if not _index_exists(conn, index_name):
-                print('[v505 verify] FAIL: 缺索引 %s' % index_name)
-                return False
-            unique = conn.execute(
-                "SELECT \"unique\" FROM pragma_index_list(?) WHERE name = ?",
-                (table, index_name)).fetchone()
-            if not unique or unique[0] != 1:
-                print('[v505 verify] FAIL: %s 非唯一' % index_name)
-                return False
-            if _find_duplicates(conn, table, column):
-                print('[v505 verify] FAIL: %s 仍存在重复红冲' % table)
-                return False
-        checks = {'reversal_indexes': True}
-        if _table_exists(conn, EXC_TABLE):
-            checks['hu_exception_doc_columns'] = all(
-                _column_exists(conn, EXC_TABLE, column)
-                for column, _decl in EXC_COLUMNS)
-        ok = all(checks.values())
-        print('[v505 verify] %s %s' % ('OK' if ok else 'FAIL', checks))
-        return ok
+        return verify_conn(conn)
     finally:
         conn.close()
 
 
-def downgrade(db_path):
-    conn = sqlite3.connect(str(db_path), timeout=30)
+def downgrade_conn(conn):
+    """conn 级回滚入口（SQLite / PG compat 通用）。"""
     try:
         print('[v505] 回滚: 恢复旧非唯一索引，doc_type/doc_id 列保留')
         for _table, _column, ddl in REVERSAL_INDEXES:
@@ -183,6 +196,12 @@ def downgrade(db_path):
     except Exception:
         conn.rollback()
         raise
+
+
+def downgrade(db_path):
+    conn = sqlite3.connect(str(db_path), timeout=30)
+    try:
+        return downgrade_conn(conn)
     finally:
         conn.close()
 
