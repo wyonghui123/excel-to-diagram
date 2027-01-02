@@ -1,4 +1,5 @@
 # -*- coding: utf-8 -*-
+# ALLOW_SQLITE_SYNTAX: 批225 双后端化：SQLite 专有夹具/用例已显式 PG skip，保留 SQLite 基线路径
 # ALLOW_RAW_SQL: 本文件含裸 SQL 构造迁移测试数据/DDL，守卫豁免（2026-11-09 恢复覆盖）
 # ALLOW_SQLITE_SYNTAX: 两条 E2E 用例按 sqlite3 文件路径调用 DAO（仍登记 SQLITE_ONLY）
 """
@@ -107,6 +108,9 @@ def fresh_migration_db(tmp_path):
 @pytest.fixture
 def legacy_sqlite_db_path(tmp_path):
     """供 DAO 文件路径用例使用的真实 SQLite 文件库（仍登记 SQLITE_ONLY）。"""
+    from meta.tests import test_db_support as _tds
+    if _tds.current_backend() != 'sqlite':
+        pytest.skip(reason='EffectiveIntentDAO 生产实现硬编码 sqlite3 文件路径，PG 不可用')
     db_path = os.path.join(str(tmp_path), 'legacy_p44.db')
     conn = sqlite3.connect(db_path)
     try:

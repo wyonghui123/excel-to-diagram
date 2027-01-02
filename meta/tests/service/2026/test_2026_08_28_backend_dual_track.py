@@ -1,4 +1,5 @@
 # -*- coding: utf-8 -*-
+# ALLOW_SQLITE_SYNTAX: 批225 双后端化：SQLite 专有夹具/用例已显式 PG skip，保留 SQLite 基线路径
 """
 [Plan B Task 11] 后端双轨对账 e2e 测试
 
@@ -18,6 +19,9 @@ import pytest
 @pytest.fixture(scope='module')
 def temp_db():
     """复制 architecture.db 到临时 DB, 测试用"""
+    from meta.tests import test_db_support as _tds
+    if _tds.current_backend() != 'sqlite':
+        pytest.skip(reason='双轨对账用例以 sqlite3 直连复制库断言 sqlite_master/旧备份表，PG 无文件库等价物')
     src = 'meta/architecture.db'
     if not os.path.exists(src):
         pytest.skip(reason=f'缺前提：{src} 不存在（需先生成本地架构库）')

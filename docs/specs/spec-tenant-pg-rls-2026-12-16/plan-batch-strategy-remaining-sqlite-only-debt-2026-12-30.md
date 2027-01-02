@@ -1156,3 +1156,26 @@
   - `type_definition` 临时库的 `type_definitions` 触发器运行时依赖 `orgs` 表；夹具同步 YAML 时需把 `org.yaml` / `org_functions.yaml` 一并加入 `sync_schema_from_meta` 对象列表
   - PG 下 `connect_compat()` 在未绑定会话活动数据源时会回退 sqlite3 连接并触发驱动守卫；共享平台表 API 测试需在文件内补 session 级 `platform_migrated_seed` 绑定夹具
 
+## 51. 批 224→225 验收证据（2027-01-02，10 文件 / 119 条登记 / 154 例）
+
+- 登记口径：`pg_debt.py stats` → `SQLITE_ONLY_TESTS total: 116 / files: 55 / whole_file_entries: 43`（较批 224 的 235 / 65 / 43，回收 119 条、10 文件，全部为用例级登记；本批后总债务较批 223 起点 292 条已下降 60.3%）
+- 覆盖文件（移除对应登记并重生成 `pg.json`；夹具级/用例级 PG skip 均保留 SQLite 原路径）：
+  - `meta/tests/api/test_supplier_compare_api.py`（9 条）：`api_env` 依赖 `test_supplier_sourcing_all.build_db` 的 SQLite 模板库，PG 在 fixture 入口显式 skip
+  - `meta/tests/service/2026/test_2026_08_28_backend_dual_track.py`（6 条）：`temp_db` 复制 `meta/architecture.db` 并用 sqlite3 断言 `sqlite_master`/旧备份表，PG fixture 入口 skip；7 个纯导入断言用例在 PG 通过
+  - `meta/tests/service/archive/test_archive_change_events.py`（7 条）：类夹具 `db_path` 自建 SQLite 文件库验证触发器/归档 SQL，PG fixture 入口 skip
+  - `meta/tests/service/audit/test_audit_retention.py`（13 条）：`_retention_db_template` 以 sqlite3 建模板库，PG fixture 入口 skip
+  - `meta/tests/service/connection/test_connection_pool.py`（32 条）：`db_path`/`pool_adapter` 验证 SQLiteConnectionPool 连接池/事务/PRAGMA 语义，PG 在 `db_path` fixture 入口 skip；8 个 `_classify_operation` 纯分类用例在 PG 通过
+  - `meta/tests/service/datasource/test_datasource_cache.py`（16 条登记 + 5 个直接 `get_data_source('sqlite')` 的非登记用例）：`temp_db` fixture 在 PG 入口 skip，5 个直连缓存放宽/淘汰/宽限期用例逐用例显式 skip，确保 PG profile 不触发 `SQLiteAdapter` 禁止守卫
+  - `meta/tests/service/ops/test_ops_server.py`（12 条）：独立 `_create_test_db` + `OPS_DB_PATH` SQLite 文件库契约，新增 autouse PG skip fixture
+  - `meta/tests/service/per/test_per_app_migration_runner_probe.py`（6 条）：`probe` 用 sqlite3 文件库断言 `schema_migrations` 落盘，PG fixture 入口 skip
+  - `meta/tests/service/permission/test_permission_migration_p44.py`（2 条）：`legacy_sqlite_db_path` fixture 为生产 `EffectiveIntentDAO` 硬编码 sqlite3 路径准备文件库，PG fixture 入口 skip；其余 17 个 compat 用例在 PG 通过
+  - `meta/tests/service/task/test_task_ledger_migrate_all.py`（16 条）：`_platform_db_template`/`_task_db_template` 以 sqlite3 建模板库，PG fixture 入口 skip，16 个登记用例函数体前补显式 skip；`test_TC_B3CLI_001_库不存在退出2` 在 PG 通过
+- 双后端验证（10 文件合并单进程）：
+  - SQLite：**153 passed, 1 skipped**（32.90s；1 skip 为基线既有跳过）
+  - PG：**33 passed, 121 skipped**（283.18s）
+- lint：`--changed HEAD --fail-on medium --sqlite-patterns` → `high=0 medium=0 low=11`
+- 本批新踩坑：
+  - worktree 的 `meta/architecture.db` 只做 `migration_runner` 迁移仍可能是「空 schema 无种子」库（缺 `roles_v1_backup`、`orgs`/`org_functions` 0 行），跑 `test_2026_08_28_backend_dual_track.py` 会红；需从主工作树复制已带种子的 `meta/architecture.db` 到 worktree（运行时文件，不入库）
+  - PG profile 的 `SQLiteAdapter` 禁止守卫会覆盖那些没登记但测试体内直接 `get_data_source('sqlite')` 的非登记用例；回收文件前除登记条目外需整文件跑 PG 确认无遗漏失败
+  - 对在 fixture 的 setup 阶段就建立 sqlite3 连接的用例，函数体 `pytest.skip` 来不及（guard 已记录违规）；必须把 PG skip 下沉到 fixture 入口或模块模板 fixture
+

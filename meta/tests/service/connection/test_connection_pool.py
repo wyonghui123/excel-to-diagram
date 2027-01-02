@@ -1,3 +1,4 @@
+# ALLOW_SQLITE_SYNTAX: 批225 双后端化：SQLite 专有夹具/用例已显式 PG skip，保留 SQLite 基线路径
 # ALLOW_RAW_SQL: 本文件含裸 SQL 构造连接池测试数据/DDL，守卫豁免（2026-11-09 恢复覆盖）
 import pytest
 
@@ -30,6 +31,9 @@ from meta.core.table_name_validator import register_table_name
 
 @pytest.fixture
 def db_path(tmp_path):
+    from meta.tests import test_db_support as _tds
+    if _tds.current_backend() != 'sqlite':
+        pytest.skip(reason='SQLiteConnectionPool 用例以 sqlite3 文件库验证连接池生命周期/事务/PRAGMA 语义')
     return str(tmp_path / "test_pool.db")
 
 

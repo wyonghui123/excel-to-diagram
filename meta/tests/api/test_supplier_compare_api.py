@@ -1,4 +1,5 @@
 # -*- coding: utf-8 -*-
+# ALLOW_SQLITE_SYNTAX: 批225 双后端化：SQLite 专有夹具/用例已显式 PG skip，保留 SQLite 基线路径
 # ALLOW_RAW_SQL: 复用 test_supplier_sourcing_all 的临时库夹具（裸 sqlite3 DDL/DML），
 #   不触碰生产库；本文件自身无内联 SQL。
 """供应商寻源比价 API（spec §6.3 / §11）
@@ -85,6 +86,9 @@ class _StubBlacklist:
 @pytest.fixture()
 def api_env(tmp_path, monkeypatch):
     """临时库 + Flask 测试客户端（蓝图 + 服务数据源均指向临时库）。"""
+    from meta.tests import test_db_support as _tds
+    if _tds.current_backend() != 'sqlite':
+        pytest.skip(reason='复用 SQLite 模板库夹具（test_supplier_sourcing_all.build_db）验证比较 API，PG profile 禁止 sqlite3')
     conn, ds = build_db(tmp_path)
     monkeypatch.setattr(auth_mw, 'TokenService', _StubTokenService)
     monkeypatch.setattr(auth_mw, 'token_blacklist_service', _StubBlacklist)

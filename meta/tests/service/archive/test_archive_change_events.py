@@ -1,3 +1,4 @@
+# ALLOW_SQLITE_SYNTAX: 批225 双后端化：SQLite 专有夹具/用例已显式 PG skip，保留 SQLite 基线路径
 """Test archive_change_events.py - T7.1 归档策略
 
 DML 统一走 factories/_raw_sql_bridge（避免 conftest raw-SQL 守卫整体 skip）。
@@ -90,6 +91,9 @@ class TestArchiveChangeEvents:
 
     @pytest.fixture
     def db_path(self, tmp_path):
+        from meta.tests import test_db_support as _tds
+        if _tds.current_backend() != 'sqlite':
+            pytest.skip(reason='变更事件归档用例以 sqlite3 文件库验证触发器/归档 SQL，PG profile 禁止 sqlite3')
         p = str(tmp_path / "test_change_events.db")
         conn = sqlite3.connect(p)
         cur = conn.cursor()

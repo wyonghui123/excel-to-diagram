@@ -1,3 +1,4 @@
+# ALLOW_SQLITE_SYNTAX: 批225 双后端化：SQLite 专有夹具/用例已显式 PG skip，保留 SQLite 基线路径
 # ALLOW_RAW_SQL: 本文件含裸 SQL 校验运维服务数据，守卫豁免（2026-11-09 恢复覆盖）
 import pytest
 
@@ -28,6 +29,13 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.dirname(os.path.dirna
 from meta.tests.shared.db_schema import create_audit_logs
 
 TEST_TOKEN = 'test-admin-token-for-ops-1234567890'
+
+
+@pytest.fixture(autouse=True)
+def _pg_skip_ops_server():
+    from meta.tests import test_db_support as _tds
+    if _tds.current_backend() != 'sqlite':
+        pytest.skip(reason='Ops Server 独立 sqlite3 文件库（_create_test_db + OPS_DB_PATH）为 SQLite 专有契约')
 
 
 def _create_test_db():

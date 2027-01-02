@@ -1,4 +1,5 @@
 # -*- coding: utf-8 -*-
+# ALLOW_SQLITE_SYNTAX: 批225 双后端化：SQLite 专有夹具/用例已显式 PG skip，保留 SQLite 基线路径
 """旧执行账本退役 / 跨库投影 / 决策-生效对账 CLI（ledger_migrate / decision_reconcile）。
 
 ALLOW_RAW_SQL：迁移与投影工具直连临时 SQLite 库，需 raw SQL escape hatch（conftest 按文件声明放行）。
@@ -90,6 +91,9 @@ def _prepare_task_schema(source):
 
 @pytest.fixture(scope="module")
 def _platform_db_template(tmp_path_factory):
+    from meta.tests import test_db_support as _tds
+    if _tds.current_backend() != 'sqlite':
+        pytest.skip(reason='任务台账迁移/投影 CLI 以 sqlite3 文件库验证 DDL/触发器语义，PG 无文件库等价物')
     from meta.tests.shared.db_schema import build_sqlite_template
     return build_sqlite_template(
         tmp_path_factory, "ledger_platform_tpl", _prepare_platform_schema)
@@ -97,6 +101,9 @@ def _platform_db_template(tmp_path_factory):
 
 @pytest.fixture(scope="module")
 def _task_db_template(tmp_path_factory):
+    from meta.tests import test_db_support as _tds
+    if _tds.current_backend() != 'sqlite':
+        pytest.skip(reason='任务台账迁移/投影 CLI 以 sqlite3 文件库验证 DDL/触发器语义，PG 无文件库等价物')
     from meta.tests.shared.db_schema import build_sqlite_template
     return build_sqlite_template(
         tmp_path_factory, "ledger_task_tpl", _prepare_task_schema)
@@ -189,6 +196,10 @@ def _archive_rows():
 # ─────────────────────────────────────────────────────────────────────────────
 
 def test_v165_freezes_pending_and_running(tmp_path):
+    import pytest
+    from meta.tests import test_db_support as _tds
+    if _tds.current_backend() != 'sqlite':
+        pytest.skip(reason='任务台账迁移/投影 CLI 以 sqlite3 文件路径为入参，SQLite 文件契约专有')
     db = _make_app_db(tmp_path / 'app.db', executions=_exec_rows())
 
     assert v165.migrate(db) is True
@@ -209,6 +220,10 @@ def test_v165_freezes_pending_and_running(tmp_path):
 
 
 def test_v165_is_idempotent(tmp_path):
+    import pytest
+    from meta.tests import test_db_support as _tds
+    if _tds.current_backend() != 'sqlite':
+        pytest.skip(reason='任务台账迁移/投影 CLI 以 sqlite3 文件路径为入参，SQLite 文件契约专有')
     db = _make_app_db(tmp_path / 'app.db', executions=_exec_rows())
 
     assert v165.migrate(db) is True
@@ -217,6 +232,10 @@ def test_v165_is_idempotent(tmp_path):
 
 
 def test_v165_rollback_restores_pending(tmp_path):
+    import pytest
+    from meta.tests import test_db_support as _tds
+    if _tds.current_backend() != 'sqlite':
+        pytest.skip(reason='任务台账迁移/投影 CLI 以 sqlite3 文件路径为入参，SQLite 文件契约专有')
     db = _make_app_db(tmp_path / 'app.db', executions=_exec_rows())
     assert v165.migrate(db) is True
 
@@ -236,6 +255,10 @@ def test_v165_rollback_restores_pending(tmp_path):
 
 
 def test_v165_verify_passes_when_table_retired(tmp_path):
+    import pytest
+    from meta.tests import test_db_support as _tds
+    if _tds.current_backend() != 'sqlite':
+        pytest.skip(reason='任务台账迁移/投影 CLI 以 sqlite3 文件路径为入参，SQLite 文件契约专有')
     db = _make_app_db(tmp_path / 'app.db')
     conn = sqlite3.connect(str(db))
     conn.execute('DROP TABLE "{0}"'.format(v165.TABLE))
@@ -250,6 +273,10 @@ def test_v165_verify_passes_when_table_retired(tmp_path):
 # ─────────────────────────────────────────────────────────────────────────────
 
 def test_projection_copies_both_sources(tmp_path, platform_db):
+    import pytest
+    from meta.tests import test_db_support as _tds
+    if _tds.current_backend() != 'sqlite':
+        pytest.skip(reason='任务台账迁移/投影 CLI 以 sqlite3 文件路径为入参，SQLite 文件契约专有')
     app_db = _make_app_db(tmp_path / 'app.db',
                           executions=_exec_rows(), archive=_archive_rows())
     plat_db = platform_db
@@ -286,6 +313,10 @@ def test_projection_copies_both_sources(tmp_path, platform_db):
 
 
 def test_projection_is_idempotent(tmp_path, platform_db):
+    import pytest
+    from meta.tests import test_db_support as _tds
+    if _tds.current_backend() != 'sqlite':
+        pytest.skip(reason='任务台账迁移/投影 CLI 以 sqlite3 文件路径为入参，SQLite 文件契约专有')
     app_db = _make_app_db(tmp_path / 'app.db',
                           executions=_exec_rows(), archive=_archive_rows())
     plat_db = platform_db
@@ -301,6 +332,10 @@ def test_projection_is_idempotent(tmp_path, platform_db):
 
 
 def test_projection_dry_run_does_not_write(tmp_path, platform_db):
+    import pytest
+    from meta.tests import test_db_support as _tds
+    if _tds.current_backend() != 'sqlite':
+        pytest.skip(reason='任务台账迁移/投影 CLI 以 sqlite3 文件路径为入参，SQLite 文件契约专有')
     app_db = _make_app_db(tmp_path / 'app.db',
                           executions=_exec_rows(), archive=_archive_rows())
     plat_db = platform_db
@@ -313,6 +348,10 @@ def test_projection_dry_run_does_not_write(tmp_path, platform_db):
 
 
 def test_projection_strict_exit_code(tmp_path, platform_db):
+    import pytest
+    from meta.tests import test_db_support as _tds
+    if _tds.current_backend() != 'sqlite':
+        pytest.skip(reason='任务台账迁移/投影 CLI 以 sqlite3 文件路径为入参，SQLite 文件契约专有')
     app_db = _make_app_db(tmp_path / 'app.db', executions=_exec_rows())
     plat_db = platform_db
 
@@ -324,6 +363,10 @@ def test_projection_strict_exit_code(tmp_path, platform_db):
 
 
 def test_projection_errors_return_exit_2(tmp_path, platform_db):
+    import pytest
+    from meta.tests import test_db_support as _tds
+    if _tds.current_backend() != 'sqlite':
+        pytest.skip(reason='任务台账迁移/投影 CLI 以 sqlite3 文件路径为入参，SQLite 文件契约专有')
     plat_db = platform_db
     missing_app = tmp_path / 'not-exists.db'
 
@@ -338,6 +381,10 @@ def test_projection_errors_return_exit_2(tmp_path, platform_db):
 
 
 def test_projection_handles_missing_source_tables(tmp_path, platform_db):
+    import pytest
+    from meta.tests import test_db_support as _tds
+    if _tds.current_backend() != 'sqlite':
+        pytest.skip(reason='任务台账迁移/投影 CLI 以 sqlite3 文件路径为入参，SQLite 文件契约专有')
     app_db = tmp_path / 'empty.db'
     sqlite3.connect(str(app_db)).close()
     plat_db = platform_db
@@ -356,6 +403,10 @@ def test_projection_handles_missing_source_tables(tmp_path, platform_db):
 # ─────────────────────────────────────────────────────────────────────────────
 
 def test_v166_refuses_drop_when_rows_remain(tmp_path, monkeypatch):
+    import pytest
+    from meta.tests import test_db_support as _tds
+    if _tds.current_backend() != 'sqlite':
+        pytest.skip(reason='任务台账迁移/投影 CLI 以 sqlite3 文件路径为入参，SQLite 文件契约专有')
     monkeypatch.delenv(v166.ALLOW_ENV, raising=False)
     db = _make_app_db(tmp_path / 'app.db',
                       executions=_exec_rows(), archive=_archive_rows())
@@ -366,6 +417,10 @@ def test_v166_refuses_drop_when_rows_remain(tmp_path, monkeypatch):
 
 
 def test_v166_drops_tables_after_projection(tmp_path, monkeypatch, platform_db):
+    import pytest
+    from meta.tests import test_db_support as _tds
+    if _tds.current_backend() != 'sqlite':
+        pytest.skip(reason='任务台账迁移/投影 CLI 以 sqlite3 文件路径为入参，SQLite 文件契约专有')
     app_db = _make_app_db(tmp_path / 'app.db',
                           executions=_exec_rows(), archive=_archive_rows())
     plat_db = platform_db
@@ -384,6 +439,10 @@ def test_v166_drops_tables_after_projection(tmp_path, monkeypatch, platform_db):
 
 
 def test_v166_is_idempotent_when_tables_absent(tmp_path):
+    import pytest
+    from meta.tests import test_db_support as _tds
+    if _tds.current_backend() != 'sqlite':
+        pytest.skip(reason='任务台账迁移/投影 CLI 以 sqlite3 文件路径为入参，SQLite 文件契约专有')
     db = _make_app_db(tmp_path / 'app.db')
     conn = sqlite3.connect(str(db))
     conn.execute('DROP TABLE "{0}"'.format(v165.TABLE))
@@ -396,6 +455,10 @@ def test_v166_is_idempotent_when_tables_absent(tmp_path):
 
 
 def test_v166_rollback_recreates_empty_table(tmp_path, monkeypatch):
+    import pytest
+    from meta.tests import test_db_support as _tds
+    if _tds.current_backend() != 'sqlite':
+        pytest.skip(reason='任务台账迁移/投影 CLI 以 sqlite3 文件路径为入参，SQLite 文件契约专有')
     db = _make_app_db(tmp_path / 'app.db', executions=_exec_rows())
     monkeypatch.setenv(v166.ALLOW_ENV, '1')
     assert v166.migrate(db) is True
@@ -446,6 +509,10 @@ def test_TC_B3CLI_001_库不存在退出2(tmp_path):
 
 
 def test_TC_B3CLI_002_干净库退出0(tmp_path, capsys, build_task_db):
+    import pytest
+    from meta.tests import test_db_support as _tds
+    if _tds.current_backend() != 'sqlite':
+        pytest.skip(reason='任务台账迁移/投影 CLI 以 sqlite3 文件路径为入参，SQLite 文件契约专有')
     db = build_task_db()
 
     assert main(["--db", db]) == 0
@@ -453,6 +520,10 @@ def test_TC_B3CLI_002_干净库退出0(tmp_path, capsys, build_task_db):
 
 
 def test_TC_B3CLI_003_strict有发现退出1(tmp_path, capsys, build_task_db):
+    import pytest
+    from meta.tests import test_db_support as _tds
+    if _tds.current_backend() != 'sqlite':
+        pytest.skip(reason='任务台账迁移/投影 CLI 以 sqlite3 文件路径为入参，SQLite 文件契约专有')
     db = build_task_db(with_done_task=True)
     capsys.readouterr()          # 丢弃建库阶段的 datasource 写告警，避免污染 JSON 解析
 

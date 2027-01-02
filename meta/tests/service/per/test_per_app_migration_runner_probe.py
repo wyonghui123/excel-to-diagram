@@ -1,4 +1,5 @@
 # -*- coding: utf-8 -*-
+# ALLOW_SQLITE_SYNTAX: 批225 双后端化：SQLite 专有夹具/用例已显式 PG skip，保留 SQLite 基线路径
 """[多产品平台·探针实测 1] per-app MigrationRunner 是否开箱可用
 
 问题: 给"某个应用自己的业务库 + 该应用自己的 migrations 目录" new 一个
@@ -65,6 +66,9 @@ def _rows(db_path, sql, params=()):
 @pytest.fixture
 def probe(tmp_path, monkeypatch):
     """隔离的临时平台库路径 + 应用库 + 应用 migrations 目录。"""
+    from meta.tests import test_db_support as _tds
+    if _tds.current_backend() != 'sqlite':
+        pytest.skip(reason='探针用例以 sqlite3 文件库断言 schema_migrations/PRAGMA 落盘，PG 无文件库等价物')
     platform_db = str(tmp_path / "platform_probe.db")
     # 让 get_meta_db_path() 指向一个**不存在的隔离文件** —— 证明探针表不落平台库
     monkeypatch.setenv("SQLITE_DB_PATH", platform_db)

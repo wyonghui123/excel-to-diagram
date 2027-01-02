@@ -1,3 +1,4 @@
+# ALLOW_SQLITE_SYNTAX: 批225 双后端化：SQLite 专有夹具/用例已显式 PG skip，保留 SQLite 基线路径
 # ALLOW_RAW_SQL: 本文件直查/直写审计表与清理上下文表构造夹具，属服务级集成测试
 # -*- coding: utf-8 -*-
 """PII 访问审计保留清理测试（子规格 D-PII-07 §7.3）。
@@ -46,6 +47,9 @@ def _prepare_retention_schema(path):
 
 @pytest.fixture(scope="module")
 def _retention_db_template(tmp_path_factory):
+    from meta.tests import test_db_support as _tds
+    if _tds.current_backend() != 'sqlite':
+        pytest.skip(reason='审计保留迁移/清理用例以 sqlite3 文件库验证触发器与迁移脚本，PG profile 禁止 sqlite3')
     path = tmp_path_factory.mktemp("audit_retention_tpl") / 'retention.db'
     _prepare_retention_schema(path)
     return path

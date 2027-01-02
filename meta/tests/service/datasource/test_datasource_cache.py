@@ -1,4 +1,5 @@
 # -*- coding: utf-8 -*-
+# ALLOW_SQLITE_SYNTAX: 批225 双后端化：SQLite 专有夹具/用例已显式 PG skip，保留 SQLite 基线路径
 """
 [V007.24] DataSource 缓存单元测试
 
@@ -32,6 +33,9 @@ from meta.core.datasource import (
 @pytest.fixture
 def temp_db():
     """临时 db 文件 (每个测试一个, 避免污染)"""
+    from meta.tests import test_db_support as _tds
+    if _tds.current_backend() != 'sqlite':
+        pytest.skip(reason='DataSource 缓存用例以 get_data_source("sqlite", temp_db) 断言 SQLite 实例缓存/fd 语义')
     fd, db_path = tempfile.mkstemp(suffix=".db")
     os.close(fd)
     yield db_path
@@ -233,6 +237,10 @@ class TestMultiAppDataSourceScale:
     """
 
     def test_multi_app_within_grace_period_no_raise(self, monkeypatch, tmp_path):
+        import pytest
+        from meta.tests import test_db_support as _tds
+        if _tds.current_backend() != 'sqlite':
+            pytest.skip(reason='用例直接以 get_data_source("sqlite") 断言多应用缓存上限/淘汰/宽限期，PG profile 禁止 SQLiteAdapter')
         """启动 60s 宽限期内创建 7 个库 → 不触发 (证明启动期安全)"""
         monkeypatch.setenv("V007_24_STRICT_MODE", "1")
         from meta.core import datasource
@@ -247,6 +255,10 @@ class TestMultiAppDataSourceScale:
         assert get_data_source_cache_stats()["instance_count"] == 7
 
     def test_multi_app_after_grace_period_raises_in_strict_mode(self, monkeypatch, tmp_path):
+        import pytest
+        from meta.tests import test_db_support as _tds
+        if _tds.current_backend() != 'sqlite':
+            pytest.skip(reason='用例直接以 get_data_source("sqlite") 断言多应用缓存上限/淘汰/宽限期，PG profile 禁止 SQLiteAdapter')
         """启动 60s 后新建第 6 个库 → 严格模式抛 DataSourceLeakError (运行期风险)"""
         monkeypatch.setenv("V007_24_STRICT_MODE", "1")
         from meta.core import datasource
@@ -264,6 +276,10 @@ class TestMultiAppDataSourceScale:
             get_data_source("sqlite", database=str(tmp_path / "app_5.db"))
 
     def test_multi_app_after_grace_period_no_raise_in_normal_mode(self, monkeypatch, tmp_path):
+        import pytest
+        from meta.tests import test_db_support as _tds
+        if _tds.current_backend() != 'sqlite':
+            pytest.skip(reason='用例直接以 get_data_source("sqlite") 断言多应用缓存上限/淘汰/宽限期，PG profile 禁止 SQLiteAdapter')
         """启动 60s 后新建第 6 个库 → 非严格模式仅告警不抛 (生产默认行为)"""
         monkeypatch.delenv("V007_24_STRICT_MODE", raising=False)
         from meta.core import datasource
@@ -283,6 +299,10 @@ class TestBoundedCache:
     """[TEST-EFF P1-5] 有界缓存：超上限淘汰空闲实例；活跃实例不动。"""
 
     def test_evicts_idle_sources_over_cap(self, monkeypatch, tmp_path):
+        import pytest
+        from meta.tests import test_db_support as _tds
+        if _tds.current_backend() != 'sqlite':
+            pytest.skip(reason='用例直接以 get_data_source("sqlite") 断言多应用缓存上限/淘汰/宽限期，PG profile 禁止 SQLiteAdapter')
         monkeypatch.setenv("DS_CACHE_MAX", "2")
         monkeypatch.setenv("DS_CACHE_IDLE_SEC", "0")
         ds1 = get_data_source("sqlite", database=str(tmp_path / "a.db"))
@@ -302,6 +322,10 @@ class TestBoundedCache:
             ds1.disconnect()
 
     def test_recently_used_sources_are_kept(self, monkeypatch, tmp_path):
+        import pytest
+        from meta.tests import test_db_support as _tds
+        if _tds.current_backend() != 'sqlite':
+            pytest.skip(reason='用例直接以 get_data_source("sqlite") 断言多应用缓存上限/淘汰/宽限期，PG profile 禁止 SQLiteAdapter')
         """空闲阈值未到 → 即使超上限也不淘汰（避免误杀活跃模块的库）"""
         monkeypatch.setenv("DS_CACHE_MAX", "1")
         monkeypatch.setenv("DS_CACHE_IDLE_SEC", "60")
