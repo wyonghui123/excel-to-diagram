@@ -19,6 +19,11 @@ from typing import Any, Dict, List, Optional, Tuple
 
 from meta.core.models import FieldType, MetaField, MetaObject, ObjectType
 from meta.core.pg_rls import GUC_TENANT_ID
+from meta.core.pg_dialect_compat import ddl as _compat_ddl
+from meta.core.pg_dialect_compat.types import (
+    BOOL_FALSE_LITERALS,
+    BOOL_TRUE_LITERALS,
+)
 from meta.core.schema_ddl import (
     PG_TYPE_MAPPING,
     SchemaDDLProvider,
@@ -28,9 +33,6 @@ __all__ = [
     'PgDDLProvider',
     'create_provider',
 ]
-
-_BOOL_TRUE_LITERALS = {"1", "true", "t", "yes", "on", "y"}
-_BOOL_FALSE_LITERALS = {"0", "false", "f", "no", "off", "n"}
 
 
 def _pg_type_family(sql_type: str) -> str:
@@ -61,9 +63,9 @@ class PgDDLProvider(SchemaDDLProvider):
     def check_literal(self, field: MetaField, value: str) -> str:
         if field.field_type == FieldType.BOOLEAN:
             text = str(value).strip().lower()
-            if text in _BOOL_TRUE_LITERALS:
+            if text in BOOL_TRUE_LITERALS:
                 return "TRUE"
-            if text in _BOOL_FALSE_LITERALS:
+            if text in BOOL_FALSE_LITERALS:
                 return "FALSE"
         return "'{0}'".format(str(value).replace("'", "''"))
 
@@ -76,7 +78,7 @@ class PgDDLProvider(SchemaDDLProvider):
         if field.field_type == FieldType.BOOLEAN:
             # YAML 里布尔默认值可能是 True / "1" / 1，PG BOOLEAN 列不接受整数默认值
             raw = str(field.default).strip().lower()
-            is_true = field.default is True or raw in _BOOL_TRUE_LITERALS
+            is_true = field.default is True or raw in BOOL_TRUE_LITERALS
             return "DEFAULT {0}".format("TRUE" if is_true else "FALSE")
         if isinstance(field.default, bool):
             return "DEFAULT {0}".format("TRUE" if field.default else "FALSE")
@@ -103,73 +105,16 @@ class PgDDLProvider(SchemaDDLProvider):
 
     def rewrite_view_sql(self, meta_object: MetaObject, sql: str) -> str:
         """PG 视图 SQL 适配：布尔 COALESCE 字面量 + SQLite datetime() 调用。"""
-        sql = re.sub(
-            r"\bdatetime\s*\(\s*'now'\s*\)", "CURRENT_TIMESTAMP", sql, flags=re.I)
-        sql = re.sub(
-            r"\bdatetime\s*\(\s*([A-Za-z_][\w.]*)\s*\)", r"\1", sql, flags=re.I)
-        sql = self._rewrite_sqlite_negative_substr(sql)
         bool_columns = {
             f.db_column for f in meta_object.fields
             if getattr(f, "field_type", None) == FieldType.BOOLEAN and f.db_column
         }
-        result = sql
-        for col in bool_columns:
-            pattern = re.compile(
-                r"(COALESCE\s*\(\s*{0}\s*,\s*)([01])\s*\)".format(re.escape(col)),
-                re.I,
-            )
-            result = pattern.sub(
-                lambda m: "{0}{1})".format(
-                    m.group(1), "TRUE" if m.group(2) == "1" else "FALSE"),
-                result,
-            )
-        return result
+        return _compat_ddl.rewrite_view_body(sql, bool_columns)
 
     @staticmethod
     def _rewrite_sqlite_negative_substr(sql: str) -> str:
         """PG ``substr(text, -N)`` 语义与 SQLite 不同；改写为 ``RIGHT(text, N)``。"""
-        lower = sql.lower()
-        out = []
-        i = 0
-        while True:
-            idx = lower.find('substr(', i)
-            if idx < 0:
-                out.append(sql[i:])
-                break
-            out.append(sql[i:idx])
-            j = idx + len('substr(')
-            depth = 1
-            commas = []
-            quote = None
-            while j < len(sql) and depth > 0:
-                ch = sql[j]
-                if quote:
-                    if ch == quote:
-                        quote = None
-                elif ch in ("'", '"'):
-                    quote = ch
-                elif ch == '(':
-                    depth += 1
-                elif ch == ')':
-                    depth -= 1
-                    if depth == 0:
-                        break
-                elif ch == ',' and depth == 1:
-                    commas.append(j)
-                j += 1
-            if j >= len(sql) or len(commas) != 1:
-                out.append(sql[idx:j + 1])
-                i = j + 1
-                continue
-            first_arg = sql[idx + len('substr('):commas[0]]
-            second_arg = sql[commas[0] + 1:j].strip()
-            m = re.match(r'^-\s*(\d+)$', second_arg)
-            if m:
-                out.append('RIGHT(%s, %s)' % (first_arg, m.group(1)))
-            else:
-                out.append(sql[idx:j + 1])
-            i = j + 1
-        return ''.join(out)
+        return _compat_ddl.rewrite_negative_substr(sql)
 
     # -- 索引 ------------------------------------------------------------
     def tenant_leading_applies(self, is_unique: bool) -> bool:
@@ -182,12 +127,7 @@ class PgDDLProvider(SchemaDDLProvider):
             f.db_column for f in meta_object.fields
             if getattr(f, "field_type", None) == FieldType.DATETIME and f.db_column
         }
-        result = expr
-        for col in timestamp_columns:
-            pattern = r"COALESCE\(\s*{0}\s*,\s*''\s*\)".format(re.escape(col))
-            result = re.sub(pattern, "COALESCE({0}, '-infinity'::timestamptz)".format(col),
-                            result, flags=re.I)
-        return result
+        return _compat_ddl.rewrite_index_column_expression(expr, timestamp_columns)
 
     def partial_condition(self, meta_object: MetaObject, condition: str) -> str:
         """PG 布尔列不接受 `col = 1/0`（YAML 条件仍是 SQLite 写法），改写成 TRUE/FALSE。"""
@@ -195,13 +135,7 @@ class PgDDLProvider(SchemaDDLProvider):
             f.db_column for f in meta_object.fields
             if getattr(f, "field_type", None) == FieldType.BOOLEAN and f.db_column
         }
-        result = condition
-        for col in bool_columns:
-            result = re.sub(r"\b{0}\s*=\s*1\b".format(re.escape(col)),
-                            "{0} = TRUE".format(col), result)
-            result = re.sub(r"\b{0}\s*=\s*0\b".format(re.escape(col)),
-                            "{0} = FALSE".format(col), result)
-        return result
+        return _compat_ddl.rewrite_partial_condition(condition, bool_columns)
 
     def fts_index_sql(self, meta_object: MetaObject, columns: List[str]) -> List[str]:
         tsvector = " || ' ' || ".join(

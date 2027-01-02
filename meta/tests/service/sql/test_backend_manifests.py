@@ -220,8 +220,8 @@ def test_manifest_schema_contract_for_every_registered_backend():
                 assert isinstance(entry.get(field), str) and entry[field].strip()
             resolved = contracts.resolve_dialect_diff_impl(entry["impl"])
             assert resolved.backend in contracts.BACKEND_PROFILES
-            assert resolved.kind in ("strategy", "boundary")
-            if resolved.kind == "strategy":
+            assert resolved.kind in ("strategy", "compat", "boundary")
+            if resolved.kind in ("strategy", "compat"):
                 assert callable(resolved.handler)
             assert entry["tests"], "dialect_diff tests 不能为空: %s" % entry["id"]
             for nodeid in entry["tests"]:

@@ -10,8 +10,12 @@
 """
 from __future__ import annotations
 
-import json
 import re
+
+from meta.core.pg_dialect_compat import ddl as _compat_ddl
+from meta.core.pg_dialect_compat import dml as _compat_dml
+from meta.core.pg_dialect_compat import params as _compat_params
+from meta.core.pg_dialect_compat.dml import _split_top_level_csv as _split_top_level
 
 _CREATE_TABLE_RE = re.compile(
     r'^CREATE\s+TABLE\s+(?:IF\s+NOT\s+EXISTS\s+)?["`]?(\w+)["`]?', re.I | re.S)
@@ -56,76 +60,8 @@ class _DummyCursor:
         return None
 
 
-def _split_top_level(text: str):
-    parts, buf, depth, quote = [], [], 0, None
-    i = 0
-    while i < len(text):
-        ch = text[i]
-        if quote:
-            buf.append(ch)
-            if ch == quote:
-                if i + 1 < len(text) and text[i + 1] == quote:
-                    buf.append(text[i + 1])
-                    i += 1
-                else:
-                    quote = None
-        elif ch in ("'", '"'):
-            quote = ch
-            buf.append(ch)
-        elif ch == '(':
-            depth += 1
-            buf.append(ch)
-        elif ch == ')':
-            depth -= 1
-            buf.append(ch)
-        elif ch == ',' and depth == 0:
-            parts.append(''.join(buf).strip())
-            buf = []
-        else:
-            buf.append(ch)
-        i += 1
-    tail = ''.join(buf).strip()
-    if tail or parts:
-        parts.append(tail)
-    return parts
-
-
-def _find_top_level_from(text: str) -> int:
-    """返回顶层 FROM 关键字起始下标（忽略引号与括号内），未找到返回 -1。"""
-    quote = None
-    depth = 0
-    i = 0
-    n = len(text)
-    while i < n:
-        ch = text[i]
-        if quote:
-            if ch == quote:
-                if i + 1 < n and text[i + 1] == quote:
-                    i += 1
-                else:
-                    quote = None
-        elif ch in ("'", '"'):
-            quote = ch
-        elif ch == '(':
-            depth += 1
-        elif ch == ')':
-            depth -= 1
-        elif depth == 0 and ch in ' \t\r\n':
-            j = i
-            while j < n and text[j] in ' \t\r\n':
-                j += 1
-            if text[j:j + 4].upper() == 'FROM' and (
-                    j + 4 >= n or not (text[j + 4].isalnum() or text[j + 4] == '_')):
-                return i
-        i += 1
-    return -1
-
-
 def _translate_ddl_types(sql: str) -> str:
-    sql = re.sub(r'\bDATETIME\b', 'TIMESTAMP', sql, flags=re.I)
-    sql = re.sub(r'\bTEXT\s*\(\s*\d+\s*\)', 'TEXT', sql, flags=re.I)
-    sql = re.sub(r'\bREAL\b', 'DOUBLE PRECISION', sql, flags=re.I)
-    return sql
+    return _compat_ddl.rewrite_ddl_types(sql)
 
 
 class PgMigrationConn:
@@ -159,20 +95,8 @@ class PgMigrationConn:
         if m:
             if self.schema_index_exists(m.group(1)):
                 return _DummyCursor()
-            table = m.group(2)
-            col_map = self._table_col_map(table)
-
-            def _fix_bool_where(match):
-                col = match.group(1)
-                info = col_map.get(col) or col_map.get(col.lower()) or {}
-                if str(info.get('type', '')).upper() != 'BOOLEAN':
-                    return match.group(0)
-                return 'WHERE %s = %s' % (
-                    match.group(1), 'TRUE' if match.group(2) == '1' else 'FALSE')
-
-            raw = re.sub(
-                r'\bWHERE\s+["`]?(\w+)["`]?\s*=\s*([01])\b',
-                _fix_bool_where, raw, flags=re.I)
+            raw = _compat_dml.rewrite_bool_where_literals(
+                raw, self._table_col_map(m.group(2)))
 
         m = _ALTER_ADD_RE.match(raw)
         if m:
@@ -295,72 +219,42 @@ class PgMigrationConn:
     def _adapt_literals(self, sql, values):
         m_sel = _INSERT_SELECT_RE.match(sql)
         if m_sel and not _INSERT_RE.match(sql):
-            return self._adapt_insert_select(sql, m_sel)
+            return _compat_dml.rewrite_bool_insert_select_literals(
+                sql, self._table_col_map(m_sel.group(1)))
         m = _INSERT_RE.match(sql)
         if not m:
             return sql
         table = m.group(1)
+        col_map = self._table_col_map(table)
+        original_sql = sql
+        sql = _compat_dml.rewrite_bool_insert_literals(sql, col_map)
+        if sql != original_sql:
+            m = _INSERT_RE.match(sql)
+            cols_norm = [
+                c.strip().strip('"`') for c in m.group(2).split(',') if c.strip()
+            ]
+            exprs_norm = _split_top_level(m.group(3))
+            sql = 'INSERT INTO %s (%s) VALUES (%s)' % (
+                m.group(1), ', '.join(cols_norm), ', '.join(exprs_norm))
+        m = _INSERT_RE.match(sql)
         cols = [c.strip().strip('"`') for c in m.group(2).split(',') if c.strip()]
         exprs = _split_top_level(m.group(3))
-        col_map = self._table_col_map(table)
         if len(cols) != len(exprs):
             return sql
-        changed = False
         param_idx = 0
-        for i, (col, expr) in enumerate(zip(cols, exprs)):
+        for col, expr in zip(cols, exprs):
+            if expr != '?':
+                continue
             info = col_map.get(col) or col_map.get(col.lower()) or {}
             ctype = str(info.get('type', '')).upper()
-            if expr == '?':
-                if values is not None and param_idx < len(values):
-                    v = values[param_idx]
-                    values[param_idx] = self._coerce_value(ctype, v)
-                param_idx += 1
-                continue
-            if ctype == 'BOOLEAN' and expr in ('0', '1'):
-                exprs[i] = 'TRUE' if expr == '1' else 'FALSE'
-                changed = True
-        if changed:
-            sql = 'INSERT INTO %s (%s) VALUES (%s)' % (
-                table, ', '.join(cols), ', '.join(exprs))
+            if values is not None and param_idx < len(values):
+                values[param_idx] = self._coerce_value(ctype, values[param_idx])
+            param_idx += 1
         return sql
-
-    def _adapt_insert_select(self, sql, match):
-        """INSERT INTO t (cols) SELECT exprs FROM ...：目标列为 boolean 时改写 0/1 常量。"""
-        table = match.group(1)
-        cols = [c.strip().strip('"`') for c in match.group(2).split(',') if c.strip()]
-        rest = match.group(3)
-        from_pos = _find_top_level_from(rest)
-        select_part = rest if from_pos < 0 else rest[:from_pos]
-        tail = '' if from_pos < 0 else rest[from_pos:]
-        exprs = _split_top_level(select_part)
-        if len(cols) != len(exprs):
-            return sql
-        col_map = self._table_col_map(table)
-        changed = False
-        for i, (col, expr) in enumerate(zip(cols, exprs)):
-            info = col_map.get(col) or col_map.get(col.lower()) or {}
-            if str(info.get('type', '')).upper() == 'BOOLEAN' and expr in ('0', '1'):
-                exprs[i] = 'TRUE' if expr == '1' else 'FALSE'
-                changed = True
-        if not changed:
-            return sql
-        return 'INSERT INTO %s (%s) SELECT %s%s' % (
-            table, ', '.join(cols), ', '.join(exprs), tail)
 
     @staticmethod
     def _coerce_value(ctype, value):
-        if value is None:
-            return value
-        if ctype == 'BOOLEAN':
-            if isinstance(value, bool):
-                return value
-            if isinstance(value, int) and value in (0, 1):
-                return bool(value)
-            if isinstance(value, str) and value.strip().lower() in ('0', '1', 'true', 'false'):
-                return value.strip().lower() in ('1', 'true')
-        if ctype in ('JSON', 'JSONB') and isinstance(value, (dict, list)):
-            return json.dumps(value, ensure_ascii=False)
-        return value
+        return _compat_params.coerce_value(value, ctype, 'migration')
 
 
 def run_pg_migration_conn(data_source, migrate_conn):

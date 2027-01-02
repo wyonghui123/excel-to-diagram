@@ -777,7 +777,7 @@
 
 - [Spec：PostgreSQL + RLS FORCE 迁移与租户护栏收敛（路线 B）](spec-tenant-pg-rls-2026-12-16/spec.md) · 1131 行 · 2027-01-02
 - [Spec：测试用例 DB 类型中性化与智能体防遗漏门禁（2027-01-02）](spec-tenant-pg-rls-2026-12-16/spec-test-db-neutrality-and-agent-guardrails-2027-01-02.md) · 570 行 · 2027-01-02
-- [G-1 M0 差异盘点：PostgreSQL 方言翻译两套实现对照](spec-tenant-pg-rls-2026-12-16/spec-g1-dialect-diff-inventory-2027-01-02.md) · 339 行 · 2027-01-02
+- [G-1 M0 差异盘点：PostgreSQL 方言翻译两套实现对照](spec-tenant-pg-rls-2026-12-16/spec-g1-dialect-diff-inventory-2027-01-02.md) · 352 行 · 2027-01-02
 - [Spec：G-1 方言实现合并立项（生产 `PostgreSQLAdapter` 与测试 `_AdapterCompatConnection` 共享方言兼容模块）](spec-tenant-pg-rls-2026-12-16/spec-g1-dialect-consolidation-2027-01-02.md) · 108 行 · 2027-01-02
 - [P2 剩余 SQLite-only 债务批量收敛分析与执行计划（2026-12-30）](spec-tenant-pg-rls-2026-12-16/plan-batch-strategy-remaining-sqlite-only-debt-2026-12-30.md) · 1336 行 · 2027-01-02
 - [测试套件 PG 适配复盘（2026-12-28）](spec-tenant-pg-rls-2026-12-16/retro-test-suite-pg-adaptation-2026-12-28.md) · 208 行 · 2026-12-31

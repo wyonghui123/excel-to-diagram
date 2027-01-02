@@ -269,7 +269,7 @@ DIALECT_DIFFS: Tuple[Dict[str, Any], ...] = (
         'id': 'placeholder_qmark',
         'sqlite': '? 占位符',
         'pg': '%s 占位符（translate_sql_to_postgres）',
-        'impl': 'strategy:pg#normalize_sql',
+        'impl': 'compat:pg#placeholder_qmark',
         'tests': (
             'meta/tests/service/sql/test_dialect_compat_matrix.py::test_placeholder_qmark_both_backends',
         ),
@@ -281,7 +281,7 @@ DIALECT_DIFFS: Tuple[Dict[str, Any], ...] = (
         'id': 'placeholder_percent_escape',
         'sqlite': '字面量 % 原样',
         'pg': 'psycopg2 插值下手写字面量 % 需转义为 %%',
-        'impl': 'strategy:pg#normalize_sql',
+        'impl': 'compat:pg#placeholder_percent_escape',
         'tests': (
             'meta/tests/service/sql/test_dialect_compat_matrix.py::test_placeholder_literal_percent_both_backends',
         ),
@@ -293,7 +293,7 @@ DIALECT_DIFFS: Tuple[Dict[str, Any], ...] = (
         'id': 'ifnull_coalesce',
         'sqlite': 'IFNULL(a, b)',
         'pg': 'COALESCE(a, b)',
-        'impl': 'strategy:pg#rewrite_now_and_ifnull',
+        'impl': 'compat:pg#ifnull_coalesce',
         'tests': (
             'meta/tests/service/sql/test_dialect_compat_matrix.py::test_ifnull_coalesce_both_backends',
         ),
@@ -305,7 +305,7 @@ DIALECT_DIFFS: Tuple[Dict[str, Any], ...] = (
         'id': 'datetime_now',
         'sqlite': "datetime('now')",
         'pg': 'CURRENT_TIMESTAMP（适配器归一为字符串）',
-        'impl': 'strategy:pg#rewrite_now_and_ifnull',
+        'impl': 'compat:pg#datetime_now',
         'tests': (
             'meta/tests/service/sql/test_dialect_compat_matrix.py::test_datetime_now_both_backends',
         ),
@@ -317,7 +317,7 @@ DIALECT_DIFFS: Tuple[Dict[str, Any], ...] = (
         'id': 'insert_or_ignore',
         'sqlite': 'INSERT OR IGNORE INTO ...',
         'pg': 'INSERT INTO ... ON CONFLICT DO NOTHING',
-        'impl': 'strategy:pg#rewrite_insert_or',
+        'impl': 'compat:pg#insert_or_ignore',
         'tests': (
             'meta/tests/service/sql/test_dialect_compat_matrix.py::test_insert_or_ignore_both_backends',
         ),
@@ -329,7 +329,7 @@ DIALECT_DIFFS: Tuple[Dict[str, Any], ...] = (
         'id': 'insert_or_replace',
         'sqlite': 'INSERT OR REPLACE INTO ...（删旧插新，可换 id）',
         'pg': 'INSERT INTO ... ON CONFLICT (主键优先) DO UPDATE SET ...（多唯一列跨键冲突不等价，需改显式 ON CONFLICT）',
-        'impl': 'strategy:pg#rewrite_insert_or',
+        'impl': 'compat:pg#insert_or_replace',
         'tests': (
             'meta/tests/service/sql/test_dialect_compat_matrix.py::test_insert_or_replace_both_backends',
         ),
@@ -341,7 +341,7 @@ DIALECT_DIFFS: Tuple[Dict[str, Any], ...] = (
         'id': 'on_conflict_do_update_columns',
         'sqlite': 'ON CONFLICT DO UPDATE SET col = excluded.col 允许裸列',
         'pg': 'SET/WHERE 表达式中裸目标列需表名限定避免与 excluded 混淆',
-        'impl': 'strategy:pg#qualify_on_conflict_columns',
+        'impl': 'compat:pg#on_conflict_do_update_columns',
         'tests': (
             'meta/tests/service/sql/test_dialect_compat_matrix.py::test_on_conflict_do_update_columns_both_backends',
         ),
@@ -353,7 +353,7 @@ DIALECT_DIFFS: Tuple[Dict[str, Any], ...] = (
         'id': 'pragma_table_info',
         'sqlite': 'PRAGMA table_info(t)',
         'pg': 'pg_attribute/pg_constraint 查询（适配器内建）',
-        'impl': 'strategy:pg#parse_pragma_table_info',
+        'impl': 'compat:pg#pragma_table_info',
         'tests': (
             'meta/tests/service/sql/test_dialect_compat_matrix.py::test_pragma_table_info_both_backends',
         ),
@@ -365,7 +365,7 @@ DIALECT_DIFFS: Tuple[Dict[str, Any], ...] = (
         'id': 'rowid_to_id',
         'sqlite': 'rowid 伪列',
         'pg': '主键 id 列',
-        'impl': 'strategy:pg#rewrite_rowid',
+        'impl': 'compat:pg#rowid_to_id',
         'tests': (
             'meta/tests/service/sql/test_dialect_compat_matrix.py::test_rowid_both_backends',
         ),
@@ -377,7 +377,7 @@ DIALECT_DIFFS: Tuple[Dict[str, Any], ...] = (
         'id': 'group_concat_to_string_agg',
         'sqlite': 'GROUP_CONCAT(expr [, sep])',
         'pg': 'string_agg(CAST(expr AS TEXT), sep)',
-        'impl': 'strategy:pg#rewrite_sqlite_functions',
+        'impl': 'compat:pg#group_concat_to_string_agg',
         'tests': (
             'meta/tests/service/sql/test_dialect_compat_matrix.py::test_group_concat_both_backends',
         ),
@@ -389,7 +389,7 @@ DIALECT_DIFFS: Tuple[Dict[str, Any], ...] = (
         'id': 'scalar_min_max_to_least_greatest',
         'sqlite': '标量 MIN(a, b) / MAX(a, b)',
         'pg': 'LEAST(a, b) / GREATEST(a, b)',
-        'impl': 'strategy:pg#rewrite_sqlite_functions',
+        'impl': 'compat:pg#scalar_min_max_to_least_greatest',
         'tests': (
             'meta/tests/service/sql/test_dialect_compat_matrix.py::test_scalar_min_max_both_backends',
         ),
@@ -401,7 +401,7 @@ DIALECT_DIFFS: Tuple[Dict[str, Any], ...] = (
         'id': 'julianday_to_epoch',
         'sqlite': "JULIANDAY('YYYY-MM-DD')（绝对 Julian Day）",
         'pg': 'EXTRACT(EPOCH ...)/86400.0（epoch 天数，与 SQLite 相差固定偏移，仅差值语义等价）',
-        'impl': 'strategy:pg#rewrite_sqlite_functions',
+        'impl': 'compat:pg#julianday_to_epoch',
         'tests': (
             'meta/tests/service/sql/test_dialect_compat_matrix.py::test_julianday_both_backends',
         ),
@@ -413,7 +413,7 @@ DIALECT_DIFFS: Tuple[Dict[str, Any], ...] = (
         'id': 'autoincrement_to_pk_trigger',
         'sqlite': 'INTEGER PRIMARY KEY AUTOINCREMENT（缺省 MAX(id)+1，显式 id 合法）',
         'pg': '普通 PRIMARY KEY + BEFORE INSERT 触发器模拟 MAX(id)+1',
-        'impl': 'strategy:pg#translate_ddl',
+        'impl': 'compat:pg#autoincrement_to_pk_trigger',
         'tests': (
             'meta/tests/service/sql/test_dialect_compat_matrix.py::test_ddl_autoincrement_both_backends',
         ),
@@ -425,7 +425,7 @@ DIALECT_DIFFS: Tuple[Dict[str, Any], ...] = (
         'id': 'insert_returning_id_lastrowid',
         'sqlite': 'INSERT 后 cursor.lastrowid',
         'pg': '自动追加 RETURNING id 并回填 lastrowid',
-        'impl': 'strategy:pg#rewrite_returning_id',
+        'impl': 'compat:pg#insert_returning_id_lastrowid',
         'tests': (
             'meta/tests/service/sql/test_dialect_compat_matrix.py::test_insert_lastrowid_both_backends',
         ),
@@ -437,7 +437,7 @@ DIALECT_DIFFS: Tuple[Dict[str, Any], ...] = (
         'id': 'datetime_value_normalization',
         'sqlite': '日期/时间以 TEXT 返回',
         'pg': 'query() 路径把 datetime/date 对象归一为 SQLite 风格字符串（原始 execute 游标仍为驱动对象）',
-        'impl': 'strategy:pg#normalize_value',
+        'impl': 'compat:pg#datetime_value_normalization',
         'tests': (
             'meta/tests/service/sql/test_dialect_compat_matrix.py::test_datetime_value_normalized_both_backends',
         ),
@@ -449,7 +449,7 @@ DIALECT_DIFFS: Tuple[Dict[str, Any], ...] = (
         'id': 'savepoint_error_isolation',
         'sqlite': '单条语句失败不中止事务',
         'pg': '事务内每条语句包 SAVEPOINT，失败 ROLLBACK TO SAVEPOINT 后事务可继续',
-        'impl': 'strategy:pg#execute_with_savepoint',
+        'impl': 'compat:pg#savepoint_error_isolation',
         'tests': (
             'meta/tests/service/sql/test_dialect_compat_matrix.py::test_savepoint_error_isolation_both_backends',
         ),
@@ -503,6 +503,7 @@ class DialectDiffImpl:
 
     kind:
     - ``strategy``: 指向某后端的 ``DialectStrategy`` 可调用方法（handler 非空）；
+    - ``compat``: 指向共享方言库 ``pg_dialect_compat.RULES[rule_id]``（handler 非空）；
     - ``boundary``: 仅登记行为边界（无翻译），元数据在 DIALECT_DIFF_BOUNDARIES。
     """
 
@@ -515,6 +516,9 @@ class DialectDiffImpl:
 
 _STRATEGY_IMPL_KEY_RE = re.compile(
     r'^strategy:(?P<backend>[a-z][a-z0-9_]*)#(?P<method>[A-Za-z_][A-Za-z0-9_]*)$'
+)
+_COMPAT_IMPL_KEY_RE = re.compile(
+    r'^compat:(?P<backend>[a-z][a-z0-9_]*)#(?P<rule>[a-z][a-z0-9_]*)$'
 )
 
 
@@ -954,8 +958,9 @@ def resolve_provider(backend: Any, kind: str) -> Any:
 
 
 def resolve_dialect_diff_impl(key: Any) -> DialectDiffImpl:
-    """解析 DIALECT_DIFFS.impl 稳定 key（strategy:<backend>#<method> 或
-    registry:<backend>#<id>）；非法/不可解析一律 fail-closed（BackendConfigError）。"""
+    """解析 DIALECT_DIFFS.impl 稳定 key（compat:<backend>#<rule>、
+    strategy:<backend>#<method>、boundary 元数据或 registry:<backend>#<id>）；
+    非法/不可解析一律 fail-closed（BackendConfigError）。"""
     if not isinstance(key, str) or not key.strip():
         raise BackendConfigError('DIALECT_DIFFS impl key 必须为非空字符串: %r' % (key,))
     normalized = key.strip()
@@ -969,11 +974,33 @@ def resolve_dialect_diff_impl(key: Any) -> DialectDiffImpl:
             kind='boundary',
             reason=boundary.get('reason', ''),
         )
+    compat_match = _COMPAT_IMPL_KEY_RE.match(normalized)
+    if compat_match:
+        backend = compat_match.group('backend')
+        rule_id = compat_match.group('rule')
+        get_profile(backend)
+        if backend != BACKEND_PG:
+            raise BackendConfigError(
+                'DIALECT_DIFFS compat impl 仅支持 pg 方言共享库: %r' % (key,)
+            )
+        from meta.core.pg_dialect_compat import RULES
+
+        rule = RULES.get(rule_id)
+        if rule is None or not callable(rule.handler):
+            raise BackendConfigError(
+                'DIALECT_DIFFS compat impl 无法解析到共享库规则: %r' % (key,)
+            )
+        return DialectDiffImpl(
+            key=normalized,
+            backend=backend,
+            kind='compat',
+            handler=rule.handler,
+        )
     match = _STRATEGY_IMPL_KEY_RE.match(normalized)
     if not match:
         raise BackendConfigError(
-            'DIALECT_DIFFS impl key 格式非法（需 strategy:<backend>#<method> '
-            '或 registry:<backend>#<id>）: %r' % (key,)
+            'DIALECT_DIFFS impl key 格式非法（需 compat:<backend>#<rule>、'
+            'strategy:<backend>#<method> 或 registry:<backend>#<id>）: %r' % (key,)
         )
     backend = match.group('backend')
     method_name = match.group('method')

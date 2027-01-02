@@ -321,7 +321,7 @@ def rewrite_bool_insert_literals(sql: str, column_types: Mapping[str, str]) -> s
     columns = [c.strip().strip('"').lower() for c in cols_raw.split(',')]
     bool_pos = [
         idx for idx, col in enumerate(columns)
-        if type_family(column_types.get(col)) == 'bool'
+        if type_family(_lookup_col_type(column_types, col)) == 'bool'
     ]
     if not bool_pos:
         return sql
@@ -346,6 +346,142 @@ def rewrite_bool_insert_literals(sql: str, column_types: Mapping[str, str]) -> s
         return sql
     pieces.append(values[last:])
     return sql[:match.start(3)] + ''.join(pieces)
+
+
+def _split_top_level_csv(text: str):
+    """按顶层逗号分割（忽略引号/括号内），每项 strip。"""
+    parts, buf, depth, quote = [], [], 0, None
+    i = 0
+    while i < len(text):
+        ch = text[i]
+        if quote:
+            buf.append(ch)
+            if ch == quote:
+                if i + 1 < len(text) and text[i + 1] == quote:
+                    buf.append(text[i + 1])
+                    i += 1
+                else:
+                    quote = None
+        elif ch in ("'", '"'):
+            quote = ch
+            buf.append(ch)
+        elif ch == '(':
+            depth += 1
+            buf.append(ch)
+        elif ch == ')':
+            depth -= 1
+            buf.append(ch)
+        elif ch == ',' and depth == 0:
+            parts.append(''.join(buf).strip())
+            buf = []
+        else:
+            buf.append(ch)
+        i += 1
+    tail = ''.join(buf).strip()
+    if tail or parts:
+        parts.append(tail)
+    return parts
+
+
+def _find_top_level_from(text: str) -> int:
+    """返回顶层 FROM 关键字起始下标（忽略引号与括号内），未找到 -1。"""
+    quote = None
+    depth = 0
+    i = 0
+    n = len(text)
+    while i < n:
+        ch = text[i]
+        if quote:
+            if ch == quote:
+                if i + 1 < n and text[i + 1] == quote:
+                    i += 1
+                else:
+                    quote = None
+        elif ch in ("'", '"'):
+            quote = ch
+        elif ch == '(':
+            depth += 1
+        elif ch == ')':
+            depth -= 1
+        elif depth == 0 and ch in ' \t\r\n':
+            j = i
+            while j < n and text[j] in ' \t\r\n':
+                j += 1
+            if text[j:j + 4].upper() == 'FROM' and (
+                    j + 4 >= n or not (text[j + 4].isalnum() or text[j + 4] == '_')):
+                return i
+        i += 1
+    return -1
+
+
+def _col_type_text(info: Any) -> str:
+    if isinstance(info, Mapping):
+        return str(info.get('type', '') or '')
+    return str(info or '')
+
+
+def _lookup_col_type(column_types: Mapping[str, Any], col: str) -> str:
+    if not column_types:
+        return ''
+    info = column_types.get(col)
+    if info is None:
+        info = column_types.get(col.lower())
+    if info is None:
+        low = col.lower()
+        for key, value in column_types.items():
+            if str(key).lower() == low:
+                info = value
+                break
+    return _col_type_text(info)
+
+
+_WHERE_BOOL_LITERAL_RE = re.compile(
+    r'\bWHERE\s+["`]?(\w+)["`]?\s*=\s*([01])\b', re.I)
+_INSERT_SELECT_BOOL_RE = re.compile(
+    r'^INSERT\s+INTO\s+["`]?(\w+)["`]?\s*\(([^)]*)\)\s*SELECT\s+(.*)$',
+    re.I | re.S)
+
+
+def rewrite_bool_where_literals(
+        sql: str, column_types: Mapping[str, Any]) -> str:
+    """索引部分条件中布尔列 ``WHERE col = 0/1`` → TRUE/FALSE。"""
+    if not sql:
+        return sql
+
+    def _fix(match):
+        col = match.group(1)
+        if type_family(_lookup_col_type(column_types, col)) != 'bool':
+            return match.group(0)
+        return 'WHERE %s = %s' % (
+            match.group(1), 'TRUE' if match.group(2) == '1' else 'FALSE')
+
+    return _WHERE_BOOL_LITERAL_RE.sub(_fix, sql)
+
+
+def rewrite_bool_insert_select_literals(
+        sql: str, column_types: Mapping[str, Any]) -> str:
+    """``INSERT INTO t (cols) SELECT exprs FROM ...`` 布尔列 0/1 → TRUE/FALSE。"""
+    match = _INSERT_SELECT_BOOL_RE.match(sql or '')
+    if not match:
+        return sql
+    cols = [c.strip().strip('"`') for c in match.group(2).split(',') if c.strip()]
+    rest = match.group(3)
+    from_pos = _find_top_level_from(rest)
+    select_part = rest if from_pos < 0 else rest[:from_pos]
+    tail = '' if from_pos < 0 else rest[from_pos:]
+    exprs = _split_top_level_csv(select_part)
+    if len(cols) != len(exprs):
+        return sql
+    changed = False
+    for i, (col, expr) in enumerate(zip(cols, exprs)):
+        if type_family(_lookup_col_type(column_types, col)) == 'bool' \
+                and expr in ('0', '1'):
+            exprs[i] = 'TRUE' if expr == '1' else 'FALSE'
+            changed = True
+    if not changed:
+        return sql
+    return 'INSERT INTO %s (%s) SELECT %s%s' % (
+        match.group(1), ', '.join(cols), ', '.join(exprs), tail)
 
 
 def is_sqlite_master_query(sql: str) -> bool:

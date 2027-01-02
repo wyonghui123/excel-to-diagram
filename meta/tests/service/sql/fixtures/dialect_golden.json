@@ -1,0 +1,1099 @@
+{
+  "cases": [
+    {
+      "args": {
+        "has_params": true,
+        "sql": "SELECT ? AS v"
+      },
+      "expected": "SELECT %s AS v",
+      "group": "normalize_sql",
+      "id": "normalize_sql_01",
+      "target": "strategy.normalize_sql"
+    },
+    {
+      "args": {
+        "has_params": true,
+        "sql": "SELECT ? + ? AS v"
+      },
+      "expected": "SELECT %s + %s AS v",
+      "group": "normalize_sql",
+      "id": "normalize_sql_02",
+      "target": "strategy.normalize_sql"
+    },
+    {
+      "args": {
+        "has_params": true,
+        "sql": "SELECT ? AS v WHERE ? LIKE ?"
+      },
+      "expected": "SELECT %s AS v WHERE %s LIKE %s",
+      "group": "normalize_sql",
+      "id": "normalize_sql_03",
+      "target": "strategy.normalize_sql"
+    },
+    {
+      "args": {
+        "has_params": true,
+        "sql": "SELECT 'x' || '%' AS v"
+      },
+      "expected": "SELECT 'x' || '%%' AS v",
+      "group": "normalize_sql",
+      "id": "normalize_sql_04",
+      "target": "strategy.normalize_sql"
+    },
+    {
+      "args": {
+        "has_params": true,
+        "sql": "SELECT '100%' WHERE name LIKE '%a%'"
+      },
+      "expected": "SELECT '100%%' WHERE name LIKE '%%a%%'",
+      "group": "normalize_sql",
+      "id": "normalize_sql_05",
+      "target": "strategy.normalize_sql"
+    },
+    {
+      "args": {
+        "has_params": true,
+        "sql": "SELECT '?' AS literal, ? AS bound"
+      },
+      "expected": "SELECT '?' AS literal, %s AS bound",
+      "group": "normalize_sql",
+      "id": "normalize_sql_06",
+      "target": "strategy.normalize_sql"
+    },
+    {
+      "args": {
+        "has_params": true,
+        "sql": "SELECT 'it''s ?' AS s, ? AS v"
+      },
+      "expected": "SELECT 'it''s ?' AS s, %s AS v",
+      "group": "normalize_sql",
+      "id": "normalize_sql_07",
+      "target": "strategy.normalize_sql"
+    },
+    {
+      "args": {
+        "has_params": true,
+        "sql": "SELECT $tag$ ? %s $tag$ AS body, ? AS v"
+      },
+      "expected": "SELECT $tag$ ? %%s $tag$ AS body, %s AS v",
+      "group": "normalize_sql",
+      "id": "normalize_sql_08",
+      "target": "strategy.normalize_sql"
+    },
+    {
+      "args": {
+        "has_params": true,
+        "sql": "-- comment ? %\nSELECT ? AS v"
+      },
+      "expected": "-- comment ? %%\nSELECT %s AS v",
+      "group": "normalize_sql",
+      "id": "normalize_sql_09",
+      "target": "strategy.normalize_sql"
+    },
+    {
+      "args": {
+        "has_params": true,
+        "sql": "SELECT ? AS v; SELECT ? AS w;"
+      },
+      "expected": "SELECT %s AS v; SELECT %s AS w;",
+      "group": "normalize_sql",
+      "id": "normalize_sql_10",
+      "target": "strategy.normalize_sql"
+    },
+    {
+      "args": {
+        "has_params": true,
+        "sql": "SELECT 1 AS v"
+      },
+      "expected": "SELECT 1 AS v",
+      "group": "normalize_sql",
+      "id": "normalize_sql_11",
+      "target": "strategy.normalize_sql"
+    },
+    {
+      "args": {
+        "has_params": false,
+        "sql": "SELECT 1 AS v"
+      },
+      "expected": "SELECT 1 AS v",
+      "group": "normalize_sql",
+      "id": "normalize_sql_12",
+      "target": "strategy.normalize_sql"
+    },
+    {
+      "args": {
+        "has_params": true,
+        "sql": "SELECT ? AS v -- trailing ? comment"
+      },
+      "expected": "SELECT %s AS v -- trailing ? comment",
+      "group": "normalize_sql",
+      "id": "normalize_sql_13",
+      "target": "strategy.normalize_sql"
+    },
+    {
+      "args": {
+        "sql": "CREATE TABLE t (id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT)"
+      },
+      "expected": "CREATE TABLE t (id INTEGER PRIMARY KEY, name TEXT); CREATE OR REPLACE FUNCTION pgaic_t() RETURNS trigger AS $pgaic$ BEGIN IF NEW.\"id\" IS NULL THEN SELECT COALESCE(MAX(\"id\"), 0) + 1 INTO NEW.\"id\" FROM \"t\"; END IF; RETURN NEW; END $pgaic$ LANGUAGE plpgsql; CREATE OR REPLACE TRIGGER pgaic_t_trg BEFORE INSERT ON \"t\" FOR EACH ROW EXECUTE FUNCTION pgaic_t()",
+      "group": "translate_ddl",
+      "id": "translate_ddl_14",
+      "target": "strategy.translate_ddl"
+    },
+    {
+      "args": {
+        "sql": "CREATE TABLE IF NOT EXISTS t (\n  id INTEGER PRIMARY KEY AUTOINCREMENT,\n  name TEXT\n)"
+      },
+      "expected": "CREATE TABLE IF NOT EXISTS t (\n  id INTEGER PRIMARY KEY,\n  name TEXT\n); CREATE OR REPLACE FUNCTION pgaic_t() RETURNS trigger AS $pgaic$ BEGIN IF NEW.\"id\" IS NULL THEN SELECT COALESCE(MAX(\"id\"), 0) + 1 INTO NEW.\"id\" FROM \"t\"; END IF; RETURN NEW; END $pgaic$ LANGUAGE plpgsql; CREATE OR REPLACE TRIGGER pgaic_t_trg BEFORE INSERT ON \"t\" FOR EACH ROW EXECUTE FUNCTION pgaic_t()",
+      "group": "translate_ddl",
+      "id": "translate_ddl_15",
+      "target": "strategy.translate_ddl"
+    },
+    {
+      "args": {
+        "sql": "CREATE TABLE t (id INTEGER PRIMARY KEY, name TEXT)"
+      },
+      "expected": "CREATE TABLE t (id INTEGER PRIMARY KEY, name TEXT); CREATE OR REPLACE FUNCTION pgaic_t() RETURNS trigger AS $pgaic$ BEGIN IF NEW.\"id\" IS NULL THEN SELECT COALESCE(MAX(\"id\"), 0) + 1 INTO NEW.\"id\" FROM \"t\"; END IF; RETURN NEW; END $pgaic$ LANGUAGE plpgsql; CREATE OR REPLACE TRIGGER pgaic_t_trg BEFORE INSERT ON \"t\" FOR EACH ROW EXECUTE FUNCTION pgaic_t()",
+      "group": "translate_ddl",
+      "id": "translate_ddl_16",
+      "target": "strategy.translate_ddl"
+    },
+    {
+      "args": {
+        "sql": "CREATE TABLE t (id INTEGER GENERATED BY DEFAULT AS IDENTITY PRIMARY KEY, name TEXT)"
+      },
+      "expected": "CREATE TABLE t (id INTEGER GENERATED BY DEFAULT AS IDENTITY PRIMARY KEY, name TEXT)",
+      "group": "translate_ddl",
+      "id": "translate_ddl_17",
+      "target": "strategy.translate_ddl"
+    },
+    {
+      "args": {
+        "sql": "CREATE TABLE t (id INTEGER, name TEXT)"
+      },
+      "expected": "CREATE TABLE t (id INTEGER, name TEXT)",
+      "group": "translate_ddl",
+      "id": "translate_ddl_18",
+      "target": "strategy.translate_ddl"
+    },
+    {
+      "args": {
+        "sql": "SELECT $1, $2 FROM t WHERE id = $1"
+      },
+      "expected": "SELECT $1, $2 FROM t WHERE id = $1",
+      "group": "placeholders",
+      "id": "placeholders_19",
+      "target": "strategy.placeholders_to_question"
+    },
+    {
+      "args": {
+        "sql": "SELECT '$1' AS lit, $2 AS v"
+      },
+      "expected": "SELECT '$1' AS lit, $2 AS v",
+      "group": "placeholders",
+      "id": "placeholders_20",
+      "target": "strategy.placeholders_to_question"
+    },
+    {
+      "args": {
+        "sql": "SELECT ? AS v"
+      },
+      "expected": "SELECT ? AS v",
+      "group": "placeholders",
+      "id": "placeholders_21",
+      "target": "strategy.placeholders_to_question"
+    },
+    {
+      "args": {
+        "sql": "SELECT datetime('now') AS v"
+      },
+      "expected": "SELECT CURRENT_TIMESTAMP AS v",
+      "group": "now_ifnull",
+      "id": "now_ifnull_22",
+      "target": "strategy.rewrite_now_and_ifnull"
+    },
+    {
+      "args": {
+        "sql": "SELECT COALESCE(IFNULL(a, 0), b) FROM t"
+      },
+      "expected": "SELECT COALESCE(COALESCE(a, 0), b) FROM t",
+      "group": "now_ifnull",
+      "id": "now_ifnull_23",
+      "target": "strategy.rewrite_now_and_ifnull"
+    },
+    {
+      "args": {
+        "sql": "SELECT datetime(  'NOW'  ), ifnull(x, '')"
+      },
+      "expected": "SELECT CURRENT_TIMESTAMP, COALESCE(x, '')",
+      "group": "now_ifnull",
+      "id": "now_ifnull_24",
+      "target": "strategy.rewrite_now_and_ifnull"
+    },
+    {
+      "args": {
+        "sql": "INSERT INTO t (id, code, name) VALUES (?, ?, ?) ON CONFLICT (id) DO UPDATE SET name = excluded.name"
+      },
+      "expected": "INSERT INTO t (id, code, name) VALUES (?, ?, ?) ON CONFLICT (id) DO UPDATE SET name = excluded.name",
+      "group": "qualify_conflict",
+      "id": "qualify_conflict_25",
+      "target": "strategy.qualify_on_conflict_columns"
+    },
+    {
+      "args": {
+        "sql": "INSERT INTO t (id, code, name) VALUES (?, ?, ?) ON CONFLICT (id) DO UPDATE SET name = excluded.name WHERE code = ?"
+      },
+      "expected": "INSERT INTO t (id, code, name) VALUES (?, ?, ?) ON CONFLICT (id) DO UPDATE SET name = excluded.name WHERE code = ?",
+      "group": "qualify_conflict",
+      "id": "qualify_conflict_26",
+      "target": "strategy.qualify_on_conflict_columns"
+    },
+    {
+      "args": {
+        "sql": "UPDATE t SET a = 1"
+      },
+      "expected": "UPDATE t SET a = 1",
+      "group": "qualify_conflict",
+      "id": "qualify_conflict_27",
+      "target": "strategy.qualify_on_conflict_columns"
+    },
+    {
+      "args": {
+        "sql": "INSERT INTO t (id) VALUES (?) ON CONFLICT DO NOTHING"
+      },
+      "expected": "INSERT INTO t (id) VALUES (?) ON CONFLICT DO NOTHING",
+      "group": "qualify_conflict",
+      "id": "qualify_conflict_28",
+      "target": "strategy.qualify_on_conflict_columns"
+    },
+    {
+      "args": {
+        "sql": "SELECT rowid FROM t WHERE id = ?"
+      },
+      "expected": "SELECT id FROM t WHERE id = ?",
+      "group": "rowid",
+      "id": "rowid_29",
+      "target": "strategy.rewrite_rowid"
+    },
+    {
+      "args": {
+        "sql": "SELECT rowid, name FROM t"
+      },
+      "expected": "SELECT id, name FROM t",
+      "group": "rowid",
+      "id": "rowid_30",
+      "target": "strategy.rewrite_rowid"
+    },
+    {
+      "args": {
+        "sql": "SELECT \"rowid\" FROM t"
+      },
+      "expected": "SELECT \"rowid\" FROM t",
+      "group": "rowid",
+      "id": "rowid_31",
+      "target": "strategy.rewrite_rowid"
+    },
+    {
+      "args": {
+        "sql": "SELECT 'rowid' AS s FROM t"
+      },
+      "expected": "SELECT 'rowid' AS s FROM t",
+      "group": "rowid",
+      "id": "rowid_32",
+      "target": "strategy.rewrite_rowid"
+    },
+    {
+      "args": {
+        "sql": "DELETE FROM t WHERE rowid = ?"
+      },
+      "expected": "DELETE FROM t WHERE id = ?",
+      "group": "rowid",
+      "id": "rowid_33",
+      "target": "strategy.rewrite_rowid"
+    },
+    {
+      "args": {
+        "sql": "SELECT GROUP_CONCAT(name) FROM t"
+      },
+      "expected": "SELECT string_agg(CAST(name AS TEXT), ',') FROM t",
+      "group": "functions",
+      "id": "functions_34",
+      "target": "strategy.rewrite_sqlite_functions"
+    },
+    {
+      "args": {
+        "sql": "SELECT GROUP_CONCAT(name, ';') FROM t"
+      },
+      "expected": "SELECT string_agg(CAST(name AS TEXT), ';') FROM t",
+      "group": "functions",
+      "id": "functions_35",
+      "target": "strategy.rewrite_sqlite_functions"
+    },
+    {
+      "args": {
+        "sql": "SELECT GROUP_CONCAT(DISTINCT name) FROM t"
+      },
+      "expected": "SELECT string_agg(DISTINCT CAST(name AS TEXT), ',') FROM t",
+      "group": "functions",
+      "id": "functions_36",
+      "target": "strategy.rewrite_sqlite_functions"
+    },
+    {
+      "args": {
+        "sql": "SELECT MIN(a, b), MAX(c, d) FROM t"
+      },
+      "expected": "SELECT LEAST(a, b), GREATEST(c, d) FROM t",
+      "group": "functions",
+      "id": "functions_37",
+      "target": "strategy.rewrite_sqlite_functions"
+    },
+    {
+      "args": {
+        "sql": "SELECT MIN(a, b, c) FROM t"
+      },
+      "expected": "SELECT LEAST(a, b, c) FROM t",
+      "group": "functions",
+      "id": "functions_38",
+      "target": "strategy.rewrite_sqlite_functions"
+    },
+    {
+      "args": {
+        "sql": "SELECT JULIANDAY('2026-01-02') - JULIANDAY('2026-01-01') AS d"
+      },
+      "expected": "SELECT (EXTRACT(EPOCH FROM CAST('2026-01-02' AS TIMESTAMP)) / 86400.0) - (EXTRACT(EPOCH FROM CAST('2026-01-01' AS TIMESTAMP)) / 86400.0) AS d",
+      "group": "functions",
+      "id": "functions_39",
+      "target": "strategy.rewrite_sqlite_functions"
+    },
+    {
+      "args": {
+        "sql": "SELECT date('now'), datetime('now', '+1 day') FROM t"
+      },
+      "expected": "SELECT date('now'), datetime('now', '+1 day') FROM t",
+      "group": "functions",
+      "id": "functions_40",
+      "target": "strategy.rewrite_sqlite_functions"
+    },
+    {
+      "args": {
+        "sql": "SELECT COUNT(*), MAX(a), MIN(b) FROM t"
+      },
+      "expected": "SELECT COUNT(*), MAX(a), MIN(b) FROM t",
+      "group": "functions",
+      "id": "functions_41",
+      "target": "strategy.rewrite_sqlite_functions"
+    },
+    {
+      "args": {
+        "names": [
+          "is_active"
+        ],
+        "sql": "INSERT INTO t (is_active) VALUES (?) ON CONFLICT (id) DO UPDATE SET name = excluded.name WHERE is_active = 1"
+      },
+      "expected": "INSERT INTO t (is_active) VALUES (?) ON CONFLICT (id) DO UPDATE SET name = excluded.name WHERE is_active = TRUE",
+      "group": "bool_compare",
+      "id": "bool_compare_42",
+      "target": "strategy.rewrite_bool_compare"
+    },
+    {
+      "args": {
+        "names": [
+          "is_active"
+        ],
+        "sql": "SELECT * FROM t WHERE is_active = 0 AND archived = 1"
+      },
+      "expected": "SELECT * FROM t WHERE is_active = FALSE AND archived = 1",
+      "group": "bool_compare",
+      "id": "bool_compare_43",
+      "target": "strategy.rewrite_bool_compare"
+    },
+    {
+      "args": {
+        "names": [
+          "is_active"
+        ],
+        "sql": "SELECT * FROM t WHERE is_active != 1"
+      },
+      "expected": "SELECT * FROM t WHERE is_active != 1",
+      "group": "bool_compare",
+      "id": "bool_compare_44",
+      "target": "strategy.rewrite_bool_compare"
+    },
+    {
+      "args": {
+        "value": {
+          "__type__": "datetime",
+          "v": "2026-01-02T03:04:05"
+        }
+      },
+      "expected": "2026-01-02 03:04:05",
+      "group": "normalize_value",
+      "id": "normalize_value_45",
+      "target": "strategy.normalize_value"
+    },
+    {
+      "args": {
+        "value": {
+          "__type__": "date",
+          "v": "2026-01-02"
+        }
+      },
+      "expected": "2026-01-02",
+      "group": "normalize_value",
+      "id": "normalize_value_46",
+      "target": "strategy.normalize_value"
+    },
+    {
+      "args": {
+        "value": null
+      },
+      "expected": null,
+      "group": "normalize_value",
+      "id": "normalize_value_47",
+      "target": "strategy.normalize_value"
+    },
+    {
+      "args": {
+        "value": 42
+      },
+      "expected": 42,
+      "group": "normalize_value",
+      "id": "normalize_value_48",
+      "target": "strategy.normalize_value"
+    },
+    {
+      "args": {
+        "value": "x"
+      },
+      "expected": "x",
+      "group": "normalize_value",
+      "id": "normalize_value_49",
+      "target": "strategy.normalize_value"
+    },
+    {
+      "args": {
+        "clause": "ON CONFLICT DO NOTHING",
+        "sql": "INSERT INTO t (a) VALUES (1)"
+      },
+      "expected": "INSERT INTO t (a) VALUES (1) ON CONFLICT DO NOTHING",
+      "group": "append_clause",
+      "id": "append_clause_50",
+      "target": "strategy.append_clause"
+    },
+    {
+      "args": {
+        "clause": "RETURNING id",
+        "sql": "INSERT INTO t (a) VALUES (1);"
+      },
+      "expected": "INSERT INTO t (a) VALUES (1) RETURNING id",
+      "group": "append_clause",
+      "id": "append_clause_51",
+      "target": "strategy.append_clause"
+    },
+    {
+      "args": {
+        "resolver": null,
+        "sql": "INSERT OR IGNORE INTO t (id, code, name) VALUES (?, ?, ?)"
+      },
+      "expected": "INSERT INTO t (id, code, name) VALUES (?, ?, ?) ON CONFLICT DO NOTHING",
+      "group": "insert_or",
+      "id": "insert_or_52",
+      "target": "strategy.rewrite_insert_or"
+    },
+    {
+      "args": {
+        "resolver": [
+          "code"
+        ],
+        "sql": "INSERT OR REPLACE INTO t (id, code, name) VALUES (?, ?, ?)"
+      },
+      "expected": "INSERT INTO t (id, code, name) VALUES (?, ?, ?) ON CONFLICT (code) DO UPDATE SET id = EXCLUDED.id, name = EXCLUDED.name",
+      "group": "insert_or",
+      "id": "insert_or_53",
+      "target": "strategy.rewrite_insert_or"
+    },
+    {
+      "args": {
+        "resolver": [
+          "id"
+        ],
+        "sql": "INSERT OR REPLACE INTO t (id, code) VALUES (?, ?)"
+      },
+      "expected": "INSERT INTO t (id, code) VALUES (?, ?) ON CONFLICT (id) DO UPDATE SET code = EXCLUDED.code",
+      "group": "insert_or",
+      "id": "insert_or_54",
+      "target": "strategy.rewrite_insert_or"
+    },
+    {
+      "args": {
+        "resolver": null,
+        "sql": "INSERT INTO t (id, code) VALUES (?, ?)"
+      },
+      "expected": "INSERT INTO t (id, code) VALUES (?, ?)",
+      "group": "insert_or",
+      "id": "insert_or_55",
+      "target": "strategy.rewrite_insert_or"
+    },
+    {
+      "args": {
+        "has_id": true,
+        "sql": "INSERT INTO t (name) VALUES (?)"
+      },
+      "expected": {
+        "__type__": "tuple",
+        "v": [
+          "INSERT INTO t (name) VALUES (?) RETURNING id",
+          true
+        ]
+      },
+      "group": "returning_id",
+      "id": "returning_id_56",
+      "target": "strategy.rewrite_returning_id"
+    },
+    {
+      "args": {
+        "has_id": false,
+        "sql": "INSERT INTO t (name) VALUES (?)"
+      },
+      "expected": {
+        "__type__": "tuple",
+        "v": [
+          "INSERT INTO t (name) VALUES (?)",
+          false
+        ]
+      },
+      "group": "returning_id",
+      "id": "returning_id_57",
+      "target": "strategy.rewrite_returning_id"
+    },
+    {
+      "args": {
+        "has_id": true,
+        "sql": "INSERT INTO t (name) VALUES (?) RETURNING id"
+      },
+      "expected": {
+        "__type__": "tuple",
+        "v": [
+          "INSERT INTO t (name) VALUES (?) RETURNING id",
+          false
+        ]
+      },
+      "group": "returning_id",
+      "id": "returning_id_58",
+      "target": "strategy.rewrite_returning_id"
+    },
+    {
+      "args": {
+        "has_id": true,
+        "sql": "UPDATE t SET name = ? WHERE id = ?"
+      },
+      "expected": {
+        "__type__": "tuple",
+        "v": [
+          "UPDATE t SET name = ? WHERE id = ?",
+          false
+        ]
+      },
+      "group": "returning_id",
+      "id": "returning_id_59",
+      "target": "strategy.rewrite_returning_id"
+    },
+    {
+      "args": {
+        "has_id": true,
+        "sql": "INSERT INTO t (name) VALUES (?);"
+      },
+      "expected": {
+        "__type__": "tuple",
+        "v": [
+          "INSERT INTO t (name) VALUES (?) RETURNING id",
+          true
+        ]
+      },
+      "group": "returning_id",
+      "id": "returning_id_60",
+      "target": "strategy.rewrite_returning_id"
+    },
+    {
+      "args": {
+        "sql": "PRAGMA table_info(t)"
+      },
+      "expected": "t",
+      "group": "pragma_name",
+      "id": "pragma_name_61",
+      "target": "strategy.parse_pragma_table_info"
+    },
+    {
+      "args": {
+        "sql": "PRAGMA table_info(\"t\")"
+      },
+      "expected": "t",
+      "group": "pragma_name",
+      "id": "pragma_name_62",
+      "target": "strategy.parse_pragma_table_info"
+    },
+    {
+      "args": {
+        "sql": "PRAGMA table_info("
+      },
+      "expected": null,
+      "group": "pragma_name",
+      "id": "pragma_name_63",
+      "target": "strategy.parse_pragma_table_info"
+    },
+    {
+      "args": {
+        "sql": "PRAGMA index_list(t)"
+      },
+      "expected": null,
+      "group": "pragma_name",
+      "id": "pragma_name_64",
+      "target": "strategy.parse_pragma_table_info"
+    },
+    {
+      "args": {
+        "sql": "SELECT substr(name, -5) FROM t"
+      },
+      "expected": "SELECT RIGHT(name, 5) FROM t",
+      "group": "negative_substr",
+      "id": "negative_substr_65",
+      "target": "schema_ddl.negative_substr"
+    },
+    {
+      "args": {
+        "sql": "SELECT substr(name, 2, 3), substr(code, -2) FROM t"
+      },
+      "expected": "SELECT substr(name, 2, 3), RIGHT(code, 2) FROM t",
+      "group": "negative_substr",
+      "id": "negative_substr_66",
+      "target": "schema_ddl.negative_substr"
+    },
+    {
+      "args": {
+        "bool_cols": [],
+        "dt_cols": [
+          "created_at"
+        ],
+        "sql": "SELECT datetime('now') AS c, datetime(created_at) AS d FROM t"
+      },
+      "expected": "SELECT CURRENT_TIMESTAMP AS c, created_at AS d FROM t",
+      "group": "view_sql",
+      "id": "view_sql_67",
+      "target": "schema_ddl.rewrite_view_sql"
+    },
+    {
+      "args": {
+        "bool_cols": [
+          "is_active",
+          "flag"
+        ],
+        "dt_cols": [],
+        "sql": "SELECT COALESCE(is_active, 1) AS a, COALESCE(flag,0) AS b FROM t"
+      },
+      "expected": "SELECT COALESCE(is_active, TRUE) AS a, COALESCE(flag,FALSE) AS b FROM t",
+      "group": "view_sql",
+      "id": "view_sql_68",
+      "target": "schema_ddl.rewrite_view_sql"
+    },
+    {
+      "args": {
+        "bool_cols": [
+          "is_active"
+        ],
+        "dt_cols": [],
+        "sql": "SELECT coalesce(is_active, 0), substr(code, -3) FROM t WHERE datetime('now') > x"
+      },
+      "expected": "SELECT coalesce(is_active, FALSE), RIGHT(code, 3) FROM t WHERE CURRENT_TIMESTAMP > x",
+      "group": "view_sql",
+      "id": "view_sql_69",
+      "target": "schema_ddl.rewrite_view_sql"
+    },
+    {
+      "args": {
+        "bool_cols": [
+          "is_active",
+          "flag"
+        ],
+        "condition": "is_active = 1 AND flag = 0"
+      },
+      "expected": "is_active = TRUE AND flag = FALSE",
+      "group": "partial_condition",
+      "id": "partial_condition_70",
+      "target": "schema_ddl.partial_condition"
+    },
+    {
+      "args": {
+        "bool_cols": [
+          "is_active"
+        ],
+        "condition": "status = 1"
+      },
+      "expected": "status = 1",
+      "group": "partial_condition",
+      "id": "partial_condition_71",
+      "target": "schema_ddl.partial_condition"
+    },
+    {
+      "args": {
+        "dt_cols": [
+          "created_at"
+        ],
+        "expr": "COALESCE(created_at, '')"
+      },
+      "expected": "COALESCE(created_at, '-infinity'::timestamptz)",
+      "group": "index_expr",
+      "id": "index_expr_72",
+      "target": "schema_ddl.index_column_expression"
+    },
+    {
+      "args": {
+        "dt_cols": [
+          "created_at"
+        ],
+        "expr": "lower(name)"
+      },
+      "expected": "lower(name)",
+      "group": "index_expr",
+      "id": "index_expr_73",
+      "target": "schema_ddl.index_column_expression"
+    },
+    {
+      "args": {
+        "field_type": "BOOLEAN",
+        "value": "1"
+      },
+      "expected": "TRUE",
+      "group": "check_literal",
+      "id": "check_literal_74",
+      "target": "schema_ddl.check_literal"
+    },
+    {
+      "args": {
+        "field_type": "BOOLEAN",
+        "value": "true"
+      },
+      "expected": "TRUE",
+      "group": "check_literal",
+      "id": "check_literal_75",
+      "target": "schema_ddl.check_literal"
+    },
+    {
+      "args": {
+        "field_type": "BOOLEAN",
+        "value": "0"
+      },
+      "expected": "FALSE",
+      "group": "check_literal",
+      "id": "check_literal_76",
+      "target": "schema_ddl.check_literal"
+    },
+    {
+      "args": {
+        "field_type": "BOOLEAN",
+        "value": "yes"
+      },
+      "expected": "TRUE",
+      "group": "check_literal",
+      "id": "check_literal_77",
+      "target": "schema_ddl.check_literal"
+    },
+    {
+      "args": {
+        "field_type": "TEXT",
+        "value": "a'b"
+      },
+      "expected": "'a''b'",
+      "group": "check_literal",
+      "id": "check_literal_78",
+      "target": "schema_ddl.check_literal"
+    },
+    {
+      "args": {
+        "default": true,
+        "field_type": "BOOLEAN"
+      },
+      "expected": "DEFAULT TRUE",
+      "group": "default_clause",
+      "id": "default_clause_79",
+      "target": "schema_ddl.default_clause"
+    },
+    {
+      "args": {
+        "default": "0",
+        "field_type": "BOOLEAN"
+      },
+      "expected": "DEFAULT FALSE",
+      "group": "default_clause",
+      "id": "default_clause_80",
+      "target": "schema_ddl.default_clause"
+    },
+    {
+      "args": {
+        "default": "abc",
+        "field_type": "TEXT"
+      },
+      "expected": "DEFAULT 'abc'",
+      "group": "default_clause",
+      "id": "default_clause_81",
+      "target": "schema_ddl.default_clause"
+    },
+    {
+      "args": {
+        "default": 5,
+        "field_type": "INTEGER"
+      },
+      "expected": "DEFAULT 5",
+      "group": "default_clause",
+      "id": "default_clause_82",
+      "target": "schema_ddl.default_clause"
+    },
+    {
+      "args": {
+        "sql": "CREATE TABLE t (id INTEGER PRIMARY KEY, name TEXT(50), amount REAL, created_at DATETIME)"
+      },
+      "expected": "CREATE TABLE t (id INTEGER PRIMARY KEY, name TEXT, amount DOUBLE PRECISION, created_at TIMESTAMP)",
+      "group": "shim_ddl_types",
+      "id": "shim_ddl_types_83",
+      "target": "shim.translate_ddl_types"
+    },
+    {
+      "args": {
+        "sql": "ALTER TABLE t ADD COLUMN note TEXT(20)"
+      },
+      "expected": "ALTER TABLE t ADD COLUMN note TEXT",
+      "group": "shim_ddl_types",
+      "id": "shim_ddl_types_84",
+      "target": "shim.translate_ddl_types"
+    },
+    {
+      "args": {
+        "ctype": "BOOLEAN",
+        "value": 0
+      },
+      "expected": false,
+      "group": "shim_coerce",
+      "id": "shim_coerce_85",
+      "target": "shim.coerce_value"
+    },
+    {
+      "args": {
+        "ctype": "BOOLEAN",
+        "value": 1
+      },
+      "expected": true,
+      "group": "shim_coerce",
+      "id": "shim_coerce_86",
+      "target": "shim.coerce_value"
+    },
+    {
+      "args": {
+        "ctype": "BOOLEAN",
+        "value": "true"
+      },
+      "expected": true,
+      "group": "shim_coerce",
+      "id": "shim_coerce_87",
+      "target": "shim.coerce_value"
+    },
+    {
+      "args": {
+        "ctype": "BOOLEAN",
+        "value": "false"
+      },
+      "expected": false,
+      "group": "shim_coerce",
+      "id": "shim_coerce_88",
+      "target": "shim.coerce_value"
+    },
+    {
+      "args": {
+        "ctype": "JSON",
+        "value": {
+          "a": 1
+        }
+      },
+      "expected": "{\"a\": 1}",
+      "group": "shim_coerce",
+      "id": "shim_coerce_89",
+      "target": "shim.coerce_value"
+    },
+    {
+      "args": {
+        "ctype": "JSONB",
+        "value": [
+          1,
+          2
+        ]
+      },
+      "expected": "[1, 2]",
+      "group": "shim_coerce",
+      "id": "shim_coerce_90",
+      "target": "shim.coerce_value"
+    },
+    {
+      "args": {
+        "ctype": "TEXT",
+        "value": "x"
+      },
+      "expected": "x",
+      "group": "shim_coerce",
+      "id": "shim_coerce_91",
+      "target": "shim.coerce_value"
+    },
+    {
+      "args": {
+        "ctype": "BOOLEAN",
+        "value": null
+      },
+      "expected": null,
+      "group": "shim_coerce",
+      "id": "shim_coerce_92",
+      "target": "shim.coerce_value"
+    },
+    {
+      "args": {
+        "sql": "INSERT INTO t (id, is_active, name) VALUES (?, ?, ?)",
+        "values": [
+          1,
+          true,
+          "a"
+        ]
+      },
+      "expected": {
+        "sql": "INSERT INTO t (id, is_active, name) VALUES (?, ?, ?)",
+        "values": [
+          1,
+          true,
+          "a"
+        ]
+      },
+      "group": "shim_adapt",
+      "id": "shim_adapt_93",
+      "target": "shim.adapt_literals"
+    },
+    {
+      "args": {
+        "sql": "INSERT INTO t (id, is_active, name) VALUES (1, 0, 'x')",
+        "values": null
+      },
+      "expected": {
+        "sql": "INSERT INTO t (id, is_active, name) VALUES (1, FALSE, 'x')",
+        "values": null
+      },
+      "group": "shim_adapt",
+      "id": "shim_adapt_94",
+      "target": "shim.adapt_literals"
+    },
+    {
+      "args": {
+        "sql": "INSERT INTO t (id, is_active, payload) VALUES (?, 1, ?)",
+        "values": [
+          2,
+          {
+            "k": 1
+          }
+        ]
+      },
+      "expected": {
+        "sql": "INSERT INTO t (id, is_active, payload) VALUES (?, TRUE, ?)",
+        "values": [
+          2,
+          "{\"k\": 1}"
+        ]
+      },
+      "group": "shim_adapt",
+      "id": "shim_adapt_95",
+      "target": "shim.adapt_literals"
+    },
+    {
+      "args": {
+        "sql": "UPDATE t SET is_active = ?, name = ? WHERE id = ?",
+        "values": [
+          1,
+          "b",
+          3
+        ]
+      },
+      "expected": {
+        "sql": "UPDATE t SET is_active = ?, name = ? WHERE id = ?",
+        "values": [
+          1,
+          "b",
+          3
+        ]
+      },
+      "group": "shim_adapt",
+      "id": "shim_adapt_96",
+      "target": "shim.adapt_literals"
+    },
+    {
+      "args": {
+        "sql": "INSERT INTO t (id, is_active, name) SELECT id, 1, name FROM t2",
+        "values": []
+      },
+      "expected": {
+        "sql": "INSERT INTO t (id, is_active, name) SELECT id, TRUE, name FROM t2",
+        "values": []
+      },
+      "group": "shim_select",
+      "id": "shim_select_97",
+      "target": "shim.adapt_literals"
+    },
+    {
+      "args": {
+        "sql": "INSERT INTO t (id, is_active, name) SELECT id, 0, name FROM t2 WHERE is_active = 1",
+        "values": []
+      },
+      "expected": {
+        "sql": "INSERT INTO t (id, is_active, name) SELECT id, FALSE, name FROM t2 WHERE is_active = 1",
+        "values": []
+      },
+      "group": "shim_select",
+      "id": "shim_select_98",
+      "target": "shim.adapt_literals"
+    },
+    {
+      "args": {
+        "sql": "INSERT INTO t (id, is_active) SELECT id, id FROM t2",
+        "values": []
+      },
+      "expected": {
+        "sql": "INSERT INTO t (id, is_active) SELECT id, id FROM t2",
+        "values": []
+      },
+      "group": "shim_select",
+      "id": "shim_select_99",
+      "target": "shim.adapt_literals"
+    },
+    {
+      "args": {
+        "col_map": {
+          "id": {
+            "type": "INTEGER"
+          },
+          "is_active": {
+            "type": "BOOLEAN"
+          },
+          "name": {
+            "type": "TEXT"
+          },
+          "payload": {
+            "type": "JSON"
+          }
+        },
+        "sql": "CREATE INDEX IF NOT EXISTS idx_t_active ON t (is_active) WHERE is_active = 1"
+      },
+      "expected": {
+        "calls": [
+          [
+            "CREATE INDEX IF NOT EXISTS idx_t_active ON t (is_active) WHERE is_active = TRUE",
+            null
+          ]
+        ]
+      },
+      "group": "shim_index",
+      "id": "shim_index_100",
+      "target": "shim.execute"
+    }
+  ],
+  "generated_from": "M2-A pre-refactor baseline"
+}

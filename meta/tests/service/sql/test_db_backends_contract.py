@@ -231,10 +231,10 @@ def test_dialect_diffs_bounded_and_each_has_real_dual_backend_test():
         resolved = db.resolve_dialect_diff_impl(entry["impl"])
         assert resolved.key == entry["impl"]
         assert resolved.backend in db.BACKEND_PROFILES
-        assert resolved.kind in ("strategy", "boundary")
-        if resolved.kind == "strategy":
+        assert resolved.kind in ("strategy", "compat", "boundary")
+        if resolved.kind in ("strategy", "compat"):
             assert callable(resolved.handler), (
-                "DIALECT_DIFFS[%s] impl 未解析到可调用策略方法: %s"
+                "DIALECT_DIFFS[%s] impl 未解析到可调用实现: %s"
                 % (entry["id"], entry["impl"])
             )
         assert entry["tests"], "DIALECT_DIFFS[%s] 未映射测试" % entry["id"]

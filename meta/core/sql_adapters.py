@@ -39,6 +39,7 @@ from meta.core.backend_contracts import (
     get_profile,
     resolve_provider,
 )
+from meta.core.pg_dialect_compat import params as _compat_params
 from meta.core.models import FieldType
 from meta.core.table_name_validator import validate_table_name
 
@@ -2292,114 +2293,26 @@ class PostgreSQLAdapter(SQLDataSource):
     @classmethod
     def _coerce_pg_value(cls, value, dtype: str):
         """按 PG 列类型归一 SQLite 夹具惯用值（bool/int 互换、空日期串→NULL）。"""
-        if dtype in cls._PG_BOOL_TYPES:
-            if type(value) is int and value in (0, 1):
-                return bool(value)
-            return value
-        if dtype in cls._PG_INT_TYPES:
-            if isinstance(value, bool):
-                return int(value)
-            return value
-        if dtype in cls._PG_DATE_TYPES and value == '':
-            return None
-        if dtype.startswith(cls._PG_TEXT_TYPES) \
-                and isinstance(value, int) and not isinstance(value, bool):
-            return str(value)
-        return value
+        return _compat_params.coerce_value(value, dtype, 'production')
 
     @staticmethod
     def _stringify_int_params(values):
-        """整型绑定参数转字符串字面量。
-
-        PG 中未知类型字面量按目标列类型自适应：既可比较整数列，也可比较
-        多态字符串列（避免 varchar = integer 报错）；SQLite 侧不受影响。
-        """
-        return tuple(str(v) if type(v) is int else v for v in values)
+        """整型绑定参数转字符串字面量（PG 未知类型字面量按目标列自适应）。"""
+        return _compat_params.stringify_int_params(values)
 
     def _coerce_pg_params(self, sql: str, params):
-        """PG 下按目标列类型归一绑定参数（SQLite 0/1 → bool 等）。"""
+        """PG 下按目标列类型归一绑定参数（共享方言库 params.coerce_params 委托）。"""
         if not params:
             return params
-        out = list(params)
-
-        def _conv(index, column, types):
-            if index >= len(out):
-                return
-            dtype = types.get(column.lower())
-            if not dtype:
-                return
-            out[index] = self._coerce_pg_value(out[index], dtype)
-
-        strategy = _pg_strategy()
-        match = strategy.pgad_insert_values_re.match(sql or '')
-        if match:
-            table = match.group(1)
-            columns = [c.strip().strip('"') for c in match.group(2).split(',')]
-            types = self._pg_table_types(table)
-            values_text = (match.group(3) or '').strip()
-            if columns and values_text.startswith('('):
-                # 按 VALUES 表达式位置映射列（允许字面量占位，避免参数错位）
-                depth = 0
-                end = -1
-                for i, ch in enumerate(values_text):
-                    if ch == '(':
-                        depth += 1
-                    elif ch == ')':
-                        depth -= 1
-                        if depth == 0:
-                            end = i
-                            break
-                inner = values_text[1:end] if end > 0 else ''
-                tail = values_text[end + 1:] if end > 0 else ''
-                if end > 0 and '(' not in tail:
-                    exprs, buf, d = [], [], 0
-                    for ch in inner:
-                        if ch == '(':
-                            d += 1
-                        elif ch == ')':
-                            d -= 1
-                        if ch == ',' and d == 0:
-                            exprs.append(''.join(buf).strip())
-                            buf = []
-                        else:
-                            buf.append(ch)
-                    exprs.append(''.join(buf).strip())
-                    pidx = 0
-                    for si, expr in enumerate(exprs):
-                        for _ in range(expr.count('?')):
-                            if si < len(columns):
-                                _conv(pidx, columns[si], types)
-                            pidx += 1
-                    return self._stringify_int_params(out)
-            for pos in range(values_text.count('?')):
-                if columns:
-                    _conv(pos, columns[pos % len(columns)], types)
-            return self._stringify_int_params(out)
-        match = strategy.pgad_update_set_re.match(sql or '')
-        if match:
-            table = match.group(1)
-            types = self._pg_table_types(table)
-            pidx = 0
-            for segment in strategy.update_set_split_re.split(match.group(2)):
-                assign = strategy.update_assign_re.match(segment)
-                if assign:
-                    _conv(pidx, assign.group(1), types)
-                    pidx += 1
-                else:
-                    pidx += segment.count('?')
-            return self._stringify_int_params(out)
-        bool_names = self._pg_bool_columns_for_sql(sql)
-        if bool_names and '?' in (sql or ''):
-            pidx = 0
-            for hit in strategy.placeholder_re.finditer(sql):
-                prefix = sql[:hit.start()]
-                cm = strategy.param_col_compare_re.search(prefix)
-                if cm and pidx < len(out):
-                    out[pidx] = self._coerce_pg_value(out[pidx], 'BOOLEAN') \
-                        if cm.group(1).lower() in bool_names else out[pidx]
-                pidx += 1
-            return self._stringify_int_params(out)
-        return self._stringify_int_params(out)
+        bool_names = None
+        if '?' in (sql or ''):
+            bool_names = self._pg_bool_columns_for_sql(sql)
+        return _compat_params.coerce_params(
+            sql, params,
+            column_types=self._pg_table_types,
+            style='production',
+            bool_names=bool_names,
+        )
 
     def _rewrite_pg_bool_compare(self, sql: str) -> str:
         """把布尔列 ``= 0/1`` 字面量比较改写为 ``= FALSE/TRUE``（SQLite 写法兼容）。"""
