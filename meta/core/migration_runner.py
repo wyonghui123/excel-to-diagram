@@ -1316,7 +1316,7 @@ class MigrationRunner:
             (ran: bool, ok: bool, msg: str)
         """
         module = self._load_migration_module(migration_name)
-        if self.is_postgres():
+        if self.is_postgres:
             if module is None:
                 return False, True, "verify() not implemented (skip)"
             verify_pg = getattr(module, 'verify_pg', None)

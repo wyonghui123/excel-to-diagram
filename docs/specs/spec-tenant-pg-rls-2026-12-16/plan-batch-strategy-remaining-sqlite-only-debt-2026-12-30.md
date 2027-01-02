@@ -1231,3 +1231,29 @@
   - 整文件整批回收用模块级 `pytestmark = pytest.mark.skipif(...)` 比 autouse fixture 更稳妥：PG 在收集期跳过后不会执行任何 fixture setup，避免 `sqlite3.connect`/`SQLITE_DB_DIR` 等前置污染
   - 原本已有 `pytestmark = pytest.mark.unit`（或 marker 列表）的文件需合并为列表，不能直接覆盖；无 `pytest` 导入的纯函数测试文件需补 `import pytest`
   - 合并运行多个 app 相关测试时需注意 `create_app()` 对全局 app registry 的残留影响；`reset_app_routing_index()` 只清 `_bo_to_app`，不清 registry 里的应用 BO，后续 `_register_app_schemas` 会把遗留 BO 视为平台对象
+
+
+## 54. 批 228 验收证据（2027-01-02，10 文件 / 10 条整文件登记 / 337 例）
+
+- 登记口径：`pg_debt.py stats` → `SQLITE_ONLY_TESTS total: 26 / files: 25 / whole_file_entries: 21`（较批 227 的 36 / 35 / 31，回收 10 条整文件登记、10 文件、337 例）
+- 覆盖文件（均为整文件登记回收；统一补模块级 `pytestmark = pytest.mark.skipif(_b227_tds.current_backend() != 'sqlite', ...)`，PG 收集期直接 skip；原 `pytestmark = pytest.mark.unit` 合并为 marker 列表；`test_omni_after_sale_p0.py` 原本无 pytestmark 则新增模块级 skipif）：
+  - `meta/tests/service/migration/test_migration_v23x_all.py`（v231~v242 迁移合并测试）
+  - `meta/tests/service/migration/test_migration_v243_v248_all.py`（v243~v248 迁移合并测试）
+  - `meta/tests/service/migration/test_migration_v300s_all.py`（v296~v344 迁移合并测试）
+  - `meta/tests/service/migration/test_migrations_contracts.py`（迁移脚本契约测试）
+  - `meta/tests/services/test_transport_fulfillment_alignment.py`（运输履约对齐，内存 SQLite 视图/触发器）
+  - `meta/tests/omni/test_omni_after_sale_p0.py`（售后 P0，自建 SQLite 扩展表）
+  - `meta/tests/service/sales/test_sales_order_header_snapshot.py`（销售订单抬头快照）
+  - `meta/tests/service/project/test_project_p1.py`（项目对象 P1）
+  - `meta/tests/service/task/test_task_sla_hold_all.py`（任务 SLA / 挂起）
+  - `meta/tests/unit/test_engineering_change.py`（工程变更单 ECM）
+  - 缺 `ALLOW_SQLITE_SYNTAX` 的文件均补头说明；已有 `ALLOW_RAW_SQL` 文件保持原头
+- 生产 bug 修复（由本批 SQLite 回收暴露）：
+  - `meta/core/migration_runner.py:1319` `verify_migration()` 中 `if self.is_postgres():` 将 `@property is_postgres` 当函数调用，触发 `TypeError: 'bool' object is not callable`；修正为 `if self.is_postgres:`，使 `TestVerifyResultNormalization` 3 例在 SQLite 通过，同时修复 PG 分支的 verify 入口
+- 双后端验证（10 文件合并单进程）：
+  - SQLite：**337 passed**（84.65s）
+  - PG：**337 skipped**（4.15s；模块级 skipif 生效，无 fixture setup）
+- lint：`--changed HEAD --fail-on medium --sqlite-patterns` → `high=0 medium=0 low=20`
+- 本批新踩坑：
+  - `SQLITE_ONLY_TESTS` 登记掩盖的不只是测试夹具问题，也可能掩盖生产分支 bug（本批 `is_postgres` property 被误调用即由回收暴露）；回收前后应按文件跑 SQLite 基线，不只验 PG skip
+  - 已有 `ALLOW_RAW_SQL` / `ALLOW_SQLITE_SYNTAX` 头的文件需只补缺失项，避免重复声明扩写文件头

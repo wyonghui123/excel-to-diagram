@@ -1,5 +1,6 @@
 # ALLOW_RAW_SQL: P0 售后测试自建最小扩展表（参数 / 枚举 / case_evidence / 附件）并直读落库结果
 # -*- coding: utf-8 -*-
+# ALLOW_SQLITE_SYNTAX: 批228 双后端化：售后 P0 测试自建 SQLite 扩展表，PG 下模块级 skip
 """交易域售后 P0（T1–T4）：可退性 / 预估退款 / 镜像链接与门禁 / 通用举证 / 时限任务与协商。"""
 from __future__ import annotations
 
@@ -7,6 +8,11 @@ import sqlite3
 from types import SimpleNamespace
 
 import pytest
+from meta.tests import test_db_support as _b227_tds
+
+pytestmark = pytest.mark.skipif(
+    _b227_tds.current_backend() != 'sqlite',
+    reason='批228: 售后 P0 测试自建 SQLite 扩展表，PG 下模块级 skip')
 
 from meta.migrations import v668__after_sale_p0_params as v606
 from meta.migrations import v669__case_evidence as v607

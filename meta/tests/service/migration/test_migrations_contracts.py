@@ -1,4 +1,6 @@
 # -*- coding: utf-8 -*-
+# ALLOW_SQLITE_SYNTAX: 批228 双后端化：迁移脚本契约测试直连 SQLite 临时库，PG 下模块级 skip
+# ALLOW_RAW_SQL: 批228 双后端化：既有 SQLite 专项测试保留裸 SQL/PRAGMA 断言
 """迁移脚本契约测试（MigrationRunner 返回值 / v189 employees / v125 客户销售组织 / 规则段退役）。
 
 [TEST-EFF P2-1] 由四个同域（tmp SQLite 上重放 migration）的 <=5 用例小文件合并而来：
@@ -16,8 +18,14 @@ from pathlib import Path
 from unittest.mock import MagicMock
 
 import pytest
+from meta.tests import test_db_support as _b227_tds
 
-pytestmark = pytest.mark.unit
+pytestmark = [
+    pytest.mark.unit,
+    pytest.mark.skipif(
+        _b227_tds.current_backend() != 'sqlite',
+        reason='批228: 迁移脚本契约测试直连 SQLite 临时库，PG 下模块级 skip'),
+]
 
 PROJECT_ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))))
 sys.path.insert(0, PROJECT_ROOT)

@@ -1,5 +1,6 @@
 # ALLOW_RAW_SQL: 本文件含裸 SQL 构造迁移前后的类型 / 发票 / 发票行数据，守卫豁免
 # -*- coding: utf-8 -*-
+# ALLOW_SQLITE_SYNTAX: 批228 双后端化：v243~v248 迁移合并测试直连 SQLite 临时库，PG 下模块级 skip
 """迁移 v243~v248 合并测试。
 
 覆盖:
@@ -11,8 +12,14 @@
 import sqlite3
 
 import pytest
+from meta.tests import test_db_support as _b227_tds
 
-pytestmark = pytest.mark.unit
+pytestmark = [
+    pytest.mark.unit,
+    pytest.mark.skipif(
+        _b227_tds.current_backend() != 'sqlite',
+        reason='批228: v243~v248 迁移合并测试直连 SQLite 临时库，PG 下模块级 skip'),
+]
 
 from meta.migrations import v243__customer_invoice_document_role as v243
 from meta.migrations import v244__customer_invoice_pricing_trace as v244

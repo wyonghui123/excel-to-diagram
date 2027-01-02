@@ -1,4 +1,6 @@
 # -*- coding: utf-8 -*-
+# ALLOW_SQLITE_SYNTAX: 批228 双后端化：项目对象 P1 测试直连 SQLite 临时库，PG 下模块级 skip
+# ALLOW_RAW_SQL: 批228 双后端化：既有 SQLite 专项测试保留裸 SQL/PRAGMA 断言
 """项目对象 P1（AC-01 / AC-02 / AC-03）
 
 依据:
@@ -27,6 +29,7 @@ import sqlite3
 import sys
 
 import pytest
+from meta.tests import test_db_support as _b227_tds
 import yaml
 
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))))
@@ -76,7 +79,12 @@ PROJECT_INDEX_NAMES = tuple(
     name for name, table, _sql in INDEXES if table == PROJECT_TABLE
 )
 
-pytestmark = pytest.mark.unit
+pytestmark = [
+    pytest.mark.unit,
+    pytest.mark.skipif(
+        _b227_tds.current_backend() != 'sqlite',
+        reason='批228: 项目对象 P1 测试直连 SQLite 临时库，PG 下模块级 skip'),
+]
 
 
 def _load_raw(bo_id):

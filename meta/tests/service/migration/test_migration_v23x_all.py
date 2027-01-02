@@ -1,5 +1,6 @@
 # ALLOW_RAW_SQL: 本文件含裸 SQL 构造迁移前后数据与 CHECK 约束校验，守卫豁免
 # -*- coding: utf-8 -*-
+# ALLOW_SQLITE_SYNTAX: 批228 双后端化：v231~v242 迁移合并测试直连 SQLite 临时库，PG 下模块级 skip
 """迁移 v231~v242 合并测试。
 
 覆盖:
@@ -20,8 +21,14 @@ import sqlite3
 os.environ.setdefault('ALLOW_RAW_SQL', '1')
 
 import pytest
+from meta.tests import test_db_support as _b227_tds
 
-pytestmark = pytest.mark.unit
+pytestmark = [
+    pytest.mark.unit,
+    pytest.mark.skipif(
+        _b227_tds.current_backend() != 'sqlite',
+        reason='批228: v231~v242 迁移合并测试直连 SQLite 临时库，PG 下模块级 skip'),
+]
 
 from meta.migrations import v236__customer_invoice as v236
 from meta.migrations import v237__customer_invoice_document_category as v237

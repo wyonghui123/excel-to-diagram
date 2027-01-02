@@ -26,6 +26,7 @@ import sys
 from contextlib import contextmanager
 
 import pytest
+from meta.tests import test_db_support as _b227_tds
 
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(
     os.path.dirname(os.path.abspath(__file__)))))
@@ -41,7 +42,12 @@ from meta.services.internal_iso_match_service import InternalIsoMatchService  # 
 from meta.services.shipment_service import ShipmentError, ShipmentService  # noqa: E402
 from meta.services.transport_fulfillment_summary import summarize_by_delivery  # noqa: E402
 
-pytestmark = pytest.mark.unit
+pytestmark = [
+    pytest.mark.unit,
+    pytest.mark.skipif(
+        _b227_tds.current_backend() != 'sqlite',
+        reason='批228: 运输履约对齐测试依赖内存 SQLite 视图/触发器，PG 下模块级 skip'),
+]
 
 SCHEMA_DIR = os.path.join(ROOT, 'meta', 'schemas')
 

@@ -1,5 +1,6 @@
 # ALLOW_RAW_SQL: 本文件用裸 SQL 构造迁移前的最小存量库并断言种子结果
 # -*- coding: utf-8 -*-
+# ALLOW_SQLITE_SYNTAX: 批228 双后端化：v296~v344 迁移合并测试直连 SQLite 临时库，PG 下模块级 skip
 """迁移 v296~v299 / v328 / v329 / v344 合并测试。
 
 覆盖:
@@ -18,8 +19,14 @@ import sqlite3
 os.environ.setdefault('ALLOW_RAW_SQL', '1')
 
 import pytest
+from meta.tests import test_db_support as _b227_tds
 
-pytestmark = pytest.mark.unit
+pytestmark = [
+    pytest.mark.unit,
+    pytest.mark.skipif(
+        _b227_tds.current_backend() != 'sqlite',
+        reason='批228: v296~v344 迁移合并测试直连 SQLite 临时库，PG 下模块级 skip'),
+]
 
 from meta.migrations import v296__sales_quotation as v296
 from meta.migrations import v297__sales_quotation_conversion as v297

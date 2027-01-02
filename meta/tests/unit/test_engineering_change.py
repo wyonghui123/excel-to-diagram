@@ -1,4 +1,6 @@
 # -*- coding: utf-8 -*-
+# ALLOW_SQLITE_SYNTAX: 批228 双后端化：工程变更单测试依赖临时 SQLite + v200 迁移，PG 下模块级 skip
+# ALLOW_RAW_SQL: 批228 双后端化：既有 SQLite 专项测试保留裸 SQL/PRAGMA 断言
 """G4 工程 BOM 消费方：工程变更单（ECM）验收测试
 
 覆盖 AC-G4-1 ~ AC-G4-11:
@@ -28,6 +30,7 @@ from datetime import date, timedelta
 os.environ.setdefault('ALLOW_RAW_SQL', '1')
 
 import pytest
+from meta.tests import test_db_support as _b227_tds
 import yaml
 
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))))
@@ -56,7 +59,12 @@ from meta.services.item_structure_explode_service import (  # noqa: E402
     ItemStructureExplodeService,
 )
 
-pytestmark = pytest.mark.unit
+pytestmark = [
+    pytest.mark.unit,
+    pytest.mark.skipif(
+        _b227_tds.current_backend() != 'sqlite',
+        reason='批228: 工程变更单测试依赖临时 SQLite + v200 迁移，PG 下模块级 skip'),
+]
 
 EFF = (date.today() + timedelta(days=5)).isoformat()
 EFF_PREV = (date.today() + timedelta(days=4)).isoformat()

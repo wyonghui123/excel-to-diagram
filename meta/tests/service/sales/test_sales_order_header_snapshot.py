@@ -1,4 +1,6 @@
 # -*- coding: utf-8 -*-
+# ALLOW_SQLITE_SYNTAX: 批228 双后端化：销售订单抬头快照测试真实 SQLite 建表，PG 下模块级 skip
+# ALLOW_RAW_SQL: 批228 双后端化：既有 SQLite 专项测试保留裸 SQL/PRAGMA 断言
 """销售订单抬头快照字段：联系人（W1-C）+ 区域（M3）
 
 合并自 test_sales_order_contact.py 与 test_sales_order_territory.py：
@@ -20,6 +22,7 @@ import sys
 from pathlib import Path
 
 import pytest
+from meta.tests import test_db_support as _b227_tds
 import yaml
 
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))))
@@ -49,7 +52,12 @@ from meta.tests.factories._pricing_p2_helpers import create_tables, seed_row  # 
 SCHEMA_DIR = os.path.join(ROOT, "meta", "schemas")
 TODAY = '2026-06-30'
 
-pytestmark = pytest.mark.unit
+pytestmark = [
+    pytest.mark.unit,
+    pytest.mark.skipif(
+        _b227_tds.current_backend() != 'sqlite',
+        reason='批228: 销售订单抬头快照测试真实 SQLite 建表，PG 下模块级 skip'),
+]
 
 CONTACT_FIELDS = ("contact_party_id", "contact_name_text", "contact_phone_text")
 SNAPSHOT_FIELDS = ("contact_name_text", "contact_phone_text")

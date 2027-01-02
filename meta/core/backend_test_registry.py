@@ -2008,12 +2008,6 @@ SQLITE_ONLY_TESTS: Tuple[Dict[str, str], ...] = (
         'removal_phase': 'P2/M3：按 make_ds/当前后端适配器重写查询路径与缓存探针后移除',
         'owner': 'test-infra',
     },
-    {
-        'test': 'meta/tests/services/test_transport_fulfillment_alignment.py',
-        'reason': '整文件在内存 sqlite3 自建 v508 视图/写穿透触发器并用 PRAGMA 校验索引（SQLite 触发器方言）',
-        'removal_phase': 'P2/M3：v508 视图/触发器 PG 等价实现或改由迁移装载后移除',
-        'owner': 'test-infra',
-    },
     # P2 第六十一批 sqlite-only 登记（11）
     # P2 第六十三批 sqlite-only 用例级登记（37）
     # P2 第六十四批 sqlite-only 用例级登记（131）
@@ -2082,23 +2076,11 @@ SQLITE_ONLY_TESTS: Tuple[Dict[str, str], ...] = (
         'owner': 'test-infra',
     },
     # P2 第九十六批：SQLite 文件/直连夹具专有（PG 下由 conftest 显式 skip）
-    {
-        'test': 'meta/tests/unit/test_engineering_change.py',
-        'reason': '整文件以 sqlite3 直连临时 .db 构造工程变更/迁移演练库并校验 DDL（SQLite 文件专有）',
-        'removal_phase': 'P2/M3：夹具改走 db fixture / 当前后端适配器后移除',
-        'owner': 'test-infra',
-    },
     # P2 第九十七批：SQLite 文件/直连夹具专有（PG 下由 conftest 显式 skip）
     {
         'test': 'meta/tests/integration/test_schema_migration_drift.py',
         'reason': "用例对 platform_migrated_seed 做 SQLite 快照并以 get_data_source('sqlite') 直连临时库比对迁移漂移（SQLite 专有写法）",
         'removal_phase': 'P2/M3：改为后端无关 compare_schema 后移除',
-        'owner': 'test-infra',
-    },
-    {
-        'test': 'meta/tests/service/task/test_task_sla_hold_all.py',
-        'reason': 'module fixture 经 copy_sqlite_template 构建 SQLite 模板并多处 get_data_source(sqlite) 直连临时库',
-        'removal_phase': 'P2/M3：适配后移除',
         'owner': 'test-infra',
     },
     {
@@ -2123,36 +2105,6 @@ SQLITE_ONLY_TESTS: Tuple[Dict[str, str], ...] = (
         'test': 'meta/tests/api/test_self_service_api.py',
         'reason': 'module 模板库 sqlite3 直连建表种数据 + 每用例 copyfile + SQLiteAdapter/PRAGMA 直连',
         'removal_phase': 'P2/M3：模板改走 make_ds/后端无关 DDL 后移除',
-        'owner': 'test-infra',
-    },
-    {
-        'test': 'meta/tests/service/sales/test_sales_order_header_snapshot.py',
-        'reason': '整文件以 sqlite3.connect + copy_sqlite_file 模板库验证销售订单头快照/区域/联系人逻辑（SQLite 文件模板夹具）',
-        'removal_phase': 'P2/M3：模板库/provider 后端无关化后移除',
-        'owner': 'test-infra',
-    },
-    {
-        'test': 'meta/tests/service/migration/test_migration_v23x_all.py',
-        'reason': '整文件以 sqlite3.connect 直连临时库验证 v23x 系列迁移（SQLite 专有 DDL/PRAGMA 语义）',
-        'removal_phase': 'P2/M3：迁移用例改走 make_ds/current_backend 后移除',
-        'owner': 'test-infra',
-    },
-    {
-        'test': 'meta/tests/service/migration/test_migration_v243_v248_all.py',
-        'reason': '整文件以 sqlite3.connect 直连临时库验证 v243-v248 系列迁移（SQLite 专有 DDL/PRAGMA 语义）',
-        'removal_phase': 'P2/M3：迁移用例改走 make_ds/current_backend 后移除',
-        'owner': 'test-infra',
-    },
-    {
-        'test': 'meta/tests/service/migration/test_migration_v300s_all.py',
-        'reason': '整文件以 sqlite3.connect 直连临时库验证 v300s 系列迁移（SQLite 专有 DDL/PRAGMA 语义）',
-        'removal_phase': 'P2/M3：迁移用例改走 make_ds/current_backend 后移除',
-        'owner': 'test-infra',
-    },
-    {
-        'test': 'meta/tests/service/project/test_project_p1.py',
-        'reason': '整文件以 sqlite3.connect + copy_sqlite_file 模板库验证项目 P1 总览/菜单/类型种子迁移（SQLite 文件模板夹具）',
-        'removal_phase': 'P2/M3：模板库/provider 后端无关化后移除',
         'owner': 'test-infra',
     },
     {
@@ -2249,21 +2201,9 @@ SQLITE_ONLY_TESTS: Tuple[Dict[str, str], ...] = (
 
 
     # ---- P2 第一百一十六批（2026-12-27，待办池复判）：SQLite 基线修复后转绿，整文件 SQLite 专有夹具（3 条）----
-    {
-        'test': 'meta/tests/omni/test_omni_after_sale_p0.py',
-        'reason': '夹具依赖 v669 SQLite 触发器（RAISE(ABORT)）验证 append-only 约束，PG 无等价迁移实现；整文件保留 SQLite-only',
-        'removal_phase': 'v669 触发器 PG 等价迁移落地后移除',
-        'owner': 'test-infra',
-    },
     # ---- P2 第一百一十七批（2026-12-28，待办池复判）：种子/类型域玩具表补新列后转绿，整文件 SQLite 专有夹具（4 条）----
     # ---- P2 第一百一十八批（2026-12-28，待办池复判）：collab 桩补钩子 + 迁移契约合并文件，整文件 SQLite 专有夹具（2 条）----
     
-    {
-        'test': 'meta/tests/service/migration/test_migrations_contracts.py',
-        'reason': '整文件以 sqlite3.connect 临时库重放 migration 并断言 sqlite_master/索引约束（SQLite 专有夹具；PG 终验按 SQLITE_ONLY 整文件 skipped）',
-        'removal_phase': 'P2/M3：改走 db fixture / make_ds 后移除',
-        'owner': 'test-infra',
-    },
     # ---- P2 第一百一十九批（2026-12-28，待办池复判）：整文件 SQLite 专有夹具（8 条）----
     
 

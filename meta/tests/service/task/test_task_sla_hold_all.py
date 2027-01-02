@@ -1,4 +1,6 @@
 # -*- coding: utf-8 -*-
+# ALLOW_SQLITE_SYNTAX: 批228 双后端化：任务 SLA/挂起测试自建 SQLite 平台表，PG 下模块级 skip
+# ALLOW_RAW_SQL: 批228 双后端化：既有 SQLite 专项测试保留裸 SQL/PRAGMA 断言
 """任务 SLA 与挂起：hold/release 事件化 + SLA 独立第二轴 + 超时改派（F1/F2/M4-4）。
 
 合并自 test_task_hold / test_task_sla / test_task_sla_reassign。
@@ -18,8 +20,14 @@ import uuid  # noqa: E402
 from datetime import datetime, timedelta  # noqa: E402
 
 import pytest  # noqa: E402
+from meta.tests import test_db_support as _b227_tds
 
-pytestmark = pytest.mark.unit
+pytestmark = [
+    pytest.mark.unit,
+    pytest.mark.skipif(
+        _b227_tds.current_backend() != 'sqlite',
+        reason='批228: 任务 SLA/挂起测试自建 SQLite 平台表，PG 下模块级 skip'),
+]
 
 from meta.core.task_event_schema import (  # noqa: E402
     TASK_EVENT_TABLE,
