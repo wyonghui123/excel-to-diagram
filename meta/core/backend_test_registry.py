@@ -880,6 +880,7 @@ TEST_READY_FILES: Mapping[str, Tuple[str, ...]] = MappingProxyType({
         'meta/tests/service/sql/test_lint_sqlite_allow_header.py',
         'meta/tests/service/sql/test_pg_adapter_dialect.py',
         'meta/tests/service/sql/test_pg_debt_check.py',
+        'meta/tests/service/sql/test_pg_dialect_compat_matrix.py',
         'meta/tests/service/sql/test_sql_adapters_filters.py',
         'meta/tests/service/sql/test_sql_config.py',
         'meta/tests/service/sql/test_test_db_support.py',

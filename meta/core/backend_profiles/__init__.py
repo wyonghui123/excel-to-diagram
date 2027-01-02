@@ -56,6 +56,11 @@ BACKEND_SPECIFIC_MODULE_ALLOWLIST: Tuple[Dict[str, str], ...] = (
         'reason': 'PG 备份/恢复/健康检查/恢复演练运维分派',
     },
     {
+        'module': 'scripts.pg_debt',
+        'backend': _contracts.BACKEND_PG,
+        'reason': 'PG 测试债务盘点/门禁 CLI（pg_debt check/metrics）',
+    },
+    {
         'module': 'meta.core.backend_profiles.pg',
         'backend': _contracts.BACKEND_PG,
         'reason': 'PG profile 与 PG env/角色 DSN/槽位常量声明处（Phase 1.6 WP2.2）',

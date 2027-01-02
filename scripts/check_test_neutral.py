@@ -281,10 +281,14 @@ def check_one(path_rel, args):
             return record, rc
 
     if run_pg:
-        if not (os.environ.get("PG_TEST_DSN") or os.environ.get("TEST_PG_DSN")):
+        from meta.core.backend_contracts import BACKEND_PG, get_profile
+        env_constants = get_profile(BACKEND_PG).env_constants
+        dsn_env_names = (
+            env_constants['test_dsn'], env_constants['test_dsn_alias'])
+        if not any(os.environ.get(name) for name in dsn_env_names):
             print("PG 未验证，不得宣称双后端通过")
             record["verdict"] = "env"
-            reasons.append("pg: 缺 PG_TEST_DSN（PG 未验证）")
+            reasons.append("pg: 缺 %s（PG 未验证）" % env_constants['test_dsn'])
             return record, 2
         rc = _run("pg")
         if rc is not None:
