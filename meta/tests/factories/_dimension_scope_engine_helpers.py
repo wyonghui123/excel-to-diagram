@@ -11,7 +11,10 @@ import tempfile
 from typing import Iterator
 
 
-def _new_helper_conn():
+def _new_helper_conn(raw_sqlite=False):
+    if raw_sqlite:
+        db_path = os.path.join(tempfile.mkdtemp(prefix='p2_'), 'mem.db')
+        return sqlite3.connect(db_path), db_path
     from meta.tests import test_db_support as _tds
     conn = _tds.new_compat_conn()
     db_path = getattr(getattr(conn, '_adapter', None), '_db_path', None)
@@ -44,13 +47,13 @@ class _MockDS:
         self._conn.commit()
 
 
-def make_dim_scope_engine_ds() -> Iterator[object]:
+def make_dim_scope_engine_ds(raw_sqlite=False) -> Iterator[object]:
     """创建临时 SQLite DB + DS wrapper, 含 permission_set_dimension_scopes + menus.
 
-    Yields:
-        DS-like wrapper (cursor 自动 commit).
+    raw_sqlite=True 时使用裸 sqlite3 连接，避免连接池 WAL 连接导致
+    safe_connect_for_read 切 journal_mode=DELETE 时 database is locked。
     """
-    conn, db_path = _new_helper_conn()
+    conn, db_path = _new_helper_conn(raw_sqlite=raw_sqlite)
     # 不切 WAL：适配器自带独立连接，切回 DELETE 会因另一连接持锁报 database is locked
     conn.executescript("""
         CREATE TABLE IF NOT EXISTS permission_set_dimension_scopes (

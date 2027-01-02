@@ -1,4 +1,6 @@
 # -*- coding: utf-8 -*-
+# ALLOW_SQLITE_SYNTAX: 批226 双后端化：临时 SQLite 自播种 resolver 用例，PG 下整类 skip
+# ALLOW_TESTCASE: 批226 双后端化：保留既有 unittest.TestCase + setUpClass 自播种结构
 """[Test v1.0.1] RuntimeDimensionResolver 向上展开
 
 [FIX 2026-11-07] 原用例直连真实 meta/architecture.db 的 permission_set 1803 (TEST60),
@@ -14,6 +16,8 @@ import unittest
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))))))
 
 import pytest
+
+from meta.tests import test_db_support as _tds
 
 
 @pytest.fixture(autouse=True)
@@ -32,17 +36,16 @@ PS_ID = 1803
 USER_ID = 1223
 
 
+@unittest.skipIf(_tds.current_backend() != 'sqlite',
+                 '批226: 自播种临时 SQLite resolver 用例，仅 SQLite 后端可跑')
 class TestRuntimeResolverUpward(unittest.TestCase):
     """[FIX v1.0.1] 验证 RuntimeDimensionResolver 向上展开"""
 
     @classmethod
     def setUpClass(cls):
-        cls._ds_gen = make_dim_scope_engine_ds()
+        cls._ds_gen = make_dim_scope_engine_ds(raw_sqlite=True)
         cls._ds = next(cls._ds_gen)
         seed_v101_upward_expansion(cls._ds)
-        # helper 建库时开了 WAL; safe_connect_for_read 会做 DB 级
-        # PRAGMA journal_mode=DELETE, WAL 持有时会 'database is locked' → 先切回 DELETE
-        cls._ds.execute("PRAGMA journal_mode=DELETE")
         cls.resolver = RuntimeDimensionResolver(db_path=cls._ds.db_path)
 
     @classmethod

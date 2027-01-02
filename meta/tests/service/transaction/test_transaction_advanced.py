@@ -1,3 +1,4 @@
+# ALLOW_SQLITE_SYNTAX: 批226 双后端化：SQLiteAdapter 事务测试，PG 下三个 setup 显式 skip
 import pytest
 
 pytestmark = pytest.mark.integration
@@ -26,6 +27,9 @@ class TestOptimisticLock:
     
     @pytest.fixture(autouse=True)
     def setup(self, tmp_path):
+        from meta.tests import test_db_support as _tds
+        if _tds.current_backend() != 'sqlite':
+            pytest.skip(reason='批226: SQLiteAdapter 事务测试仅 SQLite 后端可跑')
         self.ds = SQLiteAdapter()
         # v3.13+ :memory: 不支持，改用临时文件
         db_path = tmp_path / "test_optimistic.db"
@@ -136,6 +140,9 @@ class TestAllOrNone:
     
     @pytest.fixture(autouse=True)
     def setup(self, tmp_path):
+        from meta.tests import test_db_support as _tds
+        if _tds.current_backend() != 'sqlite':
+            pytest.skip(reason='批226: SQLiteAdapter 事务测试仅 SQLite 后端可跑')
         self.ds = SQLiteAdapter()
         # v3.13+ :memory: 不支持，改用临时文件
         db_path = tmp_path / "test_all_or_none.db"
@@ -202,6 +209,9 @@ class TestWALCheckpoint:
     
     @pytest.fixture(autouse=True)
     def setup(self, tmp_path):
+        from meta.tests import test_db_support as _tds
+        if _tds.current_backend() != 'sqlite':
+            pytest.skip(reason='批226: SQLiteAdapter 事务测试仅 SQLite 后端可跑')
         self.ds = SQLiteAdapter()
         # v3.13+ :memory: 不支持，改用临时文件
         db_path = tmp_path / "test_wal.db"

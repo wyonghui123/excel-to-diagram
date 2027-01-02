@@ -1,4 +1,5 @@
 # -*- coding: utf-8 -*-
+# ALLOW_SQLITE_SYNTAX: 批226 双后端化：hook_db 直连 sqlite3，PG 下 fixture 显式 skip
 """
 Phase 2 P2.6 — Interceptor Feature Flag Hook 集成测试
 
@@ -28,6 +29,9 @@ os.environ['ALLOW_RAW_SQL'] = '1'
 @pytest.fixture
 def hook_db():
     """创建测试 DB"""
+    from meta.tests import test_db_support as _tds
+    if _tds.current_backend() != 'sqlite':
+        pytest.skip(reason='批226: hook_db 使用 sqlite3 直连，仅 SQLite 后端可跑')
     tmp_dir = tempfile.mkdtemp(prefix='hook_')
     db_path = os.path.join(tmp_dir, 'test.db')
 

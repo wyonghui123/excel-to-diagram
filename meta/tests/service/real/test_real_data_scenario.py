@@ -1,3 +1,4 @@
+# ALLOW_SQLITE_SYNTAX: 批226 双后端化：module client fixture 直连 sqlite 数据源，PG 下显式 skip
 # ALLOW_RAW_SQL: 本文件含裸 SQL 构造真实数据场景测试数据，守卫豁免（2026-11-09 恢复覆盖）
 import pytest
 
@@ -42,6 +43,9 @@ def _extract_list_data(resp_json):
 
 @pytest.fixture(scope='module')
 def client():
+    from meta.tests import test_db_support as _tds
+    if _tds.current_backend() != 'sqlite':
+        pytest.skip(reason='批226: 真实场景直连 sqlite 数据源，仅 SQLite 后端可跑')
     from meta.tests.conftest import get_shared_app
     _ds = get_data_source("sqlite", database=get_test_db_path())
     _app, _client = get_shared_app()

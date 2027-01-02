@@ -1179,3 +1179,27 @@
   - PG profile 的 `SQLiteAdapter` 禁止守卫会覆盖那些没登记但测试体内直接 `get_data_source('sqlite')` 的非登记用例；回收文件前除登记条目外需整文件跑 PG 确认无遗漏失败
   - 对在 fixture 的 setup 阶段就建立 sqlite3 连接的用例，函数体 `pytest.skip` 来不及（guard 已记录违规）；必须把 PG skip 下沉到 fixture 入口或模块模板 fixture
 
+
+
+## 52. 批 226 验收证据（2027-01-02，10 文件 / 70 条登记 / 79 例）
+
+- 登记口径：`pg_debt.py stats` → `SQLITE_ONLY_TESTS total: 46 / files: 45 / whole_file_entries: 41`（较批 225 的 116 / 55 / 43，回收 70 条、10 文件，其中整文件登记 2 条 + 用例级登记 68 条；覆盖 79 例）
+- 覆盖文件（移除对应登记并重生成 `pg.json`；PG 下均在 fixture/类/用例入口显式 skip，SQLite 保留原路径）：
+  - `meta/tests/service/edge/test_edge_offline_queue.py`（11 条）：`queue` fixture 直连 SQLite 文件，PG 在 fixture 入口 skip
+  - `meta/tests/service/interceptor/test_interceptor_phase2_hook.py`（8 条）：`hook_db` 以 `sqlite3.connect` 建临时库，PG 在 fixture 入口 skip
+  - `meta/tests/service/multi/test_multi_db_isolation.py`（11 条）：autouse `clean_cache` 入口 PG skip（多库隔离验证 SQLiteAdapter/WriteQueue）
+  - `meta/tests/service/real/test_real_data_scenario.py`（3 条）：module 级 `client` fixture 直连 SQLite 数据源，PG 在 fixture 入口 skip
+  - `meta/tests/service/transaction/test_transaction_advanced.py`（12 条）：3 个类的 autouse `setup` fixture 入口 PG skip（SQLiteAdapter 事务）
+  - `meta/tests/service/transaction/test_transaction_basic.py`（17 条）：`TestTransactionBasic.setup_method` 入口 PG skip；补 `ALLOW_BROAD_RAISES` 保留既有外键异常宽断言
+  - `meta/tests/service/v007/test_v007_41_l0_write_in_tx.py`（4 条）：4 个用例函数体前 PG skip（safe_connect 写事务直连 SQLite 文件）
+  - `meta/tests/unit/test_runtime_resolver_v101.py`（2 条）：`make_dim_scope_engine_ds(raw_sqlite=True)` 改用裸 sqlite3 临时库避开连接池 WAL 持锁（修复 `PRAGMA journal_mode=DELETE` 报 `database is locked`）；类级 `unittest.skipIf` 在 PG 整类 skip；补 `ALLOW_TESTCASE`
+  - `meta/tests/service/billing/test_billing_due_list.py`（整文件 1 条）：autouse `_tenant_ctx` fixture 入口 PG skip（CLI 只读工具直连 SQLite 文件）
+  - `meta/tests/tools/test_transaction_core_flow_drill.py`（整文件 1 条）：新增 autouse PG skip fixture（隔离演练固定使用临时 SQLite）
+- 双后端验证（10 文件合并单进程）：
+  - SQLite：**78 passed, 1 skipped**（67.50s；1 skip 为基线既有跳过）
+  - PG：**79 skipped**（236.72s；本批 10 文件均为 SQLite 专项契约，全部显式 PG skip 并带 reason）
+- lint：`--changed HEAD --fail-on medium --sqlite-patterns` → `high=0 medium=0 low=9`
+- 本批新踩坑：
+  - `new_compat_conn` 在 SQLite 下经连接池持有 WAL 连接，`safe_connect_for_read` 的 `PRAGMA journal_mode=DELETE` 会持续 `database is locked`；测试需要切回 DELETE 时应直接使用裸 `sqlite3.connect` 临时库（`make_dim_scope_engine_ds(raw_sqlite=True)`），不要在连接池适配器连接上执行切换
+  - `make_dim_scope_engine_ds` 的其他调用方保持默认参数不变，新增 `raw_sqlite` 仅对需要 `safe_connect_for_read` 的 resolver 用例启用，避免影响既有测试
+  - 改动文件若包含既有 `pytest.raises(Exception)` / unittest.TestCase，lint 会把它们计入本文件 medium；保留历史写法时需补 `ALLOW_BROAD_RAISES` / `ALLOW_TESTCASE` 头说明

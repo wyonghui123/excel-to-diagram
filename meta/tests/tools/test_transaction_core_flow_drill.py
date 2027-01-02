@@ -1,9 +1,12 @@
+# ALLOW_SQLITE_SYNTAX: 批226 双后端化：隔离演练固定使用临时 SQLite，PG 下 autouse fixture skip
 # ALLOW_RAW_SQL: 核心链路演练测试读取隔离临时 SQLite 夹具
 # -*- coding: utf-8 -*-
 """T-9 隔离核心链路演练与 health 证据测试。"""
 from __future__ import annotations
 
 import os
+
+import pytest
 
 os.environ.setdefault('ALLOW_RAW_SQL', '1')
 
@@ -24,6 +27,13 @@ def _load_drill_module():
 
 
 drill_mod = _load_drill_module()
+
+
+@pytest.fixture(autouse=True)
+def _pg_skip_sqlite_drill():
+    from meta.tests import test_db_support as _tds
+    if _tds.current_backend() != 'sqlite':
+        pytest.skip(reason='批226: 隔离演练固定使用临时 SQLite，仅 SQLite 后端可跑')
 
 
 def test_core_flow_drill_runs_isolated_and_health_passes():

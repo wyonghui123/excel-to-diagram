@@ -1,4 +1,6 @@
+# ALLOW_SQLITE_SYNTAX: 批226 双后端化：SQLiteAdapter 事务用例，PG 下 setup_method 显式 skip
 # ALLOW_RAW_SQL: 本文件含裸 SQL 构造事务测试数据/DDL，守卫豁免（2026-11-09 恢复覆盖）
+# ALLOW_BROAD_RAISES: 批226 双后端化：外键约束失败异常类型由 ds.transaction() 包装层决定，保留宽断言
 import pytest
 
 pytestmark = pytest.mark.integration
@@ -31,6 +33,9 @@ class TestTransactionBasic:
     
     @pytest.fixture(autouse=True)
     def setup_method(self, tmp_path):
+        from meta.tests import test_db_support as _tds
+        if _tds.current_backend() != 'sqlite':
+            pytest.skip(reason='批226: SQLiteAdapter 事务测试仅 SQLite 后端可跑')
         self.ds = SQLiteAdapter()
         # v3.13+ :memory: 不支持，改用临时文件
         db_path = tmp_path / "test.db"

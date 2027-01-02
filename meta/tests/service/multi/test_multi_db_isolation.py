@@ -1,4 +1,5 @@
 # -*- coding: utf-8 -*-
+# ALLOW_SQLITE_SYNTAX: 批226 双后端化：多库隔离依赖 SQLiteAdapter/WriteQueue，PG 下 autouse fixture skip
 """[多产品平台] 多库隔离验证（§6.5.1 F3）
 
 **验证目标**：确认"多库 = 多数据源 = 多连接池 = 多 WriteQueue = 多写线程"是
@@ -33,6 +34,9 @@ from meta.tests.factories._multi_db_helpers import (
 @pytest.fixture(autouse=True)
 def clean_cache():
     """每个测试前后清空数据源缓存（顺带释放 WAL 文件句柄）。"""
+    from meta.tests import test_db_support as _tds
+    if _tds.current_backend() != 'sqlite':
+        pytest.skip(reason='批226: 多库隔离验证 SQLiteAdapter/WriteQueue，仅 SQLite 后端可跑')
     _clear_data_source_cache_for_testing()
     yield
     _clear_data_source_cache_for_testing()

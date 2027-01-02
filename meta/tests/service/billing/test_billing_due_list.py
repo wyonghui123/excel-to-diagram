@@ -1,4 +1,5 @@
 # -*- coding: utf-8 -*-
+# ALLOW_SQLITE_SYNTAX: 批226 双后端化：billing_due_list CLI 只读 SQLite 文件，PG 下 autouse fixture skip
 """开票计划到期清单工具测试（S8 Wave B，只读）。
 
 依据: docs/specs/s8-customer-invoice-wave-b/spec.md §7.1 / §10.5
@@ -10,6 +11,9 @@ import pytest
 
 @pytest.fixture(autouse=True)
 def _tenant_ctx():
+    from meta.tests import test_db_support as _tds
+    if _tds.current_backend() != 'sqlite':
+        pytest.skip(reason='批226: billing_due_list 只读工具直连 SQLite 文件，仅 SQLite 后端可跑')
     from meta.core.tenant_context import tenant_scope
     with tenant_scope(1):
         yield

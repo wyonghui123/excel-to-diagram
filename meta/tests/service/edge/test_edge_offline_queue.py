@@ -1,4 +1,5 @@
 # -*- coding: utf-8 -*-
+# ALLOW_SQLITE_SYNTAX: 批226 双后端化：OfflineQueue 直连 SQLite 文件，PG 下 fixture 显式 skip
 """FR-012 边缘离线队列测试。
 
 依据: docs/specs/spec-platform-layering-execution-kernel-2026-12-01.md §FR-012
@@ -32,6 +33,9 @@ pytestmark = pytest.mark.unit
 @pytest.fixture()
 def queue(tmp_path):
     """队列库放在不存在的子目录，验证目录自动创建。"""
+    from meta.tests import test_db_support as _tds
+    if _tds.current_backend() != 'sqlite':
+        pytest.skip(reason='批226: OfflineQueue 直连 SQLite 文件，仅 SQLite 后端可跑')
     return OfflineQueue(str(tmp_path / 'edge' / 'offline_queue.db'))
 
 

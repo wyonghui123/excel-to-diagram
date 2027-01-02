@@ -1,4 +1,5 @@
 # -*- coding: utf-8 -*-
+# ALLOW_SQLITE_SYNTAX: 批226 双后端化：safe_connect 写事务测试直连 SQLite 文件，PG 下用例级 skip
 # ALLOW_RAW_SQL: 本文件含裸 SQL 构造迁移测试数据/DDL，守卫豁免（2026-11-09 恢复覆盖）
 """V007.41 L0 写事务回滚测试
 
@@ -28,6 +29,9 @@ class TestSafeConnectWriteInTx:
 
     def test_intent_grant_requires_outer_tx(self):
         """[V007.41] RoleIntentDAO.grant 在无外层事务时, safe_connect_for_write raise"""
+        from meta.tests import test_db_support as _tds
+        if _tds.current_backend() != 'sqlite':
+            pytest.skip(reason='批226: safe_connect 写事务直连 SQLite 文件，仅 SQLite 后端可跑')
         from meta.core.safe_connect import safe_connect_for_write
         from meta.core.intent_resolver import RoleIntentDAO
 
@@ -56,6 +60,9 @@ class TestSafeConnectWriteInTx:
 
     def test_intent_grant_atomic_with_force_no_tx_rollback(self):
         """[V007.41] 验证: 用 force_no_tx=True 写后, 显式 raise 不会回滚 (但业务可接受)"""
+        from meta.tests import test_db_support as _tds
+        if _tds.current_backend() != 'sqlite':
+            pytest.skip(reason='批226: safe_connect 写事务直连 SQLite 文件，仅 SQLite 后端可跑')
         from meta.core.safe_connect import safe_connect_for_write
 
         with tempfile.NamedTemporaryFile(suffix='.db', delete=False) as tf:
@@ -85,6 +92,9 @@ class TestNoSilentPartialCommit:
 
     def test_silent_partial_commit_blocked_by_guard(self):
         """safe_connect_for_write 在无外层事务时 raise, 阻止 silent partial commit"""
+        from meta.tests import test_db_support as _tds
+        if _tds.current_backend() != 'sqlite':
+            pytest.skip(reason='批226: safe_connect 写事务直连 SQLite 文件，仅 SQLite 后端可跑')
         from meta.core.safe_connect import safe_connect_for_write
 
         with tempfile.NamedTemporaryFile(suffix='.db', delete=False) as tf:
@@ -126,6 +136,9 @@ class TestSafeConnectWriteWithExplicitTx:
         会在 probe 阶段探测 tx_state. 模拟时用同连接持有 BEGIN,
         直接用该连接做写 (不创建新连接), 避免撞锁.
         """
+        from meta.tests import test_db_support as _tds
+        if _tds.current_backend() != 'sqlite':
+            pytest.skip(reason='批226: safe_connect 写事务直连 SQLite 文件，仅 SQLite 后端可跑')
         from meta.core.safe_connect import safe_connect_for_read
 
         with tempfile.NamedTemporaryFile(suffix='.db', delete=False) as tf:
