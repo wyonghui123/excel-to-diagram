@@ -1,10 +1,10 @@
 # G-1 M0 差异盘点：PostgreSQL 方言翻译两套实现对照
 
-> 状态：M0 盘点完成（草案 · 待评审）
+> 状态：M0 / M0.5 盘点与方案完成（草案 · 待评审，未排期编码）
 > 日期：2027-01-02
 > owner: platform-core | 目标里程碑: Phase 4 / G4 之后（建议 2027-Q2） | review_due: 2027-06-30
 > 上位文档：[spec-g1-dialect-consolidation-2027-01-02.md](./spec-g1-dialect-consolidation-2027-01-02.md)（G-1 立项）、[spec.md](./spec.md) §3.12.1 T-5 / G-1。
-> 性质：M0 交付物（只读盘点，不改代码、不排期编码）。
+> 性质：M0 差异盘点 + M0.5 单一事实审视与实现细化（只读分析，不改生产/测试实现；§7–§8 供评审排期）。
 
 ---
 
@@ -17,6 +17,8 @@
 | 生产策略/适配器层 | `meta/core/dialect_strategies/pg.py` + `meta/core/sql_adapters.py`（`PostgreSQLAdapter.execute`） | 生产真实执行链路；改写规则较**窄**（只覆盖迁移/业务 SQL 会遇到的写法） |
 | 测试兼容层 | `meta/tests/test_db_support.py`（`_translate_*_for_pg` 系列 + `_AdapterCompatConnection`） | 覆盖**宽**（夹具/历史测试大量 SQLite 惯用法）；且在调用生产 adapter 前做预处理，进入生产后**再次被改写** |
 | API 形状壳 | `_CompatRow` / `_ListCursor` / `_ScalarCursor` / `_CompatCursorProxy` / `schema_*` 等 | 纯 sqlite3 接口适配，与方言翻译无关，应留测试侧 |
+
+> 进一步单一事实审视（§7）显示：除上述三层外，**迁移 shim**（`meta/migrations/_pg_migration_shim.py`）、**迁移 DDL 切换**（`meta/migrations/_migration_schema.py`）、**DDL 生成 provider**（`meta/core/schema_ddl/pg.py`）也各自持有一份方言规则，实际共有 6 个定义点、3 类自增策略与多处漂移；合并范围与实现方案以 §7–§8 为准。
 
 三个必须正视的**语义漂移**（非纯代码重复）：
 
@@ -93,6 +95,8 @@
 | D-2 | `PRAGMA table_info` 输出格式真源 | 以生产 `pg_attribute + format_type` 为准（信息更完整）；测试侧依赖 `information_schema` 的断言需核对调整 |
 | D-3 | 测试独有翻译（time/date 函数、日期空串、text 亲和性、`substr` cast、bool INSERT 字面量）是否进生产 | 全部进共享但分 profile：`production` 默认启用安全子集；`test` 启用全部；`text` 亲和性与 FK strip 仅 `test` |
 | D-4 | 合并启动时点与范围 | M1 骨架 + 矩阵测试（零行为变化）；M2 生产接入（含 D-1 语义变更）单独评审；M3 测试收敛需全量 PG ready 回归与 `backend-pg-changed` 观察数据 |
+| D-5 | 差异登记 `DIALECT_DIFFS.impl` 指向何处 | 新增 `compat:pg#<rule_id>` 稳定 key，指向共享库 `RULES[rule_id]`；保留 `strategy:pg#...` 解析兼容，Phase 4 后收敛为 `compat:` 单一口径；另设 `TEST_ONLY_DIFFS` 登记永不进生产的测试专属规则 |
+| D-6 | 列类型公开形状（`PRAGMA table_info.type` / `get_table_columns.type`） | 底层真源统一 `pg_attribute + format_type`；展示层保留 `_normalize_pg_type` 归一（`VARCHAR(50)`）作为兼容 API，不由其派生 bool/date 判定（判定改用共享 `type_family()`） |
 
 ## 5. 规模与风险排序
 
@@ -103,7 +107,233 @@
 
 ## 6. 关联文件
 
-- 生产：`meta/core/dialect_strategies/pg.py`、`meta/core/sql_adapters.py`
+- 生产：`meta/core/dialect_strategies/pg.py`、`meta/core/sql_adapters.py`、`meta/core/schema_ddl/{__init__,pg}.py`
+- 迁移：`meta/migrations/_pg_migration_shim.py`、`meta/migrations/_migration_schema.py`
 - 测试：`meta/tests/test_db_support.py`
-- 契约测试：`meta/tests/service/sql/test_db_backends_contract.py`、`meta/tests/service/sql/test_dialect_compat_matrix.py`
+- 契约/矩阵测试：`meta/tests/service/sql/test_db_backends_contract.py`、`meta/tests/service/sql/test_dialect_compat_matrix.py`
+- 计划新增：`meta/core/pg_dialect_compat/`、`meta/tests/pg_compat/`、`meta/tests/service/sql/test_pg_dialect_compat_matrix.py`、`meta/tests/service/sql/test_dialect_ssot_guard.py`
 - 立项：`docs/specs/spec-tenant-pg-rls-2026-12-16/spec-g1-dialect-consolidation-2027-01-02.md`
+
+---
+
+## 7. 单一事实审视（SSOT）
+
+> 结论：真正的「单一事实缺失」不止生产 vs 测试两套，而是 **6 个位置各自持有部分方言规则**，且存在 3 类互相矛盾的"真源"。
+> 按关注点盘点后，合并目标应是「**每个关注点只有 1 个定义点**，其余位置只能 import 或经生成物校验」。
+
+### 7.1 现状：同一关注点的多个定义点
+
+| 关注点 | 定义点（全部） | 冲突/漂移 |
+|---|---|---|
+| 差异清单 | `backend_contracts.DIALECT_DIFFS`（18 条）+ `DIALECT_DIFF_BOUNDARIES`（2 条） | 只登记生产 `strategy:pg#...`；DDL 生成、迁移 shim、测试兼容层的复制实现均未登记，`impl` 无法约束唯一性 |
+| 自增主键 | ① `schema_ddl/pg.py#identity_clause` = IDENTITY ② `migrations/_migration_schema.py#migrate_ddl` = `SERIAL PRIMARY KEY` ③ `dialect_strategies/pg.py#translate_sqlite_ddl_to_postgres` = `pgaic_*` MAX+1 触发器 ④ `test_db_support._translate_ddl_for_pg` = IDENTITY | **三种策略并存**；`DIALECT_DIFFS.autoincrement_to_pk_trigger` 又与 `identity_clause` 口径相反 |
+| SQLite 原始 DDL 类型转换 | ① `migrations/_pg_migration_shim._translate_ddl_types` ② `test_db_support._translate_ddl_for_pg` ③ `schema_ddl.PG_TYPE_MAPPING`（FieldType→PG） | 前两者规则子集重复（DATETIME/REAL/TEXT(n)），与 PG_TYPE_MAPPING 无一致性守卫 |
+| 列类型/元数据 | ① `PostgreSQLAdapter._load_schema_meta`（`pg_attribute`+`typname` CASE+`_normalize_pg_type`，输出 `VARCHAR(50)`）② `PostgreSQLAdapter._PG_PRAGMA_TABLE_INFO_SQL`（`pg_attribute`+`format_type`，输出 `character varying(50)`）③ 测试 `_PG_PRAGMA_TABLE_INFO_SQL`（`information_schema.data_type`，无长度）④ 测试 `_pg_bool_column_names/_pg_date_column_names`（`information_schema` 原始查询）⑤ `PgMigrationConn.schema_table_sql`（`format_type`）⑥ `schema_introspector` PG 分支（`information_schema`） | ② 与 ① 在同进程内对同列给出不同 `type`；③ 与 ② 对同一 PRAGMA 给出不同 `type`；bool/date 判定分散在 4 处，口径（全 schema 名集合 vs 表级列判定 vs `.upper()==BOOLEAN`）各不同 |
+| 布尔 0/1 改写 | ① 生产 `_rewrite_pg_bool_compare`（表级列判定）② 测试 `_rewrite_pg_bool_sql` + `_rewrite_pg_bool_insert_literals` ③ 迁移 shim：INDEX WHERE / INSERT / INSERT SELECT 各一处 ④ `schema_ddl.PgDDLProvider.partial_condition` + `rewrite_view_sql` ⑤ 参数侧：生产 `_coerce_pg_params`、测试 `_coerce_pg_bool_params`、迁移 shim `_coerce_value` | 同一语义「0/1 ↔ FALSE/TRUE」至少 9 处实现，literal 集合/作用域/表判定各不相同；`_BOOL_TRUE_LITERALS` 仅存在于 `schema_ddl/pg.py` |
+| 执行期函数改写 | ① 生产 `rewrite_now_and_ifnull` + `rewrite_sqlite_functions` ② 测试 `_translate_sqlite_fns_for_pg`（now+mods/date/time/datetime）③ `schema_ddl/pg.py#rewrite_view_sql`（`datetime('now')`、`datetime(col)`→`col`、负 `substr`→`RIGHT`、bool COALESCE）④ 测试 `_rewrite_substr_for_pg`（`CAST AS TEXT`） | `datetime(col)`：DDL 生成改写为 `col`，测试改写为 `CAST(col AS TIMESTAMP)`；负 `substr` 仅 DDL 生成处理；now+modifier 仅测试处理 |
+| 参数/值归一 | ① 生产 `_coerce_pg_params` + `_stringify_int_params` + `_normalize_value` ② 测试 `_coerce_pg_bool_params` + `_coerce_pg_row` + `_sqlite_style_value` ③ 迁移 shim `_coerce_value` | 三份独立实现；测试覆盖更宽（多行/表达式位置/日期空串）但生产不感知 |
+| 阻断/拦截规则 | `dialect_strategies/pg.py#_FORBIDDEN_RULES`（runtime+migration） | ✅ 已单点，是唯一达标项；`backend_profiles/pg.py` 仅 re-export |
+| 测试专属模拟 | 测试 `_pg_sqlite_master`/`_pg_object_sql`/`_create_pg_raise_trigger`/`_PG_NOOP_PRAGMA_RE`/PRAGMA index_list+index_info+foreign_key_list | 应显式声明为 test-only，禁止被顺手带入生产 |
+
+### 7.2 SSOT 判定规则（后续所有改动按此验收）
+
+1. **一个关注点 = 一个定义点**：规则实现只允许存在于 `meta/core/pg_dialect_compat/`（或保留在既定真源如 `schema_ddl.PG_TYPE_MAPPING` / `backend_contracts.DIALECT_DIFFS`）；其他文件只能调用或声明差异。
+2. **数据与实现分离**：规则清单（有哪些差异、归属谁）在 `DIALECT_DIFFS`/`TEST_ONLY_DIFFS`；规则实现（怎么改写）在共享库 `RULES[rule_id]`；两者由守卫测试双向对齐（无未登记规则、无孤儿 handler）。
+3. **调用方不持有方言正则**：`meta/tests/**`、`meta/migrations/**`、`sql_adapters.py`、`schema_ddl/pg.py` 不得再 `re.compile` 方言模式或内嵌 `pg_attribute`/`information_schema` 列查询（静态守卫扫描）。
+4. **元数据单一读取器**：PG 目录 → 规范列模型只有 `_load_schema_meta` 一个读取器（复用 `format_type` + `type_family`），PRAGMA、测试 bool/date 集合、`get_table_columns`、迁移 shim、`schema_introspector` 全部消费它或同一规范模型。
+5. **管线顺序单点**：执行期改写阶段顺序只能由共享库 `PIPELINE_STAGES` 声明，生产 adapter 与测试兼容层均走同一 `run_pipeline`，测试专属能力用 profile/钩子显式表达。
+6. **测试专属 ≠ 临时复制**：只存在于测试侧的能力登记进 `TEST_ONLY_DIFFS`（含 reason/owner/removal_phase），实现放共享库 test profile 或独立 `meta/tests/pg_compat/`，不再散落于 `test_db_support.py`。
+7. **一次性生成物不手改**：PG 基线 DDL/RLS 等生成物保持「生成器 → 校验」链路，不在本次范围扩张。
+
+### 7.3 SSOT 目标真相表（一份清单说清谁是真源）
+
+| 关注点 | 唯一真源 | 其他位置的角色 |
+|---|---|---|
+| 差异目录/归属/负责人 | `meta/core/backend_contracts.py::DIALECT_DIFFS` + `TEST_ONLY_DIFFS` | 守卫测试、元数据文档（本文件）引用 |
+| 规则实现 | `meta/core/pg_dialect_compat/`（纯函数 + `RULES`） | `PGDialectStrategy` / `PgDDLProvider` / `PgMigrationConn` / `_AdapterCompatConnection` 仅薄委托 |
+| FieldType→PG 类型 | `meta/core/schema_ddl/__init__.py::PG_TYPE_MAPPING` | `PgDDLProvider.type_mapping()` 直接返回；共享库不另存副本 |
+| SQLite 原始类型→PG 类型 | 共享库 `ddl.SQLITE_TYPE_REWRITES` | 迁移 shim、测试兼容层、DDL 生成均调用 |
+| 自增策略 | 共享库 `identity` 模块 + `RewriteProfile.identity_mode` | 待 D-1 拍板后唯一化（见 §8.2） |
+| 列元数据读取 | `PostgreSQLAdapter._load_schema_meta`（`pg_attribute` + `format_type`） | PRAGMA/测试/迁移 shim 统一经其 `get_table_columns` 或同一 SQL 常量 |
+| 类型族判定 | 共享库 `types.type_family()` | bool/date/text 判断全部调用，不再各自 `startswith` |
+| 布尔字面量集合 | 共享库 `types.BOOL_TRUE/FALSE_LITERALS` | `schema_ddl` 删除私有副本改 import |
+| PRAGMA 翻译 SQL | 共享库 `pragma.py` | 生产只启用 `table_info`；测试启用全量；迁移侧不再手写 |
+| 参数/值归一 | 共享库 `params.py` | 生产 `coerce_params`、测试 `coerce_params(test profile)` 委托 |
+| 执行阶段顺序 | 共享库 `pipeline.py::PIPELINE_STAGES` | adapter 与测试连接共用 `run_pipeline` |
+| 执行期禁用 SQL 规则 | `dialect_strategies/pg.py::_FORBIDDEN_RULES`（现状已达标） | 不迁入共享库，保持独立边界 |
+
+---
+
+## 8. 细化实现方案
+
+### 8.1 共享模块结构（新增 `meta/core/pg_dialect_compat/`）
+
+约束：仅依赖标准库（不 import `meta.*`），避免循环依赖并保证测试/迁移/核心都能引用；输入输出全为纯数据（`str`/`Mapping`/`dataclass`），不查库、不持连接。
+
+| 文件 | 职责 | 主要导出 |
+|---|---|---|
+| `__init__.py` | 公共 API 汇总、`RULES` 注册表、`PROFILES` 预置 | `RULES`、`PROFILES`、`get_rule()` |
+| `profile.py` | 调用方能力开关（生产/迁移/测试） | `RewriteProfile`、`RewriteContext`、`PRODUCTION`、`MIGRATION`、`TEST` |
+| `types.py` | 类型族判定与字面量集合 | `type_family()`、`BOOL_TRUE_LITERALS`、`BOOL_FALSE_LITERALS`、`NUMERIC_TYPES` |
+| `ddl.py` | DDL 类型/自增/列默认/视图/索引改写 | `rewrite_ddl()`、`rewrite_view_sql()`、`identity_sql()`、`rewrite_ddl_types()` |
+| `functions.py` | 执行期函数与表达式改写 | `rewrite_functions()`、`rewrite_now_ifnull()`、`rewrite_rowid()`、`rewrite_group_concat()`、`rewrite_minmax()`、`rewrite_substr()` |
+| `dml.py` | DML 语法改写 | `rewrite_insert_or()`、`qualify_on_conflict()`、`rewrite_returning_id()`、`rewrite_bool_compare()`、`rewrite_bool_insert_literals()`、`rewrite_text_affinity()`、`rewrite_date_empty()` |
+| `pragma.py` | PRAGMA 解析与 PG 等价 SQL（唯一 SQL 真源） | `parse_pragma()`、`build_pragma_sql()`、`TABLE_INFO_SQL`、`INDEX_LIST_SQL`、`INDEX_INFO_SQL`、`FK_LIST_SQL` |
+| `params.py` | 参数归一与结果值归一 | `coerce_params()`、`coerce_value()`、`normalize_row()`、`normalize_sqlite_value()`、`sync_identity_sql()` |
+| `pipeline.py` | 阶段顺序声明与统一管线 | `PIPELINE_STAGES`、`PipelineHooks`、`run_pipeline()` |
+
+**`RULES` 约定**：每个 key = `DIALECT_DIFFS`/`TEST_ONLY_DIFFS` 的 `id`；value 含 `stage`（`ddl`/`function`/`dml`/`pragma`/`coerce`/`value`/`emulate`）、`handler`（模块内函数名）、`profiles`（启用该规则的 profile 名集合）、`owner`、`removal_phase`。生产策略与测试连接都通过 `RULES` 解析 handler，禁止直接按名字调私有函数。
+
+### 8.2 Profile 差异矩阵（把"测试宽 / 生产窄"显式化）
+
+`RewriteProfile` 字段即两套能力开关；每个开关对应一条已登记规则，不再用 if 判断调用方身份。
+
+| Profile 字段 | production | migration | test | 说明 |
+|---|---|---|---|---|
+| `identity_mode` | 见 D-1（建议 `identity`） | 见 D-1（建议 `identity`；现为 `serial`） | 见 D-1（现为 `identity`） | 三值：`pgaic_trigger` / `identity` / `serial`；拍板后只留一种 |
+| `fk_strip` | False | False | True | 夹具常引用未建父表，生产/迁移不得剥 FK |
+| `tenant_guc_default` | False | False | True | 仅测试把 `current_setting('app.tenant_id')::int` 替换为 `1` |
+| `datetime_now_modifiers` | False→评估 | False | True | `datetime('now','-1 day')` 等；生产目前仅支持精确 `datetime('now')` |
+| `date_empty_compare` | False | False | True | 日期列 `= ''` / `<> ''` 改写 |
+| `nullable_text_affinity` | False | False | True | TEXT 列与数字字面量比较改写 |
+| `bool_insert_literals` | False | True（仅按列位） | True | 无参 INSERT 的 0/1 → TRUE/FALSE |
+| `pragma_table_info` | True | True（不直接执行） | True | 均走 `TABLE_INFO_SQL`（D-2 统一后） |
+| `pragma_other` | False | False | True | `index_list`/`index_info`/`foreign_key_list` |
+| `table_info_fn_rewrite` | False | False | True | `pragma_table_info('t')` 表值函数 |
+| `sqlite_master_emulation` | False | False | True | `_CompatConnection` 专属，不进生产 |
+| `raise_trigger_translation` | False | False | True | `RAISE(ABORT)` → PL/pgSQL 触发器 |
+| `noop_pragma` | False（迁移红线禁止） | False | True | 连接级 PRAGMA 吞掉 |
+| `explicit_id_identity_sync` | D-1 决定 | D-1 决定 | True（现仅测试） | 若统一 IDENTITY，生产同步开启 `setval` |
+| `result_value_style` | `pg`（datetime→字符串、date→ISO） | `pg` | `sqlite`（午夜 datetime→date、Decimal→float、JSON 字符串化） | 生产 `normalize_value` 与测试 `_sqlite_style_value` 同源不同展示档 |
+| `percent_escape` | True | True | True | 占位符转换统一 `normalize_sql` |
+
+### 8.3 统一执行管线（消除双重改写）
+
+`pipeline.run_pipeline(sql, params, ctx, hooks) -> PipelineResult(sql, params, stage_trace)`，阶段顺序由 `PIPELINE_STAGES` 唯一声明：
+
+| # | 阶段 | 共享函数 | 生产钩子（仅生产传入） | 测试钩子（仅测试传入） |
+|---|---|---|---|---|
+| 1 | 拦截/前置 | `pipeline.precheck` 调 hooks | `status_write_guard`、`pgbouncer` 违规校验、PRAGMA 识别、租户改写 | 空语句判断、事务语句委托、`last_insert_rowid` 映射、`sqlite_master`/`RAISE` 处理 |
+| 2 | 占位符还原 | `normalize_placeholders_in` | `%s→?` | 同 |
+| 3 | DDL 改写 | `ddl.rewrite_ddl` | — | `fk_strip`/tenant GUC 由 profile 控制 |
+| 4 | 函数改写 | `functions.rewrite_functions` | — | 测试增强由 profile 控制 |
+| 5 | DML 改写 | `dml.rewrite_insert_or` → `qualify_on_conflict` → `rewrite_rowid` → `rewrite_bool_compare` → `rewrite_bool_insert_literals` → `rewrite_text_affinity`/`date_empty`（顺序固定） | 仅启用已开规则 | 启用全部已开规则 |
+| 6 | 结果 id 改写 | `dml.rewrite_returning_id` | `_table_has_id_column` 钩子 | `lastrowid` 兼容由钩子处理 |
+| 7 | 参数归一 | `params.coerce_params` | 表/列元数据钩子 | 同（共享 `RewriteContext`） |
+| 8 | 输出转换 | `functions.finalize_sql` | `?→%s` + `%` 转义 | 同 |
+| 9 | 后置 | `pipeline.postcheck` | DDL 后清元数据缓存 | `sync_identity` / `_last_insert_rowid` 记录 / PG 错误码归一 |
+
+关键点：**第 3–8 阶段只跑一次**。测试兼容层不再做预改写；测试专属的 `sqlite_master`/`RAISE`/`PRAGMA noop` 通过阶段 1 钩子短路返回（或返回 `PipelineResult(handled=True)`），其余统一进管线。`PIPELINE_STAGES` 被测试断言为不可变元组，静态守卫禁止 adapter/测试侧另写 `strategy.translate_ddl` 等散装调用链。
+
+### 8.4 API 契约草案（冻结给 M1 实现）
+
+```python
+# meta/core/pg_dialect_compat/profile.py
+@dataclass(frozen=True)
+class RewriteProfile:
+    name: str
+    identity_mode: str = 'identity'          # 'identity' | 'pgaic_trigger' | 'serial'
+    fk_strip: bool = False
+    tenant_guc_default: bool = False
+    datetime_now_modifiers: bool = False
+    date_empty_compare: bool = False
+    nullable_text_affinity: bool = False
+    bool_insert_literals: bool = False
+    pragma_table_info: bool = True
+    pragma_other: bool = False
+    table_info_fn_rewrite: bool = False
+    sqlite_master_emulation: bool = False
+    raise_trigger_translation: bool = False
+    noop_pragma: bool = False
+    explicit_id_identity_sync: bool = False
+    result_value_style: str = 'pg'           # 'pg' | 'sqlite'
+
+@dataclass(frozen=True)
+class RewriteContext:
+    profile: RewriteProfile
+    columns: Mapping[str, Mapping[str, str]] = field(default_factory=dict)  # 表→列→规范 PG 类型
+    schema_columns: Mapping[str, str] = field(default_factory=dict)         # 列名→类型（schema 级兜底）
+
+# meta/core/pg_dialect_compat/pipeline.py
+@dataclass(frozen=True)
+class PipelineResult:
+    sql: str
+    params: Optional[tuple]
+    handled: bool = False
+    skip_execute: bool = False
+    trace: Mapping[str, bool] = field(default_factory=dict)  # 阶段名→是否命中
+```
+
+`PipelineHooks` 草案（生产/测试各自注入，不影响纯函数库）：
+`pre_handle(sql, params) -> PipelineResult | None`、`post_rewrite(sql, params, trace) -> tuple`、`resolve_columns(sql) -> Mapping[str, Mapping[str, str]]`、`has_id_column(table) -> bool`。
+
+**模块边界硬约束**（M1 验收即执行）：
+- `pg_dialect_compat` 内不得出现 `import meta.`、`sqlite3`、`psycopg2`、`sqlalchemy`；
+- 不得出现表名/业务专属特判（禁止再滋生 `_pg_table_types` 类隐式逻辑）；
+- 所有公开函数可仅凭入参单元测试，不允许读环境变量或全局缓存。
+
+### 8.5 里程碑与文件级动作（M1–M4）
+
+**M0.5（本文件 §7–§8）**：评审冻结 D-1/D-2/D-5/D-6 与 API 契约；无代码变更。
+
+**M1 共享库骨架 + 角色化测试（零行为变化）**
+- 新增 `meta/core/pg_dialect_compat/{__init__,profile,types,ddl,functions,dml,pragma,params,pipeline}.py`：先复制生产现有实现（tokenizer/正则保持逐字等价），测试专属增强复制测试现行实现但默认关闭（仅 `TEST` profile 开启）。
+- 新增 `meta/tests/service/sql/test_pg_dialect_compat_matrix.py`：
+  - 每组规则至少 2 输入（正例 + 引号/注释/嵌套干扰例），断言共享函数输出 == 现生产函数输出（characterization）；测试 profile 输出 == 现测试函数输出；
+  - Profile 矩阵断言每个 flag 开关只影响其登记规则，无隐式联动；
+  - 管道顺序断言：`PIPELINE_STAGES` 固定元组、阶段数、每阶段 handler 非空。
+- **不改** `dialect_strategies/pg.py`、`sql_adapters.py`、`test_db_support.py` 行为；只加测试与共享库。退出条件：新测试 sqlite+PG 双过；全量 lint/pre-commit 过；`pg_debt.py check` 仍 0。
+
+**M2 生产接入（薄委托，行为除 D-1/D-2 外不变）**
+- `dialect_strategies/pg.py`：`PGDialectStrategy` 各方法改调 `pg_dialect_compat`；保留类名/方法名与 `__all__`；`translate_sqlite_ddl_to_postgres` 等模块级函数保留原签名。
+- `schema_ddl/pg.py`：`rewrite_view_sql`、`_rewrite_sqlite_negative_substr`、`partial_condition`、`index_column_expression`、`check_literal`/`default_clause` 的布尔字面量改引用共享常量与 `ddl.rewrite_view_sql`；删除私有 `_BOOL_*_LITERALS` 副本；`type_mapping` 仍返回 `PG_TYPE_MAPPING`。
+- `migrations/_pg_migration_shim.py`：`_translate_ddl_types` 改调共享 `ddl.rewrite_ddl_types`；CREATE INDEX WHERE / INSERT / INSERT SELECT 的 bool 0/1 改调共享 `dml.rewrite_bool_*`；`_coerce_value` 改调共享 `params.coerce_value`；`schema_table_sql` 改调共享/统一列查询。
+- `migrations/_migration_schema.py#migrate_ddl`：仅待 D-1 拍板后改（建议改 `identity` 并带 `explicit_id_identity_sync`），单独 PR。
+- D-1 / D-2 各作为独立 PR（各自含 golden 测试 + PG 回归 + 回滚路径），不与纯搬迁 PR 混合。
+- 退出条件：生产相关既有测试全过（sqlite+PG）；`test_dialect_compat_matrix.py` 18 条 + `test_db_backends_contract.py` 全过；无新增 `strategy:` 外规则。
+
+**M3 测试接入（删重复实现，单次改写）**
+- `meta/tests/pg_compat/` 落地测试专属模块：`sqlite_master.py`（从 `test_db_support.py` 搬 `_pg_sqlite_master`/`_pg_object_sql`）、`raise_trigger.py`、`emulate.py`（PRAGMA noop/API 壳辅助）、`provider.py`（元数据向共享上下文注入）。
+- `test_db_support.py`：删除 `_translate_ddl_for_pg`、`_strip_fk_clauses`、`_translate_sqlite_fns_for_pg`、`_rewrite_pragma_table_info_fn_for_pg`、`_rewrite_substr_for_pg`、`_translate_pragma_for_pg`、`_PG_PRAGMA_*_SQL`、`_rewrite_insert_or_ignore_for_pg`、`_rewrite_pg_bool_sql`、`_rewrite_pg_bool_insert_literals`、`_rewrite_pg_text_literals`、`_coerce_pg_bool_params`、`_pg_bool_column_names`、`_pg_date_column_names`、`_sync_identity_after_explicit_id` 的独立实现；`_AdapterCompatConnection.execute` 改调 `pipeline.run_pipeline(profile=TEST, hooks=...)`。
+- 先 "delegate-but-legacy"（共享库 test profile 输出逐字节等于旧函数，用 §8.6 快照对比），再翻单次改写；每翻一个规则跑对应 `DIALECT_DIFFS.tests` 与 `pg_debt check`。
+- 退出条件：`test_db_support.py` 翻译代码行数下降 ≥ 50%；全部 `TEST_READY_FILES['pg']` + `--changed` 门禁通过；`PG_TEST_COMPAT=0` 路径仍可运行（不依赖 profile 翻译）。
+
+**M4 收尾（Phase 4 窗口）**
+- 删 `strategy:pg#...` legacy 解析或保留只读别名；`DIALECT_DIFFS.impl` 收敛 `compat:pg#<rule_id>`；
+- 若 D-1 选 IDENTITY：清理 `pgaic_*` 触发器语法、补生产 `setval` 同步、清理 `migrate_ddl` SERIAL；
+- 清理 `sql_adapters._COMPAT_STRATEGY_ATTRS` 中指向旧实现的兼容视图（按 `COMPAT_ALIASES` 到期清单）；
+- 文档：更新 `docs/testing/README.md`、`.trae/rules`（若新增规则需遵守）、本文件状态置完成。
+
+### 8.6 守卫测试与验收（防再次分裂）
+
+新增 `meta/tests/service/sql/test_dialect_ssot_guard.py`（纯静态 + 注册表对齐，不需 DB）：
+1. **注册表双向对齐**：`DIALECT_DIFFS` 非 boundary 条目的 rule id ⊆ `RULES`；`RULES` 中 `profiles` 含 `production` 的规则 ⊆ `DIALECT_DIFFS`；`TEST_ONLY_DIFFS` id ⊆ `RULES` 且 `production` 不得启用。
+2. **无散装方言正则**：扫描 `meta/tests/**`（除 `pg_compat/` 与 `test_pg_dialect_compat_*`）、`meta/migrations/**`、`meta/core/sql_adapters.py`、`meta/core/schema_ddl/pg.py`，禁止出现 `re.compile` 内的方言关键字（`PRAGMA`、`sqlite_master`、`AUTOINCREMENT`、`datetime('now')`、`INSERT OR IGNORE/REPLACE` 等）、禁止内嵌 `information_schema.columns`/`pg_attribute` 查询（允许常量引用共享模块）；每项给 allowlist 文件+行号，新增需评审。
+3. **列元数据单一读取器**：`PRAGMA table_info` 相关 SQL 字面量只允许出现在 `pg_dialect_compat/pragma.py`；`_load_schema_meta`/`schema_table_sql`/测试元数据必须走统一列查询函数（导入自共享库）。对同一临时表断言三条入口（适配器元数据、PRAGMA table_info、`get_table_columns`）返回的 `type` 一致。
+4. **自增策略唯一**：`identity_mode` 只允许 `RULES['autoincrement']` 读取；DDL 生成/迁移/测试/生产四处都调用同一 `identity_sql()`。
+5. **管线唯一**：静态断言 `_AdapterCompatConnection.execute` 与 `PostgreSQLAdapter.execute` 都调用 `run_pipeline`；`PIPELINE_STAGES` 等于冻结常量；禁止 adapter 内再出现零散 `strategy.translate_ddl/rewrite_*` 调用链（允许 strategy 方法内部一句委托）。
+6. **快照对比夹具**：从现有真实用例/夹具提取 ≥ 30 条代表性 SQL（DDL/DML/PRAGMA/函数/布尔/日期/INSERT OR/视图）存入 `meta/tests/service/sql/fixtures/dialect_golden.json`（输入、profile、期望输出、来源文件），M2/M3 改造前后必须逐字节一致（除 D-1/D-2 显式变更项在 PR 中说明 diff）。
+
+门禁：
+- 每 PR 跑 `python scripts/test_entry.py --file meta/tests/service/sql/test_dialect_ssot_guard.py --db sqlite` + 受影响规则矩阵测试 `--db pg`（`PG_TEST_DSN`）；
+- `python scripts/lint_tests.py --files <changed> --sqlite-patterns --fail-on medium` 0 命中；
+- `python scripts/pg_debt.py check --json` 保持 total=0；
+- 涉及测试/清单变更按主 spec 流程同步 `gen_backend_manifests.py --check`。
+
+### 8.7 风险与回滚
+
+| 风险 | 触发点 | 缓解 | 回滚 |
+|---|---|---|---|
+| 生产语义变化（D-1 自增） | 旧 DDL 依赖 `pgaic` 触发器 `MAX+1` 行为（如显式 id 之前/之后混合插入） | 独立 PR + 新旧策略对照测试 + PG 全量回归；上线前在 staging 重放迁移基线 | 还原该 PR，保留 `identity_mode='pgaic_trigger'` 配置 |
+| 双重改写移除后顺序差异 | 测试原来靠生产二次改写兜底（如 `datetime('now')` 透传、`INSERT OR REPLACE` 未处理） | M3 先全量跑 golden 快照；保留 `pipeline` trace 断言每阶段命中；逐规则切换 | 测试侧临时回退"委托但保留旧预处理"模式（profile flag 关闭共享阶段即可） |
+| 元数据输出形状变化（D-2） | 现有测试断言 `PRAGMA table_info` 的 `type` 为 `data_type` 形态 | 预先 grep 所有 PRAGMA 断言并在 PR 中列 diff；兼容层提供归一视图（仅展示，不改底层真源） | 兼容层切回旧查询（同一共享 pragma 模块内切换常量），真源不变 |
+| 遗漏规则/静默退化 | 规则表/实现漂移 | §8.6 守卫 1/2/5 + `pg_debt` + golden 快照 | 门禁阻断合并 |
+| 依赖倒置/layering 违规 | 共享库误 import `meta.*` 或测试专属逻辑进生产 | 模块边界单测（AST 检查 import）+ `layering_baseline` 校验 | 直接拒绝 PR |
+
+### 8.8 待评审确认清单（M0.5 出口）
+
+1. D-1 选 `identity` 还是保持 `pgaic_trigger`（生产旧迁移重放范围需先确认）。
+2. D-2 确认 `PRAGMA table_info.type` 采用 `format_type` 输出（`character varying(50)`）还是保留旧 `data_type` 形状；确认 `get_table_columns.type` 是否同步统一到 `format_type` 或保持 `_normalize_pg_type` 展示层。
+3. D-5 确认 `compat:pg#<rule_id>` 新 impl key 方案与 `TEST_ONLY_DIFFS` 归属（放 `backend_contracts.py` 还是 `pg_dialect_compat` 再被 `backend_contracts` 引用）。
+4. §8.1 模块拆分粒度（9 文件包 vs 单文件）与 §8.4 API 命名是否冻结；若同意则 M1 可按此直接排期。
+5. 是否要求 M1 同期补 `pg_compat/` 目录骨架（仅搬测试专属 `sqlite_master`/`RAISE` 实现，不改行为），以缩短 M3 周期。

@@ -64,7 +64,7 @@
 | 阶段 | 内容 | 产出 / 退出条件 |
 |---|---|---|
 | M0 差异盘点 | 对照生产/测试两套实现的逐条差异矩阵（输入→行为→覆盖测试），冻结共享模块 API 草案；差异矩阵见 [M0 差异盘点](./spec-g1-dialect-diff-inventory-2027-01-02.md) | 差异清单 + API 草案 + 评审记录（差异矩阵已产出，API 草案与评审记录待评审） |
-| M1 共享模块骨架 | 新建共享模块 + 契约测试（策略可解析、与 `DIALECT_DIFFS` 对齐），生产/测试暂不接入 | 单测通过，零行为变化 |
+| M1 共享模块骨架 | 新建共享模块 + 契约测试（策略可解析、与 `DIALECT_DIFFS` 对齐），生产/测试暂不接入；模块结构/API/Profile/管线方案见 [M0 差异盘点 §7–§8](./spec-g1-dialect-diff-inventory-2027-01-02.md) | 单测通过，零行为变化 |
 | M2 生产接入 | `PostgreSQLAdapter` 委托共享模块；双后端核心测试（含 `backend-pg-strict` 观察）不回归 | 生产路径行为等价 + 观察 job 无新增失败 |
 | M3 测试收敛 | `_AdapterCompatConnection` 去翻译逻辑改薄壳；漂移守卫测试上线 | 测试侧 `_translate_*_for_pg` 删除，双后端测试全绿 |
 | M4 清理与文档 | 旧函数/注释/文档清理；更新 `docs/testing/README.md`、`DIALECT_DIFFS` 说明、反例说明 | 文档与守卫一致；无僵尸代码 |
