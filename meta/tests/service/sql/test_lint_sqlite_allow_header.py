@@ -176,3 +176,15 @@ def test_unregistered_message_mentions_neutral_workflow(
     assert "TEST_READY_FILES['pg']" in out
     assert "gen_backend_manifests.py --write" in out
     assert "SQLITE_ONLY_TESTS" in out
+
+
+def test_files_cli_ignores_helper_without_test_functions(
+        tmp_path, monkeypatch, capsys):
+    monkeypatch.setattr(lint, "REPO_ROOT", tmp_path.resolve())
+    helper = tmp_path / "meta" / "tests" / "test_db_helper.py"
+    helper.parent.mkdir(parents=True, exist_ok=True)
+    helper.write_text("HELPER_CONST = 1\n", encoding="utf-8")
+    assert lint.main(["--files", str(helper), "--sqlite-patterns",
+                      "--fail-on", "medium", "--max-detail", "5"]) == 0
+    out = capsys.readouterr().out
+    assert "unregistered-new-test" not in out

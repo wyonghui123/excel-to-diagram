@@ -1629,8 +1629,16 @@ class _AdapterCompatConnection:
             sql or '', re.I | re.S)
         if not m:
             return None
-        cols = [c.strip().strip('"').lower()
-                for c in m.group(1).split(',') if c.strip()]
+        raw_cols = [c.strip() for c in m.group(1).split(',') if c.strip()]
+        cols = []
+        kinds = []
+        for raw in raw_cols:
+            am = re.match(r'^(.*?)\s+AS\s+([A-Za-z_][A-Za-z0-9_]*)\s*$',
+                          raw, re.I)
+            expr = (am.group(1) if am else raw).strip()
+            alias = am.group(2) if am else expr
+            kinds.append(expr.strip('"').lower())
+            cols.append(alias.strip('"').lower())
         rest = m.group(2) or ''
         tm = re.search(r"\btype\s*=\s*'([A-Za-z_]+)'", rest, re.I)
         tq = re.search(r'\btype\s*=\s*\?', rest, re.I)
@@ -1715,9 +1723,12 @@ class _AdapterCompatConnection:
         if order_name:
             entries.sort(key=lambda e: e[0])
         out_rows = []
+        if kinds and all(
+                re.match(r'^count\s*\(\s*(?:\*|1)\s*\)$', k) for k in kinds):
+            return _ListCursor([[len(entries)] * len(kinds)], cols)
         for name, tbl_name, typ in entries:
             row = []
-            for col in cols:
+            for col in kinds:
                 if col == 'name':
                     row.append(name)
                 elif col == 'tbl_name':

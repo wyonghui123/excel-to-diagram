@@ -1197,6 +1197,8 @@ def _unregistered_new_test_findings(files, base=None):
 
     base 为 None = 全量模式：校验全部传入文件（存量未登记由 ratchet baseline 冻结）；
     base 非 None = 增量模式：仅校验相对 base 新增的文件（不追溯存量）。
+    命名以 test_ 开头但无 test_* 函数的辅助模块（如 meta/tests/test_db_support.py）
+    不属于用例文件，不参与登记校验（否则 pre-commit --files 会拦住改辅助模块）。
     """
     added = None
     if base is not None:
@@ -1207,6 +1209,12 @@ def _unregistered_new_test_findings(files, base=None):
     findings = []
     for path in files:
         if added is not None and path.resolve() not in added:
+            continue
+        try:
+            body = path.read_text(encoding="utf-8", errors="replace")
+        except OSError:
+            body = ""
+        if not re.search(r"^\s*(?:async\s+)?def\s+test_", body, re.M):
             continue
         rel = path.relative_to(REPO_ROOT).as_posix()
         if rel in registered or path.name in registered:
