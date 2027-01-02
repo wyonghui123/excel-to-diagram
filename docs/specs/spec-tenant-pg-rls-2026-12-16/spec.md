@@ -690,6 +690,7 @@ DoD：CI 矩阵与 schema-check 由 manifest/profile 派生；strict job 可见�
 #### 3.12.1 新增测试自然合规门禁（2026-12-28 补充）
 
 > 目标：新写的测试默认在全部 supported 测试后端通过，不依赖作者记忆与 pre-commit 自觉。事实真源见 §3.10 #22；与 §3.12 表格同等强制；模式清单/豁免/登记取值以真源为准，本节不另存清单；盘点证据见 [retro §8](./retro-test-suite-pg-adaptation-2026-12-28.md)。
+> 细化实施设计（规则语法 / CLI 契约 / CI job / 里程碑 / 验收）：[spec-test-db-neutrality-and-agent-guardrails-2027-01-02.md](./spec-test-db-neutrality-and-agent-guardrails-2027-01-02.md)（状态：草案 · 规划完成未实施）。
 
 | 编号 | 要求 | 验收 / 守卫 |
 |---|---|---|
