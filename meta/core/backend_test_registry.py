@@ -2016,53 +2016,9 @@ SQLITE_ONLY_TESTS: Tuple[Dict[str, str], ...] = (
         'owner': 'test-infra',
     },
     {
-        'test': 'meta/tests/post_v2_1/audit_help/test_audit_translation.py',
-        'reason': '整文件直连 meta/architecture.db（sqlite3）校验审计翻译（SQLite 专有独立库）',
-        'removal_phase': 'P2/M3：改为平台 ds 查询或登记 SQLite 兼容桥后移除',
-        'owner': 'test-infra',
-    },
-    {
-        'test': 'meta/tests/post_v2_1/audit_help/test_audit_tx_trace_v2_1.py',
-        'reason': '整文件直连 meta/architecture.db（sqlite3 + PRAGMA table_info）校验审计事务轨迹',
-        'removal_phase': 'P2/M3：改为平台 ds 查询后移除',
-        'owner': 'test-infra',
-    },
-    {
-        'test': 'meta/tests/post_v2_1/audit_help/test_owner_chain_v2_1.py',
-        'reason': '整文件直连 meta/architecture.db（sqlite3）校验 owner_chain',
-        'removal_phase': 'P2/M3：改为平台 ds 查询后移除',
-        'owner': 'test-infra',
-    },
-    {
-        'test': 'meta/tests/architecture/test_tenant_config_layering_guards.py',
-        'reason': '整文件在内存 sqlite3 自建租户配置表跑种子（SQLite 专有测试写法）',
-        'removal_phase': 'P2/M3：改走 make_ds/db fixture 后移除',
-        'owner': 'test-infra',
-    },
-    {
         'test': 'meta/tests/services/test_transport_fulfillment_alignment.py',
         'reason': '整文件在内存 sqlite3 自建 v508 视图/写穿透触发器并用 PRAGMA 校验索引（SQLite 触发器方言）',
         'removal_phase': 'P2/M3：v508 视图/触发器 PG 等价实现或改由迁移装载后移除',
-        'owner': 'test-infra',
-    },
-    {
-        'test': 'meta/tests/unit/test_association_engine.py',
-        'reason': '整文件依赖 conftest::db_connection 手写 SQLite DDL 建 7 张关联表并分页查询（SQLite 专有夹具）',
-        'removal_phase': 'P2/M3：db_connection 依赖迁移到 make_ds/provider 后再评估移除',
-        'owner': 'test-infra',
-    },
-    {
-        'test': ('meta/tests/service/f1/test_f1_party_view_facets.py'
-                 '::TestSamplingRealSchema::test_schema_objects_created'),
-        'reason': 'fixture facets_env 走 get_data_source + _snapshot_db 直连 SQLite 文件（PG profile 禁止回退）',
-        'removal_phase': 'P2/M3：facets_env 改为后端无关 seed 后移除',
-        'owner': 'test-infra',
-    },
-    {
-        'test': ('meta/tests/service/f1/test_f1_party_view_facets.py'
-                 '::TestSamplingRealSchema::test_partial_unique_index_ddl'),
-        'reason': 'fixture facets_env 走 get_data_source + _snapshot_db 直连 SQLite 文件（PG profile 禁止回退）',
-        'removal_phase': 'P2/M3：facets_env 改为后端无关 seed 后移除',
         'owner': 'test-infra',
     },
     {
@@ -2171,42 +2127,7 @@ SQLITE_ONLY_TESTS: Tuple[Dict[str, str], ...] = (
         'removal_phase': 'P2/M3：用例夹具改走后端无关数据源或拆入 sqlite-only 套件后移除',
         'owner': 'test-infra',
     },
-    {
-        'test': ('meta/tests/_consolidated/test_p1_custom_domains.py'
-                 '::TestValueHelpValidation::test_value_help_validation_pass_valid_value'),
-        'reason': '用例自建 SQLite 文件/连接（sqlite3 直连或 SQLiteAdapter）验证迁移/夹具，PG profile 驱动守卫拦截；SQLite 下正常执行',
-        'removal_phase': 'P2/M3：用例夹具改走后端无关数据源或拆入 sqlite-only 套件后移除',
-        'owner': 'test-infra',
-    },
-    {
-        'test': ('meta/tests/_consolidated/test_p1_custom_domains.py'
-                 '::TestOpsServer::test_ops_health_endpoint'),
-        'reason': '用例自建 SQLite 文件/连接（sqlite3 直连或 SQLiteAdapter）验证迁移/夹具，PG profile 驱动守卫拦截；SQLite 下正常执行',
-        'removal_phase': 'P2/M3：用例夹具改走后端无关数据源或拆入 sqlite-only 套件后移除',
-        'owner': 'test-infra',
-    },
-    {
-        'test': ('meta/tests/_consolidated/test_p1_custom_domains.py'
-                 '::TestOpsServer::test_ops_db_status'),
-        'reason': '用例自建 SQLite 文件/连接（sqlite3 直连或 SQLiteAdapter）验证迁移/夹具，PG profile 驱动守卫拦截；SQLite 下正常执行',
-        'removal_phase': 'P2/M3：用例夹具改走后端无关数据源或拆入 sqlite-only 套件后移除',
-        'owner': 'test-infra',
-    },
     # P2 第六十四批 sqlite-only 用例级登记（131）
-    {
-        'test': ('meta/tests/_consolidated/test_p1_custom_domains.py'
-                 '::TestOpsServer::test_ops_audit_logs'),
-        'reason': '用例自建 SQLite 文件/连接（sqlite3 直连或 SQLiteAdapter）验证迁移/夹具，PG profile 驱动守卫拦截；SQLite 下正常执行',
-        'removal_phase': 'P2/M3：用例夹具改走后端无关数据源或拆入 sqlite-only 套件后移除',
-        'owner': 'test-infra',
-    },
-    {
-        'test': ('meta/tests/_consolidated/test_p1_custom_domains.py'
-                 '::TestOpsServer::test_ops_security_dashboard'),
-        'reason': '用例自建 SQLite 文件/连接（sqlite3 直连或 SQLiteAdapter）验证迁移/夹具，PG profile 驱动守卫拦截；SQLite 下正常执行',
-        'removal_phase': 'P2/M3：用例夹具改走后端无关数据源或拆入 sqlite-only 套件后移除',
-        'owner': 'test-infra',
-    },
     {
         'test': ('meta/tests/service/interceptor/test_interceptor_phase2_hook.py'
                  '::TestInterceptorFeatureFlagHook::test_flag_off_uses_legacy_path'),
@@ -4072,24 +3993,6 @@ SQLITE_ONLY_TESTS: Tuple[Dict[str, str], ...] = (
         'test': 'meta/tests/performance/test_index_effectiveness.py',
         'reason': "整文件以 copy_sqlite_file 复制模板库 + get_data_source('sqlite') 对比索引命中效果（SQLite 文件模板夹具）",
         'removal_phase': 'P2/M3：模板库/provider 索引基准后端无关化后移除',
-        'owner': 'test-infra',
-    },
-    {
-        'test': 'meta/tests/service/enrichment/test_enrichment_and_search.py',
-        'reason': "整文件以 get_data_source('sqlite') 副本库验证数据富化与检索服务（SQLite 专有数据源夹具）",
-        'removal_phase': 'P2/M3：改用 db fixture 后移除',
-        'owner': 'test-infra',
-    },
-    {
-        'test': 'meta/tests/service/party/test_party_group_wiring.py',
-        'reason': "整文件以 get_data_source('sqlite') 副本库验证往来方集团字段接线（SQLite 专有数据源夹具）",
-        'removal_phase': 'P2/M3：改用 db fixture 后移除',
-        'owner': 'test-infra',
-    },
-    {
-        'test': 'meta/tests/service/party/test_party_status_wiring.py',
-        'reason': "整文件以 get_data_source('sqlite') 副本库验证往来方状态字段接线（SQLite 专有数据源夹具）",
-        'removal_phase': 'P2/M3：改用 db fixture 后移除',
         'owner': 'test-infra',
     },
     {

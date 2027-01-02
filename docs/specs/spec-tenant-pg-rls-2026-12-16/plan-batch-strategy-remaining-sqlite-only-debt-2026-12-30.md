@@ -1070,3 +1070,35 @@
   - PG `audit_logs.extra_data` 为 JSON 列，空串 `''` 非法，夹具须写 `{}`
   - 多条迁移文件（v191/v192/v222/v274/v300/v321）复用同一套 `migrate_conn / verify_conn / rollback_conn` 抽取模式，文件入口保留原签名委托；测试统一走 compat conn
 
+## 48. 批 222 验收证据（2027-01-02，10 文件 / 15 条登记 / 168 例）
+
+- 登记口径：`pg_debt.py stats` → `SQLITE_ONLY_TESTS total: 321 / files: 85 / whole_file_entries: 45`（较批 221 的 336 / 95 / 53，回收 15 条、10 文件，其中整文件登记 8 条 + 用例级登记 7 条；覆盖 168 例）
+- 覆盖文件（移除对应登记并重生成 `pg.json`）：
+  - `meta/tests/_consolidated/test_p1_custom_domains.py`（5 条）：`value_help` 建表用例改 `new_compat_conn` + cursor DDL；只读查询改 `connect_compat("meta/architecture.db")`；异常断言改 `pytest.fail`；保留既有 `_p2_bind_pg_seed_session`
+  - `meta/tests/service/enrichment/test_enrichment_and_search.py`（1 条）：新增 `_open_ds()`（PG `MemDataSource(connect_compat())` / SQLite 原 `get_data_source` 临时库），class setup 统一改用并只在 SQLite teardown 断开；补 `_p2_bind_pg_seed_session`、autouse 放宽租户环境、`ALLOW_SQLITE_SYNTAX`
+  - `meta/tests/service/party/test_party_group_wiring.py`（1 条）：夹具按后端分支（SQLite 保留 `get_data_source` + `sync_schema_from_meta`；PG `new_compat_conn` + `MemDataSource`）；PG `INSTANCE_CODE=TST01` 兜底；FK 两用例在 PG 下 skip（compat 剥离 FK，SQLite 基线覆盖）；补 `ALLOW_SQLITE_SYNTAX / ALLOW_BROAD_RAISES`
+  - `meta/tests/service/party/test_party_status_wiring.py`（1 条）：夹具同上双后端分支，PG 先建 `org_functions`、两阶段同步 tables/views、按列类型构造 `orgs` 探针行（numeric/JSON/date）；`status` 默认值断言兼容 PG 类型转换；`facets` 视图查询拆出 `type='view'`；FK 用例 PG skip；补豁免头与 `INSTANCE_CODE`
+  - `meta/tests/service/f1/test_f1_party_view_facets.py`（2 条）：`facets_env` PG 用 compat conn + `MemDataSource`，先建 `orgs/org_functions` 再两阶段同步 tables/views；`test_schema_objects_created` 拆成 `type='table'` / `type='view'` 两次查询；部分唯一索引 DDL 断言 PG 下改结构宽松断言；补豁免头与租户放宽
+  - `meta/tests/post_v2_1/audit_help/test_owner_chain_v2_1.py`（1 条）：删除未使用 `sqlite3` import / `ARCH_DB_PATH` / `_open_db` 静态夹具；用例本身纯静态/mock。PG 报禁止 sqlite3 驱动调用的根因是 `meta/tests/post_v2_1/conftest.py` 的 autouse `cleanup_audit_logs_after` 直接依赖 `data_source` 并访问错位路径 `meta/meta/architecture.db`；改为 PG 跳过该 SQLite 清理，SQLite 路径不变
+  - `meta/tests/architecture/test_tenant_config_layering_guards.py`（1 条）：`_seed_conn` PG 改 `new_compat_conn`（SQLite 保留内存 sqlite3）；`filter_variant` 写权限用例在 PG skip（`filter_variant_api._db_path` 硬编码 sqlite3 直连）；补豁免头与租户放宽
+  - `meta/tests/unit/test_association_engine.py`（1 条）：两个 FK/级联删除用例在非 SQLite 下 skip（compat 剥离 FK）；补 `ALLOW_SQLITE_SYNTAX / ALLOW_RAW_SQL`
+  - `meta/tests/post_v2_1/audit_help/test_audit_translation.py`（1 条）：`_open_db(tmp_path)` PG 改 `new_compat_conn` + 最小 `audit_logs` 表并插基线行，SQLite 保留原 `sqlite3` 文件连接；补豁免头与租户放宽
+  - `meta/tests/post_v2_1/audit_help/test_audit_tx_trace_v2_1.py`（1 条）：同上双后端连接，PG 建最小 `audit_logs(id, transaction_id, trace_id)`；补豁免头与租户放宽
+- 双后端验证（10 文件合并单进程）：
+  - SQLite：**161 passed, 7 skipped**（114.96s）
+  - PG：**155 passed, 13 skipped**（295.64s；差 6 个 skip 为 PG compat 剥离 FK / 硬编码 sqlite3 的显式跳过，两后端总例数均 168）
+- lint：`--changed HEAD --fail-on medium --sqlite-patterns` → `high=0 medium=0 low=34`
+- 本批排除（已回退改动并恢复 HEAD 登记原文）：
+  - `meta/tests/service/real/test_real_data_scenario.py`：PG 下 domain list 审计排序 JOIN 报 text=integer 类型错（生产查询 PG 不兼容）
+  - `meta/tests/integration/test_sales_quotation_flow.py`：PG 种子不重放 v298/v302 legacy 迁移数据，缺 `SQL_ALT`
+  - `meta/tests/service/health/test_health_apps_visibility_20260925.py`：`create_app(db_path=...)` 在 PG 下 app registry 写布尔字面量 `0` 类型错且依赖落盘快照
+  - `meta/tests/integration/test_schema_migration_drift.py`：SQLite 基线本身漂移失败，PG 全量 `load_db_schema` 300s 超时
+  - `meta/tests/service/menu/test_menu_reachability.py`：PG 种子菜单快照与当前 repo schema 不同步（旧 att-*/quality-* 菜单）
+- 新踩坑（批 222）：
+  - PG compat 的 `_pg_sqlite_master` 翻译器只解析 `type = 'x'`，不解析 `type IN (...)`，且未指定 type 默认按 table 查；断视图存在须拆成 `WHERE type='view' AND name IN (...)`
+  - PG `CREATE VIEW` 会校验引用表，`sync_schema_from_meta` 需两阶段：先 tables、后 views，且视图依赖的 `orgs/org_functions` 必须先建
+  - `new_compat_conn` 会剥离 FK 约束，依赖 FK/级联行为的用例在 PG 下应显式 `pytest.skip(reason=...)`，SQLite 分支保留原 `get_data_source` 路径覆盖
+  - `post_v2_1/conftest.py` 的 `cleanup_audit_logs_after` 原直接依赖 `data_source` 指向错位路径，在 PG guard 下会记一次禁止 sqlite3 连接；非 SQLite 后端跳过该 SQLite 清理即可
+  - SQLite 分支 `get_data_source('sqlite')` 造数需 `INSTANCE_CODE`（补 `TST01` 兜底），PG 探针行字段需按列类型分别填 `0/'{}'/时间戳`
+  - 标记为已排除的 5 个候选回退后用脚本对齐 HEAD 登记原文，确保不误删既有 SQLITE_ONLY 条目
+

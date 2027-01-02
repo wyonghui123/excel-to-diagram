@@ -1,6 +1,7 @@
 # ALLOW_RAW_SQL: 用例在内存 sqlite 自建配置表并执行种子（不触碰共享库）；本文件枚举 SQL 断言
 # -*- coding: utf-8 -*-
-# ALLOW_SQLITE_SYNTAX: 仅在 SQLite 后端运行（已登记 SQLITE_ONLY_TESTS），内存 sqlite3 自建配置表
+# ALLOW_SQLITE_SYNTAX: 双后端夹具：PG 用 compat 隔离 schema，SQLite 用内存库自建配置表
+# ALLOW_RAW_SQL: 夹具需自建配置表并直接校验种子保留客户值
 """租户配置扩展分层守卫（B21）。
 
 分层口径:
@@ -154,9 +155,20 @@ def _status_of(resp):
     return resp.status_code
 
 
-def _seed_conn():
-    conn = sqlite3.connect(':memory:')
-    conn.row_factory = sqlite3.Row
+@pytest.fixture(autouse=True)
+def _relax_tenant_guard(monkeypatch):
+    monkeypatch.delenv('TENANT_GUARD_STRICT', raising=False)
+    monkeypatch.delenv('TENANT_REQUIRE_CONTEXT', raising=False)
+
+
+def _seed_conn(tmp_path):
+    from meta.core import db_backends as _db
+    if _db.resolve_test_backend() == _db.BACKEND_PG:
+        from meta.tests import test_db_support as _tds
+        conn = _tds.new_compat_conn('tenant_config.db', tmp_path=tmp_path)
+    else:
+        conn = sqlite3.connect(':memory:')
+        conn.row_factory = sqlite3.Row
     conn.executescript(_SEED_DDL)
     conn.execute("INSERT INTO currencies (code) VALUES ('CNY')")
     conn.execute("INSERT INTO currencies (code) VALUES ('USD')")
@@ -192,8 +204,8 @@ def test_type_dictionary_is_tenant_scoped():
         assert is_tenant_scoped(table), table
 
 
-def test_sales_config_seed_preserves_customer_values():
-    conn = _seed_conn()
+def test_sales_config_seed_preserves_customer_values(tmp_path):
+    conn = _seed_conn(tmp_path)
     ds = MemDataSource(conn)
 
     first = seed.init_sales_config_seed_data(ds)
@@ -314,6 +326,9 @@ def _fv_db(tmp_path):
 
 
 def test_l3_filter_variant_only_owner_can_write(tmp_path, monkeypatch):
+    from meta.core import db_backends as _db
+    if _db.resolve_test_backend() != _db.BACKEND_SQLITE:
+        pytest.skip(reason='filter_variant_api._db_path 硬编码 sqlite3 文件直连，PG 路径未适配')
     db_path = _fv_db(tmp_path)
     monkeypatch.setattr(fv_api, '_db_path', str(db_path))
     monkeypatch.setattr(

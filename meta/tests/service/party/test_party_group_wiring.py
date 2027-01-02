@@ -1,4 +1,6 @@
 # -*- coding: utf-8 -*-
+# ALLOW_SQLITE_SYNTAX: 双后端夹具按后端分支：SQLite 保留原 get_data_source/PRAGMA，PG 走 compat
+# ALLOW_BROAD_RAISES: 既有异常断言覆盖 PG/SQLite 不同约束报错文本
 """party_group · 分类对象接线（party_relations.group_id → party_groups）(2026-10-07)
 
 依据: docs/superpowers/specs/2026-10-04-classification-objects-as-rule-factor-research.md（G2）
@@ -31,6 +33,14 @@ _SCHEMA_DIR = os.path.join(_META_DIR, 'schemas')
 pytestmark = pytest.mark.unit
 
 
+@pytest.fixture(autouse=True)
+def _relax_tenant_guard(monkeypatch):
+    monkeypatch.delenv('TENANT_GUARD_STRICT', raising=False)
+    monkeypatch.delenv('TENANT_REQUIRE_CONTEXT', raising=False)
+    if not os.environ.get('INSTANCE_CODE'):
+        monkeypatch.setenv('INSTANCE_CODE', 'TST01')
+
+
 # ────────────────────────────────────────
 # 辅助
 # ────────────────────────────────────────
@@ -53,11 +63,10 @@ def _field(schema, field_id):
 @pytest.fixture()
 def pg_ds(tmp_path):
     """临时库: party_groups + party_relations + 父表 parties / orgs"""
-    from meta.core.datasource import (
-        _clear_data_source_cache_for_testing, get_data_source,
-    )
     from meta.core.schema_generator import sync_schema_from_meta
     from meta.core.yaml_loader import load_yaml_file, parse_aspects_yaml
+    from meta.tests import test_db_support as _tds
+    from meta.tests.shared.mocks import MemDataSource
     from meta import registry
 
     aspects = parse_aspects_yaml(_SCHEMA_DIR)
@@ -68,7 +77,24 @@ def pg_ds(tmp_path):
     # FK 目标解析（party_relation.group_id → party_groups 物理表）
     registry.register(pg)
 
-    ds = get_data_source('sqlite', database=str(tmp_path / 'party_group.db'))
+    if _tds.current_backend() == 'sqlite':
+        from meta.core.datasource import (
+            _clear_data_source_cache_for_testing, get_data_source,
+        )
+        ds = get_data_source('sqlite', database=str(tmp_path / 'party_group.db'))
+        sync_schema_from_meta(ds, [pg, pr])
+        ds.execute("CREATE TABLE IF NOT EXISTS parties "
+                   "(id INTEGER PRIMARY KEY AUTOINCREMENT)")
+        ds.execute("CREATE TABLE IF NOT EXISTS orgs "
+                   "(id INTEGER PRIMARY KEY AUTOINCREMENT)")
+        ds.insert('parties', {'id': 1})
+        ds.insert('parties', {'id': 2})
+        yield ds
+        _clear_data_source_cache_for_testing()
+        return
+
+    conn = _tds.new_compat_conn('party_group.db', tmp_path=tmp_path)
+    ds = MemDataSource(conn)
     sync_schema_from_meta(ds, [pg, pr])
     ds.execute("CREATE TABLE IF NOT EXISTS parties "
                "(id INTEGER PRIMARY KEY AUTOINCREMENT)")
@@ -77,7 +103,7 @@ def pg_ds(tmp_path):
     ds.insert('parties', {'id': 1})
     ds.insert('parties', {'id': 2})
     yield ds
-    _clear_data_source_cache_for_testing()
+    conn.close()
 
 
 def _relation(ds, rid, group_id):
@@ -201,10 +227,16 @@ class TestSchemaLands:
         assert row[0] is None
 
     def test_orphan_group_rejected(self, pg_ds):
+        from meta.tests import test_db_support as _tds
+        if _tds.current_backend() != 'sqlite':
+            pytest.skip(reason='PG compat 测试夹具剥离 FK 约束，FK 行为由 SQLite 基线覆盖')
         with pytest.raises(Exception):
             _relation(pg_ds, 1, 999)
 
     def test_parent_self_fk(self, pg_ds):
+        from meta.tests import test_db_support as _tds
+        if _tds.current_backend() != 'sqlite':
+            pytest.skip(reason='PG compat 测试夹具剥离 FK 约束，FK 行为由 SQLite 基线覆盖')
         pg_ds.insert('party_groups', {'id': 1, 'code': 'P_ROOT',
                                       'name': '根', 'role_scope': 'both'})
         pg_ds.insert('party_groups', {'id': 2, 'code': 'P_CHILD',

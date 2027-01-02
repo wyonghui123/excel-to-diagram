@@ -1,4 +1,5 @@
 # ALLOW_RAW_SQL: 本文件含裸 SQL 构造富化/搜索测试数据，守卫豁免（2026-11-09 恢复覆盖）
+# ALLOW_SQLITE_SYNTAX: 双后端夹具按后端分支：SQLite 保留原 get_data_source，PG 走 compat
 import pytest
 
 pytestmark = pytest.mark.integration
@@ -10,7 +11,22 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.dirname(os.path.dirna
 
 from meta.core.datasource import get_data_source
 from meta.api.manage_api import init_services
+from meta.tests import test_db_support as _tds
+from meta.tests.shared.mocks import MemDataSource
 from meta.tests.test_utils import get_test_db_path
+
+
+def _open_ds():
+    """双后端打开平台数据源：PG 复用会话种子 compat 连接，SQLite 用快照库。"""
+    if _tds.current_backend() != 'sqlite':
+        return MemDataSource(_tds.connect_compat())
+    return get_data_source("sqlite", database=get_test_db_path())
+
+
+@pytest.fixture(autouse=True)
+def _relax_tenant_guard(monkeypatch):
+    monkeypatch.delenv('TENANT_GUARD_STRICT', raising=False)
+    monkeypatch.delenv('TENANT_REQUIRE_CONTEXT', raising=False)
 
 
 class TestBusinessObjectEnrichment:
@@ -18,11 +34,13 @@ class TestBusinessObjectEnrichment:
 
     @pytest.fixture(autouse=True)
     def setup(self):
-        self.ds = get_data_source("sqlite", database=get_test_db_path())
+        self.ds = _open_ds()
+        self._sqlite_ds = _tds.current_backend() == 'sqlite'
         init_services(self.ds)
         yield
-        # 测试后断开连接
-        self.ds.disconnect()
+        # 测试后断开连接（PG 会话种子连接由 provider 管理）
+        if self._sqlite_ds:
+            self.ds.disconnect()
 
     def test_all_business_objects_have_domain_name(self):
         """所有业务对象都应该有 domain_name"""
@@ -81,14 +99,16 @@ class TestRelationshipSearch:
 
     @pytest.fixture(autouse=True)
     def setup(self):
-        self.ds = get_data_source("sqlite", database=get_test_db_path())
+        self.ds = _open_ds()
+        self._sqlite_ds = _tds.current_backend() == 'sqlite'
         init_services(self.ds)
 
         cursor = self.ds.execute("SELECT COUNT(*) FROM relationships")
         self.has_relationships = cursor.fetchone()[0] > 0
         yield
-        # 测试后断开连接
-        self.ds.disconnect()
+        # 测试后断开连接（PG 会话种子连接由 provider 管理）
+        if self._sqlite_ds:
+            self.ds.disconnect()
 
     def test_keyword_search_in_relation_code(self):
         """测试按关系编码搜索"""
@@ -132,14 +152,16 @@ class TestTimestamps:
 
     @pytest.fixture(autouse=True)
     def setup(self):
-        self.ds = get_data_source("sqlite", database=get_test_db_path())
+        self.ds = _open_ds()
+        self._sqlite_ds = _tds.current_backend() == 'sqlite'
 
         cursor = self.ds.execute("SELECT id FROM service_modules LIMIT 1")
         row = cursor.fetchone()
         self.service_module_id = row[0] if row else None
         yield
-        # 测试后断开连接
-        self.ds.disconnect()
+        # 测试后断开连接（PG 会话种子连接由 provider 管理）
+        if self._sqlite_ds:
+            self.ds.disconnect()
 
     def test_new_record_has_timestamps(self):
         """新创建的记录应该有时间戳"""
@@ -206,3 +228,19 @@ class TestTimestamps:
             self.ds.execute("DELETE FROM business_objects WHERE id = ?", (result.data.get("id"),))
         except Exception:
             pass
+
+
+@pytest.fixture(scope='session', autouse=True)
+def _p2_bind_pg_seed_session(request, tmp_path_factory):
+    from meta.core import db_backends as _p2_db
+    if _p2_db.resolve_test_backend() != _p2_db.BACKEND_PG:
+        yield
+        return
+    seed = request.getfixturevalue('platform_migrated_seed')
+    _tds.bind_session_env(seed, tmp_path_factory.mktemp('seed'))
+    from meta.core.tenant_context import tenant_scope
+    try:
+        with tenant_scope(1):
+            yield
+    finally:
+        _tds.release_session_env()

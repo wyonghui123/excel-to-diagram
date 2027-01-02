@@ -108,7 +108,12 @@ def test_version_factory(data_source, test_product_factory):
 
 
 @pytest.fixture(autouse=True)
-def cleanup_audit_logs_after(data_source):
+def cleanup_audit_logs_after(request):
+    from meta.core import db_backends as _db
+    if _db.resolve_test_backend() != _db.BACKEND_SQLITE:
+        yield
+        return
+    data_source = request.getfixturevalue('data_source')
     yield
     try:
         data_source.execute(

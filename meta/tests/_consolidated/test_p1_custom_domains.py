@@ -14,10 +14,9 @@ P1 域 Custom 文件合并 pytest
 - test_single_source_of_truth.py (custom, 4 tests)
 """
 
+# ALLOW_SQLITE_SYNTAX: 本文件含 SQLiteAdapter 符号兼容性导入断言，夹具已改为双后端 compat 连接
 import os
 import sys
-import tempfile
-import sqlite3
 
 _PROJECT_ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 sys.path.insert(0, _PROJECT_ROOT)
@@ -48,18 +47,15 @@ class TestValueHelpValidation:
         assert source_bo_field.ui.relation == 'business_object', "source_bo_id should relate to business_object"
 
     def test_value_help_validation_pass_valid_value(self):
-        from meta.core.datasource import get_data_source
-        db_fd, db_path = tempfile.mkstemp(suffix='.db')
-        os.close(db_fd)
+        from meta.tests import test_db_support as _tds
         try:
-            conn = sqlite3.connect(db_path)
+            conn = _tds.new_compat_conn('p1_value_help.db')
             cursor = conn.cursor()
             cursor.execute('CREATE TABLE versions (id INTEGER PRIMARY KEY, name TEXT)')
             cursor.execute('CREATE TABLE domains (id INTEGER PRIMARY KEY, name TEXT)')
             conn.commit()
-            conn.close()
-        except:
-            pytest.fail("Database setup skipped")
+        except Exception as e:
+            pytest.fail(f"Database setup skipped: {e}")
 
 
 class TestOpsServer:
@@ -265,20 +261,20 @@ class TestSingleSourceOfTruth:
     """[TEST CLASS] 单一事实原则测试"""
 
     def test_get_latest_change_time(self):
-        from meta.core.datasource import get_data_source
+        from meta.tests import test_db_support as _tds
         try:
-            ds = get_data_source("sqlite", database="meta/architecture.db")
+            ds = _tds.connect_compat("meta/architecture.db")
             assert ds is not None
-        except:
-            pytest.fail("Database not available")
+        except Exception as e:
+            pytest.fail(f"Database not available: {e}")
 
     def test_audit_logs_for_role(self):
-        from meta.core.datasource import get_data_source
+        from meta.tests import test_db_support as _tds
         try:
-            ds = get_data_source("sqlite", database="meta/architecture.db")
+            ds = _tds.connect_compat("meta/architecture.db")
             assert ds is not None
-        except:
-            pytest.fail("Database not available")
+        except Exception as e:
+            pytest.fail(f"Database not available: {e}")
 
     def test_single_source_of_truth_principle(self):
         from meta.core.models import registry

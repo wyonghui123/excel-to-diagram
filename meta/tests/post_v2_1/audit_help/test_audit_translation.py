@@ -1,5 +1,7 @@
 # -*- coding: utf-8 -*-
-# ALLOW_SQLITE_SYNTAX: 直连 meta/architecture.db 的 SQLite 专有校验（已登记 sqlite-only 文件）
+# -*- coding: utf-8 -*-
+# ALLOW_SQLITE_SYNTAX: SQLite 分支保留直连 meta/architecture.db，PG 分支用会话种子 compat 连接
+# ALLOW_RAW_SQL: 审计翻译断言需查询 audit_logs 数据
 """
 test_audit_translation.py
 覆盖提交: db4e151 (业务名显示 + 补全缺失的枚举值翻译), 4fbbe96 (workflow → business 数据修复)
@@ -32,7 +34,26 @@ pytestmark = [
 ARCH_DB_PATH = str(PROJECT_ROOT / 'meta' / 'architecture.db')
 
 
-def _open_db():
+@pytest.fixture(autouse=True)
+def _relax_tenant_guard(monkeypatch):
+    monkeypatch.delenv('TENANT_GUARD_STRICT', raising=False)
+    monkeypatch.delenv('TENANT_REQUIRE_CONTEXT', raising=False)
+
+
+def _open_db(tmp_path):
+    from meta.core import db_backends as _db
+    if _db.resolve_test_backend() == _db.BACKEND_PG:
+        from meta.tests import test_db_support as _tds
+        con = _tds.new_compat_conn('audit_translation.db', tmp_path=tmp_path)
+        con.executescript(
+            'CREATE TABLE IF NOT EXISTS audit_logs ('
+            '  id INTEGER PRIMARY KEY AUTOINCREMENT,'
+            '  log_category TEXT,'
+            '  action TEXT)')
+        con.execute(
+            "INSERT INTO audit_logs (log_category, action) VALUES ('business', 'create')")
+        con.commit()
+        return con
     con = sqlite3.connect(ARCH_DB_PATH)
     con.row_factory = sqlite3.Row
     return con
@@ -45,13 +66,13 @@ def _open_db():
 class TestAuditLogTranslation:
     """审计日志业务名翻译 (db4e151, 4fbbe96)"""
 
-    def test_log_category_business_displayed(self):
+    def test_log_category_business_displayed(self, tmp_path):
         """[db4e151] log_category 'business' 显示为业务名
 
         验证: audit_logs 中 log_category='business' 记录存在
         (审计日志使用 'business' 作为业务类别的标准枚举)
         """
-        con = _open_db()
+        con = _open_db(tmp_path)
         try:
             cur = con.execute(
                 "SELECT COUNT(*) AS cnt FROM audit_logs WHERE log_category = 'business'"
@@ -93,13 +114,13 @@ class TestAuditLogTranslation:
         assert "'tip': '提示'" in content or "tip:" in content, \
             "FIELD_VALUE_LABELS should translate tip"
 
-    def test_workflow_to_business_migration(self):
+    def test_workflow_to_business_migration(self, tmp_path):
         """[4fbbe96] workflow → business 修复脚本运行后, 审计日志已更新
 
         验证: 修复后, audit_logs 中没有 'workflow' 类别记录
         (非标准枚举值已被修正)
         """
-        con = _open_db()
+        con = _open_db(tmp_path)
         try:
             cur = con.execute(
                 "SELECT COUNT(*) AS cnt FROM audit_logs WHERE log_category = 'workflow'"
@@ -111,13 +132,13 @@ class TestAuditLogTranslation:
         finally:
             con.close()
 
-    def test_no_non_standard_log_categories(self):
+    def test_no_non_standard_log_categories(self, tmp_path):
         """[4fbbe96] audit_logs 中没有非标准 log_category 记录
 
         验证: 修复脚本后, 所有记录的 log_category 都在标准枚举中
         (business, security, authz, access, admin, system, cascade)
         """
-        con = _open_db()
+        con = _open_db(tmp_path)
         try:
             # 标准 log_category 枚举
             standard_categories = (

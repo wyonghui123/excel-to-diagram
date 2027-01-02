@@ -1,5 +1,4 @@
 # -*- coding: utf-8 -*-
-# ALLOW_SQLITE_SYNTAX: 直连 meta/architecture.db 的 SQLite 专有校验（已登记 sqlite-only 文件）
 """
 test_owner_chain_v2_1.py
 覆盖提交: 861eec2 (owner_chain + key_template + waitress 调整)
@@ -14,7 +13,6 @@ test_owner_chain_v2_1.py
 - audit_interceptor _ensure_audit_tx_context 行为
 """
 import re
-import sqlite3
 import sys
 from pathlib import Path
 from unittest.mock import MagicMock, patch
@@ -28,15 +26,6 @@ pytestmark = [
     pytest.mark.post_v2_1,
     pytest.mark.audit_help,
 ]
-
-
-ARCH_DB_PATH = str(PROJECT_ROOT / 'meta' / 'architecture.db')
-
-
-def _open_db():
-    con = sqlite3.connect(ARCH_DB_PATH)
-    con.row_factory = sqlite3.Row
-    return con
 
 
 # ============================================================

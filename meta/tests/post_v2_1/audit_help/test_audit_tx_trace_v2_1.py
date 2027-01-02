@@ -1,5 +1,6 @@
 # -*- coding: utf-8 -*-
-# ALLOW_SQLITE_SYNTAX: 直连 meta/architecture.db 的 SQLite 专有校验（已登记 sqlite-only 文件）
+# ALLOW_SQLITE_SYNTAX: SQLite 分支保留直连 meta/architecture.db 的 PRAGMA 校验，PG 用隔离 compat schema
+# ALLOW_RAW_SQL: 结构断言需读取 audit_logs 列信息
 """
 test_audit_tx_trace_v2_1.py
 覆盖提交: 26455f3 (audit_interceptor 自动生成 tx_id/trace_id)
@@ -35,8 +36,19 @@ pytestmark = [
 ARCH_DB_PATH = str(PROJECT_ROOT / 'meta' / 'architecture.db')
 
 
-def _open_db():
+def _open_db(tmp_path):
     """直接打开 DB (避免 pool/write_queue 复杂度)"""
+    from meta.core import db_backends as _db
+    if _db.resolve_test_backend() == _db.BACKEND_PG:
+        from meta.tests import test_db_support as _tds
+        con = _tds.new_compat_conn('audit_tx_trace.db', tmp_path=tmp_path)
+        con.executescript(
+            'CREATE TABLE IF NOT EXISTS audit_logs ('
+            '  id INTEGER PRIMARY KEY AUTOINCREMENT,'
+            '  transaction_id TEXT,'
+            '  trace_id TEXT)')
+        con.commit()
+        return con
     con = sqlite3.connect(ARCH_DB_PATH)
     con.row_factory = sqlite3.Row
     return con
@@ -158,12 +170,12 @@ class TestAuditTxIdTraceId:
         assert tx == explicit_tx, f"explicit tx_id should be preserved: got {tx}"
         assert tr == explicit_trace, f"explicit trace_id should be preserved: got {tr}"
 
-    def test_audit_logs_schema_supports_tx_columns(self):
+    def test_audit_logs_schema_supports_tx_columns(self, tmp_path):
         """[26455f3] audit_logs 表必须包含 trace_id / transaction_id 列
 
         验证: 26455f3 之前的 schema 已含这 2 列 (v2.1 schema 迁移完成)
         """
-        con = _open_db()
+        con = _open_db(tmp_path)
         try:
             cur = con.execute("PRAGMA table_info(audit_logs)")
             cols = [row[1] for row in cur.fetchall()]

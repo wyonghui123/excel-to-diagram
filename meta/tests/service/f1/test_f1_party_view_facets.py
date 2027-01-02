@@ -1,4 +1,6 @@
 # -*- coding: utf-8 -*-
+# ALLOW_SQLITE_SYNTAX: 双后端夹具沿用 sqlite_master/IntegrityError 断言，PG 由 compat 翻译
+# ALLOW_RAW_SQL: 谓词/索引结构断言与夹具需直接读取 schema 元数据与种子数据
 """F1 治理分域 · 步 2 身份锚（party）+ 双视图面不变量测试 (2026-10-05)
 
 依据: docs/superpowers/specs/2026-10-04-f1-governance-domain-design.md
@@ -95,6 +97,12 @@ def _bare_manage_service():
 # 夹具
 # ────────────────────────────────────────
 @pytest.fixture(autouse=True)
+def _relax_tenant_guard(monkeypatch):
+    monkeypatch.delenv('TENANT_GUARD_STRICT', raising=False)
+    monkeypatch.delenv('TENANT_REQUIRE_CONTEXT', raising=False)
+
+
+@pytest.fixture(autouse=True)
 def _fresh_dim_loader():
     """强制维度映射 loader 重读真实 YAML（防跨测试缓存污染）"""
     from meta.core.dimension_object_mapping_loader import (
@@ -178,15 +186,52 @@ def _facets_seed_db(tmp_path_factory, party_objs):
 
 
 @pytest.fixture()
-def facets_env(tmp_path, _facets_seed_db):
-    """临时 SQLite 库: 由 module 级种子库按页快照拷贝 (用例间互不污染)"""
+def facets_env(tmp_path, request, party_objs):
+    """临时隔离库: PG 用 compat conn 全量建表；SQLite 由 module 种子库快照拷贝。"""
+    from meta.core import db_backends as _db
+    from meta.core.schema_generator import sync_schema_from_meta
+    from meta.tests import test_db_support as _tds
+    from meta.tests.factories._raw_sql_bridge import insert as _raw_insert
+    from meta.tests.shared.mocks import MemDataSource
+
+    if _db.resolve_test_backend() == _db.BACKEND_PG:
+        conn = _tds.new_compat_conn('party_facets.db', tmp_path=tmp_path)
+        ds = MemDataSource(conn)
+        org_ddl = ("CREATE TABLE IF NOT EXISTS orgs "
+                   "(id INTEGER PRIMARY KEY AUTOINCREMENT, "
+                   "org_kind TEXT, org_subtype TEXT, status TEXT)")
+        org_functions_ddl = (
+            'CREATE TABLE IF NOT EXISTS org_functions ('
+            '  id INTEGER PRIMARY KEY AUTOINCREMENT,'
+            '  org_id INTEGER NOT NULL,'
+            '  function_type TEXT NOT NULL,'
+            '  is_primary BOOLEAN DEFAULT 0,'
+            '  UNIQUE(org_id, function_type))'
+        )
+        # PG 的 CREATE VIEW 校验引用表，先建视图依赖的 orgs / org_functions 与基表，再建视图
+        ds.execute(org_ddl)
+        ds.execute(org_functions_ddl)
+        tables = [o for o in party_objs
+                  if str(getattr(o.object_type, 'value', o.object_type)).lower() != 'view']
+        views = [o for o in party_objs if o not in tables]
+        sync_schema_from_meta(ds, tables)
+        sync_schema_from_meta(ds, views)
+        ds.insert("orgs", {"id": 1, "org_kind": "legal_entity",
+                           "org_subtype": "company", "status": "active"})
+        _raw_insert(ds, 'org_functions',
+                    rows=[{'org_id': 1, 'function_type': 'legal_entity'}])
+        yield ds
+        conn.close()
+        return
+
     from meta.core.datasource import (
         _clear_data_source_cache_for_testing, get_data_source,
     )
     from meta.tests.conftest import _snapshot_db
 
+    seed = request.getfixturevalue('_facets_seed_db')
     db_path = tmp_path / 'party_facets.db'
-    _snapshot_db(_facets_seed_db, db_path)
+    _snapshot_db(seed, db_path)
     ds = get_data_source("sqlite", database=str(db_path))
     yield ds
     _clear_data_source_cache_for_testing()
@@ -237,9 +282,13 @@ class TestViewPredicates:
 class TestSamplingRealSchema:
     def test_schema_objects_created(self, facets_env):
         rows = facets_env.execute(
-            "SELECT type, name FROM sqlite_master WHERE name IN "
+            "SELECT type, name FROM sqlite_master WHERE type='table' AND name IN "
             "('parties', 'party_archive', 'party_internal')"
         ).fetchall()
+        rows = list(rows) + list(facets_env.execute(
+            "SELECT type, name FROM sqlite_master WHERE type='view' AND name IN "
+            "('parties', 'party_archive', 'party_internal')"
+        ).fetchall())
         kinds = {r[1]: r[0] for r in rows}
         assert kinds.get('parties') == 'table'
         assert kinds.get('party_archive') == 'view'
@@ -251,7 +300,12 @@ class TestSamplingRealSchema:
             "AND name='idx_party_org_unique'"
         ).fetchone()
         assert row is not None
-        assert "WHERE source = 'org'" in row[0]
+        from meta.core import db_backends as _db
+        if _db.resolve_test_backend() == _db.BACKEND_PG:
+            ddl = row[0]
+            assert 'WHERE' in ddl and 'source' in ddl and "'org'" in ddl
+        else:
+            assert "WHERE source = 'org'" in row[0]
 
     def test_sampling_two_facets(self, facets_env):
         ds = facets_env
