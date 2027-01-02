@@ -2585,6 +2585,12 @@
       "removal_phase": "Phase 5（SQLite 退役后清单随后端收敛）"
     },
     {
+      "path": "meta/tests/omni/test_member_expire_job.py",
+      "reason": "PG 就绪测试文件（可在 PG/SQLite 双后端运行）",
+      "owner": "test-infra",
+      "removal_phase": "Phase 5（SQLite 退役后清单随后端收敛）"
+    },
+    {
       "path": "meta/tests/omni/test_member_growth_wiring.py",
       "reason": "PG 就绪测试文件（可在 PG/SQLite 双后端运行）",
       "owner": "test-infra",
@@ -10877,12 +10883,6 @@
       "reason": "整文件以 copy_sqlite_file 复制 main 架构库验证真实归档 E2E（SQLite 文件模板夹具）",
       "owner": "test-infra",
       "removal_phase": "P2/M3：模板库/provider 后端无关化后移除"
-    },
-    {
-      "test": "meta/tests/omni/test_member_expire_job.py",
-      "reason": "整文件以 omni_fixtures.build_omni_conn 手写 SQLite DDL + sqlite3 直连/PRAGMA 校验过期账本与审计副作用（SQLite 专有夹具）",
-      "owner": "test-infra",
-      "removal_phase": "P2/M3：改走 db fixture / make_ds 后移除"
     },
     {
       "test": "meta/tests/omni/test_omni_after_sale_p0.py",

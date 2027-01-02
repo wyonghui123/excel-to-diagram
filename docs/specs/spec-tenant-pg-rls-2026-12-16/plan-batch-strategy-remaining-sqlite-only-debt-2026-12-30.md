@@ -1022,3 +1022,24 @@
   - PG boolean 列与 SQLite 整数字面量比较既可能直接报错，也可能被服务 `except` 吞掉变成 fail-open（如 MES 队列时间校验），夹具 DDL 用 `BOOLEAN` + `TRUE/FALSE` 双后端最稳
   - compat conn 没有 `set_trace_callback`，需要抓 INSERT SQL 时用代理对象包装 `execute` 记录并转发即可双后端通用
   - PG JSON 列返回紧凑 JSON / 已解析对象，字符串包含断言要改为 `json.loads` 后按字段比较
+
+## 46. 批 220 验收证据（2027-01-02，1 文件 / 1 条整文件登记 / 12 例）
+
+- 登记口径：`pg_debt.py stats` → `SQLITE_ONLY_TESTS total: 349 / files: 105 / whole_file_entries: 60`（较批 219 的 350 / 106 / 61，回收 1 条、1 文件，覆盖 12 例）
+- 覆盖文件（整文件单条登记 → 双后端可跑）：
+  - `meta/migrations/v597__member_points_valid_days.py`：抽出 `rollback_conn(conn)`（去除 `BEGIN IMMEDIATE` 与连接关闭），`rollback(db_path)` 保留事务包装并委托
+  - `meta/tests/omni/test_member_expire_job.py`（1 条）：头部补 `ALLOW_SQLITE_SYNTAX` 双后端说明；import `_tds`；新增 autouse `_relax_tenant_guard` 移除 `TENANT_GUARD_STRICT/TENANT_REQUIRE_CONTEXT`；新增 `_json_extra` 兼容 PG 已解析/紧凑 JSON；`test_v597_migration_verify_and_rollback` 改 `new_compat_conn('v597.db', tmp_path=tmp_path)` + `executescript` 最小表 + `migrate_conn/verify_conn/rollback_conn`；`actor='job'` 与 API 测试用户名改为数值（PG `audit_logs.user_id INTEGER`）；隔离失败用例改为局部恢复 `_refresh_member`（原 `monkeypatch.undo()` 会一并撤销 autouse 环境变量清理）
+  - `meta/core/backend_test_registry.py`：PG 就绪白名单补入 `meta/tests/omni/test_member_expire_job.py`，并从 `SQLITE_ONLY_TESTS` 移除该文件 1 条整文件登记；重生成 `pg.json` / `sqlite.json`
+- 双后端验证（单文件）：
+  - SQLite：**12 passed**（总耗时 7.66s）
+  - PG：**12 passed**（总耗时 26.83s）
+- lint：`--changed HEAD --fail-on medium --sqlite-patterns` → `high=0 medium=0 low=1`（`raw-insert-in-test` 既有已声明 ALLOW_RAW_SQL）
+- 本批排除（仓库既有基线红项，未改动相关文件、不扩大范围修复）：
+  - `meta/tests/test_tm_masterdata_followup.py`：`test_tm_masterdata_lint_clean_on_repo` 扫描 `meta/core/guard_registry.py:3322`（MDM-14）及 `meta/schemas/activity.yaml` 等 27 项既有问题
+  - `meta/tests/declaration/test_item_location_alignment.py`：`test_real_schemas_zero_item_location_issues` 扫描真实 schema 既有问题
+  - `meta/tests/declaration/test_org_relation_alignment.py`：`test_real_schemas_zero_org_relation_issues` 报 `supplier_blacklist.le_org_id` 缺 `target_constraint`
+  - `meta/tests/tools/test_masterdata_lint.py`：`test_real_repo_common_lint_passes`（MDL-03/MDL-06 基线漂移）与 `test_classification_ledger_matches_schema_profiles` 既有红项；上述文件改动均已撤回，登记保持不变
+- 新踩坑（批 220）：
+  - `AuditService.log` 把 `user_id` 转成字符串写入 `audit_logs.user_id`（PG 为 INTEGER）；SQLite 可存 `'job'`/用户名，PG 报 `invalid input syntax for type integer` 且被 try/except 吞成无审计行，双后端用例应传数值 actor 或测试用户 id/用户名为数值
+  - `monkeypatch.undo()` 会撤销 autouse fixture 里的 `monkeypatch.delenv`，PG strict 环境变量恢复后重试路径报 `TenantContextMissingError`；局部恢复被 monkeypatch 的属性即可
+  - 仅从 `SQLITE_ONLY_TESTS` 删除登记不会让文件进入 PG 执行白名单，还需把路径加入 `backend_test_registry.TEST_READY_FILES[BACKEND_PG]` 并重生成 manifest

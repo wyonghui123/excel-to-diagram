@@ -1984,6 +1984,8 @@ TEST_READY_FILES: Mapping[str, Tuple[str, ...]] = MappingProxyType({
         'meta/tests/service/test_crm_p0_metadata.py',
         # [P2 批 199] crm_chain_guards 去 SQLite-only 登记，PG 验证。
         'meta/tests/service/test_crm_chain_guards.py',
+        # [P2 批 220] 会员积分过期任务夹具与 v597 迁移 rollback_conn 双后端化，PG 验证。
+        'meta/tests/omni/test_member_expire_job.py',
     ),
 
     BACKEND_SQLITE: (),
@@ -4208,12 +4210,6 @@ SQLITE_ONLY_TESTS: Tuple[Dict[str, str], ...] = (
     },
     # ---- P2 第一百一十一批（2026-12-27）：SQLite 文件级迁移函数契约（1 条）----
     # ---- P2 第一百一十二批（2026-12-27）：MP-T9 积分过期任务整文件登记（1 条）----
-    {
-        'test': 'meta/tests/omni/test_member_expire_job.py',
-        'reason': '整文件以 omni_fixtures.build_omni_conn 手写 SQLite DDL + sqlite3 直连/PRAGMA 校验过期账本与审计副作用（SQLite 专有夹具）',
-        'removal_phase': 'P2/M3：改走 db fixture / make_ds 后移除',
-        'owner': 'test-infra',
-    },
     # ---- P2 第一百一十三批（2026-12-27）：MP-T1/T2 POS 会员积分接线整文件登记（1 条）----
     
     # ---- P2 第一百一十二批（2026-12-27，PG 适配）：未归池小文件筛查，SQLite 基线全绿但整文件直连 SQLite meta 库（1 条）----

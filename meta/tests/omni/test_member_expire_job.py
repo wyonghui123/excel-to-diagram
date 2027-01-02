@@ -1,5 +1,5 @@
 # ALLOW_RAW_SQL: MP-T9 积分过期任务测试用内存 sqlite 直查/改账本、审计、参数表验证副作用
-# ALLOW_SQLITE_SYNTAX: 整文件以 build_omni_conn 手写 SQLite DDL + sqlite3/PRAGMA 校验积分过期副作用（已登记 SQLITE_ONLY_TESTS）
+# ALLOW_SQLITE_SYNTAX: 双后端夹具：PG 走 new_compat_conn/build_omni_conn 隔离 schema（DDL 由 compat 翻译），SQLite 走内存库
 # -*- coding: utf-8 -*-
 """MP-T9 积分过期任务测试：过期/FIFO/非 active/分页/失败隔离/dry-run/迁移/API/CLI。"""
 from __future__ import annotations
@@ -16,6 +16,12 @@ from flask import Flask
 
 pytestmark = pytest.mark.unit
 
+
+@pytest.fixture(autouse=True)
+def _relax_tenant_guard(monkeypatch):
+    monkeypatch.delenv('TENANT_GUARD_STRICT', raising=False)
+    monkeypatch.delenv('TENANT_REQUIRE_CONTEXT', raising=False)
+
 from meta.api.member_api import init_services, member_bp  # noqa: E402
 from meta.migrations import v593__omni_member_metadata as v593  # noqa: E402
 from meta.migrations import v597__member_points_valid_days as v597  # noqa: E402
@@ -23,6 +29,7 @@ from meta.services.auth_middleware import token_blacklist_service  # noqa: E402
 from meta.services.member_account_service import MemberAccountService  # noqa: E402
 from meta.services.member_growth_service import MemberGrowthService  # noqa: E402
 from meta.services.token_service import TokenService  # noqa: E402
+from meta.tests import test_db_support as _tds  # noqa: E402
 from meta.tests.omni.omni_fixtures import build_omni_conn  # noqa: E402
 from meta.tests.shared.db_schema import create_audit_logs  # noqa: E402
 
@@ -85,6 +92,11 @@ def _rows(conn, sql, params=()):
     return [dict(zip(keys, row)) for row in cursor.fetchall()]
 
 
+def _json_extra(row):
+    value = row['extra_data']
+    return json.loads(value) if isinstance(value, str) else value
+
+
 def _member(ds, phone='13800138801'):
     return MemberAccountService(ds).register(
         {'phone': phone, 'name': '过期会员'}, actor='tester')
@@ -110,7 +122,7 @@ def test_expire_due_batches_and_rerun_idempotent(env):
     _earn(growth, member['id'], 50, 'exp:future', '2027-01-01 00:00:00')
     _earn(growth, member['id'], 20, 'exp:none')
 
-    result = MemberGrowthService(ds).expire_points(MOMENT, actor='job')
+    result = MemberGrowthService(ds).expire_points(MOMENT, actor=1)
     assert result['expired_count'] == 1
     assert result['total_points_expired'] == pytest.approx(80.0)
     assert result['failed'] == []
@@ -140,7 +152,7 @@ def test_expire_due_batches_and_rerun_idempotent(env):
     assert len(audits) == 1
     assert audits[0]['object_type'] == 'member_growth_ledger'
     assert audits[0]['object_id'] == 0
-    extra = json.loads(audits[0]['extra_data'])
+    extra = _json_extra(audits[0])
     assert extra['scanned'] == 1
     assert extra['expired'] == 1
     assert extra['points'] == pytest.approx(80.0)
@@ -150,7 +162,7 @@ def test_expire_due_batches_and_rerun_idempotent(env):
     assert extra['dry_run'] is False
     assert extra['cursor_finished'] is True
 
-    rerun = MemberGrowthService(ds).expire_points(MOMENT, actor='job')
+    rerun = MemberGrowthService(ds).expire_points(MOMENT, actor=1)
     assert rerun['expired_count'] == 0
     assert rerun['total_points_expired'] == pytest.approx(0.0)
     assert rerun['entries'] == []
@@ -172,7 +184,7 @@ def test_expire_respects_fifo_partial_consumption(env):
         'biz_key': 'fifo:redeem', 'source_doc_type': 'manual',
     }, actor='tester')
 
-    result = MemberGrowthService(ds).expire_points(MOMENT, actor='job')
+    result = MemberGrowthService(ds).expire_points(MOMENT, actor=1)
     assert result['expired_count'] == 2
     assert result['total_points_expired'] == pytest.approx(80.0)
     by_origin = {
@@ -196,7 +208,7 @@ def test_expire_skips_inactive_members(env):
     conn.execute("UPDATE member_accounts SET status = 'frozen' WHERE id = ?",
                  (frozen['id'],))
 
-    result = MemberGrowthService(ds).expire_points(MOMENT, actor='job')
+    result = MemberGrowthService(ds).expire_points(MOMENT, actor=1)
     assert result['scanned'] == 2
     assert result['skipped_inactive'] == 1
     assert result['expired_count'] == 1
@@ -207,7 +219,7 @@ def test_expire_skips_inactive_members(env):
     assert expire_rows[0]['member_id'] == active['id']
     audit = _rows(conn, "SELECT * FROM audit_logs WHERE action = "
                   "'omni.member.points_expire_run'")[0]
-    assert json.loads(audit['extra_data'])['skipped_inactive'] == 1
+    assert _json_extra(audit)['skipped_inactive'] == 1
 
 
 def test_expire_batch_paging_and_cursor_continuation(env):
@@ -219,19 +231,19 @@ def test_expire_batch_paging_and_cursor_continuation(env):
                          '2026-01-01 00:00:00'))
     service = MemberGrowthService(ds)
 
-    page1 = service.expire_points(MOMENT, actor='job',
+    page1 = service.expire_points(MOMENT, actor=1,
                                   batch_size=1, max_expire=1)
     assert page1['expired_count'] == 1
     assert page1['finished'] is False
     assert page1['last_cursor'] == ids[0]
 
-    page2 = service.expire_points(MOMENT, actor='job', batch_size=1,
+    page2 = service.expire_points(MOMENT, actor=1, batch_size=1,
                                   max_expire=1, cursor=ids[0])
     assert page2['expired_count'] == 1
     assert page2['finished'] is False
     assert page2['last_cursor'] == ids[1]
 
-    page3 = service.expire_points(MOMENT, actor='job', batch_size=10,
+    page3 = service.expire_points(MOMENT, actor=1, batch_size=10,
                                   cursor=ids[1])
     assert page3['expired_count'] == 1
     assert page3['finished'] is True
@@ -260,7 +272,7 @@ def test_expire_isolates_single_entry_failure(env, monkeypatch):
                         downgrade_allowed=downgrade_allowed)
 
     monkeypatch.setattr(MemberGrowthService, '_refresh_member', flaky)
-    first = MemberGrowthService(ds).expire_points(MOMENT, actor='job')
+    first = MemberGrowthService(ds).expire_points(MOMENT, actor=1)
     assert first['expired_count'] == 1
     assert first['total_points_expired'] == pytest.approx(30.0)
     assert len(first['failed']) == 1
@@ -271,8 +283,8 @@ def test_expire_isolates_single_entry_failure(env, monkeypatch):
     assert len(expire_rows) == 1
     assert expire_rows[0]['source_doc_id'] == second_id
 
-    monkeypatch.undo()
-    retry = MemberGrowthService(ds).expire_points(MOMENT, actor='job')
+    monkeypatch.setattr(MemberGrowthService, '_refresh_member', original)
+    retry = MemberGrowthService(ds).expire_points(MOMENT, actor=1)
     assert retry['failed'] == []
     assert retry['expired_count'] == 1
     assert retry['total_points_expired'] == pytest.approx(40.0)
@@ -288,7 +300,7 @@ def test_expire_dry_run_previews_without_writing(env):
     _earn(growth, member['id'], 15, 'dry:future', '2027-01-01 00:00:00')
 
     result = MemberGrowthService(ds).expire_points(
-        MOMENT, actor='job', dry_run=True)
+        MOMENT, actor=1, dry_run=True)
     assert result['dry_run'] is True
     assert result['expired_count'] == 1
     assert result['total_points_expired'] == pytest.approx(25.0)
@@ -306,47 +318,45 @@ def test_expire_dry_run_previews_without_writing(env):
 
 
 def test_v597_migration_verify_and_rollback(tmp_path):
-    db_path = tmp_path / 'v597.db'
-    conn = sqlite3.connect(str(db_path))
-    conn.executescript("""
-    CREATE TABLE control_parameter_defs (
-        id INTEGER PRIMARY KEY AUTOINCREMENT, code TEXT, name TEXT,
-        domain TEXT, value_type TEXT, default_value TEXT, description TEXT,
-        status TEXT DEFAULT 'active', tenant_id INTEGER DEFAULT 1,
-        created_at TEXT
-    );
-    CREATE TABLE control_parameter_values (
-        id INTEGER PRIMARY KEY AUTOINCREMENT, control_parameter_id INTEGER,
-        org_id INTEGER, specificity_rank INTEGER DEFAULT 100, value TEXT,
-        status TEXT DEFAULT 'active', tenant_id INTEGER DEFAULT 1
-    );
-    """)
-    conn.commit()
-    assert v597.verify_conn(conn) is False
-    with redirect_stdout(io.StringIO()):
-        v597.migrate_conn(conn)
-    conn.commit()
-    assert v597.verify_conn(conn) is True
-    found = conn.execute(
-        'SELECT domain, value_type, default_value, status, tenant_id '
-        'FROM control_parameter_defs WHERE code = ?',
-        ('member.points_valid_days',)).fetchall()
-    assert found == [('sales', 'int', '0', 'active', 1)]
-    with redirect_stdout(io.StringIO()):
-        v597.migrate_conn(conn)
-    conn.commit()
-    assert conn.execute(
-        'SELECT COUNT(*) FROM control_parameter_defs WHERE code = ?',
-        ('member.points_valid_days',)).fetchone()[0] == 1
-    conn.close()
-    assert v597.verify(str(db_path)) is True
-    with redirect_stdout(io.StringIO()):
-        assert v597.rollback(str(db_path)) is True
-    conn = sqlite3.connect(str(db_path))
-    assert conn.execute(
-        'SELECT COUNT(*) FROM control_parameter_defs').fetchone()[0] == 0
-    assert v597.verify_conn(conn) is False
-    conn.close()
+    conn = _tds.new_compat_conn('v597.db', tmp_path=tmp_path)
+    try:
+        conn.executescript("""
+        CREATE TABLE control_parameter_defs (
+            id INTEGER PRIMARY KEY AUTOINCREMENT, code TEXT, name TEXT,
+            domain TEXT, value_type TEXT, default_value TEXT, description TEXT,
+            status TEXT DEFAULT 'active', tenant_id INTEGER DEFAULT 1,
+            created_at TEXT
+        );
+        CREATE TABLE control_parameter_values (
+            id INTEGER PRIMARY KEY AUTOINCREMENT, control_parameter_id INTEGER,
+            org_id INTEGER, specificity_rank INTEGER DEFAULT 100, value TEXT,
+            status TEXT DEFAULT 'active', tenant_id INTEGER DEFAULT 1
+        );
+        """)
+        conn.commit()
+        assert v597.verify_conn(conn) is False
+        with redirect_stdout(io.StringIO()):
+            v597.migrate_conn(conn)
+        conn.commit()
+        assert v597.verify_conn(conn) is True
+        found = [tuple(row) for row in conn.execute(
+            'SELECT domain, value_type, default_value, status, tenant_id '
+            'FROM control_parameter_defs WHERE code = ?',
+            ('member.points_valid_days',)).fetchall()]
+        assert found == [('sales', 'int', '0', 'active', 1)]
+        with redirect_stdout(io.StringIO()):
+            v597.migrate_conn(conn)
+        conn.commit()
+        assert conn.execute(
+            'SELECT COUNT(*) FROM control_parameter_defs WHERE code = ?',
+            ('member.points_valid_days',)).fetchone()[0] == 1
+        with redirect_stdout(io.StringIO()):
+            assert v597.rollback_conn(conn) is True
+        assert conn.execute(
+            'SELECT COUNT(*) FROM control_parameter_defs').fetchone()[0] == 0
+        assert v597.verify_conn(conn) is False
+    finally:
+        conn.close()
 
 
 @pytest.fixture
@@ -354,7 +364,7 @@ def api(monkeypatch):
     conn, ds = _build_env()
     state = {
         'user': {
-            'user_id': 1, 'id': 1, 'username': 'member_admin',
+            'user_id': 1, 'id': 1, 'username': '1',
             'permissions': ['*'], 'token_version': 0,
         }
     }

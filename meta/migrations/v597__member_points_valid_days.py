@@ -110,14 +110,8 @@ def verify(db_path):
         conn.close()
 
 
-def rollback(db_path):
-    path = Path(db_path)
-    if not path.exists():
-        print('[v597 rollback] DB 不存在: %s' % path)
-        return False
-    conn = sqlite3.connect(str(path), timeout=60)
+def rollback_conn(conn):
     try:
-        conn.execute('BEGIN IMMEDIATE')
         if _has_table(conn, PARAM_VALUE_TABLE):
             for code, *_ in PARAMS:
                 conn.execute(
@@ -136,6 +130,17 @@ def rollback(db_path):
     except Exception:
         conn.rollback()
         raise
+
+
+def rollback(db_path):
+    path = Path(db_path)
+    if not path.exists():
+        print('[v597 rollback] DB 不存在: %s' % path)
+        return False
+    conn = sqlite3.connect(str(path), timeout=60)
+    try:
+        conn.execute('BEGIN IMMEDIATE')
+        return rollback_conn(conn)
     finally:
         conn.close()
 
