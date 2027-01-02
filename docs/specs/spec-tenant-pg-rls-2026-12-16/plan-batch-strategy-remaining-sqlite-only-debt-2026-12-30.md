@@ -931,3 +931,19 @@
   - 契约测试里字段级 `semantics` 与对象级 `semantics.business_key` 易混：`production_version` 的 `business_key: [code]` 在对象级 `schema['semantics']['business_key']`，字段 `code['semantics']` 只有 `meaning/data_category/searchable`
   - `new_compat_conn` 下的 `sqlite_master` 查询（含 `type='index'`）已被 compat 层翻译，迁移测试可全程用 conn API 不再克隆开发库
   - 迁移 DDL 里 `INSERT OR IGNORE` / `datetime('now')` / `AUTOINCREMENT` 在 compat 层均有翻译，v188 无改 SQL 即可跑 PG
+
+## 42. 批 216 验收证据（2027-01-02，1 文件 + 1 迁移 conn API / 7 条用例级登记 / 7 例）
+
+- 登记口径：`pg_debt.py stats` → `SQLITE_ONLY_TESTS total: 401 / files: 125 / whole_file_entries: 68`（较批 215 的 408 / 126 / 68，回收 7 条、1 文件，覆盖 7 例）
+- 覆盖文件（双后端可跑）：
+  - `meta/migrations/v007_50_add_audit_union_view.py`：新增 `migrate_conn(conn)`（conn 级入口，内部 `_Cur` shim 转发 `execute` 返回游标并提供 `fetchone/fetchall`）；原 `migrate(db_path, skip_backup)` 瘦身为 backup 逻辑后开 sqlite3 委托 `migrate_conn`
+  - `meta/tests/service/v007/test_v007_50_audit_union_view.py`（解除 7 条：`TestV00750AuditUnionView` 全部 7 例）：整文件改为统一 `conn` fixture（PG `new_compat_conn('v_audit_all.db', tmp_path=tmp_path)` / SQLite `:memory:`），每例执行 `HOT_DDL` + `ARCHIVE_DDL` + 两个索引后调 `migrate_conn`；`test_view_query_plan_uses_index` PG 分支改查 `pg_indexes`（`schemaname = current_schema()`）验证索引就绪，SQLite 分支保留 `EXPLAIN QUERY PLAN ... USING INDEX`；移除原末尾 `_p2_bind_pg_seed_session` 会话 fixture（不依赖 platform seed）
+  - 文件头新增 `ALLOW_SQLITE_SYNTAX`（SQLite 分支保留 `:memory:` DDL / `EXPLAIN QUERY PLAN`）
+- 双后端验证：
+  - SQLite：**7 passed**（总耗时 19.55s）
+  - PG：**7 passed**（总耗时 26.59s）
+- lint：`--changed HEAD --fail-on medium --sqlite-patterns` → `high=0 medium=0 low=2`
+- 新踩坑（批 216）：
+  - 重写既有测试文件时若丢失 `# ALLOW_RAW_SQL` 头，守卫会让 SQLite/PG 全部用例 **SKIP**（看似 0 failed，实际 0 覆盖），文件头注释必须保留
+  - 迁移从 `cursor` 风格改为 conn 入口时，既有 helper 直接调用 `cur.execute(...); cur.fetchone()`，shim 必须转发 `fetchone/fetchall`（只返回 execute 结果会报 `'_Cur' object has no attribute 'fetchone'`）
+  - compat 层 `sqlite_master` 对 `SELECT COUNT(*)` 形态翻译不可靠（返回空/null），测试校验 VIEW 数量应统一用 `SELECT name ... fetchall()` 后计数，SQLite/PG 行为一致

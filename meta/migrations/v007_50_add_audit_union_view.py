@@ -338,6 +338,58 @@ def _verify(cur) -> bool:
     return ok
 
 
+def migrate_conn(conn) -> bool:
+    """conn 级迁移入口（SQLite/PG 双后端通用）。
+
+    复用原有步骤函数（接受 cursor 风格对象），这里用最小 shim 桥接 compat 连接。
+    """
+
+    class _Cur:
+        def __init__(self, c):
+            self._c = c
+            self._last = None
+
+        def execute(self, sql, params=()):
+            self._last = self._c.execute(sql, params)
+            return self._last
+
+        def fetchone(self):
+            return self._last.fetchone()
+
+        def fetchall(self):
+            return self._last.fetchall()
+
+    cur = _Cur(conn)
+    try:
+        if not _table_exists(cur, "audit_logs"):
+            logger.warning("[SKIP] audit_logs 表不存在，无需迁移")
+            return True
+
+        logger.info("[STEP 1] 确保源表契约列 / 归档表存在且列对齐")
+        _ensure_hot_columns(cur)
+        _ensure_archive_table(cur)
+
+        logger.info("[STEP 2] 补充归档表索引")
+        _create_archive_indexes(cur)
+
+        logger.info("[STEP 3] 创建 v_audit_all VIEW")
+        _create_view(cur)
+
+        conn.commit()
+
+        logger.info("[STEP 4] 验证")
+        ok = _verify(cur)
+        if ok:
+            logger.info("[V007.50] migration done [OK]")
+        else:
+            logger.error("[V007.50] migration completed but verification FAILED")
+        return ok
+    except Exception as e:
+        conn.rollback()
+        logger.error(f"[V007.50] migration failed: {e}", exc_info=True)
+        return False
+
+
 def migrate(db_path: Path, skip_backup: bool = False) -> bool:
     """主迁移流程 (idempotent)
 
@@ -377,44 +429,8 @@ def migrate(db_path: Path, skip_backup: bool = False) -> bool:
             logger.warning(f'[WARN] backup failed: {e}, continue without backup')
 
     conn = sqlite3.connect(str(db_path))
-    cur = conn.cursor()
-
     try:
-        # 检查 audit_logs 是否存在
-        if not _table_exists(cur, "audit_logs"):
-            logger.warning("[SKIP] audit_logs 表不存在，无需迁移")
-            conn.close()
-            return True
-
-        # Step 1: 确保 audit_logs 具备 VIEW 契约列, 归档表存在且列对齐
-        logger.info("[STEP 1] 确保源表契约列 / 归档表存在且列对齐")
-        _ensure_hot_columns(cur)
-        _ensure_archive_table(cur)
-
-        # Step 2: 补充归档表索引
-        logger.info("[STEP 2] 补充归档表索引")
-        _create_archive_indexes(cur)
-
-        # Step 3: 创建 v_audit_all VIEW
-        logger.info("[STEP 3] 创建 v_audit_all VIEW")
-        _create_view(cur)
-
-        conn.commit()
-
-        # Step 4: 验证
-        logger.info("[STEP 4] 验证")
-        ok = _verify(cur)
-
-        if ok:
-            logger.info("[V007.50] migration done [OK]")
-        else:
-            logger.error("[V007.50] migration completed but verification FAILED")
-        return ok
-
-    except Exception as e:
-        conn.rollback()
-        logger.error(f"[V007.50] migration failed: {e}", exc_info=True)
-        return False
+        return migrate_conn(conn)
     finally:
         conn.close()
 
