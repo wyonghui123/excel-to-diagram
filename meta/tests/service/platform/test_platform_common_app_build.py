@@ -1,4 +1,6 @@
 # -*- coding: utf-8 -*-
+# ALLOW_SQLITE_SYNTAX: 批229 双后端化：真实 create_app 构建类测试依赖 SQLite 本地库，PG 下模块级 skip
+# ALLOW_RAW_SQL: 批229 双后端化：既有 SQLite 专项测试保留裸 SQL/PRAGMA 断言
 """平台模块门控 —— 真实 create_app 构建类用例（慢）。
 
 从 test_platform_common_all.py 拆出：真实 ``create_app()`` 单例约 40s
@@ -21,6 +23,7 @@ import warnings
 from pathlib import Path
 
 import pytest
+from meta.tests import test_db_support as _b229_tds
 
 REPO_ROOT = Path(__file__).resolve().parents[4]
 if str(REPO_ROOT) not in sys.path:
@@ -31,9 +34,12 @@ from meta.core.platform_modules import (  # noqa: E402
     clear_cache,
 )
 
-pytestmark = pytest.mark.slow
-
-
+pytestmark = [
+    pytest.mark.slow,
+    pytest.mark.skipif(
+        _b229_tds.current_backend() != 'sqlite',
+        reason='批229: 真实 create_app 构建类测试依赖 SQLite 本地库，PG 下模块级 skip'),
+]
 def _copy_migrated_seed(seed_db, target):
     """把已迁移基线库复制成桶库（SQLite backup API，避免只拷主文件丢 WAL 尾部）。"""
     src_conn = sqlite3.connect(

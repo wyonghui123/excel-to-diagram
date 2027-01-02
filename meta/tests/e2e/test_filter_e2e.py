@@ -1,8 +1,14 @@
 # ALLOW_RAW_SQL: 本文件含裸 SQL 构造过滤链路测试数据/DDL，守卫豁免（2026-11-09 恢复覆盖）
+# ALLOW_SQLITE_SYNTAX: 批229 双后端化：过滤系统端到端测试依赖临时 SQLite 文件，PG 下模块级 skip
 import pytest
+from meta.tests import test_db_support as _b229_tds
 
-pytestmark = pytest.mark.e2e
-
+pytestmark = [
+    pytest.mark.e2e,
+    pytest.mark.skipif(
+        _b229_tds.current_backend() != 'sqlite',
+        reason='批229: 过滤系统端到端测试依赖临时 SQLite 文件，PG 下模块级 skip'),
+]
 # -*- coding: utf-8 -*-
 """
 过滤系统端到端测试

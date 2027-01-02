@@ -1,4 +1,6 @@
 # -*- coding: utf-8 -*-
+# ALLOW_SQLITE_SYNTAX: 批229 双后端化：规则试算/配置发布 API 测试直连 SQLite 文件，PG 下模块级 skip
+# ALLOW_RAW_SQL: 批229 双后端化：既有 SQLite 专项测试保留裸 SQL/PRAGMA 断言
 """规则中心 P2：规则试算（FR-017 / IF-008）与配置发布流（FR-018）。
 
 覆盖：
@@ -21,6 +23,11 @@ ALLOW_RAW_SQL: 本文件仅在 tmp_path 临时库上执行 DDL 复制与种子�
 import sqlite3
 
 import pytest
+from meta.tests import test_db_support as _b229_tds
+
+pytestmark = pytest.mark.skipif(
+    _b229_tds.current_backend() != 'sqlite',
+    reason='批229: 规则试算/配置发布 API 测试直连 SQLite 文件，PG 下模块级 skip')
 
 import meta.api.rule_center_api as rule_center_api
 import meta.services.rule_simulate_service as simulate_module

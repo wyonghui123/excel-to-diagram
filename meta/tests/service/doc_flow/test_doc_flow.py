@@ -1,4 +1,6 @@
 # -*- coding: utf-8 -*-
+# ALLOW_SQLITE_SYNTAX: 批229 双后端化：单据流 Phase1 边表/派生引擎测试直连 SQLite 临时库，PG 下模块级 skip
+# ALLOW_RAW_SQL: 批229 双后端化：既有 SQLite 专项测试保留裸 SQL/PRAGMA 断言
 """[单据流 Phase 1] DOC_FLOW 边表 / 规则注册表 / 派生引擎 / 启动期接线 测试
 
 覆盖（spec 2026-09-29 验收清单 §8）:
@@ -18,6 +20,11 @@ import uuid
 from pathlib import Path
 
 import pytest
+from meta.tests import test_db_support as _b229_tds
+
+pytestmark = pytest.mark.skipif(
+    _b229_tds.current_backend() != 'sqlite',
+    reason='批229: 单据流 Phase1 边表/派生引擎测试直连 SQLite 临时库，PG 下模块级 skip')
 import yaml
 
 from meta.core.datasource import (

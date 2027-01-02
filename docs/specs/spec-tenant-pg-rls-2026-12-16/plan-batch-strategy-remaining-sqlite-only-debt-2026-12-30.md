@@ -1257,3 +1257,40 @@
 - 本批新踩坑：
   - `SQLITE_ONLY_TESTS` 登记掩盖的不只是测试夹具问题，也可能掩盖生产分支 bug（本批 `is_postgres` property 被误调用即由回收暴露）；回收前后应按文件跑 SQLite 基线，不只验 PG skip
   - 已有 `ALLOW_RAW_SQL` / `ALLOW_SQLITE_SYNTAX` 头的文件需只补缺失项，避免重复声明扩写文件头
+
+
+## 55. 批 229 验收证据（2027-01-02，10 文件 / 10 条整文件登记 / 183 例）
+
+- 登记口径：`pg_debt.py stats` → `SQLITE_ONLY_TESTS total: 16 / files: 15 / whole_file_entries: 11`（较批 228 的 26 / 25 / 21，回收 10 条整文件登记、10 文件、183 例）
+- 覆盖文件（均为整文件登记回收；统一补模块级 `pytestmark = pytest.mark.skipif(_b229_tds.current_backend() != 'sqlite', ...)`，PG 收集期直接 skip）：
+  - `meta/tests/service/doc_flow/test_doc_flow.py`（单据流 Phase1 边表/派生）
+  - `meta/tests/service/doc_flow/test_doc_flow_reconcile.py`（单据流 Phase2 对账/投影重建）
+  - `meta/tests/service/doc_flow/test_doc_flow_batch_cancel_all.py`（单据流批量映射/下游取消）
+  - `meta/tests/api/test_rule_simulate_api.py`（规则试算/配置发布 API）
+  - `meta/tests/service/platform/test_platform_common_app_build.py`（真实 create_app 构建）
+  - `meta/tests/e2e/test_e2e_tree_to_list.py`（树节点到列表过滤端到端）
+  - `meta/tests/e2e/test_filter_e2e.py`（过滤系统端到端）
+  - `meta/tests/e2e/test_browser_e2e.py`（浏览器端到端，Flask Test Client）
+  - `meta/tests/performance/test_concurrent_load.py`（并发读写压力）
+  - `meta/tests/performance/test_index_effectiveness.py`（索引效果对比）
+  - 缺 `ALLOW_SQLITE_SYNTAX` / `ALLOW_RAW_SQL` 头的文件已补；原有 `pytestmark = pytest.mark.unit/slow/e2e` 合并为 marker 列表
+- 双后端验证：
+  - SQLite（分 3 组，总计 **183 passed**）：
+    - 8 文件合并单进程：**165 passed**（191.27s）
+    - `test_browser_e2e.py` 单独运行：**10 passed**（2.01s）
+    - `test_platform_common_app_build.py` 单独运行：**8 passed**（391.76s，真实 create_app ×8 较慢）
+  - PG（10 文件合并单进程）：**183 skipped**（4.33s；模块级 skipif 生效）
+- lint：`--changed HEAD --fail-on medium --sqlite-patterns` → `high=0 medium=0 low=8`
+- 本批新踩坑：
+  - 性能测试运行时会自动改写 `meta/tests/performance/baselines/index_benchmark_baseline.json`、`thread_pool_benchmark_baseline.json`；跑完验证必须 `git checkout --` 还原，不能把基准变更混进回收提交
+  - `test_browser_e2e.py` 与 `test_filter_e2e.py` 同进程连跑时，`filter_variants` 临时表/环境变量互相污染，`TestFilterVariantE2EWithClient` 7 例会报 `no such table: filter_variants`；单独运行 10 passed，验证时需单独进程或修 fixture 隔离
+  - `test_platform_common_app_build.py` 8 个真实 create_app 用例耗时约 392s，不适合与其他慢文件同进程硬塞 600s 窗口
+- 未纳入本批的候选与原因（登记保留）：
+  - `test_doc_flow_reversal_all.py`：2 例失败（`crm_opportunity.yaml` 缺 `line_parent_field` 契约基线）
+  - `test_product_version_user_role_export_import.py`：1 例失败（UUID/INSTANCE_CODE 迁移校验）
+  - `test_tenant_paths_all.py`：3 例 raw SQL 棘轮基线失败
+  - `test_employee_self_service_service.py`：1 例校验失败
+  - `test_ssot_lint.py`：8 例静态 schema lint 基线失败
+  - `test_tm_masterdata_followup.py`：1 例 MDM-10 基线失败
+  - `test_self_service_api.py`：12 例依赖 `INSTANCE_CODE`/旧种子 profile 失败
+  - `meta/tests/declaration/test_item_location_alignment.py`：SQLite 基线自身 `meta/schemas/audit_log.yaml` 静态 schema lint 失败

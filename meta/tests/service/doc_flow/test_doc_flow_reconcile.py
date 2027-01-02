@@ -1,4 +1,6 @@
 # -*- coding: utf-8 -*-
+# ALLOW_SQLITE_SYNTAX: 批229 双后端化：单据流 Phase2 对账/投影重建测试直连 SQLite 临时库，PG 下模块级 skip
+# ALLOW_RAW_SQL: 批229 双后端化：既有 SQLite 专项测试保留裸 SQL/PRAGMA 断言
 """[单据流 Phase 2] DOC_FLOW 一致性巡检 + 投影重建测试（S7 最小版）
 
 覆盖（doc-flow spec §9.6 Phase 2 验收：对账可发现人为改账）:
@@ -16,6 +18,11 @@ import json
 import os
 
 import pytest
+from meta.tests import test_db_support as _b229_tds
+
+pytestmark = pytest.mark.skipif(
+    _b229_tds.current_backend() != 'sqlite',
+    reason='批229: 单据流 Phase2 对账/投影重建测试直连 SQLite 临时库，PG 下模块级 skip')
 
 from meta.core.datasource import (
     _clear_data_source_cache_for_testing, get_data_source,

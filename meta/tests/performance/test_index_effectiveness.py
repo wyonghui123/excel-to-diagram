@@ -1,5 +1,6 @@
 # ALLOW_RAW_SQL: 本文件含裸 SQL 构造索引效果测试数据/DDL，守卫豁免（2026-11-09 恢复覆盖）
 # -*- coding: utf-8 -*-
+# ALLOW_SQLITE_SYNTAX: 批229 双后端化：索引效果对比测试依赖 SQLite 模板库，PG 下模块级 skip
 """
 索引效果对比测试
 
@@ -11,11 +12,16 @@
 """
 
 import pytest
+from meta.tests import test_db_support as _b229_tds
 import time
 import math
 
-pytestmark = pytest.mark.slow
-
+pytestmark = [
+    pytest.mark.slow,
+    pytest.mark.skipif(
+        _b229_tds.current_backend() != 'sqlite',
+        reason='批229: 索引效果对比测试依赖 SQLite 模板库，PG 下模块级 skip'),
+]
 from meta.tests.performance.performance_base import (
     PerformanceTimer, PerformanceBenchmark, performance_context
 )

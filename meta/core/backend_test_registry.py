@@ -2063,30 +2063,12 @@ SQLITE_ONLY_TESTS: Tuple[Dict[str, str], ...] = (
         'owner': 'test-infra',
     },
     # P2 第九十五批：SQLite 文件/直连夹具专有（PG 下由 conftest 显式 skip）
-    {
-        'test': 'meta/tests/service/doc_flow/test_doc_flow_reconcile.py',
-        'reason': '整文件用 copy_sqlite_file/copy_sqlite_template 构造 SQLite 模板库验证对账（SQLite 文件夹具专有）',
-        'removal_phase': 'P2/M3：模板库夹具改走后端无关种子克隆后移除',
-        'owner': 'test-infra',
-    },
-    {
-        'test': 'meta/tests/service/platform/test_platform_common_app_build.py',
-        'reason': '模块夹具 _snapshot_db(platform_migrated_seed, sqlite 路径) 并直连 SQLite 库（SQLite 种子文件专有）',
-        'removal_phase': 'P2/M3：夹具改走 make_seed/当前后端克隆后移除',
-        'owner': 'test-infra',
-    },
     # P2 第九十六批：SQLite 文件/直连夹具专有（PG 下由 conftest 显式 skip）
     # P2 第九十七批：SQLite 文件/直连夹具专有（PG 下由 conftest 显式 skip）
     {
         'test': 'meta/tests/integration/test_schema_migration_drift.py',
         'reason': "用例对 platform_migrated_seed 做 SQLite 快照并以 get_data_source('sqlite') 直连临时库比对迁移漂移（SQLite 专有写法）",
         'removal_phase': 'P2/M3：改为后端无关 compare_schema 后移除',
-        'owner': 'test-infra',
-    },
-    {
-        'test': "meta/tests/service/doc_flow/test_doc_flow_batch_cancel_all.py",
-        'reason': '双 SQLite 数据源 + copy_sqlite_file 复制业务/平台模板库，get_data_source(sqlite) 直连',
-        'removal_phase': 'P2/M3：适配后移除',
         'owner': 'test-infra',
     },
     {
@@ -2107,18 +2089,6 @@ SQLITE_ONLY_TESTS: Tuple[Dict[str, str], ...] = (
         'removal_phase': 'P2/M3：模板改走 make_ds/后端无关 DDL 后移除',
         'owner': 'test-infra',
     },
-    {
-        'test': 'meta/tests/service/doc_flow/test_doc_flow.py',
-        'reason': "整文件以 get_data_source('sqlite') 构建 biz/platform 双临时库并对 doc_flow_edges 执行 PRAGMA 断言（SQLite 专有连接与 PRAGMA）",
-        'removal_phase': 'P2/M3：改用 db fixture / 后端无关 DDL 后移除',
-        'owner': 'test-infra',
-    },
-    {
-        'test': 'meta/tests/api/test_rule_simulate_api.py',
-        'reason': "整文件以 sqlite3.connect 直连元数据库/临时库 + get_data_source('sqlite') 验证规则模拟 API（SQLite 专有直连夹具）",
-        'removal_phase': 'P2/M3：改用 app_client + 后端无关数据源后移除',
-        'owner': 'test-infra',
-    },
     # ---- P2 第一百零二批（2026-12-25）：SQLite 直连套件整文件登记（4 条）----
 
     {
@@ -2128,38 +2098,8 @@ SQLITE_ONLY_TESTS: Tuple[Dict[str, str], ...] = (
         'owner': 'test-infra',
     },
     # ---- P2 第一百零三批（2026-12-26）：SQLite 直连套件整文件登记（11 条）----
-    {
-        'test': 'meta/tests/e2e/test_e2e_tree_to_list.py',
-        'reason': "整文件以 get_data_source('sqlite') 副本库验证树形到列表 E2E 链路（SQLite 专有数据源夹具）",
-        'removal_phase': 'P2/M3：改用 db fixture 后移除',
-        'owner': 'test-infra',
-    },
 
-    {
-        'test': 'meta/tests/performance/test_concurrent_load.py',
-        'reason': "整文件以 copy_sqlite_file 复制模板库 + get_data_source('sqlite') 做并发读压测（SQLite 文件模板夹具）",
-        'removal_phase': 'P2/M3：模板库/provider 并发压测后端无关化后移除',
-        'owner': 'test-infra',
-    },
-    {
-        'test': 'meta/tests/performance/test_index_effectiveness.py',
-        'reason': "整文件以 copy_sqlite_file 复制模板库 + get_data_source('sqlite') 对比索引命中效果（SQLite 文件模板夹具）",
-        'removal_phase': 'P2/M3：模板库/provider 索引基准后端无关化后移除',
-        'owner': 'test-infra',
-    },
     # ---- P2 第一百零四批（2026-12-26）：SQLite 直连套件整文件登记（7 条）----
-    {
-        'test': 'meta/tests/e2e/test_browser_e2e.py',
-        'reason': '整文件以 tempfile .db + filter_variant_api._init_table/_execute_query SQLite 内部建表验证筛选变体链路（SQLite 专有夹具）',
-        'removal_phase': 'P2/M3：filter_variant_api 数据访问后端无关化后移除',
-        'owner': 'test-infra',
-    },
-    {
-        'test': 'meta/tests/e2e/test_filter_e2e.py',
-        'reason': '整文件以 tempfile .db + filter_variant_api._init_table/_execute_query SQLite 内部建表验证筛选 E2E 链路（SQLite 专有夹具）',
-        'removal_phase': 'P2/M3：filter_variant_api 数据访问后端无关化后移除',
-        'owner': 'test-infra',
-    },
     {
         'test': 'meta/tests/service/employee/test_employee_self_service_service.py',
         'reason': "整文件以 sqlite3.connect + get_data_source('sqlite') 直连副本库验证员工自助服务全链路（测试写法 SQLite 专有）",
