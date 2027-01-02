@@ -292,6 +292,10 @@ jobs:
   # created: 2027-01-02
   # target_milestone: Phase 4 / P2-7
   # review_due: 2027-03-31
+  # dependencies:
+  #   - 观察期 >= 10 次 PR 无假失败
+  #   - >= 3 次真实执行（changed count > 0 路径已跑通）
+  #   - check_test_neutral.py --db pg 退出码语义稳定
   backend-pg-changed:
     name: Backend (changed tests on PostgreSQL)
     if: github.event_name == 'pull_request'

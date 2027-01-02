@@ -1,7 +1,7 @@
 # docs/specs 索引
 
 > **由 `scripts/gen_specs_index.py` 生成，请勿手工编辑。**
-> 共 674 篇 / 45 个分组；日期取自最近一次提交（不可用时退回文件 mtime），行数取自当前文件，状态取自正文「状态：」行。
+> 共 675 篇 / 45 个分组；日期取自最近一次提交（不可用时退回文件 mtime），行数取自当前文件，状态取自正文「状态：」行。
 > 校验：`python scripts/gen_specs_index.py --check`（不一致时重新生成即可）。
 
 ## （根目录） (533)
@@ -773,13 +773,14 @@
 - [租户化 P0 修复 Tasks（2026-11-19）](spec-tenant-p0-fixes-2026-11-19/tasks.md) · 44 行 · 2026-11-19
 - [租户化 P0 缺口修复 Spec（2026-11-19）](spec-tenant-p0-fixes-2026-11-19/spec.md) · 149 行 · 2026-11-19
 
-## spec-tenant-pg-rls-2026-12-16 (12)
+## spec-tenant-pg-rls-2026-12-16 (13)
 
+- [Spec：PostgreSQL + RLS FORCE 迁移与租户护栏收敛（路线 B）](spec-tenant-pg-rls-2026-12-16/spec.md) · 1131 行 · 2027-01-02
 - [Spec：测试用例 DB 类型中性化与智能体防遗漏门禁（2027-01-02）](spec-tenant-pg-rls-2026-12-16/spec-test-db-neutrality-and-agent-guardrails-2027-01-02.md) · 570 行 · 2027-01-02
+- [Spec：G-1 方言实现合并立项（生产 `PostgreSQLAdapter` 与测试 `_AdapterCompatConnection` 共享方言兼容模块）](spec-tenant-pg-rls-2026-12-16/spec-g1-dialect-consolidation-2027-01-02.md) · 107 行 · 2027-01-02
 - [P2 剩余 SQLite-only 债务批量收敛分析与执行计划（2026-12-30）](spec-tenant-pg-rls-2026-12-16/plan-batch-strategy-remaining-sqlite-only-debt-2026-12-30.md) · 1336 行 · 2027-01-02
 - [测试套件 PG 适配复盘（2026-12-28）](spec-tenant-pg-rls-2026-12-16/retro-test-suite-pg-adaptation-2026-12-28.md) · 208 行 · 2026-12-31
 - [全量测试套件 PG 适配改造清单（基础设施 → 写法 → 套件）](spec-tenant-pg-rls-2026-12-16/plan-full-suite-pg-adaptation-2026-12-18.md) — 草案（调研完成 · 2379 行 · 2026-12-31
-- [Spec：PostgreSQL + RLS FORCE 迁移与租户护栏收敛（路线 B）](spec-tenant-pg-rls-2026-12-16/spec.md) · 1131 行 · 2026-12-29
 - [P2 全量测试套件 PG 适配 — 剩余待办池交接单（2026-12-28）](spec-tenant-pg-rls-2026-12-16/handover-p2-remaining-pool-2026-12-28.md) · 158 行 · 2026-12-29
 - [新增数据库后端插件清单（Backend Plugin Checklist）](spec-tenant-pg-rls-2026-12-16/backend-plugin-checklist.md) · 185 行 · 2026-12-29
 - [研究附录：DB 类型逻辑中性化与新增后端成本分析（2026-12-28）](spec-tenant-pg-rls-2026-12-16/research-db-neutralization-and-new-backend-cost-2026-12-28.md) · 265 行 · 2026-12-28

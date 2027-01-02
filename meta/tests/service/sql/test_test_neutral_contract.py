@@ -5,9 +5,13 @@
 """
 
 import json
+import re
 import subprocess
 import sys
+from datetime import date
 from pathlib import Path
+
+import pytest
 
 REPO_ROOT = Path(__file__).resolve().parents[4]
 SPEC_DIR = REPO_ROOT / "docs" / "specs" / "spec-tenant-pg-rls-2026-12-16"
@@ -63,3 +67,65 @@ def test_workflow_has_observer_job():
     assert "backend-pg-changed:" in text
     assert "continue-on-error: true" in text
     assert "review_due: 2027-03-31" in text
+
+
+def _changed_pg_job_block(workflow):
+    lines = workflow.splitlines()
+    start = None
+    for idx, line in enumerate(lines):
+        if line.strip() == "backend-pg-changed:":
+            start = idx
+            break
+    assert start is not None, "backend-pg-changed job missing"
+    block = []
+    for line in lines[start:]:
+        if block and re.match(r"^  [A-Za-z0-9_-]+:\s*$", line):
+            break
+        block.append(line)
+    return "\n".join(block)
+
+
+def _observer_expired(plan_text, job_block, today):
+    due = date.fromisoformat(
+        plan_text.split("review_due:", 1)[1].strip().split()[0])
+    return today > due and "continue-on-error: true" in job_block
+
+
+def test_changed_pg_observer_has_expiry_guard():
+    workflow = (REPO_ROOT / ".github" / "workflows" / "tests.yml").read_text(
+        encoding="utf-8")
+    marker = "# [CHANGED-PG-PLAN]"
+    assert marker in workflow
+    plan = workflow[workflow.index(marker):workflow.index("backend-pg-changed:")]
+    for token in (
+        "owner: platform-core",
+        "status: observer",
+        "created: 2027-01-02",
+        "target_milestone: Phase 4 / P2-7",
+        "review_due: 2027-03-31",
+        "dependencies:",
+        "10 次 PR 无假失败",
+        "3 次真实执行",
+        "check_test_neutral.py --db pg",
+    ):
+        assert token in plan, token
+
+    job = _changed_pg_job_block(workflow)
+    assert "continue-on-error: true" in job
+    # 守卫自检：到期后仍为 observer 必须判过期，到期当日仍允许
+    assert _observer_expired(plan, job, date(2027, 4, 1)) is True
+    assert _observer_expired(plan, job, date(2027, 3, 31)) is False
+    if _observer_expired(plan, job, date.today()):
+        pytest.fail(
+            "backend-pg-changed 观察期已到期(review_due=2027-03-31)，"
+            "请评审后移除 continue-on-error 转为阻塞门禁；续期需更新 review_due 并说明原因")
+
+
+def test_g1_dialect_consolidation_spec_registered():
+    spec = SPEC_DIR / "spec-g1-dialect-consolidation-2027-01-02.md"
+    assert spec.is_file(), "G-1 方言合并立项 spec 缺失"
+    text = spec.read_text(encoding="utf-8")
+    assert "owner: platform-core" in text
+    assert "目标里程碑" in text
+    index = (REPO_ROOT / "docs" / "specs" / "INDEX.md").read_text(encoding="utf-8")
+    assert "spec-g1-dialect-consolidation-2027-01-02.md" in index
